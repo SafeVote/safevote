@@ -4,6 +4,8 @@
 
 The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the writer login inside a single live PostgreSQL database. It requires the original primary to remain available.
 
+After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) before investigating custody and pending signatures. Keep admissions paused even when the copies agree.
+
 This page describes a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
 
 ## Run the rehearsal

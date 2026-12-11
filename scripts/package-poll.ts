@@ -45,6 +45,7 @@ export function copyPollFiles(destination: string): void {
       "finalize",
       "prefix",
       "prefix-delta",
+      "stopped-sqlite",
       "poll-archive",
       "proposal",
       "recording",

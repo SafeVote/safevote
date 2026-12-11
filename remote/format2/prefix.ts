@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { statement } from "../sqlite.ts";
+import type { RetainedSnapshot } from "./recovery-snapshot.ts";
+import { stoppedSQLite } from "./stopped-sqlite.ts";
 import { decodeDelta, deltaLimit, encodeDelta, historyLimit } from "./prefix-delta.ts";
 import { verifyAdmissionPrefix, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
 
@@ -32,12 +34,12 @@ function same(a: Head, b: Head) {
 }
 
 export function openPrefix(path: string, pins: Pins, opening?: Buffer): Promise<PrefixStore> {
-  return connect(path, pins, opening, false);
+  return connect(path, pins, opening, "write");
 }
 
 // Post-close recovery needs no write permission on either copy.
 export async function readPrefix(path: string, pins: Pins): Promise<Prefix> {
-  const store = await connect(path, pins, undefined, true);
+  const store = await connect(path, pins, undefined, "read");
   try {
     return await store.read();
   } finally {
@@ -47,7 +49,7 @@ export async function readPrefix(path: string, pins: Pins): Promise<Prefix> {
 
 // A valid history by itself says nothing about the end of voting.
 export async function readFrozenPrefix(path: string, pins: Pins): Promise<Prefix> {
-  const store = await connect(path, pins, undefined, true);
+  const store = await connect(path, pins, undefined, "read");
   try {
     const { frozen, ...current } = await store.state();
     if (!frozen) throw Error("stale-prefix");
@@ -57,21 +59,41 @@ export async function readFrozenPrefix(path: string, pins: Pins): Promise<Prefix
   }
 }
 
+/** Inspect a stopped copy without creating SQLite sidecars or updating the journal. */
+export function readRetainedSnapshot(path: string, pins: Pins): Promise<RetainedSnapshot> {
+  return connect(path, pins, undefined, "snapshot");
+}
+
 function digest(history: Buffer) {
   return createHash("sha256").update(history).digest("hex");
 }
 
+function connect(
+  path: string,
+  pins: Pins,
+  opening: undefined,
+  mode: "snapshot",
+): Promise<RetainedSnapshot>;
+function connect(
+  path: string,
+  pins: Pins,
+  opening: Buffer | undefined,
+  mode: "read" | "write",
+): Promise<PrefixStore>;
 async function connect(
   path: string,
   pins: Pins,
   opening: Buffer | undefined,
-  readOnly: boolean,
-): Promise<PrefixStore> {
+  mode: "read" | "write" | "snapshot",
+): Promise<PrefixStore | RetainedSnapshot> {
   if (!path || path === ":memory:" || /^file:/i.test(path)) throw Error("invalid-prefix");
   const trusted = { definition: pins.definition, election: pins.election };
   const initial = opening === undefined ? undefined : copy(opening);
   const first = initial && (await verifiedWindowHead(trusted, initial));
-  const fd = openSync(path, initial ? "wx" : readOnly ? "r" : "r+", 0o600);
+  const guard = mode === "snapshot" ? stoppedSQLite(path, "invalid-prefix") : undefined;
+  const source = guard?.file ?? path;
+  const readOnly = mode !== "write";
+  const fd = openSync(source, initial ? "wx" : readOnly ? "r" : "r+", 0o600);
   let identity;
   try {
     identity = fstatSync(fd);
@@ -80,12 +102,12 @@ async function connect(
   }
   const { dev, ino } = identity;
   function checkFile() {
-    const file = lstatSync(path);
+    const file = lstatSync(source);
     if (!file.isFile() || file.dev !== dev || file.ino !== ino || file.mode & 0o077)
       throw Error("invalid-prefix");
   }
   checkFile();
-  const db = new DatabaseSync(path, { readOnly });
+  const db = new DatabaseSync(guard?.uri ?? source, { readOnly });
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
     if (initial && first) {
@@ -272,7 +294,22 @@ async function connect(
         return prior;
       }
     }
-    await tip();
+    const initialTip = await tip();
+    if (guard) {
+      // Only this caller can access the private connection. The first tip
+      // read checked both the clock and freeze marker in one transaction.
+      const { size, root, history, frozen } = initialTip;
+      const snapshot = {
+        size,
+        root,
+        history: Buffer.from(history),
+        frozen,
+        high: scheduled ? seenHigh : null,
+      };
+      guard.check();
+      db.close();
+      return snapshot;
+    }
 
     return {
       ...(scheduled && { retainClock }),

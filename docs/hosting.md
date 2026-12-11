@@ -70,6 +70,42 @@ Run `./deploy/test-postgres.sh deploy/postgres/test-primary-loss.ts` in a checko
 
 The tests check that recovery refuses missing and stale state without calling a signer. The [recovery model](../specs/primary-loss.qnt) asks what evidence a future successor would need. An independent authority must stop the former writer and its signers, establish the latest history and freeze state, and attest the exact reservation or its absence. Today the supervisor can transfer a writer only on a reachable primary.
 
+### Compare stopped copies
+
+When recovery stops, keep the writer and signing devices offline. Work with stable copies of the current schema. The comparison reads the opening you saved at approval and the two histories. It makes no repairs. Keep the definition pin and election code separately so you can check them against the organizer’s approved values.
+
+From the checkout run `make poll-cli`. Set `REVIEW` to the original review directory under `build/reviews`, `DEFINITION` to the approved definition digest and `ELECTION` to the election code. Both codes are 64 lowercase hexadecimal characters. For the SQLite rehearsal run
+
+```sh
+node scripts/dev/compare-poll.ts "$DEFINITION" "$ELECTION" "$REVIEW/admissions.sva" \
+  "$REVIEW/private/test.sqlite" "$REVIEW/private/prefix.sqlite"
+```
+
+SQLite files must be cleanly closed regular files. The [reader](../remote/format2/stopped-sqlite.ts) refuses symlinks and pending journal, WAL or shared-memory files. Preserve all sidecars if the database needs recovery. Never delete them to make inspection pass.
+
+For a local PostgreSQL poll, stop all application writers and keep the database available. Run `make hosted-install`, then use the original `SV_POLL_SOCKET`, `SV_POLL_DATABASE` and `SV_POLL_USER` settings. The [reader](../deploy/postgres/compare-poll.ts) requires the original tenant login with its checked grants or the same table access with execution grants revoked. It reads a repeatable, read-only transaction.
+
+```sh
+node deploy/postgres/compare-poll.ts "$DEFINITION" "$ELECTION" \
+  "$REVIEW/admissions.sva" "$REVIEW/private/prefix.sqlite"
+```
+
+A successful comparison prints one JSON object and exits with status 0, including when the copies differ. A failed comparison exits with status 1 and prints no report. For example, a scheduled poll with an outstanding reservation can show
+
+```json
+{"history":"identical","clock":"equal","freeze":"equal","pending":true,"stages":[],"authority":"unknown"}
+```
+
+| Field | How to interpret it |
+| --- | --- |
+| `history` | `identical` means equal bytes. `primary-ahead` or `retained-ahead` means Lean verified the shorter history as a prefix. `different` includes different signed packets with equal roots. |
+| `clock` | Compares the highest stored seconds, or reports `manual` for an unscheduled poll. |
+| `freeze` | `equal` reports agreement on the flag. `primary-only` and `retained-only` identify a missing marker. |
+| `pending` and `stages` | The primary shows a pending slot or saved close stages. The tool checks their structure and leaves signing requests and replies unread. |
+| `authority` | Always `unknown`. Independent evidence of the latest reservation, signer state and retirement of the old writer is still required. |
+
+[SQLite](../tests/test_recovery_snapshot.ts) and [PostgreSQL](../deploy/postgres/test-recovery-snapshot.ts) reproduce a backup taken just before a reservation in the same second. The backup has the same signed history, clock and freeze flag, yet lacks the pending slot. Even `pending: false` cannot establish that no signer received a request. Lean checks the original opening, latest signed history and prefix relationship. The tool checks the shape of intermediate primary rows without replaying every intermediate body. It cannot establish that the two snapshots were taken at one instant.
+
 ## Format 2 service roles
 
 For a supervised test election, open the [primary store](../deploy/postgres/format2.ts) under the tenant login with both trusted pins. Open the [retained history](../remote/format2/prefix.ts) separately with those pins. Wrap the primary with [`withRetention`](../remote/format2/retained-store.ts) as the [poll host](../scripts/dev/poll.ts) does. Pass the wrapped store and the intake witness to [`electionService`](../remote/format2/service.ts). Run [the voter server](../remote/format2/voter-server.ts) with only the voter port. It listens on loopback and checks the exact host and origin. A voter can fetch the public history and submit a signed ballot without a login. Lean checks eligibility from the pinned history and signed submission. The voter service has no account lookup or signing endpoint.

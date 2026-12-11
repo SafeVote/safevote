@@ -45,6 +45,15 @@ export async function checkPollRole(
   user: string,
   database: string,
 ): Promise<void> {
+  await checkRole(client, user, database, "off");
+}
+
+async function checkRole(
+  client: ClientBase,
+  user: string,
+  database: string,
+  readOnly: "on" | "off",
+): Promise<void> {
   const login = await client.query(
     `SELECT 1 FROM pg_catalog.pg_roles r, pg_catalog.pg_database d
      WHERE r.rolname::text = $1 AND r.rolcanlogin AND NOT r.rolsuper
@@ -56,8 +65,8 @@ export async function checkPollRole(
        AND NOT has_database_privilege(r.oid, d.oid, 'CREATE')
        AND NOT EXISTS (SELECT FROM pg_catalog.pg_namespace
          WHERE nspname = 'public' AND has_schema_privilege(r.oid, oid, 'CREATE'))
-       AND NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'`,
-    [user, database],
+       AND NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = $3`,
+    [user, database, readOnly],
   );
   if (login.rowCount !== 1) throw Error("invalid-poll-login");
 }
@@ -67,19 +76,43 @@ export async function checkPollLogin(
   user: string,
   database: string,
 ): Promise<void> {
+  await checkDirect(client, user);
+  await checkPollRole(client, user, database);
+}
+
+async function checkDirect(client: ClientBase, user: string): Promise<void> {
   const direct = await client.query(
     `SELECT 1 WHERE session_user = current_user AND session_user::text = $1
        AND current_setting('row_security') = 'on'`,
     [user],
   );
   if (direct.rowCount !== 1) throw Error("invalid-poll-login");
-  await checkPollRole(client, user, database);
+}
+
+/** A stopped copy may have all function grants revoked. Keep the original
+ * tenant login, RLS and table restrictions, and require a read-only session. */
+export async function checkReaderLogin(
+  client: ClientBase,
+  user: string,
+  database: string,
+): Promise<void> {
+  await checkDirect(client, user);
+  await checkRole(client, user, database, "on");
+  await checkGrants(client, user, true);
 }
 
 /** After checkPollRole or checkPollLogin, inspect the named writer's grants.
  * Only the writer's own connection can check row_security_active. The owner
  * checks the table flags and the writer's role restrictions separately. */
 export async function checkWriterGrants(client: ClientBase, user: string): Promise<void> {
+  await checkGrants(client, user, false);
+}
+
+async function checkGrants(
+  client: ClientBase,
+  user: string,
+  allowNoFunctions: boolean,
+): Promise<void> {
   const grants = await client.query(
     `SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r
      WHERE r.rolname::text = $1 AND n.nspname = 'sv_format2'
@@ -94,7 +127,7 @@ export async function checkWriterGrants(client: ClientBase, user: string): Promi
                 WHERE a.grantee IN (0, r.oid) AND (a.privilege_type <> 'SELECT' OR a.is_grantable)))
             FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
               AND c.relname IN ('election','history','slots','frozen','journal'))
-       AND (SELECT count(*) = 7 AND bool_and(
+       AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) = 7 AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
                 'sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)'::regprocedure,
@@ -103,9 +136,9 @@ export async function checkWriterGrants(client: ClientBase, user: string): Promi
                 'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,
                 'sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea)'::regprocedure,
                 'sv_format2.freeze(text,text,integer,text)'::regprocedure,
-                'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure))
+                'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure)))
             FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`,
-    [user],
+    [user, allowNoFunctions],
   );
   if (grants.rowCount !== 1) throw Error("invalid-poll-login");
 }

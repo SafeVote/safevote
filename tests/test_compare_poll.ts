@@ -1,0 +1,111 @@
+// Run from a separate directory with only the caller's files. Both success
+// and failure have closed output formats, even for a pending private request.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openPrefix } from "../remote/format2/prefix.ts";
+import { openRecordingStore } from "../remote/format2/store.ts";
+import { draftFixture } from "./draft-fixture.ts";
+
+const { pin, code, evidence, changedEvidence, submission } = draftFixture();
+const definition = pin.toString("hex");
+const election = code.toString("hex");
+const pins = { definition, election };
+const cwd = mkdtempSync(join(tmpdir(), "sv-compare-"));
+const command = join(import.meta.dirname, "..", "scripts", "dev", "compare-poll.ts");
+const opening = "trusted opening";
+const primary = "private #1.sqlite";
+const retained = "private #2.sqlite";
+const args = [definition, election, opening, primary, retained];
+const usage =
+  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED\n" +
+  "Read-only comparison of stopped copies. Authority unknown. No restore.\n";
+const failed =
+  "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n";
+
+function files() {
+  return [".", ...readdirSync(cwd).toSorted()].map((name) => {
+    const { ino, size, mtimeNs, ctimeNs } = statSync(join(cwd, name), { bigint: true });
+    return { name, ino, size, mtimeNs, ctimeNs };
+  });
+}
+
+function check(input: string[], stderr: string, stdout = "") {
+  const before = files();
+  const reply = spawnSync(process.execPath, ["--no-warnings", command, ...input], {
+    cwd,
+    env: {},
+    encoding: "utf8",
+    timeout: 30000,
+    maxBuffer: 4096,
+  });
+  assert.ifError(reply.error);
+  assert.equal(reply.status, stderr ? 1 : 0, reply.stderr);
+  assert.equal(reply.stderr, stderr);
+  assert.equal(reply.stdout, stdout);
+  assert.deepEqual(files(), before);
+}
+
+try {
+  writeFileSync(join(cwd, opening), evidence);
+  const store = await openRecordingStore(join(cwd, primary), pins, evidence);
+  try {
+    await assert.rejects(
+      store.record(await store.head(), submission, async () => {
+        throw Error("interrupted");
+      }),
+      /interrupted/,
+    );
+  } finally {
+    store.close();
+  }
+  (await openPrefix(join(cwd, retained), pins, evidence)).close();
+  const matching = {
+    history: "identical",
+    clock: "manual",
+    freeze: "equal",
+    pending: true,
+    stages: [],
+    authority: "unknown",
+  };
+  check(args, "", JSON.stringify(matching) + "\n");
+
+  const later = await openPrefix(join(cwd, retained), pins);
+  try {
+    await later.retain(changedEvidence);
+    await later.freeze(await later.read());
+  } finally {
+    later.close();
+  }
+  const divergent = { ...matching, history: "retained-ahead", freeze: "retained-only" };
+  check(args, "", JSON.stringify(divergent) + "\n");
+
+  check(args.slice(0, -1), usage);
+  check([...args, "extra"], usage);
+  check(args.with(0, definition.toUpperCase()), usage);
+  check(args.with(1, election + "\n"), usage);
+  check(args.with(0, election), failed);
+  check(args.with(1, definition), failed);
+  for (const i of [2, 3, 4]) check(args.with(i, "absent-private-name"), failed);
+  symlinkSync(opening, join(cwd, "link"));
+  check(args.with(2, "link"), failed);
+  writeFileSync(join(cwd, opening), changedEvidence);
+  check(args, failed);
+  truncateSync(join(cwd, opening), 16 * 1024 * 1024 + 1);
+  check(args, failed);
+  console.log(
+    "Stopped poll comparison reports only the observed differences and unknown authority.",
+  );
+} finally {
+  rmSync(cwd, { recursive: true, force: true });
+}
