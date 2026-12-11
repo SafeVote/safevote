@@ -179,6 +179,51 @@ The workload isolates mapping in local V8. Use the [private device
 page](../wasm/README.md#time-a-private-test-ballot-on-a-phone) to measure
 a complete ballot on a phone.
 
+### Selection count and name length
+
+With eight names selected, longer identifiers increased decoding time
+in both builds. The time to map those names onto the ballot changed
+little. With name length fixed, selecting more names increased mapping
+time, especially in Wasm. The current mapper compares each option with
+every selection.
+
+Run the same [Lean driver](../tests/BenchmarkChoiceNames.lean) on both
+targets. Each run emits 360 data rows. Divide `elapsed_ns` by `calls`
+for the mean time per call in each batch.
+
+```sh
+SV_CHOICE_FACTORS=1 make signed-ballot-test drivers=BenchmarkChoiceNames
+SV_CHOICE_FACTORS=1 python3 -IB wasm/build.py --benchmark-choices --fetch
+```
+
+The driver holds the 64 canonical options and selection order fixed.
+It crosses 0, 1, 8 and 64 selections with 2, 12 and 64 bytes per name.
+Every batch checks its output. Five rounds per process rotate the first
+case after warmup. The table shows the median of 15 batch means from
+three fresh processes, in **microseconds per call**. These runs used an
+Apple M5 Max, macOS 27.2.1, Lean 4.36.0 and Node 24.24.0 on 11 December
+2026. Other processes shared the host.
+
+| Target | Bytes per name | Selected | Decode | Reject malformed | Prepare keys | Copy 65 bytes per key | Map choices | Hash option list |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 2 | 8 | 2.11 | 1.79 | 2.69 | 2.06 | 3.47 | 266.50 |
+| Native | 64 | 8 | 5.51 | 5.20 | 2.69 | 2.05 | 3.54 | 455.24 |
+| Native | 12 | 1 | 1.27 | 1.07 | 2.58 | 1.86 | 2.63 | 297.10 |
+| Native | 12 | 64 | 12.31 | 11.29 | 5.05 | 3.62 | 13.32 | 296.76 |
+| Wasm | 2 | 8 | 4.17 | 3.30 | 6.59 | 5.57 | 17.65 | 770.61 |
+| Wasm | 64 | 8 | 10.11 | 8.54 | 6.68 | 5.53 | 17.88 | 1,380.89 |
+| Wasm | 12 | 1 | 2.65 | 2.03 | 5.97 | 5.02 | 6.49 | 898.96 |
+| Wasm | 12 | 64 | 24.64 | 20.79 | 11.66 | 9.80 | 106.61 | 870.06 |
+
+Each column measures a separate operation. Mapping includes key preparation.
+The malformed packet changes the final byte. The copy control allocates,
+copies and compares already padded keys. It does not count allocations.
+The SHA-256 control uses a prebuilt public option list that stays identical
+as the selection count changes. The actual draft hashes a full presentation.
+The reported clock unit is nanoseconds. Its accuracy depends on the host.
+These desktop trials leave device timing, cancellation and memory traffic
+open for measurement.
+
 ### Reusing a zero-filled name key
 
 [ChoiceName.prepare](../SafeVote/Format2/ChoiceName.lean) now sets the length

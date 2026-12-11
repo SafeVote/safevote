@@ -406,6 +406,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             run("python3", "-IB", SRC / "check-draft-routing.py", target, link_map, sdk / "bin/llvm-objdump")
     if kind == "choices":
         run("node", "wasm/benchmark-choices.ts", target)
+        if os.environ.get("SV_CHECK_CHOICE_FACTORS") == "1":
+            subprocess.run(["node", "wasm/benchmark-choices.ts", target], cwd=ROOT,
+                           check=True, env={**os.environ, "SV_CHOICE_FACTORS": "1"})
         return
     if profile_tally:
         # Function names are for local sampling only. Never install this module.

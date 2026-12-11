@@ -4,8 +4,10 @@ import SafeVote.Format2.DraftChoices
     Native: `make signed-ballot-test drivers=BenchmarkChoiceNames`.
     Wasm: `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 
-    Times include checking the complete output. They exclude generating
-    names, parsing, checking the election and sealing. Synthetic inputs only.
+    Set SV_CHOICE_FACTORS=1 on either command for matched count × width trials.
+    Both modes time the result checks. The default compares mapping positions.
+    Neither times sample generation, election verification or sealing.
+    Synthetic inputs only.
     Timing results alone cannot establish constant-time execution. -/
 
 open SafeVote.Cbor SafeVote.Format2
@@ -76,5 +78,99 @@ def benchmarkChoiceNames : IO String := do
     csv := csv ++ "\n" ++ (← comparePositions n k width)
   return csv
 
+open SafeVote.Profile
+open Lean (Json toJson)
+
+private structure Trial where
+  input : Sample
+  wire : ByteArray
+  malformed : ByteArray
+  names : List Token
+  padded : List ByteArray
+  display : ByteArray
+  digest : ByteArray
+
+-- The display control hashes a synthetic public options array only. The
+-- actual draft hashes a full presentation, never a list of private marks.
+private def trial (k width : Nat) : IO Trial := do
+  let x ← sample 64 k width false
+  let selected := x.selected.map fun t => Value.text t.val
+  let wire := encode (.array [.text "sv2/private-choices/1", .bytes (zeros 32), .text "west",
+    .array [.array [.text "city", .array selected]]])
+  -- Same length: '/' is forbidden in a token. For an empty selection the
+  -- final byte instead changes the type of the empty array.
+  let malformed := wire.set! (wire.size - 1) 47
+  let names := x.canonical ++ x.selected
+  let padded := names.map fun t =>
+    let raw := t.val.toUTF8
+    ByteArray.mk #[raw.size.toUInt8] ++ raw ++ zeros (64 - raw.size)
+  let options := x.canonical.zipIdx.map fun (id,i) => Json.mkObj
+    [("id", toJson id.val), ("canonicalIndex", toJson i), ("kind", toJson "option"),
+     ("title", toJson s!"Option {i}"), ("candidateId", .null)]
+  let display := (toJson options).compress.toUTF8
+  return ⟨x, wire, malformed, names, padded, display, sha display⟩
+
+private inductive Phase where
+  | read | invalid | prepare | copy65 | columns | optionsSha
+
+-- The copy control includes allocation, traversal and comparison of the
+-- same 65-byte outputs as prepare. It does not count allocator requests.
+private def blank := zeros 65
+
+@[noinline] private def checkPhase (phase : Phase) (cases : Array Trial) (i : Nat) : Bool :=
+  match cases[i % 2]? with
+  | none => false
+  | some x =>
+    match phase with
+    | .read =>
+      match ChoiceWire.read x.wire with
+      | .ok packet =>
+        match packet.choices with
+        | [(contest, selected)] => packet.amendment.val == zeros 32 &&
+            packet.styleId.val == "west" && contest.val == "city" && selected == x.input.selected
+        | _ => false
+      | _ => false
+    | .invalid =>
+      match ChoiceWire.read x.malformed with
+      | .error reason => reason == "invalid-wire"
+      | _ => false
+    | .prepare => x.names.map (fun t => (ChoiceName.prepare t).bytes) == x.padded
+    | .copy65 => x.padded.map (fun b => b.copySlice 0 blank 0 65) == x.padded
+    | .columns => DraftChoices.columns x.input.canonical x.input.selected == x.input.expected
+    | .optionsSha => sha x.display == x.digest
+
+private def elapsed (phase : Phase) (cases : Array Trial) (calls : Nat) : IO Nat := do
+  let start ← IO.monoNanosNow
+  for i in [:calls] do
+    unless checkPhase phase cases i do throw (IO.userError "wrong named-choice result")
+  return (← IO.monoNanosNow) - start
+
+@[export sv_choice_factors]
+def benchmarkChoiceFactors : IO String := do
+  let mut cases := #[]
+  for width in [2,12,64] do
+    for k in [0,1,8,64] do
+      let a ← trial k width
+      let b ← trial k width
+      cases := cases.push (k, width, a.wire.size, a.display.size, #[a,b])
+  -- Raw nanoseconds per batch, not per call. Rotate the starting cell in
+  -- each round. Each phase uses the same batch size for every cell.
+  let mut csv := "phase,round,options,selected,name_bytes,wire_bytes,display_bytes,calls,elapsed_ns"
+  for (label,phase,calls) in [("read", Phase.read, 32), ("invalid", .invalid, 32),
+      ("prepare", .prepare, 128), ("copy65", .copy65, 128), ("columns", .columns, 128),
+      ("options_sha", .optionsSha, 4)] do
+    for (_,_,_,_,pair) in cases do
+      let _ ← elapsed phase pair 2
+    for round in [:5] do
+      for j in [:cases.size] do
+        let some (k,width,wire,display,pair) := cases[(j + 5 * round) % cases.size]?
+          | throw (IO.userError "missing choice trial")
+        let ns ← elapsed phase pair calls
+        csv := csv ++ s!"\n{label},{round+1},64,{k},{width},{wire},{display},{calls},{ns}"
+  return csv
+
 def main : IO Unit := do
-  IO.println (← benchmarkChoiceNames)
+  match ← IO.getEnv "SV_CHOICE_FACTORS" with
+  | none => IO.println (← benchmarkChoiceNames)
+  | some "1" => IO.println (← benchmarkChoiceFactors)
+  | _ => throw (IO.userError "Expected SV_CHOICE_FACTORS=1 or unset")
