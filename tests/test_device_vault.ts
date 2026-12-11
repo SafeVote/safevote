@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { consumeVault, createVault, readVault } from "../remote/format2/device-vault.ts";
 import { killAtCommit } from "./recorder-crash.ts";
@@ -64,6 +65,27 @@ async function compete(folder: string) {
     lost(folder);
   } finally {
     for (const { child } of contenders) if (child.exitCode === null) child.kill();
+  }
+}
+
+// Hold the exclusive lock normally seen only during the winner's commit.
+// The other process has read its own copy and must observe the spent marker
+// even when it reopens the database during that lock.
+async function duringCommit(folder: string) {
+  createVault(folder, envelope);
+  const db = new DatabaseSync(join(folder, "device.sqlite"));
+  const contender = race(folder);
+  try {
+    await contender.ready;
+    db.exec("BEGIN EXCLUSIVE; UPDATE vault SET envelope=NULL WHERE id=1");
+    contender.child.send("consume");
+    await delay(100);
+    db.exec("COMMIT");
+    assert.equal(await contender.closed, 2);
+    lost(folder);
+  } finally {
+    db.close();
+    if (contender.child.exitCode === null) contender.child.kill();
   }
 }
 
@@ -167,7 +189,8 @@ if (action === "race" && directory) {
     try {
       consumeVault(directory, copy);
     } catch (error) {
-      assert(error instanceof Error && error.message === "device-vault-spent");
+      assert(error instanceof Error);
+      assert.equal(error.message, "device-vault-spent");
       process.exitCode = 2;
     }
     process.disconnect();
@@ -202,6 +225,7 @@ if (action === "race" && directory) {
       "CREATE TRIGGER block BEFORE UPDATE ON vault BEGIN SELECT RAISE(IGNORE); END",
     );
     await compete(folder("race"));
+    await duringCommit(folder("commit"));
     for (const point of ["before", "after"] as const) interrupted(folder(point), point);
   } finally {
     rmSync(base, { recursive: true, force: true });

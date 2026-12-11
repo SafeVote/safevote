@@ -79,7 +79,6 @@ export async function identity({
   const { clientId, clientSecret } = google ?? {};
   if (google && !(clientId && clientSecret)) throw Error("incomplete-google-config");
   const db = new DatabaseSync(file);
-  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
   const settings: BetterAuthOptions = {
     appName: "SafeVote organizers",
     database: db,
@@ -140,9 +139,19 @@ export async function identity({
       }),
     ],
   };
-  const migrations = await getMigrations(settings);
-  await migrations.runMigrations();
-  const auth = betterAuth(settings);
+  async function initialize() {
+    try {
+      // Switching to WAL can itself wait on a writer finishing a commit.
+      db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
+      const migrations = await getMigrations(settings);
+      await migrations.runMigrations();
+      return betterAuth(settings);
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
+  const auth = await initialize();
   const routes = new Set([
     "GET /passkey/generate-register-options",
     "POST /passkey/verify-registration",

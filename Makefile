@@ -340,6 +340,7 @@ served-test: poll-cli integrity-test remote/organizer/node_modules/.safevote-sta
 	node tests/test_served.ts
 
 hosted-test: build review-web hosted-install hosted-format2-test
+	node tests/test_identity_startup.ts
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
 

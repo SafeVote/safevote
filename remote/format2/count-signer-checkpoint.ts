@@ -81,7 +81,8 @@ export function privateFile(
   checkFile();
   const db = new DatabaseSync(url.href + "?mode=rw");
   try {
-    db.exec("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000");
+    // Setting synchronous can itself need a read lock during another writer’s commit.
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
     if (create) {
       db.exec(
         `BEGIN IMMEDIATE; ${schema}; PRAGMA application_id=${application}; PRAGMA user_version=1; COMMIT`,
