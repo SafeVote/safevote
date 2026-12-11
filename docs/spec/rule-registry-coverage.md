@@ -18,3 +18,9 @@ Run `make verify-definition` to check both. The [rule vectors](../../tests/test_
 The [registration criteria](04-definition-policy.md#414-what-may-be-registered) distinguish reserved identifiers from choices specified for another profile. A refusal by this reader does not settle the status of a choice elsewhere. The [trust table](13-trust.md#137-what-each-declared-choice-rests-on) records the assumptions for proposed alternatives such as opened ballots and a second-device check. Those choices still need their own end-to-end evidence before this profile can present them as available.
 
 The [signed combination matrix](../measurements/rule-combinations-1530983e/README.md) follows the accepted categorical choices through complete elections. Its denominator, other active parameter regimes and the distinction between a planned case and a verified result are recorded alongside the run instructions.
+
+### Minimum ballots per published group
+
+For a fixed set of counted ballots and proposed groups, Lean proves the exact effect of changing the minimum. The partition must first pass the same grouping checks with a minimum of zero. If there are two or more groups, every group must reach the declared minimum. A sole group may contain fewer ballots. An empty partition still has to pass the original coverage checks. [Grouping theorem](../../SafeVote/Format2/SumGroups.lean)
+
+The [signed district test](../../tests/test_rule_minimum.ts) uses two counted city ballots. At a minimum of one, it publishes two one-ballot groups. At two and three, the same split yields `tally.group`. Merging the cells gives totals of one vote per option under all three definitions. A second contest retains its single one-ballot group throughout. Removing a guardian share from the merged result yields `tally.quorum`; changing a claimed total yields `tally.combine`. Run `make verify-tally` to replay these records.

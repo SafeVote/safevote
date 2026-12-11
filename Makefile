@@ -47,6 +47,7 @@ test: proofs native archive verify verify-exchange research-test publication-tes
 	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
+	node tests/test_rule_minimum.ts
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
@@ -879,6 +880,7 @@ verify-tally: poll-cli
 	node tests/test_dispute_sources.ts
 	python3 tests/test_dispute_sources_terminal.py
 	node tests/test_tally.ts
+	node tests/test_rule_minimum.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_count_prefix.ts

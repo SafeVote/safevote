@@ -269,6 +269,7 @@ private def required : List Name := [
   `SafeVote.Format2.Tally.GroupEvidence.reviewed_or_forced,
   `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_or_forced,
   `SafeVote.Format2.ContestProof.bit_or_forced,
+  `SafeVote.Format2.SumGroups.verify_minimum_iff,
   `SafeVote.Format2.ChallengeCount.outputs_exact,
   `SafeVote.Format2.ChallengeCount.selection,
   `SafeVote.Format2.ChallengeCount.guardian,

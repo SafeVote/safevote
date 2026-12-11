@@ -71,7 +71,7 @@ import {
 import { item } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
-import { frameTally } from "./tally-fixture.ts";
+import { frameElection, frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const guardianApproval = options.length === 3 && options[0] === "--guardian-approval";
@@ -183,7 +183,12 @@ if (options[0] === "--many-contest")
     "expected 1 through 256 contests",
   );
 const externalKeys = twoContest || (manyCount > 0 && !populated);
-const districts = twoContest || (options.length === 1 && options[0] === "--districts");
+const groupMinimum = options[0] === "--group-minimum" ? BigInt(options[1] ?? -1) : undefined;
+if (groupMinimum !== undefined) assert(options.length === 2 && [1n, 2n, 3n].includes(groupMinimum));
+const districts =
+  groupMinimum !== undefined ||
+  twoContest ||
+  (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
 const closed =
   externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
@@ -355,6 +360,7 @@ if (districts) {
   ];
   definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
 }
+if (groupMinimum !== undefined) definition[11] = arrayAt(definition, 11).with(9, groupMinimum);
 if (manyCount) {
   const city = arrayAt(definition, 8, 0);
   const ids = Array.from({ length: manyCount }, (_, i) => `measure-${i + 1}`);
@@ -921,11 +927,6 @@ function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
 }
 
 function products(westPart: Uint8Array, eastPart: Uint8Array) {
-  const order = arrayAt(definition, 8, 0, 9).map((option) => item(arrayAt(option), 0));
-  assert.deepEqual(order, ["yes", "no"]);
-  assert.deepEqual(arrayAt(definition, 9, 0, 4), [["city", ["no", "yes"]]]);
-  assert.deepEqual(arrayAt(definition, 9, 1, 4), [["city", ["yes", "no"]]]);
-
   const westVote = columns(westPart, [0n, 1n]);
   const eastVote = columns(eastPart, [1n, 0n]);
   return westVote.flatMap((w, i) => {
@@ -2570,6 +2571,47 @@ if (extra) {
       const librarySecond = count("library", libraryGroups, city);
       const finish = (a: Signed, b: Signed) => note([...entries, a.entry, b.entry]);
       const closes = [note(entries), ...pairBytes(voting), ...pairBytes(canvass)];
+      if (groupMinimum !== undefined) {
+        // Count the same ballots under one or two public groups. Each layout
+        // has fresh proofs for its own group index, count rows and witnessed end.
+        const jointShares = sharesFor(products(item(parts, 1), item(parts, 2)), root, 900n);
+        const cells = [
+          ["ward", "voter"],
+          ["annex", "voter"],
+        ];
+        const joint = (openings: Value[], totals = [1n, 1n]) => [[cells, 2n, totals, openings]];
+        const packet = (cityRows: Value[]) => {
+          const cityCount = count("city", cityRows);
+          const libraryCount = count("library", libraryGroups, cityCount);
+          const pieces = [
+            ...fields,
+            ...closes,
+            item(parts, 3),
+            item(parts, 4),
+            ...pairBytes(cityCount),
+            ...pairBytes(libraryCount),
+            finish(cityCount, libraryCount),
+          ];
+          return frameElection((i) => Buffer.from(item(pieces, i)), {
+            canvass: 37,
+            checkpoint: 48,
+            end: [38, 40],
+            bodies: [39, 41],
+            first: [42],
+            second: [43],
+            counts: [44, 45, 46, 47],
+          });
+        };
+        await emitFields([
+          pin,
+          hk,
+          packet(cityGroups()),
+          packet(joint(jointShares)),
+          packet(joint(jointShares.slice(0, 1))),
+          packet(joint(jointShares, [0n, 1n])),
+        ]);
+        process.exit(0);
+      }
       if (alternate) {
         // 64–73: omit the optional voting fingerprint and rebuild the
         // subsequent roots, signatures and proofs with fresh test nonces.
@@ -2708,6 +2750,10 @@ if (extra) {
     // West's new ballot and East's original ballot count. The voided
     // West ballot stays out. 98–101: yes α, yes β, no α, no β.
     const both = endAt([voting]);
+    const order = arrayAt(definition, 8, 0, 9).map((option) => item(arrayAt(option), 0));
+    assert.deepEqual(order, ["yes", "no"]);
+    assert.deepEqual(arrayAt(definition, 9, 0, 4), [["city", ["no", "yes"]]]);
+    assert.deepEqual(arrayAt(definition, 9, 1, 4), [["city", ["yes", "no"]]]);
     const aggregate = products(item(parts, 1), item(parts, 2));
     fields.push(both.checkpoint, ...pairBytes(both.end), ...aggregate);
     assert.equal(fields.length, 102);

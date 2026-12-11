@@ -165,6 +165,24 @@ def verify (units : List Token) (minimumGroupSize : Nat)
 
 variable {units : List Token} {minimum : Nat} {counted : List Cell} {groups : List Group}
 
+private theorem guard_accepted {α : Type} (p : Prop) [Decidable p] (mk : p → α) :
+    (if h : p then (pure (mk h) : Check α) else throw "tally.group").isOk = true ↔ p := by
+  split
+  · rename_i h
+    exact ⟨fun _ => h, fun _ => rfl⟩
+  · rename_i hn
+    exact ⟨fun h => by contradiction, fun h => False.elim (hn h)⟩
+
+/-- Holding the counted ballots and their partition fixed, the signed minimum acts
+    only on multi-group publications. Every other grouping check is shared with zero. -/
+theorem verify_minimum_iff (m : Nat) :
+    (verify units m counted groups).isOk = true ↔
+      (verify units 0 counted groups).isOk = true ∧
+      ∀ g ∈ groups, groups.length = 1 ∨ m ≤ g.ballots := by
+  simp only [verify, guard_accepted, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true,
+    decide_eq_true_eq, Nat.zero_le, or_true, and_true, beq_iff_eq]
+  grind
+
 /-- The order used by both checks is the original zero-based unit position. -/
 theorem Checked.rank (v : Checked units minimum counted groups) {i : Nat} {u : Token}
     (atUnit : units[i]? = some u) : (ranks units)[u.val]? = some i := by
