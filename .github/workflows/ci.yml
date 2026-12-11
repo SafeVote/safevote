@@ -252,6 +252,9 @@ jobs:
           echo "BROWSER_BIN=$bin" >> "$GITHUB_ENV"
           # Ubuntu restricts unprivileged user namespaces, which the browser sandbox needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Voter platform unlock and keyless recovery in Chromium
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.chromium.outcome == 'success' }}
+        run: make holder-platform-test
       - name: Hosted Format 2 journey in Chromium on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: SV_ENGINE=chromium make hosted-format2-browser-test postgres-poll-test

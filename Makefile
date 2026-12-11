@@ -895,6 +895,10 @@ run-election-with-voter: poll-assets
 	node scripts/dev/organizer-review.ts --vote --external-second
 
 .PHONY: holder-test
+.PHONY: holder-platform-test
+holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-install
+	node tests/test_platform_device.ts
+
 holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_session.ts
 	node tests/test_holder_transport.ts
