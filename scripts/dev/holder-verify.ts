@@ -18,7 +18,7 @@ interface Reports {
 
 export function holderVerify(
   binary: Uint8Array,
-): Pick<BallotClient, keyof Reports | "verifyObserverHistory"> {
+): Pick<BallotClient, keyof Reports | "assessObserverHistory"> {
   const wasm = snapshot(binary, 16 * 1024 * 1024);
   async function replay<K extends keyof Reports>(
     kind: K,
@@ -42,7 +42,7 @@ export function holderVerify(
     }
   }
   return {
-    verifyObserverHistory: observerCheck(() => createFormat2(wasm)),
+    assessObserverHistory: observerCheck(() => createFormat2(wasm)),
     checkPending(input, saved) {
       return replay("checkPending", input, saved);
     },

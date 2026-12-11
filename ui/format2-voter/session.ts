@@ -1,6 +1,12 @@
 // The host supplies an independently delivered assignment and the device
 // handoff. Only the authenticated presentation may determine the ballot.
-import type { BallotClient, BallotInput, Evidence } from "../../scripts/dev/ballot.ts";
+import { observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
+import type {
+  BallotClient,
+  BallotInput,
+  Evidence,
+  ObserverRecency,
+} from "../../scripts/dev/ballot.ts";
 import type { Head, Pins } from "./transport.ts";
 import { observerInput } from "./observer.ts";
 import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
@@ -41,7 +47,7 @@ export interface State {
         second: "exact" | PendingReport["resolution"];
       };
   comparisonFailed?: true;
-  observer?: "authenticated" | "unavailable";
+  observer?: ObserverRecency | "unavailable";
   recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
@@ -75,10 +81,11 @@ export interface Assignment {
 interface CommonPorts {
   client: Pick<
     BallotClient,
-    "prepare" | "checkPending" | "checkPendingPair" | "verifyObserverHistory"
+    "prepare" | "checkPending" | "checkPendingPair" | "assessObserverHistory"
   >;
   history(file: File): Promise<Uint8Array>;
   observer(file: File): Promise<Uint8Array>;
+  nowSeconds(): number;
   present(input: BallotInput, nextEvidence?: Uint8Array): Promise<Uint8Array>;
   open(file: File, expected: string): Promise<Assignment>;
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
@@ -350,16 +357,25 @@ export function voterSession(
     run(async (epoch) => {
       try {
         let history: Uint8Array;
+        let assessment: ObserverRecency | undefined;
         if (observer) {
           const input = await observerInput(observer.code, () => ports.observer(file));
           if (generation !== epoch) return;
-          // Only public election pins and the observer packet reach the
-          // witness check. The saved ballot stays with the local comparison.
-          const { pin, code } = base.input;
-          await ports.client.verifyObserverHistory(
-            { pin: new Uint8Array(pin), code: new Uint8Array(code) },
+          // Sample the device clock after reading the file. This rehearsal
+          // window applies only to the observer check, never to admission.
+          const packet = observerRecencyPacket(
+            ports.nowSeconds(),
+            24 * 60 * 60,
+            5 * 60,
             input.packet,
           );
+          // Keep the signed ballot private to the subsequent local comparison.
+          const { pin, code } = base.input;
+          assessment = await ports.client.assessObserverHistory(
+            { pin: new Uint8Array(pin), code: new Uint8Array(code) },
+            packet,
+          );
+          check(assessment === "recent" || assessment === "outside-window");
           history = input.history;
         } else {
           const copy = await ports.history(file);
@@ -404,7 +420,7 @@ export function voterSession(
           ...(previous.conflict && { conflict: previous.conflict }),
           ...(previous.recordingCheck && { recordingCheck: previous.recordingCheck }),
           ...(previous.outsideWindow && { outsideWindow: true }),
-          ...(observer && { observer: "authenticated" }),
+          ...(assessment && { observer: assessment }),
           comparison: {
             relation,
             firstDifference,

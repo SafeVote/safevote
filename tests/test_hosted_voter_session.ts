@@ -63,11 +63,13 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
   const casts: unknown[] = [];
   const checks: Pending[] = [];
   const histories: File[] = [];
-  const authentications: Parameters<BallotClient["verifyObserverHistory"]>[] = [];
+  const authentications: Parameters<BallotClient["assessObserverHistory"]>[] = [];
   const pairs: Parameters<BallotClient["checkPendingPair"]>[] = [];
   const gate = Promise.withResolvers<void>();
   const host: {
     failure?: Failure;
+    assessment?: "recent" | "outside-window";
+    now?: number;
     primary?: boolean;
     sameHistory?: boolean;
     castReply?: Uint8Array;
@@ -133,6 +135,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
           }
         );
       },
+      nowSeconds: () => host.now ?? 1800000000,
       async observer(selected) {
         await step("observer");
         return host.localBytes ?? readObserver(selected);
@@ -201,13 +204,14 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
           host.verdict = verdict;
           return verdict;
         },
-        async verifyObserverHistory(scope, bytes) {
+        async assessObserverHistory(scope, bytes) {
           authentications.push(structuredClone([scope, bytes]));
           await step("authenticate");
           // The verifier may transfer or recycle its arguments.
           scope.pin.fill(0);
           scope.code.fill(0);
           bytes.fill(0);
+          return host.assessment ?? "recent";
         },
         async checkPendingPair(first, expected, second) {
           pairs.push(structuredClone([first, expected, second]));
@@ -872,10 +876,14 @@ const observerFile = new File([observerBytes], "observer.svj");
   await setImmediate();
   assert.equal(run.current().phase, "busy");
   assert.deepEqual(run.events.slice(start), ["observer", "authenticate"]);
+  const policy = Buffer.alloc(24);
+  policy.writeBigUInt64BE(1800000000n);
+  policy.writeBigUInt64BE(86400n, 8);
+  policy.writeBigUInt64BE(300n, 16);
   assert.deepEqual(run.authentications, [
     structuredClone([
       { pin: sample.pin, code: sample.code },
-      Buffer.concat([Buffer.from(digest, "hex"), observerBytes]),
+      Buffer.concat([policy, Buffer.from(digest, "hex"), observerBytes]),
     ]),
   ]);
   padded.fill(0);
@@ -892,7 +900,7 @@ const observerFile = new File([observerBytes], "observer.svj");
   assert.deepEqual(checked, {
     ...run.before,
     phase: "conflict",
-    observer: "authenticated",
+    observer: "recent",
     comparison: { relation: "same", firstDifference: null, second: "unresolved" },
   });
   delete run.host.localBytes;
@@ -946,6 +954,13 @@ const observerFile = new File([observerBytes], "observer.svj");
     assert.deepEqual(run.current(), failed);
   }
   assert.equal(run.events.length, calls);
+  for (const now of [-1, 0.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    run.host.now = now;
+    run.actions.compareObserver(observerFile, digest);
+    await setImmediate();
+    assert.deepEqual(run.current(), failed);
+  }
+  delete run.host.now;
   const overlong = Buffer.alloc(10 + 16 * 1024 * 1024 + 1);
   observerBytes.copy(overlong);
   for (const bytes of [
@@ -981,11 +996,12 @@ const observerFile = new File([observerBytes], "observer.svj");
   run.pair.relation = "fork";
   run.pair.firstDifference = size;
   run.pair.second.root = "ac".repeat(32);
+  run.host.assessment = "outside-window";
   run.actions.compareObserver(observerFile, digest);
   await setImmediate();
   assert.deepEqual(run.current(), {
     ...run.before,
-    observer: "authenticated",
+    observer: "outside-window",
     comparison: { relation: "fork", firstDifference: size, second: "changed" },
   });
   const before = run.events.length;

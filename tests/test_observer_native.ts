@@ -5,7 +5,7 @@ import { hash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verifyObserverHistory } from "../clients/typescript/safevote.ts";
+import { assessObserverHistory, verifyObserverHistory } from "../clients/typescript/safevote.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
@@ -266,6 +266,43 @@ async function checkClient(example: ObserverCase) {
     ] as const) {
       reply(stdout, status, diagnostic);
       await assert.rejects(run(), failure);
+    }
+    // The time check has the same process boundary but a distinct packet
+    // and success vocabulary. A reply for either operation cannot cross over.
+    const policy = Buffer.alloc(24);
+    policy.writeBigUInt64BE(1800000009n);
+    policy.writeBigUInt64BE(60n, 8);
+    policy.writeBigUInt64BE(5n, 16);
+    const timed = Buffer.concat([policy, packet]);
+    const assess = (input = timed, mode: "test" | "live" = "test") =>
+      assessObserverHistory(child, mode, pin, code, input);
+    const recent = '{"check":"recent"}\n';
+    const outside = '{"check":"outside-window"}\n';
+    reply(recent, 0);
+    const copy = Buffer.from(timed);
+    const assessment = assess(copy);
+    copy.fill(0);
+    assert.equal(Buffer.from(await assessment).toString(), recent.slice(0, -1));
+    assert.equal(
+      readFileSync(path("args"), "ascii"),
+      ["assess-observer-history", "test", example.definition, example.election, ""].join("\n"),
+    );
+    assert(readFileSync(path("input")).equals(timed));
+    await assert.rejects(run(), failure);
+    await assert.rejects(assess(timed.subarray(24)), failure);
+    await assert.rejects(assess(timed, "live"), failure);
+    assert.equal(readFileSync(path("input")).length, 0);
+    reply(outside, 0);
+    assert.equal(Buffer.from(await assess()).toString(), outside.slice(0, -1));
+    for (const [stdout, status] of [
+      [success, 0],
+      [recent, 1],
+      [recent + outside, 0],
+      [outside.slice(0, -1), 0],
+      [refusal, 0],
+    ] as const) {
+      reply(stdout, status);
+      await assert.rejects(assess(), failure);
     }
     assert(packet.equals(example.input));
   } finally {

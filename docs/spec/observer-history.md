@@ -51,6 +51,44 @@ code. Success prints `{"check":"authenticated"}` and exits 0. Failure prints
 [Wasm API](../../wasm/format2.ts) takes the two pins and request as separate
 byte arrays in `verifyObserverHistory("test", pin, code, request)`.
 
+## Check recency
+
+Use `safevote assess-observer-history test PIN CODE` to authenticate the
+same file and check its signed times. Choose a clock and tolerances
+independently of the bundle. Prepend 24 bytes to the verification request
+on stdin. The file and its signatures stay unchanged.
+
+```text
+assessment = u64(now) || u64(maxAge) || u64(futureSkew) || request
+```
+
+Each `u64` is an unsigned eight-byte big-endian integer in the range
+0 through 2⁵³ − 1. Supply `now` in whole POSIX seconds and the two
+tolerances in seconds. The assessment limit is 16,785,472 bytes.
+The verifier refuses an overlong assessment with `limits.exceeded`, a
+truncated policy with `invalid-wire` and an integer above 2⁵³ − 1 with
+`invalid-arguments` before checking the remaining request.
+The [window](../../SafeVote/Log/Recency.lean) includes both endpoints
+`[max(0, now − maxAge), min(2⁵³ − 1, now + futureSkew)]`.
+
+After authentication, the command exits 0 and prints one JSON line.
+
+| Result | Meaning |
+| --- | --- |
+| `{"check":"recent"}` | The observer’s signed `collectedAt` and the signed times of at least the required number of distinct witnesses on the SVA1 checkpoint fall in that same window. |
+| `{"check":"outside-window"}` | The collection time lies outside the window or too few witnesses signed within it. A valid collection date before 1970 always gives this result. |
+
+An extra older signature cannot veto a recent quorum. The intake signature
+must verify, but its time need not fall in the window. A new collection
+time cannot make an old witness quorum recent.
+Authentication failures remain refusals and yield no assessment.
+
+[Node](../../clients/typescript/safevote.ts) accepts the same packed input
+in `await assessObserverHistory(executable, "test", pin, code, assessment)`.
+The [Wasm worker and direct client](../../wasm/README.md#authenticate-an-observers-copy)
+omit the executable argument. Both APIs return UTF-8 bytes without the CLI
+newline.
+
 ## Canonical statement and envelope
 
 The signed statement is one compact ASCII JSON object followed by exactly
@@ -115,9 +153,11 @@ ends with LF. The resulting armor occupies 326 bytes before JSON escaping.
 The [native cases](../../tests/test_observer_native.ts) exercise these
 checks with OpenSSH signatures over witnessed test histories.
 
-A valid signature authenticates the observer’s **claim** about the source
-and collection time. It cannot establish freshness, independent custody
-or which ballot counted. The [voter session](../../ui/format2-voter/session.ts)
-uses the authenticated history in a separate [local comparison](submission-wire.md#compare-two-histories-after-an-interrupted-submission).
-Keep the saved packet private. A comparison alone cannot clear it, issue a
-receipt, authorize another vote or resolve a fork.
+The [voter session](../../ui/format2-voter/session.ts) uses the device clock
+at check time, a maximum age of 86,400 seconds and a future allowance of
+300 seconds. It [compares both histories locally](submission-wire.md#compare-two-histories-after-an-interrupted-submission)
+for either authenticated result. The observer signs a claim about the source
+and collection time. Even a recent quorum cannot establish clock accuracy,
+independent custody or the absence of a newer history. Keep the saved packet
+private. Neither the time check nor the comparison clears it, issues a
+receipt, authorizes another ballot or resolves a fork.

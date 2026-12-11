@@ -27,13 +27,16 @@ from the open policy questions below.
    those exact bytes. Provision the expected identity, source and allowed
    signing key independently. In the browser or voter terminal, obtain the
    [observer code](observer-history.md) from a separate trusted source.
-   Open the signed `.svj` file with that code. Lean checks the signature
-   and the exact history before the local comparison. A plain `.sva`
-   copy leaves its source unconfirmed. A failed signature check stops
-   the signed import and lets the voter correct the code or file.
+   Open the signed `.svj` file with that code. A failed signature check
+   stops the import. A plain `.sva` copy leaves its source unconfirmed.
    Keep the observer’s journal under separate control.
-   Two downloads from the same operator cannot establish
-   independence. A signed checkpoint alone cannot establish freshness.
+4. The browser and terminal [check the signed times](observer-history.md#check-recency)
+   against the device clock. The collection time and a witness quorum must
+   fall between 24 hours ago and five minutes ahead to qualify as recent.
+   Compare the service history with the authenticated copy in either case.
+   If the times fall outside the window, check the clock and request a newer
+   copy. Preserve any disagreement. Recency cannot establish independence,
+   rule out a later entry or authorize another ballot.
 
 ## What the evidence permits
 

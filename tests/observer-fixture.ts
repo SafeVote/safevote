@@ -9,7 +9,6 @@ const script = join(import.meta.dirname, "..", "scripts", "observer_history.py")
 const namespace = "safevote-observer-history-v1";
 const identity = "observer@example.test";
 const source = "observer-west";
-const collectedAt = "2026-04-03T08:09:10Z";
 const key = "observer";
 interface ObserverKey {
   code: string;
@@ -43,6 +42,7 @@ export interface ObserverFixture extends ObserverKey {
 export function observerFixture(
   pins: { definition: string; election: string },
   history: Uint8Array,
+  collectedAt = "2026-04-03T08:09:10Z",
 ): ObserverFixture {
   return temporaryKey((cwd, observer) => {
     writeFileSync(

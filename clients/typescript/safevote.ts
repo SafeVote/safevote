@@ -1,5 +1,6 @@
 import {
   observerCodeBytes, observerLimit, observerReplyLimit, observerShape, observerResponse,
+  observerRecencyLimit, observerRecencyShape, observerRecencyResponse,
 } from "./observer-input.ts";
 import { execFile } from "node:child_process";
 import {
@@ -226,24 +227,37 @@ export async function verifyObserverHistory(
     observerCodeBytes + observerLimit, observerReplyLimit, observerShape, observerResponse);
 }
 
+/** Authenticate an observer packet and check the caller's time window.
+ * Prefix the trust code and SVJ1 bytes with now, maximum age and future
+ * skew in seconds, each encoded as an unsigned big-endian 64-bit integer. */
+export async function assessObserverHistory(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "assess-observer-history",
+    observerRecencyLimit, observerReplyLimit, observerRecencyShape, observerRecencyResponse);
+}
+
 async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history", limit: number, replyLimit: number,
+  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history",
+  limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
 ): Promise<Uint8Array> {
+  const observer = command === "verify-observer-history" || command === "assess-observer-history";
   if ((mode !== "test" && mode !== "live") ||
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
       !(input instanceof Uint8Array) || input.byteLength > limit)
-    throw RangeError(command === "verify-observer-history" ? "invalid observer input" : "invalid pending input");
+    throw RangeError(observer ? "invalid observer input" : "invalid pending input");
   const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, 32).toString("hex");
   const args = [command, mode, hex(definitionPin), hex(electionCode)];
   const request = Buffer.from(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
   try {
     const shape = describe(mode, request);
     return await new Promise<Uint8Array>((resolve, reject) => {
-      const fail = () => reject(Error(command === "verify-observer-history" ? "observer-verifier-failure" : "pending-verifier-failure"));
+      const fail = () => reject(Error(observer ? "observer-verifier-failure" : "pending-verifier-failure"));
       const child = execFile(executable, args, {
         env: {}, encoding: "buffer", timeout: 120000, maxBuffer: replyLimit + 1,
       }, (error, stdout, stderr) => {
@@ -256,9 +270,9 @@ async function framedCheck<S>(
       });
       if (!child.stdin) return fail();
       child.stdin.on("error", fail);
-      // The observer command rejects live mode before reading stdin. A large
+      // Both observer commands reject live mode before reading stdin. A large
       // write could race its refusal and turn a valid verdict into EPIPE.
-      child.stdin.end(command === "verify-observer-history" && mode === "live" ? undefined : request);
+      child.stdin.end(observer && mode === "live" ? undefined : request);
     });
   } finally {
     request.fill(0);

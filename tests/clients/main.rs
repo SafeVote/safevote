@@ -6,7 +6,8 @@ fn main() {
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
     let opening = std::env::var_os("SAFEVOTE_TEST_OPENING");
-    let observer = std::env::var_os("SAFEVOTE_TEST_OBSERVER");
+    let recency = std::env::var_os("SAFEVOTE_TEST_OBSERVER_RECENCY");
+    let observer = recency.clone().or_else(|| std::env::var_os("SAFEVOTE_TEST_OBSERVER"));
     let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
     let pending_pair = std::env::var_os("SAFEVOTE_TEST_PENDING_PAIR");
     let pending = pending_pair.clone().or_else(|| std::env::var_os("SAFEVOTE_TEST_PENDING"));
@@ -57,6 +58,8 @@ fn main() {
             safevote::verify_amended_ballot
         } else if opening.is_some() {
             safevote::verify_opening
+        } else if recency.is_some() {
+            safevote::assess_observer_history
         } else if observer.is_some() {
             safevote::verify_observer_history
         } else if admissions.is_some() {
@@ -91,7 +94,7 @@ fn main() {
             }
             let packet_limit = 16 * 1024 * 1024;
             let limit = if observer.is_some() {
-                32 + 8 + 8192 + packet_limit
+                32 + 8 + 8192 + packet_limit + if recency.is_some() { 24 } else { 0 }
             } else if pending_pair.is_some() {
                 76 + 3 * packet_limit
             } else if pending.is_some() {

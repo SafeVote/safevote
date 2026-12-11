@@ -169,6 +169,8 @@ python3 -IB scripts/observer_history.py bundle "$DEFINITION" "$ELECTION" "$OBSER
 
 The bundle command checks the witnessed history in Lean and the observer signature against the local policy. It packages the exact signed statement and history together. Send only `observer.svj` to the voter. When comparison is available, choose **Compare an observer’s signed record** on the voter page or `observer` in the voter terminal. Enter the separately obtained code, then select the bundle. If verification fails, keep the saved ballot and confirm the code and file with the observer.
 
+**Check the signed times.** The voter page and terminal [assess recency](spec/observer-history.md#check-recency) against the device clock. Both the collection time and a quorum of witness times must fall between 24 hours ago and five minutes ahead. A new export can still contain an older checkpoint. If the times fall outside that window, check the device clock and ask for a recent copy. Keep the original for comparison, especially if its entries disagree with the service.
+
 **Verify a separate pair of files.** A reviewer who receives `history.sva` and `observer.json` in `IN` can check them against their own pins, identity, source and policy. Use `verify` to extract just the checked history for a raw-file comparison. Keep the statement with the original history as evidence of its source.
 
 ```sh
@@ -177,7 +179,7 @@ python3 -IB scripts/observer_history.py verify "$DEFINITION" "$ELECTION" "$OBSER
   "$POLICY" "$IN/history.sva" "$IN/observer.json" "$CHECKED/history.sva"
 ```
 
-Each file-writing command requires a new output name in a private directory. The signature binds the observer and source, both election identifiers, test mode, claimed collection time, checkpoint size and root, byte count and SHA-256 of the complete file. The time is the observer’s statement. The exchange cannot establish how current the record is, who controls the archive, whether voting has closed or which ballots counted.
+Each file-writing command requires a new output name in a private directory. The signature binds the observer and source, both election identifiers, test mode, claimed collection time, checkpoint size and root, byte count and SHA-256 of the complete file. Even a recent bundle cannot establish that the observer saw the latest record, who controls the archive, whether voting has closed or which ballots counted.
 
 ### Compare stopped copies
 

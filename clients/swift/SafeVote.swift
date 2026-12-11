@@ -53,6 +53,15 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_observer_history_v1)
     }
 
+    /// Test mode only. Prepend now, maximum age and future skew in seconds
+    /// (three big-endian UInt64 values) to the observer verification request.
+    /// Each value must be at most 2^53 - 1. Recency covers both the signed
+    /// collection time and a witness quorum. A newer record may still exist.
+    public static func assessObserverHistory(mode: Mode, definitionPin: Data, electionCode: Data,
+                                              evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_assess_observer_history_v1)
+    }
+
     /// Test mode only. Compare the saved submission with a witnessed history
     /// using the check-pending wire format. Keep the request on the device.
     /// Only "exact" establishes recording at the saved position in this view.

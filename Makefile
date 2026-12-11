@@ -560,7 +560,9 @@ wasm-draft-test: wasm-draft browser-install
 .PHONY: format2-operator-test
 format2-operator-test: poll-cli
 	"$(LAKE)" build safevote-sig
+	"$(LAKE)" env lean --run tests/ObserverTime.lean
 	node tests/test_observer_native.ts
+	node tests/test_observer_recency.ts
 	node tests/test_signing_inputs.ts
 	node tests/test_device_signing_input.ts
 	node tests/test_signing.ts

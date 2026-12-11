@@ -16,6 +16,7 @@ class SafeVote:
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
             self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
             self._lib.safevote_check_pending_pair_v1, self._lib.safevote_verify_observer_history_v1,
+            self._lib.safevote_assess_observer_history_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -112,6 +113,17 @@ class SafeVote:
         independence. Live mode returns 'refuse invalid-arguments'.
         """
         return self._verify(self._lib.safevote_verify_observer_history_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def assess_observer_history(self, mode: str, definition_pin: bytes, election_code: bytes,
+                                evidence: bytes) -> bytes:
+        """Authenticate an observer history and check the supplied time window.
+
+        Prefix the verify_observer_history packet with now, maximum age and
+        future skew in seconds as three unsigned big-endian 64-bit integers.
+        Returns a recent or outside-window JSON check, or a refusal.
+        """
+        return self._verify(self._lib.safevote_assess_observer_history_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_canvass(self, mode: str, definition_pin: bytes, election_code: bytes,

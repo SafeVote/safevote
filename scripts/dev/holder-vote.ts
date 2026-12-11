@@ -95,6 +95,7 @@ export async function runHolderVote(options: Options): Promise<void> {
   const ports: HolderPorts = {
     ...service,
     observer: readObserver,
+    nowSeconds: () => Math.floor(Date.now() / 1000),
     history: async (copy) => new Uint8Array(await copy.arrayBuffer()),
     open: (source, code) =>
       openHolderAssignment(source, code, folder, !!device && !options.existingSlot),

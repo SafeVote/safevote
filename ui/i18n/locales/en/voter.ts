@@ -68,8 +68,12 @@ export const en = {
   observerUnavailable:
     "We couldn’t verify this record with that code. Check the code and file with the observer, then try again.",
   observerVerified: "The observer’s signature matches the code you entered.",
+  "observer.recent": "Recent.",
+  "observer.outside-window": "Outside the time window.",
+  observerWindow:
+    "We checked when the observer collected this copy and when enough witnesses signed it. Both times must fall between 24 hours before and 5 minutes after the check, according to this device’s clock.",
   observerLimits:
-    "The signature alone can’t tell you whether the observer is independent or the record is up to date.",
+    "This check can’t tell you whether the observer is independent or whether this is the latest record. It doesn’t authorize another vote.",
   compareUnavailable: "We couldn’t compare that file. Check the file and try again.",
   compareKept: "The previous comparison is still shown.",
   compareFirst: "From the voting service",

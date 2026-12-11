@@ -456,6 +456,7 @@ async function race(
         const { code, bundle, identity, source, collectedAt } = observerFixture(
           pins,
           opening.history,
+          new Date().toISOString().slice(0, 19) + "Z",
         );
         const wrong = (code[0] === "0" ? "1" : "0") + code.slice(1);
         const input = first.getByTestId("observer-code");
@@ -499,6 +500,7 @@ async function race(
         await checkPage(first, "observer file rejected");
         await select(code, bundle);
         await result.waitFor();
+        assert(await result.getByTestId("observer-recent").isVisible());
         await focused("comparison-second-shorter");
         const heading = conflict.getByTestId("comparison-second-shorter");
         assert.equal(await heading.getAttribute("aria-describedby"), "observer-result");
@@ -510,13 +512,34 @@ async function race(
           assert(!(await conflict.innerText()).includes(value));
         await unchanged();
         await switchLanguage(first, "es", "conflict");
-        assert((await result.innerText()).includes(voterCatalogues.es.observerVerified));
+        const spanish = await result.innerText();
+        for (const key of [
+          "observerVerified",
+          "observer.recent",
+          "observerWindow",
+          "observerLimits",
+        ] as const)
+          assert(spanish.includes(voterCatalogues.es[key]));
         await checkPage(first, "Spanish authenticated observer comparison");
-        await tabTo("checkpoint-options");
-        await tabTo("compare-history");
-        await tabTo("observer-options");
-        await first.keyboard.press("Space");
-        await tabTo("observer-code");
+        async function anotherObserver() {
+          await tabTo("checkpoint-options");
+          await tabTo("compare-history");
+          await tabTo("observer-options");
+          await first.keyboard.press("Space");
+          await tabTo("observer-code");
+        }
+        // A correctly signed older copy still corroborates the same prefix.
+        await anotherObserver();
+        const older = observerFixture(pins, opening.history, "2001-01-01T00:00:00Z");
+        await select(older.code, older.bundle);
+        const outside = result.getByTestId("observer-outside-window");
+        await outside.waitFor();
+        assert.equal(await outside.innerText(), voterCatalogues.es["observer.outside-window"]);
+        await focused("comparison-second-shorter");
+        assert(await conflict.getByTestId("second-unresolved").isVisible());
+        assert.equal(await first.getByTestId("retry").count(), 0);
+        await unchanged();
+        await anotherObserver();
         await rejected(wrong, bundle);
         assert((await failure.innerText()).includes(voterCatalogues.es.compareKept));
         assert(await heading.isVisible());

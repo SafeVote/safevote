@@ -135,9 +135,4 @@ def extension (mode : UInt32) (input : ByteArray) : String :=
 def tally (mode : UInt32) (input : ByteArray) : String :=
   Format2.TallyReport.reply mode input
 
-/-- Two public pins precede the independently supplied observer code and SVJ1. -/
-@[export sv_format2_observer_history]
-def observerHistory (mode : UInt32) (input : ByteArray) : String :=
-  Format2.ObserverHistory.reply mode input
-
 end SafeVote.BrowserFormat2

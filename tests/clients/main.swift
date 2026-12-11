@@ -8,6 +8,7 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_AMENDED_BALLOT", SafeVote.verifyAmendedBallot),
     ("SAFEVOTE_TEST_ADMISSIONS", SafeVote.verifyAdmissions),
     ("SAFEVOTE_TEST_OBSERVER", SafeVote.verifyObserverHistory),
+    ("SAFEVOTE_TEST_OBSERVER_RECENCY", SafeVote.assessObserverHistory),
     ("SAFEVOTE_TEST_PENDING", SafeVote.checkPending),
     ("SAFEVOTE_TEST_PENDING_PAIR", SafeVote.checkPendingPair),
     ("SAFEVOTE_TEST_OPENING", SafeVote.verifyOpening),
@@ -66,7 +67,8 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
     let evidence = try Data(contentsOf: base.appendingPathComponent("evidence.bin"))
     response = try verify(.test, pin, code, evidence)
-    let observer = variable == "SAFEVOTE_TEST_OBSERVER"
+    let recency = variable == "SAFEVOTE_TEST_OBSERVER_RECENCY"
+    let observer = recency || variable == "SAFEVOTE_TEST_OBSERVER"
     let pair = variable == "SAFEVOTE_TEST_PENDING_PAIR"
     let pending = pair || variable == "SAFEVOTE_TEST_PENDING"
     if !response.starts(with: "refuse ".utf8) &&
@@ -82,7 +84,7 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
             ? "refuse invalid-arguments" : "refuse definition.invalid"
         precondition(live == Data(expected.utf8))
         let packetLimit = 16 * 1024 * 1024
-        let limit = observer ? packetLimit + 8232 :
+        let limit = observer ? packetLimit + 8232 + (recency ? 24 : 0) :
             pair ? 76 + 3 * packetLimit : pending ? 72 + 2 * packetLimit : packetLimit
         let malformed = try verify(.test, pin, code, Data(count: limit))
         precondition(malformed == Data("refuse invalid-wire".utf8))

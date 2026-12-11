@@ -133,7 +133,16 @@ export const ObserverVerified: Story = {
     phase: "conflict",
     conflict: "displaced",
     comparison: { relation: "same", firstDifference: null, second: "displaced" },
-    observer: "authenticated",
+    observer: "recent",
+  }),
+};
+export const ObserverOutsideWindow: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    conflict: "displaced",
+    comparison: { relation: "fork", firstDifference: 7, second: "exact" },
+    observer: "outside-window",
   }),
 };
 export const SameEntries: Story = {

@@ -196,7 +196,9 @@ If `check` finds a signed history that leaves the ballot unconfirmed, you can co
 - **`compare`** — Enter the path to a voting history (`.sva`). The terminal checks the election signatures. The source of the file remains unconfirmed.
 - **`observer`** — Get the [observer code](hosting.md#authenticate-an-observers-copy) through a separate trusted channel. Enter the code first, then the path to the signed bundle (`.svj`). The terminal also checks the observer’s signature against that code. If the check fails, confirm the code and bundle with the observer before trying again.
 
-The terminal shows what each record says about your ballot. A signature alone cannot establish that a copy is current. Neither comparison sends your ballot, issues a receipt or clears your saved ballot.
+The terminal marks a signed bundle as recent if the observer collected it and enough witnesses signed the record between 24 hours ago and five minutes ahead, according to your device clock. If the copy falls outside that window, check your clock and ask the observer for a newer copy.
+
+The terminal compares both records even if the bundle falls outside the window. A recent copy can still miss a later entry. Neither comparison sends your ballot, issues a receipt, clears your saved ballot or authorizes another vote.
 
 If the histories disagree, keep the second file and the first history saved as `disputed-<id>.sva` in your private folder. Note the first differing position. Contact the organizer before taking further action. Keep the assignment and retry database private.
 

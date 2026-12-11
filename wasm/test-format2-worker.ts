@@ -154,21 +154,31 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         new DataView(observer.buffer).setUint32(36, 2);
         observer.set(new TextEncoder().encode("{}SVA1"), 40);
         const authenticated = '{"check":"authenticated"}';
-        for (const [mode, packet, reply] of [
-          ["test", observer.subarray(0, 42), authenticated],
-          ["live", observer, authenticated],
-          ["test", observer, '{"check":"authenticated","extra":true}'],
-          ["test", observer, authenticated + "\n"],
+        const timed = new Uint8Array(24 + observer.length);
+        timed.set(observer, 24);
+        const overflow = timed.slice();
+        new DataView(overflow.buffer).setBigUint64(8, 1n << 53n);
+        const recent = '{"check":"recent"}';
+        const outside = '{"check":"outside-window"}';
+        for (const [method, mode, packet, reply] of [
+          ["verifyObserverHistory", "test", observer.subarray(0, 42), authenticated],
+          ["verifyObserverHistory", "live", observer, authenticated],
+          ["verifyObserverHistory", "test", observer, '{"check":"authenticated","extra":true}'],
+          ["verifyObserverHistory", "test", observer, authenticated + "\n"],
+          ["verifyObserverHistory", "test", observer, recent],
+          ["assessObserverHistory", "test", timed, authenticated],
+          ["assessObserverHistory", "test", timed, '{"check":"recent","extra":true}'],
+          ["assessObserverHistory", "test", timed, outside + "\n"],
+          ["assessObserverHistory", "test", timed.subarray(0, -1), recent],
+          ["assessObserverHistory", "test", overflow, outside],
+          ["assessObserverHistory", "live", timed, recent],
         ] as const) {
           const badObserver = await open(
             binary,
             `onmessage = ({data}) => postMessage({id:data.id,
           value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode(${JSON.stringify(reply)})})`,
           );
-          await expect(
-            badObserver.verifyObserverHistory(mode, digest, digest, packet),
-            "wasm-reply",
-          );
+          await expect(badObserver[method](mode, digest, digest, packet), "wasm-reply");
           await expect(badObserver.check("item", limits, input), "wasm-closed");
         }
         const badOpening = await open(

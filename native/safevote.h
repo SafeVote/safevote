@@ -14,6 +14,7 @@ extern "C" {
 #define SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1 50331724
 #define SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1 640
 #define SAFEVOTE_MAX_OBSERVER_HISTORY_BYTES_V1 16785448
+#define SAFEVOTE_MAX_OBSERVER_RECENCY_BYTES_V1 16785472
 #define SAFEVOTE_MAX_OBSERVER_HISTORY_RESPONSE_BYTES_V1 135
 #define SAFEVOTE_REVIEW_POLICY_BYTES_V1 29
 #define SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1 4191
@@ -123,6 +124,15 @@ int safevote_check_pending_pair_v1(uint32_t mode,
    safevote_check_pending_pair_v1. The reply is {"check":"authenticated"}
    or "refuse <code>". Mode 1 returns a Lean refusal. */
 int safevote_verify_observer_history_v1(uint32_t mode,
+                                        const uint8_t *definition_pin, size_t definition_pin_len,
+                                        const uint8_t *election_code, size_t election_code_len,
+                                        const uint8_t *evidence, size_t evidence_len,
+                                        uint8_t **response, size_t *response_len);
+
+/* Prefix the trusted code and SVJ1 file with three big-endian uint64 values
+   in seconds (now, maximum age, future skew). Same ownership and mode rules.
+   Returns {"check":"recent"}, {"check":"outside-window"} or "refuse <code>". */
+int safevote_assess_observer_history_v1(uint32_t mode,
                                         const uint8_t *definition_pin, size_t definition_pin_len,
                                         const uint8_t *election_code, size_t election_code_len,
                                         const uint8_t *evidence, size_t evidence_len,

@@ -37,7 +37,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | window | opening | countKey | deviceAssignment | pending | pendingPair | observerHistory
+  | disposition | operation | window | opening | countKey | deviceAssignment | pending | pendingPair | observerHistory | observerRecency
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -63,6 +63,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .sum op => SumCommand.limit op
     | .reissue propose => Reissue.maxBytes propose
     | .observerHistory => ObserverHistory.maxBytes
+    | .observerRecency => ObserverHistory.maxAssessmentBytes
     | .pending => Pending.maxBytes
     | .pendingPair => Pending.maxPairBytes
     | .appendBallot => Recording.maxBytes
@@ -84,6 +85,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .sum op => SumCommand.check op mode definitionPin electionCode evidence
     | .reissue propose => Reissue.check mode definitionPin electionCode evidence propose
     | .observerHistory => ObserverHistory.check mode definitionPin electionCode evidence
+    | .observerRecency => ObserverHistory.assess mode definitionPin electionCode evidence
     | .pending => Pending.check mode definitionPin electionCode evidence
     | .pendingPair => Pending.checkPair mode definitionPin electionCode evidence
     | .appendBallot => Recording.check mode definitionPin electionCode evidence
@@ -130,10 +132,10 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match ClockCommand.decideTime (← readRequest input ClockCommand.limit) with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
-    if op == "verify-observer-history" then
+    if op == "verify-observer-history" || op == "assess-observer-history" then
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1
-      return ← verify input rest .observerHistory
+      return ← verify input rest (if op == "assess-observer-history" then .observerRecency else .observerHistory)
     if op == "check-device-assignment" then
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1

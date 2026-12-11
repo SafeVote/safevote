@@ -51,6 +51,7 @@ const { admission, disputedHistory, ...session } = voterSession(
     },
     open: readAssignment,
     observer: readObserver,
+    nowSeconds: () => Math.floor(Date.now() / 1000),
     current: readHead,
     cast: castBallot,
     download,

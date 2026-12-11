@@ -18,6 +18,9 @@ import {
 } from "../clients/typescript/pending-response.ts";
 import {
   observerCodeBytes,
+  observerRecencyLimit,
+  observerRecencyShape,
+  observerRecencyResponse as checkedObserverRecency,
   observerShape,
   observerReplyLimit,
   observerResponse as checkedObserver,
@@ -296,10 +299,18 @@ export const observerInput: FramedInput<boolean> = framedInput(
   observerCodeBytes + observerLimit,
   observerShape,
 );
+export const observerRecencyInput: FramedInput<boolean> = framedInput(
+  observerRecencyLimit,
+  observerRecencyShape,
+);
 export { observerReplyLimit };
 export const observerResponse: FramedResponse<boolean> = framedResponse(
   observerReplyLimit,
   checkedObserver,
+);
+export const observerRecencyResponse: FramedResponse<boolean> = framedResponse(
+  observerReplyLimit,
+  checkedObserverRecency,
 );
 
 export function recordedInput(

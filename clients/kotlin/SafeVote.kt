@@ -40,6 +40,14 @@ object SafeVote {
                                          evidence: ByteArray): ByteArray =
         verifyObserverHistoryNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Test mode only. Prepend now, maximum age and future skew in seconds
+     * (three unsigned big-endian 64-bit values) to the observer verification request.
+     * Each value must be at most 2^53 - 1. Recency covers both the signed
+     * collection time and a witness quorum. A newer record may still exist. */
+    @JvmStatic fun assessObserverHistory(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                         evidence: ByteArray): ByteArray =
+        assessObserverHistoryNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Test mode only. Compare a private saved submission with a witnessed history
      * locally. The JSON status describes only the saved position in that history.
      * Keep the request on the voter’s device. */
@@ -145,6 +153,9 @@ object SafeVote {
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyObserverHistoryNative(mode: Int, definitionPin: ByteArray,
+                                                                electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun assessObserverHistoryNative(mode: Int, definitionPin: ByteArray,
                                                                 electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun checkPendingNative(mode: Int, definitionPin: ByteArray,

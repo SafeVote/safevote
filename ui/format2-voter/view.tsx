@@ -192,6 +192,10 @@ function comparisonOf(state: State) {
 function Findings(props: Localized & { state: State }): JSX.Element {
   const t = translator(props);
   const comparison = () => comparisonOf(props.state);
+  const freshness = () => {
+    const status = props.state.observer;
+    return status === "unavailable" ? undefined : status;
+  };
   const first = () => {
     const check = props.state.recordingCheck;
     return check === "pending" || check === "occupied"
@@ -212,7 +216,7 @@ function Findings(props: Localized & { state: State }): JSX.Element {
                   result.relation === "fork" &&
                     result.firstDifference !== null &&
                     "comparison-difference",
-                  props.state.observer === "authenticated" && "observer-result",
+                  freshness() && "observer-result",
                 ]
                   .filter(Boolean)
                   .join(" ") || undefined
@@ -227,13 +231,19 @@ function Findings(props: Localized & { state: State }): JSX.Element {
                 {t("zeroBased")}
               </span>
             </Show>
-            <Show
-              when={props.state.observer === "authenticated"}
-              fallback={<p>{t("compareLimits")}</p>}
-            >
-              <p id="observer-result" data-testid="observer-authenticated">
-                <strong>{t("observerVerified")}</strong> {t("observerLimits")}
-              </p>
+            <Show keyed when={freshness()} fallback={<p>{t("compareLimits")}</p>}>
+              {(status) => (
+                <div id="observer-result" data-testid="observer-authenticated" class="grid gap-2">
+                  <p>{t("observerVerified")}</p>
+                  <p>
+                    <strong data-testid={`observer-${status}`}>
+                      {t(`observer.${status}` as const)}
+                    </strong>{" "}
+                    {t("observerWindow")}
+                  </p>
+                  <p>{t("observerLimits")}</p>
+                </div>
+              )}
             </Show>
           </div>
         )}

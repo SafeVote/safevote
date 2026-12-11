@@ -39,6 +39,8 @@ import {
   reviewInput,
   packetInput,
   observerInput,
+  observerRecencyInput,
+  observerRecencyResponse,
   observerResponse,
   pendingInput,
   pendingPairInput,
@@ -71,6 +73,7 @@ export type Job =
         | "pending"
         | "pending-pair"
         | "observer-history"
+        | "observer-recency"
         | "opening"
         | "admissions"
         | "amended-canvass"
@@ -401,6 +404,15 @@ export async function createFormat2Worker(
       return request(
         { kind: "observer-history", mode, bytes },
         (value) => observerResponse(value, shape),
+        [bytes.buffer],
+      );
+    },
+    async assessObserverHistory(mode, definitionPin, electionCode, input) {
+      available();
+      const { bytes, shape } = observerRecencyInput(mode, definitionPin, electionCode, input);
+      return request(
+        { kind: "observer-recency", mode, bytes },
+        (value) => observerRecencyResponse(value, shape),
         [bytes.buffer],
       );
     },

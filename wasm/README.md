@@ -350,24 +350,34 @@ as the native clients, including 17 signed reports and seven refusals.
 
 ### Authenticate an observer’s copy
 
-Before comparing a second history, call
-`await verifier.verifyObserverHistory("test", pin, code, input)` on the worker.
-The direct client returns the same owned UTF-8 bytes synchronously. This
-check supports test elections only.
+The direct client and worker support two test-mode checks. Supply the
+definition pin and election code as separate 32-byte arrays. For `input`,
+prepend the **32 raw bytes of the independently trusted observer code** to the
+complete [SVJ1 bundle](../docs/spec/observer-history.md). Keep the saved
+ballot and tracker out of both requests.
 
-Supply the definition pin and election code as separate 32-byte arrays.
-For `input`, prepend the **32 raw bytes of the independently trusted observer
-code** to the complete [SVJ1 bundle](../docs/spec/observer-history.md).
-The bundle holds a signed statement of up to 8,192 bytes and a witnessed
-SVA1 history of up to 16 MiB. Keep the saved ballot and tracker out of
-this request.
+- To authenticate a historical copy, call
+  `await verifier.verifyObserverHistory("test", pin, code, input)`.
+  Success returns `{"check":"authenticated"}`.
+- To authenticate the copy and [check its signed times](../docs/spec/observer-history.md#check-recency),
+  prepend the current POSIX time, maximum age and permitted clock lead to
+  `input`, in that order. Encode each value in seconds as an unsigned
+  64-bit big-endian integer.
+  The [packet helper](../clients/typescript/observer-input.ts) builds this
+  request. The voter page uses the following window.
 
-Only `{"check":"authenticated"}` confirms the observer’s signature and
-the election evidence. Use the exact enclosed SVA1 from that same snapshot
-for the local comparison below. On `refuse <code>` or a worker error,
-keep the saved ballot and the first finding. The signature authenticates
-the observer’s claim about where and when the history was collected.
-Freshness and independent custody still need separate checks.
+```ts
+const packet = observerRecencyPacket(Math.floor(Date.now() / 1000), 86400, 300, input);
+const reply = await verifier.assessObserverHistory("test", pin, code, packet);
+```
+
+The worker resolves to owned UTF-8 bytes. The direct client returns the
+same bytes synchronously. A timed reply of `{"check":"recent"}` means both
+the collection time and a witness quorum fall inside the window. A reply of
+`{"check":"outside-window"}` still authenticates the copy. Compare the
+enclosed SVA1 from that same snapshot in either case. A time check cannot
+rule out a newer history or resolve a conflict. On `refuse <code>` or a
+worker error, keep the saved ballot and the first finding.
 
 ### Compare two witnessed histories
 

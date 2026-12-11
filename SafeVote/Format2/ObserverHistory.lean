@@ -1,11 +1,15 @@
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.ObserverSignature
+import SafeVote.Format2.ObserverTime
+import SafeVote.Log.Recency
 
 /-! # Authenticate an observer's copy of a voting history
 
 The voter supplies a trusted observer code independently of the SVJ1 file.
 The observer signs the exact SVA1 length and digest as well as the checkpoint.
-Collection time is an assertion by the observer, never a freshness check. -/
+The optional recency policy checks the observer's collection time and the
+authenticated checkpoint witness quorum against a caller-supplied clock.
+Neither assertion rules out a newer, withheld history. -/
 
 namespace SafeVote.Format2.ObserverHistory
 open Profile
@@ -13,34 +17,16 @@ open Lean (Json toJson)
 
 private def maxAttestation := 8192
 def maxBytes := 32 + 8 + maxAttestation + DefinitionWire.maxBytes
+def maxAssessmentBytes := 24 + maxBytes
 
 private def validName (s : String) (limit : Nat) (extra : String) : Bool :=
   s.utf8ByteSize > 0 && s.utf8ByteSize ≤ limit && s.front.isAlphanum &&
   s.all (fun c : Char => c.isAlphanum || extra.contains c)
 
-/-- The exact UTC format of the handoff tool, including Gregorian leap days. -/
-private def validTime (s : String) : Bool := Id.run do
-  unless s.utf8ByteSize == 20 && s.endsWith "Z" do return false
-  let [date, time] := (s.dropEnd 1).toString.splitOn "T" | return false
-  let [y, m, d] := date.splitOn "-" | return false
-  let [hh, mm, ss] := time.splitOn ":" | return false
-  unless y.length == 4 && [m,d,hh,mm,ss].all (·.length == 2) do return false
-  let some year := y.toNat? | return false
-  let some month := m.toNat? | return false
-  let some day := d.toNat? | return false
-  let some hour := hh.toNat? | return false
-  let some minute := mm.toNat? | return false
-  let some second := ss.toNat? | return false
-  let leap := year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-  let last := match month with
-    | 2 => if leap then 29 else 28
-    | 4 | 6 | 9 | 11 => 30
-    | _ => 31
-  return year > 0 && month > 0 && month ≤ 12 && day > 0 && day ≤ last &&
-    hour < 24 && minute < 60 && second < 60
-
 structure Metadata where
   collected : String
+  seconds : Int
+  parsed : ObserverTime.unixSeconds collected = some seconds
   identity : String
   source : String
   armor : String
@@ -60,8 +46,10 @@ private def metadata (raw : Bytes) : Option Metadata := do
   let identity ← leaf who
   let source ← leaf whereFrom
   let armor ← leaf sig
-  guard (validTime collected && validName identity 255 "@._+-" && validName source 64 "._-")
-  return ⟨collected, identity, source, armor.replace "\\n" "\n"⟩
+  guard (validName identity 255 "@._+-" && validName source 64 "._-")
+  match parsed : ObserverTime.unixSeconds collected with
+  | none => none
+  | some seconds => return ⟨collected, seconds, parsed, identity, source, armor.replace "\\n" "\n"⟩
 
 structure Input where
   trust : Bytes
@@ -93,7 +81,15 @@ def canonical (pin code : Digest) (req : Input) (head : Log.Checkpoint) : Bytes 
     ("size", toJson head.size), ("source", toJson req.observer.source)]
   (encode fields, encode (("signature", toJson req.observer.armor) :: fields))
 
-def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+structure Evidence where
+  pin : Digest
+  code : Digest
+  req : Input
+  x : AdmissionWire.Input
+  verified : AdmissionReport.Checked .test pin code x
+
+private def authenticate (mode : UInt32) (definitionPin electionCode input : Bytes) :
+    Check Evidence := do
   require (mode == 0) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
@@ -105,6 +101,41 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let key ← ObserverSignature.verify pair.1 req.observer.armor.toUTF8
   require (ObserverSignature.trustCode req.observer.identity.toUTF8 req.observer.source.toUTF8 key ==
     req.trust) "observer.identity"
+  return ⟨pin, code, req, x, v⟩
+
+/-- The evidence comes from the exact authenticated handoff, including
+    both independent election pins and the trusted observer code. -/
+def Evidence.Valid (e : Evidence) (definitionPin electionCode input : Bytes) : Prop :=
+  DefinitionReport.digest definitionPin = .ok e.pin ∧
+  DefinitionReport.digest electionCode = .ok e.code ∧ read input = .ok e.req ∧
+  AdmissionWire.read e.req.history = .ok e.x ∧
+  AdmissionReport.verify .test e.pin e.code e.x = .ok e.verified ∧
+  let pair := canonical e.pin e.code e.req e.verified.timeline.checkpoint.checkpoint
+  e.req.envelope = pair.2 ∧ ∃ key,
+    ObserverSignature.verify pair.1 e.req.observer.armor.toUTF8 = .ok key ∧
+    ObserverSignature.trustCode e.req.observer.identity.toUTF8 e.req.observer.source.toUTF8 key =
+      e.req.trust
+
+private theorem authenticate_ok {mode : UInt32} {definitionPin electionCode input : Bytes}
+    {e : Evidence} (ok : authenticate mode definitionPin electionCode input = .ok e) :
+    mode = 0 ∧ e.Valid definitionPin electionCode input := by
+  unfold authenticate at ok
+  obtain ⟨_, test, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨pin, pinned, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨code, election, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨req, parsed, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨x, decoded, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨v, verified, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_, exactBytes, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨key, signed, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_, trusted, returned⟩ := Checked.bind_ok.mp ok
+  rw [← Checked.pure_ok.mp returned]
+  exact ⟨eq_of_beq (Checked.require_ok.mp test), pinned, election, parsed, decoded, verified,
+    eq_of_beq (Checked.require_ok.mp exactBytes), key, signed,
+    eq_of_beq (Checked.require_ok.mp trusted)⟩
+
+def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+  let _ ← authenticate mode definitionPin electionCode input
   return "{\"check\":\"authenticated\"}"
 
 /-- A success binds the canonical envelope to both the authenticated
@@ -124,19 +155,60 @@ theorem check_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {out
           ObserverSignature.trustCode req.observer.identity.toUTF8 req.observer.source.toUTF8 key =
             req.trust := by
   unfold check at ok
-  obtain ⟨_, test, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨pin, pinned, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨code, election, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨req, parsed, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨x, decoded, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨v, verified, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨_, exactBytes, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨key, signed, ok⟩ := Checked.bind_ok.mp ok
-  obtain ⟨_, trusted, returned⟩ := Checked.bind_ok.mp ok
-  exact ⟨eq_of_beq (Checked.require_ok.mp test), (Checked.pure_ok.mp returned).symm,
-    pin, code, req, x, pinned, election, parsed, decoded, v, verified,
-    eq_of_beq (Checked.require_ok.mp exactBytes), key, signed,
-    eq_of_beq (Checked.require_ok.mp trusted)⟩
+  obtain ⟨e, accepted, returned⟩ := Checked.bind_ok.mp ok
+  obtain ⟨test, pinned, election, parsed, decoded, verified, signed⟩ := authenticate_ok accepted
+  exact ⟨test, (Checked.pure_ok.mp returned).symm, e.pin, e.code, e.req, e.x, pinned, election,
+    parsed, decoded, e.verified, verified, signed⟩
+
+/-- Use exactly the witness lines authenticated by the definition timeline.
+    The proof of signature verification is erased at runtime. -/
+def Evidence.witnesses (e : Evidence) (p : Log.Recency.Window) : Log.Recency.Assessment :=
+  let t := e.verified.timeline.start.checked.election.authorities.trust
+  have signed := (DefinitionTimeline.verifyRows_pins e.verified.replayed).signed
+  Log.Recency.assess p signed (t.times e.x.rules.note e.verified.timeline.checkpoint signed)
+
+def assess (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  require (input.size ≤ maxAssessmentBytes) "limits.exceeded"
+  require (24 ≤ input.size) "invalid-wire"
+  let p ← Log.Recency.window (num (input.extract 0 8)) (num (input.extract 8 16))
+    (num (input.extract 16 24))
+  let e ← authenticate mode definitionPin electionCode (input.extract 24 input.size)
+  let stamp := e.req.observer.seconds
+  return if Int.ofNat p.lower ≤ stamp ∧ stamp ≤ Int.ofNat p.upper ∧ (e.witnesses p).quorum then
+    "{\"check\":\"recent\"}"
+  else "{\"check\":\"outside-window\"}"
+
+/-- Both outcomes require the historical check. Recency additionally
+    requires the signed collection time and a witness quorum in the same
+    inclusive window. Negative Unix seconds cannot meet its lower bound. -/
+theorem assess_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {output : String}
+    (ok : assess mode definitionPin electionCode input = .ok output) :
+    let body := input.extract 24 input.size
+    mode = 0 ∧ check mode definitionPin electionCode body = .ok "{\"check\":\"authenticated\"}" ∧
+    ∃ p e, Log.Recency.window (num (input.extract 0 8)) (num (input.extract 8 16))
+        (num (input.extract 16 24)) = .ok p ∧
+      Evidence.Valid e definitionPin electionCode body ∧
+      ObserverTime.unixSeconds e.req.observer.collected = some e.req.observer.seconds ∧
+      (output = "{\"check\":\"recent\"}" ∨ output = "{\"check\":\"outside-window\"}") ∧
+      (output = "{\"check\":\"recent\"}" ↔
+        Int.ofNat p.lower ≤ e.req.observer.seconds ∧ e.req.observer.seconds ≤ Int.ofNat p.upper ∧
+        (e.witnesses p).quorum = true) := by
+  unfold assess at ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨p, policy, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨e, accepted, returned⟩ := Checked.bind_ok.mp ok
+  obtain ⟨test, valid⟩ := authenticate_ok accepted
+  refine ⟨test, ?_, p, e, policy, valid, e.req.observer.parsed, ?_⟩
+  · unfold check
+    exact Checked.bind_ok.mpr ⟨e, accepted, rfl⟩
+  · rw [← Checked.pure_ok.mp returned]
+    split
+    next h => exact ⟨.inl rfl, fun _ => h, fun _ => rfl⟩
+    next h =>
+      refine ⟨.inr rfl, ?_⟩
+      rw [show ("{\"check\":\"outside-window\"}" = "{\"check\":\"recent\"}") = False by decide, false_iff]
+      exact h
 
 /-- Both the native and browser clients prepend the independent election
     pins to the observer trust code and the complete SVJ1 file. -/
@@ -146,6 +218,18 @@ def reply (mode : UInt32) (input : Bytes) : String :=
   else if input.size > 64 + maxBytes then "refuse limits.exceeded"
   else
     match check mode (input.extract 0 32) (input.extract 32 64)
+        (input.extract 64 input.size) with
+    | .ok report => report
+    | .error reason => "refuse " ++ reason
+
+/-- The assessment prepends three unsigned big-endian clock fields to
+    the historical input, immediately after the two election pins. -/
+@[export safevote_lean_observer_recency_v1]
+def assessReply (mode : UInt32) (input : Bytes) : String :=
+  if input.size < 64 then "refuse invalid-wire"
+  else if input.size > 64 + maxAssessmentBytes then "refuse limits.exceeded"
+  else
+    match assess mode (input.extract 0 32) (input.extract 32 64)
         (input.extract 64 input.size) with
     | .ok report => report
     | .error reason => "refuse " ++ reason

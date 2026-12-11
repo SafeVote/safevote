@@ -128,11 +128,11 @@ export function holderTerminal(
       show(en.compareFirst + " — " + first);
       if (comparison && comparison !== "unavailable") {
         show(en.compareSecond + " — " + en[`conflict.${comparison.second}`]);
-        show(
-          observer === "authenticated"
-            ? "The observer signature matches the code you supplied."
-            : "The source of this file is unconfirmed.",
-        );
+        if (observer === "recent" || observer === "outside-window") {
+          show(en.observerVerified);
+          show(en[`observer.${observer}`] + " " + en.observerWindow);
+          show(en.observerLimits);
+        } else show("The source of this file is unconfirmed.");
         show(en[`compared.${comparison.relation}`]);
         const position = comparison.firstDifference;
         if (comparison.relation === "fork" && position !== null && Number.isSafeInteger(position))

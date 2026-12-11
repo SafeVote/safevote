@@ -23,6 +23,7 @@ import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
+import { en } from "../ui/i18n/locales/en/voter.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -109,6 +110,8 @@ async function recover(
     import { syncBuiltinESMExports } from "node:module";
     for (const channel of ["child_process", "worker_threads"])
       subscribe(channel, () => process.exit(91));
+    // Check the signed copy at the fixture's own witness time.
+    if (${commands.some((step) => typeof step === "object" && "observer" in step)}) Date.now = () => 1800000011000;
     if (${interrupt === "receipt"}) {
       const write = fs.writeFile;
       fs.writeFile = async (...args) => {
@@ -193,7 +196,8 @@ async function recover(
     else if (commands.at(-1) === "stop")
       assert.match(await line(), /^Stopped\. Keep the private folder/);
     else if (typeof previous === "object") {
-      for (let i = 0; i < 5; i++) notices.push(await line());
+      const count = "observer" in previous ? 7 : 5;
+      for (let i = 0; i < count; i++) notices.push(await line());
     } else if (!interrupt) assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
     assert.equal(await done, 0, errors);
     assert.equal(errors, "");
@@ -256,14 +260,14 @@ async function exercise() {
     writeFileSync(damaged, badWitness(recorded), { mode: 0o600, flag: "wx" });
     writeFileSync(observer, recorded, { mode: 0o600, flag: "wx" });
     await retrySlot(review, true);
-    const findings = (source: string) => [
+    const findings = (...source: string[]) => [
       pending,
       checkedPending,
       checkedPending,
       checkedPending,
       "From the voting service — This record ends just before your ballot’s expected position.",
       "From your file — Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
-      source,
+      ...source,
       "The second record adds entries after the end of the first.",
       "Keep your private folder and contact the organizer for help. Do not send your private files.",
     ];
@@ -285,31 +289,40 @@ async function exercise() {
 
     // Keep the witnessed history intact. A different code or an edit to
     // the signed collection time must fail without falling back to raw compare.
-    const { bundle, code, collectedAt } = observerFixture(pins, recorded);
-    const bundleFile = join(root, "observer.svj");
-    const alteredFile = join(root, "altered.svj");
-    const altered = Buffer.from(bundle);
-    const time = altered.indexOf(collectedAt);
-    assert(time >= 0);
-    altered.write("2025", time);
-    writeFileSync(bundleFile, bundle, { mode: 0o600, flag: "wx" });
-    writeFileSync(alteredFile, altered, { mode: 0o600, flag: "wx" });
-    const wrongCode = (code.startsWith("0") ? "1" : "0") + code.slice(1);
-    assert.deepEqual(
-      await recover(review, site.origin, [
-        "check",
-        { observer: bundleFile, code: wrongCode },
-        { observer: alteredFile, code },
-        { observer: bundleFile, code },
-      ]),
-      findings("The observer signature matches the code you supplied."),
-    );
-    assert.deepEqual(calls, ["/api/head"]);
-    assert.equal(notes, 0);
-    assert.deepEqual(await retrySlot(review), saved);
-    assert.deepEqual(readdirSync(review), ["retry.sqlite"]);
-    assert(readFileSync(bundleFile).equals(bundle));
-    calls.length = 0;
+    for (const [status, timestamp] of [
+      ["recent", "2027-01-15T08:00:11Z"],
+      ["outside-window", "2027-01-14T08:00:10Z"],
+    ] as const) {
+      const { bundle, code, collectedAt } = observerFixture(pins, recorded, timestamp);
+      const bundleFile = join(root, status + ".svj");
+      const alteredFile = join(root, status + "-altered.svj");
+      const altered = Buffer.from(bundle);
+      const time = altered.indexOf(collectedAt);
+      assert(time >= 0);
+      altered.write("2025", time);
+      writeFileSync(bundleFile, bundle, { mode: 0o600, flag: "wx" });
+      writeFileSync(alteredFile, altered, { mode: 0o600, flag: "wx" });
+      const wrongCode = (code.startsWith("0") ? "1" : "0") + code.slice(1);
+      assert.deepEqual(
+        await recover(review, site.origin, [
+          "check",
+          { observer: bundleFile, code: wrongCode },
+          { observer: alteredFile, code },
+          { observer: bundleFile, code },
+        ]),
+        findings(
+          en.observerVerified,
+          en[`observer.${status}`] + " " + en.observerWindow,
+          en.observerLimits,
+        ),
+      );
+      assert.deepEqual(calls, ["/api/head"]);
+      assert.equal(notes, 0);
+      assert.deepEqual(await retrySlot(review), saved);
+      assert.deepEqual(readdirSync(review), ["retry.sqlite"]);
+      assert(readFileSync(bundleFile).equals(bundle));
+      calls.length = 0;
+    }
 
     assert.deepEqual(await retrySlot(folder, true), saved);
     assert.deepEqual(await recover(folder, site.origin, ["check", "retry", "stop"]), [

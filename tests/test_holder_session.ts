@@ -47,6 +47,7 @@ function run(
   let fail = failure;
   let expected = 1;
   const ports: HolderPorts = {
+    nowSeconds: () => 1800000000,
     async open() {
       return {
         pins,
@@ -132,11 +133,16 @@ function run(
         assert.deepEqual(Buffer.from(signature), fixture.signature);
         return { submission: Uint8Array.of(5), tracker: new Uint8Array(32) };
       },
-      async verifyObserverHistory(input, packet) {
+      async assessObserverHistory(input, packet) {
         events.push("authenticate");
         assert.deepEqual(input, structuredClone({ pin: fixture.pin, code: fixture.code }));
-        if (!Buffer.from(packet).equals(Buffer.concat([Buffer.from(digest, "hex"), bundle])))
+        const bytes = Buffer.from(packet);
+        assert.equal(bytes.readBigUInt64BE(), 1800000000n);
+        assert.equal(bytes.readBigUInt64BE(8), 86400n);
+        assert.equal(bytes.readBigUInt64BE(16), 300n);
+        if (!bytes.subarray(24).equals(Buffer.concat([Buffer.from(digest, "hex"), bundle])))
           throw Error("observer");
+        return comparison?.relation === "fork" ? "outside-window" : "recent";
       },
       async checkPendingPair(input, item, second) {
         events.push("pair");
@@ -359,7 +365,7 @@ for (const [fork, authenticated] of [
   await setImmediate();
   assert.deepEqual(test.state(), {
     ...first,
-    ...(authenticated && { observer: "authenticated" }),
+    ...(authenticated && { observer: fork ? "outside-window" : "recent" }),
     phase: "conflict",
     comparison: {
       relation: fork ? "fork" : "first-shorter",

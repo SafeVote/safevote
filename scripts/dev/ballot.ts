@@ -47,8 +47,12 @@ interface Reports {
   verifyDisposition: DispositionReport;
   verifyTally: TallyReport;
 }
+export type ObserverRecency = "recent" | "outside-window";
 export interface BallotClient {
-  verifyObserverHistory(input: Pick<Evidence, "pin" | "code">, packet: Uint8Array): Promise<void>;
+  assessObserverHistory(
+    input: Pick<Evidence, "pin" | "code">,
+    packet: Uint8Array,
+  ): Promise<ObserverRecency>;
   prepare(
     input: BallotInput,
     choice: "yes" | "no" | null,
@@ -173,7 +177,7 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
 
   return {
     prepare: prepareCity(draft, draftThread),
-    verifyObserverHistory: observerCheck(() =>
+    assessObserverHistory: observerCheck(() =>
       createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
     ),
     async checkReissue(input) {

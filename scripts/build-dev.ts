@@ -71,6 +71,7 @@ export async function ballotBundle(entry: string): Promise<string> {
       "check_pending",
       "check_pending_pair",
       "verify_observer_history",
+      "assess_observer_history",
     ]),
     SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts", "draft")),
     SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts", "format2")),

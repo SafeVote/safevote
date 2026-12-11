@@ -8,7 +8,8 @@ fun main() {
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
-    val observer = System.getenv("SAFEVOTE_TEST_OBSERVER")
+    val recency = System.getenv("SAFEVOTE_TEST_OBSERVER_RECENCY")
+    val observer = recency ?: System.getenv("SAFEVOTE_TEST_OBSERVER")
     val pendingPair = System.getenv("SAFEVOTE_TEST_PENDING_PAIR")
     val pending = pendingPair ?: System.getenv("SAFEVOTE_TEST_PENDING")
     val opening = System.getenv("SAFEVOTE_TEST_OPENING")
@@ -65,6 +66,7 @@ fun main() {
                 definition != null -> SafeVote::verifyDefinition
                 amended != null -> SafeVote::verifyAmendedBallot
                 admissions != null -> SafeVote::verifyAdmissions
+                recency != null -> SafeVote::assessObserverHistory
                 observer != null -> SafeVote::verifyObserverHistory
                 pendingPair != null -> SafeVote::checkPendingPair
                 pending != null -> SafeVote::checkPending
@@ -90,7 +92,7 @@ fun main() {
                     "refuse invalid-arguments" else "refuse definition.invalid"
                 check(live.decodeToString() == expected)
                 val limit = when {
-                    observer != null -> 16 * 1024 * 1024 + 8232
+                    observer != null -> 16 * 1024 * 1024 + 8232 + if (recency != null) 24 else 0
                     pendingPair != null -> 48 * 1024 * 1024 + 76
                     pending != null -> 32 * 1024 * 1024 + 72
                     else -> 16 * 1024 * 1024

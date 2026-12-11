@@ -51,7 +51,8 @@ enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, CHECK_PENDING, CHECK_PENDING_PAIR, VERIFY_OBSERVER_HISTORY
+    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, CHECK_PENDING, CHECK_PENDING_PAIR,
+    VERIFY_OBSERVER_HISTORY, ASSESS_OBSERVER_HISTORY
 };
 
 static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
@@ -74,6 +75,7 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     const jsize limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
         : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
         : operation == VERIFY_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_HISTORY_BYTES_V1
+        : operation == ASSESS_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_RECENCY_BYTES_V1
         : operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_OPENING ||
         operation == VERIFY_AMENDED_CANVASS
@@ -105,6 +107,7 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
             operation == VERIFY_AMENDED_CANVASS ? safevote_verify_amended_canvass_v1 :
             operation == VERIFY_ADMISSIONS ? safevote_verify_admissions_v1 :
             operation == VERIFY_OBSERVER_HISTORY ? safevote_verify_observer_history_v1 :
+            operation == ASSESS_OBSERVER_HISTORY ? safevote_assess_observer_history_v1 :
             operation == CHECK_PENDING ? safevote_check_pending_v1 :
             operation == CHECK_PENDING_PAIR ? safevote_check_pending_pair_v1 :
             operation == VERIFY_OPENING ? safevote_verify_opening_v1 :
@@ -205,6 +208,13 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyObserverHistoryNat
         jbyteArray evidence) {
     (void)cls;
     return verify(env, VERIFY_OBSERVER_HISTORY, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_assessObserverHistoryNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    return verify(env, ASSESS_OBSERVER_HISTORY, mode, definition, election, evidence, NULL);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_checkPendingNative(

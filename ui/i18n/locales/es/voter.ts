@@ -74,8 +74,12 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   observerUnavailable:
     "No pudimos verificar este registro con ese código. Confirma el código y el archivo con el observador y vuelve a intentarlo.",
   observerVerified: "La firma del observador coincide con el código que ingresaste.",
+  "observer.recent": "Registro reciente.",
+  "observer.outside-window": "Fuera del intervalo de tiempo.",
+  observerWindow:
+    "Verificamos cuándo el observador obtuvo esta copia y cuándo la firmaron suficientes testigos. Ambas horas deben estar entre 24 horas antes y 5 minutos después de la verificación, según el reloj de este dispositivo.",
   observerLimits:
-    "La firma por sí sola no indica si el observador es independiente ni si el registro está actualizado.",
+    "Esta verificación no indica si el observador es independiente ni si este es el registro más reciente. Tampoco te autoriza a votar de nuevo.",
   compareUnavailable: "No pudimos comparar ese archivo. Revísalo y vuelve a intentarlo.",
   compareKept: "La comparación anterior sigue en pantalla.",
   compareFirst: "Registro del servicio de votación",

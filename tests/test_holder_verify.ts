@@ -14,9 +14,9 @@ const binary = readFileSync("build/wasm/format2.wasm");
 const verifier = holderVerify(binary);
 binary.fill(0);
 assert.deepEqual(Object.keys(verifier).toSorted(), [
+  "assessObserverHistory",
   "checkPending",
   "checkPendingPair",
-  "verifyObserverHistory",
 ]);
 const { pin, code, submission, review, presentation, evidence, changedEvidence } = draftFixture();
 const { size, root } = readPresentation(presentation);

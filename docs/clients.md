@@ -193,6 +193,19 @@ paired check the entire SVA1 remainder of that snapshot as its second history.
 On refusal or transport failure, preserve the first result and ask the voter
 to check the code and file. A signed time remains the observer’s claim.
 
+For a [time check](spec/observer-history.md#check-recency), prepend three
+unsigned 64-bit big-endian values in seconds to the same input. Supply the
+current Unix time, the maximum age and the permitted future skew in that
+order. Each is at most 2⁵³ − 1. The packet limit is 16,785,472 bytes.
+Use `safevote_assess_observer_history_v1` in C, `assess_observer_history`
+in Rust or Python and `assessObserverHistory` in Swift, Kotlin, Node or
+the browser. The argument order stays the same.
+
+Both `{"check":"recent"}` and `{"check":"outside-window"}` authenticate the
+copy. Only the former puts the observer’s collection and a quorum of witness
+signatures within the requested window. Compare either copy with the saved
+ballot. An authenticated time cannot establish that a copy is the latest.
+
 Run `make poll-cli native` and `./scripts/check-clients.sh --observer` for
 the five host bindings. This test needs OpenSSH and Python as described
 in the [development guide](development.md).

@@ -20,6 +20,7 @@ os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
 os.environ.pop("SAFEVOTE_TEST_OBSERVER", None)
+os.environ.pop("SAFEVOTE_TEST_OBSERVER_RECENCY", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING_PAIR", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING_LIMITS", None)
@@ -41,21 +42,31 @@ if suite != "opening":
             import { amendedFixture } from "./tests/amended-fixture.ts";
             import { observerFixture } from "./tests/observer-fixture.ts";
             const {pin: definition, election, prefixes} = amendedFixture();
-            const {code, bundle} = observerFixture({definition, election}, prefixes[0]);
+            const {code, bundle} = observerFixture({definition, election}, prefixes[0], "2027-01-15T08:00:09Z");
             for (const [name, value] of Object.entries({definition, election}))
                 writeFileSync(process.argv[1] + "/" + name + ".bin", Buffer.from(value, "hex"));
             writeFileSync(process.argv[1] + "/signed.bin", Buffer.concat([Buffer.from(code, "hex"), bundle]));
         """, directory], check=True)
         good = (files / "signed.bin").read_bytes()
         wrong = bytes([good[0] ^ 1]) + good[1:]
-        for packet, expected in ((good, b'{"check":"authenticated"}'),
-                                 (wrong, b"refuse observer.identity"), (good[:39], b"refuse invalid-wire")):
+        # The observer and the sole enrolled witness signed at 1800000009.
+        # A one-second shift puts both outside an exact-instant policy.
+        instant = struct.pack(">QQQ", 1800000009, 0, 0)
+        later = struct.pack(">QQQ", 1800000010, 0, 0)
+        for flag, packet, expected in (
+                ("OBSERVER", good, b'{"check":"authenticated"}'),
+                ("OBSERVER", wrong, b"refuse observer.identity"),
+                ("OBSERVER", good[:39], b"refuse invalid-wire"),
+                ("OBSERVER_RECENCY", instant + good, b'{"check":"recent"}'),
+                ("OBSERVER_RECENCY", later + good, b'{"check":"outside-window"}'),
+                ("OBSERVER_RECENCY", instant + wrong, b"refuse observer.identity"),
+                ("OBSERVER_RECENCY", instant + good[:39], b"refuse invalid-wire")):
             (files / "evidence.bin").write_bytes(packet)
             actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
-                env={**os.environ, "SAFEVOTE_TEST_OBSERVER": directory,
-                     "SAFEVOTE_TEST_PENDING_LIMITS": "1" if packet == good else "0"})
+                env={**os.environ, "SAFEVOTE_TEST_" + flag: directory,
+                     "SAFEVOTE_TEST_PENDING_LIMITS": "1" if packet in (good, instant + good) else "0"})
             if actual != expected:
-                raise SystemExit(f"{client} returned a different observer reply")
+                raise SystemExit(f"{client} returned a different {flag} reply")
     if suite == "observer":
         sys.exit(0)
 
@@ -428,18 +439,21 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "observer", "pending", "pending_pair", "opening",
+for op in ("definition", "amended_ballot", "admissions", "observer", "observer_recency",
+           "pending", "pending_pair", "opening",
            "amended_canvass", "amended_tally",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
-        operation = (api.verify_observer_history if op == "observer" else
+        operation = (api.assess_observer_history if op == "observer_recency" else
+                     api.verify_observer_history if op == "observer" else
                      getattr(api, ("check_" if op.startswith("pending") else "verify_") + op))
         pin, code, packet = [(root / (name + ".bin")).read_bytes()
                              for name in ("definition", "election", "evidence")]
         if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1":
-            limit = {"observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
+            limit = {"observer_recency": 24 + 32 + 8 + 8192 + 16777216,
+                     "observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
                      "pending": 72 + 2 * 16777216}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
