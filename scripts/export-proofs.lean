@@ -316,6 +316,8 @@ private def required : List Name := [
   `SafeVote.Format2.WriteInOpening.honest_word,
   `SafeVote.Format2.WriteInOpening.Checked.width,
   `SafeVote.Format2.WriteInOpening.Checked.chunk,
+  `SafeVote.Format2.OpenRow.body_fields,
+  `SafeVote.Format2.OpenRow.select_at,
   `SafeVote.Log.readCheckpoint_canonical_of,
   `SafeVote.Log.printCheckpoint_read,
   `SafeVote.Log.splitBytes_reassemble,
@@ -343,7 +345,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 3670 do
+  unless roots.size ≥ 3726 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")

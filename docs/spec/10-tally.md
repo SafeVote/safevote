@@ -156,6 +156,10 @@ proof is the `share` proof of §10.1 with `position = ["open", unit, r, t]`: r
 the index of the row in the final output, t the index of the ciphertext in
 the row.
 
+The [integer-suite text-slot check](../../SafeVote/Format2/OpenRow.lean) replays the signed ceremony against the test definition, roll head and election code. For exactly k distinct guardians, it verifies the critical version-one `open-row` under the one-based guardian’s row key, its entry ID, body digest, public fields, unit and final-stage ID. It reads every supplied factor chunk in the signed order and checks each chunk digest, row count and ciphertext count against the supplied final output. The requested slot’s share proofs use the absolute row number across chunks and absolute ciphertext positions. The existing [text opening](../../SafeVote/Format2/WriteInOpening.lean) combines the factors and decodes the slot. The signed row order across guardians is immaterial. [Independent signed vectors](../../tests/open-row-vectors.ts) · [Checks](../../tests/OpenRow.lean)
+
+This check takes the final-stage ID and ciphertext chunks, unit, canvass root, contest layout and slot offset as premises. It checks the share equations for the requested slot. Authenticating the final mix from the counted ballots, its stage and opening rows’ log placement, all other mark and text positions, and the signed `ballots-row` with its audit IDs are separate steps before an opened ballot can support a cast vote record.
+
 **Opened ballots.** A canvass key signs one row for each chunk of the last
 stage:
 

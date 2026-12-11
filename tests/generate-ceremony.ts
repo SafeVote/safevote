@@ -31,10 +31,11 @@ const key = (record: boolean) => ({
 const args = process.argv.slice(2);
 const four = args.length === 1 && args[0] === "--four";
 const five = args.length === 1 && args[0] === "--five";
+const opening = args.length === 1 && args[0] === "--open-rows";
 const readiness = args.length === 1 && args[0] === "--readiness";
 assert(
-  args.length === 0 || four || five || readiness,
-  "expected --four, --five, --readiness or no flag",
+  args.length === 0 || four || five || readiness || opening,
+  "expected --four, --five, --readiness, --open-rows or no flag",
 );
 const quadratic = four || five;
 const names = ["east", "west", "north"];
@@ -145,7 +146,7 @@ for (const field of [
   ceremony,
   ...rows.map((r) => r.entry),
   ...rows.map((r) => r.body),
-  ...(readiness ? [] : [wrong.entry, wrong.body]),
+  ...(readiness || opening ? [] : [wrong.entry, wrong.body]),
   ...(short ? [short.entry, short.body] : []),
   ...(alternate ? [alternate.entry, alternate.body] : []),
   ...(otherSigner ? [otherSigner.entry, otherSigner.body] : []),
@@ -153,8 +154,7 @@ for (const field of [
 ])
   console.log(Buffer.from(field).toString("base64"));
 
-if (readiness) {
-  const { readinessVectors } = await import("./readiness-vectors.ts");
+if (readiness || opening) {
   const rollHead = Buffer.alloc(32, 7);
   const shareKeys = guardians.map(({ i }) => point(polynomial(i)));
   const code = digest(
@@ -164,7 +164,10 @@ if (readiness) {
     point(polynomial(0n)),
     shareKeys,
   );
-  const vectors = readinessVectors(
+  const makeVectors = opening
+    ? (await import("./open-row-vectors.ts")).openRowVectors
+    : (await import("./readiness-vectors.ts")).readinessVectors;
+  const vectors = makeVectors(
     code,
     guardians.map(({ row }) => row),
     polynomial,
