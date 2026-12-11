@@ -4,7 +4,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { isFields, type Fields } from "../fields.ts";
 import { isAbsolute } from "node:path";
 import { openTestCountKey } from "./test-count-key.ts";
-import { authorizeCount } from "./count-signer-adapter.ts";
+import { withCountAuthorization } from "./count-signer-adapter.ts";
 import { serveCountSignerPipe } from "./count-signer-pipe.ts";
 import { makeTestCountSigner, type CountSignerBinding } from "./count-signer.ts";
 import { openCountSignerStore, openCountSignerCheckpoint } from "./count-signer-store.ts";
@@ -117,16 +117,26 @@ async function serve(): Promise<void> {
     resources.push(reservation);
     const ledger = openSqliteCloseCustody(config.closePath, store.binding.pins, reservation);
     resources.push(ledger);
-    const signer = makeTestCountSigner(store, key, authorizeCount(reservation, ledger));
-    await serveCountSignerPipe(
-      store.binding,
-      {
-        sign: signer.writer(config.writer, config.generation),
-        observe: signer.observer(config.writer, config.generation),
-      },
-      process.stdin,
-      process.stdout,
-    );
+    await withCountAuthorization(reservation, ledger, async (authorization) => {
+      const signer = makeTestCountSigner(store, key, authorization);
+      const sign = signer.writer(config.writer, config.generation);
+      const observe = signer.observer(config.writer, config.generation);
+      // A broken transport can stop waiting before a granted operation finishes.
+      let pending: Promise<unknown> | undefined;
+      try {
+        await serveCountSignerPipe(
+          store.binding,
+          {
+            sign: (command) => (pending = sign(command)),
+            observe: (command) => (pending = observe(command)),
+          },
+          process.stdin,
+          process.stdout,
+        );
+      } finally {
+        if (pending) await Promise.allSettled([pending]);
+      }
+    });
   } finally {
     for (const item of resources.toReversed()) item.close();
   }

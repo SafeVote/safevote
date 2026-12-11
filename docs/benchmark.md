@@ -68,12 +68,17 @@ Run `make poll-cli && node tests/benchmark_count_signer.ts` for one and eight co
 
 Setup ends after the recorder freezes the election, binds the close ledger and provisions an empty signer store and checkpoint. The tally timer starts when the supervisor launches the local signer process. It includes both closing signatures, guardian processing, durable writes, count signing and final witness confirmation. The two columns of round-trip times are **included in the tally time**. They sum the time the recorder spends waiting for each type of request over the child process pipes.
 
-The signer first checks the empty prefix and independently verifies the close, key enrollment and expected statements. It then acknowledges each saved row and finally the complete batch. This gives N signing requests and N + 2 observations for N contests. Each signature check replays the signed prefix through the new row. After timing, the benchmark reopens the signer store, matches its N saved rows byte for byte against the recorder’s batch and checks the final acknowledgement. Native Lean verifies the signed SVT1 record, contest order and empty results.
+The signer first checks the empty prefix and independently verifies the close, key enrollment and expected statements. It then acknowledges each saved row and finally the complete batch. This gives N signing requests and N + 2 observations for N contests. The signer now opens one Lean session, replays any saved rows at startup and checks each new signature once. After timing, the benchmark reopens the signer store, matches its N saved rows byte for byte against the recorder’s batch and checks the final acknowledgement. Native Lean verifies the signed SVT1 record, contest order and empty results.
 
-One sample per size on a shared Apple M5 Max workstation with Node 24.24.0 gave these wall-clock times in milliseconds. The samples cover a single local tally without retries, network traffic or concurrent writers.
+The baseline at `4964bd7` ran the full native prefix check for every signature. The second run used [one session in the signer](../remote/format2/key-verifier.ts). Times are milliseconds, one sample per size and implementation on a shared Apple M5 Max workstation with Node 24.24.0.
 
-| Contests | Setup | Tally | Signing round trips | Observation round trips |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 4,856 | 8,975 | 979 | 2,391 |
-| 8 | 4,313 | 17,641 | 8,534 | 2,507 |
-| 28 | 3,594 | 43,183 | 33,231 | 2,126 |
+| Contests | Signer verification | Setup | Tally | Signing round trips | Observation round trips |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Full replay | 4,856 | 8,975 | 979 | 2,391 |
+| 1 | One session | 3,965 | 7,203 | 507 | 2,204 |
+| 8 | Full replay | 4,313 | 17,641 | 8,534 | 2,507 |
+| 8 | One session | 3,585 | 11,687 | 4,090 | 2,374 |
+| 28 | Full replay | 3,594 | 43,183 | 33,231 | 2,126 |
+| 28 | One session | 3,565 | 27,882 | 15,683 | 2,537 |
+
+At 28 contests the tally took 15.3 seconds less. The recorder still sends the growing prefix to the signer, which compares the exact bytes with its retained rows. These local runs cover zero turnout and one uninterrupted writer. A capacity estimate needs repeated measurements with populated elections, concurrent writers and network latency.

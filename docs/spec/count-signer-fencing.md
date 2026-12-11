@@ -20,7 +20,7 @@ The configured signing key must match the approved public-key digest. The holder
 
 For an independent signer, the `counts` request adds `"count-signer-1"` and the lowercase public-key digest to its context. The recorder saves this request before dispatch. Retries must match every byte, including the ordered statements, signer policy and guardian mode. The other stages keep their original contexts. An older unmarked request retains ordinary callback semantics. It cannot establish an independent signer’s prior observations. [Request construction](../../remote/format2/finalize.ts)
 
-The holder independently rebuilds the acknowledged closed record and guardian-derived statements with Lean. It replays each new or saved signature with its full signed prefix before release. The recorder performs its own row checks. [Authorization](../../remote/format2/count-signer-adapter.ts)
+The holder independently rebuilds the acknowledged closed record and guardian-derived statements with Lean. The signer process starts a native verifier for that approved batch. On restart it replays the saved rows in order. Each new row must produce the exact expected statement in Lean. On a retry, the holder checks the bytes of the entire prior prefix and any saved winner before reuse. The final row requires a clean end of the verifier stream. The recorder runs its own verifier. [Authorization](../../remote/format2/count-signer-adapter.ts) · [Session checks](../../tests/test_key_verifier.ts)
 
 ## Which recorder changes does the signer remember?
 

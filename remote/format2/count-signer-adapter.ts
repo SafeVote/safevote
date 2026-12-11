@@ -19,6 +19,7 @@ import { closeContext, prepareClosed, type VotingJournal } from "./finalize.ts";
 import { checkCountKey, frame } from "./recording.ts";
 import { finishSum, rehearseSum } from "./sum.ts";
 import { guardFreeze } from "./reservation-custody.ts";
+import { keyVerifier, type KeyVerifier } from "./key-verifier.ts";
 import type { SQLiteCustody } from "./sqlite-custody.ts";
 
 export type { CountSignerClient } from "./count-signer-client.ts";
@@ -119,12 +120,36 @@ async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseS
   return { closed, statements: sum.statements, keyDigest: binding.keyDigest };
 }
 
+type Authority = Pick<SQLiteCustody, "id" | "snapshot" | "closeBinding">;
+type CloseLedger = Pick<Ledger, "id" | "reservationId" | "snapshot">;
+
+interface Scope {
+  ended: boolean;
+  verifier?: KeyVerifier;
+}
+
 /** Provision inside the key holder, with its own handles to the two stores.
  * The signer checks the writer generation against its independent checkpoint. */
-export function authorizeCount(
-  authority: Pick<SQLiteCustody, "id" | "snapshot" | "closeBinding">,
-  ledger: Pick<Ledger, "id" | "reservationId" | "snapshot">,
-): CountAuthorization {
+export function authorizeCount(authority: Authority, ledger: CloseLedger): CountAuthorization {
+  return policy(authority, ledger);
+}
+
+/** One lazy native session for the serial signer pipe. */
+export async function withCountAuthorization(
+  authority: Authority,
+  ledger: CloseLedger,
+  work: (authorize: CountAuthorization) => Promise<void>,
+): Promise<void> {
+  const scope: Scope = { ended: false };
+  try {
+    await work(policy(authority, ledger, scope));
+  } finally {
+    scope.ended = true;
+    await scope.verifier?.close();
+  }
+}
+
+function policy(authority: Authority, ledger: CloseLedger, scope?: Scope): CountAuthorization {
   let approved:
     | (Awaited<ReturnType<typeof checkAuthorityEvidence>> & { state: CloseState })
     | undefined;
@@ -183,6 +208,7 @@ export function authorizeCount(
     _generation: number,
     command: CountSignRequest | CountObservation,
   ) {
+    scope?.verifier?.active();
     match(
       approved?.keyDigest === binding.keyDigest &&
         sameApproval(approved.state, current(binding, command, writer)),
@@ -192,14 +218,21 @@ export function authorizeCount(
     observe: authorize,
     async approve(command: CountSignRequest | CountObservation) {
       const state = current(command.binding, command);
-      if (approved?.keyDigest === command.binding.keyDigest && sameApproval(approved.state, state))
-        return;
-      // Cache only detached, verified predecessor evidence. The changing count
-      // prefix is read and checked anew under the signer lock at every dispatch.
-      const evidence = copyClose({ ...state, countPrefix: [] });
-      const checked = await checkAuthorityEvidence(command.binding, evidence);
-      match(sameApproval(evidence, current(command.binding, command)));
-      approved = { state: evidence, ...checked };
+      if (
+        approved?.keyDigest !== command.binding.keyDigest ||
+        !sameApproval(approved.state, state)
+      ) {
+        // Pin one detached, independently checked batch per connection.
+        const evidence = copyClose({ ...state, countPrefix: [] });
+        const checked = await checkAuthorityEvidence(command.binding, evidence);
+        match(sameApproval(evidence, current(command.binding, command)));
+        if (scope) {
+          match(!scope.ended && !scope.verifier);
+          scope.verifier = keyVerifier(evidence.pins, checked.closed, checked.statements);
+        }
+        approved = { state: evidence, ...checked };
+      }
+      await scope?.verifier?.prefix("prior" in command ? command.prior : command.pairs);
     },
     async verifyPair(command: CountSignRequest, row: SignedRow) {
       const saved = approved;
@@ -210,6 +243,10 @@ export function authorizeCount(
           saved.statements[command.index]?.equals(command.statement) === true &&
           command.index === command.prior.length,
       );
+      if (scope?.verifier) {
+        const pair = Buffer.concat([frame(row.entry), frame(row.body)]);
+        return scope.verifier.candidate(command.prior, pair);
+      }
       const rows = [...command.prior.map(unpackCountPair), row];
       const checked = await checkCountPrefix(saved.state.pins, saved.closed, rows);
       const expected = saved.statements.slice(0, rows.length).map((statement) => frame(statement));

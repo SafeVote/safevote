@@ -1167,6 +1167,8 @@ The single-signature producer uses the first canvass record key. [CountKey.lean]
 
 The [prefix acknowledgment model](../specs/README.md#acknowledging-a-count-prefix) distinguishes two durable signatures from observation of those rows in the recorder’s ledger. Its bounded instance explores appending a row, observing the ordered prefix, compacting the batch, sending the acknowledgment and recovering an interrupted attempt. The [recorder tests](../tests/count-signer-ack.ts) interrupt delivery on SQLite and PostgreSQL. After a lost acknowledgment the key holder checks the exact saved rows again. It refuses an earlier phase even when every signature matches. The recorder reads back the primary database. The key holder reads the authority and ledger and commits its own checkpoint. [Implementation and trust assumptions](spec/count-signer-fencing.md#which-recorder-changes-does-the-signer-remember)
 
+The [signer process](../remote/format2/test-count-key-host.ts) checks successive rows in one native Lean session. Its [session test](../tests/test_key_verifier.ts) checks exact replay after a lost response, restart from a retained prefix, refusal of a changed predecessor or statement, and process cleanup after partial work and verifier loss. The in-process test adapter also exercises the one-shot Lean prefix checker.
+
 The model assumes that a custodian protects its latest checkpoint against rollback. In the local tests the supervisor chooses the signer instance and a single operating account controls all stores. Restoring every copy together can erase evidence of earlier progress.
 
 ### Witnessed tally suffix
