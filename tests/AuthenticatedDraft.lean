@@ -109,20 +109,28 @@ private def checkSelectOrder : IO Unit := do
   check (zeros 32) (zeros cap) "invalid-wire"
   check (zeros 32) (selections empty [("city", ["yes"])]) "invalid-arguments"
 
-/-- Compare the scan with ordinary list membership. Include missing names,
-    repeated matches and every ordering of two choices with a common prefix. -/
+/-- Check the named-column decision independently of the contest's vote
+    limit. The sum criterion assumes distinct canonical identifiers. -/
 private def checkColumns : IO Unit := do
   let ids : List Cbor.Token := [.of "option-a", .of "option-ab", .of "option-b", .of "option-z"]
   let names := Cbor.Token.of "option" :: ids
-  let check := fun (selected : List Cbor.Token) => do
-    let expected := ids.map fun id => if selected.contains id then 1 else 0
-    unless DraftChoices.columns ids selected == expected do
-      throw (IO.userError "named columns disagree with membership")
-  check []
-  for a in names do
-    check [a]
-    for b in names do check [a,b]
-  check ids.reverse
+  -- All 781 lists of length 0–4, including an unknown prefix alongside
+  -- repeated known options, and every ordering of all four known options.
+  let mut samples : List (List Cbor.Token) := [[]]
+  for _ in [:4] do
+    samples := [] :: names.flatMap fun name => samples.map (name :: ·)
+  unless samples.length == 781 do throw (IO.userError "incomplete selection matrix")
+  for canonical in [[], ids.take 1, ids.take 2, ids, ids.reverse] do
+    unless decide canonical.Nodup do throw (IO.userError "invalid canonical fixture")
+    for selected in samples do
+      let marks := DraftChoices.columns canonical selected
+      let expected := canonical.map fun id => if selected.contains id then 1 else 0
+      unless marks == expected do
+        throw (IO.userError "named columns disagree with membership")
+      let distinct := decide selected.Nodup
+      let known := selected.all fun id => canonical.contains id
+      unless (marks.sum == selected.length) == (distinct && known) do
+        throw (IO.userError "column sum disagrees with distinct known names")
 
 def main : IO Unit := do
   checkColumns
@@ -214,7 +222,8 @@ def main : IO Unit := do
   -- Exercise the duplicate check separately from the overvote check.
   let [shape] := a.style.ballot.contests | throw (IO.userError "unexpected fixture style")
   let both := {shape with votesAllowed := 2}
-  let align := DraftChoices.align (AuthenticatedDraft.current v) [both]
+  let align := DraftChoices.align (AuthenticatedDraft.current v)
+    (Definition.parse_marks v.timeline.view.current.checked.parsed).1 [both]
   let y : Cbor.Token := .of "yes"
   let n : Cbor.Token := .of "no"
   refused (align [(shape.id, [y,y])]) "ballot.option"

@@ -149,7 +149,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,103 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 85 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,114 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 89 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -738,24 +738,33 @@ canonical encoding and the aggregate bound on accepted packets.
 exact contest sequence and distinct, known selected names within each
 limit. `Aligned.atContest` identifies the corresponding input and output
 row at any authorized contest index. `column_at` gives one exactly when
-the corresponding canonical option was selected. [ChoiceBounds](../SafeVote/Format2/ChoiceBounds.lean) proves the definition
-parser enforces distinct canonical option names and a per-column bound
-of one. For each mapped row, `Mapped.row` proves the number of ones
+the corresponding canonical option was selected. [ChoiceDefinition](../SafeVote/Format2/ChoiceDefinition.lean) proves the definition
+parser enforces distinct canonical option names and the width bound.
+[ChoiceBounds](../SafeVote/Format2/ChoiceBounds.lean) connects those
+properties to individual marks. For each mapped row, `Mapped.row` proves the number of ones
 equals the number of selected names and meets the vote limit.
 `Mapped.guards` establishes the row count, each width and mark bound,
 and the aggregate guard before any nonce is drawn. The signed fixture
 checks the resulting ciphertext and proof bytes. These checks cannot
 establish the correctness of a client's displayed labels.
 
-`DraftChoices.columns_eq` proves that scanning every selected name for
-each canonical option gives the same marks as membership. The check
-for a known option also scans every canonical name before deciding.
-The [compiled tests](../tests/AuthenticatedDraft.lean) compare marks
-with membership and exercise unknown, duplicate and out-of-order names.
-The [compiled draft](measurements/named-choices.md) scans every pair
-of names on an accepted contest. Its byte comparison can stop at the
-first mismatch. List lengths, decoding and rejection paths can also
-affect execution time.
+[ChoiceName.equal_prepare](../SafeVote/Format2/ChoiceName.lean) proves that
+comparing two padded 65-byte keys gives the same answer as comparing their
+original identifiers. `DraftChoices.columns_eq` proves that the resulting
+marks agree with membership. Each selected name can contribute at most
+one mark because the definition has distinct options. `columns_complete`
+proves that the sum equals the number of selections exactly when all
+selections are known and distinct. One scan supplies both checks.
+
+[Mapped.rowWork and Mapped.totalWork](../SafeVote/Format2/ChoiceWork.lean)
+bound the product of options and selections on accepted input. The caps
+are 1,048,576 name pairs per contest and 2,097,152 across the ballot, or
+68,157,440 and 136,314,880 byte pairs respectively. The [compiled
+tests](../tests/AuthenticatedDraft.lean) check 3,905 selection lists
+against direct membership and validity checks. [Key tests](../tests/ChoiceName.lean)
+cover 39,601 pairs. The [inspected Wasm](measurements/named-choices.md)
+reads all 65 positions even when the first byte differs. Selection count,
+key preparation, decoding and refusal paths can still affect timing.
 
 The [presentation](../SafeVote/Format2/DraftPresentation.lean) uses the
 same authorization as preparation. The definition reader retains the
