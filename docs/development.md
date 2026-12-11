@@ -147,7 +147,7 @@ At 09:17 UTC each day, GitHub checks the tip of the default branch against the l
 
 The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Three more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
 
-- **Core** runs `make test`, including the signed schedule and SQLite checks, then `make ui-test served-test`.
+- **Core** links the client library before building the proof archive. Pull requests and Full CI also inspect the [private HACL* build](shared-core.md#try-the-private-arithmetic-in-the-desktop-library) and run a signed session against its relocated files at that point. The job runs `make test`, including the signed schedule and SQLite checks, then the independent kernel and `make ui-test served-test`. Pull requests and Full CI also check both HACL* word sizes against Lean.
 - **Service** runs `make spec-test` and `make hosted-test`. Together they check the rival submissions on SQLite and PostgreSQL, along with cutoff and recovery on disposable PostgreSQL clusters.
 - **Browsers** runs the local and PostgreSQL journeys, integrity and accessibility checks, `make screens-test` and `make engines-test`. Download the `screens` artifact to inspect every story.
 
