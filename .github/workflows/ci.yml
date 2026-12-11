@@ -196,7 +196,7 @@ jobs:
           sha256sum build/libsafevote.so build/libleanshared.so > "$RUNNER_TEMP/native-default.sha256"
           make native-private-hacl
           sha256sum --check "$RUNNER_TEMP/native-default.sha256"
-          ./scripts/check-draft-clients.sh --private-hacl python
+          python3 -IB tests/test_native_selection.py
       - name: Format 2 voter sessions, browser assets and served files
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make ui-test served-test

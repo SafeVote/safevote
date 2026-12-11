@@ -425,6 +425,14 @@ after building. Each run checks the review bytes and signed ballot and
 exercises replacement and stale inputs. The launcher checks the library
 and its paired runtime and rejects a copy of the ordinary library.
 
+With both libraries built, run `python3 -IB tests/test_native_selection.py`.
+It moves the candidate pair to a path containing spaces, sets the loader
+search path to favor the default build and runs the signed Python session.
+The test checks which files provide the draft entry point and the Lean and
+GMP power symbols. It also exercises missing files, links and substitution
+of the ordinary library. A separate linked-code inspection checks where the
+private calls go.
+
 The [build](../wasm/native_hacl.py) keeps the same Lean code for the
 election rules and the same C interface. It substitutes 64-bit HACL*
 arithmetic for the two fixed-width private operations described below.

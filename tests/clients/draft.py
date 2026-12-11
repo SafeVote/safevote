@@ -4,6 +4,7 @@ import copy
 import sys
 from threading import Barrier
 
+from loaded_pair import check_loaded_pair
 from safevote_draft import Draft, SyntheticDrafts
 
 
@@ -23,6 +24,7 @@ def frame():
 (reissue_pin, reissue_code, voter, old_key, new_key, prior, later) = (frame() for _ in range(7))
 assert not sys.stdin.buffer.read(1)
 api = SyntheticDrafts(sys.argv[1])
+check_loaded_pair(api._client._lib, sys.argv[1], "safevote_draft_begin_v1")
 spent = b"refuse session.consumed"
 
 
