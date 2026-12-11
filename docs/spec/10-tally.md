@@ -273,7 +273,9 @@ The opt-in definition reader accepts binary `dl` contests with `"open"`, a singl
 
 The local suffix budget is 256 entries and 64 MiB of entries, bodies and named chunks in total. Each [integer shuffle](shuffle-transcript.md) is bounded at 64 rows and 256 ciphertext cells. Zero turnout has no unit, empty sum groups and zero open totals.
 
-Run `make signed-ballot-test drivers="WitnessedReports"` to replay the [signed examples](../../tests/WitnessedReports.lean). The counterexample retains the latest tracker but uses the superseded ballot's ciphertexts. The proof passes for those supplied inputs. Deriving the actual inputs from the log makes the very same proof fail with `proof.shuffle` before the count comparison.
+Run `make signed-ballot-test drivers="WitnessedReports OpenDistricts"` to replay both sets of signed examples. The [district cases](../../tests/OpenDistricts.lean) check the same two voters in separate units and in one merged unit. Both produce city totals `[1, 1]` and library totals `[1, 0]`. The East ballot has no library contest, so the merged row carries two identity ciphertexts in its library columns. Swapping the separate units or omitting the merged unit fails verification.
+
+The [replacement case](../../tests/WitnessedReports.lean) checks which ballot supplies the shuffle input. The counterexample retains the latest tracker but uses the superseded ballot's ciphertexts. The proof passes for those supplied inputs. Deriving the actual inputs from the log makes the very same proof fail with `proof.shuffle` before the count comparison.
 
 ## 10.4 Cast vote records and paper remake
 

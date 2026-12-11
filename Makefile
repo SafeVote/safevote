@@ -119,7 +119,7 @@ test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
-signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports
+signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts
 signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow ShuffleCommitments ShuffleTranscript
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: test-archives
