@@ -21,13 +21,13 @@ private def sample (s : Suite) (ctx : Context) (marks : List Nat) : IO (Contest 
   expect (plan.columns.map (·.mark) == marks)
   for (col, index) in plan.columns.zipIdx do
     let j := index.toUInt64
-    expect (col.nonce == derive s ctx (.enc j))
-    expect (col.witness == derive s ctx (.selU j))
+    expect (col.nonce.val == (derive s ctx (.enc j)).val)
+    expect (col.witness.val == (derive s ctx (.selU j)).val)
     expect (decide (col.sims = responses s ctx 2 col.mark (.selC j) (.selV j)))
   let some limit := plan.limit | throw (IO.userError "missing limit")
   expect (limit.mark == marks.sum)
   expect (limit.nonce.val == (plan.columns.map (·.nonce.val)).sum % s.order)
-  expect (limit.witness == derive s ctx .limU)
+  expect (limit.witness.val == (derive s ctx .limU).val)
   expect (decide (limit.sims = responses s ctx 3 marks.sum .limC .limV))
   return plan
 
@@ -36,10 +36,14 @@ private def cancellation (s : Suite) : IO Unit := do
     cases s with
     | int4096 => rw [Suite.order, Profile.q_value]; decide
     | p384 => decide
-  let one : Scalar s := ⟨1, big⟩
-  let inverse : Scalar s := ⟨s.order - 1, by omega⟩
+  let one := Scalar.ofNat s 1 big
+  let inverse := Scalar.ofNat s (s.order - 1) (by omega)
+  expect (aggregate? s []).isNone
   expect (aggregate? s [one, inverse]).isNone
-  expect ((aggregate? s [one, inverse, one]).map Subtype.val == some 1)
+  -- A zero intermediate sum is allowed. Exercise repeated carries as well.
+  expect ((aggregate? s [one, inverse, one]).map Scalar.val == some 1)
+  expect ((aggregate? s (List.replicate 257 inverse)).map Scalar.val == some (s.order - 257))
+  expect (aggregate? s (List.replicate 257 inverse ++ List.replicate 257 one)).isNone
 
 -- Smoke-test the actual existing algebraic prover. Its old challenge format
 -- is deliberately not used by the draft randomness module.

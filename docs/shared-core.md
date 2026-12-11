@@ -161,8 +161,8 @@ reconstructs published proof responses using joint powers. Lean proves
 ones. It keeps the scalar and length guards ahead of reconstruction.
 Ceremony and tally verification reuse the same joint products and the
 [public subgroup check](#fixed-public-subgroup-checks). Native builds keep
-the platform power routine. Secret scalars and simulated proofs stay on
-the original path.
+the platform power routine. This optimization applies to public verification.
+[Private proof generation](#private-draft-powers) has a separate path.
 
 The updated public Wasm measured 3,892,349 bytes, 588,541 with gzip -9.
 The two-voter worker check took 2,178 ms in Chromium and 2,168 ms in WebKit.
@@ -331,11 +331,33 @@ recovers the exact result from all 128 output words. Lean checks the modulus is 
 The theorem takes the arithmetic contract as a hypothesis. It adds no
 axiom and does not import an F* proof into Lean.
 
+#### Private draft powers
+
+The integer draft keeps nonces and honest blinders in
+[32-byte scalars](assurance.md#fixed-width-integer-scalars).
+[`Scalar256.power`](../SafeVote/Profile/ScalarPower.lean) takes a borrowed
+base and scalar. Its Lean definition decodes the exponent for ordinary
+native builds and the portable Wasm comparison. The function stays out of
+line so the installed draft can [wrap the call at link time](../wasm/build.py).
+The [C adapter](../wasm/benchmark-hacl.c) borrows the same inputs, checks
+the base and byte-array shape, and packs all 32 bytes into eight words
+without first building a natural number or measuring the exponent’s bit length.
+
+The [prover](../SafeVote/Format2/ContestProof.lean) uses this path for
+encryption and the honest branch commitments. The public contest bound
+selects the padded 64-bit mark encoding for supported ballots. The mark
+still determines where the prover splits the simulated response list.
+Each group power returns a Lean natural number. For the second ciphertext
+component Lean multiplies the two results `key^nonce` and `g^mark` modulo
+`p`. The completed proof responses also use natural numbers.
+[The equivalence proofs](assurance.md#integer-contest-proofs) establish
+the arithmetic and response order.
+
 The [probe](../wasm/test-hacl.c) compares the compiled adapter to Lean
 at every base and exponent word position. It cubes sparse bases and
 uses base 3 to exercise exponent words, since powers of −1 only check
-parity. These tests supplement the model. Review the adapter's C calls,
-memory, and the path from the verified source to each binary separately.
+parity. A separate call exercises each byte position and checks that
+the borrowed input is unchanged. These tests supplement the model.
 
 The [HACL* operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h) has a constant-time guarantee for the exponent.
 It does not cover conversion from Lean integers, proof construction, the
@@ -345,6 +367,7 @@ repeat on phones before considering deployment. Run `make wasm-hacl` to [compare
 
 ### Paired backend measurements
 
+These measurements predate the private scalar changes above.
 On 10 December 2026 both Format 2 workers passed the HACL* and portable comparison on an Apple M5 Max. The [measurement log](measurements/format2-hacl-2026-12-10.json) records four pairs per operation in each browser, alternating which backend went first. Each time includes worker startup. The public test verifies a signed two-voter tally. The private test runs review through completion with an existing device signature. It excludes user interaction and signing latency.
 
 | Browser | Format 2 operation | Portable median | HACL* median |

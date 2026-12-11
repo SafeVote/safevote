@@ -149,6 +149,16 @@ Set `WASI_SYSROOT_ARCHIVE` to the compressed `wasi-sysroot-33.0+m.tar.gz` and `H
 
 These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Without a module flag, `python3 wasm/build.py` defaults to the HACL* public verifier (`--format2`). The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+The [linker checks](build.py) inspect the live symbols after garbage
+collection. Both installed reactors wrap `lean_nat_powmod`. Only the
+installed draft also wraps [`Scalar256.power`](../SafeVote/Profile/ScalarPower.lean),
+a separate, non-inlined function with two borrowed arguments. Its
+[adapter](benchmark-hacl.c) reads the exponent directly from 32 bytes.
+The build rejects the original scalar power symbol in that reactor and
+requires it in the portable comparison draft. Neither draft-specific
+symbol belongs in the public verifier. See [private draft powers](../docs/shared-core.md#private-draft-powers)
+for the remaining variable-time operations.
+
 The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
 header’s wasm32 scalar layout. The runtime and link target remain WASI.
 [The layout guard](lean-layout.h) fails compilation if eight bytes would
@@ -583,6 +593,14 @@ The disposable encoding module exposes just the two test readers and their runti
 ## Test the HACL* power operation
 
 Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compare the installed HACL* modules with temporary portable Lean builds. The [public](test-format2.ts) and [draft](test-draft.ts) suites run in Chromium and WebKit with both backends. Only the test harness receives the portable binaries over standard input. They never replace the files in `build/wasm/`. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts).
+
+The [direct exponent probe](test-hacl.c) calls the draft wrapper with
+synthetic inputs. It compares every byte position and boundary cases
+against ordinary Lean, then checks that the borrowed bytes are unchanged.
+The raw adapter handles all 256-bit exponents, including `q` and `q + 1`.
+Lean enforces the stricter range below `q` for canonical ballot scalars.
+The probe requires traps for 31 or 33 bytes and for a base equal to `p`.
+The probe exports appear only in a disposable test module.
 
 The [paired check](test-hacl-pair.ts) compares each installed module with its portable counterpart in both browsers. It requires distinct module digests and matching export names and kinds. For the public verifier it checks a signed tally and refusal of an altered total. For the private module it checks the signed draft review and completed submission. The full suite uses one pair per browser and operation by default. Matching these fixtures establishes neither general equivalence nor constant-time execution.
 

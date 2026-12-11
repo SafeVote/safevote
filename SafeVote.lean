@@ -11,6 +11,7 @@ import SafeVote.Profile.Int4096
 import SafeVote.Profile.Prime
 import SafeVote.Profile.Parameters
 import SafeVote.Profile.FixedWords
+import SafeVote.Profile.ScalarWords
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection

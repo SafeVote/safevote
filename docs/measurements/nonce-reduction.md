@@ -1,5 +1,7 @@
 # Integer nonce reduction after compilation
 
+This inspection records the earlier `ed4b109` implementation. It motivated the [fixed-width integer scalar](../assurance.md#fixed-width-integer-scalars) used by the current draft. The locations below refer to the earlier binary.
+
 The [32-byte reducer](../../SafeVote/Profile/Reduce256.lean) adds 189 from
 the low end of the SHA-256 digest. A carry means the digest reached
 `q = 2^256 − 189`. It selects the low 32 bytes of the sum on carry and the
@@ -54,7 +56,7 @@ At `0x160` it adds, then extracts eight bits with `bfi`. The tagged carry
 uses `lsr` and `orr`. The selection at `0x2e0` uses `neg`, `sub`, two
 `and` instructions and `orr`. P-384 retains its original remainder operation.
 
-## What remains
+## Findings in the earlier build
 
 Both outputs include list management, allocation and reference-count checks.
 The [big-endian conversion](../../SafeVote/Profile/Crypto.lean) folds

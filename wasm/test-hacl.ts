@@ -4,9 +4,17 @@ import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
 import { item } from "../tests/helpers.ts";
 
-type Probe = WebAssembly.Exports & { start(): number; hacl_edge(i: number): number };
+type Probe = WebAssembly.Exports & {
+  start(): number;
+  hacl_edge(i: number): number;
+  hacl_bytes_edge(i: number): number;
+};
 function isProbe(api: WebAssembly.Exports): api is Probe {
-  return typeof api["start"] === "function" && typeof api["hacl_edge"] === "function";
+  return (
+    typeof api["start"] === "function" &&
+    typeof api["hacl_edge"] === "function" &&
+    typeof api["hacl_bytes_edge"] === "function"
+  );
 }
 
 const module = await WebAssembly.compile(new Uint8Array(readFileSync(item(process.argv, 2))));
@@ -28,7 +36,22 @@ const cases = [
   "base p",
   "exponent 2^256",
 ];
-for (const [i, name] of cases.entries()) {
+const byteCases = [
+  "0^0",
+  "3^0",
+  "3^1",
+  "2^32 - 1",
+  "2^32",
+  "2^255",
+  "q - 1",
+  "q",
+  "q + 1",
+  "2^256 - 1",
+  "base p - 1",
+];
+const invalidBytes = ["31 bytes", "33 bytes", "base p"];
+
+async function startProbe() {
   // A trap ends its instance. Never reuse a failed reactor.
   const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
   const instance = await WebAssembly.instantiate(module, { ...wasi.getImportObject() });
@@ -36,6 +59,21 @@ for (const [i, name] of cases.entries()) {
   const api = instance.exports;
   assert(isProbe(api));
   assert.equal(api.start(), 1);
+  return api;
+}
+
+const direct = await startProbe();
+for (const [i, name] of byteCases.entries())
+  assert.equal(direct.hacl_bytes_edge(i), 1, "direct exponent " + name);
+for (let i = 0; i < 32; i++)
+  assert.equal(direct.hacl_bytes_edge(byteCases.length + invalidBytes.length + i), 1, "byte " + i);
+for (const [i, name] of invalidBytes.entries()) {
+  const api = await startProbe();
+  assert.throws(() => api.hacl_bytes_edge(byteCases.length + i), WebAssembly.RuntimeError, name);
+}
+
+for (const [i, name] of cases.entries()) {
+  const api = await startProbe();
   if (i === 0) {
     for (let j = 0; j < 128 + 8; j++) {
       const label = j < 128 ? "base word " + j : "exponent word " + (j - 128);
@@ -46,5 +84,5 @@ for (const [i, name] of cases.entries()) {
   else assert.throws(() => api.hacl_edge(i), WebAssembly.RuntimeError, name);
 }
 console.log(
-  "HACL* agrees with Lean on 136 word positions and nine edge cases and traps for all four out-of-range inputs.",
+  "HACL* agrees with Lean on 136 word positions, 32 exponent byte positions and 20 edge cases. All seven invalid inputs trapped.",
 );

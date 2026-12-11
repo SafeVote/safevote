@@ -1,5 +1,6 @@
 import SafeVote.Format2.Nonce
 import SafeVote.Format2.BallotPart
+import SafeVote.Profile.ScalarAdd
 import SafeVote.Profile.Suite.Limit
 
 /-! # Private randomness for one draft contest (§§3.5, 6.4–6.6)
@@ -127,38 +128,77 @@ private def simulation (s : Suite) (ctx : Context) (purpose : Purpose) (t : UInt
     | .limit => (Use.limC t, Use.limV t)
   ⟨(derive s ctx c).val, (derive s ctx v).val⟩
 
+private theorem nonzero_iff {s : Suite} (x : Scalar s) : x.isZero ≠ true ↔ 0 < x.val :=
+  (not_congr (Scalar.isZero_iff x)).trans Nat.pos_iff_ne_zero.symm
+
 private def draw (s : Suite) (ctx : Context) (purpose : Purpose)
     (bound mark : Nat) (nonce : Scalar s) : Option (Draw s bound) :=
-  if h : bound < s.order ∧ mark ≤ bound ∧ 0 < nonce.val then
+  if h : bound < s.order ∧ mark ≤ bound ∧ nonce.isZero ≠ true then
     match ok : prepare? s ctx purpose.blinder with
     | none => none
     | some witness =>
       let sims := (List.range bound).map fun i =>
         simulation s ctx purpose (simulatedIndex mark i).toUInt64
-      some ⟨nonce, mark, witness, sims, h.1, h.2.1, h.2.2,
+      some ⟨nonce, mark, witness, sims, h.1, h.2.1, (nonzero_iff nonce).mp h.2.2,
         (prepare_iff.mp ok).2 (by cases purpose <;> rfl), by simp [sims], by
           intro r hr
           obtain ⟨i, _, rfl⟩ := List.mem_map.mp hr
           cases purpose <;> exact ⟨(derive _ _ _).property, (derive _ _ _).property⟩⟩
   else none
 
+/-- Keep every intermediate integer-suite sum at 32 bytes. Only the final
+    value is subject to the zero policy. P-384 retains its original reduction. -/
+private def nonceSum (s : Suite) (nonces : List (Scalar s)) : Scalar s :=
+  match s with
+  | .int4096 => nonces.foldl Profile.Scalar256.add Profile.Scalar256.zero
+  | .p384 => ⟨(nonces.map Scalar.val).sum % Suite.p384.order, Nat.mod_lt _ Suite.p384.order_pos⟩
+
+private theorem foldAdd_val (xs : List Profile.Scalar256) (acc : Profile.Scalar256) :
+    (xs.foldl Profile.Scalar256.add acc).val =
+      (acc.val + (xs.map Profile.Scalar256.val).sum) % Profile.q := by
+  induction xs generalizing acc with
+  | nil =>
+    rw [List.foldl_nil, List.map_nil, List.sum_nil, Nat.add_zero]
+    exact (Nat.mod_eq_of_lt acc.lt).symm
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih, Profile.Scalar256.add_val, Nat.mod_add_mod,
+      List.map_cons, List.sum_cons, Nat.add_assoc]
+
+private theorem nonceSum_val (s : Suite) (nonces : List (Scalar s)) :
+    (nonceSum s nonces).val = (nonces.map Scalar.val).sum % s.order := by
+  cases s with
+  | int4096 =>
+    change List Profile.Scalar256 at nonces
+    change (nonces.foldl Profile.Scalar256.add Profile.Scalar256.zero).val =
+      (nonces.map Profile.Scalar256.val).sum % Profile.q
+    rw [foldAdd_val, Profile.Scalar256.zero_val, Nat.zero_add]
+  | p384 => rfl
+
 /-- Local preparation policy. A zero aggregate reveals the sum of the
     marks, including ranks, even if the format omits an aggregate proof. -/
 def aggregate? (s : Suite) (nonces : List (Scalar s)) : Option (Scalar s) :=
-  let n := (nonces.map Subtype.val).sum % s.order
-  if n == 0 then none else some ⟨n, Nat.mod_lt _ s.order_pos⟩
+  let n := nonceSum s nonces
+  if n.isZero then none else some n
+
+theorem aggregate_eq_reference (s : Suite) (nonces : List (Scalar s)) :
+    (aggregate? s nonces).map Scalar.val =
+      let n := (nonces.map Scalar.val).sum % s.order
+      if n = 0 then none else some n := by
+  simp only [aggregate?, Scalar.isZero_iff, nonceSum_val]
+  split
+  · rfl
+  · exact congrArg some (nonceSum_val s nonces)
 
 theorem aggregate_ok {s : Suite} {nonces : List (Scalar s)} {n : Scalar s}
     (h : aggregate? s nonces = some n) :
-    n.val = (nonces.map Subtype.val).sum % s.order ∧ 0 < n.val := by
+    n.val = (nonces.map Scalar.val).sum % s.order ∧ 0 < n.val := by
   unfold aggregate? at h
   dsimp only at h
   split at h
   · cases h
   · rename_i safe
     cases h
-    simp only [beq_iff_eq] at safe
-    exact ⟨rfl, Nat.pos_of_ne_zero safe⟩
+    exact ⟨nonceSum_val s nonces, (nonzero_iff _).mp safe⟩
 
 /-- Check all dimensions before constructing ranges. The shape records only
     a total text ciphertext count, so it cannot locate individual text chunks. -/
@@ -353,7 +393,8 @@ private theorem make_draw {ctx : Context} {p : Purpose} {bound mark : Nat}
   have nonzero : prepare? .int4096 ctx p.blinder = some (derive .int4096 ctx p.blinder) :=
     prepare_iff.mpr ⟨rfl, fun _ => blind⟩
   unfold draw
-  rw [dite_eq_left (And.intro (Nat.lt_of_lt_of_le fits order) ⟨valid, positive⟩)]
+  rw [dite_eq_left (And.intro (Nat.lt_of_lt_of_le fits order)
+    ⟨valid, (nonzero_iff nonce).mpr positive⟩)]
   split
   · rename_i miss
     exact nomatch nonzero.symm.trans miss
@@ -378,8 +419,8 @@ theorem prepare_exists {ctx : Context} {marks : List Nat} (f : Fits s b)
   let step : Nat × Nat → Option (Draw .int4096 s.bound) := fun (m, j) => do
     let nonce ← prepare? .int4096 ctx (.enc j.toUInt64)
     draw .int4096 ctx (.selection j.toUInt64) s.bound m nonce
-  let n := fun j : Nat => (derive .int4096 ctx (.enc j.toUInt64)).val
-  have ready : ∀ u ∈ marks.zipIdx, ∃ d, step u = some d ∧ d.nonce.val = n u.2 := by
+  let n := fun j : Nat => derive .int4096 ctx (.enc j.toUInt64)
+  have ready : ∀ u ∈ marks.zipIdx, ∃ d, step u = some d ∧ d.nonce = n u.2 := by
     rintro ⟨m, j⟩ hu
     have hj : j < s.columns := by simpa [length] using List.snd_lt_of_mem_zipIdx hu
     have enc : prepare? .int4096 ctx (.enc j.toUInt64) =
@@ -387,22 +428,17 @@ theorem prepare_exists {ctx : Context} {marks : List Nat} (f : Fits s b)
       prepare_iff.mpr ⟨rfl, fun _ => safe.nonce j hj⟩
     obtain ⟨d, drawn, eq⟩ := make_draw (ctx := ctx) (p := .selection j.toUInt64)
       f.bounded.1 (valid m (List.fst_mem_of_mem_zipIdx hu)) (safe.nonce j hj) (safe.witness j hj)
-    exact ⟨d, by simp only [step, enc, Option.bind_eq_bind, Option.bind_some, drawn],
-      congrArg Subtype.val eq⟩
-  obtain ⟨cols, made, nonces⟩ := map_nonces (fun d : Draw .int4096 s.bound => d.nonce.val)
-    (fun u : Nat × Nat => n u.2) ready
+    exact ⟨d, by simp only [step, enc, Option.bind_eq_bind, Option.bind_some, drawn], eq⟩
+  obtain ⟨cols, made, nonces⟩ := map_nonces Draw.nonce (n ∘ Prod.snd) ready
   have size := congrArg List.length nonces
   simp only [List.length_map, List.length_zipIdx, length] at size
-  have pos : 0 < ((cols.map (·.nonce)).map Subtype.val).sum % Suite.int4096.order := by
-    rw [List.map_map]
-    change 0 < (cols.map (fun d => d.nonce.val)).sum % _
-    rw [nonces]
-    change 0 < (marks.zipIdx.map (n ∘ Prod.snd)).sum % _
-    rw [← List.map_map, List.zipIdx_map_snd, length, ← List.range_eq_range']
+  have pos : 0 < ((cols.map (·.nonce)).map Scalar.val).sum % Suite.int4096.order := by
+    rw [nonces, ← List.map_map, List.zipIdx_map_snd, length, ← List.range_eq_range', List.map_map]
+    simp only [Function.comp_def, n]
     exact safe.sum
   have sum : ∃ z, aggregate? .int4096 (cols.map (·.nonce)) = some z := by
     unfold aggregate?
-    simp only [Nat.ne_of_gt pos, beq_iff_eq, ite_false]
+    simp only [Scalar.isZero_iff, nonceSum_val, Nat.ne_of_gt pos, ite_false]
     exact ⟨_, rfl⟩
   obtain ⟨z, agg⟩ := sum
   have all : marks.all (· ≤ s.bound) = true := List.all_eq_true.mpr fun m hm => decide_eq_true (valid m hm)
@@ -470,7 +506,7 @@ theorem prepare_safe {ctx : Context} {s : ContestShape} {b : Budget}
     exact positive
   · split at ok
     · rename_i count
-      have same : (cols.map (·.nonce)).map Subtype.val = (List.range s.columns).map
+      have same : (cols.map (·.nonce)).map Scalar.val = (List.range s.columns).map
           (fun i => (derive .int4096 ctx (.enc i.toUInt64)).val) := by
         apply List.ext_getElem
         · simp [count]

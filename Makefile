@@ -70,6 +70,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	"$(LAKE)" env lean --run tests/CborRows.lean
 	"$(LAKE)" env lean --run tests/Format2Suite.lean
 	"$(LAKE)" env lean --run tests/Reduce256.lean
+	"$(LAKE)" env lean --run tests/Scalar256.lean
 	"$(LAKE)" env lean --run tests/Format2Nonce.lean
 	"$(LAKE)" env lean --run tests/ContestRandomness.lean
 	"$(LAKE)" env lean --run tests/ContestProof.lean

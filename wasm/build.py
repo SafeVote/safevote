@@ -340,6 +340,12 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     # The disposable portable comparison must link neither the adapter nor
     # its wrapper. Only the separate edge probe uses them in that build.
     wrapped = [*objects, "-Wl,--wrap=lean_nat_powmod"]
+    # Scalar256.power is a noinline Lean definition in a separate object.
+    # The two arguments are borrowed. The draft passes the 32-byte exponent
+    # to HACL* without creating a Lean Nat or probing its bit length.
+    scalar_power = "lp_safevote_SafeVote_Profile_Scalar256_power"
+    if kind == "draft":
+        wrapped.append(f"-Wl,--wrap={scalar_power}")
     linked = wrapped if use_hacl else objects[:len(sources)]
     link_map = work / "reactor.map"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *linked,
@@ -354,6 +360,10 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     for symbol in ("__wrap_lean_nat_powmod", "Hacl_Bignum4096_32_mod_exp_consttime_precomp"):
         if (symbol in symbols) != use_hacl:
             raise SystemExit(f"Unexpected arithmetic backend in {kind}: {symbol}")
+    if ("__wrap_" + scalar_power in symbols) != (use_hacl and kind == "draft"):
+        raise SystemExit(f"Unexpected byte exponent adapter in {kind}")
+    if (scalar_power in symbols) != (not use_hacl and kind == "draft"):
+        raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}")
     if profile_tally:
         # Function names are for local sampling only. Never install this module.
         if tally_ballots:
@@ -369,7 +379,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         # Keep the probes out of both shipped and comparison modules.
         probe = work / "edges.wasm"
         run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *wrapped,
-            compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge",
+            compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge,--export=hacl_bytes_edge",
             "-Wl,--max-memory=268435456,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", probe)
         run("node", "wasm/test-hacl.ts", probe)
         test_hacl_alloc(work, dist, sdk, sysroot=sysroot)

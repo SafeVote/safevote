@@ -22,10 +22,14 @@ private def vector (ctx : Context) (use : Use) (column : Array UInt8) (tag : Str
     ballot ++ ⟨#[0x67]⟩ ++ "mayor-1".toUTF8 ++ ⟨column⟩ ++ field ++ tag.toUTF8
   unless input ctx use == raw do throw (IO.userError "nonce preimage")
   unless SafeVote.Cbor.isToken use.label do throw (IO.userError "invalid use token")
+  let stored : SafeVote.Profile.Scalar256 := derive .int4096 ctx use
+  unless stored.bytes == SafeVote.Profile.scalar intAnswer do
+    throw (IO.userError "integer nonce bytes")
   for (s, answer) in [(Suite.int4096, intAnswer), (.p384, curveAnswer)] do
     let n := derive s ctx use
     unless n.val == answer do throw (IO.userError "nonce derivation")
-    unless prepare? s ctx use == some n do throw (IO.userError "nonce changed by policy")
+    unless (prepare? s ctx use).map Scalar.val == some answer do
+      throw (IO.userError "nonce changed by policy")
 
 def main : IO Unit := do
   let some ctx := Context.ofBytes? seed ballot "mayor-1" | throw (IO.userError "bad fixture")
@@ -72,13 +76,31 @@ def main : IO Unit := do
       {SuiteSpec.p384 with id := .of "sv2-p521-sha512"}] do
     unless (Suite.ofSpec? spec).isNone do throw (IO.userError "unregistered descriptor")
 
+  -- A single nonzero byte at either end or anywhere in between must
+  -- survive the integer nonce policy, including leading zero padding.
+  for i in [:32] do
+    let raw := (⟨Array.replicate 32 0⟩ : ByteArray).set! i 1
+    if h : raw.size = 32 then
+      let n : Scalar .int4096 := SafeVote.Profile.Scalar256.fromDigest raw h
+      let some kept := check (.enc 0) n | throw (IO.userError "nonzero nonce refused")
+      unless SafeVote.Profile.Scalar256.bytes kept == raw do
+        throw (IO.userError "nonce padding changed")
+    else throw (IO.userError "bad nonce width")
+
+  -- A nonzero digest equal to the order becomes zero before the policy runs.
+  let reduced : Scalar .int4096 := SafeVote.Profile.Scalar256.fromDigest
+    (SafeVote.Profile.scalar SafeVote.Profile.q) (SafeVote.Profile.fixed_size _ _)
+  unless (check (.enc 0) reduced).isNone && (check (.selC 0 0) reduced).isSome do
+    throw (IO.userError "reduced zero policy")
+
   for s in [Suite.int4096, .p384] do
     unless Suite.ofSpec? s.spec == some s do throw (IO.userError "suite selection")
-    let zero : Scalar s := ⟨0, s.order_pos⟩
+    let zero := Scalar.ofNat s 0 s.order_pos
     for use in [Use.enc 0, .selU 0, .limU, .text 0 0] do
       unless (check use zero).isNone do throw (IO.userError "unsafe zero accepted")
     for use in [Use.selC 0 0, .selV 0 0, .limC 0, .limV 0] do
-      unless check use zero == some zero do throw (IO.userError "simulated zero refused")
+      unless (check use zero).map Scalar.val == some 0 do
+        throw (IO.userError "simulated zero refused")
     let baseline := (derive s ctx (.selC 0 0)).val
     for use in [Use.enc 0, .selU 0, .selC 1 0, .selC 0 1, .selV 0 0, .limC 0, .text 0 0] do
       unless (derive s ctx use).val != baseline do throw (IO.userError "use or index ignored")

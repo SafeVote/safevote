@@ -1,6 +1,6 @@
 import SafeVote.Format2.BallotHeader
 import SafeVote.Format2.Suite
-import SafeVote.Profile.Reduce256
+import SafeVote.Profile.Scalar256
 import SafeVote.Sig.Ecdsa
 
 /-! # Draft format 2 nonce derivation (§§1.5, 3.1, 3.5)
@@ -153,17 +153,49 @@ def Suite.hash : Suite → ByteArray → ByteArray
   | .int4096 => Profile.sha
   | .p384 => Sig.Sha512.sha512
 
-abbrev Scalar (s : Suite) := { n : Nat // n < s.order }
+/-- Keep integer-suite nonces as canonical big-endian bytes until a caller
+    explicitly needs their numerical value. -/
+def Scalar : Suite → Type
+  | .int4096 => Profile.Scalar256
+  | .p384 => { n : Nat // n < Suite.p384.order }
 
-/-- Reduce the integer suite's SHA-256 digest at fixed width before decoding
-    the scalar. P-384 still reduces the entire SHA-512 digest as a natural. -/
+def Scalar.val {s : Suite} (x : Scalar s) : Nat :=
+  match s with
+  | .int4096 => Profile.Scalar256.val x
+  | .p384 => x.1
+
+theorem Scalar.property {s : Suite} (x : Scalar s) : x.val < s.order := by
+  cases s with
+  | int4096 => exact Profile.Scalar256.lt x
+  | p384 => exact x.2
+
+def Scalar.ofNat (s : Suite) (n : Nat) (h : n < s.order) : Scalar s :=
+  match s with
+  | .int4096 => Profile.Scalar256.ofNat n h
+  | .p384 => ⟨n, h⟩
+
+@[simp] theorem Scalar.ofNat_val (s : Suite) (n : Nat) (h : n < s.order) :
+    (ofNat s n h).val = n := by
+  cases s with
+  | int4096 => exact Profile.Scalar256.ofNat_val n h
+  | p384 => rfl
+
+def Scalar.isZero {s : Suite} (x : Scalar s) : Bool :=
+  match s with
+  | .int4096 => Profile.Scalar256.isZero x
+  | .p384 => x.1 == 0
+
+theorem Scalar.isZero_iff {s : Suite} (x : Scalar s) : x.isZero = true ↔ x.val = 0 := by
+  cases s with
+  | int4096 => exact Profile.Scalar256.isZero_iff x
+  | p384 => exact beq_iff_eq
+
+/-- Reduce the integer suite's SHA-256 digest directly into a 32-byte scalar.
+    P-384 still reduces the entire SHA-512 digest as a natural. -/
 def derive (s : Suite) (ctx : Context) (use : Use) : Scalar s :=
   match s with
-  | .int4096 =>
-    let digest := Profile.sha (input ctx use)
-    ⟨Profile.num (Profile.Reduce256.reduce digest), by
-      rw [Profile.Reduce256.reduce_correct digest (Hash.Sha256.sha256 (input ctx use)).size_eq]
-      exact Nat.mod_lt _ Suite.int4096.order_pos⟩
+  | .int4096 => Profile.Scalar256.fromDigest (Profile.sha (input ctx use))
+      (Hash.Sha256.sha256 (input ctx use)).size_eq
   | .p384 =>
     ⟨Profile.num (Suite.p384.hash (input ctx use)) % Suite.p384.order,
       Nat.mod_lt _ Suite.p384.order_pos⟩
@@ -171,13 +203,10 @@ def derive (s : Suite) (ctx : Context) (use : Use) : Scalar s :=
 /-- Both implementations give the draft's full big-endian digest modulo
     the suite order, including when the result is zero. -/
 theorem derive_eq_reference (s : Suite) (ctx : Context) (use : Use) :
-    derive s ctx use =
-      ⟨Profile.num (s.hash (input ctx use)) % s.order, Nat.mod_lt _ s.order_pos⟩ := by
+    (derive s ctx use).val = Profile.num (s.hash (input ctx use)) % s.order := by
   cases s with
   | int4096 =>
-    apply Subtype.ext
-    simp only [derive, Suite.hash, Suite.order]
-    exact Profile.Reduce256.reduce_correct (Profile.sha (input ctx use))
+    exact Profile.Scalar256.fromDigest_val (Profile.sha (input ctx use))
       (Hash.Sha256.sha256 (input ctx use)).size_eq
   | p384 => rfl
 
@@ -189,20 +218,19 @@ def Use.requiresNonzero : Use → Bool
   | .selC _ _ | .selV _ _ | .limC _ | .limV _ => false
 
 def check {s : Suite} (use : Use) (n : Scalar s) : Option (Scalar s) :=
-  if use.requiresNonzero && n.val == 0 then none else some n
+  if use.requiresNonzero && n.isZero then none else some n
 
 def prepare? (s : Suite) (ctx : Context) (use : Use) : Option (Scalar s) :=
   check use (derive s ctx use)
 
-/-- The original reduction and zero policy predict the entire result,
+/-- The original reduction and zero policy predict the prepared value,
     including refusal for zero encryption randomness or an honest blinder. -/
 theorem prepare_eq_reference (s : Suite) (ctx : Context) (use : Use) :
-    prepare? s ctx use =
+    (prepare? s ctx use).map Scalar.val =
       let n := Profile.num (s.hash (input ctx use)) % s.order
-      if use.requiresNonzero && n == 0 then none else some ⟨n, Nat.mod_lt _ s.order_pos⟩ := by
-  unfold prepare?
-  rw [derive_eq_reference]
-  rfl
+      if use.requiresNonzero && n == 0 then none else some n := by
+  simp only [prepare?, check, Bool.and_eq_true, Scalar.isZero_iff, beq_iff_eq, derive_eq_reference]
+  split <;> simp only [Option.map_none, Option.map_some, derive_eq_reference]
 
 /-- The check never changes a scalar or silently picks another seed. -/
 theorem prepare_iff {s : Suite} {ctx : Context} {use : Use} {n : Scalar s} :
@@ -211,12 +239,12 @@ theorem prepare_iff {s : Suite} {ctx : Context} {use : Use} {n : Scalar s} :
   unfold prepare? check
   split
   · rename_i h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp only [Bool.and_eq_true, Scalar.isZero_iff] at h
     exact iff_of_false (by simp) (fun ⟨eq, pos⟩ => by
       rw [← eq, h.2] at pos
       exact (Nat.lt_irrefl 0) (pos h.1))
   · rename_i h
-    simp only [Bool.and_eq_true, beq_iff_eq, not_and] at h
+    simp only [Bool.and_eq_true, Scalar.isZero_iff, not_and] at h
     exact ⟨fun ok => by
       cases ok
       exact ⟨rfl, fun req => Nat.pos_of_ne_zero (h req)⟩, fun ⟨eq, _⟩ => congrArg some eq⟩

@@ -24,5 +24,8 @@ typedef Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 mont_context;
 #define free_context Hacl_Bignum4096_32_mont_ctx_free
 #define group_power Hacl_Bignum4096_32_mod_exp_consttime_precomp
 #endif
-enum { WORD_BITS = 8 * sizeof(limb), BASE_WORDS = 4096 / WORD_BITS, EXP_WORDS = 256 / WORD_BITS };
+enum {
+    WORD_BITS = 8 * sizeof(limb), BASE_WORDS = 4096 / WORD_BITS,
+    EXP_BYTES = 32, EXP_WORDS = EXP_BYTES / sizeof(limb)
+};
 #endif

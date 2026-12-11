@@ -174,6 +174,47 @@ private def refused {α} (result : Check α) (reason : String) : IO Unit :=
   | .ok _ => throw (IO.userError ("accepted instead of " ++ reason))
   | .error e => expect (e == reason) ("expected " ++ reason ++ ", got " ++ e)
 
+-- Keep the original Nat prover as an independent arithmetic oracle. Matching
+-- a verifier alone would allow a different, but valid, list of responses.
+private def compareDraw {bound : Nat} (scope : Scope)
+    (d : ContestRandomness.Draw .int4096 bound) : IO (List Response) := do
+  let expected ← unwrap (int4096.limitProveWith scope.challenge key bound
+    d.nonce.val d.mark d.witness.val d.sims)
+  let actual ← unwrap (ContestProof.prove scope key d)
+  expect (actual == expected) "range prover responses differ"
+  return actual
+
+-- The first two challenges add to 2^256. All three sum to 2q - 1, so
+-- subtracting the simulated challenges also exercises modular borrow.
+private def carryDraw (d : ContestRandomness.Draw .int4096 3) :
+    ContestRandomness.Draw .int4096 3 :=
+  let edge := Nonce.Scalar.ofNat .int4096 (q - 1) (by rw [Nonce.Suite.order, q_value]; decide)
+  have pos : 0 < edge.val := by rw [Nonce.Scalar.ofNat_val, q_value]; decide
+  { d with
+    nonce := edge, nonce_pos := pos
+    witness := edge, positive := pos
+    sims := [⟨q - 1, 0⟩, ⟨190, q - 1⟩, ⟨q - 190, 2^255⟩]
+    count := rfl
+    valid := by simp [Nonce.Suite.order, q_value] }
+
+private def compareProvers : IO Unit := do
+  -- Exercise each possible honest branch in the three-way selection proofs
+  -- and four-way aggregate proof, including the completely blank contest.
+  let scope : Scope := ⟨hb, city.id, .limit⟩
+  for marks in [[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 2]] do
+    let some plan := ContestRandomness.prepare .int4096 ⟨seed, hb, city.id⟩ city caps marks
+      | throw (IO.userError "valid proof draws refused")
+    expect (plan.columns.map (·.mark) == marks) "wrong selection branches"
+    for (column, j) in plan.columns.zipIdx do
+      let _ ← compareDraw ⟨hb, city.id, .selection j.toUInt64⟩ column
+    let some total := plan.limit | throw (IO.userError "missing aggregate draw")
+    expect (total.mark == marks.sum) "wrong aggregate branch"
+    let proof ← compareDraw scope total
+    let columns := plan.columns.map fun d => int4096.lifted key d.nonce.val d.mark
+    expect (int4096.limitOKWith scope.challenge key (int4096.product columns)
+      city.votesAllowed proof) "aggregate proof did not verify against columns"
+    let _ ← compareDraw scope (carryDraw total)
+
 private def checkTranscript (j : Nat) (ct : Cipher) (v : Value) : IO Unit := do
   let rs ← unwrap (readProof v)
   let purpose := if j == 3 then Purpose.limit else .selection j.toUInt64
@@ -258,6 +299,7 @@ private def checkReread (raw : Bytes) : IO Unit := do
     refused (SumAggregate.reread {city with columns := 4} raw admitted) "ballot.column-count"
 
 def main : IO Unit := do
+  compareProvers
   let raw ← unwrap (sealPart city caps hb key seed [0,1,2])
   expect (raw.size == partSize && Hash.Sha256.Hex.encode raw == partHex) "independent ballot bytes"
   expect (Hash.Sha256.Hex.encode (digest raw).val == partDigest) "part digest"

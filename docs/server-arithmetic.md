@@ -47,13 +47,14 @@ admission journal.
   [native draft interface](../native/safevote_draft.h) is another synthetic
   client path. [Nonce derivation](../SafeVote/Format2/Nonce.lean) now
   [reduces the integer suite’s 32-byte digest](../SafeVote/Profile/Reduce256.lean)
-  modulo `q` at fixed width, then decodes the scalar as a Lean natural.
-  Lean proves agreement with full-digest reduction, including the
-  rejection rules for zero. Timing and memory access
-  still need review. [Encryption](../SafeVote/Profile/Suite/Encryption.lean)
-  raises the generator to the mark, including zero. The [proof producer](../SafeVote/Profile/Suite/Limit.lean)
-  splits lists at the secret mark and computes responses with the nonce.
-  Replacing exponentiation alone leaves secret-dependent work.
+  modulo `q` and retains the result in 32 bytes. The integer suite uses
+  [fixed-width arithmetic](assurance.md#fixed-width-integer-scalars)
+  for nonce sums and the honest response. In the installed Wasm draft,
+  HACL* receives the encryption nonce, encoded mark and proof witness
+  directly as bytes. The native and portable builds still decode exponents
+  for Lean’s `Nat.powMod`. The [prover](../SafeVote/Format2/ContestProof.lean)
+  still splits simulated answers at the secret mark. Check that path, the
+  group results and their memory use on each target.
 
 ## Runtime evidence and backend limits
 
@@ -114,8 +115,7 @@ the call target. Timing and the behavior of other primitives need separate evide
   targets only the 4096-bit modulus `p`. Its separate 4096-bit exponent path
   accepts only the public readiness cofactor `(p − 1) / q`. The
   [conversion proofs](../SafeVote/Profile/FixedWords.lean) assume the backend
-  meets each numerical contract. The native CLI keeps GMP. The adapter
-  still converts variable-size Lean integers. Scalar arithmetic modulo `q`,
+  meets each numerical contract. The native CLI keeps GMP. The public power path and group results still use variable-size Lean integers. Scalar arithmetic modulo `q`,
   signatures and share transport remain separate. [Paired measurements](shared-core.md#paired-backend-measurements)
   justify evaluating browser and native performance separately.
 

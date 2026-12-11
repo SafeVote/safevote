@@ -69,6 +69,42 @@ static void clear_words(volatile limb *p, unsigned count) {
     for (unsigned i = 0; i < count; ++i) p[i] = 0;
 }
 
+static lean_object *take_result(limb *base, limb *result) {
+    lean_object *value = nat(result);
+    clear_words(base, BASE_WORDS);
+    clear_words(result, BASE_WORDS);
+    return value;
+}
+
+#ifndef SAFEVOTE_NATIVE_HACL
+/* Both arguments are borrowed. Only the public base and the result go
+   through Lean Nat conversions. Read every exponent byte exactly once,
+   converting big-endian groups of four to least-significant word first. */
+lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
+    _Static_assert(WORD_BITS == 32 && EXP_WORDS == 8, "expected eight 32-bit words");
+    lean_object *p = lp_safevote_SafeVote_Profile_p;
+    if (!p || !lean_nat_dec_lt(a, p) || lean_is_scalar(bytes) || !lean_is_sarray(bytes)
+        || lean_sarray_elem_size(bytes) != 1 || lean_sarray_size(bytes) != EXP_BYTES)
+        __builtin_trap();
+    if (!ctx) setup();
+    limb base[BASE_WORDS], exponent[EXP_WORDS], result[BASE_WORDS];
+    words(a, base, BASE_WORDS);
+    const uint8_t *input = lean_sarray_cptr(bytes);
+    for (unsigned i = 0; i < EXP_WORDS; ++i) {
+        const uint8_t *b = input + 4 * i;
+        exponent[EXP_WORDS - 1 - i] = ((limb)b[0] << 24) | ((limb)b[1] << 16)
+                                     | ((limb)b[2] << 8) | (limb)b[3];
+    }
+    group_power(ctx, base, 256, exponent, result);
+    clear_words(exponent, EXP_WORDS);
+    return take_result(base, result);
+}
+
+lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_power(lean_object *a, lean_object *bytes) {
+    return safevote_power_bytes(a, bytes);
+}
+#endif
+
 lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
     if (!lp_safevote_SafeVote_Profile_p || !lean_nat_dec_eq(m, lp_safevote_SafeVote_Profile_p))
         return ORDINARY_POWER(a, e, m);
@@ -105,8 +141,5 @@ lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
         group_power(ctx, base, 256, exponent, result);
         clear_words(exponent, EXP_WORDS);
     }
-    lean_object *value = nat(result);
-    clear_words(base, BASE_WORDS);
-    clear_words(result, BASE_WORDS);
-    return value;
+    return take_result(base, result);
 }
