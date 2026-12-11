@@ -38,7 +38,7 @@ def _read(path, limit):
 
 def _validate(kit, digest, manifest, built=None):
     commit = kit_inventory.verify(kit, digest)
-    if kit_source.verify(None, kit) != commit:
+    if kit_source.verify(None, kit, built=built) != commit:
         raise ValueError("source and inventory commits differ")
     with tempfile.TemporaryDirectory() as tmp:
         root = kit_source.prepare(None, kit, Path(tmp))

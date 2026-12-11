@@ -1,5 +1,6 @@
 """Exercise Git acquisition and offline extraction in disposable directories."""
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -80,6 +81,35 @@ class SourceKitTests(unittest.TestCase):
             kit_source.prepare(absent, self.kit, self.work)
         with self.assertRaises(FileExistsError):
             kit_source.acquire(self.repo, self.kit)
+
+    def test_only_tracked_build_inputs_must_match(self):
+        kit_source.acquire(self.repo, self.kit)
+        built = kit_source.prepare(None, self.kit, self.work)
+        shutil.rmtree(self.repo)
+        (built / "build").mkdir()
+        (built / "build/manifest.json").write_text("generated")
+        (built / "dir/node_modules").mkdir()
+        (built / "run").chmod(0o700)  # Git tracks the owner execute bit.
+        with patch("subprocess.Popen", side_effect=AssertionError("unexpected subprocess")):
+            self.assertEqual(kit_source.verify(None, self.kit, built=built), self.commit)
+        for name, change in (
+            ("hidden", lambda p: p.write_bytes(b"\x01\xff")),  # unchanged length
+            ("hidden", lambda p: p.chmod(0o755)),
+            ("run", lambda p: p.chmod(0o644)),
+            ("run", lambda p: p.unlink()),
+            ("run", lambda p: (p.unlink(), p.symlink_to(built / "copy"))),
+            ("hidden", lambda p: (p.unlink(), os.mkfifo(p))),
+            ("dir/link", lambda p: (p.unlink(), p.symlink_to(".././run"))),
+            ("dir/link", lambda p: (p.unlink(), p.write_text("../run"))),
+            ("dir", lambda p: (p.rename(built / "moved"), p.symlink_to("moved"))),
+        ):
+            with self.subTest(path=name):
+                shutil.rmtree(built)
+                kit_source.prepare(None, self.kit, self.work)
+                shutil.copy2(built / "run", built / "copy")
+                change(built / name)
+                with self.assertRaisesRegex(ValueError, "tracked build input"):
+                    kit_source.verify(None, self.kit, built=built)
 
     def test_dirty_checkout(self):
         self.git("config", "status.showUntrackedFiles", "no")

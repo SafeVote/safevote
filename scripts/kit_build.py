@@ -57,6 +57,8 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
     if checks:
         targets.extend(["proofs", "spec"])
     subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
+    if kit_source.verify(output, kit, built=source) != commit:
+        raise ValueError("source commit changed during build")
     manifest = source / "build/manifest.json"
     kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source)
     if kit_inventory.verify(kit, digest) != commit:

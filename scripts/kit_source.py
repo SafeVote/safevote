@@ -1,10 +1,12 @@
 """Export tracked Git blobs once and unpack the inventoried source without Git."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
+import os
 from pathlib import Path
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import unicodedata
@@ -186,9 +188,40 @@ def _checked(kit):
         raise ValueError("Invalid source archive") from error
 
 
-def verify(root: Path, kit: Path) -> str:
-    """Bind each archived leaf to the named Git commit after inventory verification."""
-    with _checked(kit) as (commit, _):
+def _matches(built, member, archive):
+    # Walk only tracked paths, never following a substituted source directory.
+    # Generated build outputs and package trees may coexist with these files.
+    with ExitStack() as stack:
+        parent = None
+        *folders, leaf = member.name.split("/")
+        for folder in (built, *folders):
+            parent = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, parent)
+        info = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+        if member.issym():
+            return stat.S_ISLNK(info.st_mode) and os.readlink(leaf, dir_fd=parent) == member.linkname
+        if (not stat.S_ISREG(info.st_mode) or info.st_size != member.size or
+                (info.st_mode ^ member.mode) & stat.S_IXUSR):
+            return False
+        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, "rb") as actual, archive.extractfile(member) as expected:
+            for chunk in iter(lambda: expected.read(1024 * 1024), b""):
+                if actual.read(len(chunk)) != chunk:
+                    return False
+            return not actual.read(1)
+
+
+def verify(root: Path, kit: Path, *, built=None) -> str:
+    """Check the archived Git tree and, when present, its tracked build inputs."""
+    with _checked(kit) as (commit, archive):
+        if built is not None:
+            for member in archive.getmembers():
+                try:
+                    if _matches(built, member, archive):
+                        continue
+                except OSError as error:
+                    raise ValueError(f"Cannot read tracked build input: {member.name}") from error
+                raise ValueError(f"Changed tracked build input: {member.name}")
         return commit
 
 

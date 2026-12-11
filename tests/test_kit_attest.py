@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -29,6 +30,7 @@ class AttestationTests(unittest.TestCase):
         self.built = self.root / "build one/source"
         self.manifest = self.built / "build/manifest.json"
         raw = fixture(self.source, self.kit, self.built, "0" * 40, *kit_inventory._host())
+        shutil.copytree(self.source, self.built, dirs_exist_ok=True)
         env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": os.devnull}
         for command in (["init", "-q", "--template="], ["add", "-A"], ["commit", "-qm", "fixture"]):
@@ -99,6 +101,24 @@ class AttestationTests(unittest.TestCase):
         self.second.attestation.write_bytes(attest._json(dict(record, identity="alias")))
         with self.assertRaisesRegex(ValueError, "verify"):
             self.compare()
+
+    def test_source_drift_stops_before_signing(self):
+        # The approved kit, manifest and every output hash still agree.
+        lock = self.built / "package-lock.json"
+        original = lock.read_bytes()
+        with patch.object(attest, "_ssh") as sign:
+            for contents in (original + b" ", None):
+                with self.subTest(missing=contents is None):
+                    if contents is None:
+                        lock.unlink()
+                    else:
+                        lock.write_bytes(contents)
+                    with self.assertRaisesRegex(ValueError, "tracked build input"):
+                        self.sign(self.first)
+                    sign.assert_not_called()
+                    self.assertFalse(self.first.attestation.exists())
+        lock.write_bytes(original)
+        self.sign(self.first)
 
     def test_changed_build_and_bad_digest(self):
         changed = self.built / ".lake/build/bin/safevote"

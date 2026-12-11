@@ -115,6 +115,8 @@ python3 -IB scripts/release-kit.py reproduce "$KIT" \
 
 Each build runs `make manifest verify`. The native verifier checks the [public rehearsal record](../examples/sv2/rehearsal/), both saved receipts and the expected tally. The manifest covers the Format 2 web files, the `safevote` executable, the native library and Lean runtime, plus the practice desk app on macOS.
 
+After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
+
 `--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, the experimental browser seal check, and Quint type checks, tests and bounded simulations. It omits the separate Veil verification, model-based integration tests, browser and database suites, and the rest of `make check`.
 
 | Command | Manifest paths relative to its output directory |
@@ -147,7 +149,7 @@ python3 -IB scripts/kit_attest.py attest "$KIT" "$OUT/source/build/manifest.json
   --key "$HOME/.ssh/build-signing" --output "$HOME/$NAME.json"
 ```
 
-Run `attest` only after the build succeeds. It checks the built files against the manifest before signing. Choose a new evidence file outside both the kit and the built source tree. Use the manifest inside the build tree, where the artifacts are available. For a local double build, `first/source/build/manifest.json` is one such path. The top-level copy of `manifest.json` alone is insufficient.
+Run `attest` only after the build succeeds. Keep the extracted source in place. Before signing, the tool repeats the tracked input check and verifies the built files against the manifest. If either check fails, preserve the failed tree for investigation and rebuild in a fresh directory. Choose a new evidence file outside both the kit and the built source tree. Use the manifest inside the build tree, where the artifacts are available. For a local double build, `first/source/build/manifest.json` is one such path. The top-level copy of `manifest.json` alone is insufficient.
 
 Send only the resulting `north.json` and `south.json` evidence files to the examiner. Keep the signing keys private. On the examiner's machine, provision two OpenSSH allowed-signers files through a trusted channel. For example, put the first line below in `$HOME/approvals/north` and the second in `$HOME/approvals/south`, substituting each authorized public key.
 
@@ -171,6 +173,6 @@ The tool verifies both signatures under the examiner’s policies. It requires d
 
 On Linux the worker checks that `/proc/net/dev` lists only loopback. When necessary it first launches `unshare` with new user and network namespaces. If the host disables unprivileged namespaces, provision a separate network namespace and drop privileges before invoking the tool, as in the [reproduction workflow](../.github/workflows/reproduce.yml). On macOS the worker uses `/usr/bin/sandbox-exec` with a network denial rule. A missing isolation tool or failed setup stops the build.
 
-The worker starts with a restricted environment and uses offline npm installs. Network isolation leaves local files and host services in scope. Use a dedicated builder without unrelated secrets. The trusted checkout, bootstrap utilities, operating system, native SDKs, compiler releases and review policy remain trust assumptions. Check redistribution rights before sharing any collected input.
+The worker starts with a restricted environment and uses offline npm installs. Network isolation leaves local files and host services in scope. The tracked input check catches changes still present when the check runs. It cannot detect an edit reverted during compilation or establish which files a compiler actually read. Use a dedicated builder without unrelated secrets. The trusted checkout, bootstrap utilities, operating system, native SDKs, compiler releases and review policy remain trust assumptions. Check redistribution rights before sharing any collected input.
 
 The workflow runs `make kit-test` alongside the ordinary Linux reproduction job. A second Linux job collects a kit, mirrors it in an isolated network namespace and discards the acquisition copy. It builds once from the mirror under the same network restrictions and compares the full manifest with the ordinary build. It uses its own acquisition digest and omits `--checks`. The separate macOS job compares only web outputs against Linux. The workflow tests recovery from a copy on the same runner. Independent custody and signer approval remain separate responsibilities.

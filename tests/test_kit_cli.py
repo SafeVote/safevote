@@ -158,6 +158,37 @@ class KitCliTests(unittest.TestCase):
                 worker.main()
             self.assertFalse((self.output / "manifest.json").exists())
 
+    def test_build_rejects_an_edit_left_by_make(self):
+        # Use a real, tiny Git archive. Only replace the external build and tool inputs.
+        repo = self.root / "checkout"
+        repo.mkdir()
+        (repo / "Makefile").write_text("verify:\n")
+        for command in (["init", "-q", "--template="], ["add", "Makefile"], ["commit", "-qm", "inputs"]):
+            subprocess.run(["git", "-c", "user.name=Builder", "-c", "user.email=test@example.invalid",
+                            "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", *command],
+                           cwd=repo, check=True)
+        commit = cli.kit_source.acquire(repo, self.kit)
+        (self.kit / "inventory.json").unlink()
+        pin = cli.kit_inventory.write(self.kit, commit)
+        enter = self.stack.enter_context
+        enter(patch.dict(os.environ))
+        enter(patch.object(tempfile, "tempdir", None))
+        enter(patch.object(os, "umask"))
+        enter(redirect_stdout(io.StringIO()))
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm):
+            enter(patch.object(component, "verify"))
+            enter(patch.object(component, "prepare", return_value={}))
+
+        def edit(command, *, cwd, check):
+            self.assertEqual(command[0], "make")
+            (cwd / "Makefile").write_text("edited:\n")
+
+        enter(patch.object(subprocess, "run", side_effect=edit))
+        validate = enter(patch.object(worker.kit_manifest, "verify"))
+        with self.assertRaisesRegex(ValueError, "Changed tracked build input: Makefile"):
+            worker.build(self.kit, pin, self.output, False, False)
+        validate.assert_not_called()
+
     def test_reproduce_uses_two_fresh_trees_and_compares_before_publication(self):
         # Run the child entry point in this process, restoring every process-wide change.
         enter = self.stack.enter_context
@@ -166,7 +197,7 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(os, "umask"))
         enter(patch.object(worker, "isolated_linux", return_value=True))
         enter(patch.object(sys, "argv", [str(SCRIPT), str(self.kit), self.pin, str(self.output), "1", "1"]))
-        enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
+        source_checks = enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
         enter(redirect_stdout(io.StringIO()))
         validate = enter(patch.object(worker.kit_manifest, "verify"))
         trees = []
@@ -208,6 +239,8 @@ class KitCliTests(unittest.TestCase):
         worker.main()
         self.assertEqual(run.call_count, 3)
         self.assertEqual(len(set(trees)), 2)
+        self.assertEqual([call.kwargs["built"] for call in source_checks.call_args_list
+                          if "built" in call.kwargs], trees)
         self.assertEqual(validate.call_count, 2)
         for tree, call in zip(trees, validate.call_args_list):
             self.assertEqual(call.args, (tree, self.kit, (tree / "build/manifest.json").read_bytes(), COMMIT))
