@@ -24,6 +24,7 @@ import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { draftFixture } from "./draft-fixture.ts";
+import { scheduledElection } from "./recording-window.ts";
 
 const { pin, code, evidence, changedEvidence, submission } = draftFixture();
 const definition = pin.toString("hex");
@@ -36,7 +37,7 @@ const primary = "private #1.sqlite";
 const retained = "private #2.sqlite";
 const args = [definition, election, opening, primary, retained];
 const usage =
-  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]\n" +
+  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--clock-review | --reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]\n" +
   "Read-only comparison of stopped copies. Authority unknown. No restore.\n";
 const failed =
   "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n";
@@ -87,6 +88,59 @@ try {
     authority: "unknown",
   };
   check(args, "", JSON.stringify(matching) + "\n");
+
+  check([...args, "--clock-review"], failed);
+  check([...args, "--clock-review", "--reservation", "journal"], usage);
+
+  // Review a clock discrepancy without exposing history bytes or creating
+  // SQLite sidecars. Neither equal clocks nor a stale retained copy qualify.
+  const scheduled = await scheduledElection();
+  const before = join(cwd, "scheduled.sqlite");
+  const after = join(cwd, "retained.sqlite");
+  const initial = join(cwd, "scheduled.sva");
+  writeFileSync(initial, scheduled.history);
+  const base = await openRecordingStore(before, scheduled.pins, scheduled.history, () => 150);
+  try {
+    await assert.rejects(base.freeze(await base.head()), /still-open/);
+  } finally {
+    base.close();
+  }
+  const review = [
+    scheduled.pins.definition,
+    scheduled.pins.election,
+    initial,
+    before,
+    after,
+    "--clock-review",
+  ];
+  const advance = async (old: number, next: number) => {
+    const prefix = await openPrefix(
+      after,
+      scheduled.pins,
+      old === 0 ? scheduled.history : undefined,
+    );
+    try {
+      assert(typeof prefix.retainClock === "function");
+      await prefix.retainClock(old, next);
+    } finally {
+      prefix.close();
+    }
+  };
+  await advance(0, 100);
+  check(review, failed);
+  await advance(100, 150);
+  check(review, failed);
+  await advance(150, 200);
+  check(
+    review,
+    "",
+    JSON.stringify({
+      ...matching,
+      clock: "retained-ahead",
+      pending: false,
+      clockReview: { primaryHigh: 150, retainedHigh: 200 },
+    }) + "\n",
+  );
 
   const primaryPath = join(cwd, "guarded.sqlite");
   const journal = join(cwd, "reservation.sqlite");

@@ -54,6 +54,7 @@ export async function comparePoll(
   const primary = needsPath ? args[3] : "";
   const retained = args[needsPath ? 4 : 3];
   const count = needsPath ? 5 : 4;
+  const review = args[count] === "--clock-review";
   const journal = args[count] === "--reservation" ? args[count + 1] : undefined;
   const signer = journal && args[count + 2] === "--signer" ? args[count + 3] : undefined;
   const next = count + (journal ? 2 : 0) + (signer ? 2 : 0);
@@ -62,7 +63,7 @@ export async function comparePoll(
     journal && (args[next] === "--witness" || fromHistory) ? args[next + 1] : undefined;
   const pin = /^[0-9a-f]{64}$/;
   if (
-    args.length !== next + (witness ? 2 : 0) ||
+    args.length !== next + (review ? 1 : witness ? 2 : 0) ||
     !definition ||
     !pin.test(definition) ||
     !election ||
@@ -75,7 +76,7 @@ export async function comparePoll(
     console.error(
       "Usage: " +
         usage +
-        " [--reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]",
+        " [--clock-review | --reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]",
     );
     console.error("Read-only comparison of stopped copies. Authority unknown. No restore.");
     process.exitCode = 1;
@@ -95,8 +96,26 @@ export async function comparePoll(
           }
         : undefined,
     );
-    const kept = await readRetainedSnapshot(retained, pins, journal ? initial : undefined);
+    const kept = await readRetainedSnapshot(
+      retained,
+      pins,
+      journal || review ? initial : undefined,
+    );
     const report = await compareRecovery(pins, current, kept);
+    if (review) {
+      if (
+        report.history !== "identical" ||
+        report.clock !== "retained-ahead" ||
+        current.pending ||
+        current.frozen ||
+        kept.frozen ||
+        current.stages.length
+      )
+        throw Error("clock-mismatch");
+      Object.assign(report, {
+        clockReview: { primaryHigh: current.high, retainedHigh: kept.high },
+      });
+    }
     if (journal) {
       if (!copy || report.history !== "identical" || current.frozen || kept.frozen)
         throw Error("custody-mismatch");

@@ -228,6 +228,26 @@ A successful comparison prints one JSON object and exits with status 0, includin
 
 [SQLite](../tests/test_recovery_snapshot.ts) and [PostgreSQL](../deploy/postgres/test-recovery-snapshot.ts) reproduce a backup taken just before a reservation in the same second. The backup has the same signed history, clock and freeze flag, yet lacks the pending slot. Even `pending: false` cannot establish that no signer received a request. Lean checks the original opening, latest signed history and prefix relationship. The tool checks the shape of intermediate primary rows without replaying every intermediate body. It cannot establish that the two snapshots were taken at one instant.
 
+#### Review a clock discrepancy
+
+Save the terminal’s **Reservation journal ID** separately when the poll
+starts. It identifies the original journal. An older copy can have the
+same ID, so retain independent evidence of the latest witnessed history
+and any outstanding signing work as well.
+
+For a scheduled poll, append `--clock-review` to either comparison above.
+The [read-only check](../scripts/compare-poll.ts) requires identical signed
+history, both copies open, no pending primary slot or closing stages and a
+retained clock strictly ahead. Otherwise it exits 1 without a report.
+It adds one field to the ordinary result, for example
+`"clockReview":{"primaryHigh":150,"retainedHigh":200}`. The values are the
+highest UTC seconds already observed by the two stores. Keep the report
+private. Run the separate reservation check below if a request is pending.
+
+This review leaves `authority` at `unknown`. It cannot establish that the
+reservation journal is current, that all work is settled or that the
+writer may resume.
+
 #### Check a pending reservation
 
 If you have a separate, stopped copy of the original reservation journal, append `--reservation "$REVIEW/private/reservation.sqlite"` to either command. Keep this file private, with no extra hard links or SQLite sidecars. Use this check before a writer handoff, while the journal still has a pending request and both histories have the same open tip. The command checks the approved opening, pins, writer and journal identity. It refuses if the copies do not meet those conditions. For a primary already one entry ahead, use the ordinary comparison above.

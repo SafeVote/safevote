@@ -428,6 +428,9 @@ try {
   }
   const withdrawalId = await valueAfter("Role checkpoint ID");
   assert.match(withdrawalId, /^[0-9a-f]{64}$/);
+  const reservationId = await valueAfter("Reservation journal ID");
+  assert.match(reservationId, /^[0-9a-f]{64}$/);
+  assert.notEqual(withdrawalId, reservationId);
   const site = await valueAfter("Voter site");
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   // Read the exact handoff before the first assignment. No private line
@@ -483,7 +486,6 @@ try {
   // one reservation and one acknowledgment. Freezing spends another pair.
   const openingSize = retained.size;
   let expectedWinner: WitnessWinner | null = null;
-  let reservationId: string | undefined;
   let completed: { id: string; state: CloseState } | undefined;
   function expectCustody(frozen: boolean) {
     const { size, root: digest, history } = retained;
@@ -491,7 +493,6 @@ try {
     const writer = postgres ? "sv_poll" : "supervisor";
     const authority = openSqliteCustody(reservationPath, pins);
     try {
-      reservationId ??= authority.id;
       assert.equal(authority.id, reservationId);
       assert.deepEqual(authority.snapshot(), {
         pins,

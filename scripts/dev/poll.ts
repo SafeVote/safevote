@@ -101,6 +101,7 @@ export async function runPoll(options: Options): Promise<void> {
         );
         try {
           const { store, witness } = recording;
+          if (!port) console.log("Reservation journal ID " + recording.reservationId);
           const recovered = port
             ? await store.recoverPoll(history, roles.body, roles.credential, witness, retained)
             : undefined;

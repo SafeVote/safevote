@@ -59,6 +59,7 @@ function handles() {
 }
 
 interface PollRecording {
+  readonly reservationId: string;
   store: RecordingStore;
   witness: Witness;
   finish(head: Head, operators: Omit<Operators, "witness">): Promise<Outcome>;
@@ -191,6 +192,7 @@ export async function openPollRecording(
     await checkAdmissionSigner(folder, trusted, writer, authority, prefix, keys);
     return {
       store,
+      reservationId: authority.id,
       witness: createAdmissionSigner(folder, trusted, writer, authority, prefix, keys, custody),
       async finish(head, operators) {
         const target = { size: head.size, root: head.root };
