@@ -130,7 +130,7 @@ node scripts/dev/voter-device.ts "$VOTER_DIR"
 
 #### Recover a saved terminal ballot
 
-If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code.
+If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code. You can type `quit` while a check is running. This stops local work and retires the temporary key. A ballot already sent may still be recorded.
 
 After closing the terminal, use the same folder path to resume.
 

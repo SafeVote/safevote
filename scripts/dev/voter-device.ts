@@ -13,7 +13,7 @@ import { runHolderVote } from "./holder-vote.ts";
 
 type Prompt = (question: string) => Promise<string>;
 
-async function enroll(device: TestDevice, prompt: Prompt) {
+async function enroll(device: TestDevice, prompt: Prompt, signal: AbortSignal) {
   for (;;) {
     const path = await prompt("Enrollment request file");
     const scope = {
@@ -25,9 +25,10 @@ async function enroll(device: TestDevice, prompt: Prompt) {
     if ((await prompt("Type enroll to approve")) !== "enroll") continue;
     try {
       const request = await readRequestFile(path);
-      const proof = await answerEnrollment(device, scope, digest, request);
+      const proof = await answerEnrollment(device, scope, digest, request, signal);
       return { proof, scope };
     } catch {
+      signal.throwIfAborted();
       console.log("Enrollment refused. Check the request and the independently approved values.");
     }
   }
@@ -51,14 +52,22 @@ async function assignment(prompt: Prompt, scope: EnrollmentScope, publicKey: Uin
   return { file, expected, handle: input.handle };
 }
 
-async function bind(device: TestDevice, scope: EnrollmentScope, prompt: Prompt) {
+async function bind(
+  device: TestDevice,
+  scope: EnrollmentScope,
+  prompt: Prompt,
+  signal: AbortSignal,
+) {
   for (;;) {
     try {
       const { file, expected, handle } = await assignment(prompt, scope, device.publicKey);
       if ((await prompt("Type bind to approve")) !== "bind") continue;
+      signal.throwIfAborted();
       await device.bind(scope.code, handle);
+      signal.throwIfAborted();
       return { file, expected };
     } catch (error) {
+      signal.throwIfAborted();
       if (error === quit) throw error;
       console.log(
         "Assignment refused. Check that the file and its separate code belong to this key and election.",
@@ -79,6 +88,7 @@ async function run(folder: string, prompt: Prompt, recover: boolean, signal: Abo
   }
   async function save(name: string, bytes: Buffer) {
     await checkFolder();
+    signal.throwIfAborted();
     const path = join(folder, name);
     await writeFile(path, bytes, { mode: 0o600, flag: "wx", flush: true });
     return path;
@@ -91,12 +101,13 @@ async function run(folder: string, prompt: Prompt, recover: boolean, signal: Abo
     console.log(
       "Use independently confirmed codes and digests. Input stays hidden. Keep this terminal open to vote. Type quit to destroy the test key.",
     );
-    const { proof, scope } = await enroll(device, prompt);
+    const { proof, scope } = await enroll(device, prompt, signal);
     console.log("Enrollment proof " + (await save("enrollment-proof.bin", proof)));
-    return bind(device, scope, prompt);
+    return bind(device, scope, prompt, signal);
   }
 
   // Recovery can check or submit a saved packet, never obtain a fresh key.
+  signal.throwIfAborted();
   const device = recover ? undefined : await openTestDevice();
   try {
     const { file, expected } = device ? await provision(device) : await handoff(prompt);
@@ -133,6 +144,11 @@ async function terminal(folder: string, recover: boolean) {
     controller.abort(quit);
     input.close();
   }
+  // A prompt may not be reading while the history or a signature is being
+  // checked. Cancel immediately, even if another answer is already queued.
+  input.on("line", (line) => {
+    if (line === "quit") controller.abort(quit);
+  });
   input.on("SIGINT", stop);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

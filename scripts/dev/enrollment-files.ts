@@ -95,14 +95,21 @@ export async function answerEnrollment(
   approved: EnrollmentScope,
   expectedDigest: string,
   request: Uint8Array,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
+  signal?.throwIfAborted();
   const scope = pins(approved);
   const bytes = copy(request, requestSize);
   const enroll = device.enroll.bind(device);
   const message = await transcript(scope, copy(device.publicKey, keySize), bytes);
   const digest = hash("sha256", message);
   if (digest !== expectedDigest) throw Error("unverified-enrollment");
-  const signature = copy(await enroll(scope, message), signatureSize);
+  // Cancellation during transcript verification must not consume the key.
+  // An operation already dispatched can finish, but its proof stays local.
+  signal?.throwIfAborted();
+  const reply = await enroll(scope, message);
+  signal?.throwIfAborted();
+  const signature = copy(reply, signatureSize);
   const response = Buffer.alloc(32 + signatureSize);
   response.write(digest, 0, 32, "hex");
   response.set(signature, 32);

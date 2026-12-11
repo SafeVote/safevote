@@ -25,15 +25,19 @@ interface Options {
 
 // Publish a complete private receipt before the session clears the retry
 // packet. A restart between those operations must find exactly the same bytes.
-async function receiptFile(folder: string) {
+async function receiptFile(folder: string, signal: AbortSignal) {
   const initial = await privateFolder(folder);
   const path = join(folder, "receipt.json");
   async function save(bytes: Uint8Array) {
     const current = await privateFolder(folder);
+    signal.throwIfAborted();
     if (initial.dev !== current.dev || initial.ino !== current.ino) throw Error("folder-changed");
     const pending = join(folder, ".receipt-" + randomUUID());
     await writeFile(pending, bytes, { mode: 0o600, flag: "wx", flush: true });
     try {
+      // A cancellation during the flush must leave only the saved ballot.
+      // Once linked, keep the receipt even if the session stops immediately.
+      signal.throwIfAborted();
       try {
         await link(pending, path);
       } catch (error) {
@@ -70,7 +74,7 @@ async function moduleBytes(name: "draft" | "format2") {
 export async function runHolderVote(options: Options): Promise<void> {
   const { signal, device, file, expected, folder, origin, prompt, show } = options;
   const service = holderTransport(origin, signal);
-  const receipt = await receiptFile(folder);
+  const receipt = await receiptFile(folder, signal);
   const terminal = holderTerminal(prompt, show);
   const verifier = holderVerify(await moduleBytes("format2"));
   // Recovery never loads the draft reactor, creates a key or makes a selection.

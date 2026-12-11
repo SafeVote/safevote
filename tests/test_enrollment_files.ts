@@ -56,6 +56,29 @@ try {
     const message = item(messages, 2);
     assert.equal(digest, hash("sha256", message));
 
+    // Start the real transcript check, then withdraw approval before its
+    // asynchronous reply. A correct request must not consume the key.
+    let calls = 0;
+    const during = new AbortController();
+    const device = {
+      publicKey: holder.publicKey,
+      async enroll() {
+        calls++;
+        during.abort();
+        return Buffer.alloc(3405);
+      },
+    };
+    const before = new AbortController();
+    const checking = answerEnrollment(device, approved, digest, bytes, before.signal);
+    before.abort();
+    await assert.rejects(checking, { name: "AbortError" });
+    assert.equal(calls, 0);
+
+    // Once a key call has started, a late reply must not become a proof.
+    const issued = answerEnrollment(device, approved, digest, bytes, during.signal);
+    await assert.rejects(issued, { name: "AbortError" });
+    assert.equal(calls, 1);
+
     // Reconstruct with independent pins. No rejected file should even reach
     // the device, including a genuine transcript for a different key slot.
     const blocked = { publicKey: holder.publicKey, enroll: unexpected };

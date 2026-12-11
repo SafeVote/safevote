@@ -82,19 +82,41 @@ async function retrySlot(folder: string, create = false) {
   }
 }
 
-async function recover(folder: string, origin: string, commands: ("check" | "retry" | "stop")[]) {
-  // Fail if recovery starts either a key-generating device process or
-  // a draft worker. Leave the real file and network operations untouched.
+type Interrupt = "queued" | "receipt" | { reading: Promise<void> };
+
+async function recover(
+  folder: string,
+  origin: string,
+  commands: ("check" | "retry" | "stop")[],
+  interrupt?: Interrupt,
+) {
+  // Fail if recovery starts a device or a draft worker. For the publication
+  // test, hold the real write's reply until the terminal has handled SIGINT.
   const guard =
     "data:text/javascript," +
     encodeURIComponent(`
     import { subscribe } from "node:diagnostics_channel";
+    import fs from "node:fs/promises";
+    import { syncBuiltinESMExports } from "node:module";
     for (const channel of ["child_process", "worker_threads"])
       subscribe(channel, () => process.exit(91));
+    if (${interrupt === "receipt"}) {
+      const write = fs.writeFile;
+      fs.writeFile = async (...args) => {
+        await write(...args);
+        if (String(args[0]).includes("/.receipt-")) {
+          const stopped = new Promise(resolve => process.once("SIGINT", resolve));
+          process.kill(process.pid, "SIGINT");
+          await stopped;
+          console.log("Interrupted before publication");
+        }
+      };
+      syncBuiltinESMExports();
+    }
   `);
   const child = spawn(process.execPath, ["--import", guard, script, "--recover", folder], {
     cwd: root,
-    timeout: 120000,
+    timeout: interrupt && interrupt !== "receipt" ? 15000 : 120000,
     killSignal: "SIGKILL",
   });
   const done = new Promise<number | null>((resolve) => child.once("close", resolve));
@@ -120,11 +142,21 @@ async function recover(folder: string, origin: string, commands: ("check" | "ret
     for (const choice of commands) {
       notices.push(await line());
       assert.match(await line(), /^Check the history, retry the exact saved ballot/);
-      await answer("Choose check, retry or stop", choice);
+      await answer(
+        "Choose check, retry or stop",
+        interrupt === "queued" ? choice + "\nquit" : choice,
+      );
     }
-    if (commands.at(-1) === "stop")
+    if (typeof interrupt === "object") {
+      await Promise.race([interrupt.reading, done]);
+      assert.equal(child.exitCode, null);
+      assert.equal(child.signalCode, null);
+      child.stdin.write("quit\n");
+    } else if (interrupt === "receipt")
+      assert.equal(await line(), "Interrupted before publication");
+    else if (commands.at(-1) === "stop")
       assert.match(await line(), /^Stopped\. Keep the private folder/);
-    else assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
+    else if (!interrupt) assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
     assert.equal(await done, 0, errors);
     assert.equal(errors, "");
     assert((await lines.next()).done);
@@ -146,10 +178,15 @@ async function exercise() {
   });
   const calls: string[] = [];
   let disconnect: (() => void) | undefined;
+  let pauseHead: (() => Promise<void>) | undefined;
   const site = await startVoterServer({
     pins,
     voter: {
-      head: voter.head,
+      async head() {
+        const result = await voter.head();
+        await pauseHead?.();
+        return result;
+      },
       async cast(expectedHead, bytes) {
         assert.deepEqual(expectedHead, head);
         assert(submission.equals(bytes));
@@ -208,6 +245,39 @@ async function exercise() {
     assert.equal(await retrySlot(other), undefined);
     assert.deepEqual(readdirSync(other).toSorted(), ["receipt.json", "retry.sqlite"]);
     assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+
+    const cancelled = join(root, "cancelled");
+    await retrySlot(cancelled, true);
+    async function unchanged() {
+      assert.deepEqual(await retrySlot(cancelled), saved);
+      assert.deepEqual(readdirSync(cancelled), ["retry.sqlite"]);
+    }
+    calls.length = 0;
+    // Quit in the same input chunk as retry must supersede the queued answer.
+    await recover(cancelled, site.origin, ["retry"], "queued");
+    assert.deepEqual(calls, []);
+    await unchanged();
+
+    // Keep stdin open and withhold the exact history until the child exits.
+    // Waiting for the next prompt to notice quit would hang here.
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    pauseHead = () => {
+      reading.resolve();
+      return release.promise;
+    };
+    try {
+      await recover(cancelled, site.origin, ["check"], { reading: reading.promise });
+    } finally {
+      pauseHead = undefined;
+      release.resolve();
+    }
+    assert.deepEqual(calls, ["/api/head"]);
+    await unchanged();
+
+    await recover(cancelled, site.origin, ["check"], "receipt");
+    assert.deepEqual(calls, ["/api/head", "/api/head"]);
+    await unchanged();
     assert.equal(notes, 1);
     assert((await store.head()).history.equals(recorded));
   } finally {
