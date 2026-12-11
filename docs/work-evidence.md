@@ -110,6 +110,10 @@ The binary browser module verifies signed checkpoints and receipts for canonical
 
 **Independent copies of the result.** [Local publication](../publication/README.md) now requires a verified Format 2 record, both election identifiers and a separately held approval summary. Run `make publication-test` for retries, tamper checks and partial failure across a file log and static directory. Next give the targets to separate operators, define how reviewers obtain the approved summary, and rehearse unavailability and conflicting anchors. Compare the signed histories before attributing different file hashes to a change in the count. Keep publication outside the voting and verification services.
 
+### Retry storage and replay buffers
+
+The voter checks a saved signed packet against one or two witnessed histories. The browser writes the packet and histories directly into one verifier input. At the 16 MiB packet limit this removes a second 16 MiB packet copy plus its 68-byte header. The [allocation and session test](../tests/test_retry_buffers.ts) allows one packet-sized allocation, checks both resulting frames against the retry-file layout, and pauses real WebCrypto encryption and a storage read across session closure. The closed session starts no write and accepts no stale empty-slot result. A storage transaction already submitted follows its normal commit or abort rules. The [browser recovery tests](../tests/test_voter_retry.ts) exercise those transactions in IndexedDB.
+
 ## The developer preview
 
 The [preview notes and release checklist](developer-preview.md) describe both walkthroughs, the evidence a reviewer can check and the limits of the rehearsal. Pick a version and candidate commit, confirm a private reporting channel and collect the clean-checkout, CI, build and license evidence for that exact revision. Settle the [maintainer decisions](#decisions-for-the-maintainers) needed for publication before tagging.

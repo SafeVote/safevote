@@ -185,7 +185,9 @@ export async function openRetry(
   }
   return {
     async read() {
+      activeKey();
       const raw = await storage.access();
+      activeKey();
       return raw ? decrypt(raw, unpack) : undefined;
     },
     async save(pending) {
@@ -196,6 +198,8 @@ export async function openRetry(
       }).catch(() => {
         throw unavailable();
       });
+      // A retired review cannot initiate a storage write after encryption settles.
+      activeKey();
       const raw = new Uint8Array(ivSize + encrypted.byteLength);
       raw.set(iv);
       raw.set(new Uint8Array(encrypted), ivSize);

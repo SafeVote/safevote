@@ -47,7 +47,7 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 // Fixed-width framing includes only the expected head, tracker and packet.
 // Do not serialize an arbitrary caller object or any extra properties.
-export function pack(value: Pending): Bytes {
+function encode(value: Pending, history?: Uint8Array, second?: Uint8Array): Bytes {
   if (!value?.head) throw Error("retry-invalid");
   const { head, tracker, submission } = value;
   const { size, root } = head;
@@ -64,40 +64,46 @@ export function pack(value: Pending): Bytes {
     submission.length > limit
   )
     throw Error("retry-invalid");
-  const bytes = new Uint8Array(header + submission.length);
-  new DataView(bytes.buffer).setUint32(0, size);
+  const framed = history !== undefined;
+  const length =
+    header +
+    submission.length +
+    (framed ? 4 + history.length : 0) +
+    (second === undefined ? 0 : 4 + second.length);
+  const bytes = new Uint8Array(length);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, size);
   for (let i = 0; i < 32; i++) bytes[4 + i] = Number.parseInt(root.slice(i * 2, i * 2 + 2), 16);
   bytes.set(tracker, 36);
-  bytes.set(submission, header);
+  let offset = header;
+  if (framed) {
+    view.setUint32(offset, submission.length);
+    offset += 4;
+  }
+  bytes.set(submission, offset);
+  if (framed) {
+    offset += submission.length;
+    if (second !== undefined) {
+      view.setUint32(offset, history.length);
+      offset += 4;
+    }
+    bytes.set(history, offset);
+    if (second !== undefined) bytes.set(second, offset + history.length);
+  }
   return bytes;
 }
 
-// The retry store keeps one SVB1 as its remainder. For replay, frame
-// each packet except the last history, which takes the remaining bytes.
+export function pack(value: Pending): Bytes {
+  return encode(value);
+}
+
+// Write the saved packet and the witnessed histories directly into the final
+// evidence buffer. The last history occupies the remainder of the frame.
 export function pendingEvidence(saved: Pending, history: Uint8Array, second?: Uint8Array): Bytes {
   const histories = second === undefined ? [history] : [history, second];
   for (const h of histories) {
     if (!(h instanceof Uint8Array) || !h.byteLength || h.byteLength > limit)
       throw Error("invalid-format2-input");
   }
-  const packet = pack(saved);
-  try {
-    const bytes = new Uint8Array(
-      packet.length + 4 + history.length + (second ? 4 + second.length : 0),
-    );
-    const view = new DataView(bytes.buffer);
-    bytes.set(packet.subarray(0, header));
-    view.setUint32(header, packet.length - header);
-    bytes.set(packet.subarray(header), header + 4);
-    let offset = packet.length + 4;
-    if (second) {
-      view.setUint32(offset, history.length);
-      offset += 4;
-    }
-    bytes.set(history, offset);
-    if (second) bytes.set(second, offset + history.length);
-    return bytes;
-  } finally {
-    packet.fill(0);
-  }
+  return encode(saved, history, second);
 }

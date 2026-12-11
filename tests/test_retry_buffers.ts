@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { pack, pendingEvidence } from "../ui/format2-voter/pending.ts";
+import { openRetry } from "../ui/format2-voter/retry.ts";
+
+const packet = {
+  head: { size: 256, root: "ab".repeat(32) },
+  tracker: new Uint8Array(32).fill(17),
+  submission: new Uint8Array(16 * 1024 * 1024).fill(31),
+};
+const one = Uint8Array.of(53, 54);
+const two = Uint8Array.of(71);
+const header = 68;
+for (const next of [undefined, two]) {
+  const cap = header + 4 + packet.submission.length + one.length + (next ? 4 + next.length : 0);
+  // Permit one full-size allocation, as on a host with room for the final
+  // evidence only. Small allocations such as the head and tracker still fit.
+  const Bytes = Uint8Array;
+  const allocations: number[] = [];
+  let evidence;
+  try {
+    globalThis.Uint8Array = new Proxy(Bytes, {
+      construct(target, args: [number]) {
+        if (args[0] >= packet.submission.length) {
+          allocations.push(args[0]);
+          if (allocations.length > 1) throw RangeError("second packet-sized allocation");
+        }
+        return new target(...args);
+      },
+    });
+    evidence = pendingEvidence(packet, one, next);
+  } finally {
+    globalThis.Uint8Array = Bytes;
+  }
+  assert.deepEqual(allocations, [cap]);
+  // The durable retry encoding remains unframed. Derive the expected
+  // evidence independently by inserting the public lengths around its bytes.
+  const stored = pack(packet);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(packet.submission.length);
+  const expected = [stored.subarray(0, header), size, stored.subarray(header)];
+  if (next) expected.push(Buffer.from([0, 0, 0, one.length]));
+  expected.push(one);
+  if (next) expected.push(next);
+  assert.equal(Buffer.compare(evidence, Buffer.concat(expected)), 0);
+}
+
+const scope = "12".repeat(32);
+const key = new Uint8Array(32);
+const encrypted = Promise.withResolvers<void>();
+const resume = Promise.withResolvers<void>();
+const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+let writes = 0;
+const retry = await openRetry(scope, key, async () => ({
+  async access(change) {
+    if (change) writes++;
+    return undefined;
+  },
+  close() {},
+}));
+try {
+  crypto.subtle.encrypt = async (...args) => {
+    const result = await encrypt(...args);
+    encrypted.resolve();
+    await resume.promise;
+    return result;
+  };
+  const saving = retry.save({ ...packet, submission: one });
+  await encrypted.promise;
+  retry.close();
+  resume.resolve();
+  await assert.rejects(saving, /retry-unavailable/);
+  await assert.rejects(retry.read(), /retry-unavailable/);
+  assert.equal(writes, 0);
+} finally {
+  resume.resolve();
+  crypto.subtle.encrypt = encrypt;
+  retry.close();
+}
+
+const reading = Promise.withResolvers<void>();
+const releaseRead = Promise.withResolvers<undefined>();
+const waiting = await openRetry(scope, key, async () => ({
+  access() {
+    reading.resolve();
+    return releaseRead.promise;
+  },
+  close() {},
+}));
+const result = waiting.read();
+await reading.promise;
+waiting.close();
+releaseRead.resolve(undefined);
+await assert.rejects(result, /retry-unavailable/);
+console.log(
+  "One packet-sized allocation per replay and no stale retry reads or writes after close.",
+);
