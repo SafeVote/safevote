@@ -237,8 +237,11 @@ revision and one writer change while the amendment is pending. It assumes
 authenticated participants, independently durable evidence and an effective
 fence. It takes the finding and both review decisions as inputs, treats
 freeze as one step and ends the fresh ballot path at reservation. It
-distinguishes primary commit from independent acknowledgment but does
-not model the earlier per-key signing steps. The
+distinguishes primary commit from independent acknowledgment. A separate
+handoff model checks a backup that still shows the approval as spent but
+lacks a later signer checkpoint, saved witness note or successor authorization.
+It models the presence of these records and assumes the independent copy
+survives. It abstracts the signing operations themselves. The
 [model checks](../../specs/README.md#proposed-approval-after-displacement)
 do not establish recovery if all copies roll back together. This proposal
 has no live approval or handoff endpoint.

@@ -113,6 +113,15 @@ const displacementSafety = [
   "transferBeforeCommit",
   "checkedAck",
 ];
+const replacementSafety = [
+  "oneUse",
+  "exactAmendment",
+  "decisionRequired",
+  "currentRecoveryWriter",
+  "usedAtPromotion",
+  "cleanTransfer",
+  "successorRecorded",
+];
 const exchangeSafety = [
   "scheduledOnly",
   "pendingIsCurrent",
@@ -1022,6 +1031,30 @@ const relations: Relation[] = [
     enumerate: ["displacementApproval"],
   },
   {
+    file: "displacement-approval",
+    init: "initReplacement",
+    step: "stepReplacement",
+    holds: replacementSafety,
+    simulate: ["displacementHandoff", 1000, 25],
+    enumerate: ["displacementHandoff"],
+  },
+  {
+    file: "displacement-approval",
+    init: "initReplacement",
+    step: "stepTrustBackup",
+    holds: without(replacementSafety, "cleanTransfer"),
+    reaches: ["lostSignerTransfer", "lostNoteTransfer"],
+    enumerate: ["displacementHandoff"],
+  },
+  {
+    file: "displacement-approval",
+    init: "initReplacement",
+    step: "stepIgnoreSuccessor",
+    holds: without(replacementSafety, "successorRecorded"),
+    reaches: ["missingSuccessorCommit"],
+    enumerate: ["displacementHandoff"],
+  },
+  {
     // Local traces exercise the stores. The independent authority remains a design.
     file: "assignment-recovery",
     step: "step",
@@ -1149,6 +1182,7 @@ const tests = [
   ["append-winner", "appendWinner"],
   ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
+  ["displacement-approval", "displacementHandoff"],
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
@@ -1267,6 +1301,7 @@ for (const [file, main] of relation === undefined ? tests : [])
       // Run only the new scenarios in modules that also import existing tests.
       ...(main === "admissionSigner" ? ["--match", "^admission.*Test$"] : []),
       ...(main === "canvassSigner" ? ["--match", "^canvass.*Test$"] : []),
+      ...(main === "displacementHandoff" ? ["--match", "^replacement.*Test$"] : []),
       ...(file === "freeze" ? ["--match", "^freeze.*Test$"] : []),
       ...(file === "reissue"
         ? ["--match", "^(voteAgain|amendmentWins|ballotWins)Test$", "--seed", "0x5afe"]

@@ -58,6 +58,7 @@ Each file describes its assumptions. The models include the following failures.
 | appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
 | appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
+| displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | rosterApproval | Two callers see an unused approval. Either can reach the lock first, a grant can expire and either reply can be lost. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
@@ -196,9 +197,14 @@ An amendment reserved in time can finish after approval expiry. If manual intake
 
 After freeze, `return` is a proposed read-only lookup of previously verified evidence in a private case journal. It cannot resubmit the amendment or call intake. The [guarded recorder](../remote/format2/custody-dispatch.ts) refuses even exact intake retries from freeze intent onward. Its separate [dashboard recovery check](../tests/test_custody_window.ts) requires a confirmed freeze to reconstruct a frozen poll.
 
-If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply. This model leaves out the [first saved witness reply](#saving-the-first-verified-witness-reply). Once the guarded recorder saves that reply, its pending reservation blocks promotion. In [supervised mode](#signing-a-supervised-admission), promotion stops earlier, as soon as revision 0 binds a signer file to the reservation.
+If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply.
 
-The model separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
+The narrower `displacementHandoff` model holds the clock at 198 and stops at the first primary commit. It restores a copy made just after the original writer used the approval. The head, position, amendment and credential still match. The independent reservation evidence and writer fence survive the restore.
+
+* At promotion, `usedAtPromotion` requires the recorded use and `cleanTransfer` rules out a [signer checkpoint](#signing-a-supervised-admission) or a [saved witness reply](#saving-the-first-verified-witness-reply), even if the backup lacks it. In supervised mode even the initial checkpoint at revision 0 blocks transfer. A direct witness can supply a reply without a supervised checkpoint.
+* After promotion, `successorRecorded` requires the separate authorization for the new writer to survive until commit. The original approval still names the old writer. The model also rechecks `oneUse`, `exactAmendment`, `decisionRequired` and `currentRecoveryWriter`.
+
+The broader approval model abstracts those signing steps. It separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
 
 ### Proposed assignment recovery
 
@@ -621,7 +627,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 31 files define 337 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 31 files define 344 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -635,6 +641,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `appendWinner` | `step` | 1000 | 30 | 6 |
 | `appendAck` | `step` | 1000 | 30 | 5 |
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
+| `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `rosterApproval` | `step` | 1000 | 30 | 5 |
 | `management` | `step` | 1000 | 40 | 5 |
@@ -701,6 +708,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementApproval` | `stepEarlyRelease` | 8,888 | All except `releaseAfterAck` |
 | `displacementApproval` | `stepCommittedTransfer` | 9,603 | All except `transferBeforeCommit` |
 | `displacementApproval` | `stepUncheckedAck` | 11,218 | All except `checkedAck` |
+| `displacementHandoff` | `stepReplacement` | 180 | All 7 |
+| `displacementHandoff` | `stepTrustBackup` | 228 | All except `cleanTransfer` |
+| `displacementHandoff` | `stepIgnoreSuccessor` | 181 | All except `successorRecorded` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `rosterApproval` | `step` | 305 | All 5 |
 | `rosterApproval` | `stepCached` | 356 | All except `increasing` |
@@ -826,6 +836,8 @@ These are searched for, and the check fails if one is not found.
 | Require independent acknowledgment before a case lookup | `stepEarlyRelease` of displacementApproval | `unacknowledgedReturn` releases the primary result after a crash. |
 | Transfer only a pending reservation | `stepCommittedTransfer` of displacementApproval | `transferredCommit` promotes a successor after the original writer committed. |
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
+| Compare the restored journal with independent evidence before promotion | `stepTrustBackup` of displacementHandoff | `lostSignerTransfer` promotes despite a signer checkpoint. `lostNoteTransfer` promotes despite a retained witness note. |
+| Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
 | Recheck revisions under the writer lock | `stepCached` of rosterApproval | `staleRevision` consumes an older revision after a newer one. `equalRevision` consumes the same revision under another code. |
 | Require the staged policy and the exact signed scope | `stepUnpinned` of rosterApproval | `policySwap` substitutes a different roster. `unsignedAlias` uses another ID without a signed grant. |
 | Check expiry at commit | `stepClock` of rosterApproval | `expiredGrant` accepts a grant that expired after inspection. |
@@ -925,7 +937,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 116 exhaustive checks and 121 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 119 exhaustive checks and 124 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

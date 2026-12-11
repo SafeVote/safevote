@@ -340,3 +340,84 @@ module displacementApproval {
   run manualFrozenBallotTest = manualPending.then(recover("A","")).then(ack("old")).then(freeze(false))
     .then(ballot("new2","")).expect(s.frozen and timely and not(s.fresh) and s.event == "refused")
 }
+
+// A closer look at the proposed handoff, ending at the first primary commit.
+// The clock stays at 198. A backup was made just after the exact reservation
+// spent the approval. It can still say "used" at the right head and position
+// while missing later evidence. The independent progress and fence survive.
+module displacementHandoff {
+  import displacementApproval.*
+
+  // "bare" has neither signer checkpoint nor note. A note may also come
+  // from a direct witness without a supervised signer. Both block transfer.
+  // successor is the separate local authorization for this reservation.
+  var j: { retained: str, copy: str, successor: bool }
+  action initReplacement = all {
+    start(false), j' = { retained: "bare", copy: "bare", successor: false },
+  }
+  action progress(stage: str): bool = all {
+    current, s.decision == "used", s.reserved == "A", s.phase == "",
+    j.copy == j.retained, j.retained == "bare" or (j.retained == "signer" and stage == "note"),
+    j' = { ...j, copy: stage, retained: stage }, s' = { ...s, event: "progress" },
+  }
+  action restoreUsed = all {
+    s.writer != "old", s.decision == "used", s.phase == "",
+    s' = { ...s, callers: 0, event: "restore" },
+    j' = { ...j, copy: "bare", successor: false },
+  }
+  action replace(trustBackup: bool): bool = all {
+    s.writer == "", s.phase == "",
+    if (s.decision == "used" and s.reserved == "A" and j.copy == "bare" and
+        (trustBackup or j.retained == j.copy))
+      all { promote(true,"A"), j' = { ...j, successor: true } }
+    else all { s' = refused, j' = j },
+  }
+  action resumeAs(writer: str, ignoreRecord: bool): bool = all {
+    s.writer != "old", s.phase == "", j' = j,
+    if (j.retained == j.copy and (j.successor or ignoreRecord))
+      recoverAs(writer,"A","") else s' = refused,
+  }
+  action replacement(weak: str): bool =
+    if (s.phase != "") all { s' = s, j' = j }
+    else any {
+      all { j' = j, any {
+        approve("displaced",true,200,false), inspect, reserve("A",""), restart,
+        restore("approved"), restore("missing"), restore("conflict"), fence,
+      } },
+      progress("signer"), progress("note"), restoreUsed, replace(weak == "backup"),
+      resumeAs("old",weak == "record"), resumeAs("new",weak == "record"),
+    }
+  action stepReplacement = replacement("")
+  action stepTrustBackup = replacement("backup")
+  action stepIgnoreSuccessor = replacement("record")
+
+  invariant usedAtPromotion = s.event == "promote" implies s.decision == "used"
+  invariant cleanTransfer = s.writer == "new" implies j.retained == "bare"
+  invariant successorRecorded = s.event == "commit" implies j.successor
+  observation lostSignerTransfer = s.event == "promote" and j.copy == "bare" and j.retained == "signer"
+  observation lostNoteTransfer = s.event == "promote" and j.copy == "bare" and j.retained == "note"
+  observation missingSuccessorCommit = s.event == "commit" and s.writer == "new" and not(j.successor)
+
+  run replacementPending = initReplacement.then(all { approve("displaced",true,200,false), j' = j })
+    .then(all { inspect, j' = j }).then(all { reserve("A",""), j' = j })
+  run replacementSigner = replacementPending.then(progress("signer"))
+    .then(all { fence, j' = j }).then(restoreUsed)
+  run replacementNote = replacementPending.then(progress("signer")).then(progress("note"))
+    .then(all { fence, j' = j }).then(restoreUsed)
+  run replacementMoved = replacementPending.then(all { fence, j' = j })
+    .then(resumeAs("old",false)).expect(s.event == "refused")
+    .then(replace(false)).then(all { restart, j' = j })
+  run replacementRestartTest = replacementMoved.then(resumeAs("old",false))
+    .expect(s.event == "refused").then(resumeAs("new",false))
+    .expect(s.committedBy == "new" and s.uses == 1 and j.successor)
+  run replacementSignerTest = replacementSigner.then(replace(false))
+    .expect(s.event == "refused" and s.writer == "" and j.retained == "signer")
+  run replacementNoteTest = replacementNote.then(replace(false))
+    .expect(s.event == "refused" and s.writer == "" and j.retained == "note")
+  run replacementRestoreTest = replacementMoved.then(restoreUsed).then(resumeAs("new",false))
+    .expect(s.event == "refused" and s.phase == "" and s.decision == "used")
+  run replacementLostSignerTest = replacementSigner.then(replace(true)).expect(lostSignerTransfer)
+  run replacementLostNoteTest = replacementNote.then(replace(true)).expect(lostNoteTransfer)
+  run replacementMissingRecordTest = replacementMoved.then(restoreUsed)
+    .then(resumeAs("new",true)).expect(missingSuccessorCommit)
+}
