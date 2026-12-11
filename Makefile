@@ -15,6 +15,7 @@ proofs: build
 	"$(LAKE)" env lean scripts/check-axioms.lean
 	"$(LAKE)" env lean -DwarningAsError=true tests/ReviewedChallenge.lean
 	"$(LAKE)" env lean -DwarningAsError=true tests/ChallengeCount.lean
+	"$(LAKE)" env lean -DwarningAsError=true tests/ShuffleOpening.lean
 
 .PHONY: independent-kernel
 independent-kernel:

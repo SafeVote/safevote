@@ -42,6 +42,7 @@ import SafeVote.Format2.WriteInOpening
 import SafeVote.Format2.OpenRow
 import SafeVote.Format2.MixRow
 import SafeVote.Format2.ShuffleChain
+import SafeVote.Format2.ShuffleOpening
 import SafeVote.Format2.WitnessedMix
 import SafeVote.Format2.BallotsRow
 import SafeVote.Format2.OpenCountRow
