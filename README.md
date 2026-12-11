@@ -22,10 +22,10 @@ SafeVote is open source. Anyone can [recount the election](docs/how-it-works.md#
 ## How it works
 
 1. **Your ballot is sealed before it leaves your phone.** Your phone encrypts your choices, and you sign the sealed ballot with your own voting key. A ballot that is changed on the way fails the signature check.
-2. **Every ballot proves that it is valid.** A proof travels with the ballot. Anyone can check that it holds at most one answer to each question, and the proof shows nothing about the answer.
+2. **Anyone can check the selection limits.** If you can choose up to three candidates, for example, the proof shows you chose three or fewer without revealing who they were.
 3. **Ballots are counted without being opened.** The encryption lets sealed ballots be added together. The election's key holders, called guardians, open only the totals and prove that they opened them correctly.
-4. **Anyone can recount the election.** Everything needed to recheck the count is in one signed public file: the rules, the sealed ballots and the proofs. Download it and recount on your own computer. The code that seals and recounts is written in Lean 4, and a machine rechecks the proofs about the count on every change.
-5. **You can see that your ballot counted.** Your receipt holds a tracking code and nothing about your choice. When the results come in, look it up in the public file.
+4. **You can recount the election offline.** Download the signed record with the rules, sealed ballots and proofs. Check it against the definition pin and election code you received separately. The same Lean 4 code runs the recount in your browser and on the command line.
+5. **You can see which ballot counted.** Look up the tracking code on your receipt. If you voted again, you can check both receipts to see which ballot made it into the total.
 
 Checking the count takes an ordinary computer, with no blockchain and no special hardware. [SafeVote in short](docs/in-short.md) answers the questions people ask first, such as who can read a ballot and what a quantum computer would change.
 

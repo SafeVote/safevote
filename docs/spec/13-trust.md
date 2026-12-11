@@ -22,7 +22,9 @@ The threat model names two adversaries, and the format defends against both:
 
 ## 13.2 What the proof checks establish without number-theoretic assumptions
 
-The integer verifier handles both binary and non-binary marks.
+The integer arithmetic covers binary and non-binary marks. The current
+[signed contest definition](../../SafeVote/Format2/DefinitionRules.lean)
+uses one bit per option and a separate limit for the contest.
 [Aggregation](../../SafeVote/Format2/SumAggregate.lean) preserves the sum of
 the supplied openings. The [column theorem](../../SafeVote/Format2/SumShares.lean)
 `Checked.honest_total` identifies the reported total given an aggregate

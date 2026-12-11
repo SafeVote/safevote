@@ -48,7 +48,7 @@ When voting closes, look up each receipt. Here’s what you’ll find.
 | Receipt | What you’ll see | Why |
 | --- | --- | --- |
 | First | **Recorded, but not counted** | Your original ballot stays in the record so you can see what happened to it. The key replacement took it out of the count. |
-| Second | **Your ballot counted** | Your replacement ballot contributed one vote for No. |
+| Second | **Your ballot counted** | The checker confirms your replacement counted. In this one-voter example the public total is one No. |
 
 You know which way you voted each time. The receipts themselves show the tracking codes and leave out both answers.
 
