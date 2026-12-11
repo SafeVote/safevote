@@ -625,6 +625,35 @@ compiler optimization, scheduling and I/O. Use the ordinary builds above
 for end-to-end comparisons. These measurements cover public verification
 and provide no evidence about the timing of secret operations.
 
+### Reusing the election lock signatures
+
+The [append proof](../../SafeVote/Format2/DefinitionTimeline.lean) now
+requires the same roll head, lock body, locked definition and ceremony
+inputs. It also requires one identical new row at the end of both the
+parsed rows and the raw log. The first verification authenticates the
+election lock. The extension checks its position and type, the fresh note,
+witnesses, root, attachments and amendments.
+
+We repeated the paired procedure above with and without reuse of the
+lock signatures. Each row compares adjacent builds in this run on the
+same shared Mac. Machine load changed between runs, so compare within a
+row. The [recording](recording-lock.json) and [reissue](reissue-lock.json)
+files contain every measured pair and the binary digests.
+
+| Command and history | Before (median ms) | After (median ms) |
+| --- | ---: | ---: |
+| Record ballot 1 | 371.24 | 293.38 |
+| Record ballot 2 | 365.55 | 298.25 |
+| Record ballot 4 | 421.12 | 363.62 |
+| Record ballot 8 | 628.52 | 538.82 |
+| Reissue at lock | 369.57 | 298.25 |
+| Reissue after two ballots and two rule changes | 673.92 | 619.94 |
+
+All 60 timing replies matched. The isolated suite comparison matched
+exit status and all output on 119 successes and 59 refusals. Both
+builds emitted 4,366,103 bytes on standard output and no diagnostics.
+The signer's separate proposal checks remain in place.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

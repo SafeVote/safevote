@@ -380,6 +380,12 @@ structure Result (mode : Definition.Mode) where
 def Result.epochAt? (r : Result mode) (state : Nat) : Option (Epoch mode) :=
   (r.start :: r.view.successors)[state]?
 
+private def checkLock (saved : Bool) (history : BallotContext.History) (code : Digest)
+    (keys : ElectionLock.Keys) (e : ElectionLock.Evidence) : Check Unit := do
+  if saved then return ()
+  let _ ← ElectionLock.verify 1 history code keys e
+  return ()
+
 private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
     (supplied : Option (List RollPrefix.Row)) (throughCanvass : Bool)
     (saved : Option ({e : Epoch mode // e.raw = x.locked ∧ e.pin = pin} × Ceremony.Result) :=
@@ -415,7 +421,7 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
   let lock ← LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw
   require (lock.rowType.val == "lock") "lock.order"
   let history : BallotContext.History := ⟨pin,headDigest,ceremony.digest,ceremony.keys,[],by decide⟩
-  let _ ← ElectionLock.verify 1 history code a.recordKeys ⟨lock, x.lock⟩
+  checkLock saved.isSome history code a.recordKeys ⟨lock, x.lock⟩
   let view ← scan start code (ceremony.entries.length + 1) rest x.changes supplied.isSome throughCanvass
   -- The roll remains locked even if a later version restores its limit.
   require (view.changes.all fun c => head.size.toNat ≤ c.rollLimit) "limits.exceeded"
@@ -438,11 +444,24 @@ private theorem verifyCore_saved {pin code : Digest} {x : DefinitionWire.Input}
     {rows : List RollPrefix.Row} {start : {e : Epoch mode // e.raw = x.locked ∧ e.pin = pin}}
     {ceremony : Ceremony.Result}
     (locked : epoch mode pin x.locked = .ok start)
-    (replay : Ceremony.replay start.val.checked ⟨256,256⟩ rows x.ceremony = .ok ceremony) :
+    (replay : Ceremony.replay start.val.checked ⟨256,256⟩ rows x.ceremony = .ok ceremony)
+    (lock : ∃ entry rest, x.entries.drop ceremony.entries.length =
+        LogEntry.codec.encode entry :: rest ∧
+      ∃ checked, ElectionLock.verify 1
+        ⟨pin, ContestProof.digest x.head, ceremony.digest, ceremony.keys, [], by decide⟩
+        code start.val.checked.election.authorities.recordKeys ⟨entry, x.lock⟩ = .ok checked) :
     verifyCore mode pin code x (some rows) false (some (start, ceremony)) =
       verifyRows mode pin code x rows false := by
+  obtain ⟨entry, rest, position, checked, passed⟩ := lock
   unfold verifyRows verifyCore
-  simp only [locked, Bind.bind, Except.bind, Pure.pure, Except.pure, replay]
+  cases h : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ (LogEntry.codec.encode entry) with
+  | error =>
+    simp only [locked, Bind.bind, Except.bind, Pure.pure, Except.pure, replay, position, h]
+  | ok actual =>
+    obtain ⟨bytes, fits⟩ := LogEntry.decode_ok h
+    cases LogEntry.codec.encode_injective (Nat.lt_of_le_of_lt fits (by decide)) bytes
+    simp only [locked, Bind.bind, Except.bind, Pure.pure, Except.pure, replay, position, h,
+      checkLock, Option.isSome, Bool.false_eq_true, ↓reduceIte, passed]
 
 /-- The same locked authorities authenticate the supplied note and the
     actual lock slot. The election code recomputed from the original pin,
@@ -486,7 +505,8 @@ theorem verifyRows_pins {pin : Digest} {x : DefinitionWire.Input} {rows : List R
   next bytes rest position =>
     obtain ⟨entry, decoded, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-    obtain ⟨verified, lock, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, valid, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨verified, lock, _⟩ := Profile.Checked.bind_ok.mp valid
     obtain ⟨_, scanned, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     rw [← Profile.Checked.pure_ok.mp ok]
@@ -572,28 +592,35 @@ theorem ceremony_append {caps mode pin raw} {d : Definition.Checked caps mode pi
   simp (config := {zetaHave := true}) only [List.take_append_of_le_length enough]
   exact ok
 
-/-- Reuse only the locked definition and ceremony of a verified test
-    prefix. The caller supplies the extended packet, never a new choice
-    of key or a digest proxy for the original bytes. -/
+/-- An append preserves the exact definition, ceremony inputs, roll head,
+    lock body and every row of the authenticated prefix. -/
+structure AppendInputs (old : DefinitionWire.Input) (prior : List RollPrefix.Row)
+    (x : DefinitionWire.Input) (rows : List RollPrefix.Row) : Prop where
+  locked : x.locked = old.locked
+  bodies : x.ceremony = old.ceremony
+  head : x.head = old.head
+  lock : x.lock = old.lock
+  extension : ∃ row, rows = prior ++ [row] ∧ x.entries = old.entries ++ [row.raw]
+
+/-- Reuse only the locked definition, ceremony and lock verification of
+    this request's authenticated prefix. -/
 def verifyAppend {pin code : Digest} {old : DefinitionWire.Input} {prior : List RollPrefix.Row}
     (r : Result .test) (x : DefinitionWire.Input) (rows : List RollPrefix.Row)
     (verified : verifyRows .test pin code old prior false = .ok r)
-    (locked : x.locked = old.locked) (_bodies : x.ceremony = old.ceremony)
-    (_extension : ∃ row, rows = prior ++ [row]) : Check (Result .test) :=
+    (append : AppendInputs old prior x rows) : Check (Result .test) :=
   let pins := verifyRows_pins verified
-  let start := (⟨r.start, pins.locked.trans locked.symm, pins.pin⟩ :
+  let start := (⟨r.start, pins.locked.trans append.locked.symm, pins.pin⟩ :
     {e : Epoch .test // e.raw = x.locked ∧ e.pin = pin})
   verifyCore .test pin code x (some rows) false (some (start, r.ceremony))
 
 /-- Exact equality includes refusals. Bounds, prior definitions, note,
-    root, quorum, duplicate IDs, attachment positions, election lock and
+    root, quorum, duplicate IDs, attachment positions, lock slot and
     the complete amendment scan are still checked on the new packet. -/
 theorem verifyAppend_eq {pin code : Digest} {old : DefinitionWire.Input}
     {prior : List RollPrefix.Row} (r : Result .test) (x : DefinitionWire.Input)
     (rows : List RollPrefix.Row) (verified : verifyRows .test pin code old prior false = .ok r)
-    (locked : x.locked = old.locked) (bodies : x.ceremony = old.ceremony)
-    (extension : ∃ row, rows = prior ++ [row]) :
-    verifyAppend r x rows verified locked bodies extension =
+    (append : AppendInputs old prior x rows) :
+    verifyAppend r x rows verified append =
       verifyRows .test pin code x rows false := by
   obtain ⟨⟨start, read, same⟩, _, ceremony, _⟩ := replay_facts verified
   unfold verifyAppend
@@ -603,10 +630,21 @@ theorem verifyAppend_eq {pin code : Digest} {old : DefinitionWire.Input}
         epoch .test pin raw = .ok ⟨r.start, h⟩ := by
       subst raw
       exact read.trans (congrArg Except.ok (Subtype.ext same))
-    exact transport _ locked _
-  · obtain ⟨row, rfl⟩ := extension
-    rw [bodies]
+    exact transport _ append.locked _
+  · obtain ⟨row, rfl, _⟩ := append.extension
+    rw [append.bodies]
     exact ceremony_append ceremony [row]
+  · have pins := verifyRows_pins verified
+    obtain ⟨entry, atLock, checked⟩ := pins.lock
+    rw [pins.entries] at atLock
+    obtain ⟨row, _, appended⟩ := append.extension
+    have slot := List.getElem?_append_left (l₂ := [row.raw])
+      (List.getElem?_eq_some_iff.mp atLock).1
+    rw [atLock, ← appended, ← List.head?_drop] at slot
+    obtain ⟨rest, position⟩ := List.head?_eq_some_iff.mp slot
+    refine ⟨entry, rest, position, ?_⟩
+    rw [append.head, append.lock]
+    exact checked
 
 -- The last epoch and the lengths of the two scanned lists follow from
 -- the authenticated definition trace, including a lock at state zero.
