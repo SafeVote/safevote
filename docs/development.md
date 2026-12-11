@@ -1,8 +1,34 @@
 # Developing SafeVote
 
-Use a macOS or Linux shell with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later with npm. CI builds with exactly the Node in [.node-version](../.node-version), the container image is the one for that version, and `make doctor PINNED=1` accepts only that one. The root [toolchain file](../lean-toolchain) pins Lean. Run `make doctor` to check what is installed. Elan downloads the toolchain on first use if necessary. [scripts/install-lean.sh](../scripts/install-lean.sh) installs both from release files that it checks against a pinned SHA-256. The main and Wasm workflows and the rehearsal image use that installer. The Lean build uses the checked-in SHA-256 sources.
+## Check the signed example first
 
-The first `make dev` or `make web` needs Python 3, Git, curl and tar. Both fetch pinned Lean runtime sources, the WASI SDK and the [HACL* source archive](../wasm/README.md#build). The developer page embeds separate format 2 modules for ballot preparation and public replay. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled module. `make fuzz` builds the public Wasm module for signed tally comparisons.
+On macOS or Linux, start with Make, a C compiler, [Elan](https://lean-lang.org/install/) and Node 24.12 or later. Run `make verify` from the repository root. Elan downloads the Lean version in [`lean-toolchain`](../lean-toolchain) on first use if needed.
+
+```sh
+make verify
+```
+
+Both receipts should match the [library election](../examples/sv2/rehearsal/). Only the second ballot counts, giving **0 Yes, 1 No**. This check needs no npm packages or server. To repeat it offline with the same executable, run `node scripts/verify-example.ts`.
+
+### Try the wrong election code
+
+Leave the signed record untouched and deliberately supply the definition pin twice. The second argument after `test` should normally be the election code.
+
+```sh
+example=examples/sv2/rehearsal
+pin=$(cat "$example/definition.txt")
+.lake/build/bin/safevote verify-disposition test "$pin" "$pin" < "$example/record.svt"
+```
+
+Expect `refuse lock.code` and exit status 1. The verifier withholds the tally when the election code does not match. Both codes ship with this example. For your own poll, compare the record against the codes you saved at approval.
+
+## Prepare the browser build
+
+Add npm, Python 3.9 or later, Git, curl and tar. Run `make doctor` to check the tools without downloading anything. For the same Node version as CI and the container image, use [`.node-version`](../.node-version) and run `make doctor PINNED=1`.
+
+The first `make dev` or `make web` fetches pinned Lean runtime sources, the WASI SDK and the [HACL* source archive](../wasm/README.md#build). The developer page embeds separate Format 2 modules for ballot preparation and public replay. Keep `build/wasm-deps/` for reuse. Browser-only edits reuse the compiled modules. `make fuzz` builds the public Wasm module for signed tally comparisons.
+
+The main and Wasm workflows and the rehearsal image use [scripts/install-lean.sh](../scripts/install-lean.sh) to install Elan and Lean from release files checked against pinned SHA-256 digests. The Lean build uses the checked-in SHA-256 sources.
 
 ## Follow a replacement ballot
 

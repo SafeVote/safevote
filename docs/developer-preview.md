@@ -4,15 +4,22 @@
 
 ## Try the candidate
 
-Use a clean checkout on macOS or Linux. Follow the [setup instructions](development.md) for Make, a C compiler, Elan, Node and the browser build tools. Use the versions in [`.node-version`](../.node-version) and [`lean-toolchain`](../lean-toolchain). The first build downloads dependencies. Run these commands from the repository root.
+Use a clean checkout on macOS or Linux. Follow the [setup instructions](development.md) and use the versions in [`.node-version`](../.node-version) and [`lean-toolchain`](../lean-toolchain). Run these commands from the repository root.
+
+```sh
+make verify
+```
+
+Both receipts should match the [signed example](../examples/sv2/rehearsal/). Only the replacement counts. Expect **0 Yes, 1 No**. Then [try the wrong election code](development.md#try-the-wrong-election-code) and confirm that the verifier refuses to report a tally.
+
+For the browser rehearsal, check the [additional tools](development.md#prepare-the-browser-build) and allow downloads on the first build.
 
 ```sh
 make doctor PINNED=1
-make verify
 make dev
 ```
 
-`make verify` builds the native Lean verifier and checks the [signed example](../examples/sv2/rehearsal/) against both receipts. Expect **0 Yes, 1 No**. In `make dev`, open the private link, vote Yes, replace it with No, then close and verify. Both ballots should appear in the record. Only the replacement counts. The browser should reject the altered copy. Download your files before stopping the demo.
+Open the private link, vote Yes, replace it with No, then close and verify. Both ballots should appear in the record. Only the replacement counts. The browser should reject the altered copy. Download your files before stopping the demo.
 
 For the [two-account poll](organizer.md), run `make run-election`. The registrar approves the question and voter list. The operator closes voting and downloads the tally. Use the [offline checker](../ui/receipt/README.md) with each receipt, the signed record and both election codes saved at approval.
 
