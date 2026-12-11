@@ -15,6 +15,7 @@ from typing import NamedTuple
 # bootstrap code or choose a verification policy from the unverified kit.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kit_android
+import kit_android_host
 import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
@@ -34,7 +35,7 @@ def check(kit: Path, digest: str, work: Path):
     if kit_source.verify(work, kit) != commit:
         raise ValueError("source and inventory name different commits")
     source = kit_source.prepare(work, kit, work)
-    for component in (kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_android, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
+    for component in (kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_android, kit_android_host, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
         component.verify(source, kit)
     return source, commit
 
@@ -241,6 +242,8 @@ def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *,
     if private_hacl:
         command.append("--private-hacl")
     subprocess.run(command, cwd="/", env=env, check=True)
+    if (kit / kit_android_host.DIRECTORY).is_dir():
+        kit_android_host.run(kit, digest, output, twice)
 
 
 def main():
