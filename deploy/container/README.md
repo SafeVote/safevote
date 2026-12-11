@@ -97,6 +97,8 @@ links, special files and unexpected or missing paths, including hidden
 files in npm packages. It checks names and file types. The [rebuild
 comparison](#compare-clean-image-builds) separately checks image bytes.
 
+The [whole-image check](image_contents.py) reads the saved OCI layers on the host. It compares the inherited layers with the pinned Node image and the added files with the separately built poll package. It also checks the PostgreSQL image ID against the Compose pin. The [container workflow](../../.github/workflows/container.yml) prepares both references and sets `SV_CHECK_IMAGE_CONTENTS=1` for the standalone and Compose rehearsals. The [offline tests](test_image_contents.py) cover unexpected paths, file metadata and content changes.
+
 For a dependency update, review the package tarballs against the lock.
 In a clean copy run `npm ci --omit=dev --ignore-scripts` in `deploy`
 and `remote/organizer`. Review the changed file lists before updating

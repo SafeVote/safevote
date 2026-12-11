@@ -1,7 +1,7 @@
 // The Compose project already owns the provisioned PostgreSQL service.
 // Mount only the test's working directory for ballot requests and responses.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyPollImage, type pollContainer } from "./poll-container.ts";
@@ -31,7 +31,12 @@ export function pollCompose(socket: string, cwd: string): ReturnType<typeof poll
   ];
   return {
     name,
-    root: copyPollImage(socket),
+    root: copyPollImage(
+      socket,
+      execFileSync("docker", ["compose", "-f", file, "config", "--images", "poll"], {
+        encoding: "utf8",
+      }).trim(),
+    ),
     host: run(name, "/app/scripts/dev/organizer-review.ts"),
     replay: run(name + "-replay", "/app/deploy/postgres/replay-poll.ts"),
     cleanup() {

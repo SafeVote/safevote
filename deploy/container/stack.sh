@@ -42,6 +42,9 @@ if [ "${1-}" = --test ]; then
   node tests/poll-container.ts --provision "$provision_image"
 fi
 compose up --wait --no-build postgres
+if [ "${1-}" = --test ] && [ "${SV_CHECK_IMAGE_CONTENTS-}" = 1 ]; then
+  python3 -IB deploy/container/image_contents.py postgres "$(compose ps -q postgres)"
+fi
 compose run --rm --no-deps -T provision
 if [ "${1-}" = --test ]; then
   # Check the effective mounts and user, not just the Compose declarations.

@@ -59,7 +59,12 @@ assert.equal(provision.status, 0, "PostgreSQL provisioning failed");
 
 const poll = spawnSync(process.execPath, ["tests/test_poll.ts", "--postgres", ...flags], {
   stdio: "inherit",
-  env,
+  env: {
+    ...env,
+    ...(flags.length && process.env["SV_CHECK_IMAGE_CONTENTS"] === "1"
+      ? { SV_CHECK_IMAGE_CONTENTS: "1" }
+      : {}),
+  },
 });
 if (poll.error) throw poll.error;
 assert.equal(poll.status, 0, "PostgreSQL poll failed");

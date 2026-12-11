@@ -10,11 +10,11 @@ import { itemsOf, parse } from "./helpers.ts";
 
 const image = "safevote-poll:local";
 
-export function copyPollImage(socket: string): string {
+export function copyPollImage(socket: string, tag: string = image): string {
   // Inspect the actual package and run its verifier on the host, outside
   // the mounted working directory. The poll itself runs from the image.
   const root = join(socket, "app");
-  copyImage(image, root, "poll");
+  copyImage(tag, root, "poll");
   return root;
 }
 
@@ -23,10 +23,14 @@ function copyImage(tag: string, root: string, target: "poll" | "provision") {
   const id = execFileSync("docker", ["create", "--pull=never", tag], { encoding: "utf8" }).trim();
   try {
     execFileSync("docker", ["cp", id + ":/app", root]);
+    checkApplication(root, target);
+    if (process.env["SV_CHECK_IMAGE_CONTENTS"] === "1")
+      execFileSync("python3", ["-IB", "deploy/container/image_contents.py", target, id, root], {
+        stdio: "inherit",
+      });
   } finally {
     execFileSync("docker", ["rm", "-v", id]);
   }
-  checkApplication(root, target);
   console.log("Checked the complete /app file inventory for", target);
 }
 

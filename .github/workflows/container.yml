@@ -84,8 +84,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - name: Test OCI comparisons and builder isolation without Docker
-        run: python3 -IB deploy/container/test_reproduce.py
+      - name: Test OCI contents and build comparisons
+        run: |
+          python3 -IB deploy/container/test_image_contents.py
+          python3 -IB deploy/container/test_reproduce.py
       - name: Install the pinned Lean release
         run: |
           ./scripts/install-lean.sh
@@ -109,8 +111,14 @@ jobs:
           echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
       - name: Install Chromium and its system dependencies
         run: make browser-engines ENGINES=chromium ENGINE_FLAGS=--with-deps
-      - name: Build safevote-poll:local and verify the poll and receipts
+      - name: Load the pinned Node base and retain the reference poll package
+        run: |
+          docker pull "$(python3 -IB deploy/container/image_contents.py --node-base)"
+          docker build --target pollpackage -f deploy/container/Dockerfile -t safevote-pollpackage:local .
+      - name: Inspect the standalone image and verify the poll and receipts
         id: poll_image
+        env:
+          SV_CHECK_IMAGE_CONTENTS: "1"
         run: make poll-image-test
       # Inspect the standalone image before the Compose rehearsal removes
       # local images in its exit trap. Keep both checks independent.
@@ -127,8 +135,10 @@ jobs:
           container=$(docker create --pull=never safevote-poll:local)
           docker cp "${container}:/app/.lake/build/bin/safevote" "$binary"
           python3 -IB scripts/check-native-arithmetic.py --public-commitments "$binary"
-      - name: Run the Format 2 poll with Docker Compose and Chromium
+      - name: Inspect the Compose images and run the Format 2 poll with Chromium
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
+        env:
+          SV_CHECK_IMAGE_CONTENTS: "1"
         run: make stack-test
 
       # A separate supervisor load trial under the same limits, not an
