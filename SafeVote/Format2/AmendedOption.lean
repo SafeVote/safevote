@@ -34,16 +34,6 @@ private theorem columns {xs : List Value} {labels : List Definition.OptionLabel}
       eq, len, tail, and_true]
     exact Nat.add_le_add size le
 
-private theorem token_value {v : Value} {t : Token} (ok : Definition.token v = .ok t) :
-    v = .text t.val := by
-  unfold Definition.token at ok
-  cases dec : Codec.token.dec v with
-  | error => rw [dec] at ok; cases ok
-  | ok t' =>
-    rw [dec] at ok
-    cases ok
-    exact (Codec.token.enc_dec _ _ dec).symm
-
 private theorem projected {caps units candidates} {raw : Value}
     {c : Definition.Contest} {a : Contest}
     (parsed : Definition.contest caps units candidates raw = .ok c)
@@ -76,7 +66,7 @@ private theorem projected {caps units candidates} {raw : Value}
         obtain ⟨id, ident, r⟩ := Profile.Checked.bind_ok.mp r
         cases Profile.Checked.pure_ok.mp r
         refine ⟨?_, ?_⟩
-        · rw [token_value ident]
+        · rw [Definition.token_value ident]
           simp only [encode_array, encodeAll_cons, encodeAll_nil, ByteArray.size_append,
             ByteArray.size_empty, List.length_cons, List.length_nil, Nat.reduceAdd,
             show (head 4 4).size = 1 from rfl, show (head 4 6).size = 1 from rfl]

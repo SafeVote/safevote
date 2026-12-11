@@ -1,4 +1,5 @@
 import SafeVote.Format2.LockedLog
+import SafeVote.Profile.Checked
 
 /-! # A bounded first profile of chapter 4
 
@@ -52,6 +53,17 @@ structure Policy where
 
 def token (v : Value) : Check Token :=
   (Codec.token.dec v).mapError (fun e => e.code)
+
+/-- A checked definition token reproduces the original CBOR text exactly. -/
+theorem token_value {v : Value} {t : Token} (ok : token v = .ok t) :
+    v = .text t.val := by
+  unfold token at ok
+  cases dec : Codec.token.dec v with
+  | error => rw [dec] at ok; cases ok
+  | ok t' =>
+    rw [dec] at ok
+    cases ok
+    exact (Codec.token.enc_dec _ _ dec).symm
 
 private def clean (s : String) : Bool :=
   !s.isEmpty && s.all fun c => c.toNat ≥ 32 && !(127 ≤ c.toNat && c.toNat ≤ 159)
@@ -228,6 +240,39 @@ def contest (caps : Caps) (units candidates : Ids) : Value → Check Contest
       .uint seats, .uint 0, .uint 1, .text cipher, .text tally, group, shuffle,
       .array [], .array [.text counting, .array []], .array []], path⟩
   | _ => throw "class.unsupported"
+
+private theorem tallyPath_open {caps : Caps} {declared : String} {mix shuffle : Value} {group : Token}
+    (ok : tallyPath caps declared mix shuffle = .ok (.openRows group)) :
+    caps.openBinary = true ∧ declared = "open" ∧ mix = .array [.text group.val] ∧
+      shuffle = .array [.text "tw-rows"] := by
+  unfold tallyPath at ok
+  split at ok
+  · cases ok
+  · obtain ⟨_,enabled,ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨value,read,ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
+    exact ⟨Profile.Checked.require_ok.mp enabled,rfl,by rw [token_value read],rfl⟩
+  · cases ok
+
+/-- The route a consumer obtains with mixGroup? identifies the exact three
+    signed contest fields. An enabled reader gets no group from its settings. -/
+theorem contest_open_fields {caps units candidates} {v : Value} {c : Contest} {group : Token}
+    (parsed : contest caps units candidates v = .ok c) (opened : c.mixGroup? = some group) :
+    caps.openBinary = true ∧ ∃ fields, v = .array fields ∧
+      fields[12]? = some (.text "open") ∧ fields[13]? = some (.array [.text group.val]) ∧
+      fields[14]? = some (.array [.text "tw-rows"]) := by
+  unfold contest at parsed
+  split at parsed
+  · iterate 11 obtain ⟨_,_,parsed⟩ := Profile.Checked.bind_ok.mp parsed
+    obtain ⟨path,routed,parsed⟩ := Profile.Checked.bind_ok.mp parsed
+    cases Profile.Checked.pure_ok.mp parsed
+    cases path with
+    | sum => cases opened
+    | openRows k =>
+      obtain rfl := Option.some.inj opened
+      obtain ⟨enabled,declared,mix,shuffle⟩ := tallyPath_open routed
+      exact ⟨enabled,_,rfl,by simp [declared],by simp [mix],by simp [shuffle]⟩
+  · cases parsed
 
 structure Style where
   ballot : BallotStyle
