@@ -170,6 +170,9 @@ jobs:
           test ! -e .lake/build/lib/libsafevote_SafeVote.a
           test ! -e .lake/build/lib/lean/SafeVote.olean
           test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
+      - name: Check the native CLI call path to ordinary GMP
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
+        run: python3 -IB scripts/check-native-arithmetic.py
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
@@ -179,6 +182,15 @@ jobs:
       - name: Format 2 voter sessions, browser assets and served files
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make ui-test served-test
+      - name: Measure native verifier load on signed tallies
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
+        run: |
+          if [ ! -x /usr/bin/time ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends time
+          fi
+          git rev-parse HEAD
+          node tests/measure-verifier.ts 2 3
       - name: Replay current protocol models against local stores
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test

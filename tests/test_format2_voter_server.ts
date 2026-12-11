@@ -1,7 +1,7 @@
 // HTTP boundary only. The service tests independently exercise a real signed
 // ballot. This port double lets us hold and interrupt individual requests.
 import assert from "node:assert/strict";
-import { request } from "node:http";
+import { request, type IncomingMessage } from "node:http";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import type { ElectionService } from "../remote/format2/service.ts";
 import { parse } from "./helpers.ts";
@@ -37,6 +37,12 @@ const voter: ElectionService["voter"] = {
 };
 
 await assert.rejects(startVoterServer({ pins, voter, maxActive: 0 }), /invalid-server-options/);
+for (const maxActiveBodyBytes of [0, 1.5, 1024 ** 3 + 1]) {
+  await assert.rejects(
+    startVoterServer({ pins, voter, maxActiveBodyBytes }),
+    /invalid-server-options/,
+  );
+}
 for (const path of ["/api/head", "/api/sign", "/assets/../file", "/file?x"]) {
   await assert.rejects(
     startVoterServer({
@@ -173,6 +179,123 @@ try {
   await app.close();
 }
 
+// Two simultaneous casts exactly fill the byte budget, with spare request slots.
+// Hold one inside the voter port and the other partway through its upload.
+const packet = JSON.stringify(input);
+const bytes = Buffer.byteLength(packet);
+const entered = Promise.withResolvers<void>();
+const release = Promise.withResolvers<void>();
+const finished = Promise.withResolvers<void>();
+let dispatched = 0;
+const limited = await startVoterServer({
+  pins,
+  maxActiveBodyBytes: 2 * bytes,
+  voter: {
+    head: voter.head,
+    async cast(expected, submission) {
+      if (++dispatched === 1) {
+        entered.resolve();
+        await release.promise;
+        const result = await voter.cast(expected, submission);
+        finished.resolve();
+        return result;
+      }
+      return voter.cast(expected, submission);
+    },
+  },
+});
+const url = limited.origin + "/api/cast";
+const headers = { origin: limited.origin, ...json };
+const send = (body: string) => fetch(url, { method: "POST", headers, body });
+async function busy(reply: Promise<Response>) {
+  const response = await reply;
+  assert.equal(response.headers.get("retry-after"), "1");
+  await check(reply, 503, { error: "busy" });
+}
+function castUpload(length?: number) {
+  const req = request(url, {
+    method: "POST",
+    headers: length === undefined ? headers : { ...headers, "content-length": length },
+  });
+  const response = new Promise<IncomingMessage>((resolve, reject) => {
+    req.once("response", (res) => {
+      res.resume();
+      resolve(res);
+    });
+    req.once("error", reject);
+  });
+  return { req, response };
+}
+const controller = new AbortController();
+try {
+  const closed = Promise.withResolvers<void>();
+  limited.server.once("request", (_req, res) => res.once("close", () => closed.resolve()));
+  const first = fetch(url, { method: "POST", headers, body: packet, signal: controller.signal });
+  await Promise.race([
+    entered.promise,
+    first.then(() => assert.fail("cast did not reach the port")),
+  ]);
+  // Just one byte too many. Head size 10 has one more digit than 7.
+  const larger = JSON.stringify({ ...input, head: { ...head, size: 10 } });
+  assert.equal(Buffer.byteLength(larger), bytes + 1);
+  await busy(send(larger));
+  const received = Promise.withResolvers<void>();
+  limited.server.once("request", () => received.resolve());
+  const second = castUpload(bytes);
+  second.req.write("{");
+  await received.promise;
+  await busy(send(packet));
+  await check(
+    fetch(limited.origin + "/api/head", { method: "POST", headers, body: JSON.stringify(pins) }),
+    200,
+    { ...head, history: answer.history.toString("base64") },
+  );
+  const page = await fetch(limited.origin);
+  assert.equal(page.status, 200);
+  await page.arrayBuffer();
+  await check(fetch(url, { method: "POST", headers: json, body: packet }), 403, {
+    error: "unauthorized",
+  });
+  await check(
+    fetch(url, { method: "POST", headers: { origin: limited.origin }, body: packet }),
+    415,
+    { error: "content-type" },
+  );
+  // An excessive declaration must keep its route-specific 413 even under pressure.
+  const oversized = castUpload(32 * 1024 * 1024);
+  oversized.req.end("{}");
+  assert.equal((await oversized.response).statusCode, 413);
+  controller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  await closed.promise;
+  await busy(send(packet));
+  assert.equal(dispatched, 1);
+  second.req.end(packet.slice(1));
+  assert.equal((await second.response).statusCode, 200);
+  await busy(send(larger));
+  await check(send(packet), 200, { history: "BQ==" });
+  assert.equal(dispatched, 3);
+  release.resolve();
+  await finished.promise;
+  // A legitimate, larger body now reaches the port and its rejection releases capacity too.
+  const rejected = JSON.stringify({ ...input, submission: Buffer.alloc(64).toString("base64") });
+  await check(send(rejected), 422, { error: "cast-rejected" });
+  await check(send(rejected), 422, { error: "cast-rejected" });
+  assert.equal(dispatched, 5);
+  // No declared length reserves the route maximum, even for a tiny actual body.
+  const chunked = castUpload();
+  chunked.req.write(packet);
+  chunked.req.end();
+  const refusal = await chunked.response;
+  assert.equal(refusal.statusCode, 503);
+  assert.equal(refusal.headers["retry-after"], "1");
+  assert.equal(dispatched, 5);
+} finally {
+  controller.abort();
+  release.resolve();
+  await limited.close();
+}
+
 // A disconnected caller cannot release the work slot prematurely. Shutdown
 // waits for the outstanding operation even after its HTTP socket is gone.
 const started = Promise.withResolvers<void>();
@@ -200,7 +323,7 @@ try {
   await started.promise;
   abort.abort();
   await assert.rejects(pending, { name: "AbortError" });
-  await check(fetch(slow.origin + "/api/head", options), 503, { error: "busy" });
+  await busy(fetch(slow.origin + "/api/head", options));
   const stopping = slow.close();
   assert.equal(stopping, slow.close());
   assert.equal(slow.server.listening, false);
@@ -214,5 +337,5 @@ try {
   await slow.close();
 }
 console.log(
-  "Format 2 voter origin: only head and cast, exact origin, no login or signing, bounded work and clean shutdown",
+  "Format 2 voter origin: only head and cast, exact origin, no login or signing, bounded uploads and work, clean shutdown",
 );

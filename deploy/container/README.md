@@ -28,6 +28,8 @@ The [launcher](stack.sh) creates fresh credentials inside a private temporary di
 | Provisioner | Owner login, socket, migration and grants. No network. | Exits before the poll starts |
 | Poll | Guarded writer login with [eight function grants](../postgres/README.md#install-a-fresh-test-database), read-only socket mount and private working directory. No migration or owner login. | Interactive terminal session |
 
+The poll container gets a quota of 2 CPUs, 2 GiB of memory and 512 processes and threads combined. The memory-plus-swap limit is also 2 GiB, so there is no extra swap allowance. These limits apply to the poll and its child processes together. PostgreSQL, the provisioner and the browser run separately. Use a Linux host that supports these Docker resource limits.
+
 The poll uses Linux host networking to preserve the different loopback origins for passkeys and voting. Only the organizer listens on `localhost:9090`. The terminal prints the voter's separate `127.0.0.1` address after approval. The poll runs under your numeric user and group IDs. Host networking does not isolate outbound connections. Use a local Linux daemon. Docker Desktop and remote daemons are outside this rehearsal.
 
 The [poll supervisor](../../scripts/dev/poll-recording.ts) keeps the witnessed history and clock in `prefix.sqlite`, pending work in `reservation.sqlite` and closing progress in `close.sqlite`. For a voter-site restart, preserve these journals and each [signer pair](../../docs/organizer.md#restart-the-voter-site-during-a-poll) as it appears under `build/reviews/<id>/private/` in the temporary working directory.
@@ -54,7 +56,9 @@ make stack-test
 
 Without Docker, `make hosted-format2-test` runs the [bootstrap check](../postgres/test-bootstrap.ts) against a disposable cluster. It substitutes a Node PostgreSQL client for `psql` and exercises the shell script, rejection of malformed secrets, SCRAM logins and owner provisioning. It cannot test the image entrypoint or mounts.
 
-The [browser test](../../tests/test_poll.ts) uses two passkeys, checks wrong hosts and cross-origin requests, replaces a credential, restarts the voter site and closes the election. It checks the served tally, reruns the packaged verifier, recovers the same bytes after the poll process exits but before stack cleanup, rejects replay with either custody journal missing and checks all three receipts offline. The [Linux workflow](../../.github/workflows/container.yml) runs both container tests. A successful Linux build and run are still pending.
+The [browser test](../../tests/test_poll.ts) uses three passkey accounts, checks wrong hosts and cross-origin requests, replaces a credential, restarts the voter site and closes the election. It checks the served tally, reruns the packaged verifier, recovers the same bytes after the poll process exits but before stack cleanup, rejects replay with either custody journal missing and checks all three receipts offline.
+
+The [Linux workflow](../../.github/workflows/container.yml) runs both container tests. Once the organizer starts, each test uses `docker inspect` to check that the named poll container is running with all four limits. The tests check Docker’s reported settings. Peak usage and performance under load remain unmeasured.
 
 ## Format 2 poll image
 

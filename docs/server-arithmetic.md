@@ -12,7 +12,10 @@ The [supervised poll](../scripts/dev/poll.ts) runs a Node supervisor, local
 voter and organizer sites, device children and native Lean commands. SQLite
 or PostgreSQL holds the primary record. The [Linux stack](../deploy/container/compose.yaml)
 uses loopback HTTP and a PostgreSQL Unix socket. The [holder](../scripts/dev/holder-transport.ts)
-also uses loopback. These are local rehearsals. The [developer demo](../scripts/dev/election.ts)
+also uses loopback. The voter site can read history and submit signed ballots.
+Only the organizer site exposes the registrar’s approved replacement and the
+operator’s close and count action. The supervisor owns the signer callbacks
+and recovery operations. The [developer demo](../scripts/dev/election.ts)
 passes a witness callback directly to intake, bypassing the supervised
 admission journal.
 
@@ -42,8 +45,12 @@ admission journal.
 - **Ballot generation.** The [browser](../scripts/dev/ballot.ts) and
   [terminal](../scripts/dev/holder-draft.ts) run private Wasm workers. The
   [native draft interface](../native/safevote_draft.h) is another synthetic
-  client path. [Nonce derivation](../SafeVote/Format2/Nonce.lean) reduces a
-  seed-dependent hash modulo `q`. [Encryption](../SafeVote/Profile/Suite/Encryption.lean)
+  client path. [Nonce derivation](../SafeVote/Format2/Nonce.lean) now
+  [reduces the integer suite’s 32-byte digest](../SafeVote/Profile/Reduce256.lean)
+  modulo `q` at fixed width, then decodes the scalar as a Lean natural.
+  Lean proves agreement with full-digest reduction, including the
+  rejection rules for zero. Timing and memory access
+  still need review. [Encryption](../SafeVote/Profile/Suite/Encryption.lean)
   raises the generator to the mark, including zero. The [proof producer](../SafeVote/Profile/Suite/Limit.lean)
   splits lists at the secret mark and computes responses with the nonce.
   Replacing exponentiation alone leaves secret-dependent work.
@@ -56,15 +63,28 @@ multiplication followed by remainder. In [Lean 4.36.0](../lean-toolchain),
 calls [`lean_nat_powmod`](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/object.cpp#L1629-L1642).
 With GMP, [Lean's integer backend](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/mpz.cpp#L157-L222)
 uses `mpz_powm`, `mpz_mul` and `mpz_tdiv_r` for these large operands.
-On macOS arm64, disassembly of the local CLI confirmed both calls from
-`lean_nat_powmod` through `mpz::powm` to `__gmpz_powm`. Check the actual
-Linux image and each [native library](../scripts/build-native.sh) separately.
-Static linkage can hide GMP from a shared-library listing. To repeat the
-call check on the unstripped arm64 executable, run
+Static linkage can hide GMP from a shared-library listing. From the
+repository root, check the unstripped CLI you intend to run with the
+[native arithmetic script](../scripts/check-native-arithmetic.py).
 
 ```sh
-xcrun llvm-objdump --disassemble-symbols=_lean_nat_powmod,__ZNK4lean3mpz4powmERKS0_S2_ .lake/build/bin/safevote
+python3 -IB scripts/check-native-arithmetic.py .lake/build/bin/safevote
 ```
+
+The script prints the executable’s SHA-256 and traces direct calls from
+`lean_nat_powmod` to `__gmpz_powm`, optionally through `lean::mpz::powm`.
+It uses `xcrun llvm-objdump` on macOS arm64 and GNU `objdump` on Linux x86-64.
+The local macOS check found both calls and the GMP implementation in the
+executable. A Linux `@plt` result identifies an import and leaves its runtime
+provider unchecked. [Parser tests](../tests/test_native_arithmetic.py) cover
+both formats.
+
+The [core workflow](../.github/workflows/ci.yml) checks the runner’s CLI.
+The [container workflow](../.github/workflows/container.yml) copies the
+packaged CLI from the poll image and checks it separately. Confirmation on
+Linux is pending. Each [native library](../scripts/build-native.sh) still
+needs its own review. The trace cannot establish timing or the behavior
+of other primitives.
 
 ## Which primitives fit
 
@@ -79,27 +99,47 @@ xcrun llvm-objdump --disassemble-symbols=_lean_nat_powmod,__ZNK4lean3mpz4powmERK
 - The [pinned HACL* primitive](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h)
   supports exponent zero for a reduced base and a public 256-bit exponent
   bound. Its guarantee concerns the exponent. The [Wasm adapter](../wasm/benchmark-hacl.c)
-  targets only the 4096-bit modulus `p`. The native CLI keeps GMP. The adapter
+  targets only the 4096-bit modulus `p`. Its separate 4096-bit exponent path
+  accepts only the public readiness cofactor `(p − 1) / q`. The
+  [conversion proofs](../SafeVote/Profile/FixedWords.lean) assume the backend
+  meets each numerical contract. The native CLI keeps GMP. The adapter
   still converts variable-size Lean integers. Scalar arithmetic modulo `q`,
   signatures and share transport remain separate. [Paired measurements](shared-core.md#paired-backend-measurements)
   justify evaluating browser and native performance separately.
 
 ## Resource and release checks
 
-The [voter listener](../remote/format2/voter-server.ts) defaults to eight active
-requests, including work after disconnect. A [submission](../SafeVote/Format2/SubmissionWire.lean)
-and its [history](../SafeVote/Format2/AdmissionWire.lean) can each reach 16 MiB.
+The [voter listener](../remote/format2/voter-server.ts) defaults to eight
+active requests and a shared 32 MiB budget for ballot uploads. A 16 MiB
+[submission](../SafeVote/Format2/SubmissionWire.lean) fits even after base64
+and JSON encoding. The [reservation](hosting.md#voter-upload-capacity)
+counts incoming body bytes only. Parsing, decoded buffers, responses and
+native processes need additional memory.
+
+A [history](../SafeVote/Format2/AdmissionWire.lean) can reach 16 MiB.
 Admission replay caps the roll at 64 and log entries at 256. The recording
-adapter's 120-second timeout and 24 MiB output limit apply per invocation.
+adapter’s 120-second timeout and 24 MiB output limit apply per invocation.
 The [count stream](../remote/format2/count-stream.ts) allows 120 seconds per
 exchange and [limits](../SafeVote/Format2/CountStream.lean) the closed record
-and all framed row pairs to 16 MiB each. The Compose service sets no CPU or
-memory quota. A request timeout does not bound peak resident memory.
+and all framed row pairs to 16 MiB each.
 
-Before increasing load, measure peak memory, CPU and tail latency across the
-supervisor and children with simultaneous maximum-size requests, late refusals,
-disconnects and retries. Set process and queue limits and verify overload
-recovery. Before processing real secrets, require fixed-width operations from
-input through cleanup, review generated code and memory access on each target,
+In the [Linux poll container](../deploy/container/compose.yaml), the supervisor
+and its children share a quota of 2 CPUs, 2 GiB of memory with no extra swap
+allowance, and 512 processes and threads combined. PostgreSQL, provisioning
+and the browser run separately. The [container tests](../tests/poll-container.ts)
+inspect Docker’s configured limits. Linux CI confirmation of these new
+checks is pending.
+
+In a [desktop measurement](measurements/verifier-load.md), four concurrent
+native verifiers took a median 555 ms to accept a small public tally and
+551 ms to reject its signed wrong total. Budget for late refusals. The
+sample measures individual verifier processes and excludes the poll,
+database and queue wait. It cannot establish poll capacity.
+
+Before increasing load, measure whole-service peak memory, CPU and tail
+latency with sustained arrivals, maximum-size requests, late refusals,
+disconnects and retries. Test overload recovery under the deployment limits.
+Before processing real secrets, require fixed-width operations from input
+through cleanup, review generated code and memory access on each target,
 and test zero, leading zeros, boundary values, allocation failures, identical
 transcripts and refusals. Timing measurements complement that review.

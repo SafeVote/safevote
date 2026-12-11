@@ -479,6 +479,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 
 check: format-check lint typecheck
 	python3 -IB tests/test_android_maven.py
+	python3 -IB tests/test_native_arithmetic.py
 	node scripts/check-format2-service.ts
 	node tests/test_provision_modules.ts
 

@@ -100,16 +100,24 @@ export function failure(step: string, error: unknown): RequestError {
     return new RequestError(422, step === "/api/cast" ? "cast-rejected" : "check-failed");
   return new RequestError(500, "rehearsal-failed");
 }
-export async function body(req: IncomingMessage, path: string): Promise<Fields> {
+// Inspect headers without starting the upload. A chunked body can grow to
+// the full route limit. The reader enforces the same bound as the host.
+export function bodyLimit(req: IncomingMessage, path: string): number | RequestError {
   if (req.headers["content-type"] !== "application/json")
-    throw new RequestError(415, "content-type");
+    return new RequestError(415, "content-type");
   const max =
     path === "/api/cast"
       ? encodedLimit(16 * mib) + 512
       : path === "/api/sign"
         ? encodedLimit(mib) + 256
         : 512;
-  if (Number(req.headers["content-length"]) > max) throw new RequestError(413, "request-too-large");
+  const length = Number(req.headers["content-length"]);
+  if (length > max) return new RequestError(413, "request-too-large");
+  return Number.isSafeInteger(length) && length >= 0 ? length : max;
+}
+export async function body(req: IncomingMessage, path: string): Promise<Fields> {
+  const max = bodyLimit(req, path);
+  if (max instanceof RequestError) throw max;
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {

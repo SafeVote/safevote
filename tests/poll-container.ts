@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parse } from "./helpers.ts";
 
 const image = "safevote-poll:local";
 
@@ -20,10 +21,32 @@ export function copyPollImage(socket: string): string {
   return root;
 }
 
+// Inspect only the live state and quotas. A full inspect can include credentials.
+export function checkPollLimits(name: string): void {
+  const format =
+    "[{{json .State.Running}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.Memory}}," +
+    "{{json .HostConfig.MemorySwap}},{{json .HostConfig.PidsLimit}}]";
+  const result = execFileSync(
+    "docker",
+    ["inspect", "--type", "container", "--format", format, name],
+    {
+      encoding: "utf8",
+      timeout: 10_000,
+    },
+  );
+  const memory = 2 * 1024 ** 3;
+  assert.deepEqual(
+    parse(result),
+    [true, 2_000_000_000, memory, memory, 512],
+    "poll container limits",
+  );
+}
+
 export function pollContainer(
   socket: string,
   cwd: string,
 ): {
+  name: string;
   root: string;
   host: string[];
   replay: string[];
@@ -45,6 +68,10 @@ export function pollContainer(
     "--network",
     "host",
     "--read-only",
+    "--cpus=2",
+    "--memory=2g",
+    "--memory-swap=2g",
+    "--pids-limit=512",
     "--user",
     uid + ":" + gid,
     "--tmpfs",
@@ -64,6 +91,7 @@ export function pollContainer(
     "SV_POLL_USER",
   ];
   return {
+    name,
     root,
     host: [...run, "--name", name, "-i", image, "node", "/app/scripts/dev/organizer-review.ts"],
     replay: [...run, image, "node", "/app/deploy/postgres/replay-poll.ts"],

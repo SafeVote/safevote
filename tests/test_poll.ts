@@ -39,7 +39,7 @@ import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollCompose } from "./poll-compose.ts";
-import { pollContainer } from "./poll-container.ts";
+import { checkPollLimits, pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
 const externalSecond = process.argv[2] === "--external-second";
@@ -352,6 +352,7 @@ try {
     await organizer.answer("Approved roster SHA-256", rosterCode);
   }
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
+  if (image) checkPollLimits(image.name);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
   assert(origin);
   const registrar = await register(origin);

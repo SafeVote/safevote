@@ -30,6 +30,7 @@ export function pollCompose(socket: string, cwd: string): ReturnType<typeof poll
     script,
   ];
   return {
+    name,
     root: copyPollImage(socket),
     host: run(name, "/app/scripts/dev/organizer-review.ts"),
     replay: run(name + "-replay", "/app/deploy/postgres/replay-poll.ts"),

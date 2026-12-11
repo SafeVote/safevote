@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - scripts/install-lean.sh
+      - scripts/check-native-arithmetic.py
       - lean-toolchain.sha256
       - lean-toolchain
       - LICENSE
@@ -97,6 +98,20 @@ jobs:
       - name: Install Chromium and its system dependencies
         run: make browser-engines ENGINES=chromium ENGINE_FLAGS=--with-deps
       - name: Build safevote-poll:local and verify the poll and receipts
+        id: poll_image
         run: make poll-image-test
       - name: Run the Format 2 poll with Docker Compose and Chromium
         run: make stack-test
+      - name: Check the poll image CLI call path to ordinary GMP
+        if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
+        run: |
+          binary=$(mktemp "$RUNNER_TEMP/safevote-poll.XXXXXXXX")
+          container=
+          cleanup() {
+            rm -f "$binary"
+            if [ -n "$container" ]; then docker rm "$container" >/dev/null; fi
+          }
+          trap cleanup EXIT
+          container=$(docker create --pull=never safevote-poll:local)
+          docker cp "${container}:/app/.lake/build/bin/safevote" "$binary"
+          python3 -IB scripts/check-native-arithmetic.py "$binary"
