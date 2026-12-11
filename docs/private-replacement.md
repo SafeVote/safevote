@@ -25,7 +25,7 @@ The test repeats the lookup against a second signed final that shares the voting
 
 #### Can the same receipt reveal who voted again?
 
-The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synthetic voters the same ballot style. Its signed definition permits self-service revoting under the [`last-counts` policy](spec/08-lifecycle.md). A and B each vote Yes. Their original admissions at positions 7 and 8 are byte-identical in the two possible histories and share a witnessed checkpoint. In one history A uses the same credential to vote No at position 9. In the other B does. Each signed final counts two ballots, one Yes and one No. The ballot positions and revisions, ordered row types, and intake and witness times at the canvass and final checkpoints also match. Each timestamp applies to a whole checkpoint. [Fixture](../tests/privacy-worlds.ts) · [Checkpoint time report](spec/checkpoint-times.md)
+The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synthetic voters the same ballot style. Its signed definition permits self-service revoting under the [`last-counts` policy](spec/08-lifecycle.md). A and B each vote Yes. Their original admissions at positions 7 and 8 are byte-identical in the two possible histories and share a witnessed checkpoint. In one history A uses the same credential to vote No at position 9. In the other B does. Each signed final counts two ballots, one Yes and one No. The ballot positions and revisions, ordered row types, and intake and witness times at the canvass and final checkpoints also match. [Fixture](../tests/privacy-worlds.ts) · [Checkpoint time report](spec/checkpoint-times.md)
 
 | Evidence available to the observer | What one verified final reveals |
 | --- | --- |
@@ -34,6 +34,12 @@ The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synth
 | Public final and the registrar’s private assignment of handles to A and B | Using the independently supplied registration mapping, a reader can attach the person’s label to the same public history without any receipt. |
 
 Yes and No are the fixture’s known inputs. The public tally establishes the combined result. Anyone who actually watches a voting session may acquire separate evidence of an individual choice. A backup file may also supply a link, depending on its contents. This test uses public final records and designated registration or receipt inputs for the three observers above. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
+
+#### Can someone tell when I voted?
+
+The ordinary Format 2 final shows the order of ballot admissions. Each ballot’s public log fields give the handle, credential ID, rule state and revision. The two signed checkpoint notes in the final give the times when intake and the witnesses say they signed the history through canvass and through counting. Neither the ballot header nor the four-field receipt gives an individual cast time. [Ballot header](../SafeVote/Format2/BallotHeader.lean) · [Final record layout](spec/tally-wire.md#byte-layout)
+
+A reader who saves public admission histories as the poll progresses can learn more. In a second fixture the [privacy regression](../tests/test_receipt_privacy.ts) verifies six snapshots, covering 8 through 13 entries. At sizes 8, 10 and 13 the last entry is a ballot. The reader can associate each of those ballots with the intake and witness signing times for the tree that ends with it. At size 9 a rule change advances the checkpoint while the latest ballot stays the same. Changing either signer’s time by one second invalidates its signature. These signatures authenticate the signers’ statements about a whole tree. They cannot establish clock accuracy or the moment a voter pressed a button. [Admission evidence](spec/admission-wire.md) · [Public history access](hosting.md)
 
 #### Format 1 comparison
 

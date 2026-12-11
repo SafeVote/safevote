@@ -8,11 +8,12 @@ import {
   verifyAgreementReport,
   verifyDisposition,
 } from "../clients/typescript/safevote.ts";
+import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { privacyWorlds } from "./privacy-worlds.ts";
-import { treeHash } from "./reference/log.ts";
+import { printNote, readCheckpoint, readNote, treeHash } from "./reference/log.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
 const fixture = tallyFixture();
@@ -69,7 +70,13 @@ function observed(record: Buffer, definition = pin, election = code) {
   const entries = rawEntries.map(unpack);
   const ballots = entries.flatMap((entry, position) => {
     if (entry[0] !== "ballot-header") return [];
-    const [handle, credential, , revision] = array(entry[5]);
+    // The v1 projection carries identity links and order, with no time field.
+    assert.equal(entry.length, 6);
+    assert.equal(entry[1], 1n);
+    const projection = array(entry[5]);
+    assert.equal(projection.length, 4);
+    const [handle, credential, state, revision] = projection;
+    assert.equal(state, 0n);
     assert(typeof revision === "bigint");
     return [
       {
@@ -181,9 +188,15 @@ function heldCheckpointTimes(record: Buffer) {
     ),
   );
   const side = fieldsOf(report["left"]);
-  return ["throughCanvass", "final"].map((name) => {
+  return ["throughCanvass", "final"].map((name, index) => {
     const { size, origin, intakeSignedAt, witnesses } = fieldsOf(side[name]);
-    assert(typeof intakeSignedAt === "number" && itemsOf(witnesses).length > 0);
+    // The fixture clock signs size 12 through canvass and 13 after counting.
+    assert.equal(size, 12 + index);
+    assert.equal(intakeSignedAt, 1800000012 + index);
+    assert.deepEqual(
+      itemsOf(witnesses).map((w) => fieldsOf(w)["signedAt"]),
+      [1800000013 + index],
+    );
     return { size, origin, intakeSignedAt, witnesses };
   });
 }
@@ -271,6 +284,66 @@ assert.equal(
     .trimEnd(),
   "refuse log.voting-conflict",
 );
+// A reader who kept intermediate SVA1 packets has additional timing evidence.
+// Lean authenticates each original packet before we inspect its signed note.
+const saved = amendedFixture();
+const savedPin = Buffer.from(saved.pin, "hex");
+const savedCode = Buffer.from(saved.election, "hex");
+function replaySnapshot(packet: Buffer) {
+  return Buffer.from(verifyAdmissions(verifier, "test", savedPin, savedCode, packet))
+    .toString()
+    .trimEnd();
+}
+function checkpointObservation(packet: Buffer) {
+  const report = fieldsOf(parse(replaySnapshot(packet)));
+  // SVA1's framed SVD1 starts at 20. Skip its header and the definition,
+  // roll head, and lock frames. The fourth frame holds this prefix's note.
+  let offset = 20 + 20;
+  for (let i = 0; i < 3; i++) offset += 4 + packet.readUInt32BE(offset);
+  const start = offset + 4;
+  const note = readNote(packet.subarray(start, start + packet.readUInt32BE(offset)));
+  const head = readCheckpoint(note.text);
+  assert.equal(head.size, report["size"]);
+  assert.equal(Buffer.from(head.root).toString("hex"), report["root"]);
+  assert.equal(note.lines.length, 2);
+  assert.equal(item(note.lines, 0).name, head.origin);
+  const times = note.lines.map((line) => Number(Buffer.from(line.signature).readBigUInt64BE()));
+  const last = fieldsOf(item(itemsOf(report["ballots"]), -1));
+  return { start, note, size: head.size, state: report["state"], times, last };
+}
+
+const packets = [...saved.prefixes, saved.valid];
+const snapshots = packets.map(checkpointObservation);
+assert.deepEqual(
+  snapshots.map((row) => row.size),
+  [8, 9, 10, 11, 12, 13],
+);
+const tips = snapshots.filter(({ last, size }) => last["position"] === size - 1);
+assert.deepEqual(
+  tips.map(({ last, times }) => [last["position"], last["revision"], times]),
+  [
+    [7, 1, [1800000008, 1800000009]],
+    [9, 1, [1800000010, 1800000011]],
+    [12, 2, [1800000013, 1800000014]],
+  ],
+);
+// A rule change advances the signed clock while the last ballot stays put.
+const first = item(snapshots, 0);
+const amended = item(snapshots, 1);
+assert.deepEqual([first.state, amended.state], [0, 1]);
+assert.equal(first.last["tracker"], amended.last["tracker"]);
+assert.deepEqual(amended.times, [1800000009, 1800000010]);
+for (const i of [0, 1]) {
+  const line = item(first.note.lines, i);
+  const signature = Buffer.from(line.signature);
+  signature.writeBigUInt64BE(signature.readBigUInt64BE() + 1n);
+  const changed = Buffer.from(item(packets, 0));
+  changed.set(
+    printNote({ ...first.note, lines: first.note.lines.with(i, { ...line, signature }) }),
+    first.start,
+  );
+  assert.equal(replaySnapshot(changed), "refuse log.signature");
+}
 console.log(
-  "Verified which voter returned again across two signed finals with identical public schedules and totals.",
+  "Verified receipt linkage, public checkpoint times and the additional timing evidence in saved admissions.",
 );
