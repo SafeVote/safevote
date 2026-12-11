@@ -98,6 +98,13 @@ At revision `e975d20c`, the macOS arm64 replay restored GNU gzip 1.15 and GNU ta
 
 Two fresh kits on that revision passed the normal offline `release-kit.py build`, one with the archive-tool profile and one without it. Both verified the two receipts and produced the same 44-file release manifest with SHA-256 `237c852f408b34f9ff6f0d4f8f6a3c787a4c7317e1ee2d8c143769d86be1884f`.
 
+On Ubuntu 24.04.5 arm64 with GCC 13.3.0, revision `c949e263` restored Node 24.24.0 and Lean 4.36.0 from kit inventory `69737f99e3224b3448527bd3cc4170a76453685e2fae1ef2c3cd62ea5836018f`. Two runs in separate temporary directories produced identical executables. The gzip build includes the system signal header before compiling its main source file. This avoids a name collision between gzip 1.15 and the Linux arm64 signal context. [GNU bug 81904](https://bugs.gnu.org/81904).
+
+| Ubuntu arm64 executable | SHA-256 |
+| --- | --- |
+| GNU gzip 1.15 | `5ae66bf13717c1f82aaa5dabe3b3022042f1116056a5a3a2be4b557d62735976` |
+| GNU tar 1.35 | `ba0d4fd9142e8792a7373502bd358f998fae263a2b7eba5de851467cf8bcb55b` |
+
 ### Veil bootstrap
 
 [Quint 0.35.0](../specs/package.json) uses Elan 4.2.4 to install the Lean toolchain for its optional Veil checker. For a local collection, choose the host archive from the [Elan pins](../scripts/kit_elan.sha256), for example `elan-aarch64-apple-darwin.tar.gz` on Apple silicon. The [collector](../scripts/kit_toolchain.py) checks its SHA-256 during collection, offline verification and build preparation. A missing or changed archive stops preparation before extraction.
