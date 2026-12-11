@@ -33,6 +33,7 @@ interface Options {
   election: PublicElection;
   backend: PollBackend;
   roll: TestRoll;
+  externalSecond: boolean;
   id: string;
   recent: (reference: string) => boolean;
   prompt: (text: string) => Promise<string>;
@@ -164,7 +165,10 @@ export async function runPoll(options: Options): Promise<void> {
             }
             for (;;) {
               const command = await prompt(
-                "Enter primary, second or replacement followed by a request file path to sign. Enter a device name alone for its assignment and code, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire all devices.",
+                (options.externalSecond
+                  ? "Enter primary or replacement"
+                  : "Enter primary, second or replacement") +
+                  " followed by a request file path to sign. Enter a device name alone for its assignment and code, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire local devices.",
               );
               if (command === "quit") return;
               if (command === "restart") break;
@@ -218,6 +222,10 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
 
+              if (name === "second" && options.externalSecond) {
+                console.log("The second voter signs on their own device.");
+                continue;
+              }
               const allowed = () => devices.allowed(name);
               if (!allowed()) {
                 console.log("That device is not active.");

@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -24,6 +25,7 @@ import { createInterface } from "node:readline";
 import { backup, DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { closeStages, sameClose, type CloseState } from "../remote/format2/close-custody.ts";
+import { prepareEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
@@ -39,13 +41,20 @@ import { pollCompose } from "./poll-compose.ts";
 import { pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
+const externalSecond = process.argv[2] === "--external-second";
 const postgres = process.argv[2] === "--postgres";
 const mode = process.argv[3];
 const launch =
   mode === "--compose" ? pollCompose : mode === "--container" ? pollContainer : undefined;
 assert.deepEqual(
   process.argv.slice(2),
-  launch ? ["--postgres", mode] : postgres ? ["--postgres"] : [],
+  launch
+    ? ["--postgres", mode]
+    : postgres
+      ? ["--postgres"]
+      : externalSecond
+        ? ["--external-second"]
+        : [],
 );
 const socket = process.env["SV_POLL_SOCKET"] ?? "";
 if (postgres) {
@@ -82,6 +91,7 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
+assert(!existsSync(join(root, "scripts/dev/voter-device.ts")));
 for (const name of [
   "sqlite-custody.ts",
   "sqlite-close-custody.ts",
@@ -148,6 +158,7 @@ const child = spawn(
     "--ephemeral",
     "--vote",
     ...(postgres ? ["--postgres"] : []),
+    ...(externalSecond ? ["--external-second"] : []),
   ],
   {
     cwd,
@@ -160,23 +171,74 @@ let emitted = "";
 function capture(chunk: Buffer) {
   emitted += chunk.toString();
 }
-child.stdout.on("data", capture);
-child.stderr.on("data", capture);
-const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-async function expectLine(pattern: RegExp) {
-  for (;;) {
-    const line = await lines.next();
-    assert(!line.done, "poll CLI stopped before " + pattern.source);
-    assert(
-      !line.value.startsWith("No signature file issued."),
-      "CLI did not sign the downloaded request",
-    );
-    if (pattern.test(line.value)) return line.value;
+function terminal(proc: typeof child) {
+  proc.stdout.on("data", capture);
+  proc.stderr.on("data", capture);
+  const input = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  async function read(pattern: RegExp) {
+    for (;;) {
+      const line = await input.next();
+      assert(!line.done, "CLI stopped before " + pattern.source);
+      assert(
+        !/^(No signature (file issued|saved)|Enrollment refused|Assignment refused)/.test(
+          line.value,
+        ),
+        "CLI refused while waiting for " + pattern.source,
+      );
+      if (pattern.test(line.value)) return line.value;
+    }
   }
+  function write(command: string) {
+    proc.stdin.write(command + "\n");
+  }
+  return {
+    lines: input,
+    expectLine: read,
+    send: write,
+    async answer(prompt: string, reply: string) {
+      await read(new RegExp("^" + prompt));
+      write(reply);
+    },
+    async valueAfter(this: void, label: string) {
+      return (await read(new RegExp("^" + label + " "))).slice(label.length).trim();
+    },
+  };
 }
-async function valueAfter(label: string) {
-  return (await expectLine(new RegExp("^" + label + " "))).slice(label.length).trim();
+const organizer = terminal(child);
+const { lines, expectLine, send, valueAfter } = organizer;
+
+function startHolder() {
+  const folder = mkdtempSync(join(cwd, "second device "));
+  const device = spawn(process.execPath, [resolve("scripts/dev/voter-device.ts"), folder], {
+    cwd: folder,
+    timeout: 240000,
+    killSignal: "SIGKILL",
+  });
+  const stopped = once(device, "close");
+  const io = terminal(device);
+  async function file(label: string, size: number) {
+    const path = await io.valueAfter(label);
+    assert(isAbsolute(path));
+    assert.equal(realpathSync(dirname(path)), realpathSync(folder));
+    const stat = lstatSync(path);
+    assert(stat.isFile() && stat.size === size && !(stat.mode & 0o077));
+    return path;
+  }
+  return {
+    ...io,
+    file,
+    async quit() {
+      io.send("quit");
+      assert.equal((await stopped)[0], 0);
+    },
+    async close() {
+      if (device.exitCode === null && device.signalCode === null) device.kill("SIGKILL");
+      await stopped;
+    },
+  };
 }
+const holder = externalSecond ? startHolder() : undefined;
+
 async function issuedAssignment(name: "Primary" | "Replacement" | "Second") {
   const path = await valueAfter(name + " assignment");
   assert(isAbsolute(path));
@@ -187,10 +249,6 @@ async function issuedAssignment(name: "Primary" | "Replacement" | "Second") {
   const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
   assert(code === digest, name + " assignment code mismatch");
   return { path, code };
-}
-
-function send(command: string) {
-  child.stdin.write(command + "\n");
 }
 
 async function revoke(role: "registrar" | "operator", confirm: boolean) {
@@ -275,6 +333,15 @@ try {
   const operator = await register(origin);
   assert(registrar.account !== operator.account);
   send(operator.account);
+  let publicKey: Buffer | undefined;
+  if (holder) {
+    const path = await holder.file("Public key", 2049);
+    publicKey = readFileSync(path);
+    const digest = await holder.valueAfter("Public key SHA-256");
+    assert.equal(digest, createHash("sha256").update(publicKey).digest("hex"));
+    await organizer.answer("Second voter public key file", path);
+    await organizer.answer("Second voter public key SHA-256", digest);
+  }
   await expectLine(/Open or reload/);
   const admin = registrar.page;
   await admin.bringToFront();
@@ -298,6 +365,31 @@ try {
   await admin.getByTestId("review.approve").click();
   await admin.getByTestId("review.approved").waitFor();
   send("");
+  if (holder) {
+    const path = await valueAfter("Enrollment request file");
+    const digest = await valueAfter("Enrollment approval SHA-256");
+    const request = readFileSync(path);
+    assert.equal(request.length, 32 + 4 * 2049);
+    const keys = Array.from({ length: 4 }, (_, i) =>
+      request.subarray(32 + i * 2049, 32 + (i + 1) * 2049),
+    );
+    assert(publicKey && item(keys, 2).equals(publicKey));
+    const messages = await prepareEnrollment(
+      { definition, roll, code: election },
+      request.subarray(0, 32),
+      keys,
+    );
+    assert.equal(digest, createHash("sha256").update(item(messages, 2)).digest("hex"));
+    await holder.answer("Enrollment request file", path);
+    await holder.answer("Approved definition", definition);
+    await holder.answer("Approved roll", roll);
+    await holder.answer("Approved election code", election);
+    await holder.answer("Enrollment digest", digest);
+    await holder.answer("Type enroll to approve", "enroll");
+    const proof = await holder.file("Enrollment proof", 32 + 3405);
+    assert.equal(readFileSync(proof).toString("hex", 0, 32), digest);
+    await organizer.answer("Second voter enrollment response file", proof);
+  }
   const site = await valueAfter("Voter site");
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   const voter = await browser.newPage();
@@ -468,12 +560,26 @@ try {
     const path = join(cwd, role + " request.bin");
     await (await download(voter, "request")).saveAs(path);
     const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
+    const independent = role === "second" && holder;
     send(role + " " + path);
-    assert.equal(await valueAfter("SHA-256"), digest);
-    await expectLine(/type sign to approve/i);
+    if (independent) {
+      assert.equal(
+        await expectLine(/^(The second voter signs|SHA-256|That device is not active)/),
+        "The second voter signs on their own device.",
+      );
+      await independent.answer("Private assignment file", assignment.path);
+      await independent.answer("Assignment code", assignment.code);
+      await independent.answer("Type bind to approve", "bind");
+      await independent.answer("Ballot request file", path);
+    }
+    const signer = independent || organizer;
+    assert.equal(await signer.valueAfter("SHA-256"), digest);
+    await signer.expectLine(/type sign to approve/i);
     assert.equal(await voter.getByTestId("request-digest").textContent(), digest);
-    send("sign");
-    const signature = await valueAfter("Signature file");
+    signer.send("sign");
+    const signature = independent
+      ? await independent.file("Signature", 3405)
+      : await valueAfter("Signature file");
     assert(isAbsolute(signature));
     const [response] = await Promise.all([
       voter.waitForResponse(site + "/api/cast"),
@@ -546,6 +652,7 @@ try {
   await expectNoOperation(admin);
   const replacement = await vote("replacement");
   const second = await vote("second");
+  await holder?.quit();
   await revoke("operator", false);
   const tally = await operate(operator.page, 11);
   const report = verify("verify-disposition", tally);
@@ -745,6 +852,7 @@ try {
   if (child.exitCode === null) child.kill("SIGKILL");
   if (child.exitCode !== 0) image?.cleanup();
   await exit;
+  await holder?.close();
   unfrozen?.close();
   prefix?.close();
   await browser.close();

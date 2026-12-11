@@ -13,6 +13,18 @@ import {
   type VoterKeys,
 } from "./enrollment-proof.ts";
 
+/** The second voter owns this key. Only the public enrollment round crosses
+ * the boundary. The holder can reconstruct slot 2 with prepareEnrollment. */
+export interface ExternalEnrollment {
+  readonly publicKey: Uint8Array;
+  enroll(
+    scope: EnrollmentScope,
+    message: Uint8Array,
+    challenge: Uint8Array,
+    keys: readonly Uint8Array[],
+  ): Promise<Uint8Array>;
+}
+
 export interface TestRoll {
   readonly keys: VoterKeys;
   readonly primary: TestDevice;
@@ -96,19 +108,52 @@ function reviewKeys(ports: TestAuthorities): TestAuthorities {
   };
 }
 
+async function externalOnly(): Promise<never> {
+  throw Error("external-device");
+}
+
+// Preserve TestRoll's interface without giving the organizer a callback
+// for signing ballots, binding a handle, or retiring the holder's device.
+function externalSeat(participant: ExternalEnrollment) {
+  const publicKey = participant?.publicKey;
+  if (
+    !(publicKey instanceof Uint8Array) ||
+    publicKey.length !== 2049 ||
+    typeof participant.enroll !== "function"
+  )
+    throw Error("invalid-external-enrollment");
+  const key = Buffer.from(publicKey);
+  const seat: TestDevice = Object.freeze({
+    get publicKey() {
+      return Buffer.from(key);
+    },
+    enroll: externalOnly,
+    bind: externalOnly,
+    sign: externalOnly,
+    close: () => Promise.resolve(),
+  });
+  return { seat, enroll: participant.enroll.bind(participant) };
+}
+
 export async function prepareTestRoll(
   proposal: TestProposal,
   authorities: TestAuthorities,
+  externalSecond?: ExternalEnrollment,
 ): Promise<PendingRoll> {
   const saved = copyProposal(proposal);
   const roster = reviewKeys(authorities);
+  const external = externalSecond === undefined ? undefined : externalSeat(externalSecond);
   const devices: TestDevice[] = [];
   let closed: Promise<void> | undefined;
   function close() {
     return (closed ??= Promise.all(devices.map((device) => device.close())).then(() => undefined));
   }
   try {
-    const starts = await Promise.allSettled(Array.from({ length: 4 }, () => openTestDevice()));
+    const starts = await Promise.allSettled(
+      Array.from({ length: 4 }, (_, i) =>
+        i === 2 && external ? Promise.resolve(external.seat) : openTestDevice(),
+      ),
+    );
     for (const result of starts) if (result.status === "fulfilled") devices.push(result.value);
     for (const result of starts) if (result.status === "rejected") throw result.reason;
     const [primary, quiet, second, replacement] = devices;
@@ -132,15 +177,34 @@ export async function prepareTestRoll(
         used = true;
         try {
           requireEnrollmentScope(scope, approved);
-          const enrollment = await beginEnrollment(scope, publicKeys, claim);
+          // The claim callback owns its copy and may overwrite it. Keep the
+          // holder's copy separate, releasing it only after a successful claim.
+          let challenge: Uint8Array | undefined;
+          const enrollment = await beginEnrollment(scope, publicKeys, (pins, bytes) => {
+            if (external) challenge = new Uint8Array(bytes);
+            return claim(pins, bytes);
+          });
           if (closed) throw Error("roll-unavailable");
           const signatures = await Promise.all(
-            devices.map((device, i) => {
+            devices.map(async (device, i) => {
               const message = enrollment.messages[i];
               if (!message) throw Error("verifier-failure");
+              if (external && i === 2) {
+                if (!challenge) throw Error("enrollment-unavailable");
+                const response = await external.enroll(
+                  scope,
+                  new Uint8Array(message),
+                  challenge,
+                  publicKeys.map((key) => new Uint8Array(key)),
+                );
+                if (!(response instanceof Uint8Array) || response.length !== 3405)
+                  throw Error("invalid-wire");
+                return Buffer.from(response);
+              }
               return device.enroll(scope, message);
             }),
           );
+          if (closed) throw Error("roll-unavailable");
           const keys = await enrollment.complete(signatures);
           // The nonvoting slot has no ballot-signing role in this rehearsal.
           await quiet.close();
@@ -162,7 +226,7 @@ export async function prepareTestRoll(
                 if (!first || !last) throw Error("invalid-wire");
                 await Promise.all([
                   primary.bind(code, first.handle),
-                  second.bind(code, last.handle),
+                  ...(!external ? [second.bind(code, last.handle)] : []),
                   replacement.bind(code, first.handle),
                 ]);
               } catch (error) {

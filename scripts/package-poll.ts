@@ -104,6 +104,7 @@ export function copyPollFiles(
       "assignment",
       "device-gate",
       "file-signer",
+      "enrollment-files",
       "poll",
       "poll-recording",
       "role-terminal",

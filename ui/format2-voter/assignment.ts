@@ -21,7 +21,11 @@ async function sha256(input: BufferSource) {
   const digest = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
 }
-export async function readAssignment(file: File, expected: string): Promise<Assignment> {
+async function withAssignment<T>(
+  file: File,
+  expected: string,
+  use: (assignment: Omit<Assignment, "retry">, scope: string, key: Uint8Array) => T | Promise<T>,
+): Promise<T> {
   if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
   const size = file.size;
   if (!Number.isSafeInteger(size) || size < 1 || size > 46 * mib) throw Error("assignment");
@@ -61,8 +65,23 @@ export async function readAssignment(file: File, expected: string): Promise<Assi
   const key = bytes(data[8], 32);
   try {
     if (key.length !== 32) throw Error("assignment");
-    return { pins: { definition, election }, input, prior, retry: await openRetry(scope, key) };
+    return await use({ pins: { definition, election }, input, prior }, scope, key);
   } finally {
     key.fill(0);
   }
+}
+
+export function readAssignment(file: File, expected: string): Promise<Assignment> {
+  return withAssignment(file, expected, async (assignment, scope, key) => ({
+    ...assignment,
+    retry: await openRetry(scope, key),
+  }));
+}
+
+/** Check the complete assignment without importing a retry key or opening storage. */
+export function readAssignmentIdentity(
+  file: File,
+  expected: string,
+): Promise<{ pins: Assignment["pins"]; handle: Uint8Array }> {
+  return withAssignment(file, expected, ({ pins, input }) => ({ pins, handle: input.handle }));
 }

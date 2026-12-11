@@ -2,7 +2,7 @@
 // the web session. Only the signed-in dashboard can approve that proposal.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { createTestAuthorities } from "../../remote/format2/authorities.ts";
 import type { PendingRoll } from "../../remote/format2/enrollment.ts";
@@ -16,12 +16,15 @@ import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
+import { externalEnrollment } from "./enrollment-files.ts";
+import { readRequestFile } from "./file-signer.ts";
 import type { PollBackend } from "./poll-recording.ts";
 
 process.umask(0o077);
 const args = new Set(process.argv.slice(2));
 const voting = args.has("--vote");
 const postgres = args.has("--postgres");
+const externalSecond = args.has("--external-second");
 const directory = "organizer-data";
 const id = randomBytes(16).toString("hex");
 // No readline output or history. A terminal is placed into raw mode so the
@@ -112,6 +115,22 @@ function save({ definition, roll, code }: EnrollmentScope, history: Buffer) {
   console.log(`${quoted} verify-admissions test ${definition} ${code} < ${packet}`);
 }
 
+// Only public enrollment material crosses this boundary. The voter retains
+// the device through the poll. A failed exchange ends this proposal.
+async function secondVoter() {
+  const key = await readRequestFile(await prompt("Second voter public key file"), 2049);
+  const expected = await prompt("Second voter public key SHA-256");
+  return externalEnrollment(key, expected, async ({ bytes, digest }) => {
+    const folder = resolvePath("build", "enrollment", id);
+    mkdirSync(folder, { mode: 0o700, recursive: true });
+    const file = join(folder, "request.bin");
+    writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
+    console.log("Enrollment request file " + file);
+    console.log("Enrollment approval SHA-256 " + digest);
+    return readRequestFile(await prompt("Second voter enrollment response file"), 3437);
+  });
+}
+
 async function run(backend: PollBackend) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
@@ -156,7 +175,8 @@ async function run(backend: PollBackend) {
       }
     }
     const authorities = createTestAuthorities();
-    slot = createProposalSlot(admin.origin, reference, authorities);
+    const participant = externalSecond ? await secondVoter() : undefined;
+    slot = createProposalSlot(admin.origin, reference, authorities, participant);
     const journal = join(directory, "approvals.sqlite");
     const store = openApprovalStore(journal);
     try {
@@ -211,6 +231,7 @@ async function run(backend: PollBackend) {
                 question,
                 election,
                 roll,
+                externalSecond,
                 id,
                 recent: (account) => accounts.recent(account),
                 prompt,
@@ -244,12 +265,14 @@ async function run(backend: PollBackend) {
 // connection must never silently create a different election in SQLite.
 async function start() {
   if (
-    (postgres && !voting) ||
+    ((postgres || externalSecond) && !voting) ||
     args.size !== process.argv.length - 2 ||
-    [...args].some((arg) => !["--ephemeral", "--vote", "--postgres"].includes(arg))
+    [...args].some(
+      (arg) => !["--ephemeral", "--vote", "--postgres", "--external-second"].includes(arg),
+    )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres. Use --ephemeral for a free port.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Use --ephemeral for a free port.",
     );
     process.exitCode = 2;
     return;

@@ -9,7 +9,12 @@ import {
   type ResolveProposal,
 } from "../organizer/review-port.ts";
 import type { TestAuthorities } from "./authorities.ts";
-import { freshTestProposal, prepareTestRoll, type PendingRoll } from "./enrollment.ts";
+import {
+  freshTestProposal,
+  prepareTestRoll,
+  type ExternalEnrollment,
+  type PendingRoll,
+} from "./enrollment.ts";
 
 export interface ProposalSlot {
   readonly resolve: ResolveProposal;
@@ -26,7 +31,11 @@ function same(a: ProposalInput, b: ProposalInput) {
   );
 }
 
-function prepare(input: ProposalInput, authorities: TestAuthorities) {
+function prepare(
+  input: ProposalInput,
+  authorities: TestAuthorities,
+  externalSecond?: ExternalEnrollment,
+) {
   const fresh = freshTestProposal();
   const registrations = fresh.registrations.map(({ handle }, i) => {
     const style = input.styles[i];
@@ -42,6 +51,7 @@ function prepare(input: ProposalInput, authorities: TestAuthorities) {
       registrations,
     },
     authorities,
+    externalSecond,
   );
 }
 
@@ -49,6 +59,7 @@ export function createProposalSlot(
   issuer: string,
   reference: string,
   authorities: TestAuthorities,
+  externalSecond?: ExternalEnrollment,
 ): ProposalSlot {
   const source = URL.parse(issuer);
   if (
@@ -75,7 +86,7 @@ export function createProposalSlot(
       if (!input) return false;
       // Reserve the one attempt before yielding. Concurrent requests wait
       // for the same device startup, never a second draw of handles or keys.
-      const current = (attempt ??= { input, ready: prepare(input, authorities) });
+      const current = (attempt ??= { input, ready: prepare(input, authorities, externalSecond) });
       try {
         const roll = await current.ready;
         if (closing) return false;

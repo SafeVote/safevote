@@ -76,11 +76,11 @@ Only the [final record](../receipt/README.md) can show whether your ballot count
 
 Keep the terminal beside the voter page. For the first voter, type `primary` followed by a space and the full request path. Keep any spaces in the path and omit quotation marks. Compare the terminal digest with the one on the page. If they match, type `sign` and use the signature file at the printed path.
 
-Use `second` for the second voter. After the registrar replaces the first voter’s key, use `replacement` with the new assignment. The old and new devices can’t sign each other’s requests. While voting is open, enter the active device name alone to see its assignment path and original code again.
+With a [separate voter terminal](../../docs/organizer.md#let-the-second-voter-hold-the-signing-key), give that terminal the request path directly. In the default rehearsal, use `second` for the second voter. After the registrar replaces the first voter’s key, use `replacement` with the new assignment. The old and new devices can’t sign each other’s requests. While voting is open, enter the active device name alone to see its assignment path and original code again.
 
 ## Privacy and recovery
 
-Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. In the local poll, each [signing device](../../remote/format2/device-child.ts) runs as a separate process on the organizer’s computer. Your key stays in that process. The organizer’s `quit` command shuts down the signing devices.
+Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. In the default local poll, each [signing device](../../remote/format2/device-child.ts) runs as a separate process on the organizer’s computer. Your key stays in that process. The organizer’s `quit` command shuts down the devices it started. A separately held voter key lasts until its own terminal closes.
 
 Someone who replaces both the file and its code can pass the assignment check. The assignment check alone cannot confirm who delivered the file, who you are or whether you’re eligible. The [signer’s digest](../../scripts/dev/file-signer.ts) identifies the request bytes. It cannot tell you how the device interpreted your choice.
 

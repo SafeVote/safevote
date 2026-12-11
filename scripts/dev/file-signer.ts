@@ -1,7 +1,7 @@
 // Offline synthetic handoff. The device owns the key and enforces election
 // scope. The digest identifies exactly the bytes approved at this terminal.
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -22,10 +22,11 @@ async function direct(path: string): Promise<string> {
   return physical;
 }
 
-async function request(path: string): Promise<Buffer> {
+export async function readRequestFile(path: string, limit = 1048576): Promise<Buffer> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 46 * 1024 * 1024) throw Error();
   const source = await direct(path);
   const before = await lstat(source, { bigint: true });
-  if (!before.isFile() || before.size < 1n || before.size > 1048576n) throw Error();
+  if (!before.isFile() || before.size < 1n || before.size > BigInt(limit)) throw Error();
   const fd = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await fd.stat({ bigint: true });
@@ -58,7 +59,7 @@ async function request(path: string): Promise<Buffer> {
   }
 }
 
-async function privateFolder(folder: string) {
+export async function privateFolder(folder: string): Promise<BigIntStats> {
   const info = await lstat(await direct(folder), { bigint: true });
   if (
     !info.isDirectory() ||
@@ -78,7 +79,7 @@ export async function signFile(
   sign: (message: Uint8Array) => Promise<Uint8Array>,
   prompt: (text: string) => Promise<string>,
 ): Promise<string> {
-  const message = await request(path).catch(() => {
+  const message = await readRequestFile(path).catch(() => {
     throw Error("invalid-request-file");
   });
   const directory = resolve(folder);

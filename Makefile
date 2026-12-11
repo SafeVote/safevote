@@ -123,6 +123,7 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_voter_transport.ts
 	node tests/test_assignment_files.ts
 	node tests/test_assignment_code.ts
+	node tests/test_assignment_identity.ts
 	node tests/test_hosted_voter_session.ts
 
 .PHONY: research-test
@@ -551,7 +552,10 @@ format2-operator-test: poll-cli
 	node tests/test_device_signing_input.ts
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
+	node tests/test_external_enrollment.ts
+	node tests/test_enrollment_files.ts
 	node tests/test_format2_device.ts
+	node tests/test_voter_device.ts
 	node tests/test_pending_roll.ts
 	node tests/test_proposal.ts
 	node tests/test_authorities.ts
@@ -721,9 +725,14 @@ postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-inst
 run-election: poll-assets
 	node scripts/dev/organizer-review.ts --vote
 
+.PHONY: run-election-with-voter
+run-election-with-voter: poll-assets
+	node scripts/dev/organizer-review.ts --vote --external-second
+
 poll-test: poll-assets browser-install
 	node tests/test_file_signer.ts
 	node tests/test_poll.ts
+	node tests/test_poll.ts --external-second
 
 .PHONY: review-election review-web
 review-web: node_modules/.safevote-stamp
