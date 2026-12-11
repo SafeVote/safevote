@@ -221,35 +221,38 @@ private theorem walk_done {goal : Audit.Accounts c styles → List Receipt → P
     else .error "amend.chain") = _
   split <;> rfl
 
-/- A fresh ballot adds no definition amendment. The two independently
-   checked timelines can differ in headers and checkpoint. Earlier roll
-   changes are checked against a weakly larger, representable cutoff. -/
-private theorem walk_append_ballot {later : Result mode}
+/- Once the original scanner reaches its end, only the new row remains.
+   Its check must work for any receipt accumulator and continuation. -/
+private def LastRow (later : Result mode) (final : Audit.Accounts c styles)
+    (atPos : Nat) (ids : List Digest) (raw : Bytes) (bodies : List LockedLog.Earlier)
+    (extra : List Roll.Change) (out : Audit.Accounts c styles) (added : List Receipt) : Prop :=
+  ∀ (goal : Audit.Accounts c styles → List Receipt → Prop) (acc : List Receipt)
+    (more : ∀ f rs, Trace later final atPos ids [raw] bodies extra f rs →
+      goal f (acc.reverse ++ rs)),
+    (walk later goal c.history.code rfl final atPos ids [raw] bodies extra acc more).map
+      Subtype.val = .ok (out, acc.reverse ++ added)
+
+/- The two independently checked timelines can differ in headers and
+   checkpoint. Earlier roll changes are checked against a weakly larger,
+   representable cutoff. Replay the common prefix before the new row. -/
+private theorem walk_append {later : Result mode}
     (epochs : ∀ i, later.epochAt? i = r.epochAt? i)
-    (sameIds : later.view.ids = r.view.ids)
     (selection : ∀ l h, DefinitionSelection.select later.view l h =
       DefinitionSelection.select r.view l h)
     (cutoff : changes ≠ [] → r.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
       later.checkpoint.checkpoint.size < 2^64)
-    {raw : Bytes} {entry : LogEntry} {item : LockedLog.Earlier}
-    {header : BallotHeader} {epoch : Epoch mode} {kept : List (Cbor.Token × Digest)}
-    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
-    (active : r.epochAt? r.view.ids.length = some epoch)
-    {u : Audit.Updated final header.handle
-      (AmendedAccount.Ballot epoch.checked.election r.view.ids entry item header)}
-    (updated : AmendedAccount.ballot final epoch.checked.election r.view.ids
-      entry item header u.checked.1 = .ok u)
-    (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept)
+    {raw : Bytes} {bodies : List LockedLog.Earlier} {extra : List Roll.Change}
+    {out : Audit.Accounts c styles} {added : List Receipt}
+    (finish : LastRow later final (pos + rows.length) r.view.ids raw bodies extra out added)
     {goal next : Audit.Accounts c styles → List Receipt → Prop}
     {acc : List Receipt}
     {ext : ∀ f rs, Trace r table pos ids rows items changes f rs → goal f (acc.reverse ++ rs)}
     (checked : (walk r goal c.history.code rfl table pos ids rows items changes acc ext).map
       Subtype.val = .ok (final, reports))
-    (more : ∀ f rs, Trace later table pos ids (rows ++ [raw]) (items ++ [item]) changes f rs →
-      next f (acc.reverse ++ rs)) :
-    (walk later next c.history.code rfl table pos ids (rows ++ [raw]) (items ++ [item]) changes acc
-      more).map Subtype.val =
-        .ok (u.table, reports ++ [⟨pos + rows.length, entry.id, header, kept⟩]) := by
+    (more : ∀ f rs, Trace later table pos ids (rows ++ [raw]) (items ++ bodies)
+      (changes ++ extra) f rs → next f (acc.reverse ++ rs)) :
+    (walk later next c.history.code rfl table pos ids (rows ++ [raw]) (items ++ bodies)
+      (changes ++ extra) acc more).map Subtype.val = .ok (out, reports ++ added) := by
   induction rows generalizing table pos ids items changes acc with
   | nil =>
     have empty : changes = [] := by
@@ -265,43 +268,13 @@ private theorem walk_append_ballot {later : Result mode}
       · rename_i all
         subst ids
         cases checked
-        have kind := (BallotHeader.bind_ok u.checked.1).2.1
-        simp only [List.nil_append, List.length_nil, Nat.add_zero]
-        conv => lhs; arg 2; whnf
-        split
-        · rename_i _ bad
-          cases decoded.symm.trans bad
-        rename_i found read
-        cases Except.ok.inj (decoded.symm.trans read)
-        simp only [kind, dite_true]
-        have now := (epochs _).trans active
-        split
-        · rename_i bad
-          cases now.symm.trans bad
-        rename_i current found
-        cases Option.some.inj (now.symm.trans found)
-        split
-        · rename_i _ bad
-          cases u.checked.1.symm.trans bad
-        rename_i h bound
-        cases Except.ok.inj (u.checked.1.symm.trans bound)
-        split
-        · rename_i _ bad
-          cases updated.symm.trans bad
-        rename_i x accepted
-        cases Except.ok.inj (updated.symm.trans accepted)
-        have retained := (selection _ _).trans selected
-        split
-        · rename_i _ bad
-          cases retained.symm.trans bad
-        rename_i ks result
-        cases Except.ok.inj (retained.symm.trans result)
-        rw [walk_done, ite_eq_left sameIds.symm, List.reverse_cons]
+        simp only [List.length_nil, Nat.add_zero] at finish
+        exact finish _ acc more
       · cases checked
   | cons first rest ih =>
     conv at checked => lhs; arg 2; whnf
     conv => lhs; arg 2; whnf
-    rw [List.length_cons, Nat.add_comm rest.length, ← Nat.add_assoc]
+    rw [List.length_cons, Nat.add_comm rest.length, ← Nat.add_assoc] at finish
     split at checked
     · cases checked
     · rename_i e read
@@ -335,7 +308,7 @@ private theorem walk_append_ballot {later : Result mode}
                     cases retained.symm.trans bad
                   rename_i ks' result
                   cases Except.ok.inj (retained.symm.trans result)
-                  exact ih cutoff checked _
+                  exact ih cutoff finish checked _
       · rename_i other
         simp only [other, dite_false]
         split at checked
@@ -344,7 +317,8 @@ private theorem walk_append_ballot {later : Result mode}
           cases changes with
           | nil => cases checked
           | cons change tail =>
-            dsimp only at checked ⊢
+            dsimp only at checked
+            simp only [List.cons_append]
             split at checked
             · cases checked
             · rename_i current here
@@ -367,16 +341,16 @@ private theorem walk_append_ballot {later : Result mode}
                 cases before
                 cases after
                 cases eq
-                exact ih (fun _ => bounds) checked _
+                exact ih (fun _ => bounds) finish checked _
         · rename_i ordinary
           simp only [ordinary, dite_false]
           split at checked
           · rename_i amend
             simp only [amend, dite_true]
-            exact ih cutoff checked _
+            exact ih cutoff finish checked _
           · rename_i skip
             simp only [skip, dite_false]
-            exact ih cutoff checked _
+            exact ih cutoff finish checked _
 
 /-- Only the timeline fields used to check earlier ballots and the new
     candidate must agree. In particular, the signed checkpoints and lists
@@ -387,6 +361,41 @@ structure SameRules (r later : Result mode) : Prop where
   ids : later.view.ids = r.view.ids
   successors : later.view.successors = r.view.successors
   changes : later.view.changes = r.view.changes
+
+private theorem SameRules.epochs {later : Result mode} (same : SameRules r later) (i : Nat) :
+    later.epochAt? i = r.epochAt? i := by
+  rw [Result.epochAt?, Result.epochAt?, same.start, same.successors]
+
+private theorem SameRules.selection {later : Result mode} (same : SameRules r later)
+    (l : Roll.Leaf) (h : BallotHeader) :
+    DefinitionSelection.select later.view l h = DefinitionSelection.select r.view l h := by
+  unfold DefinitionSelection.select
+  rw [same.ids, same.current, same.changes]
+
+private theorem scan_append {later : Result mode} (same : SameRules r later)
+    (cutoff : changes ≠ [] → r.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64)
+    {prior : Trace r table 0 [] rows items changes final reports}
+    (scanned : scan r table rows items changes = .ok ⟨(final, reports), prior⟩)
+    {raw : Bytes} {bodies : List LockedLog.Earlier} {extra : List Roll.Change}
+    {out : Audit.Accounts c styles} {added : List Receipt}
+    (finish : LastRow later final rows.length r.view.ids raw bodies extra out added) :
+    ∃ trace, scan later table (rows ++ [raw]) (items ++ bodies) (changes ++ extra) =
+      .ok ⟨(out, reports ++ added), trace⟩ := by
+  have checked := congrArg (Except.map Subtype.val) scanned
+  have done : (scan later table (rows ++ [raw]) (items ++ bodies) (changes ++ extra)).map
+      Subtype.val = .ok (out, reports ++ added) := by
+    have last : LastRow later final (0 + rows.length) r.view.ids raw bodies extra out added := by
+      rwa [Nat.zero_add]
+    exact walk_append (next := Trace later table 0 [] (rows ++ [raw]) (items ++ bodies)
+      (changes ++ extra)) same.epochs same.selection cutoff last checked (fun _ _ t => t)
+  cases h : scan later table (rows ++ [raw]) (items ++ bodies) (changes ++ extra) with
+  | error => rw [h] at done; cases done
+  | ok result =>
+    rw [h] at done
+    obtain ⟨out, trace⟩ := result
+    cases Except.ok.inj done
+    exact ⟨trace, rfl⟩
 
 /-- A ballot can extend a history containing replacements. The cutoff
     bound is only needed for the credential replacements that use it.
@@ -407,27 +416,85 @@ theorem scan_append_ballot_with_replacements {later : Result mode} (same : SameR
     (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept) :
     ∃ trace, scan later table (rows ++ [raw]) (items ++ [item]) changes =
       .ok ⟨(u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]), trace⟩ := by
-  have epochs : ∀ i, later.epochAt? i = r.epochAt? i := by
-    intro i
-    rw [Result.epochAt?, Result.epochAt?, same.start, same.successors]
-  have selection : ∀ l h, DefinitionSelection.select later.view l h =
-      DefinitionSelection.select r.view l h := by
-    intro l h
-    unfold DefinitionSelection.select
-    rw [same.ids, same.current, same.changes]
-  have checked := congrArg (Except.map Subtype.val) scanned
-  have done : (scan later table (rows ++ [raw]) (items ++ [item]) changes).map Subtype.val =
-      .ok (u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]) := by
-    simpa only [scan, Nat.zero_add] using
-      walk_append_ballot (next := Trace later table 0 [] (rows ++ [raw]) (items ++ [item]) changes)
-        epochs same.ids selection cutoff decoded active updated selected checked (fun _ _ t => t)
-  cases h : scan later table (rows ++ [raw]) (items ++ [item]) changes with
-  | error => rw [h] at done; cases done
-  | ok result =>
-    rw [h] at done
-    obtain ⟨out, trace⟩ := result
-    cases Except.ok.inj done
-    exact ⟨trace, rfl⟩
+  rw [← List.append_nil changes]
+  apply scan_append same cutoff scanned
+  intro goal acc more
+  have kind := (BallotHeader.bind_ok u.checked.1).2.1
+  conv => lhs; arg 2; whnf
+  split
+  · rename_i _ bad
+    cases decoded.symm.trans bad
+  rename_i found read
+  cases Except.ok.inj (decoded.symm.trans read)
+  simp only [kind, dite_true]
+  have now := (same.epochs _).trans active
+  split
+  · rename_i bad
+    cases now.symm.trans bad
+  rename_i current found
+  cases Option.some.inj (now.symm.trans found)
+  split
+  · rename_i _ bad
+    cases u.checked.1.symm.trans bad
+  rename_i h bound
+  cases Except.ok.inj (u.checked.1.symm.trans bound)
+  split
+  · rename_i _ bad
+    cases updated.symm.trans bad
+  rename_i x accepted
+  cases Except.ok.inj (updated.symm.trans accepted)
+  have retained := (same.selection _ _).trans selected
+  split
+  · rename_i _ bad
+    cases retained.symm.trans bad
+  rename_i ks result
+  cases Except.ok.inj (retained.symm.trans result)
+  rw [walk_done, ite_eq_left same.ids.symm, List.reverse_cons]
+
+/-- A checked roll amendment updates exactly its account and appends no
+    receipt. The updated cutoff and log position come from the separately
+    authenticated timelines. All prior replacements remain in order. -/
+theorem scan_append_replacement {later : Result mode} (same : SameRules r later)
+    (cutoff : r.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64)
+    {prior : Trace r table 0 [] rows items changes final reports}
+    (scanned : scan r table rows items changes = .ok ⟨(final, reports), prior⟩)
+    {raw : Bytes} {entry : LogEntry} {change : Roll.Change} {bound : Nat}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (kind : entry.rowType.val = "roll-amend")
+    (active : r.epochAt? r.view.ids.length = some r.view.current)
+    (position : rows.length = pos) (size : later.checkpoint.checkpoint.size = bound)
+    {u : Audit.Updated final change.handle
+      (AmendedAccount.Replacement r.view.current.checked.election bound pos change)}
+    (updated : AmendedAccount.replace final r.view.current.checked.election bound pos change =
+      .ok u) :
+    ∃ trace, scan later table (rows ++ [raw]) items (changes ++ [change]) =
+      .ok ⟨(u.table, reports), trace⟩ := by
+  subst bound pos
+  rw [← List.append_nil items, ← List.append_nil reports]
+  apply scan_append same (fun _ => cutoff) scanned
+  intro goal acc more
+  conv => lhs; arg 2; whnf
+  split
+  · rename_i _ bad
+    cases decoded.symm.trans bad
+  rename_i found read
+  cases Except.ok.inj (decoded.symm.trans read)
+  have other : entry.rowType.val ≠ "ballot-header" := by rw [kind]; decide
+  rw [dite_eq_right other, dite_eq_left kind]
+  dsimp only
+  have now := (same.epochs _).trans active
+  split
+  · rename_i bad
+    cases now.symm.trans bad
+  rename_i current found
+  cases Option.some.inj (now.symm.trans found)
+  split
+  · rename_i _ bad
+    cases updated.symm.trans bad
+  rename_i x accepted
+  cases Except.ok.inj (updated.symm.trans accepted)
+  rw [walk_done, ite_eq_left same.ids.symm, List.append_nil]
 
 /-- Exact successful scan of a one-ballot extension with no prior roll
     changes. Definition amendments are allowed. This theorem concerns the

@@ -31,6 +31,12 @@ structure Checked (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWir
   receipts : List AmendedScan.Receipt
   trace : Trace timeline index.table 0 [] x.rules.entries x.ballots changes final receipts
 
+/-- The account table at the locked roll, indexed by the original
+    configuration even after additional signed rows. -/
+abbrev Checked.Table {mode pin code x closed}
+    (v : Checked mode pin code x closed) :=
+  Audit.Accounts (config v.timeline x code v.seed) v.timeline.start.checked.election.styles
+
 def verify (mode : Definition.Mode) (pin code : Digest) (x : AdmissionWire.Input) (closed : Bool := false) :
     Check (Checked mode pin code x closed) := do
   require (x.roll.length ≤ 64 && x.rules.entries.length ≤ 256 && x.ballots.length ≤ 256)

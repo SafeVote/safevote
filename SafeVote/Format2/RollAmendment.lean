@@ -249,4 +249,38 @@ def verifyAll (version : UInt64) (election : Digest) (keys : Keys) (es : List Ev
     Check { cs : List Roll.Change // Authenticated version election keys es cs } :=
   walk version election keys es [] es fun _ h => h
 
+/-- Extend the authenticated list by the exact amendment verified for
+    this position. The old co-signatures are checked once in the prefix. -/
+private theorem walk_append {all rest : List Evidence} {acc cs : List Roll.Change}
+    {c : Checked version election keys e}
+    (valid : verify version election keys e = .ok c)
+    {signed : Authenticated version election keys all cs}
+    {ext : ∀ tail, Authenticated version election keys rest tail →
+      Authenticated version election keys all (acc.reverse ++ tail)}
+    (ok : walk version election keys all acc rest ext = .ok ⟨cs, signed⟩)
+    (more : ∀ tail, Authenticated version election keys (rest ++ [e]) tail →
+      Authenticated version election keys (all ++ [e]) (acc.reverse ++ tail)) :
+    ∃ h, walk version election keys (all ++ [e]) acc (rest ++ [e]) more =
+      .ok ⟨cs ++ [c.change], h⟩ := by
+  induction rest generalizing acc with
+  | nil =>
+    rw [walk] at ok
+    cases ok
+    simp only [List.nil_append, walk, valid, List.reverse_cons]
+    exact ⟨more _ (.cons c .nil), trivial⟩
+  | cons head rest ih =>
+    rw [walk] at ok
+    split at ok
+    · cases ok
+    rename_i prev previous
+    simp only [List.cons_append, walk, previous]
+    exact ih ok _
+
+theorem verifyAll_append {es : List Evidence} {cs : List Roll.Change}
+    {signed : Authenticated version election keys es cs} {c : Checked version election keys e}
+    (prior : verifyAll version election keys es = .ok ⟨cs, signed⟩)
+    (valid : verify version election keys e = .ok c) :
+    ∃ h, verifyAll version election keys (es ++ [e]) = .ok ⟨cs ++ [c.change], h⟩ :=
+  walk_append (acc := []) (rest := es) (ext := fun _ h => h) valid prior (fun _ h => h)
+
 end SafeVote.Format2.RollAmendment

@@ -1,6 +1,6 @@
 import SafeVote.Format2.AdmissionReplay
 
-/-! # Reuse a checked admission scan after one witnessed ballot append
+/-! # Reuse a checked admission scan after a witnessed ballot or credential change
 
 The new timeline must already have passed its own verification. The old
 account index, the candidate update and the extended receipt list supply
@@ -43,6 +43,56 @@ theorem rows_error {y : AdmissionWire.Input} {e : String} (bounded : fits y = tr
   · rename_i _ passed
     cases passed.symm.trans failed
 
+/-- Both kinds of append keep the same roster, account index and
+    election context. The new header list and checkpoint come from the
+    separately verified timeline. All indices below are proof inputs. -/
+def assemble (v : AdmissionReport.Checked .test pin code x false)
+    {note entries rows ballots}
+    (later : DefinitionTimeline.Result .test)
+    (changes : List Roll.Change) (final : v.Table) (receipts : List AmendedScan.Receipt)
+    (h : AdmissionReport.verify .test pin code x false = .ok v)
+    (bounded : fits { x with rules := { x.rules with note, entries }, rows, ballots } = true)
+    (replayed : DefinitionTimeline.verifyRows .test pin code
+      { x.rules with note, entries } rows false = .ok later)
+    (start : later.start = v.timeline.start)
+    (ceremony : later.ceremony = v.timeline.ceremony)
+    (authenticated : ∃ signed, RollAmendment.verifyAll 1 code
+      v.timeline.start.checked.election.authorities.rowKeys later.projected = .ok ⟨changes, signed⟩)
+    (scan : ∃ trace, AmendedScan.scan later v.index.table entries ballots changes =
+      .ok ⟨(final, receipts), trace⟩) :
+    { w : AdmissionReport.Checked .test pin code
+        { x with rules := { x.rules with note, entries }, rows, ballots } false //
+      AdmissionReport.verify .test pin code
+        { x with rules := { x.rules with note, entries }, rows, ballots } false = .ok w } :=
+  let t := { later with start := v.timeline.start, ceremony := v.timeline.ceremony }
+  have eq : t = later := by
+    dsimp only [t]
+    rw [← start, ← ceremony]
+  have scanned : ∃ trace, AmendedScan.scan t v.index.table entries ballots changes =
+      .ok ⟨(final, receipts), trace⟩ := eq.symm ▸ scan
+  let w : AdmissionReport.Checked .test pin code
+      { x with rules := { x.rules with note, entries }, rows, ballots } false :=
+    { timeline := t
+      replayed := replayed.trans (congrArg Except.ok eq.symm)
+      roster := v.roster
+      seed := v.seed
+      index := v.index
+      built := v.built
+      changes
+      signed := by obtain ⟨signed, _⟩ := authenticated; exact signed
+      final
+      receipts
+      trace := by obtain ⟨trace, _⟩ := scanned; exact trace }
+  ⟨w, by
+    have prior := AdmissionReport.verify_computed h
+    apply AdmissionReport.Computed.verify_eq
+    -- rolesOK reads only the policy and keys, independent of entry count.
+    refine ⟨bounded, prior.audited, prior.first, prior.roles, ?_, ?_⟩
+    · obtain ⟨_, ok⟩ := authenticated
+      exact ok
+    · obtain ⟨_, ok⟩ := scanned
+      exact ok⟩
+
 /-- Once the packet fits and the new timeline is verified, the account
     replay is determined by the verified prefix and candidate. -/
 def reuse (v : AdmissionReport.Checked .test pin code x false)
@@ -58,41 +108,10 @@ def reuse (v : AdmissionReport.Checked .test pin code x false)
     (projected : later.projected = v.timeline.projected) :
     { w : AdmissionReport.Checked .test pin code (next x s note) false //
       AdmissionReport.verify .test pin code (next x s note) false = .ok w } :=
-  let y := next x s note
-  -- Keep the dependent indices definitionally equal, retaining the
-  -- independently verified header list and new checkpoint.
-  let t := { later with
-    start := v.timeline.start
-    ceremony := v.timeline.ceremony
-    projected := v.timeline.projected }
-  have eq : t = later := by
-    dsimp only [t]
-    rw [← same.start, ← ceremony, ← projected]
   let receipts := v.receipts ++ [⟨x.rules.entries.length, s.decoded.id, c.header, c.retained⟩]
-  have scan : ∃ trace, AmendedScan.scan t v.index.table y.rules.entries y.ballots v.changes =
-      .ok ⟨(c.update.table, receipts), trace⟩ := by
-    exact Submission.validate_scan_append_with_replacements h
-      (Submission.append_cutoff (later := later) h replayed)
-      (show AmendedScan.SameRules v.timeline t from eq.symm ▸ same) hcan
-  let w : AdmissionReport.Checked .test pin code y false :=
-    { timeline := t
-      replayed := replayed.trans (congrArg Except.ok eq.symm)
-      roster := v.roster
-      seed := v.seed
-      index := v.index
-      built := v.built
-      changes := v.changes
-      signed := v.signed
-      final := c.update.table
-      receipts
-      trace := by obtain ⟨trace, _⟩ := scan; exact trace }
-  ⟨w, by
-    have prior := AdmissionReport.verify_computed h
-    apply AdmissionReport.Computed.verify_eq
-    -- rolesOK only reads the policy and key material. It ignores the
-    -- changed entry count in the context.
-    refine ⟨bounded, prior.audited, prior.first, prior.roles, prior.authenticated, ?_⟩
-    obtain ⟨_, ok⟩ := scan
-    exact ok⟩
+  assemble v later v.changes c.update.table receipts h bounded replayed same.start ceremony
+    (by rw [projected]; exact ⟨_, (AdmissionReport.verify_computed h).authenticated⟩)
+    (Submission.validate_scan_append_with_replacements h
+      (Submission.append_cutoff (later := later) h replayed) same hcan)
 
 end SafeVote.Format2.AdmissionAppend

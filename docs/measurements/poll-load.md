@@ -539,6 +539,27 @@ output byte. Those tests include signed rule changes, two competing
 ballots after credential replacement and a stale credential attachment.
 They check correctness on those histories. Their timings were not collected.
 
+### Credential reissue
+
+The [paired reissue driver](../../tests/measure-reissue.ts) uses two signed
+fixtures with a `void-earlier` change. It verifies the proposed text and
+the expected next history outside the timer. Run `make poll-cli`, then
+`node tests/measure-reissue.ts BEFORE AFTER` with the two native builds.
+
+On 11 December 2026, all 20 [reissue replies](reissue-paired.json) and 40
+[ordinary recording replies](recording-with-reissue.json) agreed byte for byte.
+The build that reused the account table took 375 ms at lock compared with
+384 ms for full replay. After two ballots and two definition changes the
+medians were 869 and 817 ms respectively. Individual samples in the latter
+comparison ranged from 657 to 943 ms. This run on a shared Mac did not
+establish a consistent speed change.
+
+We also ran the same inputs from both test suites through both executables.
+All 265 process calls agreed on status and output, including 35 reissue
+calls, 68 ballot recording calls and 162 setup and verification calls.
+The [reissue cases](../../tests/test_reissue.ts) include a return to the
+original credential, changed attachments and competing reasons for refusal.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

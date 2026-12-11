@@ -139,7 +139,7 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 `check-recording test PIN CODE` takes a framed SVA1 history, a framed SVB1 return, then the raw signed note through EOF (at most 1 MiB). Lean reconstructs the entire next SVA1, checks its witness quorum and root, and compares the signed text with the proposal. It preserves prior attachments. The two pins must be obtained independently as before.
 
-Lean verifies the original history once and validates the proposed ballot against it. It extends that account table and receipt list with the checked ballot, including after a credential replacement, an earlier vote or a definition amendment. Lean checks the extended packet’s size limits and authenticates its timeline, including the new checkpoint and witness signatures. A failed check returns its original refusal immediately. The separate credential reissue command still uses full replay. No state carries over to the next call.
+Lean verifies the original history once and validates the proposed ballot against it. It extends that account table and receipt list with the checked ballot, including after a credential replacement, an earlier vote or a definition amendment. Lean checks the extended packet’s size limits and authenticates its timeline, including the new checkpoint and witness signatures. A failed check returns its original refusal immediately. The credential reissue command shares this replay procedure. No state carries over to the next call.
 
 [Recording.record_eq_full](../../SafeVote/Format2/Recording.lean) proves that the optimized call returns the same result as full replay, including refusal codes. The signer checks its own proposal independently.
 
@@ -232,6 +232,8 @@ The reply limit is 640 UTF-8 bytes excluding the CLI newline. If either check fa
 [Lean](../../SafeVote/Format2/Reissue.lean) constructs the entry and checks the official signatures, current credential, new credential and account policy. The proposal returns `check` set to `reissue-candidate`, the prior root, the zero-based position, the handle, old and new credential digests, the effect and the base64 checkpoint. Confirmation returns `reissued`, the new root and base64 history in place of the checkpoint. Both paths use the original definition and election pins.
 
 `Candidate.transition` proves that the rotation preserves the number of ballots already submitted and leaves other accounts unchanged. `preserved` proves that decoding the witnessed result recovers the original ballot bodies and roll, plus the appended change. Under the reissue policy, only `void-earlier` frees an occupied slot. A replacement vote advances the revision even when the earlier vote is void. The earlier receipt remains evidence of recording.
+
+[Reissue.confirm_eq_full](../../SafeVote/Format2/Reissue.lean) proves that confirmation returns exactly the full verifier result. The verifier checks the earlier history, both officials’ signatures and the proposed account change. It then checks the signed extension and applies that one change to the verified table. [The projection proof](../../SafeVote/Format2/TimelineAppend.lean) binds the new entry, amendment body and credential to the exact next position. [The scan proof](../../SafeVote/Format2/AmendedScan.lean) keeps every earlier receipt in order.
 
 ### Reuse a confirmation report
 

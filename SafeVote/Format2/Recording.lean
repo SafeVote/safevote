@@ -156,7 +156,7 @@ abbrev Replay (pin code : Digest) (y : AdmissionWire.Input) :=
 private def complete (pin code : Digest) {y : AdmissionWire.Input} : Replay pin code y :=
   fun packet _ => ⟨AdmissionReport.verify .test pin code packet false, rfl⟩
 
-private def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
+def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
   match op with
   | .error e => .error e
   | .ok value => .ok ⟨value, rfl⟩
@@ -196,23 +196,43 @@ def record (v : AdmissionReport.Checked .test pin code x false)
   return ⟨← confirm v s.entry (extend x s note) rfl (strategy candidate.val candidate.property),
     candidate.val⟩
 
-/-- Verify the next signed timeline independently. Reuse is confined to
-    the verified prefix and candidate of this one request. -/
+/-- Both append commands authenticate their extended packet in the same
+    order as full replay. Only the construction of the verified account
+    report differs. The caller must prove it agrees with full replay. -/
+def withTimeline {y : AdmissionWire.Input}
+    (resume : ∀ later, AdmissionAppend.fits y = true →
+      DefinitionTimeline.verifyRows .test pin code y.rules y.rows false = .ok later →
+      { w : AdmissionReport.Checked .test pin code y false //
+        AdmissionReport.verify .test pin code y false = .ok w }) :
+    Replay pin code y := fun packet same =>
+  if bounded : AdmissionAppend.fits packet then
+    match checked : DefinitionTimeline.verifyRows .test pin code packet.rules packet.rows false with
+    | .error e => ⟨.error e, (AdmissionAppend.rows_error bounded checked).symm⟩
+    | .ok later => by
+      subst packet
+      let replay := resume later bounded checked
+      exact ⟨.ok replay.val, replay.property.symm⟩
+  else ⟨.error "limits.exceeded", (AdmissionAppend.over_limit bounded).symm⟩
+
+theorem confirm_eq_full (v : AdmissionReport.Checked .test pin code x false)
+    (entry : Bytes) (next : AdmissionWire.Input)
+    (extension : next.rules.entries = x.rules.entries ++ [entry])
+    (run : Replay pin code next) :
+    confirm v entry next extension run = confirm v entry next extension := by
+  have same : run = complete pin code := by
+    funext packet eq
+    exact Subtype.ext (run packet eq).property
+  rw [same]
+
 def afterBallot (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
     (prior : AdmissionReport.verify .test pin code x false = .ok v)
     (c : Submission.Candidate v s) (accepted : Submission.validate v s = .ok c) :
-    Replay pin code (extend x s note) := fun y same =>
-  if bounded : AdmissionAppend.fits y then
-    match checked : DefinitionTimeline.verifyRows .test pin code y.rules y.rows false with
-    | .error e => ⟨.error e, (AdmissionAppend.rows_error bounded checked).symm⟩
-    | .ok later => by
-      subst y
-      have stable := DefinitionTimeline.same_rules v s c note checked
-      let replay := AdmissionAppend.reuse v s c note later prior accepted
-        bounded checked stable.1 stable.2.1 stable.2.2
-      exact ⟨.ok replay.val, replay.property.symm⟩
-  else ⟨.error "limits.exceeded", (AdmissionAppend.over_limit bounded).symm⟩
+    Replay pin code (extend x s note) :=
+  withTimeline fun later bounded checked =>
+    have stable := DefinitionTimeline.same_rules v s c note checked
+    AdmissionAppend.reuse v s c note later prior accepted
+      bounded checked stable.1 stable.2.1 stable.2.2
 
 theorem record_eq_full (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
