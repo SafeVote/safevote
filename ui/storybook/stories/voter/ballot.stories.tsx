@@ -127,8 +127,12 @@ const notice = {
   source: "observer-west",
   observerCode: "0123456789abcdef".repeat(4),
 };
-export const ObserverNotice: Story = { args: sample({ ...initial, phase: "notice", notice }) };
-export const ObserverFile: Story = { args: sample({ ...initial, phase: "observer-file", notice }) };
+export const ObserverNotice: Story = {
+  args: sample({ ...initial, phase: "notice", notice, observerRevision: 3 }),
+};
+export const ObserverFile: Story = {
+  args: sample({ ...initial, phase: "observer-file", notice, observerRevision: 3 }),
+};
 export const ObserverUnavailable: Story = {
   args: sample({
     ...initial,
@@ -145,6 +149,7 @@ export const ObserverVerified: Story = {
     conflict: "displaced",
     comparison: { relation: "same", firstDifference: null, second: "displaced" },
     observer: "recent",
+    observerRevision: 3,
   }),
 };
 export const ObserverOutsideWindow: Story = {

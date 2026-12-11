@@ -42,7 +42,7 @@ which code is current and when an old one expires.
 
 The [notice command](../hosting.md#authenticate-an-observers-copy) takes the
 two trusted election pins, identity, source and public key. It computes the
-same observer code without reading a history. The hosted voter accepts at
+same observer code without reading a history. This inner notice contains at
 most 1,024 bytes of compact ASCII JSON in this exact key order followed by
 one LF. Each placeholder stands for its string value under this profile.
 
@@ -50,18 +50,26 @@ one LF. Each placeholder stands for its string value under this profile.
 {"definition":"PIN","election":"CODE","format":"safevote-observer-notice-v1","identity":"IDENTITY","mode":"test","observerCode":"OBSERVER_CODE","source":"SOURCE"}
 ```
 
-The notice is an unsigned trust input. Its authority comes from the
-independent channel the voter uses to obtain it. The browser checks both
-election pins against the open assignment and shows the observer, source
-and code for approval. The approval applies to one file selection. After
-Lean authenticates the bundle against that code, the browser also requires
-the signed identity and source to match the approved labels exactly. A
-failure keeps the saved ballot and never falls back to a raw comparison.
+The office embeds this notice, including its LF, in a [signed approval](../observer-notices.md#approve-a-revision-for-distribution).
+The handout is the complete canonical approval JSON, including its final LF,
+at most 8,192 bytes. The office verifies the SSH signature and both
+registers before distribution. The browser requires the independent current
+SHA-256 fingerprint of the entire handout as 64 lowercase hexadecimal
+digits. It hashes one local snapshot and parses that same snapshot. A bare
+notice, changed encoding or different revision cannot satisfy this check.
 
-A change of key needs another notice and approval or a separately supplied
-code. The browser stores no list of current or revoked keys. A voter can
-still approve an obsolete notice and authenticate a matching old file.
-The time check below concerns the evidence, never the notice.
+The [reader](../../ui/format2-voter/observer.ts) checks the envelope shape,
+revision and predecessor field, then matches the embedded notice against
+both election pins. The voter reviews the revision, observer, source and
+code for one file. Lean authenticates the signed bundle against that code.
+The browser also matches the signed identity and source exactly. Failure
+keeps the saved ballot. A separately trusted observer code can still be
+used directly.
+
+The browser relies on the office for the SSH signature check and on the
+independent channel for the current decision. A matching old fingerprint
+and old file cannot reveal a later pause or key change. The time check
+below concerns the evidence, never the approval.
 
 ## Bundle and verifier input
 

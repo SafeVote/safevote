@@ -1,5 +1,6 @@
 """Storage boundaries only. test_observer_authorization.ts supplies signed inputs."""
 from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import observer_register as store
 
-ROOT, NEXT = "a" * 64, "b" * 64
+FIRST, SECOND = b"first approval\n", b"second approval\n"
+ROOT, NEXT = hashlib.sha256(FIRST).hexdigest(), hashlib.sha256(SECOND).hexdigest()
 CONFLICT = dict(revision=2, previousSha256=ROOT, firstSha256=NEXT,
                 secondSha256="c" * 64, result="signed-disagreement")
 
@@ -35,13 +37,18 @@ class RegisterTests(unittest.TestCase):
         self.copy = self.path.with_name("copy")
         store.initialize(*self.pair, 1, ROOT)
 
+    def test_publish_exact_bytes(self):
+        with self.assertRaises(ValueError):
+            store.distribute(*self.pair, 1, self.copy, FIRST.rstrip())
+        self.assertFalse(self.copy.exists())
+
     def test_interrupted_update(self):
         # Stop just after SQLite executes the UPDATE, before commit.
         result = subprocess.run([sys.executable, "-IB", __file__, "interrupt", *self.pair], timeout=15)
         self.assertEqual(result.returncode, 47)
         store.advance(*self.pair, 2, ROOT, NEXT)
-        store.distribute(*self.pair, 2, NEXT, self.copy, b"notice")
-        self.assertEqual(self.copy.read_bytes(), b"notice")
+        store.distribute(*self.pair, 2, self.copy, SECOND)
+        self.assertEqual(self.copy.read_bytes(), SECOND)
 
     def test_interrupted_pause(self):
         # Lose the distribution commit after the reviewer committed the conflict.
@@ -50,7 +57,7 @@ class RegisterTests(unittest.TestCase):
         self.assertIsNone(stored(self.path)["pause"])
         self.assertEqual(stored(self.reviewer)["pause"], CONFLICT)
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, ROOT, self.copy, b"notice")
+            store.distribute(*self.pair, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
 
     def test_substitution(self):
@@ -60,11 +67,11 @@ class RegisterTests(unittest.TestCase):
         for left, right in ((self.path, other), (self.reviewer, self.path),
                             (self.path, self.path)):
             with self.assertRaises(ValueError):
-                store.distribute(left, right, 1, ROOT, self.copy, b"notice")
+                store.distribute(left, right, 1, self.copy, FIRST)
         with closing(sqlite3.connect(self.reviewer)) as db, db:
             db.execute("UPDATE observer_register SET checksum=zeroblob(32)")
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, ROOT, self.copy, b"notice")
+            store.distribute(*self.pair, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
 
     def test_lock_through_publication(self):
@@ -74,7 +81,7 @@ class RegisterTests(unittest.TestCase):
                                          timeout=15)
                 self.assertEqual(attempt.returncode, 48)
         with patch.object(store, "publish", competing_writer):
-            store.distribute(*self.pair, 1, ROOT, self.copy, b"notice")
+            store.distribute(*self.pair, 1, self.copy, FIRST)
         store.advance(*self.pair, 2, ROOT, NEXT)
 
     def test_stale_or_damaged(self):
@@ -82,11 +89,11 @@ class RegisterTests(unittest.TestCase):
         store.advance(*self.pair, 2, ROOT, NEXT)
         self.path.write_bytes(backup)
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 2, NEXT, self.copy, b"notice")
+            store.distribute(*self.pair, 2, self.copy, SECOND)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE observer_register SET checksum=zeroblob(32)")
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, ROOT, self.copy, b"notice")
+            store.distribute(*self.pair, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
 
 

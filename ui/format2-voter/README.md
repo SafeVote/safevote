@@ -73,13 +73,13 @@ If a file check fails, the earlier finding stays visible and you can try again. 
 
 ### Use an election-office notice
 
-If you have an observer notice instead of a code, use it for either observer check above.
+If the office sent you a `.json` approval file, you can use it to check one signed observer record.
 
-1. Get the **current notice** directly from the election office through a trusted channel. Get the signed record separately. Anyone can make a notice, so don’t use one supplied with the record.
-2. Choose **Open an observer notice (.json)**. Check the observer, record source and code. If the key changed or anything looks unfamiliar, choose **Cancel and go back** and confirm the change with the office.
-3. Choose **Use this code for one check** and select the observer’s signed `.svj` file. The page checks the signature and the names against the notice on your device.
+1. Ask the election office for the current **approval revision** and **fingerprint** through a channel you already trust, separate from the file. A fingerprint is a string of 64 letters and digits that identifies this exact file. If the office has paused distribution or can’t confirm the latest revision, stop here and keep your saved ballot.
+2. Paste the fingerprint into **Approval file fingerprint (SHA-256)** and choose **Open the approval file (.json)**. Check the revision, observer and record source. If the observer’s key has changed, choose **Cancel and go back** until the office confirms the new observer code.
+3. Choose **Use this code for one check** and select the signed `.svj` file. Your device checks who signed it and compares the record with your saved ballot.
 
-The page forgets your approval after one file, on cancellation or when you leave the page. It can’t tell whether an old notice is still authorized. A new key needs a fresh notice or a new code from the trusted channel.
+The page forgets your approval after one file, on cancellation or when you leave. An old file still matches its old fingerprint. Get the current fingerprint again before checking another file.
 
 ### If your saved ballot needs review
 

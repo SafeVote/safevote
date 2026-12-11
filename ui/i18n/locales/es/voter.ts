@@ -76,15 +76,19 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   observerOptions: "Comparar un registro firmado por un observador",
   observerHelp:
     "Pide el código del observador por un canal de confianza, por separado del archivo. Pega primero el código y luego elige el archivo firmado.",
-  "phase.notice": "¿Confías en este aviso sobre el observador?",
+  "phase.notice": "Revisa la aprobación de la oficina electoral",
   "phase.observer-file": "Elige el registro firmado",
-  "observer-notice": "Abrir un aviso sobre el observador (.json)",
+  "observer-notice": "Abrir el archivo de aprobación (.json)",
   noticeHelp:
-    "¿Tienes un aviso en lugar de un código? Pide a la oficina electoral el aviso vigente por un canal de confianza, por separado del registro firmado.",
-  noticeIdentity: "Observador indicado en el aviso",
+    "¿Tienes un archivo de aprobación en lugar del código? Pide la huella digital vigente a la oficina electoral por un canal de confianza, por separado del archivo. Si no puedes confirmarla, detente aquí. Si la confirmaste, pégala y abre el archivo.",
+  noticeFingerprint: "Huella digital del archivo de aprobación (SHA-256)",
+  noticeUnavailable:
+    "No pudimos verificar esta aprobación. Confirma la huella digital vigente con la oficina electoral, pégala y elige el archivo correspondiente.",
+  noticeIdentity: "Observador aprobado",
   noticeSource: "Origen del registro",
+  noticeRevision: "Versión de la aprobación",
   noticeTrust:
-    "Continúa solo si confirmaste que el aviso procede de la oficina electoral. Cualquiera puede crear un aviso. Si la clave cambió, confirma primero el nuevo código con la oficina.",
+    "Revisa el observador y la versión. Si cambió la clave del observador, espera a que la oficina electoral confirme el nuevo código del observador antes de continuar.",
   noticeApprove: "Usar este código una sola vez",
   noticeCancel: "Cancelar y volver",
   observerCode: "Código del observador",
@@ -92,7 +96,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   observerPrivacy:
     "La verificación se realiza en este dispositivo. Mantén en privado tu voto y tu código de seguimiento.",
   observerUnavailable:
-    "No pudimos verificar los archivos o el código para esta elección. Confirma el código o aviso vigente con la oficina electoral y vuelve a intentarlo.",
+    "No pudimos verificar este registro. Confirma el código vigente del observador con la oficina electoral y comprueba que elegiste el archivo correcto.",
   observerVerified: "La firma del observador coincide con el código del observador que elegiste.",
   "observer.recent": "Registro reciente.",
   "observer.outside-window": "Fuera del intervalo de tiempo.",

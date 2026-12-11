@@ -160,14 +160,14 @@ python3 -IB scripts/observer_history.py code "$OBSERVER" "$SOURCE" "$PUBLIC_KEY"
 
 The 64 lowercase hex digits identify that observer, source and public key. Give voters the code in advance, for example on a printed sheet distributed at approval. A person who can replace both the bundle and its code could substitute another signing key. Confirm a changed key or source through the trusted channel before using a new code.
 
-**Prepare a voter notice.** The election office can give browser users a small file instead of asking them to type a code. Start with the approved public key and both election identifiers. Use a new output name in a private directory.
+**Prepare a voter notice.** The office can issue a signed approval file so voters can review the observer, source and revision before selecting a record. Start with the approved public key and both election identifiers. Use a new output name in a private directory.
 
 ```sh
 python3 -IB scripts/observer_history.py notice "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
   "$PUBLIC_KEY" "$OUT/observer-notice.json"
 ```
 
-[Check the copy](observer-notices.md#check-the-copy-you-will-distribute) against a signed sample. A distribution team can also [verify the office’s signed approval](observer-notices.md#approve-a-revision-for-distribution) before handing out the notice. Distribute this [notice](spec/observer-history.md#election-office-notice) through an authenticated election-office channel independent of the observer and the voting service. For a key change, confirm the new key independently, issue a fresh notice and tell voters which one is current. The file is unsigned. Anyone who can replace it and the signed bundle can choose their own observer key.
+[Check this draft](observer-notices.md#check-the-copy-you-will-distribute) against a signed sample, then [sign and distribute the approval](observer-notices.md#approve-a-revision-for-distribution). Give voters the exact `handout.json` produced by `distribute`. The browser requires the office’s current approval fingerprint through a separate trusted channel. Confirm the current revision before giving it out. Stop during a pause or unconfirmed key change. The [voter instructions](../ui/format2-voter/README.md#use-an-election-office-notice) explain both checks.
 
 **Sign and bundle the history.** After [exporting the history](#export-a-retained-voting-history), the observer sets `COLLECTED_AT` to the UTC time they obtained that copy, for example `2026-04-03T08:09:10Z`. Only the observer needs the private key file `KEY`.
 

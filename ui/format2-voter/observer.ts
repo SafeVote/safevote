@@ -32,16 +32,18 @@ export async function observerInput(
   return { packet, history: packet.slice(offset) };
 }
 
-// The notice is an independent trust input, never a field from the history.
+// The approval and its independent fingerprint arrive separately from the history.
 export interface ObserverNotice {
   readonly identity: string;
   readonly source: string;
   readonly observerCode: string;
 }
 
+export const approvalLimit = 8192;
+
 export async function readNotice(file: File): Promise<Uint8Array> {
   const size = file.size;
-  if (!Number.isSafeInteger(size) || size < 1 || size > 1024) throw Error("observer");
+  if (!Number.isSafeInteger(size) || size < 1 || size > approvalLimit) throw Error("observer");
   const bytes = await file.arrayBuffer();
   if (!(bytes instanceof ArrayBuffer) || bytes.byteLength !== size) throw Error("observer");
   return new Uint8Array(bytes);
@@ -60,7 +62,7 @@ function fields(bytes: Uint8Array) {
   return { text, value };
 }
 
-export function parseNotice(bytes: Uint8Array, pin: Uint8Array, code: Uint8Array): ObserverNotice {
+function parseNotice(bytes: Uint8Array, pin: Uint8Array, code: Uint8Array): ObserverNotice {
   if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > 1024)
     throw Error("observer");
   const { text, value } = fields(bytes);
@@ -88,6 +90,71 @@ export function parseNotice(bytes: Uint8Array, pin: Uint8Array, code: Uint8Array
   };
   if (text !== JSON.stringify(expected) + "\n") throw Error("observer");
   return { identity, source, observerCode };
+}
+
+// Base64 of the SSH strings "ssh-ed25519" and a 32-byte key. The 26th
+// character includes the first four key bits.
+function publicKey(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-P][A-Za-z0-9+/]{42}$/.test(value)
+  );
+}
+
+// The independent current fingerprint pins the exact approval, including
+// its signature. Only the office checks SSH signatures and the register.
+export function parseApproval(
+  bytes: Uint8Array,
+  pin: Uint8Array,
+  code: Uint8Array,
+): {
+  expected: ObserverNotice;
+  revision: number;
+} {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > approvalLimit)
+    throw Error("observer");
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const approval: unknown = JSON.parse(text);
+  if (
+    !approval ||
+    typeof approval !== "object" ||
+    !("revision" in approval) ||
+    !("observerKey" in approval) ||
+    !("officeKey" in approval) ||
+    !("notice" in approval) ||
+    !("signature" in approval)
+  )
+    throw Error("observer");
+  const { revision, observerKey, officeKey, notice, signature } = approval;
+  const previousSha256 = "previousSha256" in approval ? approval.previousSha256 : undefined;
+  if (
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    (revision > 1 &&
+      (typeof previousSha256 !== "string" || !/^[0-9a-f]{64}$/.test(previousSha256))) ||
+    !publicKey(observerKey) ||
+    !publicKey(officeKey) ||
+    observerKey === officeKey ||
+    typeof notice !== "string" ||
+    typeof signature !== "string" ||
+    signature.length > 4096 ||
+    !/^-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+-----END SSH SIGNATURE-----\n$/.test(
+      signature,
+    )
+  )
+    throw Error("observer");
+  const canonical = {
+    format: "safevote-observer-authorization-v1",
+    notice,
+    observerKey,
+    officeKey,
+    ...(revision > 1 && { previousSha256 }),
+    revision,
+    signature,
+  };
+  if (text !== JSON.stringify(canonical) + "\n") throw Error("observer");
+  return { expected: parseNotice(new TextEncoder().encode(notice), pin, code), revision };
 }
 
 // Lean has authenticated this exact envelope, including its canonical JSON.

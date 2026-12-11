@@ -23,7 +23,8 @@ python3 -IB scripts/observer_history.py notice "$DEFINITION" "$ELECTION" "$OBSER
 
 The [notice](spec/observer-history.md#election-office-notice) contains the
 two election identifiers, observer identity, source and public observer
-code. Keep this draft separate from approved handouts. The command
+code. Keep this draft for the office checks below. Voters need the
+[complete signed handout](#make-a-checked-distribution-copy). The command
 refuses to overwrite a file.
 
 ## Check the copy you will distribute
@@ -211,7 +212,7 @@ in order. Keep the signed approvals and independently trusted pins too.
 Every `distribute` call requires **both** files, the independently
 confirmed current revision and digest, and a fresh output path. The command
 compares the complete approval histories and holds both read locks until
-it has written the checked notice.
+it has written the exact signed approval.
 
 ```sh
 python3 -IB scripts/observer_authorization.py distribute \
@@ -220,6 +221,15 @@ python3 -IB scripts/observer_authorization.py distribute \
   --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER" \
   --output "$OUT/handout.json"
 ```
+
+`handout.json` is a byte-for-byte copy of the verified `APPROVAL` file,
+up to 8,192 bytes. It includes the notice, revision, public keys, office
+signature and, after revision 1, the previous approval’s digest. Its
+**approval fingerprint** is the existing `DIGEST`, the 64 lowercase
+hexadecimal digits of the whole file’s SHA-256 including the final newline.
+Do not reformat the file, extract the notice or substitute the observer
+code for this fingerprint. Even a different valid signature on the same
+notice changes the fingerprint.
 
 ## Pause distribution and check recovery
 
@@ -252,18 +262,23 @@ No local check can detect a withheld approval or recall an earlier handout.
 
 ## Keep delivery separate
 
-Give voters only the output of `distribute` through an authenticated
-election-office channel independent of the observer and voting service.
-The draft notice and the notice embedded in the office approval contain
-the same unsigned bytes. A voter cannot tell which file you copied.
-The observer supplies the signed record separately. Anyone who replaces
-both files can substitute a different observer. Voters
-[review the observer and source](../ui/format2-voter/README.md#use-an-election-office-notice)
-and approve one check at a time.
+Give voters `handout.json` from a successful `distribute` run. Through a
+**separate authenticated office channel**, confirm that distribution is
+still active and provide the current revision and approval fingerprint
+for this election and observer. Use the reviewer’s independently retained
+values and `check-register` before confirming them. A fingerprint supplied
+only with the handout cannot establish its origin. The observer supplies
+the signed voting record separately.
 
-When a key changes, confirm the new public key independently, issue the
-next revision and tell voters which notice supersedes the old one. Withdraw
-the old copy. The browser never receives the office approval and cannot
-detect an obsolete handout. Restoring the office register together with
-an earlier approval can also make that approval appear current. The office
-remains responsible for key custody, revocation and timely distribution.
+The office command verifies the office signature. The
+[voter page](../ui/format2-voter/README.md#use-an-election-office-notice)
+checks the handout against the supplied fingerprint and election, then
+asks the voter to review the observer and source for one check. It cannot
+tell whether this copy came from an authorized distribution or whether
+the registers changed afterward. An old handout still matches its old
+fingerprint, even after a pause or key change.
+
+On a pause or uncertainty, stop confirming fingerprints and alert voters
+through the independent channel. For a key change, confirm the new public
+key, approve and register the next revision, withdraw the prior copy and
+send the new handout and fingerprint separately.

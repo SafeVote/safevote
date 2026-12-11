@@ -151,6 +151,7 @@ def check_current(path, reviewer, number, digest, *, on_match=None):
     _paired(path, reviewer, check, reader=True)
 
 
-def distribute(path, reviewer, number, digest, output, notice):
-    # Publication must stay inside the same read transaction as the check.
-    check_current(path, reviewer, number, digest, on_match=lambda: publish(output, notice))
+def distribute(path, reviewer, number, output, approval):
+    # Match the bytes we will actually publish against both registers.
+    digest = hashlib.sha256(approval).hexdigest()
+    check_current(path, reviewer, number, digest, on_match=lambda: publish(output, approval))

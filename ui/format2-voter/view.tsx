@@ -86,6 +86,42 @@ function Pick(
   );
 }
 
+function ObserverInput(
+  props: Localized & {
+    id: "observer-code" | "observer-fingerprint";
+    invalid: boolean;
+    field: (element: HTMLTextAreaElement) => void;
+  },
+): JSX.Element {
+  const t = translator(props);
+  const approval = props.id === "observer-fingerprint";
+  const help = (approval ? "notice-help " : "observer-help ") + props.id + "-help";
+  return (
+    <>
+      <label for={props.id}>{t(approval ? "noticeFingerprint" : "observerCode")}</label>
+      <textarea
+        ref={props.field}
+        id={props.id}
+        data-testid={props.id}
+        // Keep the full value visible when tabbing through a disclosure on a phone.
+        onFocus={(event) => event.currentTarget.scrollIntoView({ block: "center" })}
+        rows={3}
+        dir="ltr"
+        autocomplete="off"
+        autocapitalize="none"
+        autocorrect="off"
+        spellcheck={false}
+        required
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={(props.invalid ? "observer-error " : "") + help}
+      />
+      <p class="voter-note" id={props.id + "-help"}>
+        {t("codeHelp")}
+      </p>
+    </>
+  );
+}
+
 function HistoryPicker(props: Localized & { state: State; actions: VoterActions }): JSX.Element {
   const t = translator(props);
   const observerFailed = () => props.state.observer === "unavailable";
@@ -93,16 +129,30 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
   const failed = () =>
     !observerFailed() &&
     (props.state.comparison === "unavailable" || !!props.state.comparisonFailed);
+  const codeFailed = () => observerFailed() && !props.state.handoutFailed;
+  const handoutFailed = () => observerFailed() && !!props.state.handoutFailed;
   let code: HTMLTextAreaElement | undefined;
-  onCleanup(() => {
+  let fingerprint: HTMLTextAreaElement | undefined;
+  function clear() {
     if (code) code.value = "";
+    if (fingerprint) fingerprint.value = "";
+  }
+  onCleanup(() => {
+    clear();
     code = undefined;
+    fingerprint = undefined;
   });
   function compare(file: File) {
     if (!code) return;
     const expected = code.value;
-    code.value = "";
+    clear();
     props.actions.compareObserver(file, expected);
+  }
+  function review(file: File) {
+    if (!fingerprint) return;
+    const expected = fingerprint.value;
+    clear();
+    props.actions.reviewNotice(file, expected);
   }
   return (
     <div class="voter-file border-t border-border pt-4">
@@ -128,7 +178,7 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
         class="mt-2"
         open={observerFailed()}
         onToggle={(event) => {
-          if (!event.currentTarget.open && code) code.value = "";
+          if (!event.currentTarget.open) clear();
         }}
       >
         <summary class="py-2" data-testid="observer-options">
@@ -146,51 +196,41 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
               role="alert"
               data-testid="observer-unavailable"
             >
-              {t("observerUnavailable")}
+              {t(handoutFailed() ? "noticeUnavailable" : "observerUnavailable")}
               <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
             </p>
           </Show>
-          <label for="observer-code">{t("observerCode")}</label>
-          <textarea
-            ref={(element) => {
+          <ObserverInput
+            messages={props.messages}
+            id="observer-code"
+            field={(element) => {
               code = element;
             }}
-            id="observer-code"
-            data-testid="observer-code"
-            // Tabbing into an expanded disclosure can leave the lower
-            // lines of a partly visible textarea outside a phone viewport.
-            onFocus={(event) => event.currentTarget.scrollIntoView({ block: "center" })}
-            rows={3}
-            dir="ltr"
-            autocomplete="off"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck={false}
-            required
-            aria-invalid={observerFailed() || undefined}
-            aria-describedby={
-              observerFailed()
-                ? "observer-error observer-help observer-code-help"
-                : "observer-help observer-code-help"
-            }
+            invalid={codeFailed()}
           />
-          <p class="voter-note" id="observer-code-help">
-            {t("codeHelp")}
-          </p>
           <Pick
             messages={props.messages}
             id="compare-observer"
-            hint={observerFailed() ? "observer-error observer-privacy" : "observer-privacy"}
-            invalid={observerFailed()}
+            hint={codeFailed() ? "observer-error observer-privacy" : "observer-privacy"}
+            invalid={codeFailed()}
             choose={compare}
           />
           <div class="voter-file border-t border-border pt-4">
             <p id="notice-help">{t("noticeHelp")}</p>
+            <ObserverInput
+              messages={props.messages}
+              id="observer-fingerprint"
+              field={(element) => {
+                fingerprint = element;
+              }}
+              invalid={handoutFailed()}
+            />
             <Pick
               messages={props.messages}
               id="observer-notice"
-              hint="notice-help"
-              choose={(file) => props.actions.reviewNotice(file)}
+              hint={handoutFailed() ? "observer-error notice-help" : "notice-help"}
+              invalid={handoutFailed()}
+              choose={review}
             />
           </div>
           <p class="voter-note" id="observer-privacy">
@@ -207,12 +247,23 @@ function comparisonOf(state: State) {
 }
 
 function ObserverResult(
-  props: Localized & { status: NonNullable<State["observerOnly"]>["recency"] },
+  props: Localized & {
+    status: NonNullable<State["observerOnly"]>["recency"];
+    revision: number | undefined;
+  },
 ): JSX.Element {
   const t = translator(props);
   return (
     <div id="observer-result" data-testid="observer-authenticated" class="grid gap-2">
       <p>{t("observerVerified")}</p>
+      <Show when={props.revision !== undefined}>
+        <p>
+          {t("noticeRevision")}{" "}
+          <strong data-testid="observer-revision" dir="ltr" translate="no">
+            {props.revision}
+          </strong>
+        </p>
+      </Show>
       <p>
         <strong data-testid={`observer-${props.status}`}>
           {t(`observer.${props.status}` as const)}
@@ -267,7 +318,13 @@ function Findings(props: Localized & { state: State }): JSX.Element {
               </span>
             </Show>
             <Show keyed when={freshness()} fallback={<p>{t("compareLimits")}</p>}>
-              {(status) => <ObserverResult messages={props.messages} status={status} />}
+              {(status) => (
+                <ObserverResult
+                  messages={props.messages}
+                  revision={props.state.observerRevision}
+                  status={status}
+                />
+              )}
             </Show>
           </div>
         )}
@@ -409,6 +466,7 @@ export function Voter(
           // A rejected file leaves any earlier result on screen. Return to
           // the picker so the next keystroke cannot activate a retry.
           const target =
+            page?.querySelector<HTMLElement>('#observer-fingerprint[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>('#observer-code[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>('#compare-history[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>("#comparison-result") ??
@@ -469,6 +527,10 @@ export function Voter(
                     <code data-testid="notice-code" dir="ltr" translate="no">
                       {notice.observerCode}
                     </code>
+                    <span>{t("noticeRevision")}</span>
+                    <strong data-testid="observer-revision" dir="ltr" translate="no">
+                      {props.state.observerRevision}
+                    </strong>
                   </div>
                   <Show
                     when={phase() === "notice"}
@@ -636,7 +698,11 @@ export function Voter(
                         ? t("original.pending")
                         : t(`conflict.${result.finding}` as const)}
                     </output>
-                    <ObserverResult messages={props.messages} status={result.recency} />
+                    <ObserverResult
+                      messages={props.messages}
+                      revision={props.state.observerRevision}
+                      status={result.recency}
+                    />
                   </div>
                 )}
               </Show>

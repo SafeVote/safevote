@@ -150,7 +150,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
       nowSeconds: () => host.now ?? 1800000000,
       async notice(selected) {
         await step("notice");
-        return readNotice(selected);
+        return host.localBytes ?? readNotice(selected);
       },
       async observer(selected) {
         await step("observer");
@@ -180,9 +180,11 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
       download(bytes, name) {
         downloads.push({ name, bytes: Buffer.from(bytes) });
       },
-      async digest() {
+      async digest(bytes) {
         await step("digest");
-        return "01".repeat(32);
+        const fingerprint = hash("sha256", bytes);
+        bytes.fill(0);
+        return fingerprint;
       },
       async signature() {
         await step("signature");
@@ -198,7 +200,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
         async prepare(_, choice, sign) {
           choices.push(choice);
           await step("prepare");
-          await sign(sample.review);
+          await sign(new Uint8Array(sample.review));
           await step("finish");
           const draft = structuredClone({ submission: sample.submission, tracker });
           owned.push(draft);
@@ -407,7 +409,7 @@ for (const phase of ["mismatch", "error"] as const) {
   actions.prepare();
   await setImmediate();
   assert.equal(current().phase, "sign");
-  assert.equal(current().requestDigest, "01".repeat(32));
+  assert.equal(current().requestDigest, hash("sha256", sample.review));
   assert.equal(current().choice, "unset");
   actions.request();
   assert.deepEqual(downloads.pop(), { name: "safevote-test-request.bin", bytes: sample.review });
@@ -936,8 +938,18 @@ async function withoutService() {
 
 const asFile = (raw: string) => new File([raw], "observer.json");
 
-// Notices are trusted only through the voter's independent channel. An
-// approval applies to one file, never to a subsequent check or a new session.
+function publicKey(byte: number) {
+  const blob = Buffer.concat([
+    Buffer.from("0000000b7373682d6564323535313900000020", "hex"),
+    Buffer.alloc(32, byte),
+  ]);
+  return "ssh-ed25519 " + blob.toString("base64");
+}
+const serialize = (fields: object) => JSON.stringify(fields) + "\n";
+
+// The office authenticates the signature before publishing the fingerprint.
+// Here we check the exact handout and one-use review, using dummy SSH fields.
+// Browser tests exercise an actual office approval and signed observer copy.
 {
   const expected = { identity: "one@example.test", source: "west", observerCode: digest };
   const notice = {
@@ -949,7 +961,27 @@ const asFile = (raw: string) => new File([raw], "observer.json");
     source: expected.source,
   };
   const line = JSON.stringify(notice) + "\n";
-  const valid = asFile(line);
+  const approval = {
+    format: "safevote-observer-authorization-v1",
+    notice: line,
+    observerKey: publicKey(0x01),
+    officeKey: publicKey(0xff),
+    revision: 1,
+    signature: "-----BEGIN SSH SIGNATURE-----\nYWJj\n-----END SSH SIGNATURE-----\n",
+  };
+  const first = serialize(approval);
+  const rotated = (revision: number, previousSha256 = hash("sha256", first)) =>
+    serialize({
+      format: approval.format,
+      notice: line,
+      observerKey: publicKey(0x45),
+      officeKey: approval.officeKey,
+      previousSha256,
+      revision,
+      signature: approval.signature,
+    });
+  const valid = asFile(first);
+  const fingerprint = hash("sha256", first);
   const envelope = Buffer.from(
     JSON.stringify({ identity: expected.identity, source: expected.source }) + "\n",
   );
@@ -964,26 +996,76 @@ const asFile = (raw: string) => new File([raw], "observer.json");
   );
 
   const invalid = await withoutService();
-  for (const text of [
+  for (const untrusted of [
     "",
-    "\ufeff" + line,
-    line.trimEnd(),
-    line.repeat(2),
-    line + " ".repeat(1024),
-    line.replace("{", '{"identity":"other",'),
-    line.replace('"test"', '"live"'),
-    line.replace(pins.definition, different),
-    line.replace(pins.election, different),
-    line.replace(digest, digest.toUpperCase()),
-    line.replace(expected.source, "../west"),
-    line.replace(expected.identity, "a".repeat(256)),
+    fingerprint.toUpperCase(),
+    fingerprint + " ",
+    fingerprint.slice(1),
   ]) {
-    invalid.actions.reviewNotice(asFile(text));
+    invalid.actions.reviewNotice(valid, untrusted);
+    await setImmediate();
+    assert.equal(invalid.current().handoutFailed, true);
+  }
+  assert(!invalid.events.includes("notice"));
+  for (const untrusted of [first, first.replace("YWJj", "ZGVm"), rotated(2)]) {
+    invalid.actions.reviewNotice(asFile(untrusted), untrusted === first ? different : fingerprint);
+    await setImmediate();
+    assert.equal(invalid.current().handoutFailed, true);
+    assert.equal(invalid.current().notice, undefined);
+  }
+  invalid.host.failure = "digest";
+  invalid.actions.reviewNotice(valid, fingerprint);
+  await setImmediate();
+  delete invalid.host.failure;
+  assert.equal(invalid.current().handoutFailed, true);
+  assert.equal(invalid.current().notice, undefined);
+  for (const text of [
+    line,
+    first.trimEnd(),
+    first.repeat(2),
+    "\ufeff" + first,
+    first.replace("{", '{"revision":1,'),
+    first.replace("authorization-v1", "authorization-v2"),
+    first.replace(approval.officeKey, approval.observerKey),
+    first.replace(approval.observerKey, approval.observerKey + " comment"),
+    first.replace(approval.observerKey, "ssh-ed25519 " + "A".repeat(68)),
+    serialize({ ...approval, signature: "" }),
+    serialize({ ...approval, signature: approval.signature.replace("YWJj", "A".repeat(4096)) }),
+    serialize({ ...approval, revision: 0 }),
+    serialize({ ...approval, revision: 2 }),
+    rotated(1),
+    rotated(1.5),
+    rotated(Number.MAX_SAFE_INTEGER + 1),
+    rotated(2, fingerprint.toUpperCase()),
+    ...[
+      "",
+      "\ufeff" + line,
+      line.trimEnd(),
+      line.repeat(2),
+      line + " ".repeat(1024),
+      line.replace("{", '{"identity":"other",'),
+      line.replace('"test"', '"live"'),
+      line.replace(pins.definition, different),
+      line.replace(pins.election, different),
+      line.replace(digest, digest.toUpperCase()),
+      line.replace(expected.source, "../west"),
+      line.replace(expected.identity, "a".repeat(256)),
+    ].map((inner) => serialize({ ...approval, notice: inner })),
+  ]) {
+    // Match even malformed bytes to make sure shape and scope still apply.
+    invalid.actions.reviewNotice(asFile(text), hash("sha256", text));
     await setImmediate();
     assert.equal(invalid.current().observer, "unavailable");
     assert.equal(invalid.current().notice, undefined);
   }
-  invalid.actions.reviewNotice(bundle);
+  const before = invalid.events.filter((event) => event === "digest").length;
+  for (const length of [0, 8193]) {
+    invalid.actions.reviewNotice(new File([new Uint8Array(length)], "large.json"), fingerprint);
+    await setImmediate();
+    assert.equal(invalid.current().handoutFailed, true);
+  }
+  assert.equal(invalid.events.filter((event) => event === "digest").length, before);
+  invalid.actions.reviewNotice(bundle, hash("sha256", new Uint8Array(await bundle.arrayBuffer())));
   await setImmediate();
   invalid.actions.approveNotice();
   invalid.actions.compareWithNotice(bundle);
@@ -992,9 +1074,14 @@ const asFile = (raw: string) => new File([raw], "observer.json");
 
   for (const state of ["notice", "observer-file"] as const) {
     const run = await checkedRecord("seen");
-    run.actions.reviewNotice(valid);
+    run.actions.reviewNotice(valid, fingerprint);
     await setImmediate();
-    assert.deepEqual(run.current(), { ...run.screens[0], phase: "notice", notice: expected });
+    assert.deepEqual(run.current(), {
+      ...run.screens[0],
+      phase: "notice",
+      notice: expected,
+      observerRevision: 1,
+    });
     run.actions.compareWithNotice(bundle);
     if (state === "observer-file") run.actions.approveNotice();
     run.actions.compareObserver(bundle, different);
@@ -1012,7 +1099,8 @@ const asFile = (raw: string) => new File([raw], "observer.json");
   // the labels in a misleading notice. No private packet reaches comparison.
   for (const changed of [line.replace("west", "east"), line.replace("one@", "two@")]) {
     const run = await withoutService();
-    run.actions.reviewNotice(asFile(changed));
+    const handout = serialize({ ...approval, notice: changed });
+    run.actions.reviewNotice(asFile(handout), hash("sha256", handout));
     await setImmediate();
     run.actions.approveNotice();
     run.actions.compareWithNotice(bundle);
@@ -1024,10 +1112,29 @@ const asFile = (raw: string) => new File([raw], "observer.json");
     assert.equal(run.current().phase, "retry");
     assertPrivate(run);
   }
-  for (const stop of ["notice", "approved", "observer", "authenticate"] as const) {
+  // A file port may recycle its backing store while the hash is in flight.
+  const shared = await withoutService();
+  shared.host.localBytes = Buffer.from(rotated(2));
+  shared.pauseAt("digest");
+  shared.actions.reviewNotice(valid, hash("sha256", shared.host.localBytes));
+  await setImmediate();
+  assert.equal(shared.current().phase, "busy");
+  shared.host.localBytes.fill(0);
+  delete shared.host.localBytes;
+  shared.gate.resolve();
+  await setImmediate();
+  assert.equal(shared.current().observerRevision, 2);
+  shared.actions.approveNotice();
+  assert.equal(shared.current().observerRevision, 2);
+  shared.actions.compareWithNotice(bundle);
+  await setImmediate();
+  assert.equal(shared.current().observerOnly?.finding, "exact");
+  assert.equal(shared.current().observerRevision, 2);
+  assertPrivate(shared);
+  for (const stop of ["notice", "digest", "approved", "observer", "authenticate"] as const) {
     const run = await withoutService();
     if (stop !== "approved") run.pauseAt(stop);
-    run.actions.reviewNotice(valid);
+    run.actions.reviewNotice(valid, fingerprint);
     await setImmediate();
     run.actions.approveNotice();
     if (stop !== "approved") run.actions.compareWithNotice(bundle);
@@ -1041,7 +1148,7 @@ const asFile = (raw: string) => new File([raw], "observer.json");
     assertPrivate(run);
   }
   const run = await checkedRecord("pending");
-  run.actions.reviewNotice(valid);
+  run.actions.reviewNotice(valid, fingerprint);
   await setImmediate();
   run.actions.approveNotice();
   run.actions.compareWithNotice(bundle);
@@ -1055,6 +1162,20 @@ const asFile = (raw: string) => new File([raw], "observer.json");
   );
   run.actions.compareWithNotice(bundle);
   assert.equal(run.current().phase, "conflict");
+  assert.equal(run.current().observerRevision, 1);
+  assert(!JSON.stringify(run.screens).includes(fingerprint));
+  assert(!JSON.stringify(run.screens).includes(approval.officeKey));
+  const retained = run.current().comparison;
+  run.actions.reviewNotice(valid, different);
+  await setImmediate();
+  assert.equal(run.current().handoutFailed, true);
+  assert.deepEqual(run.current().comparison, retained);
+  run.actions.compareObserver(bundle, digest);
+  await setImmediate();
+  assert.equal(run.current().observer, "recent");
+  assert.equal(run.current().observerRevision, undefined);
+  assert.equal(run.current().handoutFailed, undefined);
+  assert.equal(run.pairs.length, 2);
   assertPrivate(run);
 }
 

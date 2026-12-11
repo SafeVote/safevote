@@ -71,22 +71,26 @@ export const en = {
   observerOptions: "Compare an observer’s signed record",
   observerHelp:
     "Get the observer code through a trusted channel separate from the file. Paste the code first, then choose the signed file.",
-  "phase.notice": "Do you trust this observer notice?",
+  "phase.notice": "Review the election office’s approval",
   "phase.observer-file": "Choose the signed record",
-  "observer-notice": "Open an observer notice (.json)",
+  "observer-notice": "Open the approval file (.json)",
   noticeHelp:
-    "Have a notice instead of a code? Get the current notice from the election office through a trusted channel, separately from the signed record.",
-  noticeIdentity: "Observer named in the notice",
+    "Have an approval file instead? Ask the election office for its current fingerprint through a trusted channel separate from the file. If you can’t confirm it, pause here. Otherwise, paste the fingerprint and open the file.",
+  noticeFingerprint: "Approval file fingerprint (SHA-256)",
+  noticeUnavailable:
+    "We couldn’t verify this approval. Confirm the current fingerprint with the election office, then paste it and choose the matching file.",
+  noticeIdentity: "Approved observer",
   noticeSource: "Record source",
+  noticeRevision: "Approval revision",
   noticeTrust:
-    "Only continue if you confirmed this notice came from the election office. Anyone can make a notice. If the key changed, check the new code with the office first.",
+    "Check the observer and revision. If the observer’s key has changed, pause until the election office confirms the new observer code.",
   noticeApprove: "Use this code for one check",
   noticeCancel: "Cancel and go back",
   observerCode: "Observer code",
   "compare-observer": "Choose the observer’s file (.svj)",
   observerPrivacy: "This check stays on your device. Keep your ballot and tracker private.",
   observerUnavailable:
-    "We couldn’t verify these files or the code for this election. Confirm the current code or notice with the election office and try again.",
+    "We couldn’t verify this record. Confirm the current observer code with the election office and check that you chose the right file.",
   observerVerified: "The observer’s signature matches the observer code you chose.",
   "observer.recent": "Recent.",
   "observer.outside-window": "Outside the time window.",

@@ -126,11 +126,11 @@ def checked(args, directory):
         else:
             signature = record["signature"]
         verify(approval, fields, signature, office_key, policy)
-        return approval, fields, data
+        return approval, fields
 
     if args.operation in ("compare", "pause"):
-        first, left, _ = candidate(*args.first)
-        second, right, _ = candidate(*args.second)
+        first, left = candidate(*args.first)
+        second, right = candidate(*args.second)
         # A different valid SSH encoding can change the next link without
         # changing the signed decision. Samples never enter this comparison.
         if first == second:
@@ -143,9 +143,10 @@ def checked(args, directory):
                                   firstSha256=hashlib.sha256(first).hexdigest(),
                                   secondSha256=hashlib.sha256(second).hexdigest()))
 
-    approval, _, data = candidate(args.observer_key, args.notice, args.bundle,
-                                  getattr(args, "authorization", None))
-    return number, data if args.operation == "distribute" else approval
+    # The handout is this verified signed file, including its final LF.
+    approval, _ = candidate(args.observer_key, args.notice, args.bundle,
+                            getattr(args, "authorization", None))
+    return number, approval
 
 
 def main(argv):
@@ -207,8 +208,7 @@ def main(argv):
             observer_register.advance(args.register, args.reviewer, number,
                                       args.prior_digest, args.next_digest)
         elif args.operation == "distribute":
-            observer_register.distribute(args.register, args.reviewer, number,
-                                         args.current_digest, args.output, output)
+            observer_register.distribute(args.register, args.reviewer, number, args.output, output)
         elif args.operation == "approve":
             publish(args.output, output)
     except (OSError, ValueError, RecursionError, sqlite3.Error, subprocess.SubprocessError):

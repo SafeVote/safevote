@@ -25,7 +25,8 @@ import type { State } from "../ui/format2-voter/session.ts";
 import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
-import { observerFixture, observerNotice } from "./observer-fixture.ts";
+import { amendedFixture } from "./amended-fixture.ts";
+import { observerFixture, observerHandout } from "./observer-fixture.ts";
 
 async function switchLanguage(
   page: Page,
@@ -697,6 +698,12 @@ async function race(
       // The first tab stop after the heading must identify the actual
       // observer and key even when navigating directly between controls.
       const next = observerFixture(pins, independent.history, observer.collectedAt);
+      const current = observerHandout(pins, next, observer);
+      const old = current.previous;
+      assert(old);
+      const approvalFor = (key: typeof observer) => (key === observer ? old : current);
+      const fingerprint = first.getByTestId("observer-fingerprint");
+      const picker = first.getByTestId("observer-notice");
       type Locale = keyof typeof voterCatalogues;
       async function noticeScreen(
         key: typeof observer,
@@ -720,6 +727,8 @@ async function race(
           key.source,
           messages.observerCode,
           key.code,
+          messages.noticeRevision,
+          String(approvalFor(key).revision),
         ]);
         assert.equal(
           await first.locator(approving ? "#notice-trust" : "#notice-privacy").innerText(),
@@ -741,17 +750,48 @@ async function race(
         }
         assert.equal(await first.getByTestId("retry").count(), 0);
       }
-      async function reviewNotice(key: typeof observer, locale: Locale) {
+      async function enterHandout(locale: Locale) {
         await tabTo("compare-observer");
-        await tabTo("observer-notice");
+        await tabTo("observer-fingerprint");
         const messages = voterCatalogues[locale];
+        assert(await first.getByLabel(messages.noticeFingerprint, { exact: true }).isVisible());
         assert(await first.getByLabel(messages["observer-notice"], { exact: true }).isVisible());
         assert.equal(
-          await first.getByTestId("observer-notice").getAttribute("aria-describedby"),
-          "notice-help",
+          await fingerprint.getAttribute("aria-describedby"),
+          "notice-help observer-fingerprint-help",
         );
+        assert.equal(await picker.getAttribute("aria-describedby"), "notice-help");
         assert.equal(await first.locator("#notice-help").innerText(), messages.noticeHelp);
-        await choose(observerNotice(pins, key.publicKey), ".json");
+      }
+      async function selectHandout(digest: string, handout: Buffer) {
+        assert.equal(await fingerprint.inputValue(), "");
+        await first.keyboard.insertText(digest);
+        await tabTo("observer-notice");
+        await choose(handout, ".json");
+      }
+      async function refuseHandout(digest: string, handout: Buffer) {
+        await selectHandout(digest, handout);
+        await first.locator("#observer-fingerprint:focus").waitFor();
+        await focused("observer-fingerprint");
+        assert.equal(await fingerprint.inputValue(), "");
+        assert.equal(await fingerprint.getAttribute("aria-invalid"), "true");
+        assert.equal(await picker.getAttribute("aria-invalid"), "true");
+        assert.equal(
+          await fingerprint.getAttribute("aria-describedby"),
+          "observer-error notice-help observer-fingerprint-help",
+        );
+        assert.equal(await picker.getAttribute("aria-describedby"), "observer-error notice-help");
+        assert.equal(
+          await first.getByTestId("observer-unavailable").innerText(),
+          voterCatalogues.en.noticeUnavailable,
+        );
+        assert.equal(await first.getByTestId("approve-notice").count(), 0);
+        assert.equal(await first.getByTestId("observer-revision").count(), 0);
+      }
+      async function reviewNotice(key: typeof observer, locale: Locale, retry = false) {
+        if (!retry) await enterHandout(locale);
+        const { digest, handout } = approvalFor(key);
+        await selectHandout(digest, handout);
         await noticeScreen(key, locale, "notice");
         assert(await first.locator("h1:focus").isVisible());
       }
@@ -774,7 +814,17 @@ async function race(
       await checkPage(first, "review observer notice");
       await tabTo("approve-notice");
       await cancelNotice();
-      await reviewNotice(observer, "en");
+
+      // The correct digest for another election cannot change scope. A
+      // previous approval from this office cannot satisfy its current pin.
+      const other = amendedFixture();
+      const foreignPins = { definition: other.pin, election: other.election };
+      const foreign = observerHandout(foreignPins, observerFixture(foreignPins, other.valid));
+      await enterHandout("en");
+      await refuseHandout("0".repeat(64), current.handout);
+      await refuseHandout(current.digest, old.handout);
+      await refuseHandout(foreign.digest, foreign.handout);
+      await reviewNotice(observer, "en", true);
       await approveNotice(observer, "en");
       await tabTo("compare-observer");
       await choose(next.bundle, ".svj");
@@ -806,6 +856,7 @@ async function race(
       await choose(next.bundle, ".svj");
       await first.getByTestId("observer-only-exact").waitFor();
       await focused("observer-only");
+      assert.equal(await first.getByTestId("observer-revision").innerText(), "2");
       assert(await first.getByTestId("observer-outside-window").isVisible());
       for (const id of [
         "check-recording",
@@ -828,6 +879,7 @@ async function race(
       await first.getByTestId("reset").click();
       await first.getByTestId("assignment").waitFor();
       assert.equal(await first.getByTestId("observer-only").count(), 0);
+      assert.equal(await first.getByTestId("observer-revision").count(), 0);
       assert.equal(networkRequests, before);
       assert.deepEqual(await writes.jsonValue(), []);
       await writes.dispose();

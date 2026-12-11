@@ -85,6 +85,10 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
     assert.equal(reply.stdout, message.replace("DIGEST", () => digest(output)) + "\n");
+    if (args[0] === "distribute") {
+      assert.deepEqual(read(output), read(item(args, args.indexOf("--authorization") + 1)));
+      assert.equal(digest(output), item(args, args.indexOf("--current-digest") + 1));
+    }
     if (writes)
       for (const file of outputs) assert.equal(lstatSync(join(cwd, file)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
@@ -230,6 +234,11 @@ async function checkRegister(old: string[], current: string[]) {
   run([...distribute(old, "1", "first"), ...register]);
   run(initial, path, `Initialized register at revision 1 with SHA-256 ${digest("first")}.`);
   run(initial);
+  run(
+    [...distribute(old, "1", "first"), ...register],
+    "first-copy",
+    "Checked distribution copy for revision 1.",
+  );
   save("before.sqlite", read(path));
   run(advance(current, "second", digest("fork")));
 
@@ -275,7 +284,7 @@ async function checkRegister(old: string[], current: string[]) {
   run([...approved, "--register", path, "--reviewer", "independent/corrupt"]);
   const beforePause = read(path);
   run(handout, "winner-copy", "Checked distribution copy for revision 2.");
-  assert.deepEqual(read("winner-copy"), read(item(inputs(winner), 5)));
+  assert.notEqual(digest("winner-copy"), digest("first-copy"));
   run(
     [...pause, ...candidate(old, "fork"), ...register],
     path,
@@ -418,7 +427,7 @@ async function exercise() {
         const [file, inputs] = vectors[label];
         const [retained, , revision] = vectors[pin];
         const out = "copy-" + pin + "-" + label;
-        const reply = run(
+        return run(
           [
             ...distribute(inputs, revision, file, digest(retained)),
             ...(pin === "C" ? atThird : registered),
@@ -426,8 +435,6 @@ async function exercise() {
           out,
           accepted ? `Checked distribution copy for revision ${revision}.` : undefined,
         );
-        if (reply) assert.deepEqual(read(out), read(item(inputs, 5)));
-        return reply;
       },
     });
     return;
@@ -465,7 +472,11 @@ async function exercise() {
     run([...args, ...registered]);
   }
   run(release, "handout", "Checked distribution copy for revision 2.");
-  assert.deepEqual(read("handout"), read("new.json"));
+  assert.equal(read("handout").toString(), canonical({ ...statement, signature }));
+  assert.notEqual(digest("handout"), digest("new.json"));
+  // A valid alternate signature on the same notice still changes the fingerprint.
+  refuseCopy(current, "2", "resigned", digest("second"));
+  run([...distribute(current, "2", "resigned"), ...registered]);
   run(release, "handout");
   run(approve(current, "1"), "second");
   refuseCopy(old, "2", "first"); // Exact old scope and digest, stale revision.

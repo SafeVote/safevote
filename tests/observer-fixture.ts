@@ -1,7 +1,7 @@
 // Disposable observer keys for local tests. Only public artifacts survive.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { amendedFixture } from "./amended-fixture.ts";
@@ -108,6 +108,107 @@ export function observerNotice(
       { cwd },
     );
     return readFileSync(join(cwd, "notice.json"));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+interface Handout {
+  handout: Buffer;
+  digest: string;
+  revision: number;
+}
+
+/** Pin the office's approval digest before collecting the distributed copy. */
+export function observerHandout(
+  pins: { definition: string; election: string },
+  observer: ObserverFixture,
+  previous?: ObserverFixture,
+): Handout & { previous?: Handout } {
+  const cwd = mkdtempSync(join(tmpdir(), "sv-observer-handout-"));
+  try {
+    const approval = join(import.meta.dirname, "..", "scripts", "observer_authorization.py");
+    const run = (...args: string[]) =>
+      execFileSync("python3", ["-IB", approval, ...args], {
+        cwd,
+        encoding: "ascii",
+        timeout: 120000,
+      });
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "office", "-f", "office"], {
+      cwd,
+    });
+    mkdirSync(join(cwd, "independent"), { mode: 0o700 });
+    const pair = ["--register", "register", "--reviewer", "independent/register"];
+    function issue(value: ObserverFixture, prior?: Handout): Handout {
+      const revision = prior ? 2 : 1;
+      const file = `approved-${revision}.json`;
+      const output = `handout-${revision}.json`;
+      writeFileSync(join(cwd, "observer.pub"), value.publicKey);
+      writeFileSync(join(cwd, "notice.json"), observerNotice(pins, value.publicKey));
+      writeFileSync(join(cwd, "sample.svj"), value.bundle);
+      const scope = [
+        pins.definition,
+        pins.election,
+        value.identity,
+        value.source,
+        "observer.pub",
+        "notice.json",
+        "sample.svj",
+        "office.pub",
+      ];
+      const from = prior
+        ? [
+            "--prior-revision",
+            "1",
+            "--prior-authorization",
+            "approved-1.json",
+            "--prior-digest",
+            prior.digest,
+          ]
+        : ["--prior-revision", "0"];
+      const approved = run(
+        "approve",
+        ...scope,
+        ...from,
+        "--signing-key",
+        "office",
+        "--output",
+        file,
+      );
+      const match = /^Approved revision ([12]) with SHA-256 ([a-f0-9]{64})\.\n$/.exec(approved);
+      assert(match);
+      assert.equal(Number(item(match, 1)), revision);
+      const digest = item(match, 2);
+      const current = [
+        ...scope,
+        "--current-revision",
+        String(revision),
+        "--authorization",
+        file,
+        "--current-digest",
+        digest,
+        ...pair,
+      ];
+      if (prior)
+        run(
+          "advance",
+          ...scope,
+          ...from,
+          "--authorization",
+          file,
+          "--next-digest",
+          digest,
+          ...pair,
+        );
+      else run("initialize", ...current);
+      run("distribute", ...current, "--output", output);
+      const handout = readFileSync(join(cwd, output));
+      assert.deepEqual(handout, readFileSync(join(cwd, file)));
+      return { handout, digest, revision };
+    }
+    if (!previous) return issue(observer);
+    const prior = issue(previous);
+    return { ...issue(observer, prior), previous: prior };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
