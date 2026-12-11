@@ -6,6 +6,7 @@ import { build } from "esbuild";
 const entries = [
   "remote/format2/authorities.ts",
   "remote/format2/device-child.ts",
+  "remote/format2/device-retained-child.ts",
   "remote/format2/prefix.ts",
   "scripts/poll-archive.ts",
   "scripts/dev/poll-recording.ts",
@@ -63,8 +64,36 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/authorities.ts", ["remote/format2/checkpoint.ts", "remote/format2/signing.ts"]],
   [
     "remote/format2/device-child.ts",
-    ["remote/format2/enrollment-proof.ts", "remote/format2/signing.ts"],
+    [
+      "remote/format2/enrollment-proof.ts",
+      "remote/format2/checkpoint.ts",
+      "remote/format2/composite.ts",
+    ],
   ],
+  [
+    "remote/format2/device-retained-child.ts",
+    [
+      "remote/format2/device-child.ts",
+      "remote/format2/device-envelope.ts",
+      "remote/format2/device-unlock.ts",
+      "remote/format2/device-vault.ts",
+    ],
+  ],
+  ["remote/format2/device-envelope.ts", ["node:crypto", "remote/format2/checkpoint.ts"]],
+  [
+    "remote/format2/device-vault.ts",
+    [
+      "node:fs",
+      "node:path",
+      "remote/format2/count-signer-checkpoint.ts",
+      "remote/private-folder.ts",
+    ],
+  ],
+  [
+    "remote/format2/device-unlock.ts",
+    ["node:fs", "node:fs/promises", "node:path", "node:crypto", "remote/private-folder.ts"],
+  ],
+  ["remote/private-folder.ts", ["node:fs", "node:fs/promises", "node:path"]],
   [
     "remote/format2/signing.ts",
     ["node:crypto", "remote/format2/checkpoint.ts", "remote/format2/composite.ts"],

@@ -10,6 +10,8 @@ __pycache__/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.sqlite-journal
+safevote-unlock.bin
 
 node_modules/
 /specs/_apalache-out/

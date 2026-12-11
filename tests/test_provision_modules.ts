@@ -2,6 +2,7 @@
 // With no argument use installed deploy dependencies and source modules.
 // An optional poll package exercises the actual /poll input to that stage.
 import assert from "node:assert/strict";
+import { pollFiles } from "../scripts/package-poll.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +11,21 @@ import { basename, join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const poll = resolve(process.argv[2] ?? root);
 const dockerfile = readFileSync(join(root, "deploy/container/Dockerfile"), "utf8");
+// The poll build sees only explicitly copied source trees. Keep new shared
+// helpers in that set, while leaving the voter’s local signer out of /poll.
+const inputs = dockerfile.split(/^FROM webtools AS pollpackage$/m)[1]?.split(/^FROM /m)[0];
+assert(inputs);
+const sourcePaths = inputs
+  .split(/\r?\n/)
+  .flatMap((line) => (/^COPY (?!--)/.test(line) ? line.trim().split(/\s+/).slice(1, -1) : []));
+for (const path of pollFiles("postgres")) {
+  if (path.startsWith("build/")) continue;
+  assert(
+    sourcePaths.some((src) => path === src || path.startsWith(src + "/")),
+    "missing pollpackage COPY for " + path,
+  );
+  assert.doesNotMatch(path, /\/device-(retained-child|envelope|vault|unlock)\.ts$/);
+}
 const stage = dockerfile
   .replaceAll(/\\\r?\n[ \t]*/g, " ")
   .split(/^FROM \S+ AS provision\r?$/m)[1]

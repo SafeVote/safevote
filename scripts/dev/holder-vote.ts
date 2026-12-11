@@ -16,6 +16,8 @@ import { holderVerify } from "./holder-verify.ts";
 interface Options {
   signal: AbortSignal;
   device: Pick<TestDevice, "sign"> | undefined;
+  // Retained keys already have a retry slot, including on first use.
+  existingSlot?: boolean;
   file: File;
   expected: string;
   folder: string;
@@ -92,7 +94,8 @@ export async function runHolderVote(options: Options): Promise<void> {
     ...service,
     observer: readObserver,
     history: async (copy) => new Uint8Array(await copy.arrayBuffer()),
-    open: (source, code) => openHolderAssignment(source, code, folder, !!device),
+    open: (source, code) =>
+      openHolderAssignment(source, code, folder, !!device && !options.existingSlot),
     present: (input, nextEvidence) => {
       if (!draft) throw Error("recovery-only");
       return draft.present(input, nextEvidence);

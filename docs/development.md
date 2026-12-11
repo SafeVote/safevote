@@ -76,7 +76,7 @@ This clears Lean’s build cache, rebuilds the verifier, native library and all 
 | `make web` | Build all four Format 2 interfaces without starting a service. Run the individual targets below for faster iteration. | The [builder](../scripts/build-current-web.ts) clears `build/web/`, `build/format2-voter/` and `build/organizer-review/` first. |
 | `make dev-web` | Build the guided rehearsal. | `build/web/scripts/dev/` |
 | `make run-election-with-voter` | [Run the local poll with a voter-held key](organizer.md#let-the-second-voter-hold-the-signing-key). A second terminal runs the Lean Wasm ballot and receipt checks. | Keep the voter’s private folder for recovery. |
-| `make holder-test` | Exercise terminal approval, encrypted retry and recovery without a key. | Uses temporary test directories. |
+| `make holder-test` | Exercise terminal approval, a [pre-signing restart](organizer.md#resume-before-signing), a race between two signers, encrypted retry and recovery without a key. | Uses temporary test directories. |
 | `make voter-web` | Build the [voter site](../ui/format2-voter/README.md) for the separate voter origin. | `build/format2-voter/` |
 | `make review-web` | Build the passkey organizer dashboard. | `build/organizer-review/` |
 | `make receipt` | Build the [standalone Format 2 checker](../ui/receipt/README.md) for a saved receipt and signed SVT1 record. | Open `build/web/remote/offline.html` directly from disk. |

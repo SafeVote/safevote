@@ -17,6 +17,8 @@ rehearsal
 **/*.sqlite
 **/*.sqlite-shm
 **/*.sqlite-wal
+**/*.sqlite-journal
+**/safevote-unlock.bin
 **/*.pem
 **/*.pass
 **/*.close

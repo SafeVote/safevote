@@ -26,13 +26,11 @@ function copy(destination: string, name: string): void {
 }
 
 /** Shared application files for the packaged host and the restricted SQLite test. */
-export function copyPollFiles(
-  destination: string,
-  backend: "sqlite" | "postgres" = "sqlite",
-): void {
-  for (const path of [
+export function pollFiles(backend: "sqlite" | "postgres"): string[] {
+  const files = [
     "LICENSE",
     "remote/fields.ts",
+    "remote/private-folder.ts",
     "remote/sqlite.ts", // Organizer data, retained history and both custody journals.
     ...[
       "authorities",
@@ -123,13 +121,11 @@ export function copyPollFiles(
     ...["index.html", "app.js", "style.css", "shadcn-solid-LICENSE.md", ...coreNotices].map(
       (name) => "build/format2-voter/" + name,
     ),
-  ])
-    copy(destination, path);
+  ];
   if (backend === "sqlite") {
     for (const name of ["store", "sqlite-snapshot", "sqlite-replay"])
-      copy(destination, "remote/format2/" + name + ".ts");
-    for (const name of ["sqlite-poll", "replay-poll"])
-      copy(destination, "scripts/dev/" + name + ".ts");
+      files.push("remote/format2/" + name + ".ts");
+    for (const name of ["sqlite-poll", "replay-poll"]) files.push("scripts/dev/" + name + ".ts");
   } else {
     for (const name of [
       "poll-config",
@@ -139,8 +135,16 @@ export function copyPollFiles(
       "replay",
       "replay-poll",
     ])
-      copy(destination, "deploy/postgres/" + name + ".ts");
+      files.push("deploy/postgres/" + name + ".ts");
   }
+  return files;
+}
+
+export function copyPollFiles(
+  destination: string,
+  backend: "sqlite" | "postgres" = "sqlite",
+): void {
+  for (const path of pollFiles(backend)) copy(destination, path);
   writeFileSync(
     join(destination, "package.json"),
     JSON.stringify(

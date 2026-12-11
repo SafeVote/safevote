@@ -1,30 +1,16 @@
 // Offline synthetic handoff. The device owns the key and enforces election
 // scope. The digest identifies exactly the bytes approved at this terminal.
 import { createHash, randomUUID } from "node:crypto";
-import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, realpath, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-// Reject indirect paths as well as a link at the last component. macOS
-// supplies /var/... as its temporary directory and aliases /tmp similarly.
-async function direct(path: string): Promise<string> {
-  const full = resolve(path);
-  const physical = await realpath(path);
-  if (
-    physical !== full &&
-    !(
-      process.platform === "darwin" &&
-      /^\/(var|tmp)\//.test(full) &&
-      physical === "/private" + full
-    )
-  )
-    throw Error();
-  return physical;
-}
+import { directPath, privateFolder } from "../../remote/private-folder.ts";
+export { privateFolder };
 
 export async function readRequestFile(path: string, limit = 1048576): Promise<Buffer> {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 46 * 1024 * 1024) throw Error();
-  const source = await direct(path);
+  const source = await directPath(path);
   const before = await lstat(source, { bigint: true });
   if (!before.isFile() || before.size < 1n || before.size > BigInt(limit)) throw Error();
   const fd = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -57,18 +43,6 @@ export async function readRequestFile(path: string, limit = 1048576): Promise<Bu
   } finally {
     await fd.close();
   }
-}
-
-export async function privateFolder(folder: string): Promise<BigIntStats> {
-  const info = await lstat(await direct(folder), { bigint: true });
-  if (
-    !info.isDirectory() ||
-    (info.mode & 0o077n) !== 0n ||
-    !process.getuid ||
-    info.uid !== BigInt(process.getuid())
-  )
-    throw Error();
-  return info;
 }
 
 /** Use an existing, operator-controlled private folder. No path, raw input

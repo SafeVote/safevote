@@ -3,6 +3,10 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openTestDevice, type TestDevice } from "../remote/format2/device.ts";
 import { prepareEnrollment, verifyEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { draftFixture } from "./draft-fixture.ts";
@@ -11,16 +15,20 @@ import { encode, type Value } from "./reference/cbor.ts";
 import { sha256 } from "./reference/log.ts";
 import { ask, request, type Signed } from "./sig/harness.ts";
 
-// Talk to a separate child directly. A duplicated request number or wrong
-// frame shape is a broken channel, never a request to restart with a new key.
-async function malformed(frame: [number, string, Buffer] | [number, string, Buffer, string]) {
-  const child = fork(new URL("../remote/format2/device-child.ts", import.meta.url), [], {
+function ephemeralChild() {
+  return fork(new URL("../remote/format2/device-child.ts", import.meta.url), [], {
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     serialization: "advanced",
     execArgv: [],
     env: {},
     timeout: 10000,
   });
+}
+
+// Talk to a separate child directly. A duplicated request number or wrong
+// frame shape is a broken channel, never a request to restart with a new key.
+async function malformed(frame: [number, string, Buffer] | [number, string, Buffer, string]) {
+  const child = ephemeralChild();
   let replies = 0;
   const done = new Promise<number | null>((resolve, reject) => {
     child.once("error", reject);
@@ -47,6 +55,7 @@ const devices: TestDevice[] = [];
 try {
   for (let n = 0; n < 4; n++) devices.push(await openTestDevice());
   const primary = item(devices, 0);
+  assert(!("retain" in primary));
   const keys = devices.map((device) => device.publicKey);
   assert(keys.every((pk) => pk.length === 2049));
   assert.equal(new Set(keys.map((pk) => pk.toString("hex"))).size, 4);
@@ -71,6 +80,45 @@ try {
     roll: randomBytes(32).toString("hex"),
     code: scope,
   };
+  // A caller bypassing the typed API still cannot persist an ordinary
+  // device. Make every other precondition true, including enrollment and bind.
+  const child = ephemeralChild();
+  const closed = once(child, "close");
+  const directory = mkdtempSync(join(tmpdir(), "sv-ephemeral-"));
+  try {
+    let sequence = 0;
+    async function send(op: string, bytes: Buffer) {
+      const reply = once(child, "message");
+      child.send([++sequence, op, bytes]);
+      const response: unknown = (await reply)[0];
+      assert(Array.isArray(response) && response.length === 2 && response[0] === sequence);
+      const value: unknown = response[1];
+      assert(value === null || Buffer.isBuffer(value));
+      return value;
+    }
+    const key = await send("open", Buffer.alloc(0));
+    assert(key);
+    const transcript = await prepareEnrollment(approved, challenge, keys.with(0, key));
+    const enrollment = Buffer.concat([
+      pin,
+      Buffer.from(approved.roll, "hex"),
+      code,
+      item(transcript, 0),
+    ]);
+    assert.equal((await send("enroll", enrollment))?.length, 3405);
+    assert.deepEqual(await send("bind", Buffer.concat([code, handle])), Buffer.alloc(0));
+    const folder = mkdtempSync(join(directory, "holder-"));
+    const unlock = mkdtempSync(join(directory, "unlock-"));
+    const location = Buffer.concat([randomBytes(32), Buffer.from(folder + "\0" + unlock)]);
+    assert.equal(await send("retain", location), null);
+    assert.deepEqual(readdirSync(folder), []);
+    assert.deepEqual(readdirSync(unlock), []);
+    assert.equal((await send("sign", statement(handle, key)))?.length, 3405);
+  } finally {
+    child.kill();
+    await closed;
+    rmSync(directory, { recursive: true, force: true });
+  }
   const messages = await prepareEnrollment(approved, challenge, keys);
   const own = item(messages, 0);
   const invalid = /Invalid test signing input/;

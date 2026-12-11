@@ -3,14 +3,20 @@
 import { lstat, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { openTestDevice, type TestDevice } from "../../remote/format2/device.ts";
+import {
+  openRetainableTestDevice,
+  openTestDevice,
+  type TestDevice,
+} from "../../remote/format2/device.ts";
 import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
 import { checkDeviceAssignment } from "../../remote/format2/recording.ts";
 import { readOriginalAssignmentInput } from "../../ui/format2-voter/assignment.ts";
 import { answerEnrollment, enrollmentKey } from "./enrollment-files.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
+import { resumeHolderKey, retainHolderKey } from "./holder-key.ts";
 import { runHolderVote } from "./holder-vote.ts";
 
+type Mode = "temporary" | "--keep" | "--resume" | "--recover";
 type Prompt = (question: string) => Promise<string>;
 
 async function enroll(device: TestDevice, prompt: Prompt, signal: AbortSignal) {
@@ -42,7 +48,7 @@ async function handoff(prompt: Prompt) {
   return { file, expected };
 }
 
-async function assignment(prompt: Prompt, scope: EnrollmentScope, publicKey: Uint8Array) {
+async function checkedAssignment(prompt: Prompt, scope: EnrollmentScope, publicKey: Uint8Array) {
   const { file, expected } = await handoff(prompt);
   const { pins, input } = await readOriginalAssignmentInput(file, expected);
   if (pins.definition !== scope.definition || pins.election !== scope.code) throw Error();
@@ -60,7 +66,7 @@ async function bind(
 ) {
   for (;;) {
     try {
-      const { file, expected, handle } = await assignment(prompt, scope, device.publicKey);
+      const { file, expected, handle } = await checkedAssignment(prompt, scope, device.publicKey);
       if ((await prompt("Type bind to approve")) !== "bind") continue;
       signal.throwIfAborted();
       await device.bind(scope.code, handle);
@@ -76,9 +82,11 @@ async function bind(
   }
 }
 
-async function run(folder: string, prompt: Prompt, recover: boolean, signal: AbortSignal) {
+async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSignal) {
   const initial = await privateFolder(folder);
-  if (recover) {
+  if (mode === "--recover" || mode === "--resume") {
+    if (mode === "--resume" && !(await lstat(join(folder, "device.sqlite"))).isFile())
+      throw Error();
     const pending = await lstat(join(folder, "retry.sqlite"));
     if (!pending.isFile()) throw Error();
   } else if ((await readdir(folder)).length) throw Error();
@@ -99,24 +107,51 @@ async function run(folder: string, prompt: Prompt, recover: boolean, signal: Abo
     console.log("Public key " + (await save("enrollment-key.bin", key.bytes)));
     console.log("Public key SHA-256 " + key.digest);
     console.log(
-      "Use independently confirmed codes and digests. Input stays hidden. Keep this terminal open to vote. Type quit to destroy the test key.",
+      mode === "--keep"
+        ? "Keep this terminal open until the key is saved. Confirm codes separately. Keep the unlock folder private and separate from your voting files."
+        : "Use independently confirmed codes and digests. Input stays hidden. Keep this terminal open to vote. Type quit to destroy the test key.",
     );
     const { proof, scope } = await enroll(device, prompt, signal);
     console.log("Enrollment proof " + (await save("enrollment-proof.bin", proof)));
     return bind(device, scope, prompt, signal);
   }
 
-  // Recovery can check or submit a saved packet, never obtain a fresh key.
+  // Keyless recovery never opens the vault, even if retained files exist.
   signal.throwIfAborted();
-  const device = recover ? undefined : await openTestDevice();
+  let device: Pick<TestDevice, "sign" | "close"> | undefined;
   try {
-    const { file, expected } = device ? await provision(device) : await handoff(prompt);
+    let assignment: Awaited<ReturnType<typeof handoff>>;
+    if (mode === "--recover") {
+      assignment = await handoff(prompt);
+    } else if (mode === "--resume") {
+      assignment = await handoff(prompt);
+      const unlockFolder = await prompt("Unlock folder");
+      await checkFolder();
+      device = await resumeHolderKey({ ...assignment, folder, unlockFolder, signal });
+    } else if (mode === "--keep") {
+      const fresh = await openRetainableTestDevice();
+      device = fresh;
+      assignment = await provision(fresh);
+      const unlockFolder = await prompt("Unlock folder");
+      await checkFolder();
+      await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, signal });
+      signal.throwIfAborted();
+      console.log(
+        "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
+      );
+    } else {
+      const fresh = await openTestDevice();
+      device = fresh;
+      assignment = await provision(fresh);
+    }
+    const { file, expected } = assignment;
     const origin = await prompt("Voter site");
     await checkFolder();
     signal.throwIfAborted();
     await runHolderVote({
       signal,
       device,
+      existingSlot: mode !== "temporary",
       file,
       expected,
       folder,
@@ -131,7 +166,7 @@ async function run(folder: string, prompt: Prompt, recover: boolean, signal: Abo
 
 // A tty with no readline output or history keeps pasted values off the screen.
 const quit = Error("quit");
-async function terminal(folder: string, recover: boolean) {
+async function terminal(folder: string, mode: Mode) {
   const input = createInterface({
     input: process.stdin,
     terminal: process.stdin.isTTY,
@@ -163,7 +198,7 @@ async function terminal(folder: string, recover: boolean) {
         if (controller.signal.aborted || line.done || line.value === "quit") throw quit;
         return line.value;
       },
-      recover,
+      mode,
       controller.signal,
     );
   } finally {
@@ -172,22 +207,29 @@ async function terminal(folder: string, recover: boolean) {
 }
 
 process.umask(0o077);
-const recover = process.argv[2] === "--recover";
-const folder = process.argv[recover ? 3 : 2];
+const flag = process.argv[2];
+const mode: Mode =
+  flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
+const folder = process.argv[mode === "temporary" ? 2 : 3];
 if (
-  process.argv.length !== (recover ? 4 : 3) ||
+  process.argv.length !== (mode === "temporary" ? 3 : 4) ||
+  (mode === "temporary" && flag?.startsWith("--")) ||
   !folder ||
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
-  console.error("Usage: node scripts/dev/voter-device.ts [--recover] PRIVATE_FOLDER");
+  console.error(
+    "Usage: node scripts/dev/voter-device.ts [--keep|--resume|--recover] PRIVATE_FOLDER",
+  );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), recover);
+    await terminal(resolve(folder), mode);
   } catch (error) {
     if (error !== quit) {
       console.error(
-        "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.",
+        mode === "--resume"
+          ? "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover."
+          : "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.",
       );
       process.exitCode = 1;
     }

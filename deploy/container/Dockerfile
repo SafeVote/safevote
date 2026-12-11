@@ -70,7 +70,7 @@ COPY scripts ./scripts
 COPY clients/typescript ./clients/typescript
 COPY wasm ./wasm
 COPY ui ./ui
-COPY remote/fields.ts remote/sqlite.ts ./remote/
+COPY remote/fields.ts remote/private-folder.ts remote/sqlite.ts ./remote/
 COPY remote/format2 ./remote/format2
 COPY remote/organizer ./remote/organizer
 COPY deploy/package.json deploy/package-lock.json ./deploy/
@@ -123,6 +123,7 @@ USER node
 RUN --mount=type=bind,from=lean,source=/src/examples/sv2/rehearsal,target=/example \
     test -w /data && test ! -w /app \
  && test -r /app/scripts/dev/organizer-review.ts && test -r /app/deploy/postgres/replay-poll.ts \
+ && test ! -e /app/remote/format2/device-retained-child.ts && test ! -e /app/remote/format2/device-vault.ts \
  && test ! -e /app/remote/format2/store.ts && test ! -e /app/scripts/dev/sqlite-poll.ts \
  && node --input-type=module -e 'import "/app/scripts/dev/poll.ts"; import "/app/deploy/postgres/poll-store.ts"; import "/app/scripts/replay-poll.ts"' \
  && test -r /app/build/organizer-review/index.html \

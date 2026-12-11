@@ -114,23 +114,55 @@ Use two terminals on the same computer for this rehearsal. The voter site listen
 make run-election-with-voter
 ```
 
-**Voter** — after the organizer site starts, open a second terminal in the repository root. Save the folder path for recovery.
+**Voter** — after the organizer site starts, open a second terminal in the repository root. Create an empty private folder and save its path for recovery.
 
 ```sh
-VOTER_DIR="$(mktemp -d)"
+VOTER_DIR="$(mktemp -d "$HOME/safevote-voter.XXXXXX")"
 echo "$VOTER_DIR"
-node scripts/dev/voter-device.ts "$VOTER_DIR"
 ```
+
+Choose **one** way to start.
+
+- **Vote in one sitting.** Run the usual command below. The signing key lasts only while this terminal is running.
+
+  ```sh
+  node scripts/dev/voter-device.ts "$VOTER_DIR"
+  ```
+
+- **Keep the option to pause before signing.** Create a second empty private folder and save its path too. Use separate storage you control for the unlock folder when possible. Neither folder can be inside the other. Use direct paths without symbolic links.
+
+  ```sh
+  UNLOCK_DIR="$(mktemp -d "$HOME/safevote-unlock.XXXXXX")"
+  echo "$UNLOCK_DIR"
+  node scripts/dev/voter-device.ts --keep "$VOTER_DIR"
+  ```
+
+Both options start with the same enrollment steps.
 
 1. **Enroll the key.** After signing in both organizer accounts, the organizer supplies the voter’s public key file and the SHA-256 value confirmed with the voter. Do this before creating the election proposal.
 2. **Check the election.** The registrar reviews and approves the proposal. The organizer presses Enter and gives the voter the enrollment request file. The voter checks the definition, voter list digest and election code against the approved proposal, then enters those three values and the separately confirmed enrollment digest. This digest identifies the exact message to sign. The voter types `enroll` and returns the enrollment proof file. The organizer enters its path.
-3. **Connect the assignment.** When voting starts, the organizer enters `second` to issue the assignment. Enter the private file path and the separately confirmed assignment code in the voter terminal. The terminal checks that the voter list assigns this ballot to your key. If it refuses the file, keep the terminal open and ask the organizer for the correct file and code. When prompted, type `bind`. Paste the printed voter site address including the port. Keep the terminal open until you have a receipt or a saved ballot.
-4. **Vote in the terminal.** Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
-5. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
+3. **Connect the assignment.** When voting starts, the organizer enters `second` to issue the assignment. Enter the private file path and the separately confirmed assignment code in the voter terminal. The terminal checks that the voter list assigns this ballot to your key. If it refuses the file, keep the terminal open and ask the organizer for the correct file and code. When prompted, type `bind`.
+4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. The signer creates `safevote-unlock.bin` there and saves the encrypted signing key in `device.sqlite` in the voter folder. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
+5. **Vote in the terminal.** At **Voter site**, paste the printed address including the port. Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
+6. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
+
+#### Resume before signing
+
+Use this if you chose `--keep` and paused after **Signing key saved** but before signing. If setup stopped earlier, the signing key may never have been saved. Keep the folders and check with the organizer before restarting the rehearsal.
+
+While the poll is running, open a terminal in the repository root and set `VOTER_DIR` to the **original voter folder path** you saved.
+
+```sh
+node scripts/dev/voter-device.ts --resume "$VOTER_DIR"
+```
+
+Enter the original **Private assignment file**, its **Assignment code**, the **Unlock folder** path and the **Voter site** address, in that order. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
+
+**If you already typed `cast` and the terminal stopped**, try [recovering the saved ballot](#recover-a-saved-terminal-ballot) first. The signer marks its one use spent before producing the signature. A crash between that step and saving the signed ballot can leave neither a usable key nor a ballot to resend. If recovery finds no saved ballot and the key cannot resume, keep the files and contact the organizer. Never restore an older copy to try again.
 
 #### Recover a saved terminal ballot
 
-If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code. You can type `quit` while a check is running. This stops local work and retires the temporary key. A ballot already sent may still be recorded.
+If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code. You can type `quit` while a check is running. This stops local work. A ballot already sent may still be recorded.
 
 If `check` finds a signed history that leaves the ballot unconfirmed, you can compare it with a second copy on your device. Choose the command that matches the file you received.
 
@@ -141,15 +173,15 @@ The terminal shows what each record says about your ballot. A signature alone ca
 
 If the histories disagree, keep the second file and the first history saved as `disputed-<id>.sva` in your private folder. Note the first differing position. Contact the organizer before taking further action. Keep the assignment and retry database private.
 
-After closing the terminal, use the same folder path to resume.
+After closing the terminal, set `VOTER_DIR` to the original voter folder path. This command works with either starting option.
 
 ```sh
 node scripts/dev/voter-device.ts --recover "$VOTER_DIR"
 ```
 
-Enter the original assignment file, its code and the voter site address. Recovery can verify the record or resend a saved ballot without a signing key. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
+Enter the original assignment file, its code and the voter site address. **Recovery never opens a signing key or asks for the unlock folder.** It can check the record or resend the exact saved ballot. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
 
-The key lives only while the original process is running. If it exits before saving a ballot, start a new rehearsal. The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
+If you used the ordinary command and quit before saving a ballot, start a new rehearsal. The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
 
 ### Withdraw organizer access
 
@@ -282,7 +314,7 @@ Keep the process running through receipt export and close. The working directory
 
 ## Voter lists and invitations
 
-The registrar chooses a ballot style for each of three test registrations. By default the host creates temporary signing devices for three original keys and one replacement. In the [two-terminal rehearsal](#let-the-second-voter-hold-the-signing-key), the second voter supplies one original key and keeps its signing process. The devices prove possession of their keys during [enrollment](spec/submission-wire.md#enroll-test-public-keys). The approval covers this specific proposal and voter list.
+The registrar chooses a ballot style for each of three test registrations. By default the host creates temporary signing devices for three original keys and one replacement. In the [two-terminal rehearsal](#let-the-second-voter-hold-the-signing-key), the second voter supplies one original public key and controls its signer. The devices prove possession of their keys during [enrollment](spec/submission-wire.md#enroll-test-public-keys). The approval covers this specific proposal and voter list.
 
 The dashboard doesn’t yet support importing a signed roster, checking eligibility, issuing one-use invitations tied to voter accounts or withdrawing a voter. Withdrawing an organizer affects only that role. The poll supports one prearranged key replacement.
 
@@ -290,9 +322,11 @@ The assignment code checks the exact file. Both come from one computer, so anyon
 
 ## Key storage and loss
 
-An organizer passkey signs the account in. A separate voting key signs the encrypted ballot. The computer running each key can ask its [temporary device](../remote/format2/device-child.ts) to sign while the poll is running. The assignment file, receipt and approval journal cannot restore that key.
+An organizer passkey signs the account in. A separate voting key signs the encrypted ballot. By default, closing a [signer process](../remote/format2/device-child.ts) loses its temporary key. The assignment file, receipt and approval journal cannot restore it.
 
-A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the devices alive. Closing the terminal ends them. A [saved terminal ballot](#recover-a-saved-terminal-ballot) can still be checked while the poll runs. If the supervisor loses its own devices during voting, start a new rehearsal. Persistent voter-controlled keys, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
+The second voter can [keep an encrypted key for one signing attempt](#resume-before-signing). Keep both folders private and separate. Share only the public key and enrollment proof with the organizer. Keep the unlock file out of the voter folder and keep both folders out of shared storage. This rehearsal assumes intact local storage. It cannot detect a cloned folder or an old copy restored over the current one, protect against a compromised computer or recover a lost unlock file.
+
+A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the supervisor’s devices alive. Closing the supervisor terminal ends them. A [saved terminal ballot](#recover-a-saved-terminal-ballot) can still be checked while the poll runs. If the supervisor loses its own devices during voting, start a new rehearsal. Long-term device custody, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
 
 ## Authentication and deployment
 

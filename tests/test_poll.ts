@@ -98,6 +98,13 @@ assert.deepEqual(
   [],
   "the poll package cannot include the voter’s terminal",
 );
+assert.deepEqual(
+  readdirSync(join(root, "remote/format2")).filter((name) =>
+    /^device-(retained-child|envelope|vault|unlock)\.ts$/.test(name),
+  ),
+  [],
+  "the poll package cannot include the voter’s key storage",
+);
 for (const name of [
   "sqlite-custody.ts",
   "sqlite-close-custody.ts",

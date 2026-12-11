@@ -556,6 +556,9 @@ format2-operator-test: poll-cli
 	node tests/test_enrollment.ts
 	node tests/test_external_enrollment.ts
 	node tests/test_enrollment_files.ts
+	node tests/test_device_envelope.ts
+	node tests/test_device_unlock.ts
+	node tests/test_device_vault.ts
 	node tests/test_format2_device.ts
 	node tests/test_voter_device.ts
 	node tests/test_pending_roll.ts
@@ -737,6 +740,8 @@ holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_transport.ts
 	node tests/test_holder_retry.ts
 	node tests/test_holder_verify.ts
+	node tests/test_device_resume.ts
+	node tests/test_voter_resume.ts
 	node tests/test_holder_recovery.ts
 	node tests/test_holder_fork.ts
 	node tests/test_holder_draft.ts

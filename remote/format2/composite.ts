@@ -45,6 +45,7 @@ export function signDeviceBallot(
   publicKey: Uint8Array,
   input: Uint8Array,
   keys: Keys,
+  beforeSign?: () => true,
 ): Buffer {
   if (
     !validScope(code) ||
@@ -62,10 +63,19 @@ export function signDeviceBallot(
     ["device-signing-input", "test", code],
     Buffer.concat([handle, publicKey, input]),
     keys,
+    undefined,
+    beforeSign,
   );
 }
 
-function signChecked(kind: Kind, args: string[], input: Uint8Array, keys: Keys, third?: KeyObject) {
+function signChecked(
+  kind: Kind,
+  args: string[],
+  input: Uint8Array,
+  keys: Keys,
+  third?: KeyObject,
+  beforeSign?: () => true,
+) {
   const child = spawnSync(exe, args, {
     env: {},
     input: Buffer.from(input),
@@ -85,6 +95,12 @@ function signChecked(kind: Kind, args: string[], input: Uint8Array, keys: Keys, 
   const mlContext = Buffer.from(ml, "hex");
   const slhContext = slh === "-" ? undefined : Buffer.from(slh, "hex");
   if (!!third !== !!slhContext) throw Error("verifier-failure");
+  // A durable device must commit the spend after Lean validation, before
+  // either private key is used. An async or missing acknowledgement fails.
+  if (beforeSign) {
+    const spent: unknown = beforeSign();
+    if (spent !== true) throw Error("device-refused");
+  }
   const signatures = [
     sign(null, representative, { key: keys.mlDsa, context: mlContext }),
     sign("sha384", representative, { key: keys.p384, dsaEncoding: "ieee-p1363" }),
