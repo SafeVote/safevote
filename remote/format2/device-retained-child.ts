@@ -3,7 +3,7 @@
 import { startDevice } from "./device-child.ts";
 import { sealDevice, unsealDevice } from "./device-envelope.ts";
 import { createUnlock, readUnlock } from "./device-unlock.ts";
-import { consumeVault, createVault, readVault } from "./device-vault.ts";
+import { consumeDevice, readDevice, retainDevice } from "./device-vault.ts";
 
 function location(input: Buffer) {
   if (input.length < 35 || input.length > 32 + 4096 + 1 + 4096) throw Error("device-refused");
@@ -23,9 +23,9 @@ function location(input: Buffer) {
   return { folder, unlockFolder, assignment: input.toString("hex", 0, 32) };
 }
 
-function spendOnce(folder: string, envelope: Buffer) {
+function spendOnce(folder: string, unlockFolder: string, envelope: Buffer) {
   return (): true => {
-    consumeVault(folder, envelope);
+    consumeDevice(folder, unlockFolder, envelope);
     return true;
   };
 }
@@ -43,15 +43,18 @@ startDevice({
     } finally {
       unlock.fill(0);
     }
-    createVault(folder, envelope);
-    return spendOnce(folder, envelope);
+    retainDevice(folder, unlockFolder, envelope);
+    return spendOnce(folder, unlockFolder, envelope);
   },
   async resume(input) {
     const { folder, unlockFolder, assignment } = location(input);
-    const envelope = readVault(folder);
+    const envelope = readDevice(folder, unlockFolder);
     const unlock = await readUnlock(folder, unlockFolder);
     try {
-      return { ...unsealDevice(envelope, assignment, unlock), spend: spendOnce(folder, envelope) };
+      return {
+        ...unsealDevice(envelope, assignment, unlock),
+        spend: spendOnce(folder, unlockFolder, envelope),
+      };
     } finally {
       unlock.fill(0);
     }

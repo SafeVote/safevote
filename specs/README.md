@@ -17,6 +17,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
+| [device-grants.qnt](device-grants.qnt) | [Two commits before the key call](#two-commits-before-the-key-call) across the voter and unlock folders | One already enrolled envelope, two openers and valid messages. Each SQLite commit is atomic. No cryptography or independent storage guarantee. |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
 | [admission-signer.qnt](admission-signer.qnt) | [Signing a supervised admission](#signing-a-supervised-admission) with one signer file bound to the pending reservation | One writer generation, one exact request and two keys. Authentication, verification and the freshness of custody are assumptions. |
 | [append-winner.qnt](append-winner.qnt) | [Saving the first verified witness reply](#saving-the-first-verified-witness-reply) in [reservation custody](../remote/format2/reservation-custody.ts) before primary commit | One original writer, one reservation, two outstanding calls and one possible handoff. Verification and authentication are inputs. |
@@ -53,6 +54,7 @@ Each file describes its assumptions. The models include the following failures.
 | Model | Failure actions |
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
+| deviceGrants | Two openers may read the same envelope. Either can stop between the two spends. An old unspent copy of one folder may return, even while another opener is active. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
 | admissionSigner | Two callers can compete to open a signer or claim the same key. The signer can stop during a call, lose a local commit or lose the complete reply before the recorder saves it. A fence can arrive while the key is in use. |
 | appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
@@ -105,9 +107,25 @@ The [release model](release.qnt) follows one election through normal approval, f
 
 The model treats identities as authenticated and evidence as exact values. It assumes the retained copy survives independently. Voting history is represented by a small set of markers. These checks apply to the proposed process. The [retention model](#retaining-witnessed-histories) examines the storage protocol separately.
 
+### Two commits before the key call
+
+The [retained device](../remote/format2/device-retained-child.ts) needs the encrypted key in the voter folder and a matching grant in the unlock folder. After message validation, [`consumeDevice`](../remote/format2/device-vault.ts) rereads the encrypted key. It spends the unlock grant first, then the device grant. Each transaction compares the expected bytes and commits separately. Both must succeed before the key call.
+
+If all processes stop between commits, the encrypted key may still be present. The spent unlock grant blocks a new opener. Neither file repairs the other. Restoring the old unlock folder at this point can allow a **first** signature. Once both grants have committed, restoring either folder alone cannot allow a second one.
+
+The [model](device-grants.qnt) lets either folder roll back repeatedly while the same other folder stays intact throughout. In `competingTest` two openers spend the unlock grant after a restore, but only one spends the device grant. In `successiveTest` a second signature becomes possible even when the two restores happen separately and a voter tries to reopen unsuccessfully between them. At least one fixed folder must therefore remain protected against rollback for the entire lifetime of the key. Separate paths alone give no such guarantee.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `oneGrant`, `oneCall`, `spentMarker` | At most one opener completes both spends and at most one key call starts. At least one spent marker survives a completed grant. |
+| `orderedSpends`, `gapBlocks` | Counters stop at two. Key calls cannot outnumber device spends, and device spends cannot outnumber unlock spends. After a restart in the gap, the first grant stays blocked while the spent unlock marker survives. |
+| `bothRequired` | Even in the rollback control, a second completed grant requires a restore of each folder. |
+
+The ten scenarios start with one matching pair. They assume correct message and envelope checks, and replace only whole files between operations. The [storage tests](../tests/test_device_vault.ts) interrupt the first commit. The [device tests](../tests/test_device_resume.ts) exercise pre-opened copies and a restored voter folder.
+
 ### Restarting a voter’s terminal
 
-Two terminals can open the same [test vault](../remote/format2/device-vault.ts) before either signs. Each holds a different reviewed ballot. After the [device](../remote/format2/device-child.ts) checks the message, it compares the encrypted key with the stored copy and marks the slot spent in one transaction. Only the winner can sign, and only after that transaction commits. An invalid message fails before the claim. The same open device can then check a corrected message.
+Two terminals can open the same [test vault](../remote/format2/device-vault.ts) before either signs. Each holds a different reviewed ballot. This model treats the [two commits](#two-commits-before-the-key-call) as a single successful claim and follows the packet through recovery. An invalid message fails before the claim. The same open [device](../remote/format2/device-child.ts) can then check a corrected message.
 
 The [model](voter-signing.qnt) separates three ways a restart can go.
 
@@ -125,7 +143,7 @@ Suppose two recovery terminals have already read the packet. The first finds the
 | `savedBeforeSend`, `exactRetry` | Every transmission and recording matches the first durably saved packet, even after another reader clears it. |
 | `receiptFirst` | A receipt matches the recorded packet. Clearing a saved packet requires that exact receipt. |
 
-The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring an older vault can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
+The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring the entire grant can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
 
 ### Signing a supervised admission
 
@@ -654,7 +672,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 31 files define 357 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 32 files define 367 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -663,6 +681,7 @@ Random walks from a fixed seed. None violated an invariant.
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
+| `deviceGrants` | `step` | 1000 | 40 | 6 |
 | `voterSigning` | `step` | 1000 | 40 | 8 |
 | `admissionSigner` | `stepAdmission` | 1000 | 40 | 14 |
 | `appendWinner` | `step` | 1000 | 30 | 6 |
@@ -704,6 +723,8 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
 | `release` | `step` | 525 | All 6 |
+| `deviceGrants` | `step` | 246 | All 6 |
+| `deviceGrants` | `stepRestore` | 722 | `orderedSpends`, `gapBlocks`, `bothRequired` |
 | `voterSigning` | `step` | 78 | All 8 |
 | `voterSigning` | `stepLate` | 324 | `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
 | `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
@@ -841,6 +862,7 @@ These are searched for, and the check fails if one is not found.
 
 | Assumption removed | Relation | What is reached |
 | --- | --- | --- |
+| Protect one folder throughout | `stepRestore` of deviceGrants | In `doubleUse`, restoring both original grants lets a second signing operation start. |
 | Spend before calling the key | `stepLate` of voterSigning | `unspentSignature` leaves an unused vault after signing. `doubleUse` invokes the key twice. |
 | Compare and spend in one transaction | `stepSplit` of voterSigning | In `doubleUse`, both openers rely on their earlier view of the unused slot and sign. |
 | Preserve the spent marker | `stepRestore` of voterSigning | In `doubleUse`, restoring an unused vault after a crash permits another signature. |
@@ -961,6 +983,7 @@ node tests/test_revision_rival.ts
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
+node specs/check.ts verify device-grants # separate unlock and device commits
 node specs/check.ts verify voter-signing # one-use key and keyless retry
 node specs/check.ts verify admission-signer # supervised grants through acknowledgment
 node specs/check.ts verify append-winner # save a verified note before primary commit
@@ -972,7 +995,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 123 exhaustive checks and 129 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 125 exhaustive checks and 130 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

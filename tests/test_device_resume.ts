@@ -2,7 +2,15 @@
 // device and two restarted children against the same local grant per voter.
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
@@ -36,14 +44,16 @@ function storage() {
   return [mkdtempSync(join(root, "holder-")), mkdtempSync(join(root, "unlock-"))] as const;
 }
 function privateFiles([folder, unlock]: readonly [string, string]) {
-  for (const [path, name] of [
-    [folder, "device.sqlite"],
-    [unlock, "safevote-unlock.bin"],
+  for (const [path, names] of [
+    [folder, ["device.sqlite"]],
+    [unlock, ["safevote-unlock.bin", "unlock-grant.sqlite"]],
   ] as const) {
-    assert.deepEqual(readdirSync(path), [name]);
-    const info = lstatSync(join(path, name));
-    assert(info.isFile());
-    assert.equal(info.mode & 0o077, 0);
+    assert.deepEqual(readdirSync(path).toSorted(), names);
+    for (const name of names) {
+      const info = lstatSync(join(path, name));
+      assert(info.isFile());
+      assert.equal(info.mode & 0o077, 0);
+    }
   }
 }
 
@@ -97,9 +107,28 @@ try {
     await assert.rejects(primary.sign(message), invalid);
     await primary.retain(...a, first.digest);
     privateFiles(a);
+    // A valid unlock key cannot substitute for a missing or unrelated grant.
+    const grant = join(a[1], "unlock-grant.sqlite");
+    const saved = join(root, "saved-grant");
+    renameSync(grant, saved);
+    await assert.rejects(own(resumeTestDevice(...a, first.digest)), refused);
+    copyFileSync(join(b[1], "unlock-grant.sqlite"), grant);
+    await assert.rejects(own(resumeTestDevice(...a, first.digest)), refused);
+    renameSync(saved, grant);
+
+    // Both copies open before approval. Only the unlock-side grant is shared.
+    const clone = mkdtempSync(join(root, "cloned-"));
+    copyFileSync(join(a[0], "device.sqlite"), join(clone, "device.sqlite"));
     const peer = await own(resumeTestDevice(...a, first.digest));
+    const otherCopy = await own(resumeTestDevice(clone, a[1], first.digest));
     const signature = await primary.sign(message);
     await assert.rejects(peer.sign(message), invalid);
+    await assert.rejects(otherCopy.sign(message), invalid);
+    assert.throws(() => readVault(a[0]), /device-vault-spent/);
+    // The losing clone is an intact pre-signing backup. Restoring it cannot
+    // authorize a new session against the already spent unlock folder.
+    copyFileSync(join(clone, "device.sqlite"), join(a[0], "device.sqlite"));
+    assert.deepEqual(readVault(a[0]), readVault(clone));
     await assert.rejects(primary.sign(message), invalid);
     await assert.rejects(primary.retain(...unused, first.digest), refused);
     return signature;
@@ -146,5 +175,5 @@ try {
   rmSync(root, { recursive: true, force: true });
 }
 console.log(
-  "Original and restarted voter devices each spent one grant. Lean verified both ballots.",
+  "Lean verified both ballots. A pre-opened clone and a restored device could not sign again.",
 );

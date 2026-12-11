@@ -73,6 +73,7 @@ const clockSafety = [
   "exactCommit",
   "noLateAdmission",
 ];
+const deviceGrantSafety = ["orderedSpends", "gapBlocks", "bothRequired"];
 const voterSigningSafety = [
   "oneGrant",
   "oneSignature",
@@ -880,6 +881,20 @@ const relations: Relation[] = [
     enumerate: ["retention"],
   },
   {
+    file: "device-grants",
+    step: "step",
+    holds: [...deviceGrantSafety, "oneGrant", "oneCall", "spentMarker"],
+    simulate: ["deviceGrants", 1000, 40],
+    enumerate: ["deviceGrants"],
+  },
+  {
+    file: "device-grants",
+    step: "stepRestore",
+    holds: deviceGrantSafety,
+    reaches: ["doubleUse"],
+    enumerate: ["deviceGrants"],
+  },
+  {
     file: "voter-signing",
     step: "step",
     holds: voterSigningSafety,
@@ -1219,6 +1234,7 @@ const tests = [
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["voter-signing", "voterSigning"],
+  ["device-grants", "deviceGrants"],
   ["append-winner", "appendWinner"],
   ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
@@ -1240,6 +1256,7 @@ const groups: [string[], string[], string[]] = [
     "frozen-count-handoff",
     "append-winner",
     "voter-signing",
+    "device-grants",
     "signer-provisioning",
     "count-prefix-ack",
     "guarded-close",

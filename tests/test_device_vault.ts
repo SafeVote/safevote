@@ -1,6 +1,7 @@
 // Only opaque synthetic bytes enter these storage tests.
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -20,7 +21,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { consumeVault, createVault, readVault } from "../remote/format2/device-vault.ts";
+import {
+  consumeDevice,
+  consumeVault,
+  createVault,
+  readDevice,
+  readVault,
+  retainDevice,
+} from "../remote/format2/device-vault.ts";
 import { killAtCommit } from "./recorder-crash.ts";
 
 const envelope = Buffer.from([0, 17, 0, 254]);
@@ -105,6 +113,42 @@ function interrupted(folder: string, point: "before" | "after") {
   lost(folder);
 }
 
+function interruptedGrant(folder: string, unlock: string, point: "before" | "after") {
+  retainDevice(folder, unlock, envelope);
+  const path = join(unlock, "unlock-grant.sqlite");
+  assert.equal(lstatSync(path).mode & 0o777, 0o600);
+  function marker() {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      return db.prepare("SELECT hex(digest) AS value FROM vault WHERE id=1").get()?.["value"];
+    } finally {
+      db.close();
+    }
+  }
+  assert.equal(marker(), hash("sha256", envelope).toUpperCase());
+  const result = spawnSync(process.execPath, [script, point, folder, unlock], {
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, "SIGKILL", result.stderr);
+  assert.equal(result.stdout, point);
+  // Neither kill has reached the voter-side write. Only a crash before
+  // the first COMMIT permits a new attempt with these two stores.
+  assert.deepEqual(readVault(folder), envelope);
+  if (point === "before") {
+    assert.deepEqual(readDevice(folder, unlock), envelope);
+    consumeDevice(folder, unlock, envelope);
+    lost(folder);
+  } else {
+    assert.throws(() => readDevice(folder, unlock), spent);
+    assert.throws(() => consumeDevice(folder, unlock, envelope), spent);
+    assert.throws(() => retainDevice(folder, unlock, envelope), invalid);
+    assert.deepEqual(readVault(folder), envelope);
+  }
+  assert.equal(marker(), "");
+}
+
 function boundaries(folder: string) {
   const path = join(folder, "device.sqlite");
   assert.throws(() => readVault(folder), invalid);
@@ -181,7 +225,7 @@ function damage(folder: string, sql: string) {
   assert.throws(() => createVault(folder, envelope), invalid);
 }
 
-const [action, directory] = process.argv.slice(2);
+const [action, directory, unlock] = process.argv.slice(2);
 if (action === "race" && directory) {
   const copy = readVault(directory);
   assert.deepEqual(copy, envelope);
@@ -198,12 +242,16 @@ if (action === "race" && directory) {
   process.send?.("ready");
 } else if ((action === "before" || action === "after") && directory) {
   killAtCommit(action, (db) => {
-    if (db.prepare("SELECT envelope FROM vault WHERE id=1").get()?.["envelope"] !== null)
+    if (unlock && db.prepare("PRAGMA application_id").get()?.["application_id"] !== 0x53565547)
+      return undefined;
+    const column = unlock ? "digest" : "envelope";
+    if (db.prepare(`SELECT ${column} FROM vault WHERE id=1`).get()?.[column] !== null)
       return undefined;
     assert.equal(db.prepare("PRAGMA synchronous").get()?.["synchronous"], 2);
     return action;
   });
-  consumeVault(directory, envelope);
+  if (unlock) consumeDevice(directory, unlock, envelope);
+  else consumeVault(directory, envelope);
   assert.fail("missed commit");
 } else {
   const base = mkdtempSync(join(tmpdir(), "safevote-device-vault-"));
@@ -217,6 +265,7 @@ if (action === "race" && directory) {
     filesystem(folder("files"));
     damage(folder("version"), "PRAGMA user_version=2");
     damage(folder("application"), "PRAGMA application_id=0");
+    damage(folder("single-grant"), "PRAGMA application_id=0x53564456");
     damage(folder("empty"), "DELETE FROM vault");
     damage(folder("extra"), "INSERT INTO vault VALUES(2,NULL)");
     damage(folder("length"), "UPDATE vault SET envelope=zeroblob(16385)");
@@ -226,7 +275,10 @@ if (action === "race" && directory) {
     );
     await compete(folder("race"));
     await duringCommit(folder("commit"));
-    for (const point of ["before", "after"] as const) interrupted(folder(point), point);
+    for (const point of ["before", "after"] as const) {
+      interrupted(folder(point), point);
+      interruptedGrant(folder("voter-" + point), folder("unlock-" + point), point);
+    }
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

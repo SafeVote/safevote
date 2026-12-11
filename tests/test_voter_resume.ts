@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { hash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -21,7 +22,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
-import { consumeVault, readVault } from "../remote/format2/device-vault.ts";
+import { consumeDevice, readVault } from "../remote/format2/device-vault.ts";
 import { freshTestProposal } from "../remote/format2/enrollment.ts";
 import { beginEnrollment } from "../remote/format2/enrollment-proof.ts";
 import type { Recording } from "../remote/format2/recording.ts";
@@ -224,7 +225,8 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
       "enrollment-proof.bin",
       "retry.sqlite",
     ]);
-    assert.deepEqual(readdirSync(unlock), [unlockName]);
+    const grant = "unlock-grant.sqlite";
+    assert.deepEqual(readdirSync(unlock).toSorted(), [unlockName, grant]);
     assert((await readRetry()) === undefined);
     if (scenario === "resume") {
       await refuse((p) => resume(p, refreshed));
@@ -234,6 +236,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
       assert.equal(other.length, 32);
       other.writeUInt8(other.readUInt8() ^ 1);
       writeFileSync(join(wrong, unlockName), other, { mode: 0o600 });
+      copyFileSync(join(unlock, grant), join(wrong, grant));
       await refuse((p) => resume(p, assignment, wrong));
       for (const name of ["device.sqlite", "retry.sqlite"]) {
         renameSync(join(folder, name), join(root, name));
@@ -301,7 +304,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
       if (scenario === "spent-before-save") {
         // Model the gap after the vault commit and before a signed packet
         // reaches retry.sqlite. A restart cannot infer whether signing ran.
-        consumeVault(folder, readVault(folder));
+        consumeDevice(folder, unlock, readVault(folder));
         await refuse(resume);
         await recoveryError(empty);
         assert.throws(() => readVault(folder), /device-vault-spent/);

@@ -86,6 +86,7 @@ const allowed = new Map<string, readonly string[]>([
   [
     "remote/format2/device-vault.ts",
     [
+      "node:crypto",
       "node:fs",
       "node:path",
       "remote/format2/count-signer-checkpoint.ts",
