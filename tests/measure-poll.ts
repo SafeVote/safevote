@@ -4,6 +4,7 @@
 // --new N --arrivals MS offers distinct ballots independently of completion.
 // Or use --new N --profile to time sequential service admission stages.
 // Use --new N --uploads for two concurrent cast bodies under the same byte budget.
+// --new 8 --mixed-full also completes the two large uploads as invalid ballots.
 // --new 8 --mixed synchronizes the last valid ballot with five damaged submissions.
 // SV_LOAD_MEMORY=1 adds cumulative supervisor RSS high-water marks.
 // Run after make poll-cli wasm with lake and Node on PATH. The
@@ -637,6 +638,7 @@ function receiptTimes(rows: readonly ReceiptTiming[]) {
 }
 
 interface MixedSample {
+  full: boolean;
   diagnostic: (kind: "beginMixed" | "finishMixed") => Promise<unknown>;
   children: () => Promise<number>;
   measuring: boolean;
@@ -646,15 +648,17 @@ interface MixedSample {
 }
 
 // Seven earlier admissions give both independent checks real history. Fill
-// the byte and request budgets before releasing just the six final bytes.
+// the byte and request budgets before releasing the final bytes together.
 // Only cast bodies from this local synthetic election enter the verifier.
 async function mixedWave(
-  { open, send, cast }: ReturnType<typeof loopback>,
+  { open, send, cast, totals }: ReturnType<typeof loopback>,
   latest: Head,
   current: Reply,
   submission: Buffer,
   meter: MixedSample,
+  sample?: () => Record<string, number>,
 ) {
+  const before = { ...totals };
   const valid = cast(latest, submission);
   const bytes = 32 * 1024 * 1024;
   const heldBytes = bytes / 2 - 3 * valid.length;
@@ -673,7 +677,19 @@ async function mixedWave(
     return stream;
   }
   try {
-    await Promise.all([stage(heldBytes, "{"), stage(heldBytes, "{")]);
+    // Replace the two held streams with canonical JSON of exactly the
+    // same length. Eight equal envelopes leave a multiple of eight bytes
+    // for base64, split evenly between the two invalid submissions.
+    const large = await Promise.all(
+      [0, 1].map(async (fill) => {
+        if (!meter.full) return stage(heldBytes, "{");
+        const length = (3 * (heldBytes - cast(latest, Buffer.alloc(0)).length)) / 4;
+        assert(Number.isInteger(length) && length > 0 && length <= 16 * 1024 * 1024);
+        const body = cast(latest, Buffer.alloc(length, fill));
+        assert.equal(body.length, heldBytes);
+        return stage(heldBytes, body.slice(0, -1));
+      }),
+    );
     const bad = await Promise.all(
       Array.from({ length: 5 }, async (_, i) => {
         const packet = Buffer.from(submission);
@@ -690,9 +706,10 @@ async function mixedWave(
     const good = await stage(valid.length, valid.slice(0, -1));
     const headBusyMs = busy(await send());
     assert((await meter.diagnostic("beginMixed")) === true);
+    const finish = meter.full && sample ? pollInterval(sample) : undefined;
     const started = performance.now();
     meter.measuring = true;
-    const wave = [...bad, good];
+    const wave = meter.full ? [...large, ...bad, good] : [...bad, good];
     const replies = wave.map(({ reply }) =>
       reply.then((r) => ({ ...r, ms: performance.now() - started })),
     );
@@ -700,19 +717,33 @@ async function mixedWave(
     const settled = await Promise.all(replies);
     meter.measuring = false;
     const elapsedMs = round(performance.now() - started);
-    const winner = item(settled, 5);
-    assert(winner.status === 200);
-    const refused = settled.slice(0, 5);
+    const pollCgroup = finish?.();
+    const winner = item(settled, wave.length - 1);
+    const outcomes = {
+      completedBodies: settled.length,
+      accepted200: totals.cast200 - before.cast200,
+      refused422: totals.refused422 - before.refused422,
+      busy503: totals.busy503 - before.busy503,
+    };
+    const refused = settled.slice(0, -1);
+    assert(
+      winner.status === 200 && refused.every((r) => r.status === 422),
+      "Unexpected mixed wave " + JSON.stringify(outcomes),
+    );
     for (const r of refused) rejected(r);
     const cleanup = performance.now();
-    const preparations = checkedPreparations(await meter.diagnostic("finishMixed"));
+    const preparations = checkedPreparations(
+      await meter.diagnostic("finishMixed"),
+      meter.full ? 8 : 6,
+    );
     const remainingChildren = await meter.children();
     assert(remainingChildren === 0 && meter.samples > 0, "Incomplete mixed trial");
     return {
       winner,
       report: {
         reservedBytes: bytes,
-        heldUploads: 2,
+        heldUploads: meter.full ? 0 : 2,
+        ...(meter.full && { pollCgroup, ...outcomes }),
         byteBusyMs,
         headBusyMs,
         elapsedMs,
@@ -885,7 +916,14 @@ async function growing(
   let mixedWaveReport;
   if (mixed) {
     const ballot = item(remaining, 0);
-    const { winner, report } = await mixedWave(client, latest, current, ballot.submission, mixed);
+    const { winner, report } = await mixedWave(
+      client,
+      latest,
+      current,
+      ballot.submission,
+      mixed,
+      sample,
+    );
     await accept(latest, ballot, winner);
     mixedWaveReport = {
       ...report,
@@ -929,7 +967,7 @@ async function growing(
   const refusals = {
     refused409: refused409 - conflicts.length,
     ...other,
-    refused422: other.refused422 - (mixed ? 5 : 0),
+    refused422: other.refused422 - (mixedWaveReport?.rejected.completed ?? 0),
     busy503: other.busy503 - (schedule?.busy503 ?? 0) - (mixed ? 2 : 0),
   };
   // A duplicate before and after disconnect, and one 422 per large upload plus the altered cast.
@@ -1010,7 +1048,7 @@ export function pollWorkload(args: readonly string[]):
       race?: number;
       profile?: true;
       uploads?: true;
-      mixed?: true;
+      mixed?: true | "full";
       intervalMs?: number;
     }
   | { workers: number; rounds: number; rate: number | undefined } {
@@ -1023,7 +1061,7 @@ export function pollWorkload(args: readonly string[]):
   const profiling = flag === "--profile";
   const uploads = flag === "--uploads";
   const arrivals = flag === "--arrivals";
-  const mixed = flag === "--mixed";
+  const mixed = flag === "--mixed-full" ? "full" : flag === "--mixed";
   if (
     fresh
       ? !upTo100.test(batches) ||
@@ -1046,7 +1084,7 @@ export function pollWorkload(args: readonly string[]):
         extra.length
   )
     throw Error(
-      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads | --arrivals <250..5000 ms, up to 24 voters> | --mixed (8 voters)], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads | --arrivals <250..5000 ms, up to 24 voters> | --mixed | --mixed-full (8 voters)], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   return fresh
     ? {
@@ -1054,7 +1092,7 @@ export function pollWorkload(args: readonly string[]):
         ...(racing && { race: Number(frequency) }),
         ...(profiling && { profile: true }),
         ...(uploads && { uploads: true }),
-        ...(mixed && { mixed: true }),
+        ...(mixed && { mixed }),
         ...(arrivals && { intervalMs: Number(frequency) }),
       }
     : {
@@ -1085,7 +1123,7 @@ export async function measurePoll(
     [
       ...(postgres ? ["--postgres"] : []),
       ...(profiling ? ["--profile"] : []),
-      ...(fresh && workload.mixed ? ["--mixed"] : []),
+      ...(fresh && workload.mixed ? [workload.mixed === "full" ? "--mixed-full" : "--mixed"] : []),
       ...(fresh && workload.intervalMs ? ["--arrivals"] : []),
       ...(memoryEnabled ? ["--memory"] : []),
       ...(fresh ? ["--new", String(count)] : []),
@@ -1153,6 +1191,7 @@ export async function measurePoll(
     const mixed: MixedSample | undefined =
       fresh && workload.mixed
         ? {
+            full: workload.mixed === "full",
             diagnostic,
             children: async () => (await memory(fixture.pid, undefined, false)).poll.processes - 1,
             measuring: false,

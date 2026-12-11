@@ -230,6 +230,92 @@ for (const backend of ["sqlite", "postgres"]) {
       activeLimit: { disconnected: 8 },
       recovery: { refused: 0, retryMs: 4, headMs: 1, elapsedMs: 5 },
     };
+    if (workload === "8") {
+      const times = { completed: 7, p50Ms: 2, p95Ms: 3, maxMs: 3 };
+      const preparations = {
+        started: 8,
+        ready: 5,
+        dispatched: 1,
+        closed: 8,
+        peakOpen: 6,
+        sumLifetimeMs: 9,
+        sumCloseMs: 1,
+      };
+      const wave = {
+        heldUploads: 0,
+        reservedBytes: 32 * 1024 * 1024,
+        completedBodies: 8,
+        accepted200: 1,
+        refused422: 7,
+        busy503: 2,
+        rejected: times,
+        byteBusyMs: 1,
+        headBusyMs: 1,
+        validMs: 4,
+        elapsedMs: 5,
+        headMs: 1,
+        processSamples: 3,
+        peakChildren: 10,
+        peakTreeBytes: 2048,
+        remainingChildren: 0,
+        cleanupCheckMs: 1,
+        preparations,
+        ordinary: { cast: times, head: times, elapsedMs: 30 },
+        pollCgroup: { ...result.pollCgroup, cpuUsec: 100 },
+      };
+      const mixed = {
+        ...base,
+        supervisorMaxRssBytes,
+        newBallots: { ...result, mixedWave: wave },
+        admissionSignerStorage: { files: 8, logicalBytes: 8 * 12288, fileChanges: 56 },
+        pollCgroupBeforeShutdown: {
+          ...usage,
+          memoryMaxEvents: 0,
+          oomEvents: 0,
+          oomKills: 0,
+          taskMaxEvents: 0,
+        },
+        probes: { ...uploaded.probes, refused422: 2 },
+        activeLimit: uploaded.activeLimit,
+        recovery: uploaded.recovery,
+      };
+      checkPollLoad(mixed, backend, "8-mixed");
+      for (const other of ["8", "16-mixed", "8-uploads"])
+        assert.throws(() => checkPollLoad(mixed, backend, other));
+      for (const change of [
+        { heldUploads: 2 },
+        { reservedBytes: wave.reservedBytes - 1 },
+        { completedBodies: 6 },
+        { accepted200: 0 },
+        { refused422: 6 },
+        { busy503: 1 },
+        { remainingChildren: 1 },
+        { processSamples: 0 },
+        { peakChildren: 0 },
+        { private: true },
+        { preparations: { ...preparations, dispatched: 2 } },
+        { rejected: { ...times, completed: 5 } },
+        { ordinary: { ...wave.ordinary, cast: { ...times, completed: 8 } } },
+        { pollCgroup: { ...wave.pollCgroup, cpuUsec: 0 } },
+        { pollCgroup: { ...wave.pollCgroup, cpuUsec: Number.MAX_SAFE_INTEGER } },
+      ])
+        assert.throws(() =>
+          checkPollLoad(
+            { ...mixed, newBallots: { ...result, mixedWave: { ...wave, ...change } } },
+            backend,
+            "8-mixed",
+          ),
+        );
+      for (const change of [
+        { admissionSignerStorage: undefined },
+        { recovery: undefined },
+        { activeLimit: {} },
+        { probes: uploaded.probes },
+        { newBallots: result },
+        { pollCgroupBeforeShutdown: usage },
+      ])
+        assert.throws(() => checkPollLoad({ ...mixed, ...change }, backend, "8-mixed"));
+    }
     const report = uploadMode ? uploaded : profileMode ? profiled : base;
     checkPollLoad(report, backend, workload); // Older report without signer storage.
     const storage = { files: count, logicalBytes: count * 12288, fileChanges: count * 7 };

@@ -1,6 +1,7 @@
 // Only publish a completed, quota-measured run of the requested workload.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { checkedPreparations } from "./measure-poll-mixed.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 
@@ -82,6 +83,68 @@ function checkSupervisorMemory(raw: unknown) {
   }
 }
 
+function durationMs(value: unknown) {
+  assert(typeof value === "number" && Number.isFinite(value) && value >= 0);
+  return value;
+}
+
+function checkRecovery(report: Record<string, unknown>, refusals: number) {
+  const recovery = fieldsOf(report["recovery"]);
+  const refused = recovery["refused"];
+  assert(typeof refused === "number" && Number.isInteger(refused) && refused >= 0 && refused <= 3);
+  const probes = fieldsOf(report["probes"]);
+  assert.equal(probes["exactDuplicates"], 2);
+  assert.equal(probes["refused409"], 1);
+  assert.equal(probes["refused422"], refusals);
+  assert.equal(probes["busy503"], 3 + refused);
+  assert.equal(fieldsOf(report["activeLimit"])["disconnected"], 8);
+  for (const key of ["retryMs", "headMs", "elapsedMs"]) durationMs(recovery[key]);
+}
+
+function checkMixed(report: Record<string, unknown>, result: Record<string, unknown>) {
+  const wave = fieldsOf(result["mixedWave"]);
+  assert.equal(Object.keys(result).length, 4);
+  assert.equal(Object.keys(wave).length, 20);
+  assert.equal(wave["reservedBytes"], 32 * 1024 * 1024);
+  assert.equal(wave["heldUploads"], 0);
+  assert.equal(wave["completedBodies"], 8);
+  assert.equal(wave["accepted200"], 1);
+  assert.equal(wave["refused422"], 7);
+  assert.equal(wave["busy503"], 2);
+  assert.equal(wave["remainingChildren"], 0);
+  for (const key of ["peakChildren", "peakTreeBytes", "processSamples"]) {
+    const n = wave[key];
+    assert(typeof n === "number" && Number.isSafeInteger(n) && n > 0);
+  }
+  const elapsed = durationMs(wave["elapsedMs"]);
+  assert(elapsed > 0 && durationMs(wave["validMs"]) <= elapsed);
+  for (const key of ["byteBusyMs", "headBusyMs", "headMs", "cleanupCheckMs"]) durationMs(wave[key]);
+  const ordinary = fieldsOf(wave["ordinary"]);
+  assert.equal(Object.keys(ordinary).length, 3);
+  const before = durationMs(ordinary["elapsedMs"]);
+  for (const [raw, limit] of [
+    [wave["rejected"], elapsed],
+    [ordinary["cast"], before],
+    [ordinary["head"], before],
+  ] as const) {
+    const times = fieldsOf(raw);
+    assert.equal(Object.keys(times).length, 4);
+    assert.equal(times["completed"], 7);
+    assert(
+      durationMs(times["p50Ms"]) <= durationMs(times["p95Ms"]) &&
+        durationMs(times["maxMs"]) <= limit,
+    );
+    assert.equal(times["p95Ms"], times["maxMs"]);
+  }
+  checkedPreparations(wave["preparations"], 8);
+  checkedStorage(report["admissionSignerStorage"], 8);
+  checkRecovery(report, 2);
+  const group = fieldsOf(wave["pollCgroup"]);
+  assert.equal(Object.keys(group).length, 8);
+  assert(typeof group["cpuUsec"] === "number" && group["cpuUsec"] > 0);
+  return group;
+}
+
 function checkUploads(report: Record<string, unknown>, peak: number) {
   assert(!("byteLimit" in report));
   const uploads = fieldsOf(report["concurrentUploads"]);
@@ -97,24 +160,8 @@ function checkUploads(report: Record<string, unknown>, peak: number) {
       bytes >= cap - 6 &&
       bytes <= cap,
   );
-  const recovery = fieldsOf(report["recovery"]);
-  const refused = recovery["refused"];
-  assert(typeof refused === "number" && Number.isInteger(refused) && refused >= 0 && refused <= 3);
-  const probes = fieldsOf(report["probes"]);
-  assert.equal(probes["exactDuplicates"], 2);
-  assert.equal(probes["refused409"], 1);
-  assert.equal(probes["refused422"], 3);
-  assert.equal(probes["busy503"], 3 + refused);
-  assert.equal(fieldsOf(report["activeLimit"])["disconnected"], 8);
-  for (const ms of [
-    uploads["busyMs"],
-    uploads["headMs"],
-    uploads["refusalMs"],
-    recovery["retryMs"],
-    recovery["headMs"],
-    recovery["elapsedMs"],
-  ])
-    assert(typeof ms === "number" && Number.isFinite(ms) && ms >= 0);
+  checkRecovery(report, 3);
+  for (const key of ["busyMs", "headMs", "refusalMs"]) durationMs(uploads[key]);
   const group = fieldsOf(uploads["pollCgroup"]);
   const before = group["beforePeakBytes"],
     after = group["afterPeakBytes"];
@@ -255,7 +302,7 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown, intervalMs
 
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
   assert.match(backend, /^(sqlite|postgres)$/);
-  assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|24-arrivals(?:-2s)?)$/);
+  assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|8-mixed|24-arrivals(?:-2s)?)$/);
   const [count, mode] = workload.split("-");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
@@ -263,8 +310,7 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   if ("admissionSignerStorage" in report)
     checkedStorage(report["admissionSignerStorage"], Number(count));
   const result = fieldsOf(report["newBallots"]);
-  // The local mixed trial times seven ordinary casts and a separate wave.
-  assert(!("mixedWave" in result));
+  if (mode !== "mixed") assert(!("mixedWave" in result));
   assert.equal(result["accepted"], Number(count));
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
@@ -274,7 +320,7 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   else assert(!("arrivals" in result) && !("pendingSlots" in report));
   if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
   else assert(!("admissionProfile" in report));
-  if (mode === "profile" || mode === "uploads")
+  if (mode === "profile" || mode === "uploads" || mode === "mixed")
     checkSupervisorMemory(report["supervisorMaxRssBytes"]);
   else assert(!("supervisorMaxRssBytes" in report));
   if (mode !== "uploads") assert(!("concurrentUploads" in report));
@@ -282,7 +328,17 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   const timed = fieldsOf(result["pollCgroup"]);
   const peak = lifetime["peakMemoryBytes"];
   assert(typeof peak === "number" && Number.isSafeInteger(peak) && peak > 0);
-  const uploads = mode === "uploads" ? checkUploads(report, peak) : undefined;
+  const extra =
+    mode === "uploads"
+      ? checkUploads(report, peak)
+      : mode === "mixed"
+        ? checkMixed(report, result)
+        : undefined;
+  if (mode === "mixed") {
+    assert(peak <= 2 * 1024 ** 3);
+    for (const key of ["memoryMaxEvents", "oomEvents", "oomKills", "taskMaxEvents"])
+      assert.equal(lifetime[key], 0);
+  }
   for (const key of [
     "cpuUsec",
     "periods",
@@ -297,9 +353,9 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
       total = lifetime[key];
     assert(typeof delta === "number" && Number.isSafeInteger(delta) && delta >= 0, key);
     assert(typeof total === "number" && Number.isSafeInteger(total) && total >= delta, key);
-    if (uploads) {
-      // Admission and upload samples are disjoint parts of one lifetime.
-      const probe = uploads[key];
+    if (extra) {
+      // The ordinary admissions and the extra wave have disjoint intervals.
+      const probe = extra[key];
       assert(
         typeof probe === "number" &&
           Number.isSafeInteger(probe) &&

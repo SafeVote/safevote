@@ -109,9 +109,11 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       { ...checkpointKeys, intake: track("intake"), witness: track("witness") },
     );
     try {
-      const mixed = process.argv.includes("--mixed")
-        ? measurePreparations(poll.witness)
-        : undefined;
+      const full = process.argv.includes("--mixed-full");
+      const mixed =
+        full || process.argv.includes("--mixed")
+          ? measurePreparations(poll.witness, undefined, full ? 8 : 6)
+          : undefined;
       const { voter } = electionService(poll.store, mixed?.witness ?? poll.witness);
       const site = await startVoterServer({
         pins,

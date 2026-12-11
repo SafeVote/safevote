@@ -17,6 +17,7 @@ interface PreparationReport {
 export function measurePreparations(
   original: Witness,
   now: () => number = () => performance.now(),
+  expected: 6 | 8 = 6,
 ): { witness: Witness; begin(): void; finish(): PreparationReport } {
   let enabled = false;
   let started = 0,
@@ -61,7 +62,7 @@ export function measurePreparations(
       enabled = true;
     },
     finish() {
-      assert(enabled && started === 6 && closed === started && dispatched === 1);
+      assert(enabled && started === expected && closed === started && dispatched === 1);
       enabled = false;
       return {
         started,
@@ -76,10 +77,13 @@ export function measurePreparations(
   };
 }
 
-export function checkedPreparations(raw: unknown): PreparationReport {
+export function checkedPreparations(raw: unknown, expected: 6 | 8 = 6): PreparationReport {
   const row = fieldsOf(raw);
   const { started, ready, dispatched, closed, peakOpen, sumLifetimeMs, sumCloseMs } = row;
-  assert(Object.keys(row).length === 7 && started === 6 && dispatched === 1 && closed === started);
+  assert(typeof started === "number" && typeof closed === "number");
+  assert(
+    Object.keys(row).length === 7 && started === expected && dispatched === 1 && closed === started,
+  );
   for (const n of [ready, peakOpen])
     assert(typeof n === "number" && Number.isInteger(n) && n > 0 && n <= started);
   assert(typeof ready === "number" && typeof peakOpen === "number" && peakOpen > 1);

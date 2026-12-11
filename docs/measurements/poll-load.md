@@ -308,6 +308,15 @@ held uploads. The normal receipt, final tracker order, exact retry, storage
 and disconnect checks still run. The extra refusals belong to
 `newBallots.mixedWave` and are excluded from `probes`.
 
+For the [Linux quota check](../open-work.md#arith-09), choose `8-mixed`
+in the container rehearsal. Its `--new 8 --mixed-full` variant completes
+both large uploads too. The driver checks seven refused bodies, two busy
+probes and one successful cast. All eight preparation handles must close
+and only one may dispatch a signature. The report separates CPU and
+resource counters for this wave from those for the seven prior admissions.
+The checker requires all eight receipts, successful recovery and no
+remaining verification children.
+
 These 11 December 2026 samples used the service at `cfe5f403`, Node 24.24.0
 and PostgreSQL 17.12 on a shared 18-core Apple silicon Mac. The reports
 identify the same native verifier. Each run verified all eight receipts.
