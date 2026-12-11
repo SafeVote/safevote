@@ -128,10 +128,12 @@ private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p 
       exact bounds.1.1.1.2
   · cases ok
 
-theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
+/-- Every ballot-style shape is an actual member of the declaration,
+    including its id and dimensions, regardless of the display order. -/
+theorem parse_shape_sources {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (ok : parse caps mode value = .ok e) :
-    (∀ c ∈ e.contests, c.canonical.Nodup) ∧
-      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape caps.options shape := by
+    (∀ c ∈ e.contests, c.canonical.Nodup ∧ IntegerShape caps.options c.shape) ∧
+      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, ∃ c ∈ e.contests, c.shape = shape := by
   unfold parse at ok
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   conv at ok => lhs; whnf
@@ -152,11 +154,22 @@ theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
       obtain ⟨_, found⟩ := parsed_member contests hc
       obtain ⟨names, dims⟩ := contest_shape found
       exact ⟨names, { dims with width := Nat.le_trans dims.width (policy_options settings) }⟩
-    refine ⟨fun c hc => (valid c hc).1, ?_⟩
+    refine ⟨valid, ?_⟩
     intro s hs
     obtain ⟨_, found⟩ := parsed_member styles hs
-    exact style_forall (P := IntegerShape caps.options) found fun c hc => (valid c hc).2
+    exact style_forall (P := fun shape => ∃ c ∈ cs, c.shape = shape) found
+      fun c hc => ⟨c, hc, rfl⟩
   · cases ok
+
+theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
+    (ok : parse caps mode value = .ok e) :
+    (∀ c ∈ e.contests, c.canonical.Nodup) ∧
+      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape caps.options shape := by
+  obtain ⟨valid, sources⟩ := parse_shape_sources ok
+  refine ⟨fun c hc => (valid c hc).1, ?_⟩
+  intro s hs shape present
+  obtain ⟨c, hc, rfl⟩ := sources s hs shape present
+  exact (valid c hc).2
 
 theorem parse_marks {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (ok : parse caps mode value = .ok e) :

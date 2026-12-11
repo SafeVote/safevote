@@ -224,7 +224,6 @@ private theorem counted_mark {final : Bytes} {i j nonce bit : Nat}
     (r : Pending.Checked pin code y s)
     (counted : r.FinalDisposition x final .counted)
     (tally : TallyReport.read .test pin code final = .ok f)
-    (declared : shape.id ∈ Tally.declared f.definition)
     (atPart : s.ballot.body.parts[i]? = some part)
     (ref : r.header.parts.val[i]? = some (shape.id, digest part))
     (bound : BallotPart.bind shape (digest part) part =
@@ -237,7 +236,13 @@ private theorem counted_mark {final : Bytes} {i j nonce bit : Nat}
   have selected := sel.mp rfl
   rw [← pos] at location
   rcases registered_or_collision (f := f) r listed location ref with ⟨attached, style⟩ | collision
-  · have present : shape.id ∈ f.tally.results.map Tally.Result.contest := by
+  · have declared : shape.id ∈ Tally.declared f.definition := by
+      obtain ⟨a, _, slot⟩ := style
+      obtain ⟨actual, member, named⟩ := List.mem_map.mp (List.mem_of_getElem? slot)
+      obtain ⟨c, hc, source⟩ := (Definition.parse_shape_sources f.definition.parsed).2
+        a.registration.style a.registration.listed actual member
+      exact List.mem_map.mpr ⟨c, hc, (congrArg ContestShape.id source).trans named⟩
+    have present : shape.id ∈ f.tally.results.map Tally.Result.contest := by
       rw [← List.count_pos_iff, f.tally.once, ite_eq_left declared]
       exact Nat.zero_lt_one
     obtain ⟨out, member, name⟩ := List.mem_map.mp present
@@ -262,10 +267,80 @@ private theorem counted_mark {final : Bytes} {i j nonce bit : Nat}
 namespace DraftPresentation
 open DraftBallot
 
-/-- From the named request and successful worker finish to the published
-    total in an ordinary, consistent counted result. Require the same joint
-    key and a contest declared in that final definition. No opening of the
-    reviewed ciphertext, group membership or style lookup is assumed. -/
+/-- Compare the actual preimages of the independently authenticated election code.
+    Ceremony attachments need not be identical across the two packets. -/
+private theorem key_collision {handle : Digest}
+    {v : AdmissionReport.Checked .test pin code x false} {credential : Bytes}
+    (a : AuthenticatedDraft.Authorized v handle credential)
+    (different : a.snapshot.key ≠ f.closed.admitted.result.keys.joint) :
+    Log.Collide a.request.history.keyInput
+      (ElectionContext.keysInput
+        (ElectionContext.roll (ElectionContext.definition pin) (digest f.base.snapshot.rollHead))
+        f.closed.admitted.result.digest f.closed.admitted.result.keys) := by
+  have same := a.bound.1.trans f.closed.admitted.pins.2.2.symm
+  exact ⟨fun equal => different (ElectionContext.keysInput_fixes equal).2.2.2,
+    Subtype.mk.inj same⟩
+
+/-- The supplied pins suffice. The final registration determines the declared
+    contest on the intact-attachment branch. Different joint keys require
+    distinct election-code inputs that actually hash to the same digest. -/
+theorem Position.reviewed_total_pinned {handle : Digest}
+    {v : AdmissionReport.Checked .test pin code x false} {credential : Bytes}
+    {a : AuthenticatedDraft.Authorized v handle credential}
+    {i : Nat} {shape : ContestShape} {c : Definition.Contest} {id : Token}
+    {request : DraftSelection.Request} {raw : Bytes} {seed : Nonce.Seed}
+    (p : Position c id) (accepted : DraftSelection.packet a request = .ok raw)
+    {m : DraftChoices.Mapped a raw} (resolved : DraftChoices.resolve a raw = .ok m)
+    (row : a.style.ballot.contests[i]? = some shape)
+    (active : (AuthenticatedDraft.current v).contests.find?
+      (fun t => t.shape.id == shape.id) = some c)
+    {d : Reviewed a.snapshot Audit.work}
+    (made : AuthenticatedDraft.prepare a seed m.marks = .ok d)
+    {token : DraftSession.Token} {w : Void IO.RealWorld}
+    {definition election evidence signature : Bytes}
+    (taken : DraftSession.TookReview (a := a) token w d)
+    {submission admission final : Bytes}
+    (routed : DraftMemory.finishRoute (PrivateDraft.finish token definition election evidence signature w).val =
+      some (.ok submission))
+    (saved : SubmissionWire.read submission = .ok s.ballot)
+    (checked : Pending.Checked pin code y s)
+    (position : s.position = v.timeline.checkpoint.checkpoint.size)
+    (root : s.root.val = v.timeline.checkpoint.checkpoint.root)
+    (hit : Pending.classify y s = .exact)
+    (read : AdmissionWire.read admission = .ok y)
+    (compared : Dispute.verify pin code s.position s.tracker checked.header.revision admission final =
+      .ok ⟨.consistent, .counted, none⟩)
+    (tally : TallyReport.read .test pin code final = .ok f) :
+    let binding := BallotHeader.binding a.snapshot.binding.amendment checked.header
+    let ctx : Nonce.Context := ⟨seed, binding.digest, shape.id⟩
+    let nonce := Nonce.derive .int4096 ctx (.enc p.index.toUInt64)
+    ∃ r : ChoiceWire.Contest, ∃ part,
+      request.rows.find? (fun t => t.contestId == shape.id) = some r ∧
+      s.ballot.body.parts[i]? = some part ∧
+      checked.header.parts.val[i]? = some (shape.id, digest part) ∧
+      ((a.snapshot.key = f.closed.admitted.result.keys.joint ∧
+        f.IncludesMark s shape.id part p.index nonce.val (if id ∈ r.selected.val then 1 else 0)) ∨
+       (a.snapshot.key ≠ f.closed.admitted.result.keys.joint ∧
+        Log.Collide a.request.history.keyInput
+          (ElectionContext.keysInput
+            (ElectionContext.roll (ElectionContext.definition pin) (digest f.base.snapshot.rollHead))
+            f.closed.admitted.result.digest f.closed.admitted.result.keys))) := by
+  obtain ⟨out, _, body, _, header, counted, _, _, _, r, part, cols, proofs, limits, _, _,
+    choice, atPart, ref, _, bound, _, marked, _⟩ :=
+    p.final_response accepted resolved row active made taken routed saved checked position root
+      hit read compared
+  have attached := (congrArg (fun b : LockedLog.Earlier => b.parts[i]?) body).trans atPart
+  have reference := (congrArg (fun h : BallotHeader => h.parts.val[i]?) header).trans ref
+  refine ⟨r, part, choice, attached, reference, ?_⟩
+  by_cases joint : a.snapshot.key = f.closed.admitted.result.keys.joint
+  · refine .inl ⟨joint, ?_⟩
+    rw [header]
+    rw [joint] at marked
+    exact counted_mark checked counted tally attached reference bound marked
+  · exact .inr ⟨joint, key_collision a joint⟩
+
+/-- Same-key specialization preserving the original interface. The declared
+    contest premise is redundant by the registered-style check above. -/
 theorem Position.reviewed_total {handle : Digest}
     {v : AdmissionReport.Checked .test pin code x false} {credential : Bytes}
     {a : AuthenticatedDraft.Authorized v handle credential}
@@ -293,7 +368,7 @@ theorem Position.reviewed_total {handle : Digest}
     (compared : Dispute.verify pin code s.position s.tracker checked.header.revision admission final =
       .ok ⟨.consistent, .counted, none⟩)
     (tally : TallyReport.read .test pin code final = .ok f)
-    (declared : shape.id ∈ Tally.declared f.definition)
+    (_declared : shape.id ∈ Tally.declared f.definition)
     (joint : a.snapshot.key = f.closed.admitted.result.keys.joint) :
     let binding := BallotHeader.binding a.snapshot.binding.amendment checked.header
     let ctx : Nonce.Context := ⟨seed, binding.digest, shape.id⟩
@@ -303,16 +378,10 @@ theorem Position.reviewed_total {handle : Digest}
       s.ballot.body.parts[i]? = some part ∧
       checked.header.parts.val[i]? = some (shape.id, digest part) ∧
       f.IncludesMark s shape.id part p.index nonce.val (if id ∈ r.selected.val then 1 else 0) := by
-  obtain ⟨out, _, body, _, header, counted, _, _, _, r, part, cols, proofs, limits, _, _,
-    choice, atPart, ref, _, bound, _, marked, _⟩ :=
-    p.final_response accepted resolved row active made taken routed saved checked position root
-      hit read compared
-  have attached := (congrArg (fun b : LockedLog.Earlier => b.parts[i]?) body).trans atPart
-  have reference := (congrArg (fun h : BallotHeader => h.parts.val[i]?) header).trans ref
-  refine ⟨r, part, choice, attached, reference, ?_⟩
-  rw [header]
-  rw [joint] at marked
-  exact counted_mark checked counted tally declared attached reference bound marked
+  obtain ⟨r, part, choice, attached, reference, result⟩ :=
+    p.reviewed_total_pinned accepted resolved row active made taken routed saved checked
+      position root hit read compared tally
+  exact ⟨r, part, choice, attached, reference, (result.resolve_right fun h => h.1 joint).2⟩
 
 end DraftPresentation
 end SafeVote.Format2
