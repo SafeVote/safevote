@@ -87,6 +87,7 @@ function Pick(
 function HistoryPicker(props: Localized & { state: State; actions: VoterActions }): JSX.Element {
   const t = translator(props);
   const observerFailed = () => props.state.observer === "unavailable";
+  const observerOnly = () => props.state.recordingCheck === "unavailable";
   const failed = () =>
     !observerFailed() &&
     (props.state.comparison === "unavailable" || !!props.state.comparisonFailed);
@@ -103,21 +104,23 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
   }
   return (
     <div class="voter-file border-t border-border pt-4">
-      <Pick
-        messages={props.messages}
-        id="compare-history"
-        hint={failed() ? "compare-error compare-help" : "compare-help"}
-        invalid={failed()}
-        choose={(file) => props.actions.compareHistory(file)}
-      />
-      <p class="voter-note" id="compare-help">
-        {t("compareHelp")}
-      </p>
-      <Show when={failed()}>
-        <p id="compare-error" role="alert" data-testid="comparison-unavailable">
-          {t("compareUnavailable")}
-          <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
+      <Show when={!observerOnly()}>
+        <Pick
+          messages={props.messages}
+          id="compare-history"
+          hint={failed() ? "compare-error compare-help" : "compare-help"}
+          invalid={failed()}
+          choose={(file) => props.actions.compareHistory(file)}
+        />
+        <p class="voter-note" id="compare-help">
+          {t("compareHelp")}
         </p>
+        <Show when={failed()}>
+          <p id="compare-error" role="alert" data-testid="comparison-unavailable">
+            {t("compareUnavailable")}
+            <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
+          </p>
+        </Show>
       </Show>
       <details
         class="mt-2"
@@ -127,9 +130,12 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
         }}
       >
         <summary class="py-2" data-testid="observer-options">
-          {t("observerOptions")}
+          {observerOnly() ? t("observerOnlyOptions") : t("observerOptions")}
         </summary>
         <div class="voter-file pt-2">
+          <Show when={observerOnly()}>
+            <p>{t("observerOnlyHelp")}</p>
+          </Show>
           <p id="observer-help">{t("observerHelp")}</p>
           <Show when={observerFailed()}>
             <p
@@ -189,6 +195,24 @@ function comparisonOf(state: State) {
   return state.comparison === "unavailable" ? undefined : state.comparison;
 }
 
+function ObserverResult(
+  props: Localized & { status: NonNullable<State["observerOnly"]>["recency"] },
+): JSX.Element {
+  const t = translator(props);
+  return (
+    <div id="observer-result" data-testid="observer-authenticated" class="grid gap-2">
+      <p>{t("observerVerified")}</p>
+      <p>
+        <strong data-testid={`observer-${props.status}`}>
+          {t(`observer.${props.status}` as const)}
+        </strong>{" "}
+        {t("observerWindow")}
+      </p>
+      <p>{t("observerLimits")}</p>
+    </div>
+  );
+}
+
 function Findings(props: Localized & { state: State }): JSX.Element {
   const t = translator(props);
   const comparison = () => comparisonOf(props.state);
@@ -232,18 +256,7 @@ function Findings(props: Localized & { state: State }): JSX.Element {
               </span>
             </Show>
             <Show keyed when={freshness()} fallback={<p>{t("compareLimits")}</p>}>
-              {(status) => (
-                <div id="observer-result" data-testid="observer-authenticated" class="grid gap-2">
-                  <p>{t("observerVerified")}</p>
-                  <p>
-                    <strong data-testid={`observer-${status}`}>
-                      {t(`observer.${status}` as const)}
-                    </strong>{" "}
-                    {t("observerWindow")}
-                  </p>
-                  <p>{t("observerLimits")}</p>
-                </div>
-              )}
+              {(status) => <ObserverResult messages={props.messages} status={status} />}
             </Show>
           </div>
         )}
@@ -531,12 +544,7 @@ export function Voter(
               <Button variant="outline" data-testid="retry" onClick={() => props.actions.retry()}>
                 {t("retry")}
               </Button>
-              <Show
-                when={
-                  props.state.recordingCheck === "pending" ||
-                  props.state.recordingCheck === "occupied"
-                }
-              >
+              <Show when={props.state.recordingCheck}>
                 <HistoryPicker
                   messages={props.messages}
                   state={props.state}
@@ -545,7 +553,30 @@ export function Voter(
               </Show>
             </Match>
             <Match when={phase() === "conflict"}>
-              <Findings messages={props.messages} state={props.state} />
+              <Show
+                keyed
+                when={props.state.observerOnly}
+                fallback={<Findings messages={props.messages} state={props.state} />}
+              >
+                {(result) => (
+                  <div class="voter-answer">
+                    <h2
+                      id="comparison-result"
+                      data-testid="observer-only"
+                      tabIndex={-1}
+                      aria-describedby="observer-finding observer-result"
+                    >
+                      {t("observerOnlyHeading")}
+                    </h2>
+                    <output id="observer-finding" data-testid={`observer-only-${result.finding}`}>
+                      {result.finding === "pending"
+                        ? t("original.pending")
+                        : t(`conflict.${result.finding}` as const)}
+                    </output>
+                    <ObserverResult messages={props.messages} status={result.recency} />
+                  </div>
+                )}
+              </Show>
               <p>{t("conflictHelp")}</p>
               <p class="voter-warning">{t("conflictKeep")}</p>
               <Show when={comparisonOf(props.state)}>
@@ -590,7 +621,9 @@ export function Voter(
                   </div>
                 </details>
               </Show>
-              <Show when={comparisonOf(props.state)?.relation !== "fork"}>
+              <Show
+                when={!props.state.observerOnly && comparisonOf(props.state)?.relation !== "fork"}
+              >
                 <HistoryPicker
                   messages={props.messages}
                   state={props.state}

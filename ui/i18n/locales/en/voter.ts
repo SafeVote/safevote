@@ -59,6 +59,10 @@ export const en = {
   "compare-history": "Compare another record (optional)",
   compareHelp:
     "Choose a witnessed voting history (.sva) you obtained separately. This comparison runs on your device and sends nothing.",
+  observerOnlyOptions: "Check a signed copy from an observer",
+  observerOnlyHelp:
+    "You can check your saved ballot against this file without contacting the voting service. A successful check opens a review and keeps your ballot saved.",
+  observerOnlyHeading: "What the observer’s copy shows",
   observerOptions: "Compare an observer’s signed record",
   observerHelp:
     "Get the observer code through a trusted channel separate from the file. Paste the code first, then choose the signed file.",

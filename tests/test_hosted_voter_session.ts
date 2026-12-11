@@ -910,6 +910,94 @@ const observerBytes = Buffer.concat([
   sample.evidence,
 ]);
 const observerFile = new File([observerBytes], "observer.svj");
+
+// If the service check fails, an authenticated observer can still supply
+// evidence. Even an exact entry on that branch is not a service receipt.
+async function withoutService() {
+  const run = harness();
+  run.saved.set(file, structuredClone(packet));
+  run.actions.open(file, digest);
+  await setImmediate();
+  run.actions.compareObserver(observerFile, digest);
+  assert(!run.events.includes("observer"));
+  run.host.failure = "current";
+  run.actions.checkRecording();
+  await setImmediate();
+  delete run.host.failure;
+  assert.equal(run.current().recordingCheck, "unavailable");
+  run.actions.compareHistory(otherFile);
+  assert.deepEqual(run.histories, []);
+  return run;
+}
+
+for (const finding of ["pending", "exact", "unresolved", "changed", "seen", "displaced"] as const) {
+  const run = await withoutService();
+  const before = run.events.length;
+  run.host.status = finding === "exact" || finding === "pending" ? finding : "occupied";
+  if (finding === "pending") run.host.reportedHead = head;
+  else if (finding !== "exact") run.host.resolution = finding;
+  const recency = finding === "exact" ? "outside-window" : "recent";
+  run.host.assessment = recency;
+  run.actions.compareObserver(observerFile, digest);
+  await setImmediate();
+  assert.deepEqual(run.current(), {
+    ...run.screens[0],
+    phase: "conflict",
+    observerOnly: { finding, recency },
+  });
+  assert.deepEqual(
+    run.authentications[0]?.[0],
+    structuredClone({ pin: sample.pin, code: sample.code }),
+  );
+  assert.deepEqual(run.host.verified, new Uint8Array(sample.evidence));
+  assert.deepEqual(run.checks, [structuredClone(packet)]);
+  run.actions.retry();
+  run.actions.checkRecording();
+  run.actions.compareObserver(observerFile, digest);
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.events.slice(before), ["observer", "authenticate", "verify", "close:test"]);
+  assertPrivate(run);
+  run.borrowed.forEach(cleared);
+  run.owned.forEach(released);
+  run.actions.reset();
+  assert.deepEqual(run.current(), run.screens[0]);
+}
+for (const problem of ["authenticate", "verify", "wrong-position", "wrong-revision"] as const) {
+  const run = await withoutService();
+  const before = run.current();
+  run.host.failure = problem;
+  run.actions.compareObserver(observerFile, digest);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...before, observer: "unavailable" });
+  if (problem === "authenticate") assert.deepEqual(run.checks, []);
+  assertPrivate(run);
+  // An explicit new service check can still confirm and clear this packet.
+  delete run.host.failure;
+  run.host.reportedHead = advanced;
+  run.host.currentReply = { head: advanced, history: sample.changedEvidence };
+  run.actions.checkRecording();
+  await setImmediate();
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.current().observer, undefined);
+  assert.equal(run.saved.size, 0);
+}
+for (const stage of ["observer", "authenticate", "verify"] as const) {
+  const run = await withoutService();
+  run.pauseAt(stage);
+  run.actions.compareObserver(observerFile, digest);
+  await setImmediate();
+  assert.equal(run.events.at(-1), stage);
+  run.actions.reset();
+  const count = run.events.length;
+  run.gate.resolve();
+  await setImmediate();
+  assert.equal(run.events.length, count);
+  assert.deepEqual(run.current(), run.screens[0]);
+  assertPrivate(run);
+  run.borrowed.forEach(cleared);
+  run.owned.forEach(released);
+}
+
 {
   const run = await checkedRecord("pending", "authenticate");
   const padded = Buffer.concat([Buffer.of(99), observerBytes, Buffer.of(99)]);

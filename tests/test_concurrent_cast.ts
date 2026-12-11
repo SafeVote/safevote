@@ -663,6 +663,57 @@ async function race(
         note,
       );
       await review("changed", changed, changed.position + 1);
+
+      // No service baseline. A separately signed copy contains the exact
+      // ballot on another branch, so it cannot settle the live recording.
+      const independent = await admitSaved(opening.history);
+      const observer = observerFixture(pins, independent.history, "2001-01-01T00:00:00Z");
+      await delayed.open();
+      await first.route(origin + "/api/head", (route) => route.abort(), { times: 1 });
+      await checkRecord();
+      await first.locator('output[data-check="unavailable"]').waitFor();
+      await first.context().setOffline(true);
+      const before = networkRequests;
+      const writes = await watchRetryWrites(first);
+      assert.equal(await first.getByTestId("compare-history").count(), 0);
+      await first.getByTestId("observer-options").click();
+      const code = first.getByTestId("observer-code");
+      await code.fill("0".repeat(64));
+      await upload(first, "compare-observer", observer.bundle);
+      await first.getByTestId("observer-unavailable").waitFor();
+      await focused("observer-code");
+      assert.equal(await code.inputValue(), "");
+      assert(await first.getByTestId("check-recording").isVisible());
+      await code.fill(observer.code);
+      await upload(first, "compare-observer", observer.bundle);
+      await first.getByTestId("observer-only-exact").waitFor();
+      await focused("observer-only");
+      assert(await first.getByTestId("observer-outside-window").isVisible());
+      for (const id of [
+        "check-recording",
+        "retry",
+        "receipt",
+        "tracker",
+        "checkpoint-options",
+        "prepare",
+        "signature",
+        "fork-options",
+        "observer-options",
+      ])
+        assert.equal(await first.getByTestId(id).count(), 0);
+      await checkPage(first, "signed observer copy without service");
+      await switchLanguage(first, "es", "conflict");
+      assert.equal(
+        await first.getByTestId("observer-only").innerText(),
+        voterCatalogues.es.observerOnlyHeading,
+      );
+      await first.getByTestId("reset").click();
+      await first.getByTestId("assignment").waitFor();
+      assert.equal(await first.getByTestId("observer-only").count(), 0);
+      assert.equal(networkRequests, before);
+      assert.deepEqual(await writes.jsonValue(), []);
+      await writes.dispose();
+      await first.context().setOffline(false);
     }
     assert.deepEqual(await savedDigest(first), encrypted);
     assert(await second.getByTestId("receipt").isVisible());

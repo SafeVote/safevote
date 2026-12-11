@@ -48,6 +48,10 @@ export interface State {
       };
   comparisonFailed?: true;
   observer?: ObserverRecency | "unavailable";
+  observerOnly?: {
+    recency: ObserverRecency;
+    finding: "pending" | "exact" | PendingReport["resolution"];
+  };
   recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
@@ -376,7 +380,19 @@ export function voterSession(
   function compare(file: File, observer?: { code: string }) {
     const base = baseline;
     const saved = pending;
-    if (!base || !saved || (state.phase !== "retry" && state.phase !== "conflict")) return;
+    if (!saved || (state.phase !== "retry" && state.phase !== "conflict")) return;
+    // After a failed service check, only the browser's signed observer
+    // import is available. Neither a raw file nor the assignment is a
+    // substitute for an authenticated service baseline.
+    const independent =
+      !ports.holder &&
+      observer &&
+      state.phase === "retry" &&
+      state.recordingCheck === "unavailable";
+    const scope = base?.input ?? (independent ? active?.input : undefined);
+    if (!scope) return;
+    const { pin, code } = scope;
+    const revision = expectedRevision;
     const previous = state;
     run(async (epoch) => {
       try {
@@ -394,7 +410,6 @@ export function voterSession(
             input.packet,
           );
           // Keep the signed ballot private to the subsequent local comparison.
-          const { pin, code } = base.input;
           assessment = await ports.client.assessObserverHistory(
             { pin: new Uint8Array(pin), code: new Uint8Array(code) },
             packet,
@@ -408,6 +423,20 @@ export function voterSession(
           history = new Uint8Array(copy);
         }
         if (generation !== epoch) return;
+        if (!base) {
+          check(assessment && revision !== undefined);
+          // Inspect a single observer copy without entering confirm(), which
+          // can issue a receipt and delete a packet on a service match.
+          const report = await verifyCopy(saved, (copy) =>
+            ports.client.checkPending({ pin, code, evidence: history }, copy),
+          );
+          if (generation !== epoch) return;
+          check(report.position === saved.head.size && report.revision === revision);
+          const finding = report.status === "occupied" ? report.resolution : report.status;
+          discard();
+          set({ ...initial, phase: "conflict", observerOnly: { recency: assessment, finding } });
+          return;
+        }
         const pair = await verifyCopy(saved, (copy) =>
           ports.client.checkPendingPair(structuredClone(base.input), copy, history),
         );
@@ -450,6 +479,10 @@ export function voterSession(
         });
       } catch {
         if (generation !== epoch) return;
+        if (!base) {
+          set({ ...previous, observer: "unavailable" });
+          return;
+        }
         const failed: State =
           previous.comparison && previous.comparison !== "unavailable"
             ? { ...previous, comparisonFailed: true }

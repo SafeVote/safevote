@@ -43,10 +43,16 @@ On **Recording unconfirmed**, choose **Check the record**. Your browser sends on
 | **Ballot recorded** | The exact signed ballot appears at the expected position. Save your receipt. |
 | The record ends just before the expected position | Choose **Retry the same ballot** to resend the original without signing again. A newer copy of the record might already include it. |
 | A different entry appears at that position and the screen still says **Recording unconfirmed** | Keep your saved ballot and contact the organizer. This check couldn’t establish what happened to your ballot. |
-| The check couldn’t finish | Try **Check the record** again. If it keeps failing, contact the organizer. |
+| The check couldn’t finish | Try **Check the record** again or [check an observer’s copy](#if-the-service-check-cant-finish). |
 | **Your saved ballot needs review** | [Read the finding and keep your saved ballot](#if-your-saved-ballot-needs-review). |
 
 A message about voting hours can’t tell you whether an earlier attempt arrived. You can still check the record. Ask the organizer for help before preparing another ballot if you lose access to the saved one.
+
+### If the service check can’t finish
+
+With the page still open, choose **Check a signed copy from an observer**. Get the observer code through a trusted channel separate from the file. Paste the code and select the signed `.svj` file. The check runs on your device without contacting the voting service.
+
+The result describes that one copy. Even if it shows your exact ballot, it can’t tell you whether the voting service has the same record. Keep the file private. Choose **Close and keep my saved ballot** and reopen your assignment to check the service again. An observer check never issues a receipt or clears the saved ballot.
 
 ### Compare another record
 
