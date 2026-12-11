@@ -58,6 +58,11 @@ CREATE TABLE sv_format2.frozen (
   code text COLLATE "C" NOT NULL,
   size integer NOT NULL,
   root text COLLATE "C" NOT NULL CHECK (root ~ '^[0-9a-f]{64}$'),
+  close_id text COLLATE "C",
+  history_digest text COLLATE "C",
+  CHECK ((close_id IS NULL AND history_digest IS NULL) OR
+         (close_id IS NOT NULL AND history_digest IS NOT NULL AND
+          close_id ~ '^[0-9a-f]{64}$' AND history_digest ~ '^[0-9a-f]{64}$')),
   PRIMARY KEY (tenant,definition,code),
   FOREIGN KEY (tenant,definition,code,size) REFERENCES sv_format2.history
 );
@@ -252,6 +257,74 @@ BEGIN
   locked := sv_format2.lock_election(d,c);
   IF locked.custody IS DISTINCT FROM 'ordinary'
     THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
+  -- A mixed restore can pair an ordinary election with a guarded freeze.
+  -- Never add an ordinary close stage to an independently bound journal.
+  IF EXISTS (SELECT FROM sv_format2.frozen WHERE tenant=session_user AND definition=d AND code=c
+             AND (close_id IS NOT NULL OR history_digest IS NOT NULL))
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  INSERT INTO sv_format2.journal(definition,code,stage,request,response) VALUES(d,c,st,req,reply);
+END
+$$;
+
+-- Private helper. Both writer operations take the same election lock and
+-- recheck the exact bytes pinned at binding, without resampling the clock.
+CREATE FUNCTION sv_format2.guarded_head(d text, c text, n integer, r text,
+                                        custody_id text, ledger_id text, binding boolean)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election; latest record; marker sv_format2.frozen;
+BEGIN
+  locked := sv_format2.lock_election(d,c);
+  IF locked.custody = 'ordinary' OR locked.custody IS DISTINCT FROM custody_id
+     OR ledger_id IS NULL OR ledger_id !~ '^[0-9a-f]{64}$'
+     OR (locked.closes IS NOT NULL AND locked.high < locked.closes)
+     OR EXISTS (SELECT FROM sv_format2.slots
+                WHERE tenant=session_user AND definition=d AND code=c AND note IS NULL)
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  SELECT size,root,encode(sha256(history),'hex') AS digest INTO latest FROM sv_format2.history
+    WHERE tenant=session_user AND definition=d AND code=c ORDER BY size DESC LIMIT 1;
+  SELECT * INTO marker FROM sv_format2.frozen WHERE tenant=session_user AND definition=d AND code=c;
+  IF NOT FOUND OR marker.size IS DISTINCT FROM n OR marker.root IS DISTINCT FROM r
+     OR latest.size IS DISTINCT FROM n OR latest.root IS DISTINCT FROM r
+     OR ((NOT binding OR marker.close_id IS NOT NULL) AND
+         (marker.close_id IS DISTINCT FROM ledger_id OR marker.history_digest IS DISTINCT FROM latest.digest))
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  RETURN latest.digest;
+END
+$$;
+
+-- The supervisor authorizes a fresh independent ledger first. A retry may
+-- only confirm the identical binding before the first journal insertion.
+CREATE FUNCTION sv_format2.bind_guarded(d text, c text, n integer, r text,
+                                        custody_id text, ledger_id text, digest text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+  IF sv_format2.guarded_head(d,c,n,r,custody_id,ledger_id,true) IS DISTINCT FROM digest
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  IF EXISTS (SELECT FROM sv_format2.journal WHERE tenant=session_user AND definition=d AND code=c)
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  UPDATE sv_format2.frozen SET close_id=ledger_id, history_digest=digest
+    WHERE tenant=session_user AND definition=d AND code=c AND close_id IS NULL;
+END
+$$;
+
+-- These limits mirror close-custody.ts. The independent ledger and Lean
+-- establish the winner. SQL enforces only the binding, order and framing.
+CREATE FUNCTION sv_format2.save_guarded(d text, c text, n integer, r text,
+                                        custody_id text, ledger_id text, st text,
+                                        req bytea, reply bytea)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE entries bigint; has_freeze boolean;
+BEGIN
+  PERFORM sv_format2.guarded_head(d,c,n,r,custody_id,ledger_id,false);
+  SELECT count(*),bool_and(stage='freeze' AND response=decode('01','hex'))
+    INTO entries,has_freeze FROM sv_format2.journal
+    WHERE tenant=session_user AND definition=d AND code=c;
+  IF st IS NULL OR req IS NULL OR reply IS NULL OR NOT (
+       (st='freeze' AND entries=0 AND octet_length(req) BETWEEN 1 AND 16778240
+         AND reply=decode('01','hex')) OR
+       (st='voting' AND entries=1 AND has_freeze
+         AND octet_length(req) BETWEEN 1 AND 1049600 AND octet_length(reply) BETWEEN 1 AND 1114119))
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
   INSERT INTO sv_format2.journal(definition,code,stage,request,response) VALUES(d,c,st,req,reply);
 END
 $$;

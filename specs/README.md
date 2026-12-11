@@ -217,7 +217,7 @@ Run `node specs/check.ts guarded-freeze` for twelve scenarios and simulation, th
 
 ### Binding one close ledger
 
-A backup can have the right ballots and freeze marker but predate the choice of close ledger. The [binding model](close-binding.qnt) asks when the recorder may still install that choice. Ledgers `A` and `B` have distinct identities. Everything else agrees, including the reservation authority, writer, election pins, frozen head and exact history digest.
+A backup can have the right ballots and freeze marker but predate the choice of close ledger. The [binding model](close-binding.qnt) asks when the [recorder](../remote/format2/recorder-close.ts) may still install that choice. Ledgers `A` and `B` have distinct identities. Everything else agrees, including the reservation authority, writer, election pins, frozen head and exact history digest.
 
 1. Record the chosen ledger with the independent authority under the election lock. A crash before primary commit permits a retry with that same ledger only.
 2. Commit the binding in the primary. In a new transaction, read the committed binding under lock before the authority acknowledges it.
@@ -441,6 +441,11 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `guardedFreeze` | `stepIgnoreGap` | 1,803 | All except `windowBeforeIntent` |
 | `guardedFreeze` | `stepEarly` | 1,737 | All except `guardedClose` |
 | `guardedFreeze` | `stepUnfenced` | 1,737 | All except `currentWriter` |
+| `closeBinding` | `step` | 174 | All 6 |
+| `closeBinding` | `stepRebind` | 220 | All except `rollbackStops` |
+| `closeBinding` | `stepCached` | 206 | All except `freshAcknowledgment` |
+| `closeBinding` | `stepSubstitute` | 178 | All except `exactLedger` |
+| `closeBinding` | `stepUnfenced` | 178 | All except `currentWriter` |
 | `guardedClose` | `step` | 372 | All 7 |
 | `guardedClose` | `stepNoIntent` | 419 | All except `exactIntent` |
 | `guardedClose` | `stepTrustReply` | 430 | All except `verifiedWinner` |
@@ -613,6 +618,8 @@ For each of the two seven-state counterexamples, `primaryFirstTest` and `headOnl
 The [reservation replay](mbt/reservation-journal.ts) uses a real SQLite journal with a symbolic primary and witness. It follows 37 states across four normal scenarios. `sameHeadTest` refuses promotion after a restore loses the pending packet. `interruptedTest` stops between reserving in the journal and committing in the primary. `outageRetryTest` retries after outages before signing and before acknowledgement. `fencedSignerTest` refuses a delayed reply and lets the new writer finish the same reservation. The replay also checks the first unsafe step of each weakened scenario. Only Quint continues along those unsafe paths.
 
 The [guarded freeze replay](mbt/guarded-freeze.ts) compares 53 states across eight manual traces with a SQLite custody journal. It reopens the journal between writes, retries the exact freeze and checks for a lost reservation, a missing marker and primary rollback before and after acknowledgment. The guards reject a rival reservation after intent, a premature signing request and a signing request after fencing. The weaker models allow those steps. The primary and retained markers are symbolic. No key is used. Run `node specs/mbt/guarded-freeze.ts` to repeat the comparison.
+
+The [close binding replay](mbt/close-binding.ts) compares 56 states from eight traces through the [recorder](../remote/format2/recorder-close.ts). Lean verifies the history. SQLite holds the frozen prefix and reservation authority. The primary and two close ledgers are symbolic. The recorder rejects rebinding after rollback, acknowledgment from a stale read, ledger substitution and use by a fenced writer. The interruption trace stops at the second restart because the recorder has no separate acknowledgment call. The successful retry reaches the first close-ledger write and stops before signing. Run `node specs/mbt/close-binding.ts` to repeat the comparison.
 
 The [guarded close replay](mbt/guarded-close.ts) compares 125 states across eleven traces with the SQLite close ledger. It reopens the ledger after lost replies, restores the chosen bytes only before acknowledgment and checks a delayed reply after fencing. The guards reject four unsafe steps, including release without the exact intent and advancement with a lost or substituted primary winner. The primary, frozen authority and response verification are symbolic. The outage and unchecked-response controls remain in Quint.
 

@@ -2,6 +2,7 @@
 // neither the database nor its logins. Those belong to the cluster operator.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { checkWriterGrants } from "./poll-config.ts";
@@ -130,32 +131,36 @@ try {
     has_function_privilege('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)', 'EXECUTE') AS granted,
     to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)') AS legacy`);
   assert.deepEqual(grant.rows, [{ granted: true, legacy: null }]);
-  // The new operation is granted only to the tenant. Losing its grant
-  // must fail login checks, even if another grant keeps the count at eight.
-  const guarded = "sv_format2.freeze_guarded(text,text,integer,text,text)";
-  const privilege = await app.query(
-    `SELECT has_function_privilege($1,'EXECUTE') AS own,
-            has_function_privilege('poll_other',$1,'EXECUTE') AS other`,
-    [guarded],
-  );
-  assert.deepEqual(privilege.rows, [{ own: true, other: false }]);
+  // Check signatures as well as the count. Swapping any guarded operation
+  // for a private helper leaves ten grants but must still reject the login.
   const client = await app.connect();
   try {
     await checkWriterGrants(client, writer);
-    await admin.query(`REVOKE EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
-    await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
-    await admin.query("GRANT EXECUTE ON FUNCTION sv_format2.writable TO poll_writer");
-    await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
-    // Restoring all eight functions must still reject an extra ninth
-    // function or permission to delegate guarded freeze to another login.
-    await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer`);
-    await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
-    await admin.query("REVOKE EXECUTE ON FUNCTION sv_format2.writable FROM poll_writer");
-    await checkWriterGrants(client, writer);
-    await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer WITH GRANT OPTION`);
-    await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
-    await admin.query(`REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
-    await checkWriterGrants(client, writer);
+    for (const guarded of [
+      "sv_format2.freeze_guarded(text,text,integer,text,text)",
+      "sv_format2.bind_guarded(text,text,integer,text,text,text,text)",
+      "sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea)",
+    ]) {
+      const privilege = await app.query(
+        `SELECT has_function_privilege($1,'EXECUTE') AS own,
+                has_function_privilege('poll_other',$1,'EXECUTE') AS other`,
+        [guarded],
+      );
+      assert.deepEqual(privilege.rows, [{ own: true, other: false }]);
+      await admin.query(`REVOKE EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
+      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      const helper = guarded.includes("freeze_guarded") ? "writable" : "guarded_head";
+      await admin.query(`GRANT EXECUTE ON FUNCTION sv_format2.${helper} TO poll_writer`);
+      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer`);
+      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await admin.query(`REVOKE EXECUTE ON FUNCTION sv_format2.${helper} FROM poll_writer`);
+      await checkWriterGrants(client, writer);
+      await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer WITH GRANT OPTION`);
+      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await admin.query(`REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
+      await checkWriterGrants(client, writer);
+    }
   } finally {
     client.release();
   }
@@ -184,6 +189,15 @@ try {
     /custody-unsupported/,
   );
   assert.equal((await app.query("SELECT FROM sv_format2.frozen")).rowCount, 0);
+  const ledger = "a".repeat(64);
+  const digest = createHash("sha256").update(Buffer.of(2)).digest("hex");
+  const bind = "SELECT sv_format2.bind_guarded($1,$2,$3,$4,$5,$6,$7)";
+  const key = [...bound, id, ledger];
+  const save = "SELECT sv_format2.save_guarded($1,$2,$3,$4,$5,$6,$7,$8,$9)";
+  const ack = Buffer.of(1);
+  const first = ["freeze", Buffer.of(2), ack];
+  const second = ["voting", Buffer.of(3), Buffer.of(4)];
+  await assert.rejects(app.query(bind, [...key, digest]), /custody-mismatch/);
   await app.query(freeze, [...bound, id]);
   await assert.rejects(app.query(freeze, [...bound, id]), /recording-frozen/);
   await assert.rejects(
@@ -195,6 +209,92 @@ try {
     /custody-unsupported/,
   );
   assert.equal((await app.query("SELECT FROM sv_format2.journal")).rowCount, 0);
+  // These deliberately tiny bytes exercise the SQL contract in isolation.
+  // SQL cannot authenticate a vote or the independent ledger's choice.
+  await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
+  await assert.rejects(app.query("UPDATE sv_format2.frozen SET close_id=NULL"), { code: "42501" });
+  await assert.rejects(admin.query("UPDATE sv_format2.frozen SET close_id=$1", [ledger]), {
+    code: "23514",
+  });
+  for (const bad of [
+    [...manual, "ordinary", ledger, digest],
+    [...bound, null, ledger, digest],
+    [...bound, ledger, ledger, digest],
+    [...bound, id, null, digest],
+    [...bound, id, ledger.toUpperCase(), digest],
+    [...key, null],
+    [...key, id],
+    [...key.slice(0, 2), 1, ...key.slice(3), digest],
+    [...key.slice(0, 3), id, id, ledger, digest],
+  ])
+    await assert.rejects(app.query(bind, bad), /custody-mismatch/);
+  await app.query(bind, [...key, digest]);
+  await app.query(bind, [...key, digest]);
+  await assert.rejects(app.query(bind, [...bound, id, id, digest]), /custody-mismatch/);
+  assert.deepEqual(
+    (await app.query("SELECT close_id,history_digest FROM sv_format2.frozen")).rows,
+    [{ close_id: ledger, history_digest: digest }],
+  );
+  // An older election row must not let ordinary save bypass a guarded
+  // binding, even before the first entry has appeared in the journal.
+  await admin.query("UPDATE sv_format2.election SET custody='ordinary' WHERE custody=$1", [id]);
+  await assert.rejects(
+    app.query("SELECT sv_format2.save($1,$2,$3,$4,$5)", [...bound.slice(0, 2), ...first]),
+    /custody-mismatch/,
+  );
+  await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
+  assert.equal((await app.query("SELECT FROM sv_format2.journal")).rowCount, 0);
+  await admin.query("UPDATE sv_format2.election SET custody=$1 WHERE code=$2", [id, bound[1]]);
+  for (const bad of [
+    [...bound, ledger, ledger, ...first],
+    [...bound, id, id, ...first],
+    [...key, ...second],
+    [...key, null, ack, ack],
+    [...key, "freeze", null, ack],
+    [...key, "freeze", ack, null],
+    [...key, "freeze", Buffer.alloc(0), ack],
+    [...key, "freeze", ack, Buffer.of(0)],
+    [...key, "freeze", ack, Buffer.of(1, 0)],
+  ])
+    await assert.rejects(app.query(save, bad), /custody-mismatch/);
+  // A same-head replacement must be checked against the bound digest.
+  const replace = "UPDATE sv_format2.history SET history=$1 WHERE size=2";
+  await admin.query(replace, [ack]);
+  await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
+  await admin.query(replace, [Buffer.of(2)]);
+  // Simulate a restored primary missing its cutoff or carrying a pending slot.
+  await admin.query("UPDATE sv_format2.election SET opens=1,closes=2 WHERE custody=$1", [id]);
+  await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
+  await admin.query("UPDATE sv_format2.election SET high=2 WHERE custody=$1", [id]);
+  await admin.query(
+    `INSERT INTO sv_format2.slots (tenant,definition,code,position,payload,credential)
+     SELECT tenant,definition,code,size,'x','' FROM sv_format2.frozen`,
+  );
+  await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
+  await admin.query("DELETE FROM sv_format2.slots");
+  await assert.rejects(
+    app.query(
+      "SELECT sv_format2.save_guarded($1,$2,$3,$4,$5,$6,'freeze',repeat('x',16778241)::bytea,$7)",
+      [...key, ack],
+    ),
+    /custody-mismatch/,
+  );
+  await app.query(save, [...key, ...first]);
+  await assert.rejects(app.query(bind, [...key, digest]), /custody-mismatch/);
+  for (const bad of [
+    first,
+    ["tally", ack, ack],
+    ["voting", ack, Buffer.alloc(0)],
+    ["voting", Buffer.alloc(1049601), ack],
+    ["voting", ack, Buffer.alloc(1114120)],
+  ])
+    await assert.rejects(app.query(save, [...key, ...bad]), /custody-mismatch/);
+  await app.query(save, [...key, ...second]);
+  await assert.rejects(app.query(save, [...key, ...second]), /custody-mismatch/);
+  assert.deepEqual(
+    (await app.query("SELECT stage,request,response FROM sv_format2.journal ORDER BY stage")).rows,
+    [first, second].map(([stage, request, response]) => ({ stage, request, response })),
+  );
   await assert.rejects(app.query("UPDATE sv_format2.election SET custody='ordinary'"), {
     code: "42501",
   });

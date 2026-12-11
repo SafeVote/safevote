@@ -222,6 +222,17 @@ try {
     await refused(() => move(source, destination), /damaged-history/);
     await setRoot(latest.root);
 
+    // The tip still matches, but the restored freeze belongs to a guarded close.
+    await owner.query(
+      "UPDATE sv_format2.frozen SET close_id=repeat('a',64),history_digest=encode(sha256($2),'hex') WHERE tenant=$1",
+      [source, evidence],
+    );
+    await refused(() => move(source, destination), /damaged-history/);
+    await owner.query(
+      "UPDATE sv_format2.frozen SET close_id=NULL,history_digest=NULL WHERE tenant=$1",
+      [source],
+    );
+
     // Force an error after the move has begun. No destination or partial
     // history may survive, and the source must still own its frozen slot.
     await owner.query(`

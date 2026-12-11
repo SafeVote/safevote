@@ -1,0 +1,209 @@
+// Guarded close is deliberately a separate operation from poll finalization.
+// The caller supplies the independent ledger. A fresh ledger with the same
+// election and writer must never replace the one chosen before signing.
+import { createHash } from "node:crypto";
+import {
+  checkClosePrimary,
+  type ClosePair,
+  type ClosePrimary,
+  type CloseStage,
+} from "./close-custody.ts";
+import { guardedVotingJournal, type ClosePrimaryStore, type Ledger } from "./close-dispatch.ts";
+import type { CustodyBinding } from "./custody-dispatch.ts";
+import { prepareCanvass, type Mode } from "./finalize.ts";
+import type { Operators } from "./operator.ts";
+import type { CloseBinding, Persistence, RetainClock, Transaction } from "./persistence.ts";
+import type { PrefixStore } from "./prefix.ts";
+import { verifiedWindowHead, type Head, type Pins } from "./recording.ts";
+import { guardFreeze } from "./reservation-custody.ts";
+
+export interface RecorderClose {
+  bindClose(expected: Head, ledger: Ledger): Promise<void>;
+  prepareCanvass(
+    expected: Head,
+    ledger: Ledger,
+    mode: Mode,
+    voting: Operators["voting"],
+  ): Promise<Buffer>;
+}
+
+function match(ok: boolean): asserts ok {
+  if (!ok) throw Error("custody-mismatch");
+}
+function same(a: Head, b: Head) {
+  return a.size === b.size && a.root === b.root;
+}
+function equal(a: CloseBinding, b: CloseBinding) {
+  return (
+    a.id === b.id &&
+    a.reservationId === b.reservationId &&
+    a.historyDigest === b.historyDigest &&
+    same(a.head, b.head) &&
+    a.pins.definition === b.pins.definition &&
+    a.pins.election === b.pins.election
+  );
+}
+
+export function recorderClose(
+  trusted: Pins,
+  db: Persistence,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  retain: RetainClock,
+): RecorderClose {
+  const pins = Object.freeze({ ...trusted });
+  const { authority, writer } = custody;
+  const reservationId = authority.id;
+
+  async function session(expected: Head, ledger: Ledger) {
+    const head = Object.freeze({ size: expected.size, root: expected.root });
+    const id = ledger.id;
+    if (!prefix.confirmFrozen || !authority.bindClose || !authority.closeBinding)
+      throw Error("custody-unsupported");
+    const confirm = prefix.confirmFrozen.bind(prefix);
+    const readPin = authority.closeBinding.bind(authority);
+    const pin = authority.bindClose.bind(authority);
+    const saved = await prefix.state();
+    if (!saved.frozen) throw Error("stale-prefix");
+    if (!same(saved, head)) throw Error("stale-head");
+    const frozen = { ...head, history: Buffer.from(saved.history) };
+    const checked = await verifiedWindowHead(pins, frozen.history);
+    match(same(checked, head));
+    const historyDigest = createHash("sha256").update(frozen.history).digest("hex");
+    const binding: CloseBinding = Object.freeze({ id, reservationId, pins, head, historyDigest });
+
+    function guard() {
+      confirm(frozen);
+      match(
+        ledger.id === id &&
+          ledger.reservationId === reservationId &&
+          authority.id === reservationId,
+      );
+      guardFreeze(authority.snapshot(), pins, writer, head, "frozen");
+    }
+    function bindingStatus() {
+      const current = readPin();
+      if (!current) return "absent";
+      match(equal(current.binding, binding));
+      return current.acknowledged ? "acknowledged" : "intent";
+    }
+
+    async function boundary(tx: Transaction) {
+      const stop = await tx.frozen();
+      const latest = await tx.latest();
+      match(
+        !!stop &&
+          same(stop, head) &&
+          same(latest, head) &&
+          frozen.history.equals(latest.history) &&
+          !(await tx.pending()),
+      );
+      guard();
+    }
+    async function locked<T>(work: (tx: Transaction) => Promise<T>) {
+      let cutoff = checked.window === null;
+      const result = await db.atomic(
+        async (tx) => {
+          if (!cutoff) throw Error("stale-prefix");
+          if (!tx.closeRows || !tx.bindClose || !tx.saveClose) throw Error("custody-unsupported");
+          await boundary(tx);
+          const answer = await work(tx);
+          guard();
+          return answer;
+        },
+        async (prior, next) => {
+          if (prior !== next) throw Error("stale-prefix");
+          await retain(prior, next);
+          cutoff = !checked.window || prior >= checked.window.closes;
+        },
+      );
+      guard();
+      return result;
+    }
+    async function rows(tx: Transaction) {
+      if (!tx.closeRows) throw Error("custody-unsupported");
+      const current = await tx.closeRows(binding);
+      guard();
+      checkClosePrimary(ledger.snapshot(), authority.snapshot(), current);
+      return current;
+    }
+    async function bind() {
+      await locked(async (tx) => {
+        if (bindingStatus() !== "acknowledged") {
+          if (!tx.bindClose) throw Error("custody-unsupported");
+          const initial = ledger.snapshot();
+          match(initial.serial === 0);
+          checkClosePrimary(initial, authority.snapshot(), { freeze: null, voting: null });
+          pin(binding, false);
+          match(bindingStatus() === "intent");
+          await tx.bindClose(binding);
+          await boundary(tx);
+        }
+        await rows(tx);
+      });
+      // A committed primary binding must be observed in a new transaction.
+      // Once acknowledged, even explicit provisioning cannot repair a rollback.
+      await locked(async (tx) => {
+        await rows(tx);
+        const status = bindingStatus();
+        match(status !== "absent");
+        if (status === "intent") pin(binding, true);
+        match(bindingStatus() === "acknowledged");
+      });
+    }
+
+    const primary: ClosePrimaryStore = {
+      ...binding,
+      atomic<T>(
+        work: (current: ClosePrimary, insert: (stage: CloseStage, pair: ClosePair) => void) => T,
+      ) {
+        return locked(async (tx) => {
+          match(bindingStatus() === "acknowledged");
+          const current = await rows(tx);
+          let queued: { stage: CloseStage; pair: ClosePair } | undefined;
+          let active = true;
+          const insert = (stage: CloseStage, pair: ClosePair) => {
+            match(active && !queued && !current[stage]);
+            queued = {
+              stage,
+              pair: { request: Buffer.from(pair.request), response: Buffer.from(pair.response) },
+            };
+          };
+          // Only a synchronous, internal journal callback sees the insert port.
+          // Await all storage work here, never inside the journal callback.
+          let result: T;
+          try {
+            result = work(current, insert);
+          } finally {
+            active = false;
+          }
+          if (queued) {
+            if (!tx.saveClose) throw Error("custody-unsupported");
+            const { stage, pair } = queued;
+            await tx.saveClose(binding, stage, pair);
+            await boundary(tx);
+            const installed = (await rows(tx))[stage];
+            match(
+              !!installed &&
+                installed.request.equals(pair.request) &&
+                installed.response.equals(pair.response),
+            );
+          }
+          match(bindingStatus() === "acknowledged");
+          return result;
+        });
+      },
+    };
+    return { bind, primary, frozen };
+  }
+  return {
+    async bindClose(expected, ledger) {
+      await (await session(expected, ledger)).bind();
+    },
+    async prepareCanvass(expected, ledger, mode, voting) {
+      const { primary, frozen } = await session(expected, ledger);
+      const journal = guardedVotingJournal(primary, authority, ledger);
+      return prepareCanvass(pins, frozen, mode, voting, journal);
+    },
+  };
+}

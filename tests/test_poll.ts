@@ -60,6 +60,9 @@ if (postgres) {
     execFileSync(process.execPath, ["scripts/package-poll.ts", root], { stdio: "inherit" });
   for (const path of [
     "remote/format2/store.ts",
+    "remote/format2/sqlite-custody.ts",
+    "remote/format2/sqlite-close-custody.ts",
+    "remote/format2/sqlite-close-primary.ts",
     "remote/control",
     "deploy/postgres/provision-poll.ts",
     "deploy/node_modules/@aws-sdk",
@@ -75,7 +78,15 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
-for (const name of ["prefix.ts", "prefix-delta.ts", "retained-store.ts", "schedule.ts"])
+for (const name of [
+  "prefix.ts",
+  "prefix-delta.ts",
+  "retained-store.ts",
+  "schedule.ts",
+  "close-custody.ts",
+  "close-dispatch.ts",
+  "recorder-close.ts",
+])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
 const executable = join(root, ".lake/build/bin/safevote");
 assert.deepEqual(

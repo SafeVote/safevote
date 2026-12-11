@@ -153,6 +153,12 @@ export function withRetention(
     head,
     state,
     freeze,
+    ...(attach &&
+      store.bindClose &&
+      store.prepareCanvass && {
+        bindClose: store.bindClose,
+        prepareCanvass: store.prepareCanvass,
+      }),
     async finalize(expected, ops, guardians) {
       if (attach) throw Error("custody-unsupported");
       const target = headOnly(expected);

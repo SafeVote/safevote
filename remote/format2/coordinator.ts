@@ -1,6 +1,7 @@
 // One recording policy for local SQLite and hosted PostgreSQL. Database
 // transactions check the clock and persist its high-water mark. Proposals and signed
 // evidence are checked in Lean outside the lock and bound to the same bytes.
+import { recorderClose, type RecorderClose } from "./recorder-close.ts";
 import { custodyDispatch, type CustodyBinding, type CustodyDispatch } from "./custody-dispatch.ts";
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
@@ -27,7 +28,7 @@ export interface PollState {
   frozen: boolean;
   replacement?: { before: VerifiedSnapshot; result: Reissued };
 }
-export interface RecordingStore extends CustodyRetention {
+export interface RecordingStore extends CustodyRetention, Partial<RecorderClose> {
   /** Return a view that checks the independent clock inside every transaction. */
   withClock(retain: RetainClock): RecordingStore;
   /** Recover the supervised poll's single approved replacement and any pending slot. */
@@ -385,6 +386,10 @@ function openView(
     throw Error("recording-pending");
   }
   return {
+    ...(custody &&
+      prefix &&
+      retainClock &&
+      recorderClose(pins, primary, custody.binding, prefix, retainClock)),
     ...(custody &&
       custodyRetention((copy, clock) => {
         if (retainClock) throw Error("already-retained");

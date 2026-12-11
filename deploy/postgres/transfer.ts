@@ -72,8 +72,10 @@ export async function transferWriter(
       if (!prefix.retainClock) throw Error("stale-prefix");
       await prefix.retainClock(high, high);
     }
+    // A mixed restore must not shed a close binding during an ordinary move.
     const inconsistent = await client.query(
-      `SELECT 1 FROM sv_format2.frozen WHERE ${scope} AND (size<>$4 OR root<>$5)
+      `SELECT 1 FROM sv_format2.frozen WHERE ${scope}
+         AND (size<>$4 OR root<>$5 OR close_id IS NOT NULL OR history_digest IS NOT NULL)
        UNION ALL
        SELECT 1 FROM sv_format2.slots WHERE ${scope} AND note IS NULL AND
          (position<>$4 OR EXISTS (SELECT FROM sv_format2.frozen WHERE ${scope}))`,

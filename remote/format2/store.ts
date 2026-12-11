@@ -1,5 +1,6 @@
 // Single SQLite database per synthetic election. Checkpoint signers never
 // run inside a transaction. A committed reservation survives their failure.
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, openSync } from "node:fs";
 import { statement } from "../sqlite.ts";
@@ -9,7 +10,16 @@ import {
   initialCustodyId,
   type CustodyBinding,
 } from "./custody-dispatch.ts";
-import type { Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
+import {
+  freezeRequestLimit,
+  votingRequestLimit,
+  votingResponseLimit,
+  type ClosePair,
+  type CloseStage,
+  type ClosePrimary,
+} from "./close-custody.ts";
+import { guardFreeze } from "./reservation-custody.ts";
+import type { CloseBinding, Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
 import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
 export type { RecordingStore, Witness } from "./coordinator.ts";
@@ -34,8 +44,13 @@ const schema = `
     request BLOB NOT NULL CHECK(length(request) BETWEEN 1 AND 16778240),
     response BLOB NOT NULL CHECK(length(response) BETWEEN 1 AND 16777216)
   ) STRICT;
+  CREATE TABLE close_binding (
+    id INTEGER PRIMARY KEY CHECK(id=1) REFERENCES election(id),
+    ledger_id TEXT, reservation_id TEXT, definition TEXT, code TEXT,
+    size INTEGER, root TEXT, history_digest TEXT
+  ) STRICT;
   CREATE UNIQUE INDEX one_pending ON slots((1)) WHERE note IS NULL;
-  PRAGMA user_version=1;
+  PRAGMA user_version=2;
 `;
 // DatabaseSync cannot wait for a second connection on the same event loop
 // while an async transaction is yielding. Queue only the short storage calls.
@@ -68,6 +83,24 @@ function electionGuard(db: DatabaseSync, pins: Pins, binding?: CustodyBinding) {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('election') WHERE name='custody_id'").get())
     throw Error("custody-mismatch");
   const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
+  // A v1 recorder keeps its prior operations. Never provision a missing
+  // binding table or infer the version from the presence of a frozen row.
+  const opened = version.get()?.user_version;
+  const hasClose = db.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='close_binding'",
+  );
+  if ((opened !== 1 && opened !== 2) || (opened === 2) !== !!hasClose.get())
+    throw Error("custody-mismatch");
+  // Provisioning replaces all seven NULLs at once. A partial restore is
+  // never usable, and an ordinary marker cannot override a surviving pin.
+  const singleton =
+    opened === 2 &&
+    db.prepare(`SELECT 1 FROM close_binding WHERE id=1 AND (SELECT count(*) FROM close_binding)=1
+      AND ((ledger_id,reservation_id,definition,code,size,root,history_digest)
+        IS (NULL,NULL,NULL,NULL,NULL,NULL,NULL)
+        OR (? AND ledger_id IS NOT NULL AND reservation_id IS NOT NULL
+          AND definition IS NOT NULL AND code IS NOT NULL AND size IS NOT NULL
+          AND root IS NOT NULL AND history_digest IS NOT NULL))`);
   const election = statement<{ marker: unknown }>(
     db,
     `
@@ -76,11 +109,143 @@ function electionGuard(db: DatabaseSync, pins: Pins, binding?: CustodyBinding) {
     FROM election WHERE id=1 AND definition=? AND code=? AND (SELECT count(*) FROM election)=1
   `,
   );
-  return () => {
-    if (version.get()?.user_version !== 1) throw Error("custody-mismatch");
+  function check() {
+    if (
+      version.get()?.user_version !== opened ||
+      (opened === 2) !== !!hasClose.get() ||
+      (singleton && !singleton.get(binding ? 1 : 0))
+    )
+      throw Error("custody-mismatch");
     const row = election.get(pins.definition, pins.election);
     if (!row) throw Error("wrong-election");
     checkCustodyId(row.marker, binding);
+  }
+  return { check, supportsClose: opened === 2 };
+}
+
+function match(ok: boolean): asserts ok {
+  if (!ok) throw Error("custody-mismatch");
+}
+
+function same(a: ClosePair | null, b: ClosePair | null) {
+  return a && b ? a.request.equals(b.request) && a.response.equals(b.response) : a === b;
+}
+
+// These capabilities exist only on a new guarded recorder. All calls run
+// under the same queued BEGIN IMMEDIATE as intake and the retained clock.
+function closeAccess(
+  db: DatabaseSync,
+  custody: CustodyBinding,
+  check: () => void,
+  cutoff: () => boolean,
+): Pick<Transaction, "bindClose" | "closeRows" | "saveClose"> {
+  const columns = "(ledger_id,reservation_id,definition,code,size,root,history_digest)";
+  const pinned = db.prepare(
+    `SELECT 1 FROM close_binding WHERE id=1 AND ${columns} IS (?,?,?,?,?,?,?)`,
+  );
+  const install = db.prepare(`UPDATE close_binding SET ${columns}=(?,?,?,?,?,?,?) WHERE id=1
+    AND ${columns} IS (NULL,NULL,NULL,NULL,NULL,NULL,NULL) AND NOT EXISTS(SELECT 1 FROM journal)`);
+  const tip = statement<{ history: Uint8Array }>(
+    db,
+    `SELECT h.history FROM history h
+    JOIN frozen f ON f.id=1 AND f.size=h.size AND f.root=h.root
+    WHERE h.size=(SELECT max(size) FROM history) AND h.size=? AND h.root=?
+      AND typeof(h.history)='blob' AND length(h.history) BETWEEN 1 AND 16777216
+      AND (SELECT count(*) FROM frozen)=1 AND NOT EXISTS(SELECT 1 FROM slots WHERE note IS NULL)`,
+  );
+  function boundary(b: CloseBinding) {
+    match(db.isTransaction);
+    check();
+    const { id, reservationId, pins, head, historyDigest } = b;
+    match(cutoff() && custody.authority.id === reservationId && /^[0-9a-f]{64}$/.test(id));
+    guardFreeze(custody.authority.snapshot(), pins, custody.writer, head, "frozen");
+    const saved = custody.authority.closeBinding?.();
+    match(
+      !!saved &&
+        saved.binding.id === id &&
+        saved.binding.reservationId === reservationId &&
+        saved.binding.historyDigest === historyDigest &&
+        saved.binding.pins.definition === pins.definition &&
+        saved.binding.pins.election === pins.election &&
+        saved.binding.head.size === head.size &&
+        saved.binding.head.root === head.root,
+    );
+    const row = tip.get(head.size, head.root);
+    match(!!row && createHash("sha256").update(row.history).digest("hex") === historyDigest);
+    return {
+      fields: [
+        id,
+        reservationId,
+        pins.definition,
+        pins.election,
+        head.size,
+        head.root,
+        historyDigest,
+      ],
+      acknowledged: saved.acknowledged,
+    };
+  }
+
+  // Filter in SQLite before transferring bytes, then account for every row.
+  // Even a well-formed later close stage is outside this two-stage rehearsal.
+  const count = statement<{ n: number }>(db, "SELECT count(*) AS n FROM journal");
+  const rows = statement<{ stage: CloseStage; request: Uint8Array; response: Uint8Array }>(
+    db,
+    `SELECT stage,request,response FROM journal
+       WHERE election=1 AND typeof(request)='blob' AND typeof(response)='blob' AND (
+         (stage='freeze' AND length(request) BETWEEN 1 AND ${freezeRequestLimit} AND response=x'01')
+         OR (stage='voting' AND length(request) BETWEEN 1 AND ${votingRequestLimit}
+           AND length(response) BETWEEN 1 AND ${votingResponseLimit}))`,
+  );
+  function read(b: CloseBinding, writing = false): ClosePrimary {
+    const { fields, acknowledged } = boundary(b);
+    match((!writing || acknowledged) && !!pinned.get(...fields));
+    const n = count.get()?.n;
+    match(n !== undefined && n <= 2);
+    const found = rows.all();
+    match(found.length === n);
+    const result: ClosePrimary = { freeze: null, voting: null };
+    for (const { stage, request, response } of found) {
+      match(!result[stage]);
+      result[stage] = { request: Buffer.from(request), response: Buffer.from(response) };
+    }
+    match(!result.voting || !!result.freeze);
+    return result;
+  }
+  return {
+    async bindClose(binding) {
+      const { fields, acknowledged } = boundary(binding);
+      const fresh = !pinned.get(...fields);
+      if (fresh) match(!acknowledged && install.run(...fields).changes === 1);
+      const saved = read(binding);
+      match(!fresh || !saved.freeze);
+    },
+    async closeRows(binding) {
+      return read(binding);
+    },
+    async saveClose(binding, stage, pair) {
+      const expected = read(binding, true);
+      match((stage === "freeze" || stage === "voting") && !expected[stage]);
+      match(stage === "freeze" || !!expected.freeze);
+      const { request, response } = pair;
+      match(Buffer.isBuffer(request) && Buffer.isBuffer(response));
+      match(
+        request.length > 0 &&
+          request.length <= (stage === "freeze" ? freezeRequestLimit : votingRequestLimit),
+      );
+      match(
+        stage === "freeze"
+          ? response.length === 1 && response[0] === 1
+          : response.length > 0 && response.length <= votingResponseLimit,
+      );
+      match(
+        db.prepare("INSERT INTO journal VALUES(1,?,?,?)").run(stage, request, response).changes ===
+          1,
+      );
+      expected[stage] = pair;
+      const saved = read(binding, true);
+      match(same(expected.freeze, saved.freeze) && same(expected.voting, saved.voting));
+    },
   };
 }
 
@@ -88,9 +253,10 @@ function sqlite(
   db: DatabaseSync,
   window: Awaited<ReturnType<typeof verifiedWindowHead>>["window"],
   nowSeconds: () => number,
-  check: () => void,
-  guarded: boolean,
+  { check, supportsClose }: ReturnType<typeof electionGuard>,
+  custody?: CustodyBinding,
 ): Persistence {
+  const guarded = custody !== undefined;
   // Manual test elections never read the clock. A scheduled store requires
   // the durable column even on reopen, never a fresh in-memory default.
   const clock = window && statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
@@ -121,6 +287,9 @@ function sqlite(
     "SELECT request,response FROM journal WHERE stage=?",
   );
   const tx: Transaction = {
+    ...(custody && supportsClose
+      ? closeAccess(db, custody, check, () => !window || high() >= window.closes)
+      : {}),
     async first() {
       const row = first.get();
       if (!row) throw Error("missing-history");
@@ -242,24 +411,25 @@ export async function openRecordingStore(
           pins.election,
           marker,
         );
+        db.exec("INSERT INTO close_binding(id) VALUES(1)");
         db.prepare("INSERT INTO history VALUES(?,?,?)").run(first.size, first.root, history);
       });
     }
-    const check = electionGuard(db, pins, binding);
-    check();
+    const guard = electionGuard(db, pins, binding);
+    guard.check();
     let checked = first;
     if (!checked) {
       const opening = await atomic(
         db,
         async () => statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1").get(),
-        check,
+        guard.check,
       );
       if (!opening) throw Error("missing-history");
       checked = await verifiedWindowHead(pins, Buffer.from(opening.history));
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const primary = sqlite(db, checked.window, nowSeconds, check, binding !== undefined);
+    const primary = sqlite(db, checked.window, nowSeconds, guard, binding);
     const result = recordingStore(pins, primary, checked.window !== null, binding);
     if (binding) {
       // A scheduled poll cannot use the coordinator until its retained clock

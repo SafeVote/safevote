@@ -1,9 +1,13 @@
 // Only run via deploy/test-postgres.sh, against its private disposable cluster.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Pool } from "pg";
+import { join } from "node:path";
+import { Client, Pool } from "pg";
+import { verifyHead } from "../../remote/format2/recording.ts";
+import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
-import { grantFormat2 } from "./format2.ts";
+import { grantFormat2, openPostgresRecordingStore as open } from "./format2.ts";
+import { checkReaderLogin } from "./poll-config.ts";
 import { connectPollStore } from "./poll-store.ts";
 
 const socket = process.argv[2] ?? "";
@@ -120,6 +124,20 @@ try {
         await assert.rejects(writer.replay(pins, stale), /retained-history-mismatch/);
         await assert.rejects(writer.replay(pins, valid), /journal-incomplete/);
         await assert.rejects(writer.open(pins, valid), /election-exists/);
+        if (user === "sv_poll") {
+          // An ordinary election restored with a bound freeze cannot be used
+          // through an already open writer or a new connection.
+          await owner.query(
+            "UPDATE sv_format2.frozen SET close_id=repeat('a',64),history_digest=encode(sha256($2),'hex') WHERE tenant=$1",
+            [user, valid],
+          );
+          await assert.rejects(store.head(), /custody-mismatch/);
+          await assert.rejects(writer.reopen(pins), /custody-mismatch/);
+          await owner.query(
+            "UPDATE sv_format2.frozen SET close_id=NULL,history_digest=NULL WHERE tenant=$1",
+            [user],
+          );
+        }
       } finally {
         store.close();
       }
@@ -137,6 +155,84 @@ try {
     tenants.rows.map((row) => row.tenant),
     ["sv_other", "sv_poll"],
   );
+
+  // Reproduce the grant signatures of stopped copies. Neither prior
+  // generation may reopen for writing. A partial upgrade matches neither.
+  const direct = new Pool({
+    host: socket,
+    port: 5432,
+    database: "postgres",
+    user: "sv_other",
+    ssl: false,
+  });
+  const head = await verifyHead(pins, valid);
+  const authority = openSqliteCustody(join(socket, "reservation.sqlite"), pins, {
+    writer: "sv_other",
+    head,
+  });
+  const intent = authority.change(authority.snapshot(), { kind: "begin-freeze", head });
+  authority.change(intent, { kind: "acknowledge-freeze", head });
+  await owner.query("UPDATE sv_format2.election SET custody=$1 WHERE tenant='sv_other'", [
+    authority.id,
+  ]);
+  const reopen = () => open(direct, pins, undefined, { writer: "sv_other", authority });
+  const guarded = await reopen();
+  const reader = new Client({
+    host: socket,
+    port: 5432,
+    database: "postgres",
+    user: "sv_poll",
+    ssl: false,
+    options: "-c default_transaction_read_only=on",
+  });
+  await reader.connect();
+  try {
+    const inspect = () => checkReaderLogin(reader, "sv_poll", "postgres");
+    await inspect();
+    // The direct adapter must check both the columns and the capabilities
+    // on every lock, even when the pool was opened before the change.
+    await owner.query("ALTER TABLE sv_format2.frozen RENAME COLUMN close_id TO old_id");
+    await assert.rejects(guarded.head(), /custody-unsupported/);
+    await owner.query("ALTER TABLE sv_format2.frozen RENAME COLUMN old_id TO close_id");
+    await owner.query("REVOKE EXECUTE ON FUNCTION sv_format2.save_guarded FROM sv_other");
+    await assert.rejects(guarded.head(), /custody-unsupported/);
+    await owner.query("GRANT EXECUTE ON FUNCTION sv_format2.save_guarded TO sv_other");
+    assert.deepEqual((await guarded.head()).history, valid);
+    await owner.query("DROP FUNCTION sv_format2.bind_guarded");
+    await assert.rejects(guarded.head(), /custody-unsupported/);
+    await reject("sv_poll");
+    await assert.rejects(inspect(), /invalid-poll-login/);
+    await owner.query(`
+      DROP FUNCTION sv_format2.save_guarded, sv_format2.guarded_head;
+      ALTER TABLE sv_format2.frozen DROP COLUMN close_id, DROP COLUMN history_digest`);
+    await reject("sv_poll");
+    await inspect();
+
+    // Direct guarded pools also need the binding capability before they
+    // can start a transaction that records an independent close intent.
+    await assert.rejects(reopen(), /custody-unsupported/);
+    assert.equal(authority.closeBinding(), null);
+    await owner.query("DROP FUNCTION sv_format2.freeze_guarded");
+    await assert.rejects(inspect(), /invalid-poll-login/);
+
+    // Before custody markers, provision had seven arguments. The reader
+    // checks its identity and privileges without ever invoking it.
+    await owner.query(`
+      DROP FUNCTION sv_format2.provision;
+      ALTER TABLE sv_format2.election DROP COLUMN custody;
+      CREATE FUNCTION sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)
+        RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp
+        AS $$ BEGIN RAISE EXCEPTION 'inspection-only'; END $$;
+      REVOKE EXECUTE ON FUNCTION sv_format2.provision FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION sv_format2.provision TO sv_poll`);
+    await reject("sv_poll");
+    await inspect();
+  } finally {
+    guarded.close();
+    authority.close();
+    await direct.end();
+    await reader.end();
+  }
 } finally {
   await owner.end();
 }

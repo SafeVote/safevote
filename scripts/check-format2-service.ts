@@ -120,7 +120,15 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/organizer/review-port.ts", [schedule]],
   ["remote/organizer/review.ts", ["remote/organizer/review-port.ts"]],
   ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
-  ["deploy/postgres/format2.ts", [coordinator, "remote/format2/custody-dispatch.ts", recording]],
+  [
+    "deploy/postgres/format2.ts",
+    [
+      coordinator,
+      "remote/format2/custody-dispatch.ts",
+      "remote/format2/close-custody.ts",
+      recording,
+    ],
+  ],
   [
     "deploy/postgres/poll-store.ts",
     [
@@ -158,10 +166,32 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/retained-store.ts", [recording]],
   [
     coordinator,
-    ["remote/format2/custody-dispatch.ts", "remote/format2/retained-store.ts", finalize, recording],
+    [
+      "remote/format2/custody-dispatch.ts",
+      "remote/format2/recorder-close.ts",
+      "remote/format2/retained-store.ts",
+      finalize,
+      recording,
+    ],
   ],
   ["remote/format2/custody-dispatch.ts", ["remote/format2/reservation-custody.ts", recording]],
   ["remote/format2/reservation-custody.ts", []],
+  [
+    "remote/format2/recorder-close.ts",
+    [
+      "node:crypto",
+      "remote/format2/close-custody.ts",
+      "remote/format2/close-dispatch.ts",
+      finalize,
+      recording,
+      "remote/format2/reservation-custody.ts",
+    ],
+  ],
+  [
+    "remote/format2/close-dispatch.ts",
+    ["node:crypto", "remote/format2/close-custody.ts", finalize, recording],
+  ],
+  ["remote/format2/close-custody.ts", ["remote/format2/reservation-custody.ts"]],
   [finalize, [close, recording, sum]],
   [close, [recording]],
   [sum, [fields, recording]],

@@ -114,7 +114,10 @@ async function checkGrants(
   allowNoFunctions: boolean,
 ): Promise<void> {
   const grants = await client.query(
-    `SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r
+    `SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r,
+       (SELECT to_regprocedure('sv_format2.freeze_guarded(text,text,integer,text,text)') AS freeze_fn,
+               to_regprocedure('sv_format2.bind_guarded(text,text,integer,text,text,text,text)') AS bind_fn,
+               to_regprocedure('sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea)') AS save_fn) guarded
      WHERE r.rolname::text = $1 AND n.nspname = 'sv_format2'
        AND n.nspowner <> r.oid AND has_schema_privilege(r.oid, n.oid, 'USAGE')
        AND NOT has_schema_privilege(r.oid, n.oid, 'CREATE,USAGE WITH GRANT OPTION')
@@ -128,20 +131,24 @@ async function checkGrants(
             FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
               AND c.relname IN ('election','history','slots','frozen','journal'))
        AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) =
-              CASE WHEN $2 AND to_regprocedure('sv_format2.freeze_guarded(text,text,integer,text,text)') IS NULL
-                   THEN 7 ELSE 8 END AND bool_and(
+              CASE WHEN $2 AND guarded.bind_fn IS NULL AND guarded.save_fn IS NULL THEN
+                CASE WHEN guarded.freeze_fn IS NULL THEN 7 ELSE 8 END
+              ELSE 10 END AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
                 -- Only the stopped-copy reader may inspect a pre-marker database.
-                coalesce(to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)'),
-                  CASE WHEN $2 THEN to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)') END,
-                  0::regprocedure),
+                coalesce(CASE WHEN $2 AND guarded.freeze_fn IS NULL
+                  THEN to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)')
+                  ELSE to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)')
+                  END, 0::regprocedure),
                 'sv_format2.observe_window(text,text,boolean)'::regprocedure,
                 'sv_format2.lock_election(text,text)'::regprocedure,
                 'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,
                 'sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea)'::regprocedure,
                 'sv_format2.freeze(text,text,integer,text)'::regprocedure,
-                coalesce(to_regprocedure('sv_format2.freeze_guarded(text,text,integer,text,text)'), 0::regprocedure),
+                coalesce(guarded.freeze_fn, 0::regprocedure),
+                coalesce(guarded.bind_fn, 0::regprocedure),
+                coalesce(guarded.save_fn, 0::regprocedure),
                 'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure)))
             FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`,
     [user, allowNoFunctions],

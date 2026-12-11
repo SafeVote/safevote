@@ -174,18 +174,29 @@ The SQLite test also races two live callers. Both derive the same canvass statem
 
 ### Connecting the recorder to the close ledger
 
-The next integration will reuse the recorder’s journal for the two close stages. Keep the following requirements when replacing the isolated database.
+The [SQLite recorder](../tests/test_recorder_close.ts) and [PostgreSQL recorder](../deploy/postgres/test-recorder-close.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the freeze and voting stages to the election’s own journal. The operator keeps three other records independently of the primary database.
 
-1. After an explicit, acknowledged freeze, pin the original close ledger ID independently of the primary. Bind it once to the reservation authority ID, writer, election pins, frozen head and digest of the exact history. Two fresh ledgers can name the same authority and head. An empty journal cannot decide which one is original. Refuse a missing binding on restart.
-2. Authenticate the frozen history outside the transaction. Under the writer lock, compare the exact bytes, both freeze markers, the acknowledged authority, the empty reservation slot and the retained clock. A scheduled poll must have matching durable readings at or past cutoff. A retry must never resample the clock or complete an interrupted freeze implicitly.
-3. Read both stages and reject any extra rows. Use the existing SQLite transaction queue without reentering it. In PostgreSQL, take the election lock before the read on the same connection. Buffer at most one insertion from the synchronous callback, await the guarded write and verify its bytes before committing. Keep ordinary writes disabled for guarded elections.
-4. Read the committed bytes in a fresh transaction before acknowledging them. Repeat the interruption tests on both recording adapters, including a restored pre-binding backup, a changed writer, a lost acknowledgment reply and a competing valid signature. Keep subsequent signing stages disabled until each has equivalent custody checks.
+| Record | What must survive |
+| --- | --- |
+| Retained prefix | The exact frozen history and the highest observed clock reading for a scheduled poll |
+| Reservation authority | The current writer, acknowledged freeze, identity of the original close ledger and hash of the frozen history |
+| Close ledger | The exact request, chosen signed bytes and acknowledgment for each stage |
+
+Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` explicitly. Once acknowledged, create a [close ledger](../remote/format2/sqlite-close-custody.ts) against that authority. Keep the original ledger for every retry.
+
+1. Call `bindClose(head, ledger)`. The authority records its choice first. The recorder commits the same ledger ID and history digest. A fresh transaction checks the binding before the authority acknowledges it. If a write was interrupted, repeat this call with the **same ledger**.
+2. Call `prepareCanvass(head, ledger, mode, voting)` with the expected guardian mode and voting signer. Lean authenticates the frozen history outside the transaction. Under the writer lock the recorder checks both freeze markers, the exact history, the empty pending slot and both ledger identities. For a scheduled election the two retained clock readings must agree and reach cutoff. No fresh time sample is taken.
+3. Save the returned **unsigned canvass statement**. After a lost reply, repeat the same call. A verified winner already in custody can be installed in the primary without another signing call. An acknowledged pair missing from the primary stops recovery.
+
+If a restored database has the same ballots but predates the acknowledged binding, even an explicit retry of `bindClose` must stop. The [binding model](../specs/README.md#binding-one-close-ledger) checks this case. The [SQLite crash test](../tests/test_close_binding_crash.ts) stops the writer after intent, on either side of primary commit and after acknowledgment. Every restart refuses a substitute ledger. Preserve the files for investigation. A replacement ledger cannot establish the original choice.
+
+New SQLite recorder databases use schema version 2. Version 1 supports its earlier operations but cannot bind a close ledger. PostgreSQL needs the [current writer grants](../deploy/postgres/README.md#prepare-a-guarded-canvass). The organizer's ordinary poll does not opt into this procedure.
 
 ### Authority and signing limits
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-**Guarded finalization is still disabled on the real SQLite and PostgreSQL primaries.** Both raw and retained guarded stores refuse `finalize` with `custody-unsupported`. A successful freeze issues no close signature and grants no permission to decrypt. The real stores still need to connect the voting signature checks to the retained history, freeze markers and scheduled clocks under the primary lock. Custody must also cover every later signing step, including each count row. Signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+**Guarded finalization is still disabled on the real SQLite and PostgreSQL primaries.** Both raw and retained guarded stores refuse `finalize` with `custody-unsupported`. A successful freeze issues no close signature and grants no permission to decrypt. The next step is to protect the canvass signature, close witness, guardian responses, each count row and the final witness in the same way. Signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
 
 ## Stop conditions and remaining work
 

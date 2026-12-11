@@ -10,7 +10,21 @@ import {
   initialCustodyId,
   type CustodyBinding,
 } from "../../remote/format2/custody-dispatch.ts";
-import type { Persistence, Slot, Snapshot, Transaction } from "../../remote/format2/persistence.ts";
+import {
+  freezeRequestLimit,
+  votingRequestLimit,
+  votingResponseLimit,
+  type ClosePair,
+  type ClosePrimary,
+  type CloseStage,
+} from "../../remote/format2/close-custody.ts";
+import type {
+  CloseBinding,
+  Persistence,
+  Slot,
+  Snapshot,
+  Transaction,
+} from "../../remote/format2/persistence.ts";
 import {
   clockDecision,
   verifiedWindowHead,
@@ -73,6 +87,8 @@ export async function grantFormat2InTransaction(client: PoolClient, role: string
         sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea),
         sv_format2.freeze(text,text,integer,text),
         sv_format2.freeze_guarded(text,text,integer,text,text),
+        sv_format2.bind_guarded(text,text,integer,text,text,text,text),
+        sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea),
         sv_format2.save(text,text,text,bytea,bytea) TO ${login}`);
 }
 
@@ -133,6 +149,17 @@ async function lockElection(client: PoolClient, pins: Pins, binding?: CustodyBin
   // The composite result on an old installation has no marker. An
   // undefined field must fail even when the caller supplied no binding.
   checkCustodyId(locked["custody"], binding);
+  if (binding) await checkCloseSupport(client);
+  else {
+    // Do not open an ordinary signer on a mixed restore of a guarded freeze.
+    // Use a separate statement after any wait on the election lock.
+    const mixed = await client.query(
+      `SELECT 1 FROM sv_format2.frozen WHERE tenant=session_user AND definition=$1 AND code=$2
+       AND (close_id IS NOT NULL OR history_digest IS NOT NULL)`,
+      [pins.definition, pins.election],
+    );
+    if (mixed.rowCount) throw Error("custody-mismatch");
+  }
   return locked;
 }
 
@@ -147,6 +174,27 @@ function operations(
     const result = await client.query<Row>(sql, [pins.definition, pins.election, ...args]);
     if (result.rows.length > 1) throw Error("damaged-history");
     return result.rows[0];
+  }
+  function closeKey(binding: CloseBinding) {
+    if (
+      binding.pins.definition !== pins.definition ||
+      binding.pins.election !== pins.election ||
+      binding.reservationId !== custodyId
+    )
+      throw Error("custody-mismatch");
+    return [binding.head.size, binding.head.root, binding.reservationId, binding.id];
+  }
+  async function boundKey(binding: CloseBinding) {
+    const key = closeKey(binding);
+    const row = await query(
+      `SELECT 1 FROM sv_format2.frozen WHERE ${scope} AND size=$3 AND root=$4
+         AND close_id=$6 AND history_digest=$7 AND EXISTS (
+           SELECT FROM sv_format2.election WHERE ${scope} AND custody=$5)`,
+      ...key,
+      binding.historyDigest,
+    );
+    if (!row) throw Error("custody-mismatch");
+    return key;
   }
   // The database fences direct writes. Replay that very sample with Lean
   // under the lock before committing either a write or a durable refusal.
@@ -227,6 +275,59 @@ function operations(
           custodyId,
         );
       },
+      async bindClose(binding: CloseBinding) {
+        await query(
+          "SELECT sv_format2.bind_guarded($1,$2,$3,$4,$5,$6,$7)",
+          ...closeKey(binding),
+          binding.historyDigest,
+        );
+      },
+      async closeRows(binding: CloseBinding) {
+        await boundKey(binding);
+        // Never filter away an unexpected stage. A third row is enough to
+        // reject the journal. Bound both blobs before transferring them.
+        const { rows } = await client.query<Row>(
+          `SELECT stage,
+             CASE WHEN octet_length(request) BETWEEN 1 AND
+               CASE stage WHEN 'freeze' THEN $3::integer WHEN 'voting' THEN $4::integer END
+               THEN request END AS request,
+             CASE WHEN (stage='freeze' AND response=decode('01','hex'))
+                    OR (stage='voting' AND octet_length(response) BETWEEN 1 AND $5)
+               THEN response END AS response
+           FROM sv_format2.journal WHERE ${scope} LIMIT 3`,
+          [
+            pins.definition,
+            pins.election,
+            freezeRequestLimit,
+            votingRequestLimit,
+            votingResponseLimit,
+          ],
+        );
+        const result: ClosePrimary = { freeze: null, voting: null };
+        for (const row of rows) {
+          const { stage, request, response } = row;
+          if (
+            (stage !== "freeze" && stage !== "voting") ||
+            result[stage] ||
+            !Buffer.isBuffer(request) ||
+            !Buffer.isBuffer(response)
+          )
+            throw Error("custody-mismatch");
+          result[stage] = { request, response };
+        }
+        if (result.voting && !result.freeze) throw Error("custody-mismatch");
+        return result;
+      },
+      async saveClose(binding: CloseBinding, stage: CloseStage, pair: ClosePair) {
+        const key = await boundKey(binding);
+        await query(
+          "SELECT sv_format2.save_guarded($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          ...key,
+          stage,
+          pair.request,
+          pair.response,
+        );
+      },
     }),
     async reserve(position, payload, credential) {
       const row = await query(
@@ -265,6 +366,19 @@ function operations(
 async function checkWriter(client: PoolClient, binding: CustodyBinding) {
   const result = await client.query<{ writer: string }>("SELECT session_user AS writer");
   if (result.rows[0]?.writer !== binding.writer) throw Error("custody-mismatch");
+}
+
+async function checkCloseSupport(client: PoolClient) {
+  // Direct guarded pools bypass connectPollStore. Check the close capability
+  // before the caller can write independent binding intent on an old schema.
+  const result = await client.query<{ supported: boolean | null }>(
+    `SELECT has_function_privilege(to_regprocedure('sv_format2.bind_guarded(text,text,integer,text,text,text,text)'), 'EXECUTE')
+       AND has_function_privilege(to_regprocedure('sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea)'), 'EXECUTE')
+       AND (SELECT count(*)=2 FROM pg_catalog.pg_attribute
+            WHERE attrelid='sv_format2.frozen'::regclass AND attname IN ('close_id','history_digest')
+              AND NOT attisdropped) AS supported`,
+  );
+  if (result.rows[0]?.supported !== true) throw Error("custody-unsupported");
 }
 
 function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBinding): Persistence {

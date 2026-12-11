@@ -29,7 +29,7 @@ export interface ClosePrimaryStore {
     work: (rows: ClosePrimary, insert: (stage: CloseStage, pair: ClosePair) => void) => T,
   ): Promise<T>;
 }
-interface Ledger {
+export interface Ledger {
   readonly id: string;
   readonly reservationId: string;
   snapshot(): CloseState;

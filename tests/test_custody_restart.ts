@@ -1,6 +1,7 @@
 // A second authority can have exactly the same election and state. Only the
 // durable journal identifier distinguishes it from the one originally bound.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,6 +140,76 @@ async function guarded() {
   }
 }
 
+function closeFields(id: string) {
+  return {
+    ledger_id: "ab".repeat(32),
+    reservation_id: id,
+    definition: pin,
+    code: election,
+    size: head.size,
+    root: head.root,
+    history_digest: createHash("sha256").update(evidence).digest("hex"),
+  };
+}
+
+// A backup can restore the mode and close binding from different points.
+async function mixedRestore() {
+  const file = join(dir, "mixed.sqlite");
+  const authority = openSqliteCustody(join(dir, "mixed-authority.sqlite"), pins, { writer, head });
+  const binding = { writer, authority };
+  const store = await openRecordingStore(file, pins, evidence, undefined, binding);
+  const db = new DatabaseSync(file);
+  try {
+    const fields = closeFields(authority.id);
+    const populate = db.prepare(`UPDATE close_binding SET
+      (ledger_id,reservation_id,definition,code,size,root,history_digest)=(?,?,?,?,?,?,?)`);
+    for (const column of Object.keys(fields)) {
+      populate.run(...Object.values(fields));
+      db.exec(`UPDATE close_binding SET ${column}=NULL`);
+      await assert.rejects(reopen(file, binding), mismatch);
+      await assert.rejects(store.head(), mismatch);
+    }
+    populate.run(...Object.values(fields));
+    db.exec("UPDATE election SET custody_id='ordinary'");
+    await assert.rejects(reopen(file), mismatch);
+  } finally {
+    db.close();
+    store.close();
+    authority.close();
+  }
+}
+
+async function versions() {
+  const file = join(dir, "versions.sqlite");
+  (await openRecordingStore(file, pins, evidence)).close();
+  const db = new DatabaseSync(file);
+  try {
+    for (const version of [0, 1, 3]) {
+      db.exec(`PRAGMA user_version=${version}`);
+      await assert.rejects(reopen(file), mismatch);
+    }
+    db.exec("PRAGMA user_version=2; DELETE FROM close_binding");
+    await assert.rejects(reopen(file), mismatch);
+    db.exec("DROP TABLE close_binding");
+    await assert.rejects(reopen(file), mismatch);
+    // An actual v1 file remains writable without automatic schema changes.
+    db.exec("PRAGMA user_version=1");
+    const legacy = await reopen(file);
+    try {
+      assert.deepEqual((await legacy.freeze(head)).history, evidence);
+    } finally {
+      legacy.close();
+    }
+    assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 1);
+    assert.equal(
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE name='close_binding'").get(),
+      undefined,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 async function ordinary() {
   const file = join(dir, "ordinary.sqlite");
   const authority = openSqliteCustody(join(dir, "unused.sqlite"), pins, { writer, head });
@@ -153,6 +224,13 @@ async function ordinary() {
     await assert.rejects(store.freeze(head), mismatch);
     assert.deepEqual(authority.snapshot(), before);
     db.exec("UPDATE election SET custody_id='ordinary'");
+    for (const [column, value] of Object.entries(closeFields(authority.id))) {
+      db.prepare(`UPDATE close_binding SET ${column}=?`).run(value);
+      await assert.rejects(reopen(file), mismatch);
+      await assert.rejects(store.freeze(head), mismatch);
+      db.exec(`UPDATE close_binding SET ${column}=NULL`);
+    }
+    assert.equal((await store.state()).frozen, false);
     assert.deepEqual((await store.freeze(head)).history, evidence);
     // Neither the mode column nor the schema version alone marks a writable database.
     db.exec("PRAGMA user_version=0");
@@ -173,6 +251,8 @@ async function ordinary() {
 try {
   await guarded();
   await ordinary();
+  await mixedRestore();
+  await versions();
   assert.equal(unexpectedCalls, 0);
   console.log(
     "SQLite restart required the original active custody journal at every reservation stage.",

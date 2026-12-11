@@ -4,11 +4,11 @@ To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-
 
 ## Install a fresh test database
 
-Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. Writer transfer and finalization remain disabled for guarded elections.
+Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. A separate [guarded close rehearsal](#prepare-a-guarded-canvass) stops at an unsigned canvass statement. Writer transfer and full finalization remain disabled for guarded elections.
 
 The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal. The older `001_intake.sql` belongs to the separate Format 1 storage tests.
 
-The [poll connection](poll-store.ts) checks each writer login and its [grants](poll-config.ts). Use one pool per login. Row security scopes reads to the authenticated login. Writers can read five tables and execute exactly eight functions in `sv_format2`, without permission to grant them to anyone else. These are `provision`, `lock_election`, `observe_window`, `reserve`, `complete`, `freeze`, `freeze_guarded` and `save`. They cannot update the tables directly or replace the clock. Keep owner credentials out of the poll process.
+The [poll connection](poll-store.ts) checks each writer login and its [grants](poll-config.ts). Use one pool per login. Row security scopes reads to the authenticated login. Writers can read five tables and execute exactly ten functions in `sv_format2`, without permission to grant them to anyone else. These are `provision`, `lock_election`, `observe_window`, `reserve`, `complete`, `freeze`, `freeze_guarded`, `save`, `bind_guarded` and `save_guarded`. They cannot update the tables directly or replace the clock. Keep owner credentials out of the poll process.
 
 Use [`openPostgresRecordingStore`](format2.ts) with independent definition and election pins. Supply the opening history only for first creation. Lean authenticates the schedule from that history. Reopening rechecks the signed opening and the current head. The adapter compares the stored interval with the authenticated one under the election lock. Direct SQL provisioning accepts supplied fields and cannot authenticate a signed definition on its own.
 
@@ -45,6 +45,16 @@ Call `withRetention(primary, pins, prefix).freeze(head)` with the original retai
 After an interruption, retry `freeze` at the same head. A read can show a frozen primary before acknowledgement and leaves an incomplete freeze untouched. If a retained marker has no matching primary marker, a clock disagrees or the writer was fenced, stop and preserve all three stores. Never reconstruct a marker by hand.
 
 **What SQL alone can do.** `observe_window` samples the clock without freezing. `freeze_guarded` checks the login’s election, journal identifier, committed cutoff, head and empty slot. The identifier is public. A writer with direct SQL access can set a primary marker without proving independent intent or retention. Keep the writer connection under the supervisor’s control. The ordinary `freeze` and close-journal `save` functions refuse guarded elections.
+
+## Prepare a guarded canvass
+
+After the guarded freeze is acknowledged, keep the same writer, reservation authority and frozen prefix. The [PostgreSQL rehearsal](test-recorder-close.ts) uses a separate [close ledger](../../remote/format2/sqlite-close-custody.ts). Create it once against that authority. On restart, reopen the original files. Keep the supervisor in sole control of the writer and all three independent records.
+
+1. Call `bindClose(head, ledger)` on the retained store. The authority records the ledger identifier and SHA-256 of the exact frozen history first. PostgreSQL binds both to the frozen row. A fresh transaction checks the committed binding before the authority acknowledges it. If interrupted, repeat the same call with the same ledger. SQL accepts an identical binding only while the journal is empty.
+2. Call `prepareCanvass(head, ledger, mode, voting)`. The [coordinator](../../remote/format2/recorder-close.ts) checks the retained bytes and, for scheduled polls, the retained cutoff clock. For each of the freeze and voting stages, the independent ledger records intent and the verified response before PostgreSQL stores the pair. A separate read of the committed pair precedes acknowledgement. A retry reuses a retained winner.
+3. Stop if an acknowledged binding or response is missing, a copy disagrees or the writer is fenced. Preserve the evidence. Replacing a ledger or reconstructing a row by hand loses the continuity check.
+
+The SQL functions check the login, identifiers, frozen history, cutoff, stage order and byte limits. A direct writer can still insert plausible but unauthorized bytes or bind the wrong ledger. Only the supervised path compares independent evidence and checks the signed close. The returned statement still needs the canvass signatures and subsequent tally stages.
 
 ## Transfer and recovery
 
