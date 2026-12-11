@@ -158,6 +158,16 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const guardedSafety = [
+  "drainedIntent",
+  "windowBeforeIntent",
+  "primaryAfterIntent",
+  "markerBound",
+  "ackAfterRetention",
+  "currentWriter",
+  "guardedClose",
+  "rollbackStops",
+];
 const reservationSafety = [
   "intentPreserved",
   "currentWriter",
@@ -167,6 +177,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "guarded-freeze",
+    step: "step",
+    holds: guardedSafety,
+    simulate: ["guardedFreeze", 1000, 30],
+    enumerate: ["guardedFreeze"],
+  },
+  {
+    file: "guarded-freeze",
+    step: "stepIgnoreIntent",
+    holds: without(guardedSafety, "drainedIntent"),
+    reaches: ["rivalReservation"],
+    enumerate: ["guardedFreeze"],
+  },
+  {
+    file: "guarded-freeze",
+    step: "stepIgnoreGap",
+    holds: without(guardedSafety, "windowBeforeIntent"),
+    reaches: ["brokenClock"],
+    enumerate: ["guardedFreeze"],
+  },
+  {
+    file: "guarded-freeze",
+    step: "stepEarly",
+    holds: without(guardedSafety, "guardedClose"),
+    reaches: ["prematureClose"],
+    enumerate: ["guardedFreeze"],
+  },
+  {
+    file: "guarded-freeze",
+    step: "stepUnfenced",
+    holds: without(guardedSafety, "currentWriter"),
+    reaches: ["retiredClose"],
+    enumerate: ["guardedFreeze"],
+  },
   {
     file: "reservation-journal",
     step: "step",
@@ -594,6 +639,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
   ["clock-retention", "clockRetention"],
@@ -614,6 +660,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "guarded-freeze",
   "reservation-journal",
   "guardian-exchange",
   "clock-retention",

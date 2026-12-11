@@ -25,6 +25,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [admission-window.qnt](admission-window.qnt) | [Voting window](#format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
 | [clock-retention.qnt](clock-retention.qnt) | [Keeping a cutoff across a restore](#retaining-the-clock-across-a-restore) when the witnessed ballot history stays the same | One scheduled poll, one writer transaction at a time and a retained clock that cannot roll back. |
 | [reservation-journal.qnt](reservation-journal.qnt) | [Keeping an unsigned reservation](#retaining-a-reservation-across-a-restore) independently of the signed history and checking which writer may finish it | Experimental policy. One slot, two possible packets and one writer change. The journal cannot roll back. |
+| [guarded-freeze.qnt](guarded-freeze.qnt) | [Extending custody through freeze](#extending-custody-through-freeze) to the first permitted close-signing request | One writer, one freeze target and at most one new ballot. The independent journal and retained copy survive a primary restore. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -48,6 +49,7 @@ Each file describes its assumptions. The models include the following failures.
 | retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
 | clockRetention | A retained write can fail, a transaction can stop between the two commits, or an older primary can return with exactly the same witnessed ballots. |
 | reservationJournal | A backup at the same signed head lacks a pending reservation, the journal goes offline, or a reply arrives after a writer change. |
+| guardedFreeze | A reservation can win the race to freeze. Either independent store can become unavailable. The writer can be fenced or lose its transaction, and an older primary can return at the same head. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -191,6 +193,24 @@ The bound covers one signed opening and one possible append, two rival packets, 
 
 Run `node specs/check.ts reservation-journal` for seven scenarios and simulation. Run `node specs/check.ts verify reservation-journal` for all four relations and three [expected violations](#expected-violations).
 
+### Extending custody through freeze
+
+Suppose the journal records a freeze at head `H` and the writer stops before the primary commits. The primary still looks open. The [guarded freeze model](guarded-freeze.qnt) lets the writer retry the same freeze at `H`. A competing ballot cannot claim the empty slot. Once the retained copy has a freeze marker, even that retry must stop if the primary looks open again.
+
+For scheduled voting, a separate transaction first records the cutoff in the retained clock and then commits the primary clock. A crash between those writes leaves a mismatch that blocks freeze. Manual voting skips the clock step. In both cases any pending ballot must finish, and the retained history must catch up to the exact head.
+
+1. Under the election lock, compare the head, check both pending slots and save the freeze intent in the independent journal.
+2. Commit the primary freeze, then freeze the retained copy at that same head.
+3. Have the journal acknowledge the result. Before asking a close signer, check again that the writer is authorized and all three stores still agree.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `drainedIntent`, `windowBeforeIntent` | An intent fixes an agreed head with both slots empty. Scheduled polls have matching clocks at cutoff. |
+| `primaryAfterIntent`, `markerBound`, `ackAfterRetention` | The primary freezes under the intent. The retained marker follows the matching primary freeze. Acknowledgment requires both. |
+| `currentWriter`, `guardedClose`, `rollbackStops` | A fenced writer or an outage blocks signing. The signer requires the final acknowledgment. A restored open primary cannot override a retained marker. |
+
+Run `node specs/check.ts guarded-freeze` for twelve scenarios and simulation, then `node specs/check.ts verify guarded-freeze` for the five relations and four [expected violations](#expected-violations). The model covers a single writer, an opening head and two rival requests for one position. It treats a verified append and its custody acknowledgment as one step. It assumes serialized changes, a working fence and independently durable stores. It checks permission to request a signature. Key custody, clock accuracy, promotion and eventual recovery are outside the bound.
+
 ### Format 2 primary loss
 
 Suppose the last retained history is `H` and voting appears open. The database disappears. Did it reserve the next slot for ballot `A` before it stopped? The [primary loss model](primary-loss.qnt) shows why the retained copy alone cannot answer.
@@ -322,7 +342,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All nineteen files typecheck. The 133 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All twenty files typecheck. The 145 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -339,6 +359,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `admissionWindow` | `step` | 1000 | 30 | 7 |
 | `clockRetention` | `step` | 1000 | 30 | 6 |
 | `reservationJournal` | `step` | 1000 | 30 | 6 |
+| `guardedFreeze` | `step` | 1000 | 30 | 8 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -351,7 +372,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -375,6 +396,11 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `reservationJournal` | `stepHeadOnly` | 707 | All except `intentPreserved` and `noRivalRequest` |
 | `reservationJournal` | `stepUnfenced` | 355 | All except `currentWriter` |
 | `reservationJournal` | `stepOffline` | 355 | All except `authorityRequired` |
+| `guardedFreeze` | `step` | 1,731 | All 8 |
+| `guardedFreeze` | `stepIgnoreIntent` | 1,825 | All except `drainedIntent` |
+| `guardedFreeze` | `stepIgnoreGap` | 1,803 | All except `windowBeforeIntent` |
+| `guardedFreeze` | `stepEarly` | 1,737 | All except `guardedClose` |
+| `guardedFreeze` | `stepUnfenced` | 1,737 | All except `currentWriter` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -421,6 +447,10 @@ These are searched for, and the check fails if one is not found.
 | Promotion checks the pending packet as well as the signed head | `stepHeadOnly` of reservationJournal | `rivalAfterRestore` requests signatures for two different packets at one position after the backup loses the first reservation. |
 | The writer is still authorized when a witness replies | `stepUnfenced` of reservationJournal | In `retiredCommit`, the former writer commits its delayed reply after the successor takes over. |
 | Signing requires a fresh journal check | `stepOffline` of reservationJournal | `offlineSignature` sends a request to the witness while the authority is unavailable. |
+| Reservations respect independent freeze intent | `stepIgnoreIntent` of guardedFreeze | In `rivalReservation`, a reservation wins after an interrupted freeze left the primary open. |
+| Both clocks agree before freeze intent | `stepIgnoreGap` of guardedFreeze | `brokenClock` records an intent after only the retained clock reached cutoff. |
+| The journal acknowledges both freezes before signing | `stepEarly` of guardedFreeze | `prematureClose` requests a signature before the independent acknowledgment. |
+| The signer checks the writer again | `stepUnfenced` of guardedFreeze | `retiredClose` lets the fenced writer use a prior acknowledgment. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
