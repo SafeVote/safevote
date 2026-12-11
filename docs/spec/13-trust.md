@@ -133,6 +133,65 @@ secrecy rest on under it. Until then an authority that declares `dl` declares
 this exposure with it, and the list of the election's rules
 ([§4.13](04-definition-policy.md)) shows the type.
 
+### What each ballot design lets you check
+
+The running test election uses sealed ballots and opens totals per option.
+The [ballot registry](06-ballot.md#63-ciphertexts) accepts only `dl`.
+The other four designs are proposals. In every design, published totals can
+disclose a vote, for example when only one person voted in a reported group.
+
+1. **Sealed ballot (`dl`, implemented).** The public record puts your encrypted
+   marks beside your voting credential. Enough guardians acting together can
+   open those marks. Anyone with a copy can also read them after a break of
+   the group’s discrete logarithm problem, even if the guardians destroyed
+   their shares. Identifying you also takes a link to your credential. For a recount, the public gets the signed
+   closes, ballot proofs, totals and guardians’ proofs of opening the sums.
+   For the same authenticated set of ballots, the draft’s argument that a
+   false sum will fail these checks rests on the suite hash, even if discrete
+   logarithms become easy during voting. The Lean plaintext theorem assumes
+   valid openings and correct guardian factors.
+   [Sum check](10-tally.md#101-the-sum-path-in-full) · [Proof assumptions](#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)
+2. **Share each vote among the guardians (proposed for totals).** The public
+   gets a commitment for each mark, a proof that the mark is allowed, and each
+   guardian’s sum of shares over the same fixed set of ballots. Anyone could
+   combine those sums and check the total against the combined commitments.
+   A commitment on its own hides your mark even after a group break. Enough
+   individual shares reveal it. Guardians must protect those shares and their
+   envelope keys, including copies. The proposal uses both classical and
+   post-quantum protection for delivery. During voting, a voter able to compute
+   discrete logarithms could supply shares that change the total. The proposed
+   additional guardian check and public handling of disputed shares still need
+   proofs. [Cramer, Franklin, Schoenmakers and Yung](https://ir.cwi.nl/pub/1953)
+3. **Keep opening data in a private guardian store (proposed for opening
+   whole ballots).** The public would see commitments, a proof that they were
+   shuffled, and the opened ballots after shuffling. Anyone could check the
+   shuffle and those openings. Keeping this audit trail alone need never
+   reveal the original order of the ballots. Someone who copies the private encrypted
+   opening data and later breaks its encryption could recover the original
+   marks. Guardians must protect and erase that data and its backups, and at
+   least one mixer must keep its permutation secret. Correct counting depends
+   on the commitments binding each voter during voting and on the shuffle
+   proof remaining sound during the count.
+   [Cuvelier, Pereira and Peters, §6.2](https://eprint.iacr.org/2013/216.pdf#page=15)
+4. **Split the seal between two kinds of encryption (`dl-lattice`, reserved).**
+   The public would keep both encrypted parts. The intended rule is that your
+   mark stays hidden while either family of encryption holds and the keys
+   stay in custody. Someone who keeps the record and later breaks both could
+   read it. A recount would need public evidence that the two parts encode
+   a single legal mark together and that the guardians opened the lattice
+   total correctly. These proof rules are still open, so the proposal has no
+   established count guarantee. [Reserved ballot types](README.md#forward-secret-ballot)
+5. **Prove eligibility without a public link to the voter (proposed).** The
+   public would see a ballot with a proof of voting rights. The secrecy of the
+   mark and the check on its count would still come from the ballot type used
+   underneath. With `dl`, a future group break could expose the mark. Linking
+   it to you could take as little as a connection log that identifies you.
+   An implementer would need public evidence that only eligible voters contributed and at
+   most one ballot counted per voter. Publishing who voted or voiding one voter’s ballot would
+   require a way to reconcile those rules with anonymity. The current format
+   uses the public handle for selection and voiding.
+   [Current eligibility and replacement rules](04-definition-policy.md#415-what-no-definition-can-switch-off)
+
 ## 13.5 What a proof of shuffle rests on
 
 The sum path needs no shuffle. The open path adds one proof of shuffle per

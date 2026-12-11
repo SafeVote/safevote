@@ -120,6 +120,8 @@ A type with lasting secrecy needs its own soundness statement. The
 [current tally theorems](13-trust.md#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)
 assume specific openings and share properties.
 
+See [what each of the five ballot designs lets voters and verifiers check](13-trust.md#what-each-ballot-design-lets-you-check).
+
 **Options.** `commit`: a commitment per option in the public record, with
 proofs that it is well formed, and its opening carried to the guardians under
 a transport that survives the break; the public checks the product of the
