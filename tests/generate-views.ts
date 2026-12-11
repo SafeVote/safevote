@@ -1,6 +1,8 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
 // --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
+// --guarded-revision-rivals receives four public keys and emits unsigned checkpoint texts
+// so each guarded trial signs only its own branch.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
 // --privacy-worlds holds the original election and ballots fixed and swaps who returns.
 // --pending-branches emits the exact submissions and signed histories before closing.
@@ -65,7 +67,9 @@ const privacyWorlds = options.length === 1 && options[0] === "--privacy-worlds";
 const pendingBranches = options.length === 1 && options[0] === "--pending-branches";
 const disputeBranches =
   pendingBranches || (options.length === 1 && options[0] === "--dispute-branches");
-const revisionRivals = options.length === 1 && options[0] === "--revision-rivals";
+const guardedRivals = options.length === 1 && options[0] === "--guarded-revision-rivals";
+const revisionRivals =
+  guardedRivals || (options.length === 1 && options[0] === "--revision-rivals");
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
 const restored = options.length === 1 && options[0] === "--restored-amended-tally";
@@ -134,7 +138,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -284,7 +288,7 @@ definition[10] = [
 ];
 // The caller retains both checkpoint and both record signing capabilities.
 // Only public keys enter this process. Bind them before computing the pin.
-if (externalKeys) {
+if (externalKeys || guardedRivals) {
   const publicKeys = readFileSync(0);
   assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
   const roles = [...arrayAt(definition, 10)];
@@ -535,6 +539,7 @@ function checkpoint(entries: Uint8Array[]) {
 }
 function note(entries: Uint8Array[]) {
   const text = checkpoint(entries);
+  if (guardedRivals) return text;
   const time = 1800000000 + entries.length;
   return printNote({
     text,

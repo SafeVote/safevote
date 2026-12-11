@@ -2,14 +2,18 @@
 // observes committed slots with the same tenant permissions as the writers.
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { Slot } from "../../remote/format2/persistence.ts";
+import { replayGuardedRivals } from "../../specs/mbt/guarded-revision-rival.ts";
 import { replayRevisionRival, rivalCases } from "../../specs/mbt/revision-rival-runner.ts";
-import { openPostgresRecordingStore } from "./format2.ts";
-import { connect, install } from "./transfer-fixture.ts";
+import { openPostgresRecordingStore, grantFormat2 } from "./format2.ts";
+import { connect, install, socket } from "./transfer-fixture.ts";
 
+const guarded = "sv_guarded_rivals";
 const owner = connect("sv_owner");
 const tenant = (id: string) => `sv_revision_rival_${id}`;
 try {
   await install(owner, ...rivalCases.map(({ id }) => tenant(id)));
+  await owner.query("CREATE ROLE sv_guarded_rivals LOGIN");
+  await grantFormat2(owner, guarded, "guarded");
 } finally {
   await owner.end();
 }
@@ -55,4 +59,22 @@ await replayRevisionRival("PostgreSQL", async (pins, initial, id) => {
     await close();
     throw error;
   }
+});
+
+await replayGuardedRivals("PostgreSQL", socket, () => {
+  const pool = connect(guarded);
+  return {
+    writer: guarded,
+    open: (pins, initial, binding) => openPostgresRecordingStore(pool, pins, initial, binding),
+    reopen: (pins, binding) => openPostgresRecordingStore(pool, pins, undefined, binding),
+    async slots(pins) {
+      const { rows } = await pool.query<Slot>(
+        `SELECT position,payload,credential,note FROM sv_format2.slots
+         WHERE tenant=session_user AND definition=$1 AND code=$2 ORDER BY position`,
+        [pins.definition, pins.election],
+      );
+      return rows;
+    },
+    disconnect: () => pool.end(),
+  };
 });

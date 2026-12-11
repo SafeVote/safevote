@@ -7,6 +7,8 @@ import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import type { Slot } from "../remote/format2/persistence.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { statement } from "../remote/sqlite.ts";
+import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
+import { replayGuardedRivals } from "../specs/mbt/guarded-revision-rival.ts";
 import { replayRevisionRival } from "../specs/mbt/revision-rival-runner.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sv-revision-rival-"));
@@ -49,6 +51,24 @@ try {
       close();
       throw error;
     }
+  });
+  await replayGuardedRivals("SQLite", dir, (folder) => {
+    const file = join(folder, "primary.sqlite");
+    return {
+      ...sqlitePollBackend(file),
+      async slots() {
+        const reader = new DatabaseSync(file, { readOnly: true });
+        try {
+          return statement<Slot>(
+            reader,
+            "SELECT position, payload, credential, note FROM slots ORDER BY position",
+          ).all();
+        } finally {
+          reader.close();
+        }
+      },
+      disconnect() {}, // sqlitePollBackend closes its own connection.
+    };
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

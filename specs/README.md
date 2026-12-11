@@ -988,6 +988,24 @@ The [Format 2 rival-revision test](mbt/revision-rival-runner.ts) runs six direct
 
 After commit the rival receives `stale-head` at the old head and `ballot.revision` at the new one. Reopening and retrying the winner always returns the exact response without calling the witness again. The latter two schedules ask twice for the same checkpoint and replay a fixed signature. They exercise the ordinary recording store. A supervised signer with an uncertain key operation follows the [separate recovery procedure](../docs/recovery.md#resume-an-admission-signature).
 
+The same commands run six additional [supervised schedules](mbt/guarded-revision-rival.ts)
+per database with fresh signing keys. In both arrival orders, another
+connection tries the rival before the first key is called. It sees the
+previous head and a pending reservation. The test then interrupts the
+original request at one of three points.
+
+| Last durable signer state | Result after reopening |
+| --- | --- |
+| Intake grant (revision 2) | Two restart attempts stop with `witness-signer-unresolved`. The original reservation remains pending. |
+| Witness grant (revision 4) | The intake result survives. Recovery still stops because the witness result is uncertain. |
+| Both verified signature parts (revision 5) | Recovery reconstructs the same reply and records the winner once. Retry returns its original receipt. |
+
+The test checks the exact request, witnessed history and signer journal.
+No restart requests another signature or clock sample. It simulates lost
+replies by throwing after key calls or note assembly and reopening durable
+stores under the same writer. Process termination and transfer to a new
+writer need separate tests.
+
 These observations concern admission. The [receipt tests](../tests/format2-receipt-cases.ts) check final disposition at tally.
 
 The [retention replay](mbt/retention-runner.ts) compares four traces, 27 states per backend, against [SQLite](mbt/retention.ts) and [PostgreSQL](../deploy/postgres/test-retention-traces.ts). Each uses a separate SQLite file for retained history and the freeze marker. Each PostgreSQL trace gets its own writer login. The replay steps inspect both stores directly so a service read cannot repair a missed update before the comparison.

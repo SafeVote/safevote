@@ -32,14 +32,34 @@ function array(raw: Buffer): readonly Value[] {
   return result.value as readonly Value[];
 }
 
-function fixture() {
+export function revisionInputs(publicKeys?: Buffer): Buffer[] {
+  const flag = publicKeys ? "--guarded-revision-rivals" : "--revision-rivals";
   const fields = parseDefinitionLines(
-    execFileSync(process.execPath, ["tests/generate-views.ts", "--revision-rivals"], {
+    execFileSync(process.execPath, ["tests/generate-views.ts", flag], {
+      input: publicKeys,
       encoding: "utf8",
       maxBuffer: 2 << 20,
     }),
   );
   assert.equal(fields.length, 36);
+  return fields;
+}
+
+interface Candidate {
+  submission: Buffer;
+  tracker: string;
+}
+
+export function revisionPackets(
+  fields: Buffer[],
+  opening: Buffer,
+): {
+  pins: Pins;
+  initial: Buffer;
+  oldTracker: string;
+  a: Candidate;
+  b: Candidate;
+} {
   const raw = (i: number) => item(fields, i);
   const pins = { definition: raw(1).toString("hex"), election: raw(2).toString("hex") };
   const initial = frameAdmissions({
@@ -47,7 +67,7 @@ function fixture() {
       locked: raw(0),
       head: raw(3),
       lock: raw(7),
-      note: raw(35),
+      note: opening,
       prior: [],
       changes: [],
       entries: fields.slice(9, 18),
@@ -62,7 +82,7 @@ function fixture() {
     assert(bytes instanceof Uint8Array && bytes.length === 32);
     return Buffer.from(bytes).toString("hex");
   }
-  function sibling(entry: number, body: number, part: number, note: number) {
+  function sibling(entry: number, body: number, part: number) {
     const submission = Buffer.concat([
       Buffer.from("SVB1"),
       frame(raw(entry)),
@@ -71,18 +91,21 @@ function fixture() {
       Buffer.from([0, 0, 0, 1]),
       frame(raw(part)),
     ]);
-    return { submission, note: raw(note), tracker: tracker(entry) };
+    return { submission, tracker: tracker(entry) };
   }
   return {
     pins,
     initial,
     oldTracker: tracker(16),
-    a: sibling(18, 8, 25, 6),
-    b: sibling(32, 33, 34, 31),
+    a: sibling(18, 8, 25),
+    b: sibling(32, 33, 34),
   };
 }
 
-function visible(pins: Pins, head: { size: number; root: string; history: Buffer }) {
+export function visible(
+  pins: Pins,
+  head: { size: number; root: string; history: Buffer },
+): unknown[][] {
   const reply = runPublicVerifier(
     ".lake/build/bin/safevote",
     ["verify-admissions", "test", pins.definition, pins.election],
@@ -117,7 +140,10 @@ export const rivalCases: readonly { id: string; schedule: Schedule; winner: "a" 
 type Open = (pins: Pins, initial: Buffer, id: string) => Promise<RevisionRivalDriver>;
 
 export async function replayRevisionRival(backend: string, open: Open): Promise<void> {
-  const { pins, initial, oldTracker, a, b } = fixture();
+  const fields = revisionInputs();
+  const { pins, initial, oldTracker, ...ballots } = revisionPackets(fields, item(fields, 35));
+  const a = { ...ballots.a, note: item(fields, 6) };
+  const b = { ...ballots.b, note: item(fields, 31) };
   const prior = { ...(await verifyHead(pins, initial)), history: initial };
   assert.equal(prior.size, 9);
 
@@ -159,7 +185,8 @@ async function replay(
   pins: Pins,
   prior: Awaited<ReturnType<typeof verifyHead>> & { history: Buffer },
   oldTracker: string,
-  chosen: ReturnType<typeof fixture>["a"] & {
+  chosen: Candidate & {
+    note: Buffer;
     checked: Awaited<ReturnType<typeof checkRecording>>;
     prepared: Awaited<ReturnType<typeof propose>>;
   },
