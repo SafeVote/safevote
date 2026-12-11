@@ -75,7 +75,59 @@ async function startProbe() {
   return api;
 }
 
+type DraftProbe = Probe & {
+  scalar_schedule(index: number): number;
+  memory: WebAssembly.Memory;
+};
+
+function isDraftProbe(api: Probe): api is DraftProbe {
+  return (
+    typeof api["scalar_schedule"] === "function" && api["memory"] instanceof WebAssembly.Memory
+  );
+}
+
 const direct = await startProbe();
+// The draft probe observes each double, masked selection and addition in
+// the actual compiled Lean multiplier. Compare its 32-byte result separately.
+const kind = item(process.argv, 3);
+assert(kind === "draft" || kind === "format2");
+if (kind === "draft") {
+  assert(isDraftProbe(direct));
+  const q = (1n << 256n) - 189n;
+  // First walk a single set bit from the high byte through the low byte.
+  const vectors: [bigint, bigint][] = Array.from({ length: 256 }, (_, i) => [
+    q - 1n,
+    1n << BigInt(255 - i),
+  ]);
+  vectors.push(
+    [q - 1n, 0n],
+    [q - 1n, q - 1n],
+    [q - 1n, BigInt("0x" + "aa".repeat(32))],
+    [0n, BigInt("0x" + "55".repeat(32))],
+  );
+  for (const [i, [x, y]] of vectors.entries()) {
+    const offset = direct.scalar_schedule(i);
+    assert(Number.isSafeInteger(offset) && offset > 0);
+    const result: Uint8Array = new Uint8Array(direct.memory.buffer, offset, 32);
+    const expected = (x * y) % q;
+    assert.equal(
+      result.reduce((n, b) => (n << 8n) | BigInt(b), 0n),
+      expected,
+      "scalar " + i,
+    );
+  }
+  for (const i of [260, 261]) {
+    const control = await startProbe();
+    assert(isDraftProbe(control));
+    assert.throws(() => control.scalar_schedule(i), WebAssembly.RuntimeError);
+  }
+  console.log(
+    "Lean scalar multiplication passed 260 schedules of 256 rounds and both mismatched-bit controls.",
+  );
+} else {
+  assert(!("scalar_schedule" in direct));
+}
+
 for (const [i, name] of byteCases.entries())
   assert.equal(direct.hacl_bytes_edge(i), 1, "direct exponent " + name);
 for (let i = 0; i < 32; i++)

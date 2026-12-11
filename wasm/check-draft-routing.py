@@ -1,0 +1,203 @@
+"""Check direct calls in the final stripped HACL* draft using its own LLD map.
+
+The pinned SDK disassembles the exact bytes hashed here. The map is trusted
+build output, not an authenticated symbol table. Check its layout against
+every body before using its input symbols. This checks static call sites,
+not reachability, data flow, indirect Lean closure targets or execution time.
+"""
+import argparse
+from collections import Counter
+from hashlib import sha256
+from pathlib import Path
+import re
+import subprocess
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def uint(data, pos):
+    """Unsigned LEB128 lengths and indices in the core Wasm framing."""
+    value = 0
+    for shift in range(0, 35, 7):
+        if pos >= len(data):
+            break
+        b = data[pos]
+        pos += 1
+        value |= (b & 127) << shift
+        if b < 128 and value < 2**32:
+            return value, pos
+    raise ValueError("Invalid Wasm length or index")
+
+
+def index(module, link_map):
+    require(module[:8] == b"\0asm\x01\0\0\0", "Expected a core Wasm module")
+    # LLD's CODE section offset includes the section header, but individual
+    # input offsets omit it. Body sizes include each body's own length field.
+    def section(name, tag):
+        rows = re.findall(rf"(?m)^ *- +([0-9a-f]+) +([0-9a-f]+) {name}$", link_map)
+        require(len(rows) == 1, f"Missing or ambiguous {name} section")
+        offset, size = (int(x, 16) for x in rows[0])
+        length, start = uint(module, offset + 1)
+        require(module[offset] == tag and start + length == offset + size <= len(module),
+                f"Wrong {name} section extent")
+        return start - offset, start, start + length
+
+    _, pos, end = section("IMPORT", 2)
+    imports, pos = uint(module, pos)
+    for _ in range(imports):
+        for _ in range(2):  # module and field name
+            length, pos = uint(module, pos)
+            pos += length
+        require(pos < end and module[pos] == 0, "Expected only function imports")
+        _, pos = uint(module, pos + 1)
+    require(pos == end, "Wrong import count")
+    header, pos, end = section("CODE", 10)
+    count, pos = uint(module, pos)
+    rows = re.findall(r"(?m)^ *- +([0-9a-f]+) +([0-9a-f]+) +.+:\(([^()\n]+)\)$",
+                      link_map.split(" CODE\n", 1)[1].split(" DATA\n", 1)[0])
+    require(len(rows) == count, "Wrong number of linked functions")
+    names = ["<import>"] * imports
+    offsets = []
+    for off, size, name in rows:
+        length, start = uint(module, pos)
+        require(int(off, 16) + header == pos and int(size, 16) == start + length - pos,
+                f"Wrong linked body range for {name}")
+        offsets.append(pos)
+        names.append(name)
+        pos = start + length
+    require(pos == end, "Wrong CODE extent")
+    return names, offsets
+
+
+PROFILE = "lp_safevote_SafeVote_Profile_"
+SCALAR = PROFILE + "Scalar256_"
+POWER = "__wrap_" + SCALAR + "power"
+PRODUCT = POWER + "Product"
+PRIVATE = "lp_safevote___private_SafeVote_Format2_"
+CONTEST = "_0__SafeVote_Format2_ContestProof_"
+LIFT = PRIVATE + "ContestProof" + CONTEST
+DRAW = LIFT + "liftedDraw___redArg"
+BUILD = "__private_SafeVote_Format2_ContestProof" + CONTEST + "buildPart_spec__"
+COLUMNS = "lp_safevote_List_mapTR_loop___at___00" + BUILD
+PROOFS = "lp_safevote_List_mapM_loop___at___00" + BUILD + "2"
+PROOF = PRIVATE + "ProofAssembly" + CONTEST
+PROVE = "lp_safevote_SafeVote_Format2_ContestProof_proveFixed"
+SCAN = "lp_safevote_SafeVote_Format2_SimulationScan_"
+HACL = "Hacl_Bignum4096_32_"
+EXP = HACL + "mod_exp_consttime_precomp"
+SETUP = ["lean_nat_log2", "lean_uint32_of_big_nat", "words", HACL + "mont_ctx_init"]
+
+
+def scalar(file, name):
+    return f"lp_safevote___private_SafeVote_Profile_Scalar{file}_0__SafeVote_Profile_Scalar256_{name}"
+
+
+# In instruction order, with just the listed housekeeping calls omitted.
+HOUSEKEEPING = {"lean_inc_heartbeat", "lean_dec_ref_cold", "lean_free_object", "lean_alloc_object",
+                "malloc", "lean_internal_panic_out_of_memory", "l_List_reverse___redArg"}
+SUB = scalar("Sub", "subBytes")
+ADD = scalar("Add", "addBytes")
+ROUNDS = scalar("Mul", "rounds")
+MASK = scalar("256", "selected")
+SUM = "lp_safevote_List_foldl___at___00__private_SafeVote_Format2_ProofAssembly" + CONTEST + "sumC_spec__0"
+MAP = "lp_safevote_List_mapTR_loop___at___00SafeVote_Format2_"
+LOOP = MAP + "SimulationScan_scan_spec__0"
+RELEASE = MAP + "ContestProof_proveFixed_spec__0"
+RESPONSES = MAP + "ContestProof_responses_spec__0"
+MARK = scalar("Mark", "markBytes")
+ROUTES = {
+    # The column loops and the aggregate draw/proof share the same operations.
+    LIFT + "buildPart": [COLUMNS + "0___redArg", COLUMNS + "1", "l_List_zipIdxTR___redArg",
+                         PROOFS, DRAW, LIFT + "proveLifted", RESPONSES],
+    COLUMNS + "0___redArg": [DRAW],
+    COLUMNS + "1": [PROFILE + "point", PROFILE + "point", "lp_safevote_SafeVote_Format2_ContestProof_pair"],
+    PROOFS: ["lean_uint64_of_big_nat", LIFT + "proveLifted", RESPONSES],
+    SCALAR + "ofMark___redArg": [MARK, "lean_uint64_of_big_nat", MARK],
+    DRAW: [POWER, SCALAR + "ofMark___redArg", PRODUCT],
+    LIFT + "proveLifted": [PROVE],
+    PROVE: [SCAN + "scan", PROOF + "emit", "lean_apply_3", SUM, SUB, SCALAR + "mul", SUB,
+            SCAN + "scan", RELEASE],
+    SUM: [ADD, ADD],
+    SCALAR + "mul": ["lean_byte_array_data", ROUNDS],
+    ROUNDS: ["lean_nat_big_eq", "lean_nat_big_sub", ROUNDS, ADD, MASK, ADD],
+    SCAN + "scan": ["l_List_zipIdxTR___redArg", LOOP],
+    LOOP: ["lean_uint64_of_big_nat", "lean_uint64_of_big_nat", SCAN + "selectPair"],
+    SCAN + "selectPair": [SCALAR + "selectEq"] * 2,
+    SCALAR + "selectEq": [MASK],
+    PROOF + "emit": [PROFILE + "mul", PROOF + "encodeBranch"],
+    PROOF + "encodeBranch": [PRODUCT, PROFILE + "point"] * 2 + ["lean_byte_array_copy_slice"],
+    RELEASE: ["lp_safevote_SafeVote_Format2_ContestProof_reveal"] * 2,
+    POWER: ["safevote_power_bytes"],
+    "safevote_power_bytes": ["lean_nat_big_lt", *SETUP, "power_words", "take_result"],
+    PRODUCT: ["lean_nat_big_lt", "lean_nat_big_lt", *SETUP, "power_words", "power_words",
+              HACL + "mul", HACL + "mod_precomp", "take_result"],
+    "power_words": ["words", EXP],
+    EXP: ["exp_consttime_precomp"],
+}
+
+
+def check_body(name, body, names):
+    calls = []
+    ops = []
+    for line in body.splitlines():
+        if not line.strip() or line.lstrip().startswith(".local "):
+            continue
+        op = line.partition(":")[2].partition("#")[0].split()
+        require(op and op[0] != "<unknown>", f"Unrecognized instruction in {name}")
+        if "call" in op[0]:
+            require(len(op) == 2 and op[0] == "call" and op[1].isdigit()
+                    and int(op[1]) < len(names), f"Unexpected call form in {name}")
+            target = names[int(op[1])]
+            if target not in HOUSEKEEPING:
+                calls.append(target)
+            if name == "power_words" and target == EXP:
+                require(len(ops) >= 3 and ops[-3] == ["i32.const", "256"] and
+                        all(o[0] == "local.get" for o in ops[-2:]), "Expected 256-bit HACL* power")
+        ops.append(op)
+    require(calls == ROUTES[name], f"Unexpected linked calls in {name}: {calls}")
+    if name == SCALAR + "selectEq":
+        require([op[0] for op in ops] == ["local.get", "local.get", "i64.eq", "local.get",
+                                         "local.get", "call", "end"], "Changed scalar equality scan")
+
+
+def check(module, link_map, disassembly):
+    names, offsets = index(module, link_map)
+    counts = Counter(names)
+    for name in set(ROUTES).union(*ROUTES.values()):
+        require(counts[name] == 1, f"Missing or ambiguous linked function: {name}")
+    labels = list(re.finditer(r"(?m)^([0-9a-f]+) <([^>\n]*)>:$", disassembly))
+    require(len(labels) == len(offsets) + 1 and labels[0][2] == "CODE",
+            "Incomplete Wasm disassembly")
+    for i, (label, offset, name) in enumerate(zip(labels[1:], offsets, names[-len(offsets):]), 1):
+        require(int(label[1], 16) == offset and label[2] in ("", name),
+                f"Wrong disassembly label for {name}")
+        if name in ROUTES:
+            end = labels[i + 1].start() if i + 1 < len(labels) else len(disassembly)
+            check_body(name, disassembly[label.end():end], names)
+
+
+def main():
+    build = Path(__file__).resolve().parents[1] / "build"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("draft", nargs="?", type=Path, default=build / "wasm/draft.wasm")
+    parser.add_argument("map", nargs="?", type=Path)
+    parser.add_argument("objdump", nargs="?", type=Path)
+    args = parser.parse_args()
+    module = args.draft.read_bytes()
+    digest = sha256(module).hexdigest()
+    root = args.draft.parent.parent
+    link_map = args.map or root / "wasm-maps" / f"{args.draft.name}.{digest}.map"
+    tool = args.objdump or root / "wasm-deps/wasi-sdk/bin/llvm-objdump"
+    text = subprocess.check_output([tool, "-d", "--no-show-raw-insn", "-"], input=module)
+    try:
+        check(module, link_map.read_text(), text.decode())
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"Checked {len(ROUTES)} linked draft callers, SHA-256 {digest}")
+
+
+if __name__ == "__main__":
+    main()

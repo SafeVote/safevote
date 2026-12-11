@@ -240,6 +240,7 @@ This example selects the map by the SHA-256 of the installed draft.
 
 ```sh
 python3 wasm/build.py --draft --keep-link-map
+python3 -IB wasm/check-draft-routing.py
 digest=$(shasum -a 256 build/wasm/draft.wasm | cut -d ' ' -f 1)
 grep '__wrap_lean_nat_powmod' "build/wasm-maps/draft.wasm.$digest.map"
 ```
@@ -261,6 +262,16 @@ covers the second ciphertext component and both commitment elements at
 every proof branch. For each call, the linker map must show only the wrapper
 in the installed draft and only the Lean definition in the portable
 draft. The public verifier must omit both pairs.
+
+Before installing an HACL* draft, the [routing check](check-draft-routing.py)
+matches all body ranges to the fresh linker map. It disassembles the
+stripped module with the pinned SDK and checks the direct calls in 23
+functions. These cover column and aggregate ciphertexts, both commitment
+products, the two masked scans, scalar multiplication and HACL*’s
+256-bit exponent argument. The standalone command above repeats that
+check using the retained map. Only use a map from a trusted build.
+The check cannot resolve indirect closure targets, establish runtime
+counts or inspect the machine code a browser generates later.
 
 Both draft builds use the same [proof assembly](../docs/assurance.md#integer-contest-proofs).
 They derive a candidate pair at every public branch and scan all pairs
@@ -706,6 +717,14 @@ The disposable encoding module exposes just the two test readers and their runti
 ## Test the HACL* power operation
 
 Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compare the installed HACL* modules with temporary portable Lean builds. The [public](test-format2.ts) and [draft](test-draft.ts) suites run in Chromium and WebKit with both backends. Only the test harness receives the portable binaries over standard input. They never replace the files in `build/wasm/`. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts).
+
+The [scalar schedule probe](test-scalar-schedule.c) links the unmodified
+Lean draft objects into a separate test reactor. It checks each doubling,
+mask and addition against the next bit of a known multiplier and verifies
+the 32-byte result against independent arithmetic. The 260 cases cover
+each individual bit position, zero, the upper bound and alternating bits.
+Two controls require a trap on a deliberately wrong first or last bit.
+This is a check of operation order. The installed draft carries no probe.
 
 The [direct exponent probe](test-hacl.c) calls the draft wrapper with
 synthetic inputs. It compares every byte position and boundary cases

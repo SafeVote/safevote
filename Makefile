@@ -502,6 +502,7 @@ check: format-check lint typecheck
 	python3 -IB tests/test_android_sdk.py
 	python3 -IB tests/test_native_arithmetic.py
 	python3 -IB tests/test_wasm_link_map.py
+	python3 -IB tests/test_draft_routing.py
 	node scripts/check-format2-service.ts
 	node tests/test_provision_modules.ts
 
@@ -909,7 +910,7 @@ dev-web: node_modules/.safevote-stamp dev-cores
 dev-cores: build/wasm/draft.wasm
 build/wasm/format2.wasm: $(WASM_CURRENT) wasm/BrowserFormat2.lean wasm/format2.c
 	python3 wasm/build.py --fetch --format2
-build/wasm/draft.wasm: $(WASM_CURRENT) wasm/BrowserDraft.lean wasm/draft.c | build/wasm/format2.wasm
+build/wasm/draft.wasm: $(WASM_CURRENT) wasm/check-draft-routing.py wasm/BrowserDraft.lean wasm/draft.c | build/wasm/format2.wasm
 	python3 wasm/build.py --fetch --draft
 
 wasm: dev-cores node_modules/.safevote-stamp

@@ -402,6 +402,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}: {name}")
     if kind == "draft":
         check_draft_calls(sdk, dict(zip(sources, objects)), symbols, private_powers)
+        if use_hacl:
+            run("python3", "-IB", SRC / "check-draft-routing.py", target, link_map, sdk / "bin/llvm-objdump")
     if kind == "choices":
         run("node", "wasm/benchmark-choices.ts", target)
         return
@@ -419,10 +421,20 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     if compare or benchmark:
         # Keep the probes out of both shipped and comparison modules.
         probe = work / "edges.wasm"
+        schedule = []
+        if kind == "draft":
+            # Interpose only at this disposable link, using the same compiled
+            # scalar objects as the draft. Never export a probe from a worker.
+            schedule = [
+                compile_one(("schedule", SRC / "test-scalar-schedule.c")),
+                "-Wl,--export=scalar_schedule",
+                "-Wl,--wrap=lp_safevote___private_SafeVote_Profile_ScalarAdd_0__SafeVote_Profile_Scalar256_addBytes",
+                "-Wl,--wrap=lp_safevote___private_SafeVote_Profile_Scalar256_0__SafeVote_Profile_Scalar256_selected",
+            ]
         run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *wrapped,
-            compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge,--export=hacl_bytes_edge",
+            *schedule, compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge,--export=hacl_bytes_edge",
             "-Wl,--max-memory=268435456,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", probe)
-        run("node", "wasm/test-hacl.ts", probe)
+        run("node", "wasm/test-hacl.ts", probe, kind)
         test_hacl_alloc(work, dist, sdk, sysroot=sysroot)
         binary = target.read_bytes()
         # The full comparison already has the validated portable object.
