@@ -37,16 +37,11 @@ function checkProfile(raw: unknown, count: number) {
       assert(typeof calls === "number" && Number.isSafeInteger(calls) && calls >= 0);
       assert(typeof ms === "number" && Number.isFinite(ms) && ms >= 0);
       if (!calls) assert(ms === 0);
-      if (["cast", "other", "intake", "witness"].includes(name)) assert(calls === perHalf);
-      // Every fresh ballot in this sequential workload gets independent
-      // service and signer proposals, then one verified confirmation.
-      if (
-        ["propose-recording", "recording-stream-proposal", "recording-stream-confirm"].includes(
-          name,
-        )
-      ) {
-        assert.equal(calls, perHalf);
-        assert(ms > 0);
+      // Only the three history checks can be reused. Each fresh cast
+      // independently verifies both checkpoint signatures before assembly.
+      if (!["verify-window", "verify-admissions", "verify-admission-prefix"].includes(name)) {
+        assert.equal(calls, name === "verify-checkpoint-part" ? 2 * perHalf : perHalf);
+        if (name !== "other") assert(ms > 0);
       }
       if (name === "cast") elapsed = ms;
       else parts += ms;

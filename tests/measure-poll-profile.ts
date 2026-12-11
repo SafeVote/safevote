@@ -7,16 +7,29 @@ import { fileURLToPath } from "node:url";
 
 const spawned = channel("tracing:child_process.spawn:start");
 const verifier = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+const replays = new Set(["verify-window", "verify-admissions", "verify-admission-prefix"]);
 const commands = new Set([
-  "verify-window",
-  "verify-admissions",
-  "verify-admission-prefix",
+  ...replays,
   "propose-recording",
   "prepare-checkpoint",
   "verify-checkpoint-part",
   "finish-checkpoint",
 ]);
 const operations = [...commands, "recording-stream-proposal", "recording-stream-confirm"];
+
+// Order for a fresh admission after its reservation. The service proposal
+// precedes this boundary. Both part checks must run before final assembly.
+export const afterReserve = [
+  "propose-recording",
+  "prepare-checkpoint",
+  "intake",
+  "verify-checkpoint-part",
+  "witness",
+  "verify-checkpoint-part",
+  "finish-checkpoint",
+  "recording-stream-confirm",
+] as const;
+
 type Timing = { calls: number; wallMs: number };
 type Totals = Record<string, Timing>;
 
@@ -130,11 +143,13 @@ export class AdmissionProfile {
     if (this.rows.length === this.count) return work();
     assert(!this.current, "Profiling requires sequential casts");
     const row: Totals = {};
+    const order: string[] = [];
     let active = false,
       invalid = false,
       measured = 0;
     const begin = (name: string) => {
       if (active) invalid = true;
+      if (!replays.has(name)) order.push(name);
       active = true;
       const start = this.now();
       return () => {
@@ -153,13 +168,12 @@ export class AdmissionProfile {
       const value = await work();
       const wall = this.now() - start;
       assert(!invalid && !active && measured <= wall, "Incomplete or overlapping admission stages");
-      assert(
-        row["recording-stream-proposal"]?.calls === 1 &&
-          row["propose-recording"]?.calls === 1 &&
-          row["recording-stream-confirm"]?.calls === 1 &&
-          row["intake"]?.calls === 1 &&
-          row["witness"]?.calls === 1,
-        "Missing admission stage",
+      // Totals alone would miss one cast borrowing another's checks or
+      // a key being used before the independent proposal was verified.
+      assert.deepEqual(
+        order,
+        ["recording-stream-proposal", ...afterReserve],
+        "Missing or out-of-order admission stage",
       );
       add(row, "cast", wall);
       add(row, "other", wall - measured);

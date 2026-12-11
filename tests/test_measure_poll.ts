@@ -331,11 +331,16 @@ function expectedStages(count: number, other: number) {
   }
 }
 
-async function stages(window: boolean) {
+async function stages(window: boolean, fault?: "late" | "missing") {
   const confirm = stream(2);
-  command("propose-recording", 3);
+  if (fault !== "late") command("propose-recording", 3);
+  command("prepare-checkpoint", 1);
   await profile.sign("intake", () => signFor(4));
+  if (fault === "late") command("propose-recording", 3);
+  if (fault !== "missing") command("verify-checkpoint-part", 1);
   await profile.sign("witness", () => signFor(5));
+  command("verify-checkpoint-part", 1);
+  command("finish-checkpoint", 1);
   confirm(6);
   if (window) command("verify-window", 7);
   now += 8;
@@ -360,8 +365,13 @@ await assert.rejects(
 );
 await assert.rejects(
   profile.cast(() => Promise.resolve()),
-  /Missing admission stage/,
+  /Missing or out-of-order admission stage/,
 );
+for (const fault of ["late", "missing"] as const)
+  await assert.rejects(
+    profile.cast(() => stages(false, fault)),
+    /Missing or out-of-order admission stage/,
+  );
 // An incomplete line or failed child must never count as a successful phase.
 for (const incomplete of [true, false]) {
   await assert.rejects(
@@ -381,9 +391,9 @@ await profile.cast(() => stages(false));
 await profile.cast(() => stages(false));
 await profile.cast(() => stages(true)); // Historical duplicate, outside the fresh interval.
 const totals = profile.report();
-assert.deepEqual(totals.firstHalf["cast"], { calls: 1, wallMs: 35 });
+assert.deepEqual(totals.firstHalf["cast"], { calls: 1, wallMs: 39 });
 assert.deepEqual(totals.firstHalf["verify-window"], { calls: 1, wallMs: 7 });
-assert.deepEqual(totals.secondHalf["cast"], { calls: 2, wallMs: 56 });
+assert.deepEqual(totals.secondHalf["cast"], { calls: 2, wallMs: 64 });
 assert.deepEqual(totals.secondHalf["recording-stream-proposal"], { calls: 2, wallMs: 4 });
 assert.deepEqual(totals.secondHalf["propose-recording"], { calls: 2, wallMs: 6 });
 assert.deepEqual(totals.secondHalf["recording-stream-confirm"], { calls: 2, wallMs: 12 });

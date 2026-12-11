@@ -330,7 +330,18 @@ for (const backend of ["sqlite", "postgres"]) {
         { "verify-window": { calls: 0, wallMs: 0.01 } },
         { "verify-admissions": { calls: 0.5, wallMs: 0 } },
         { "verify-admission-prefix": undefined },
+        // A missing signer check can otherwise disappear into the residual.
+        {
+          "verify-checkpoint-part": stage(0),
+          other: {
+            ...secondHalf.other,
+            wallMs: secondHalf.other.wallMs + secondHalf["verify-checkpoint-part"].wallMs,
+          },
+        },
         // Keep durations and total time unchanged to isolate the call-count check.
+        { "prepare-checkpoint": { ...secondHalf["prepare-checkpoint"], calls: count } },
+        { "verify-checkpoint-part": { ...secondHalf["verify-checkpoint-part"], calls: count / 2 } },
+        { "finish-checkpoint": { ...secondHalf["finish-checkpoint"], calls: count } },
         { "propose-recording": { ...secondHalf["propose-recording"], calls: count } },
         { "recording-stream-proposal": { ...secondHalf["recording-stream-proposal"], calls: 0 } },
         {

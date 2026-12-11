@@ -2,22 +2,10 @@
 // primary stores. Only a successful journal write advances a timing boundary.
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { observeVerifier } from "./measure-poll-profile.ts";
+import { afterReserve as stages, observeVerifier } from "./measure-poll-profile.ts";
 import type { CustodyAction } from "../remote/format2/reservation-custody.ts";
 import { item } from "./helpers.ts";
 
-// Order for a fresh admission after its reservation. The service proposal
-// precedes this boundary. Both part checks must run before final assembly.
-const stages = [
-  "propose-recording",
-  "prepare-checkpoint",
-  "intake",
-  "verify-checkpoint-part",
-  "witness",
-  "verify-checkpoint-part",
-  "finish-checkpoint",
-  "recording-stream-confirm",
-] as const;
 type Span = { pending: number; toWinner: number; durations: number[] };
 
 interface SlotSummary {
