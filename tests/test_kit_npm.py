@@ -121,6 +121,74 @@ class NpmKit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "npm project"):
             kit_npm.verify(self.root, self.kit)
 
+    def test_repository_direct_pins(self):
+        # Exercise all seven actual manifests, including scoped build tools.
+        # Never enumerate a developer's generated trees or read a registry.
+        for tree in kit_npm.TREES:
+            for name in ("package.json", "package-lock.json"):
+                shutil.copyfile(ROOT / tree / name, self.root / tree / name)
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            inventory, _ = kit_npm._inventory(self.root)
+        self.assertEqual(set(json.loads(inventory)["lockSha256"]), set(kit_npm.TREES))
+
+    def test_manifest_drift_before_acquisition_and_offline_use(self):
+        self.collect()
+        path = self.root / "ui/storybook/package.json"
+        original = json.loads(path.read_bytes())
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+                with self.subTest(group=group):
+                    path.write_text(json.dumps({**original, group: {"fixture": "2.0.0"}}))
+                    for check in (kit_npm.acquire, kit_npm.verify):
+                        with self.assertRaisesRegex(ValueError, group + r".*fixture.*ui/storybook/package.json"):
+                            check(self.root, self.kit)
+            with self.assertRaisesRegex(ValueError, "peerDependencies"):
+                kit_npm.prepare(self.root, self.kit, self.work)
+        self.assertFalse((self.work / "npm-cache/_cacache").exists())
+
+    def test_root_and_top_level_resolution_required(self):
+        path = self.root / "remote/organizer/package-lock.json"
+        original = json.loads(path.read_bytes())
+        packages = original["packages"]
+        pinned = packages["node_modules/fixture"]
+        for label, entries in (
+            ("no root", {"node_modules/fixture": pinned}),
+            ("undeclared", {**packages, "": {}}),
+            ("nested only", {"": packages[""], "node_modules/x/node_modules/fixture": pinned}),
+            ("changed version", {**packages, "node_modules/fixture": {**pinned, "version": "2.0.0"}}),
+            ("other package", {**packages, "node_modules/fixture": {**pinned, "name": "other"}}),
+        ):
+            with self.subTest(label=label):
+                path.write_text(json.dumps({**original, "packages": entries}))
+                with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+                    with self.assertRaisesRegex(ValueError, "remote/organizer"):
+                        kit_npm.acquire(self.root, self.kit)
+                self.assertFalse(self.inventory.parent.exists())
+
+    def test_matching_non_pins_are_not_resolutions(self):
+        # An identical range in all three places is still not a version.
+        for name in ("package.json", "package-lock.json"):
+            path = self.root / "tests" / name
+            path.write_bytes(path.read_bytes().replace(b'"1.0.0"', b'"^1.0.0"'))
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaisesRegex(ValueError, "exact npm resolution.*fixture.*tests/package.json"):
+                kit_npm.acquire(self.root, self.kit)
+
+    def test_ambiguous_or_malformed_declarations(self):
+        for name in ("package.json", "package-lock.json"):
+            path = self.root / "specs" / name
+            original = path.read_bytes()
+            # Last-key-wins parsing would yield the original, matching pin.
+            for malformed in (original.replace(b'"fixture": "1.0.0"',
+                                              b'"fixture": "2.0.0", "fixture": "1.0.0"'),
+                              b'{"dependencies": []}', b'[]', b'{'):
+                with self.subTest(name=name, data=malformed):
+                    path.write_bytes(malformed)
+                    with self.assertRaisesRegex(ValueError, "specs"):
+                        kit_npm.acquire(self.root, self.kit)
+                    self.assertFalse(self.inventory.parent.exists())
+            path.write_bytes(original)
+
     def test_missing_bundled_license(self):
         path = self.root / "ui/storybook/package-lock.json"
         lock = json.loads(path.read_bytes())

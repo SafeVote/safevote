@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 TREES = (".", "deploy", "remote/federation", "remote/organizer", "specs", "tests", "ui/storybook")
+DIRECT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?")
 TARBALL = re.compile(r"https://registry\.npmjs\.org/(?:@[\w.-]+/)?[\w.-]+/-/[\w.+-]+\.tgz", re.ASCII)
 
 
@@ -42,6 +43,55 @@ def _check_projects(root: Path) -> None:
         raise ValueError(f"Unexpected npm project files or missing pins: {changed}")
 
 
+def _project_json(data: bytes, path: Path) -> dict:
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    try:
+        record = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"Invalid npm JSON in {path}: {exc}") from exc
+    if not isinstance(record, dict):
+        raise ValueError(f"Expected npm project object in {path}")
+    return record
+
+
+def _locked_packages(root: Path, tree: str, lock: bytes) -> dict:
+    manifest = Path(tree) / "package.json"
+    project = _project_json((root / manifest).read_bytes(), manifest)
+    data = _project_json(lock, Path(tree) / "package-lock.json")
+    packages = data.get("packages")
+    if data.get("lockfileVersion") != 3 or not isinstance(packages, dict):
+        raise ValueError(f"Expected npm lockfile v3 in {tree}")
+    declared = packages.get("")
+    if not isinstance(declared, dict):
+        raise ValueError(f"Missing npm lockfile root in {tree}")
+
+    # SafeVote pins direct packages exactly. Compare the declarations as
+    # well as their resolutions, leaving transitive range solving to npm ci.
+    for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        deps = project.get(group, {})
+        locked = declared.get(group, {})
+        if not isinstance(deps, dict) or not isinstance(locked, dict):
+            raise ValueError(f"Invalid npm {group} in {manifest} or its lockfile")
+        for name in sorted(deps.keys() | locked.keys()):
+            if name not in deps or name not in locked or deps[name] != locked[name]:
+                raise ValueError(f"npm {group} mismatch for {name!r} between {manifest} and its lockfile")
+            version = deps[name]
+            entry = packages.get("node_modules/" + name)
+            if (not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII)
+                    or not isinstance(version, str) or not DIRECT_VERSION.fullmatch(version)
+                    or not isinstance(entry, dict) or entry.get("name", name) != name
+                    or entry.get("version") != version):
+                raise ValueError(f"Expected exact npm resolution for {name!r} in {manifest} ({group})")
+    return packages
+
+
 def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
     _check_projects(root)
     locks = {}
@@ -49,11 +99,8 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
     blobs = {}
     for tree in TREES:
         lock = (root / tree / "package-lock.json").read_bytes()
-        data = json.loads(lock)
-        if data["lockfileVersion"] != 3:
-            raise ValueError(f"Expected npm lockfile v3 in {tree}")
+        packages = _locked_packages(root, tree, lock)
         locks[tree] = hashlib.sha256(lock).hexdigest()
-        packages = data["packages"]
         for path, package in sorted(packages.items()):
             if not path:
                 continue
