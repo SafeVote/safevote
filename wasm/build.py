@@ -340,12 +340,13 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     # The disposable portable comparison must link neither the adapter nor
     # its wrapper. Only the separate edge probe uses them in that build.
     wrapped = [*objects, "-Wl,--wrap=lean_nat_powmod"]
-    # Scalar256.power is a noinline Lean definition in a separate object.
-    # The two arguments are borrowed. The draft passes the 32-byte exponent
-    # to HACL* without creating a Lean Nat or probing its bit length.
-    scalar_power = "lp_safevote_SafeVote_Profile_Scalar256_power"
+    # Both noinline definitions live in a separate object. Each base and
+    # 32-byte exponent is borrowed. The fused call also keeps both power
+    # results in word buffers until the final product has been reduced.
+    private_powers = ("lp_safevote_SafeVote_Profile_Scalar256_power",
+                      "lp_safevote_SafeVote_Profile_Scalar256_powerProduct")
     if kind == "draft":
-        wrapped.append(f"-Wl,--wrap={scalar_power}")
+        wrapped.extend(f"-Wl,--wrap={name}" for name in private_powers)
     linked = wrapped if use_hacl else objects[:len(sources)]
     link_map = work / "reactor.map"
     run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *linked,
@@ -360,10 +361,15 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     for symbol in ("__wrap_lean_nat_powmod", "Hacl_Bignum4096_32_mod_exp_consttime_precomp"):
         if (symbol in symbols) != use_hacl:
             raise SystemExit(f"Unexpected arithmetic backend in {kind}: {symbol}")
-    if ("__wrap_" + scalar_power in symbols) != (use_hacl and kind == "draft"):
-        raise SystemExit(f"Unexpected byte exponent adapter in {kind}")
-    if (scalar_power in symbols) != (not use_hacl and kind == "draft"):
-        raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}")
+    if ("Hacl_Bignum4096_32_mod_precomp" in symbols) != (use_hacl and kind == "draft"):
+        raise SystemExit(f"Unexpected wide product reducer in {kind}")
+    if use_hacl and kind == "draft" and "Hacl_Bignum4096_32_mul" not in symbols:
+        raise SystemExit("Missing wide product in draft")
+    for name in private_powers:
+        if ("__wrap_" + name in symbols) != (use_hacl and kind == "draft"):
+            raise SystemExit(f"Unexpected byte exponent adapter in {kind}: {name}")
+        if (name in symbols) != (not use_hacl and kind == "draft"):
+            raise SystemExit(f"Unexpected natural-number exponent fallback in {kind}: {name}")
     if profile_tally:
         # Function names are for local sampling only. Never install this module.
         if tally_ballots:

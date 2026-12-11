@@ -147,7 +147,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,076 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 74 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,081 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 77 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -180,6 +180,15 @@ bytes `4i` through `4i + 3` form word `7 − i` for each of the eight words.
 `words_eq` proves that the entire buffer equals the conversion of the
 scalar’s numerical value. Under the same `PowerContract`, `assemble_power`
 recovers Lean’s group power for every reduced base and canonical scalar.
+
+The draft’s second ciphertext component is a product of two powers.
+[`ScalarProduct.product_fits`](../SafeVote/Profile/ScalarProduct.lean)
+proves that the full product of two residues below `p` fits in 256
+32-bit words. For reduced bases and canonical scalars, including zero,
+`product_eq` proves the exact 128 output words and `assemble_product`
+proves their value is `(a^x × b^y) mod p`. These results assume
+`PowerContract`, `MulContract` and `ReduceContract` for the three
+arithmetic operations in the [browser adapter](shared-core.md#private-draft-powers).
 
 The separate native 64-bit model `Wide.bridge` proves the same conversion as twice as many 32-bit words. `Wide.assemble_power` proves scalar reconstruction under its own numerical contract.
 
@@ -444,7 +453,9 @@ The caller supplies the verified group key, ballot context and contest shape.
 - [`Scalar256.ofMark_val`](../SafeVote/Profile/ScalarMark.lean) proves that
   encoding a mark below 2⁶⁴ as 24 zero bytes followed by two big-endian
   32-bit words preserves its value. The public bound selects this encoding.
-  `liftedDraw_eq` proves that the scalar-based ciphertext equals the suite’s
+  [`Scalar256.powerProduct_eq`](../SafeVote/Profile/ScalarPower.lean)
+  expands the Lean definition of the second component into its two powers
+  and modular product. `liftedDraw_eq` proves equality with the suite’s
   lifted encryption of the same mark with the same nonce.
 - `honestResponse_eq` proves that for a challenge `c < q`, the response is
   exactly `(c, (witness − c × nonce) mod q)`. The multiplication and

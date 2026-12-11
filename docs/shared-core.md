@@ -335,23 +335,27 @@ axiom and does not import an F* proof into Lean.
 
 The integer draft keeps nonces and honest blinders in
 [32-byte scalars](assurance.md#fixed-width-integer-scalars).
-[`Scalar256.power`](../SafeVote/Profile/ScalarPower.lean) takes a borrowed
-base and scalar. Its Lean definition decodes the exponent for ordinary
-native builds and the portable Wasm comparison. The function stays out of
-line so the installed draft can [wrap the call at link time](../wasm/build.py).
-The [C adapter](../wasm/benchmark-hacl.c) borrows the same inputs, checks
-the base and byte-array shape, and packs all 32 bytes into eight words
-without first building a natural number or measuring the exponent’s bit length.
+[`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean)
+borrow one or two base and scalar pairs. Native and portable Wasm builds
+evaluate the Lean definitions, decoding each exponent to a natural number.
+Both functions stay out of line so the installed draft can
+[wrap their calls at link time](../wasm/build.py). The
+[C adapter](../wasm/benchmark-hacl.c) checks all bases and byte-array
+shapes first, then packs each exponent into eight words without measuring
+its bit length.
 
-The [prover](../SafeVote/Format2/ContestProof.lean) uses this path for
-encryption and the honest branch commitments. The public contest bound
-selects the padded 64-bit mark encoding for supported ballots. The mark
-still determines where the prover splits the simulated response list.
-Each group power returns a Lean natural number. For the second ciphertext
-component Lean multiplies the two results `key^nonce` and `g^mark` modulo
-`p`. The completed proof responses also use natural numbers.
-[The equivalence proofs](assurance.md#integer-contest-proofs) establish
-the arithmetic and response order.
+The [prover](../SafeVote/Format2/ContestProof.lean) uses a single power for
+the first ciphertext component and for each honest branch commitment.
+For the second component, `powerProduct` computes
+`(key^nonce × g^mark) mod p` inside the adapter. Both factors and their
+full product stay in fixed-width buffers. Only the reduced component
+returns to Lean as a natural number.
+
+The public contest bound selects the padded 64-bit mark encoding for
+supported ballots. The mark still determines where the prover splits the
+simulated response list. Completed group elements and proof responses
+still use Lean natural numbers. [The equivalence proofs](assurance.md#integer-contest-proofs)
+establish the arithmetic and response order.
 
 The [probe](../wasm/test-hacl.c) compares the compiled adapter to Lean
 at every base and exponent word position. It cubes sparse bases and
@@ -416,13 +420,21 @@ The archive matched the expected digest for HACL* commit
   Every other oversized exponent traps. The base and result each occupy
   128 words. All three buffers are separate, least significant word first,
   and disjoint from the context. The primitive may write only the result.
+- **Product of powers.** The draft reuses the base buffer only after the
+  first power finishes. Two separate 128-word results feed
+  [`Hacl_Bignum4096_32_mul`](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti#L90-L94).
+  [`Hacl_Bignum4096_32_mod_precomp`](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti#L191-L196)
+  reduces the full 256-word product into a separate 128-word output
+  using the same public context. The [Lean model](assurance.md#shared-arithmetic)
+  assumes both numerical contracts.
 - **Lifetime.** Wasm retains the public context until worker disposal. Native
   `pthread_once` publishes one immutable context and registers `atexit` cleanup.
   The modulus must remain initialized during use. All callers must finish
   before cleanup, including any exit handlers using the adapter. The atomic
   counter provides no shutdown synchronization.
-- **Temporary data.** Volatile writes clear the base, scalar and result on normal return.
-  Copies in Lean, library scratch space or registers may remain.
+- **Temporary data.** On normal return, volatile writes clear the adapter’s
+  base, scalar and result buffers, including both factors and the wide
+  product. Copies in Lean, library scratch space or registers may remain.
 
 **Allocation failures.** The initializer uses both limb allocations before
 returning the context. Checking only its return value misses those failures.

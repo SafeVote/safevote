@@ -51,6 +51,19 @@ const byteCases = [
 ];
 const invalidBytes = ["31 bytes", "33 bytes", "base p"];
 
+const productStart = byteCases.length + invalidBytes.length + 32;
+const products = [
+  "zero exponents",
+  "unmarked",
+  "marked",
+  "full-width (p - 1)²",
+  "5 × (p - 1)",
+  "zero factor",
+  "adjacent 32-bit widths",
+  "q - 1 and 2^256 - 1",
+];
+const invalidProducts = ["x short", "x long", "y short", "y long", "a = p", "b = p"];
+
 async function startProbe() {
   // A trap ends its instance. Never reuse a failed reactor.
   const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
@@ -72,6 +85,17 @@ for (const [i, name] of invalidBytes.entries()) {
   assert.throws(() => api.hacl_bytes_edge(byteCases.length + i), WebAssembly.RuntimeError, name);
 }
 
+for (const [i, name] of products.entries())
+  assert.equal(direct.hacl_bytes_edge(productStart + i), 1, "product " + name);
+for (const [i, name] of invalidProducts.entries()) {
+  const api = await startProbe();
+  assert.throws(
+    () => api.hacl_bytes_edge(productStart + products.length + i),
+    WebAssembly.RuntimeError,
+    name,
+  );
+}
+
 for (const [i, name] of cases.entries()) {
   const api = await startProbe();
   if (i === 0) {
@@ -84,5 +108,5 @@ for (const [i, name] of cases.entries()) {
   else assert.throws(() => api.hacl_edge(i), WebAssembly.RuntimeError, name);
 }
 console.log(
-  "HACL* agrees with Lean on 136 word positions, 32 exponent byte positions and 20 edge cases. All seven invalid inputs trapped.",
+  "HACL* agrees with Lean on 136 word positions, 32 exponent byte positions, 20 edge cases and eight products. All 13 invalid inputs trapped.",
 );

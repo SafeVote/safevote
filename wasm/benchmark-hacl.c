@@ -77,17 +77,19 @@ static lean_object *take_result(limb *base, limb *result) {
 }
 
 #ifndef SAFEVOTE_NATIVE_HACL
-/* Both arguments are borrowed. Only the public base and the result go
-   through Lean Nat conversions. Read every exponent byte exactly once,
-   converting big-endian groups of four to least-significant word first. */
-lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
+/* Validate all public shapes and bases before decoding either exponent. */
+static void check_power(lean_object *a, lean_object *bytes) {
     _Static_assert(WORD_BITS == 32 && EXP_WORDS == 8, "expected eight 32-bit words");
     lean_object *p = lp_safevote_SafeVote_Profile_p;
     if (!p || !lean_nat_dec_lt(a, p) || lean_is_scalar(bytes) || !lean_is_sarray(bytes)
         || lean_sarray_elem_size(bytes) != 1 || lean_sarray_size(bytes) != EXP_BYTES)
         __builtin_trap();
-    if (!ctx) setup();
-    limb base[BASE_WORDS], exponent[EXP_WORDS], result[BASE_WORDS];
+}
+
+/* Read every exponent byte exactly once, converting big-endian groups
+   of four to least-significant word first. Keep the power in fixed limbs. */
+static void power_words(lean_object *a, lean_object *bytes, limb *base, limb *result) {
+    limb exponent[EXP_WORDS];
     words(a, base, BASE_WORDS);
     const uint8_t *input = lean_sarray_cptr(bytes);
     for (unsigned i = 0; i < EXP_WORDS; ++i) {
@@ -97,11 +99,39 @@ lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
     }
     group_power(ctx, base, 256, exponent, result);
     clear_words(exponent, EXP_WORDS);
+}
+
+/* All Lean arguments to both power wrappers are borrowed. */
+lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
+    check_power(a, bytes);
+    if (!ctx) setup();
+    limb base[BASE_WORDS], result[BASE_WORDS];
+    power_words(a, bytes, base, result);
     return take_result(base, result);
 }
 
 lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_power(lean_object *a, lean_object *bytes) {
     return safevote_power_bytes(a, bytes);
+}
+
+/* Neither factor of the encrypted beta term becomes a Lean Nat. HACL*
+   multiplies two 128-word values into 256 words, then reduces the entire
+   product with the same public modulus context. */
+lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct(
+    lean_object *a, lean_object *x, lean_object *b, lean_object *y) {
+    check_power(a, x);
+    check_power(b, y);
+    if (!ctx) setup();
+    limb base[BASE_WORDS], left[BASE_WORDS], right[BASE_WORDS];
+    limb wide[2 * BASE_WORDS], result[BASE_WORDS];
+    power_words(a, x, base, left);
+    power_words(b, y, base, right);
+    Hacl_Bignum4096_32_mul(left, right, wide);
+    clear_words(left, BASE_WORDS);
+    clear_words(right, BASE_WORDS);
+    Hacl_Bignum4096_32_mod_precomp(ctx, wide, result);
+    clear_words(wide, 2 * BASE_WORDS);
+    return take_result(base, result);
 }
 #endif
 

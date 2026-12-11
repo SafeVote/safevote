@@ -151,12 +151,13 @@ These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` wit
 
 The [linker checks](build.py) inspect the live symbols after garbage
 collection. Both installed reactors wrap `lean_nat_powmod`. Only the
-installed draft also wraps [`Scalar256.power`](../SafeVote/Profile/ScalarPower.lean),
-a separate, non-inlined function with two borrowed arguments. Its
-[adapter](benchmark-hacl.c) reads the exponent directly from 32 bytes.
-The build rejects the original scalar power symbol in that reactor and
-requires it in the portable comparison draft. Neither draft-specific
-symbol belongs in the public verifier. See [private draft powers](../docs/shared-core.md#private-draft-powers)
+installed draft also wraps [`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean).
+Both functions stay out of line and borrow all their inputs. The
+[adapter](benchmark-hacl.c) reads each exponent directly from 32 bytes
+and reduces the product modulo `p` before returning the second ciphertext
+component. For each call, the linker map must show only the wrapper
+in the installed draft and only the Lean definition in the portable
+draft. The public verifier must omit both pairs. See [private draft powers](../docs/shared-core.md#private-draft-powers)
 for the remaining variable-time operations.
 
 The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
@@ -600,7 +601,13 @@ against ordinary Lean, then checks that the borrowed bytes are unchanged.
 The raw adapter handles all 256-bit exponents, including `q` and `q + 1`.
 Lean enforces the stricter range below `q` for canonical ballot scalars.
 The probe requires traps for 31 or 33 bytes and for a base equal to `p`.
-The probe exports appear only in a disposable test module.
+
+The product probe checks the combined result against ordinary Lean
+exponentiation, multiplication and remainder.
+Cases include zero exponents, both binary marks, a zero factor and
+`(p − 1)²` before reduction. It checks that both exponent arrays survive
+unchanged and requires traps for a short or long array on either side or
+either base equal to `p`. Only the disposable test module exports these probes.
 
 The [paired check](test-hacl-pair.ts) compares each installed module with its portable counterpart in both browsers. It requires distinct module digests and matching export names and kinds. For the public verifier it checks a signed tally and refusal of an altered total. For the private module it checks the signed draft review and completed submission. The full suite uses one pair per browser and operation by default. Matching these fixtures establishes neither general equivalence nor constant-time execution.
 
@@ -628,7 +635,7 @@ See the [allocation tests and limits of the timing claims](../docs/shared-core.m
 
 ## Pinned inputs and attribution
 
-- [HACL* source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446) at `f557259007db9933442dde10aa995c1b00bd3446`, SHA-256 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`, supplies the 32-bit modular power and its support code. The build retains `HACL-LICENSE` and `KaRaMeL-NOTICE` beside both modules. The [web packager](../scripts/web-notices.ts) checks both notices by digest.
+- [HACL* source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446) at `f557259007db9933442dde10aa995c1b00bd3446`, SHA-256 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`, supplies the 32-bit modular power, multiplication, reduction and support code. The build retains `HACL-LICENSE` and `KaRaMeL-NOTICE` beside both modules. The [web packager](../scripts/web-notices.ts) checks both notices by digest.
 - [Lean 4.36.0](https://github.com/leanprover/lean4/tree/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9) at `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9` supplies the compiler, stage0 standard library C and runtime sources. Apache-2.0. The build copies its [license](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/LICENSE) and bundled notices.
 - [Lean VIR](https://github.com/leanprover/lean-vir/tree/64497b98aaa39378bc581f2f1e87c4412e2d4154/wasm/upstream_shim/runtime) at `64497b98aaa39378bc581f2f1e87c4412e2d4154` supplies only `once.cpp` and `io_stubs.cpp`. Copyright 2026 Lean FRO LLC, Apache-2.0. The build retains its license and [NOTICE](https://github.com/leanprover/lean-vir/blob/64497b98aaa39378bc581f2f1e87c4412e2d4154/NOTICE). Compiler defines redirect the native once functions and a duplicate stderr symbol.
 - [WASI SDK 33.0](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-33) at `c10c0507deb3e5aad506f1f9f32084e49a21834b` provides the host Clang compiler. [SDK license](https://github.com/WebAssembly/wasi-sdk/blob/c10c0507deb3e5aad506f1f9f32084e49a21834b/LICENSE) and [LLVM 22.1.0 license](https://github.com/llvm/llvm-project/blob/4434dabb69916856b824f68a64b029c67175e532/llvm/LICENSE.TXT) are Apache-2.0 with LLVM exceptions. [wasi-libc](https://github.com/WebAssembly/wasi-libc/blob/161b3195fc2558d2b1ba3eb9ffae3b2b47407623/LICENSE) lists Apache-2.0 with LLVM exceptions, Apache-2.0, MIT and component-specific notices. Review and retain the applicable libc notices alongside the copied licenses for distribution.

@@ -349,12 +349,11 @@ private theorem markScalar_val {bound : Nat} (d : ContestRandomness.Draw .int409
 
 private def liftedDraw {bound : Nat} (key : Nat)
     (d : ContestRandomness.Draw .int4096 bound) : Cipher :=
-  ⟨Scalar256.power g d.nonce, mul (Scalar256.power key d.nonce)
-    (Scalar256.power g (markScalar d))⟩
+  ⟨Scalar256.power g d.nonce, Scalar256.powerProduct key d.nonce g (markScalar d)⟩
 
 theorem liftedDraw_eq {bound : Nat} (key : Nat) (d : ContestRandomness.Draw .int4096 bound) :
     liftedDraw key d = int4096.lifted key d.nonce.val d.mark := by
-  simp only [liftedDraw, Scalar256.power_eq, markScalar_val]
+  rw [liftedDraw, Scalar256.powerProduct_eq key d.nonce g (markScalar d), markScalar_val]
   rfl
 
 /-- The proof discloses c and v. Keep the unreleased nonce, witness and

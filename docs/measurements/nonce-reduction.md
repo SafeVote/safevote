@@ -1,69 +1,65 @@
-# Integer nonce reduction after compilation
+# From nonce bytes to the encrypted ballot
 
-This inspection records the earlier `ed4b109` implementation. It motivated the [fixed-width integer scalar](../assurance.md#fixed-width-integer-scalars) used by the current draft. The locations below refer to the earlier binary.
-
-The [32-byte reducer](../../SafeVote/Profile/Reduce256.lean) adds 189 from
-the low end of the SHA-256 digest. A carry means the digest reached
-`q = 2^256 − 189`. It selects the low 32 bytes of the sum on carry and the
-original bytes otherwise. [Lean proves](../../SafeVote/Format2/Nonce.lean)
-that the scalar and zero policy agree with the original modulo calculation.
-**Decoding the reduced bytes still branches on the value.**
+In the installed HACL* draft, the two factors of the second ciphertext
+component stay in fixed-width buffers until their product has been reduced
+modulo `p`. Only the resulting component returns to Lean as a natural number.
+This matters because one factor, `g^mark`, depends directly on the choice.
 
 ## Inspection on 11 December 2026
 
-Commit `ed4b109` used the shared `wasi-sysroot-33.0+m` target libraries.
-The inspection used macOS 27.2.1 arm64, Lean 4.36.0 and Homebrew LLVM
-23.1.4. Run these commands from the repository root against the existing
-[draft build](../../wasm/build.py) and Lake objects.
-Addresses below are specific to this sample. Check hashes before using them.
+The sample includes the fused `powerProduct` change on top of `81d8d04`.
+It used Lean 4.36.0, the shared `wasi-sysroot-33.0+m` target libraries and
+the [draft builder](../../wasm/build.py) with `-O2`. The installed
+`build/wasm/draft.wasm` was 3,949,772 bytes with SHA-256
+`f8ab95496682ed31a047cb61ebe0d468eba76ec91533d538bc009b6323697da0`.
+
+The builder checks the link map for both private power wrappers and rejects
+the corresponding unwrapped Lean symbols in the installed draft. The
+temporary link map identified the calls in the stripped module. These function
+numbers and hexadecimal byte offsets apply only to this sample.
+
+| Step | Observation in the installed Wasm |
+| --- | --- |
+| [Integer nonce](../../SafeVote/Format2/Nonce.lean) | Function 1405 calls SHA-256 and the 32-byte reducer (1862) at `0xef7e8` and `0xef7ee`, then returns the bytes. The selector in 1860 combines masks with `i32.and` and `i32.or`. |
+| [Ciphertext](../../SafeVote/Format2/ContestProof.lean) | Function 1022 calls 9757 for `g^nonce` at `0x83a4e`. The public contest bound selects the [mark encoder](../../SafeVote/Profile/ScalarMark.lean). The call at `0x83ae6` passes the key, nonce, generator and encoded mark to 9758. |
+| [Two powers](../../wasm/benchmark-hacl.c) | In 9758, calls at `0x35312b` and `0x353141` invoke `power_words` (9755). It reads eight four-byte groups at offsets 16 through 44 in the Lean byte array object, reverses byte and word order, and passes an explicit 256 bits to `Hacl_Bignum4096_32_mod_exp_consttime_precomp` (9772). |
+| Product and reduction | The call at `0x353159` multiplies two 128-word results into 256 words (9765). At `0x353254`, `mod_precomp` (9771) reduces that full product. The only `take_result` call in 9758 is at `0x3532d4` (9756). |
+
+## Repeat the inspection
+
+Run from the repository root with the existing generated C and draft.
+These commands used Homebrew LLVM 23.1.4 on macOS 27.2.1 arm64. The awk
+counter accounts for 12 imported functions before the first defined body.
 
 ```sh
 D=/opt/homebrew/opt/llvm/bin/llvm-objdump
 W=build/wasm/draft.wasm
 I=.lake/build/ir/SafeVote
-shasum -a 256 "$W" "$I/Profile/Reduce256.c.o.export"
-nm .lake/build/bin/safevote | grep -E 'Profile_Reduce(256|Byte)|Format2_Nonce_derive$'
-for f in Format2/Nonce Profile/ReduceByte Profile/Reduce256 Profile/Crypto; do
-  "$D" -dr --no-show-raw-insn "$I/$f.c.o.export"
-done
+shasum -a 256 "$W"
+sed -n '/^LEAN_EXPORT .*Nonce_derive(uint8_t v_/,/^}/p' "$I/Format2/Nonce.c"
+grep -E ' = .*_(powerProduct|power|markScalar|ofMark___redArg)\(' "$I/Format2/ContestProof.c"
+grep -E ' = .*_(num|power|mul)\(' "$I/Profile/ScalarPower.c"
 "$D" -d --no-show-raw-insn "$W" | awk '
-  /^[0-9a-f]+ </ && !/<CODE>:/ { i++ }
-  i+11 == 1399 || (i+11 >= 1734 && i+11 <= 1735) || (i+11 >= 1852 && i+11 <= 1855)'
+  /^[0-9a-f]+ </ && !/<CODE>:/ { n = ++i + 11 }
+  n == 1022 || n == 1405 || (n >= 1859 && n <= 1862) || n == 1879 ||
+  (n >= 9753 && n <= 9758) || n == 9765 || n == 9771 || n == 9772'
 ```
 
-| Artifact | SHA-256 |
-| --- | --- |
-| `draft.wasm` | `754a33f78fec80f153d96d836879c6ef2e1e562b4449f181226610b3c2661486` |
-| `Reduce256.c.o.export` | `67faa8c34a797f61f2953fd22bd527a0c0b791bce5a71a0239d65be224e401d4` |
+## Scope and remaining work
 
-**Draft Wasm (`-O2`).** The installed module strips names. The command
-numbers bodies after 12 imported functions. Matching the generated C call
-sequence and constants identifies the integer branch at `0xef138` in
-function 1399. It calls 300, 1855 and 1735 in sequence, then returns.
-The 32-byte gate in 1855 leads through 1854 to recursive 1852. The initial
-carry is tagged 379 (`2 × 189 + 1`), packed in the upper half of the
-`i64.const` at `0x11f6b8`. The byte step uses `i32.add`, masks the low
-byte and shifts the sum by seven before setting the tag bit. The selector
-in 1853 (table slot 767) combines two masks at `0x11fa0d`–`0x11fa1c`
-using addition of −1, `i32.sub`, `i32.and` and `i32.or`. No branch chooses
-between the two byte values.
+The earlier `ed4b109` draft decoded the reduced nonce immediately.
+The accumulator in `Profile.num` branched on zero and magnitude. The
+[current scalar path](../assurance.md#fixed-width-integer-scalars) avoids
+that conversion for these browser power inputs. The generated
+[portable Lean definition](../../SafeVote/Profile/ScalarPower.lean) still
+decodes both exponents and multiplies natural numbers. Native and portable
+builds use that definition.
 
-**Native arm64 (`-O3`).** The CLI symbol check finds only the two reducer
-initializers. The native evidence here is the compiled object code.
-The integer branch of `Nonce_derive` calls SHA-256, the reducer and
-`Profile_num`. The reducer inlines the [byte operations](../../SafeVote/Profile/ReduceByte.lean).
-At `0x160` it adds, then extracts eight bits with `bfi`. The tagged carry
-uses `lsr` and `orr`. The selection at `0x2e0` uses `neg`, `sub`, two
-`and` instructions and `orr`. P-384 retains its original remainder operation.
-
-## Findings in the earlier build
-
-Both outputs include list management, allocation and reference-count checks.
-The [big-endian conversion](../../SafeVote/Profile/Crypto.lean) folds
-`n × 256 + byte`. Wasm 1735 calls 1734, where branches at `0x118a5e` and
-`0x118a71` test the accumulator. The native fold in `Crypto` tests for
-zero at `0x160` and can call `lean_nat_overflow_mul` and `lean_nat_big_mul`.
-A fixed byte count does not establish constant time. Follow the scalar
-through decoding, proof construction and exponentiation, inspect the
-browser's generated machine code, and measure on target devices. This
-inspection measured no timings.
+[Lean's product model](../../SafeVote/Profile/ScalarProduct.lean) proves
+that the full product fits and reconstructs the right residue under the
+power, multiplication and reduction contracts. The proof does not verify
+the C bindings, generated code or buffer erasure. Mark-dependent list
+splitting and proof construction remain, as do allocation and conversion
+of the final residue. Inspect the browser's generated machine code and
+measure on target devices before making any timing claim. This inspection
+measured no timings.
