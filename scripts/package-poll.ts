@@ -26,11 +26,14 @@ function copy(destination: string, name: string): void {
 }
 
 /** Shared application files for the packaged host and the restricted SQLite test. */
-export function copyPollFiles(destination: string): void {
+export function copyPollFiles(
+  destination: string,
+  backend: "sqlite" | "postgres" = "sqlite",
+): void {
   for (const path of [
     "LICENSE",
     "remote/fields.ts",
-    "remote/sqlite.ts", // Organizer data and the local ballot history checkpoint.
+    "remote/sqlite.ts", // Organizer data, retained history and both custody journals.
     ...[
       "authorities",
       "checkpoint-ports",
@@ -45,6 +48,10 @@ export function copyPollFiles(destination: string): void {
       "count-signer-client",
       "custody-dispatch",
       "reservation-custody",
+      "sqlite-custody",
+      "sqlite-close-custody",
+      "guarded-replay",
+      "primary-snapshot",
       "device-child",
       "device",
       "enrollment-proof",
@@ -84,6 +91,7 @@ export function copyPollFiles(destination: string): void {
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "scripts/web-notices.ts",
     "scripts/poll-archive.ts",
+    "scripts/replay-poll.ts",
     "scripts/read-bounded-file.ts",
     ...[
       "organizer-review",
@@ -91,6 +99,7 @@ export function copyPollFiles(destination: string): void {
       "device-gate",
       "file-signer",
       "poll",
+      "poll-recording",
       "role-terminal",
       "voter-assets",
     ].map((name) => "scripts/dev/" + name + ".ts"),
@@ -109,6 +118,22 @@ export function copyPollFiles(destination: string): void {
     ),
   ])
     copy(destination, path);
+  if (backend === "sqlite") {
+    for (const name of ["store", "sqlite-snapshot", "sqlite-replay"])
+      copy(destination, "remote/format2/" + name + ".ts");
+    for (const name of ["sqlite-poll", "replay-poll"])
+      copy(destination, "scripts/dev/" + name + ".ts");
+  } else {
+    for (const name of [
+      "poll-config",
+      "poll-store",
+      "format2",
+      "recovery-snapshot",
+      "replay",
+      "replay-poll",
+    ])
+      copy(destination, "deploy/postgres/" + name + ".ts");
+  }
   writeFileSync(
     join(destination, "package.json"),
     JSON.stringify(
@@ -157,10 +182,10 @@ For synthetic elections only. All roles run on one host and test guardian
 secrets are public. Use only made-up voters and choices.
 
 Use Node 24.12 or later on the platform this package was built for.
-Provision a dedicated local PostgreSQL database separately. Set
-SV_POLL_SOCKET to its absolute Unix socket directory (port 5432),
-SV_POLL_DATABASE to the database and SV_POLL_USER to its ordinary writer.
-Keep the owner login separate.
+Use the matching provision command to prepare a dedicated local PostgreSQL
+database and a writer with the guarded poll grants. Keep the owner login
+separate. Set SV_POLL_SOCKET to the absolute Unix socket directory (port
+5432), SV_POLL_DATABASE to the database and SV_POLL_USER to that writer.
 
 From a private writable working directory, run
 
@@ -179,13 +204,17 @@ code from a file you are trying to check.
 To recover the final record after shutdown, use the same database writer.
 Set PIN and CODE to the saved definition pin and election code. Set PREFIX
 to the path of build/reviews/<id>/private/prefix.sqlite for this poll.
-The poll retains this verified ballot history separately from PostgreSQL.
-Keep the file intact and redirect the result to a new file.
+Keep reservation.sqlite and close.sqlite beside prefix.sqlite in that
+private directory. These journals record reservations and acknowledged
+closing steps separately from PostgreSQL. Keep all three original files
+together. Do not replace a missing journal or mix copies from different
+runs. Redirect the result to a new file.
 
   node /absolute/path/to/package/deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
 
-Check the exit status before using the file. Only a completed poll with a
-verified journal can be replayed.
+Check the exit status before using the file. Replay requires the completed
+poll, its frozen history and matching acknowledgments in both journals.
+It cannot finish an interrupted close or restore the signing keys.
 
 Save the signed record and create a separate summary. Keep the summary
 under independent custody.
@@ -207,10 +236,8 @@ function packagePoll(destination: string): void {
   // Never clean up a pre-existing destination. The parent must already exist.
   mkdirSync(destination, { mode: 0o700 });
   try {
-    copyPollFiles(destination);
+    copyPollFiles(destination, "postgres");
     copy(destination, executable);
-    for (const name of ["poll-config", "poll-store", "format2", "replay", "replay-poll"])
-      copy(destination, "deploy/postgres/" + name + ".ts");
     install(destination, "deploy");
     install(destination, "remote/organizer");
     writeFileSync(join(destination, "README.txt"), instructions, { flag: "wx" });

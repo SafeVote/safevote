@@ -79,7 +79,7 @@ The **registrar** approves the question and voter list and can replace a voting 
 **Close voting and check the receipts**
 
 1. Reload the operator’s dashboard. Compare the election codes, record size and root with your copy. Select **Review close and count**. Closing permanently stops new ballots and key changes. If another ballot arrived during review, refresh and check the latest record before proceeding.
-2. Choose **Close voting and count**, then **Download final election record**. Save the `.svt` file before typing `quit` to stop both sites and retire the devices.
+2. Choose **Close voting and count**, then **Download final election record**. Save the `.svt` file before typing `quit` to stop both sites and retire the devices. If you need another copy later, you can [recover a completed result](#recover-the-signed-record-after-closing) with either database.
 3. Open the [offline checker](../ui/receipt/README.md) at `build/web/remote/offline.html`. Enter the definition pin and election code you saved at setup. Choose a receipt and the final record, then select **Check my receipt**. Repeat for each receipt. For an independent check, obtain the codes and checker from trusted sources separate from the record.
 
 You should find **all three ballots** in the record. The first is excluded. The replacement ballot and the second voter’s ballot count. A blank ballot counts toward turnout without adding a Yes or No vote.
@@ -98,9 +98,9 @@ You should find **all three ballots** in the record. The first is excluded. The 
 | A voter sees **Your saved ballot needs review** | Ask them to describe the [finding](../ui/format2-voter/README.md#if-your-saved-ballot-needs-review) without sending private files. If they [compared another record](../ui/format2-voter/README.md#compare-another-record), ask for both findings and any first difference before they choose **Close and keep my saved ballot**. Have them preserve the browser’s site data. |
 | The dashboard says **Result unconfirmed** | Choose **Retry the same request** to check whether the key replacement or close took effect. |
 
-**Keep the private files separate from the result.** Each assignment contains a private retry key. Open it only on the printed voter site and keep the original for retries. Never publish `build/reviews/<id>/private/`. It holds assignments, signatures, the SQLite ballot database (`test.sqlite`), the organizer role checkpoint (`access.sqlite`) and a separate copy of the witnessed ballot history (`prefix.sqlite`).
+**Keep the private files separate from the result.** Each assignment contains a private retry key. Open it only on the printed voter site and keep the original for retries. Never publish `build/reviews/<id>/private/`. It holds assignments, signatures and the [private journals](#restart-the-voter-site-during-a-poll). In the SQLite poll it also holds the primary ballot database, `test.sqlite`.
 
-For a second opinion on an interrupted submission, a custodian can [export a verified voting history](hosting.md#export-a-retained-voting-history) from a stopped copy of the retained journal. Give the voter the history file through a separately authenticated channel. Keep the database, assignments and keys private. The rehearsal’s two stores share one operator.
+For a second opinion on an interrupted submission, a custodian can [export a verified voting history](hosting.md#export-a-retained-voting-history) from a stopped copy of the retained journal. Give the voter the history file through a separately authenticated channel. Keep the database, assignments and keys private. The rehearsal’s stores share one operator.
 
 ### Withdraw organizer access
 
@@ -123,20 +123,24 @@ Keep `organizer-data/approvals.sqlite` and `build/reviews/<id>/private/access.sq
 
 ### Restart the voter site during a poll
 
-Type `restart` in the running terminal. Wait for **Poll reopened** and the original voter address. Return in the same browser profile with the original assignment file and code. Organizers stay signed in. After closing, the active operator can download the same tally again.
+Type `restart` in the running terminal. Wait for **Poll reopened** and the original voter address. While voting is open, use the same browser profile, assignment file and code. Organizers stay signed in and can reload their dashboards.
 
-If you see **Signing paused**, a key replacement or freeze may already have taken effect. Enter `restart` before signing again. The [device check](../scripts/dev/device-gate.ts) waits for recovery.
+If you see **Signing paused**, a key replacement or freeze may already have taken effect. If a close is unconfirmed, have the operator choose **Retry the same request** for the same record before restarting. A restart checks the saved state and cannot complete an [interrupted freeze](recovery.md#recovering-an-interrupted-freeze).
 
-**What the supervisor checks**
+**Keep the original journals.** The [supervisor](../scripts/dev/poll-recording.ts) uses these files in `build/reviews/<id>/private/` with both SQLite and PostgreSQL.
 
-- **Organizer access.** It keeps `access.sqlite` open while reopening the approval journal and compares both roles. Vacancies and successions survive. A mismatch stops the restart.
-- **Ballot history.** With SQLite or PostgreSQL, the [poll](../scripts/dev/poll.ts) keeps [a separate history](../remote/format2/prefix.ts) in `prefix.sqlite` beside `access.sqlite`. Before acknowledging a ballot or key replacement, the [recording service](../remote/format2/retained-store.ts) checks that the database matches the saved history or [preserves every earlier entry](spec/admission-wire.md#compare-two-admission-histories). It saves any verified extension before replying. A lost reply can follow a successful write. Voters can check the record before retrying.
-- **Scheduled voting hours.** The supervisor compares the highest second observed by the voting service with [a separate copy in `prefix.sqlite`](hosting.md#retaining-the-clock). Even a refused request can move that time forward while leaving every ballot unchanged. If a crash or restore leaves the times different, the poll stops. Manual polls skip this check.
-- **Closing.** The primary stops accepting reservations first. Before reporting success or requesting close signatures, the supervisor saves a freeze marker in `prefix.sqlite` with the size, root and SHA-256 digest of the complete witnessed history. If that write alone failed and the clock check passes, restart checks the frozen primary and completes the marker. A saved marker with an open primary stops recovery, even if the ballots match.
+| File | What it protects |
+| --- | --- |
+| `access.sqlite` | Organizer roles and handovers, checked against the approval journal. |
+| `prefix.sqlite` | The witnessed voting history, its freeze marker and, for scheduled polls, the [highest second observed](hosting.md#retaining-the-clock). |
+| `reservation.sqlite` | The writer, any pending ballot or key replacement, and the decision to stop voting. |
+| `close.sqlite` | The requests, chosen responses and acknowledgments for closing and counting. The supervisor creates it after voting freezes. |
 
-At restart the supervisor lets active requests finish and remembers the exact history size, root and any confirmed freeze. It reopens both databases and checks the opening record, saved history, size, root and freeze. Only then can it complete a pending reservation and restore the key replacement and freeze state. **Stop if the history file is missing or the checks disagree.** Preserve both databases. A restart can’t repair different clock values. Never edit the times or recreate the file from the database it checks.
+The supervisor lets active requests finish and remembers the last record’s size, root and freeze status. It checks the opening, the saved history and the original reservation journal before resuming any pending request. A missing reservation matters even if the ballot history and clock still match.
 
-The marker records a local decision to stop voting. It can’t restore keys or prove the final result. By default both histories live on one machine. After the supervisor exits, restoring both to an earlier matching state can hide a rollback. If both copies are lost, the signed schedule alone can’t tell you whether the service had already observed closing time.
+**After a confirmed freeze**, restart restores the dashboard and any completed key replacement through read-only checks. Voting and key changes stay closed. The active operator can repeat the close at the same head to finish an interrupted count or download the same completed tally. Keep the terminal running until the count finishes.
+
+If a required file is missing or the copies disagree, stop and preserve them. Never edit a clock or recreate a journal from the database it checks. Restoring every copy to the same earlier state can hide lost work. These files cannot restore signing keys.
 
 ## Run the poll with PostgreSQL
 
@@ -159,21 +163,31 @@ make run-postgres-election
 
 Run the [setup command](../deploy/postgres/provision-poll.ts) once. It installs the Format 2 schema and writer grants in one transaction. It refuses a preexisting election schema. Only the setup command needs owner access. The [poll writer](../deploy/postgres/poll-store.ts) checks its login and grants before either site opens. An unavailable writer stops startup. There is no switch to a local ballot file.
 
-Follow the [same two-account steps](#run-a-complete-format-2-test-election). Both sites still run on loopback. PostgreSQL stores the election history, reservations, frozen head and close journal. There’s no local `test.sqlite` ballot database. Organizer accounts and approvals stay in local SQLite. Keep the [role checkpoint](#hand-over-a-withdrawn-role) and retained ballot history in `build/reviews/<id>/private/` alongside the assignments and signatures.
+Follow the [same two-account steps](#run-a-complete-format-2-test-election). Both sites still run on loopback. PostgreSQL replaces `test.sqlite` as the primary database. Organizer accounts, approvals and the [private journals](#restart-the-voter-site-during-a-poll) stay in local SQLite. Keep the same PostgreSQL writer login for the life of the poll.
 
-To reopen the same poll, use [the restart command](#restart-the-voter-site-during-a-poll) while the terminal still holds the original devices. After shutdown, you can recover a completed result with PostgreSQL and the matching `prefix.sqlite`.
+## Recover the signed record after closing
 
-### Recover the signed record after closing
+After a **completed count**, stop the poll cleanly with `quit`. Leave all writers stopped during export. You need the original primary database and three files together in the poll’s private directory. Preserve `prefix.sqlite`, `reservation.sqlite` and `close.sqlite`. For SQLite, leave `test.sqlite` there too.
 
-Keep the approved definition pin (`PIN`) and election code (`CODE`) separately from the database. Set each shell variable to its saved 64-character lowercase hexadecimal value. After closing, use the same PostgreSQL writer configuration. Set `PREFIX` to the absolute path of this poll’s `build/reviews/<id>/private/prefix.sqlite` in the working directory where you ran the poll. Keep the file accessible only to its owner. In a checkout, first run `make poll-cli` and `make hosted-install`. In the package, run the command from its root.
+If a `-wal`, `-shm` or `-journal` file remains beside any of those databases, replay stops. Don’t delete it to force an export.
+
+Set `PIN` and `CODE` to the separately saved definition pin and election code, each 64 lowercase hexadecimal characters. Set `PREFIX` to the absolute path of `build/reviews/<id>/private/prefix.sqlite` where you ran the poll. In a checkout, run `make poll-cli` first. For PostgreSQL also run `make hosted-install` and use the original writer configuration. In a packaged PostgreSQL poll, run the command from the package root.
+
+Choose a new output filename. For **SQLite**, run
+
+```sh
+node scripts/dev/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
+```
+
+For **PostgreSQL**, run
 
 ```sh
 node deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > recovered.svt
 ```
 
-Choose a new filename. Check for a successful exit before opening the file in the [offline receipt checker](../ui/receipt/README.md). Shell redirection can leave an empty file on failure.
+Check the exit status before opening `recovered.svt` in the [offline receipt checker](../ui/receipt/README.md). Shell redirection can leave an empty file on failure.
 
-[Replay](../deploy/postgres/replay.ts) reads a consistent, read-only PostgreSQL snapshot. Both databases must record the freeze and their latest histories must match byte for byte. Read-only replay cannot create a missing marker. Even a valid earlier copy is insufficient. Lean rechecks the history and the evidence behind each saved step. A missing step, changed request or invalid result stops the export. Replay uses no signers and can recover only a completed result.
+[Read-only replay](../remote/format2/guarded-replay.ts) checks the frozen history, clock, original journals and all seven acknowledged steps against the primary. Lean checks the saved evidence again. Replay uses no signers. It cannot finish a missing step, repair a journal or resume voting.
 
 ### Check an archived result after database loss
 
@@ -195,7 +209,7 @@ The command compares the exact bytes with the saved digest and asks Lean to rech
 
 To check that copies of the approved result agree, use the [local publication walkthrough](../publication/README.md#try-it) from a checkout. It uses the same two codes, summary and signed record. Keep the original files even after both targets return receipts.
 
-### Package the PostgreSQL poll
+## Package the PostgreSQL poll
 
 Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
 
@@ -240,7 +254,7 @@ Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequi
 | Command | What it checks |
 | --- | --- |
 | `make hosted-browser-test` | The SQLite poll, scheduled approval, account isolation, passkey sign-in and sign-out. |
-| `make poll-test` | The [terminal and browser journey](../tests/test_poll.ts) with SQLite, including file signing, operator handover, supervised restarts and offline receipts. |
+| `make poll-test` | The [terminal and browser journey](../tests/test_poll.ts) with SQLite, including file signing, operator handover, supervised restarts, replay after shutdown and offline receipts. |
 | `make hosted-format2-test` | Organizer assignments, approval storage, service roles, voting and PostgreSQL recording and recovery. |
 | `make postgres-poll-test` | The packaged poll on a disposable PostgreSQL cluster, including byte-for-byte replay after shutdown. |
 | `make receipt-test` | Offline receipt checks in Chromium and WebKit. |

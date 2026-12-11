@@ -16,7 +16,7 @@ import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
-import type { CreateStore } from "./election.ts";
+import type { PollBackend } from "./poll-recording.ts";
 
 process.umask(0o077);
 const args = new Set(process.argv.slice(2));
@@ -112,10 +112,7 @@ function save({ definition, roll, code }: EnrollmentScope, history: Buffer) {
   console.log(`${quoted} verify-admissions test ${definition} ${code} < ${packet}`);
 }
 
-async function run(
-  createStore: CreateStore,
-  reopen: (pins: Parameters<CreateStore>[0]) => ReturnType<CreateStore>,
-) {
+async function run(backend: PollBackend) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
   const accounts = recentAccounts(() => Math.floor(Date.now() / 1000));
@@ -206,8 +203,7 @@ async function run(
               await runPoll({
                 openDirectory: () => openApprovalStore(journal, false),
                 approved,
-                createStore,
-                reopen,
+                backend,
                 issuer: admin.origin,
                 registrar: reference,
                 operator: closingRef,
@@ -259,12 +255,8 @@ async function start() {
     return;
   }
   if (!postgres) {
-    const { openRecordingStore } = await import("../../remote/format2/store.ts");
-    const path = join("build", "reviews", id, "private", "test.sqlite");
-    await run(
-      (pins, history) => openRecordingStore(path, pins, history),
-      (pins) => openRecordingStore(path, pins),
-    );
+    const { sqlitePollBackend } = await import("./sqlite-poll.ts");
+    await run(sqlitePollBackend(join("build", "reviews", id, "private", "test.sqlite")));
     return;
   }
   const { connectPollStore } = await import("../../deploy/postgres/poll-store.ts");
@@ -272,7 +264,7 @@ async function start() {
   try {
     stop.signal.throwIfAborted();
     console.log("Recording synthetic ballots in PostgreSQL. Organizer accounts stay on this host.");
-    await run(writer.open, writer.reopen);
+    await run(writer);
   } finally {
     await writer.close();
   }

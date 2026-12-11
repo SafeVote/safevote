@@ -95,6 +95,12 @@ CREATE FUNCTION sv_format2.provision(d text, c text, n integer, r text, h bytea,
                                      custody_id text DEFAULT 'ordinary')
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
+  -- The supervised writer lacks both ordinary close grants. This gate also
+  -- covers calls that omit custody_id and select its ordinary default.
+  IF custody_id = 'ordinary' AND NOT (
+    has_function_privilege(session_user, 'sv_format2.freeze(text,text,integer,text)', 'EXECUTE')
+    AND has_function_privilege(session_user, 'sv_format2.save(text,text,text,bytea,bytea)', 'EXECUTE'))
+    THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
   -- A transferred election keeps its original key permanently reserved.
   INSERT INTO sv_format2.election(definition,code,opens,closes,custody)
     VALUES(d,c,start_at,stop_at,custody_id) ON CONFLICT DO NOTHING;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { guardedCanvass, writers, type JournalRow } from "../../tests/guarded-canvass.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
-import { replayPoll } from "./replay.ts";
+import { replayPoll } from "./ordinary-replay-fixture.ts";
 import { connect, install, socket } from "./transfer-fixture.ts";
 
 const owner = connect("sv_owner");

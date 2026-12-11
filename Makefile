@@ -214,6 +214,7 @@ retention-test: poll-cli
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
 	node tests/test_custody_window.ts
+	node tests/test_poll_recording.ts
 	node tests/test_freeze_custody.ts
 	node tests/test_guarded_freeze.ts
 	node tests/test_close_custody.ts
@@ -224,6 +225,7 @@ retention-test: poll-cli
 	node tests/test_recorder_close_race.ts
 	node tests/test_guarded_canvass.ts
 	node tests/test_count_recovery.ts
+	node tests/test_guarded_replay.ts
 	node tests/test_count_crash.ts
 	node tests/test_count_key.ts
 	node tests/test_count_key_enrollment.ts
@@ -247,6 +249,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
+	./deploy/test-postgres.sh tests/test_guarded_replay.ts
 	node tests/test_format2_assignments.ts
 	node tests/test_approval_store.ts
 	node tests/test_enrollment_claim.ts

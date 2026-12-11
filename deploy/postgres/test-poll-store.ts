@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, Pool } from "pg";
+import { openPrefix } from "../../remote/format2/prefix.ts";
+import { withRetention } from "../../remote/format2/retained-store.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
 import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
 import { amendedFixture } from "../../tests/amended-fixture.ts";
 import { grantFormat2, openPostgresRecordingStore as open } from "./format2.ts";
 import { checkReaderLogin } from "./poll-config.ts";
 import { connectPollStore } from "./poll-store.ts";
+import { replayPoll } from "./ordinary-replay-fixture.ts";
 
 const socket = process.argv[2] ?? "";
 assert.match(socket, /^\/tmp\/safevote-pg-[a-zA-Z0-9]+$/);
@@ -54,8 +57,9 @@ try {
   await reject("sv_owner");
   await reject("sv_missing");
   await reject("sv_poll");
-  await grantFormat2(owner, "sv_poll");
+  await grantFormat2(owner, "sv_poll", "guarded");
   await grantFormat2(owner, "sv_other");
+  await reject("sv_other");
   await (await connectPollStore()).close();
 
   // Each alteration affects an otherwise fully provisioned writer.
@@ -94,8 +98,20 @@ try {
       "GRANT SELECT ON sv_format2.frozen TO sv_poll",
     ],
     [
-      "REVOKE EXECUTE ON FUNCTION sv_format2.save FROM sv_poll",
+      "REVOKE EXECUTE ON FUNCTION sv_format2.save_guarded FROM sv_poll",
+      "GRANT EXECUTE ON FUNCTION sv_format2.save_guarded TO sv_poll",
+    ],
+    [
       "GRANT EXECUTE ON FUNCTION sv_format2.save TO sv_poll",
+      "REVOKE EXECUTE ON FUNCTION sv_format2.save FROM sv_poll",
+    ],
+    [
+      "GRANT EXECUTE ON FUNCTION sv_format2.freeze TO sv_poll",
+      "REVOKE EXECUTE ON FUNCTION sv_format2.freeze FROM sv_poll",
+    ],
+    [
+      "REVOKE EXECUTE ON FUNCTION sv_format2.freeze_guarded FROM sv_poll; GRANT EXECUTE ON FUNCTION sv_format2.freeze TO sv_poll",
+      "REVOKE EXECUTE ON FUNCTION sv_format2.freeze FROM sv_poll; GRANT EXECUTE ON FUNCTION sv_format2.freeze_guarded TO sv_poll",
     ],
     [
       "GRANT EXECUTE ON FUNCTION sv_format2.writable TO sv_poll",
@@ -110,43 +126,83 @@ try {
 
   const { pin, election, valid, stale } = amendedFixture();
   const pins = { definition: pin, election };
-  for (const user of ["sv_poll", "sv_other"]) {
-    process.env["SV_POLL_USER"] = user;
-    const writer = await connectPollStore();
+  const login = { host: socket, port: 5432, database: "postgres", ssl: false };
+  const head = await verifyHead(pins, valid);
+  const writer = await connectPollStore();
+  assert.equal(writer.writer, "sv_poll");
+  const authority = openSqliteCustody(join(socket, "reservation.sqlite"), pins, {
+    writer: writer.writer,
+    head,
+  });
+  const binding = { writer: writer.writer, authority };
+  const wrong = { writer: "sv_other", authority };
+  const path = join(socket, "prefix.sqlite");
+  const prefix = await openPrefix(path, pins, valid);
+  try {
+    await assert.rejects(writer.open(pins, stale, binding));
+    // @ts-expect-error A JavaScript caller must supply the binding at creation.
+    await assert.rejects(writer.open(pins, valid), /custody-mismatch/);
+    await assert.rejects(writer.open(pins, valid, wrong), /custody-mismatch/);
+    const store = withRetention(await writer.open(pins, valid, binding), pins, prefix);
     try {
-      await assert.rejects(writer.open(pins, stale));
-      const store = await writer.open(pins, valid);
-      try {
-        await assert.rejects(writer.replay(pins, valid), /not-frozen/);
-        const head = await store.head();
-        assert(head.history.equals(valid));
-        await store.freeze(head);
-        await assert.rejects(writer.replay(pins, stale), /retained-history-mismatch/);
-        await assert.rejects(writer.replay(pins, valid), /journal-incomplete/);
-        await assert.rejects(writer.open(pins, valid), /election-exists/);
-        if (user === "sv_poll") {
-          // An ordinary election restored with a bound freeze cannot be used
-          // through an already open writer or a new connection.
-          await owner.query(
-            "UPDATE sv_format2.frozen SET close_id=repeat('a',64),history_digest=encode(sha256($2),'hex') WHERE tenant=$1",
-            [user, valid],
-          );
-          await assert.rejects(store.head(), /custody-mismatch/);
-          await assert.rejects(writer.reopen(pins), /custody-mismatch/);
-          await owner.query(
-            "UPDATE sv_format2.frozen SET close_id=NULL,history_digest=NULL WHERE tenant=$1",
-            [user],
-          );
-        }
-      } finally {
-        store.close();
-      }
+      await assert.rejects(writer.replay(pins, path), /not-frozen/);
+      await assert.rejects(writer.open(pins, valid, binding), /election-exists/);
+      assert.deepEqual((await store.head()).history, valid);
+      await store.freeze(head);
+      assert.equal(authority.snapshot().freeze, "frozen");
+      await assert.rejects(writer.replay(pins, path), /journal-incomplete/);
     } finally {
-      await writer.close();
+      store.close();
     }
+    // @ts-expect-error A JavaScript caller must also supply it on reopen.
+    await assert.rejects(writer.reopen(pins), /custody-mismatch/);
+    await assert.rejects(writer.reopen(pins, wrong), /custody-mismatch/);
+    const replacement = openSqliteCustody(join(socket, "substitute.sqlite"), pins, {
+      writer: writer.writer,
+      head,
+    });
+    try {
+      await assert.rejects(
+        writer.reopen(pins, { writer: writer.writer, authority: replacement }),
+        /custody-mismatch/,
+      );
+    } finally {
+      replacement.close();
+    }
+    (await writer.reopen(pins, binding)).close();
+  } finally {
+    prefix.close();
     await writer.close();
-    await assert.rejects(writer.open(pins, valid), /store-closed/);
-    await assert.rejects(writer.replay(pins, valid), /store-closed/);
+  }
+  await writer.close();
+  await assert.rejects(writer.open(pins, valid, binding), /store-closed/);
+  await assert.rejects(writer.reopen(pins, binding), /store-closed/);
+  await assert.rejects(writer.replay(pins, path), /store-closed/);
+
+  // The ordinary adapter still works for another tenant with the same pins.
+  const ordinary = new Pool({ ...login, user: "sv_other" });
+  try {
+    const store = await open(ordinary, pins, valid);
+    try {
+      await assert.rejects(replayPoll(ordinary, pins, valid), /not-frozen/);
+      await store.freeze(head);
+      await assert.rejects(replayPoll(ordinary, pins, stale), /retained-history-mismatch/);
+      await assert.rejects(replayPoll(ordinary, pins, valid), /journal-incomplete/);
+      // An ordinary election restored with a bound freeze must stop.
+      await owner.query(
+        "UPDATE sv_format2.frozen SET close_id=repeat('a',64),history_digest=encode(sha256($1),'hex') WHERE tenant='sv_other'",
+        [valid],
+      );
+      await assert.rejects(store.head(), /custody-mismatch/);
+      await assert.rejects(open(ordinary, pins), /custody-mismatch/);
+      await owner.query(
+        "UPDATE sv_format2.frozen SET close_id=NULL,history_digest=NULL WHERE tenant='sv_other'",
+      );
+    } finally {
+      store.close();
+    }
+  } finally {
+    await ordinary.end();
   }
   const tenants = await owner.query<{ tenant: string }>(
     "SELECT tenant FROM sv_format2.history ORDER BY tenant",
@@ -158,24 +214,8 @@ try {
 
   // Reproduce the grant signatures of stopped copies. Neither prior
   // generation may reopen for writing. A partial upgrade matches neither.
-  const direct = new Pool({
-    host: socket,
-    port: 5432,
-    database: "postgres",
-    user: "sv_other",
-    ssl: false,
-  });
-  const head = await verifyHead(pins, valid);
-  const authority = openSqliteCustody(join(socket, "reservation.sqlite"), pins, {
-    writer: "sv_other",
-    head,
-  });
-  const intent = authority.change(authority.snapshot(), { kind: "begin-freeze", head });
-  authority.change(intent, { kind: "acknowledge-freeze", head });
-  await owner.query("UPDATE sv_format2.election SET custody=$1 WHERE tenant='sv_other'", [
-    authority.id,
-  ]);
-  const reopen = () => open(direct, pins, undefined, { writer: "sv_other", authority });
+  const direct = new Pool({ ...login, user: "sv_poll" });
+  const reopen = () => open(direct, pins, undefined, binding);
   const guarded = await reopen();
   const reader = new Client({
     host: socket,
@@ -206,12 +246,17 @@ try {
       await assert.rejects(reopen(), /custody-unsupported/);
       assert.equal(authority.closeBinding(), null);
       await inspect();
-      process.env["SV_POLL_USER"] = "sv_poll";
-      const ordinary = await connectPollStore();
+      const supervised = await connectPollStore();
       try {
-        (await ordinary.reopen(pins)).close();
+        await assert.rejects(supervised.reopen(pins, binding), /custody-unsupported/);
       } finally {
-        await ordinary.close();
+        await supervised.close();
+      }
+      const prior = new Pool({ ...login, user: "sv_other" });
+      try {
+        (await open(prior, pins)).close();
+      } finally {
+        await prior.end();
       }
       await owner.query(`ALTER FUNCTION sv_format2.prior_helper(${args}) RENAME TO ${name}`);
     }
@@ -220,10 +265,14 @@ try {
     await owner.query("ALTER TABLE sv_format2.frozen RENAME COLUMN close_id TO old_id");
     await assert.rejects(guarded.head(), /custody-unsupported/);
     await owner.query("ALTER TABLE sv_format2.frozen RENAME COLUMN old_id TO close_id");
-    await owner.query("REVOKE EXECUTE ON FUNCTION sv_format2.save_guarded FROM sv_other");
+    await owner.query("REVOKE EXECUTE ON FUNCTION sv_format2.save_guarded FROM sv_poll");
     await assert.rejects(guarded.head(), /custody-unsupported/);
-    await owner.query("GRANT EXECUTE ON FUNCTION sv_format2.save_guarded TO sv_other");
+    await owner.query("GRANT EXECUTE ON FUNCTION sv_format2.save_guarded TO sv_poll");
     assert.deepEqual((await guarded.head()).history, valid);
+    // Reproduce the complete ten-grant profile of existing stopped copies.
+    await owner.query("GRANT EXECUTE ON FUNCTION sv_format2.freeze, sv_format2.save TO sv_poll");
+    await inspect();
+    await reject("sv_poll");
     await owner.query("DROP FUNCTION sv_format2.bind_guarded");
     await assert.rejects(guarded.head(), /custody-unsupported/);
     await reject("sv_poll");

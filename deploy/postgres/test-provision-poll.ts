@@ -116,26 +116,35 @@ try {
   // are visible together. A later run cannot change the grantee or the data.
   const results = await Promise.all([setup(), setup()]);
   assert.equal(results.filter(Boolean).length, 1);
-  await app.query("SELECT sv_format2.provision($1,$2,1,$3,$4)", [
-    "a".repeat(64),
-    "b".repeat(64),
-    "c".repeat(64),
-    Buffer.of(1),
-  ]);
-  assert.deepEqual((await app.query("SELECT custody FROM sv_format2.election")).rows, [
-    { custody: "ordinary" },
-  ]);
+  const ordinary = ["a".repeat(64), "b".repeat(64), "c".repeat(64), Buffer.of(1)];
+  const createOrdinary = () => app.query("SELECT sv_format2.provision($1,$2,1,$3,$4)", ordinary);
+  await assert.rejects(createOrdinary(), /custody-unsupported/);
+  await assert.rejects(
+    app.query("SELECT sv_format2.provision($1,$2,1,$3,$4,NULL,NULL,'ordinary')", ordinary),
+    /custody-unsupported/,
+  );
+  assert.equal((await app.query("SELECT FROM sv_format2.election")).rowCount, 0);
+  await assert.rejects(app.query("SELECT sv_format2.freeze($1,$2,1,$3)", ordinary.slice(0, 3)), {
+    code: "42501",
+  });
+  await assert.rejects(
+    app.query("SELECT sv_format2.save($1,$2,'freeze',$3,$3)", [
+      ...ordinary.slice(0, 2),
+      Buffer.of(1),
+    ]),
+    { code: "42501" },
+  );
   // Only the eight-argument function may be granted. Older arities use its
-  // default ordinary mode, never a separate legacy entry point.
+  // default argument, which the supervised login cannot use.
   const grant = await app.query(`SELECT
     has_function_privilege('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)', 'EXECUTE') AS granted,
     to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)') AS legacy`);
   assert.deepEqual(grant.rows, [{ granted: true, legacy: null }]);
   // Check signatures as well as the count. Swapping any guarded operation
-  // for a private helper leaves ten grants but must still reject the login.
+  // for a private helper leaves eight grants but must still reject the login.
   const client = await app.connect();
   try {
-    await checkWriterGrants(client, writer);
+    await checkWriterGrants(client, writer, "guarded");
     for (const guarded of [
       "sv_format2.freeze_guarded(text,text,integer,text,text)",
       "sv_format2.bind_guarded(text,text,integer,text,text,text,text)",
@@ -148,22 +157,26 @@ try {
       );
       assert.deepEqual(privilege.rows, [{ own: true, other: false }]);
       await admin.query(`REVOKE EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
-      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await assert.rejects(checkWriterGrants(client, writer, "guarded"), /invalid-poll-login/);
       const helper = guarded.includes("freeze_guarded") ? "writable" : "guarded_head";
       await admin.query(`GRANT EXECUTE ON FUNCTION sv_format2.${helper} TO poll_writer`);
-      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await assert.rejects(checkWriterGrants(client, writer, "guarded"), /invalid-poll-login/);
       await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer`);
-      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await assert.rejects(checkWriterGrants(client, writer, "guarded"), /invalid-poll-login/);
       await admin.query(`REVOKE EXECUTE ON FUNCTION sv_format2.${helper} FROM poll_writer`);
-      await checkWriterGrants(client, writer);
+      await checkWriterGrants(client, writer, "guarded");
       await admin.query(`GRANT EXECUTE ON FUNCTION ${guarded} TO poll_writer WITH GRANT OPTION`);
-      await assert.rejects(checkWriterGrants(client, writer), /invalid-poll-login/);
+      await assert.rejects(checkWriterGrants(client, writer, "guarded"), /invalid-poll-login/);
       await admin.query(`REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ${guarded} FROM poll_writer`);
-      await checkWriterGrants(client, writer);
+      await checkWriterGrants(client, writer, "guarded");
     }
   } finally {
     client.release();
   }
+  // Now give the test login both low-level capabilities to also exercise
+  // the SQL row-level refusals when a direct adapter has broader grants.
+  await admin.query("GRANT EXECUTE ON FUNCTION sv_format2.freeze, sv_format2.save TO poll_writer");
+  await createOrdinary();
   const id = "d".repeat(64);
   const scoped = (custody: string | null) =>
     app.query("SELECT sv_format2.provision($1,$2,2,$3,$4,NULL,NULL,$5)", [
@@ -245,6 +258,9 @@ try {
   await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
   assert.equal((await app.query("SELECT FROM sv_format2.journal")).rowCount, 0);
   await admin.query("UPDATE sv_format2.election SET custody=$1 WHERE code=$2", [id, bound[1]]);
+  await admin.query(
+    "REVOKE EXECUTE ON FUNCTION sv_format2.freeze, sv_format2.save FROM poll_writer",
+  );
   for (const bad of [
     [...bound, ledger, ledger, ...first],
     [...bound, id, id, ...first],

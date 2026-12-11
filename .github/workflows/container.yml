@@ -20,6 +20,9 @@ on:
       - .dockerignore
       - .github/workflows/container.yml
       - scripts/package-poll.ts
+      - scripts/replay-poll.ts
+      - scripts/poll-archive.ts
+      - scripts/read-bounded-file.ts
       - scripts/build-organizer-review.ts
       - scripts/build-voter.ts
       - scripts/build-dev.ts

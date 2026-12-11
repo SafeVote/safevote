@@ -1,7 +1,7 @@
 // A scheduled poll needs both independent records. Keep the custody slot
 // across a witness outage, an observed cutoff and a restart of all three stores.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -192,6 +192,7 @@ async function retry() {
     );
     await assert.rejects(store.resume(unexpected), /recording-frozen/);
     assert.deepEqual(authority.snapshot(), frozen);
+    return tip;
   } finally {
     store.close();
     prefix.close();
@@ -199,9 +200,67 @@ async function retry() {
   }
 }
 
+// Roll back only the clocks on stopped copies. A fresh connection has no
+// memory of the earlier cutoff, and both frozen markers still agree.
+function earlierClock(file: string, table: "election" | "clock") {
+  const copy = file + ".earlier";
+  copyFileSync(file, copy);
+  const db = new DatabaseSync(copy);
+  try {
+    assert.equal(db.prepare(`UPDATE ${table} SET high=199 WHERE high=200`).run().changes, 1);
+  } finally {
+    db.close();
+  }
+  return copy;
+}
+
+async function recoverFrozen(tip: Awaited<ReturnType<typeof retry>>, fault: "clock" | "fence") {
+  const rollback = fault === "clock";
+  const authority = openSqliteCustody(journal, pins);
+  const prefix = await openPrefix(rollback ? earlierClock(retained, "clock") : retained, pins);
+  const raw = await openRecordingStore(
+    rollback ? earlierClock(path, "election") : path,
+    pins,
+    undefined,
+    unexpected,
+    { writer, authority },
+  );
+  try {
+    const frozen = authority.snapshot();
+    const confirmFrozen = prefix.confirmFrozen?.bind(prefix);
+    assert(confirmFrozen);
+    let checks = 0;
+    const store = withRetention(raw, pins, {
+      ...prefix,
+      confirmFrozen(expected) {
+        confirmFrozen(expected);
+        // Fence after the first locked read has begun, before it returns.
+        if (!rollback && ++checks === 2) authority.change(frozen, { kind: "fence" });
+      },
+    });
+    const boundary = { ...tip, frozen: true };
+    assert.deepEqual(await store.state(), boundary);
+    await assert.rejects(
+      store.recoverPoll(history, reissue, key, unexpected, boundary),
+      rollback ? /stale-prefix/ : /custody-mismatch/,
+    );
+    assert.deepEqual(await prefix.state(), boundary);
+    assert.deepEqual(
+      authority.snapshot(),
+      rollback ? frozen : { ...frozen, fenced: true, serial: frozen.serial + 1 },
+    );
+  } finally {
+    raw.close();
+    prefix.close();
+    authority.close();
+  }
+}
+
 try {
   await reserve();
-  await retry();
+  const tip = await retry();
+  await recoverFrozen(tip, "clock");
+  await recoverFrozen(tip, "fence");
   console.log("Scheduled custody preserved the cutoff and completed only the pending replacement.");
 } finally {
   rmSync(dir, { recursive: true, force: true });

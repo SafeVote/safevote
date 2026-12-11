@@ -98,20 +98,24 @@ export async function checkReaderLogin(
 ): Promise<void> {
   await checkDirect(client, user);
   await checkRole(client, user, database, "on");
-  await checkGrants(client, user, true);
+  await checkGrants(client, user, "reader");
 }
 
 /** After checkPollRole or checkPollLogin, inspect the named writer's grants.
  * Only the writer's own connection can check row_security_active. The owner
  * checks the table flags and the writer's role restrictions separately. */
-export async function checkWriterGrants(client: ClientBase, user: string): Promise<void> {
-  await checkGrants(client, user, false);
+export async function checkWriterGrants(
+  client: ClientBase,
+  user: string,
+  scope: "all" | "guarded" = "all",
+): Promise<void> {
+  await checkGrants(client, user, scope);
 }
 
 async function checkGrants(
   client: ClientBase,
   user: string,
-  allowNoFunctions: boolean,
+  scope: "reader" | "all" | "guarded",
 ): Promise<void> {
   const grants = await client.query(
     `SELECT 1 FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r,
@@ -130,10 +134,17 @@ async function checkGrants(
                 WHERE a.grantee IN (0, r.oid) AND (a.privilege_type <> 'SELECT' OR a.is_grantable)))
             FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
               AND c.relname IN ('election','history','slots','frozen','journal'))
-       AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) =
-              CASE WHEN $2 AND guarded.bind_fn IS NULL AND guarded.save_fn IS NULL THEN
-                CASE WHEN guarded.freeze_fn IS NULL THEN 7 ELSE 8 END
-              ELSE 10 END AND bool_and(
+       AND (SELECT ($2::boolean AND count(*) = 0) OR (
+              -- Readers also accept a complete guarded-only grant set. A
+              -- partial upgrade cannot substitute an ordinary close function.
+              (($3::boolean OR $2) AND count(*) = 8 AND bool_and(p.oid NOT IN (
+                 'sv_format2.freeze(text,text,integer,text)'::regprocedure,
+                 'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure)))
+              OR (NOT $3 AND count(*) =
+                CASE WHEN $2 AND guarded.bind_fn IS NULL AND guarded.save_fn IS NULL THEN
+                  CASE WHEN guarded.freeze_fn IS NULL THEN 7 ELSE 8 END
+                ELSE 10 END)
+            ) AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
                 -- Only the stopped-copy reader may inspect a pre-marker database.
@@ -149,9 +160,9 @@ async function checkGrants(
                 coalesce(guarded.freeze_fn, 0::regprocedure),
                 coalesce(guarded.bind_fn, 0::regprocedure),
                 coalesce(guarded.save_fn, 0::regprocedure),
-                'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure)))
+                'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure))
             FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`,
-    [user, allowNoFunctions],
+    [user, scope === "reader", scope === "guarded"],
   );
   if (grants.rowCount !== 1) throw Error("invalid-poll-login");
 }

@@ -1,12 +1,12 @@
 # Live checkpoints and a controlled writer handoff
 
-**For the current Format 2 poll**, use the organizer guide to [restart the voter site during voting](organizer.md#restart-the-voter-site-during-a-poll) or [recover the signed record after closing](organizer.md#recover-the-signed-record-after-closing). A supervised restart keeps the temporary signing devices alive. PostgreSQL replay after shutdown requires a completed tally, the saved election pins and the matching `prefix.sqlite` file.
+For the interactive Format 2 poll, choose the procedure that matches what is still running.
 
-The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the writer login inside a single live PostgreSQL database. It requires the original primary to remain available.
+- **The terminal is still open.** [Restart the voter site](organizer.md#restart-the-voter-site-during-a-poll) with the original signing devices. After a confirmed freeze, restart restores the dashboard without reopening intake.
+- **The count finished and the poll stopped.** [Export the signed record](organizer.md#recover-the-signed-record-after-closing) from SQLite or PostgreSQL using the original journals and the two approved election codes. Replay needs no signing keys.
+- **A database or journal is missing or suspect.** Keep intake paused. [Compare stopped copies](hosting.md#compare-stopped-copies) and preserve the originals. Matching histories alone cannot establish who may sign or whether a reservation was lost.
 
-After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) before investigating custody and pending signatures. Keep admissions paused even when the copies agree.
-
-For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal), [recovering an interrupted freeze](#recovering-an-interrupted-freeze), [the voting signature rehearsal](#voting-signature-rehearsal) and [handing off a frozen count](#hand-off-a-frozen-count). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
+The [interactive supervisor](../scripts/dev/poll-recording.ts) always binds its recorder to a reservation authority. The [ordinary PostgreSQL writer handoff](hosting.md#format-2-writer-handoff) refuses these elections. The [separate frozen count handoff](#hand-off-a-frozen-count) is a test interface for an independently provisioned signer. Neither operation is an organizer role change.
 
 ## Independent reservation journal
 
@@ -18,7 +18,7 @@ The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with 
 
 ### Guarded intake rehearsal
 
-The [recording coordinator](../remote/format2/coordinator.ts) accepts an optional writer and journal. The [SQLite](../tests/test_custody_dispatch.ts) and [PostgreSQL](../deploy/postgres/test-custody-dispatch.ts) integration tests pass that binding directly to the recording store. PostgreSQL also checks the connected login. Scheduled polls require the retained clock. Run `make retention-test` for SQLite and `make hosted-format2-test` for both.
+The [recording coordinator](../remote/format2/coordinator.ts) also supports ordinary stores for direct callers. Both interactive backends require the writer and journal from first creation. The [SQLite](../tests/test_custody_dispatch.ts) and [PostgreSQL](../deploy/postgres/test-custody-dispatch.ts) integration tests pass that binding directly to the recording store. PostgreSQL also checks the connected login. Scheduled polls require the retained clock. Run `make retention-test` for SQLite and `make hosted-format2-test` for both.
 
 1. Save the exact reservation in the separate journal while the primary reservation is still uncommitted. If the primary transaction fails, the mismatch pauses intake.
 2. Read back the committed slot. Compare the writer, pins, prior head and exact request before asking a witness to sign. Check them again when the reply arrives and at commit.
@@ -31,6 +31,10 @@ The [process interruption test](../tests/test_custody_crash.ts) stops a journal 
 Each new primary stores either `ordinary` or the independent journal’s random 32-byte identifier. Guarded setup requires a fresh journal with the same writer, verified opening and election pins. The recorder checks the identifier at open and under the primary lock. It compares the current writer, head and pending request with the journal before resuming. A different journal for the same election fails even when its contents otherwise match.
 
 The [SQLite](../tests/test_custody_restart.ts) and [PostgreSQL](../deploy/postgres/test-custody-restart.ts) tests reopen empty, pending and acknowledged elections. They also exercise omitted and substituted bindings. The ordinary PostgreSQL `transferWriter` operation refuses a guarded source. The [frozen count rehearsal](#hand-off-a-frozen-count) uses a separate supervisor.
+
+**Recover a frozen dashboard.** After an acknowledged freeze, the [read-only recovery path](../remote/format2/recorder-close.ts) checks the writer, reservation identifier, exact frozen history, both markers, an empty pending slot and the scheduled cutoff where applicable. It can recheck a completed replacement for display. It cannot issue a receipt, sign a request or advance the count. Only a separate operator request can continue closing at that same head. An unacknowledged freeze still requires the [same-head retry](#recovering-an-interrupted-freeze).
+
+The [supervised SQLite test](../tests/test_poll_recording.ts) interrupts a key replacement and a close, then checks recovery and refusal of substituted or rolled-back stores. The [browser journey](../tests/test_poll.ts) compares the downloaded result with the export after shutdown on both backends.
 
 **Journal compatibility.** The independent SQLite reservation journal requires `user_version = 4`. It records the original close ledger identifier and the digest of the exact frozen history. Version 3 could record a freeze but could not identify its close ledger. The [compatibility tests](../tests/test_custody_identity.ts) and [journal tests](../tests/test_sqlite_custody.ts) reject older versions and malformed schemas. The primary and retained prefix have separate schemas. Preserve the original files for [offline comparison](hosting.md#compare-stopped-copies). There is no automatic migration. Use fresh stores and a new test election for the rehearsal.
 
@@ -93,13 +97,13 @@ The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live cal
 
 ### Connecting the recorder to the close ledger
 
-The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder](../deploy/postgres/test-guarded-canvass.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The operator keeps three other records independently of the primary database.
+The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder](../deploy/postgres/test-guarded-canvass.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The supervisor keeps three other records under `build/reviews/<id>/private/`. These separate files share the same operator in the interactive poll.
 
 | Record | What must survive |
 | --- | --- |
-| Retained prefix | The exact frozen history and the highest observed clock reading for a scheduled poll |
-| Reservation authority | The current writer, acknowledged freeze, identity of the original close ledger and hash of the frozen history |
-| Close ledger | The exact request, chosen signed bytes and acknowledgment for each stage |
+| `prefix.sqlite` | The exact frozen history and the highest observed clock reading for a scheduled poll |
+| `reservation.sqlite` | The current writer, acknowledged freeze, identity of the original close ledger and hash of the frozen history |
+| `close.sqlite` | The exact request, chosen signed bytes and acknowledgment for each stage |
 
 Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` explicitly. Once acknowledged, create a [close ledger](../remote/format2/sqlite-close-custody.ts) against that authority. Keep the original ledger for every retry.
 
@@ -112,7 +116,9 @@ The [shared rehearsal](../tests/guarded-canvass.ts) runs on [SQLite](../tests/te
 
 If a restored database has the same ballots but predates the acknowledged binding, even an explicit retry of `bindClose` must stop. The [binding model](../specs/README.md#binding-one-close-ledger) checks this case. The [SQLite crash test](../tests/test_close_binding_crash.ts) stops the writer after intent, on either side of primary commit and after acknowledgment. Every restart refuses a substitute ledger. Preserve the files for investigation. A replacement ledger cannot establish the original choice.
 
-New SQLite recorder databases use schema version 2. Version 1 supports its earlier operations but cannot bind a close ledger. PostgreSQL needs the [current writer grants](../deploy/postgres/README.md#prepare-a-guarded-canvass). The organizer's ordinary poll does not opt into this procedure.
+New SQLite recorder databases use schema version 2. Version 1 supports its earlier operations but cannot bind a close ledger. PostgreSQL needs the [current writer grants](../deploy/postgres/README.md#prepare-a-guarded-canvass). The interactive poll calls `prepareTally` in rehearsal mode with temporary test signers. The [separate count signer](#run-the-local-count-signer) is optional in the test harness.
+
+**After shutdown**, the [SQLite](../remote/format2/sqlite-replay.ts) and [PostgreSQL](../deploy/postgres/replay.ts) export commands use [guarded replay](../remote/format2/guarded-replay.ts). They read the stopped journals beside the supplied prefix and check the complete primary against them. The original writer, exact frozen history and clock, bound ledger and all seven acknowledged responses must agree. A complete primary cannot replace a missing acknowledgment. Keep all writers stopped and preserve any SQLite sidecars. See [the commands and required files](organizer.md#recover-the-signed-record-after-closing).
 
 ### Recovering the count
 

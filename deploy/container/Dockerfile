@@ -2,7 +2,7 @@
 #
 # SafeVote local rehearsal image. SYNTHETIC DATA ONLY.
 #
-# The poll uses the ordinary writer login. The one-shot provision target
+# The poll uses a guarded writer login. The one-shot provision target
 # installs the schema and grants from a separate owner connection.
 #
 # Build from the repository root:
@@ -122,7 +122,9 @@ USER node
 # Exercise the packaged CLI as the service user without shipping test records.
 RUN --mount=type=bind,from=lean,source=/src/examples/sv2/rehearsal,target=/example \
     test -w /data && test ! -w /app \
- && test -r /app/scripts/dev/organizer-review.ts \
+ && test -r /app/scripts/dev/organizer-review.ts && test -r /app/deploy/postgres/replay-poll.ts \
+ && test ! -e /app/remote/format2/store.ts && test ! -e /app/scripts/dev/sqlite-poll.ts \
+ && node --input-type=module -e 'import "/app/scripts/dev/poll.ts"; import "/app/deploy/postgres/poll-store.ts"; import "/app/scripts/replay-poll.ts"' \
  && test -r /app/build/organizer-review/index.html \
  && test -r /app/build/format2-voter/index.html \
  && /app/.lake/build/bin/safevote verify-disposition test \

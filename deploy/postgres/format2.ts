@@ -60,12 +60,20 @@ export async function transaction<T>(
 
 /** Migration owner only. Grant access to one ordinary application login,
  * never all roles or all future functions in the schema. */
-export async function grantFormat2(owner: Pool, role: string): Promise<void> {
-  await transaction(owner, (client) => grantFormat2InTransaction(client, role));
+export async function grantFormat2(
+  owner: Pool,
+  role: string,
+  scope: "all" | "guarded" = "all",
+): Promise<void> {
+  await transaction(owner, (client) => grantFormat2InTransaction(client, role, scope));
 }
 
 /** Use only on an owner connection inside the migration transaction. */
-export async function grantFormat2InTransaction(client: PoolClient, role: string): Promise<void> {
+export async function grantFormat2InTransaction(
+  client: PoolClient,
+  role: string,
+  scope: "all" | "guarded",
+): Promise<void> {
   const { rows } = await client.query<{ login: unknown }>(
     `
       SELECT pg_catalog.quote_ident(rolname) AS login FROM pg_catalog.pg_roles
@@ -85,11 +93,13 @@ export async function grantFormat2InTransaction(client: PoolClient, role: string
         sv_format2.lock_election(text,text),
         sv_format2.reserve(text,text,integer,bytea,bytea),
         sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea),
-        sv_format2.freeze(text,text,integer,text),
         sv_format2.freeze_guarded(text,text,integer,text,text),
         sv_format2.bind_guarded(text,text,integer,text,text,text,text),
-        sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea),
-        sv_format2.save(text,text,text,bytea,bytea) TO ${login}`);
+        sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea) TO ${login}`);
+  if (scope === "all")
+    await client.query(`GRANT EXECUTE ON FUNCTION
+      sv_format2.freeze(text,text,integer,text),
+      sv_format2.save(text,text,text,bytea,bytea) TO ${login}`);
 }
 
 type Row = Record<string, unknown>;

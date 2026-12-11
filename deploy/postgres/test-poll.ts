@@ -2,11 +2,15 @@
 // source tree. After all its processes exit, reopen as the ordinary login.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
+import { replayJournal, type ReplayRow } from "../../remote/format2/guarded-replay.ts";
+import { readRetainedSnapshot } from "../../remote/format2/prefix.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
-import { replayPoll } from "./replay.ts";
+import { replayGuardedPoll } from "./replay.ts";
+import { replayPoll } from "./ordinary-replay-fixture.ts";
 
 const socket = process.argv[2] ?? "";
 const flags = process.argv.slice(3);
@@ -65,9 +69,10 @@ const [, definition, election] = /^([a-f0-9]{64})\n([a-f0-9]{64})\n$/.exec(pinsT
 assert(definition && election);
 const pins = { definition, election };
 
-function disabled(): never {
-  throw Error("post-shutdown replay requested a signer");
-}
+const path = join(socket, "browser-custody", "prefix.sqlite");
+const retained = await readRetainedSnapshot(path, pins);
+assert(retained.frozen);
+assert.equal(retained.size, 11);
 const writer = pool(login);
 try {
   const schemas = await writer.query(
@@ -93,44 +98,65 @@ try {
     slots.rows,
     [7, 8, 9, 10].map((position) => ({ position, reissue: position === 8, witnessed: true })),
   );
-  const store = await openPostgresRecordingStore(writer, pins);
-  let retained: Buffer;
-  try {
-    const head = await store.head();
-    assert.equal(head.size, 11);
-    retained = head.history;
-    const frozen = await writer.query("SELECT size,root FROM sv_format2.frozen");
-    assert.deepEqual(frozen.rows, [{ size: head.size, root: head.root }]);
-    const replay = await store.finalize(
-      head,
-      { voting: disabled, canvass: disabled, count: disabled, witness: disabled },
-      "rehearsal",
+  const frozen = await writer.query<{
+    size: number;
+    root: string;
+    history_digest: string;
+    custody: string;
+    close_id: string;
+  }>(
+    `SELECT f.size, f.root, f.history_digest, e.custody, f.close_id
+     FROM sv_format2.frozen f JOIN sv_format2.election e USING (tenant,definition,code)`,
+  );
+  assert.equal(frozen.rowCount, 1);
+  const marker = frozen.rows[0];
+  assert(marker);
+  assert.equal(marker.size, retained.size);
+  assert.equal(marker.root, retained.root);
+  assert.equal(marker.history_digest, createHash("sha256").update(retained.history).digest("hex"));
+  assert.match(marker.custody, /^[a-f0-9]{64}$/);
+  assert.match(marker.close_id, /^[a-f0-9]{64}$/);
+  // Neither the normal writer path nor the older replay API can omit custody.
+  await assert.rejects(openPostgresRecordingStore(writer, pins), /custody-mismatch/);
+  await assert.rejects(replayPoll(writer, pins, retained.history), /custody-unsupported/);
+  const replay = () => replayGuardedPoll(writer, pins, path, login);
+  assert((await replay()).equals(download), "guarded replay differs from the dashboard download");
+
+  // Exercise the isolated verifier as well. The complete custody check
+  // can reject changed bytes before it reaches the signed replay.
+  async function verifyRows() {
+    const rows = await writer.query<ReplayRow>(
+      "SELECT stage,request,response FROM sv_format2.journal",
     );
-    assert(
-      replay.tally.equals(download),
-      "journal replay differs from the verified dashboard download",
-    );
-  } finally {
-    store.close();
+    return replayJournal(pins, retained, rows.rows);
   }
   // Simulate storage damage only in the disposable cluster, once all
   // legitimate readers have finished. The ordinary login cannot write rows.
   const fixture = pool("sv_poll_owner");
   try {
+    // Leave all seven rows intact while testing a stale freeze marker.
+    await fixture.query(
+      "UPDATE sv_format2.frozen SET size=10,root=(SELECT root FROM sv_format2.history WHERE size=10)",
+    );
+    await assert.rejects(replay(), /damaged-history/);
+    await fixture.query("UPDATE sv_format2.frozen SET size=$1,root=$2", [
+      retained.size,
+      retained.root,
+    ]);
     const damaged = await fixture.query(
       "UPDATE sv_format2.journal SET response=decode('00','hex') WHERE stage='freeze'",
     );
     assert.equal(damaged.rowCount, 1);
-    await assert.rejects(replayPoll(writer, pins, retained), /journal-corrupt/);
-    await fixture.query("UPDATE sv_format2.journal SET request=response WHERE stage='freeze'");
-    await assert.rejects(replayPoll(writer, pins, retained), /journal-conflict/);
-    await fixture.query("DELETE FROM sv_format2.journal WHERE stage='freeze'");
-    await assert.rejects(replayPoll(writer, pins, retained), /journal-incomplete/);
-    // A valid earlier checkpoint is still the wrong frozen head.
+    await assert.rejects(replay(), /invalid-custody/);
+    await assert.rejects(verifyRows(), /journal-corrupt/);
     await fixture.query(
-      "UPDATE sv_format2.frozen SET size=10,root=(SELECT root FROM sv_format2.history WHERE size=10)",
+      "UPDATE sv_format2.journal SET request=response,response=decode('01','hex') WHERE stage='freeze'",
     );
-    await assert.rejects(replayPoll(writer, pins, retained), /not-frozen/);
+    await assert.rejects(replay(), /custody-mismatch/);
+    await assert.rejects(verifyRows(), /journal-conflict/);
+    await fixture.query("DELETE FROM sv_format2.journal WHERE stage='freeze'");
+    await assert.rejects(replay(), /journal-incomplete/);
+    await assert.rejects(verifyRows(), /journal-incomplete/);
   } finally {
     await fixture.end();
   }

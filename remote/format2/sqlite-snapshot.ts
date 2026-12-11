@@ -5,7 +5,7 @@ import { verifyPrimary, type PrimaryRows } from "./primary-snapshot.ts";
 import type { PrimarySnapshot } from "./recovery-snapshot.ts";
 import type { Head, Pins } from "./recording.ts";
 
-function inspect(db: DatabaseSync, pins: Pins): PrimaryRows {
+export function inspectPrimary(db: DatabaseSync, pins: Pins): PrimaryRows {
   if (
     !db
       .prepare(`SELECT 1 WHERE (SELECT count(*) FROM sqlite_schema WHERE type='table'
@@ -107,7 +107,7 @@ export async function readPrimary(
   let rows: PrimaryRows;
   try {
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN");
-    rows = inspect(db, trusted);
+    rows = inspectPrimary(db, trusted);
     db.exec("ROLLBACK");
   } finally {
     db.close();

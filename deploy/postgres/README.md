@@ -4,13 +4,19 @@ To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-
 
 ## Install a fresh test database
 
-Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. The [guarded close rehearsal](#prepare-a-guarded-canvass) can continue through a [witnessed tally](#prepare-a-guarded-tally). Guarded polls still refuse writer transfer and ordinary `finalize`.
+The organizer, packaged poll and Compose stack run **guarded polls**. The [supervisor](../../scripts/dev/poll-recording.ts) provisions the primary with the identifier of a separate reservation journal. It reopens the same journal after a restart, even when the latest ballot and clock have not changed. Keep the poll’s private directory with the database. A fresh journal with the same election and writer cannot replace the original.
 
 The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal.
 
-The [poll connection](poll-store.ts) checks each writer login and its [grants](poll-config.ts). Use one pool per login. Row security scopes reads to the authenticated login. Writers can read five tables and execute exactly ten functions in `sv_format2`, without permission to grant them to anyone else. These are `provision`, `lock_election`, `observe_window`, `reserve`, `complete`, `freeze`, `freeze_guarded`, `save`, `bind_guarded` and `save_guarded`. They cannot update the tables directly or replace the clock. Keep owner credentials out of the poll process.
+The [poll connection](poll-store.ts) checks each physical connection against the [writer profile](poll-config.ts). Use one pool per login and keep the owner credentials out of the poll process. The login has schema `USAGE`, `SELECT` on five tables scoped by row security and **exactly eight** function grants in `sv_format2`.
 
-Earlier guarded installations can have the same ten grants but support only two or four journal stages. Before any guarded work, the [adapter](format2.ts) checks for the binding columns, the two guarded write privileges and both private helpers, `guarded_close_stages` and `guarded_stage_valid`. The helpers need no writer grant. If the check fails, preserve the original installation and its ledger for inspection.
+| Purpose | Functions |
+| --- | --- |
+| Create and lock an election, check its clock | `provision`, `lock_election`, `observe_window` |
+| Reserve and complete a recording | `reserve`, `complete` |
+| Freeze, bind the close ledger and save a stage | `freeze_guarded`, `bind_guarded`, `save_guarded` |
+
+The writer cannot grant these privileges, edit tables directly or replace the clock. The [provisioning test](test-provision-poll.ts) checks that SQL provisioning under these grants requires a custody identifier. Omitting it or asking for `ordinary` fails. Adding ordinary `freeze` or `save` also fails the supervisor’s login check. The broader ten-function profile is for lower-level tests that exercise both modes. The [adapter](format2.ts) also checks the guarded binding columns, write privileges and private stage helpers. An older schema with similar grants may lack the seven-stage journal.
 
 Use [`openPostgresRecordingStore`](format2.ts) with independent definition and election pins. Supply the opening history only for first creation. Lean authenticates the schedule from that history. Reopening rechecks the signed opening and the current head. The adapter compares the stored interval with the authenticated one under the election lock. Direct SQL provisioning accepts supplied fields and cannot authenticate a signed definition on its own.
 
@@ -36,7 +42,7 @@ If `high` advances, the adapter commits that change to SQLite before committing 
 
 ## Freeze a guarded election
 
-The [disposable test](test-guarded-freeze.ts) shows the caller sequence. The organizer still runs ordinary polls. For a guarded rehearsal, pass `{ writer, authority }` as the fourth argument to `openPostgresRecordingStore`. Use the authenticated PostgreSQL login as `writer` and a separate [custody journal](../../remote/format2/sqlite-custody.ts) as `authority`. Create that journal once with the verified opening head and no pending work. On restart, reopen the journal without a seed and pass `undefined` for the third argument, the opening history. A new journal with identical entries has a different identifier.
+The organizer handles the [freeze sequence](test-guarded-freeze.ts) for you. To exercise the same path directly, pass `{ writer, authority }` as the fourth argument to `openPostgresRecordingStore`. Use the authenticated PostgreSQL login as `writer` and a separate [custody journal](../../remote/format2/sqlite-custody.ts) as `authority`. Create that journal once with the verified opening head and no pending work. On restart, reopen the journal without a seed and pass `undefined` for the third argument, the opening history. A new journal with identical entries has a different identifier.
 
 Call `withRetention(primary, pins, prefix).freeze(head)` with the original retained prefix and the exact size and root you checked. The raw store refuses guarded freeze even with a clock callback.
 
@@ -50,7 +56,7 @@ After an interruption, retry `freeze` at the same head. A read can show a frozen
 
 ## Prepare a guarded canvass
 
-After the guarded freeze is acknowledged, keep the original reservation authority and frozen prefix. Only the [supervised count handoff](#transfer-and-recovery) can change the writer during a guarded count. The [PostgreSQL rehearsal](test-recorder-close.ts) uses a separate [close ledger](../../remote/format2/sqlite-close-custody.ts). Create it once against that authority. On restart, reopen the original files. Keep the supervisor in sole control of the writer and all three independent records.
+After the guarded freeze is acknowledged, keep the original reservation authority and frozen prefix. The interactive poll keeps its original writer. A [separate handoff test](#transfer-and-recovery) uses a dedicated count signer. The [PostgreSQL rehearsal](test-recorder-close.ts) uses a separate [close ledger](../../remote/format2/sqlite-close-custody.ts). Create it once against that authority. On restart, reopen the original files. Keep the supervisor in sole control of the writer and all three independent records.
 
 1. Call `bindClose(head, ledger)` on the retained store. The authority records the ledger identifier and SHA-256 of the exact frozen history first. PostgreSQL binds both to the frozen row. A fresh transaction checks the committed binding before the authority acknowledges it. If interrupted, repeat the same call with the same ledger. SQL accepts an identical binding only while the journal is empty.
 2. Call `prepareCanvass(head, ledger, mode, voting)`. The [coordinator](../../remote/format2/recorder-close.ts) checks the retained bytes and, for scheduled polls, the retained cutoff clock. For each stage, the independent ledger records intent and the verified response before PostgreSQL stores the pair. A separate read of the committed pair precedes acknowledgement. A retry reuses a retained winner.
@@ -65,15 +71,30 @@ After `bindClose`, call `prepareTally(head, ledger, guardians, ops)` on the reta
 
 The [count rehearsal](../../tests/guarded-canvass.ts) continues with three journal entries. The first retains the verified guardian response. The second retains every contest’s signed count in a single batch. The third retains the witness note for that batch. Lean checks the complete count before a witness is requested. The call returns `{ closed, tally }` only after the final note has been checked and acknowledged.
 
-**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Before requesting the next count signature, the coordinator verifies the signed rows in order and saves them in the independent close ledger. On restart, Lean checks those rows against the original statements. An ordinary callback may receive another request after an interruption before ledger commit. The [local count signer](../../docs/spec/count-signer-fencing.md) reuses its retained signature and stops on an unresolved grant. The recorder reuses each committed row. The coordinator checks authority before and after each callback. Fencing stops the next request but cannot cancel a signature already in flight.
+**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Before requesting the next count signature, the coordinator verifies the signed rows in order and saves them in the independent close ledger. On restart, Lean checks those rows against the original statements. The interactive poll uses signing callbacks. A callback may receive another request if the process is interrupted before the ledger commit. The separate [local count signer](../../docs/spec/count-signer-fencing.md) reuses its retained signature and stops on an unresolved grant. The recorder reuses each committed row. The coordinator checks authority before and after each callback. Fencing stops the next request but cannot cancel a signature already in flight.
 
 The [two-contest recovery test](test-count-recovery.ts) checks that PostgreSQL receives only one complete `counts` row. No partial signatures, extra tables or new writer grants are needed there. Use a fresh version 4 close ledger for a new rehearsal. The earlier version 3 ledger cannot record individual signatures. Preserve it for inspection. Never replace an existing poll’s ledger with an empty file.
 
-Stop if either copy has lost acknowledged evidence. Ordinary `replay-poll.ts` refuses a guarded journal even when all seven rows are present.
+Stop if either copy has lost acknowledged evidence. The [ordinary replay fixture](ordinary-replay-fixture.ts) stays in the test suite. The packaged command uses [guarded replay](replay.ts).
+
+## Replay a completed supervised poll
+
+Stop the poll cleanly and keep PostgreSQL running. Use the original writer login, socket and database (`SV_POLL_USER`, `SV_POLL_SOCKET`, `SV_POLL_DATABASE`). Replay checks the same eight-function profile, then reads a consistent, read-only snapshot. The more permissive [stopped-copy comparison](../../docs/hosting.md#compare-stopped-copies) cannot export a tally.
+
+Use the independently saved definition pin and election code as `PIN` and `CODE`. Set `PREFIX` to the absolute path of `build/reviews/<id>/private/prefix.sqlite`. Keep the original `reservation.sqlite` and `close.sqlite` beside it. Use private, cleanly closed files without links or pending SQLite sidecars. Preserve any sidecars for investigation if shutdown was incomplete.
+
+From the package root or a prepared checkout, write to a new private output file.
+
+```sh
+OUT=$(mktemp -d)
+node deploy/postgres/replay-poll.ts "$PIN" "$CODE" "$PREFIX" > "$OUT/recovered.svt"
+```
+
+Only use the output after a successful exit. The [reader](../../remote/format2/guarded-replay.ts) compares the original writer, both journal identifiers, exact frozen bytes and any scheduled clock. It requires no pending reservation and all seven acknowledged request and response pairs. Lean rechecks the signed record without contacting a signer. Missing or mismatched evidence stops replay without writing a tally. The command cannot complete a partial count or restart the voting service.
 
 ## Transfer and recovery
 
-A [writer handoff](../../docs/hosting.md#format-2-writer-handoff) moves one ordinary election between logins on the same primary. [`transferWriter`](transfer.ts) checks the signed interval, exact retained history and freeze status under the source lock. For a scheduled election it also requires an exact match between the retained and primary `high` values, then copies `high` unchanged. The old election row remains reserved. The former login cannot complete a pending slot after the transfer.
+The interactive poll keeps the same writer. Both lower-level handoff exercises require two logins with the full ten-function grant set. The packaged supervisor uses eight and refuses a promoted writer on replay. A [writer handoff](../../docs/hosting.md#format-2-writer-handoff) moves one ordinary election between logins on the same primary. [`transferWriter`](transfer.ts) checks the signed interval, exact retained history and freeze status under the source lock. For a scheduled election it also requires an exact match between the retained and primary `high` values, then copies `high` unchanged. The old election row remains reserved. The former login cannot complete a pending slot after the transfer.
 
 For a **guarded count**, [`transferFrozenCount`](../../remote/format2/frozen-transfer.ts) coordinates a separate owner-only path. It requires a frozen election with no pending ballot. PostgreSQL must hold exactly the five completed stages through `guardians`. The original close ledger at serial 16 and the signer must agree on every byte of the first *k* signed contest rows, with [1 ≤ k < n ≤ 256](../../docs/spec/frozen-count-handoff.md#where-can-the-count-stop) for *n* contests. The signer must have confirmed those rows without granting the next request. Keep both writers stopped and retain the independently protected decision and latest signer checkpoint.
 
@@ -81,4 +102,6 @@ The owner supplies [`frozenPrimary`](transfer.ts) with both writer logins and th
 
 Run `./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts` to rehearse [restarting the same transfer](../../docs/hosting.md#guarded-count-handoff) after a lost reply. The test moves a three-contest election after two rows and a two-contest district election after one row. It checks all four district admissions, including a credential replacement and the later ballot. Once authorized, the transfer refuses a different successor, a replacement signer or a shorter ledger.
 
-A refused request can advance `high` without changing the witnessed history. The [clock test](test-window.ts) shows that a fresh retention file with identical signed bytes but an older clock cannot authorize a transfer. There is no automatic repair. The retained file cannot reconstruct a pending reservation or the close journal, and losing or rolling back both copies together defeats this check. Follow the [primary-loss limits](../../docs/hosting.md#losing-the-primary-database) before attempting recovery.
+A refused request can advance `high` without changing the witnessed history. The [clock test](test-window.ts) shows that a fresh retention file with identical signed bytes but an older clock cannot authorize a transfer. There is no automatic repair. The retained file cannot reconstruct a pending reservation or the close journal, and losing or rolling back both copies together defeats this check.
+
+The [primary-loss test](test-primary-loss.ts) drops a disposable database during intake, after freeze and at seven interruptions during a guarded close and count. An exact backup with all acknowledged stages can reuse the next independently retained response. A backup missing an acknowledged stage stops before signing. See the [recovery limits](../../docs/hosting.md#losing-the-primary-database) before attempting recovery.

@@ -7,7 +7,7 @@ import { openPrefix } from "../../remote/format2/prefix.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
 import { openPostgresRecordingStore as open } from "./format2.ts";
-import { replayPoll } from "./replay.ts";
+import { replayPoll } from "./ordinary-replay-fixture.ts";
 import { transferWriter } from "./transfer.ts";
 import {
   ballotNote,

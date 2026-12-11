@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -22,6 +23,9 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { backup, DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { closeStages, sameClose, type CloseState } from "../remote/format2/close-custody.ts";
+import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
+import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
@@ -60,8 +64,10 @@ if (postgres) {
     execFileSync(process.execPath, ["scripts/package-poll.ts", root], { stdio: "inherit" });
   for (const path of [
     "remote/format2/store.ts",
-    "remote/format2/sqlite-custody.ts",
-    "remote/format2/sqlite-close-custody.ts",
+    "remote/format2/sqlite-replay.ts",
+    "remote/format2/sqlite-snapshot.ts",
+    "scripts/dev/sqlite-poll.ts",
+    "scripts/dev/replay-poll.ts",
     "remote/control",
     "deploy/postgres/provision-poll.ts",
     "deploy/node_modules/@aws-sdk",
@@ -72,12 +78,15 @@ if (postgres) {
     assert(!existsSync(join(root, path)), "unexpected poll file: " + path);
 } else {
   copyPollFiles(root);
-  copyFileSync("remote/format2/store.ts", join(root, "remote/format2/store.ts"));
   mkdirSync(join(root, ".lake/build/bin"), { recursive: true });
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
 for (const name of [
+  "sqlite-custody.ts",
+  "sqlite-close-custody.ts",
+  "guarded-replay.ts",
+  "primary-snapshot.ts",
   "prefix.ts",
   "prefix-delta.ts",
   "retained-store.ts",
@@ -89,6 +98,16 @@ for (const name of [
   "recorder-close.ts",
 ])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
+for (const name of ["scripts/dev/poll-recording.ts", "scripts/replay-poll.ts"])
+  assert(lstatSync(join(root, name)).isFile());
+assert(
+  lstatSync(
+    join(
+      root,
+      postgres ? "deploy/postgres/recovery-snapshot.ts" : "remote/format2/sqlite-snapshot.ts",
+    ),
+  ).isFile(),
+);
 const executable = join(root, ".lake/build/bin/safevote");
 assert.deepEqual(
   readdirSync(dirname(executable)),
@@ -294,6 +313,8 @@ try {
   const folder = dirname(primaryAssignment.path);
   const ballotDatabase = join(folder, "test.sqlite");
   const prefixPath = join(folder, "prefix.sqlite");
+  const reservationPath = join(folder, "reservation.sqlite");
+  const closePath = join(folder, "close.sqlite");
   const prefixFile = lstatSync(prefixPath);
   assert(prefixFile.isFile() && prefixFile.size > 0);
   if (process.platform !== "win32") assert.equal(prefixFile.mode & 0o077, 0);
@@ -301,7 +322,63 @@ try {
   prefix = await openPrefix(prefixPath, pins);
   let retained = await prefix.read();
   assert.equal(retained.size, 7);
-  assert(retained.history.equals(readFileSync(join(folder, "..", "admissions.sva"))));
+  const openingHistory = readFileSync(join(folder, "..", "admissions.sva"));
+  assert(retained.history.equals(openingHistory));
+
+  // Observe the journals through independent handles. Every admission spends
+  // one reservation and one acknowledgment. Freezing spends another pair.
+  const openingSize = retained.size;
+  let reservationId: string | undefined;
+  let completed: { id: string; state: CloseState } | undefined;
+  function expectCustody(frozen: boolean) {
+    const { size, root: digest, history } = retained;
+    const head = { size, root: digest };
+    const writer = postgres ? "sv_poll" : "supervisor";
+    const authority = openSqliteCustody(reservationPath, pins);
+    try {
+      reservationId ??= authority.id;
+      assert.equal(authority.id, reservationId);
+      assert.deepEqual(authority.snapshot(), {
+        pins,
+        writer,
+        head,
+        retired: [],
+        pending: null,
+        fenced: false,
+        freeze: frozen ? "frozen" : "open",
+        serial: 2 * (size - openingSize + Number(frozen)),
+      });
+      if (!frozen) {
+        assert.equal(authority.closeBinding(), null);
+        assert(!existsSync(closePath));
+        return;
+      }
+      const ledger = openSqliteCloseCustody(closePath, pins, authority);
+      try {
+        assert.equal(ledger.reservationId, reservationId);
+        const historyDigest = createHash("sha256").update(history).digest("hex");
+        assert.deepEqual(authority.closeBinding(), {
+          binding: { id: ledger.id, reservationId, pins, head, historyDigest },
+          acknowledged: true,
+        });
+        const state = ledger.snapshot();
+        assert.equal(state.writer, writer);
+        assert.deepEqual(state.head, head);
+        assert.equal(state.serial, 21);
+        assert.deepEqual(state.countPrefix, []);
+        for (const stage of closeStages) assert(state[stage]?.acknowledged, stage);
+        // A new operator account may retrieve, but never replace, a winner.
+        completed ??= { id: ledger.id, state };
+        assert.equal(ledger.id, completed.id);
+        assert(sameClose(state, completed.state));
+      } finally {
+        ledger.close();
+      }
+    } finally {
+      authority.close();
+    }
+  }
+  expectCustody(false);
 
   // Compare with the actual signed bytes returned to each browser before
   // another operation or restart has a chance to catch up the private copy.
@@ -310,6 +387,7 @@ try {
     retained = await prefix.read();
     assert.equal(retained.size, size);
     assert(retained.history.toString("base64") === history);
+    expectCustody(false);
   }
 
   async function expectReopened(registrarRevoked: boolean) {
@@ -319,6 +397,7 @@ try {
         "Access remains revoked for registrar.",
       );
     assert.equal(await valueAfter("Poll reopened"), site);
+    expectCustody(!!completed);
     assert(prefix);
     assert.deepEqual(await prefix.read(), retained);
     const response = await voter.request.post(site + "/api/head", {
@@ -409,7 +488,13 @@ try {
     await page
       .locator('[data-testid="operation.panel"][data-phase="done"]')
       .waitFor({ timeout: 90000 });
-    return readFileSync(await (await download(page, "operation.download")).path());
+    const result = readFileSync(await (await download(page, "operation.download")).path());
+    if (!target) {
+      expectCustody(true);
+      assert(prefix);
+      assert.deepEqual(await prefix.state(), { ...retained, frozen: true });
+    }
+    return result;
   }
   function verify(command: string, bytes: Buffer) {
     const result = runPublicVerifier(
@@ -486,8 +571,12 @@ try {
   prefix = await openPrefix(prefixPath, pins);
   assert.deepEqual(await prefix.read(), retained);
   assert.deepEqual(await prefix.state(), { ...retained, frozen: true });
+  expectCustody(true);
+  prefix.close();
+  prefix = undefined;
   const unfrozenPath = join(folder, "unfrozen-prefix.sqlite");
-  unfrozen = await openPrefix(unfrozenPath, pins, retained.history);
+  unfrozen = await openPrefix(unfrozenPath, pins, openingHistory);
+  await unfrozen.retain(retained.history);
   if (!image) {
     const command = join(root, "scripts/poll-archive.ts");
     const archive = join(cwd, "download.svt");
@@ -513,23 +602,45 @@ try {
     assert.equal(refused.status, 1);
     assert.equal(refused.stdout.length, 0);
   }
-  if (postgres) {
-    assert(!existsSync(ballotDatabase));
-    // Reopen from the packaged entry point after the host and signers exit.
-    const replay = image?.replay ?? [join(root, "deploy/postgres/replay-poll.ts")];
-    // Post-close recovery must work with a read-only retained copy.
-    if (process.platform !== "win32") chmodSync(prefixPath, 0o400);
+  {
+    // Reopen through the same CLI an operator uses, without the host, its
+    // signing devices or write permission on the stopped SQLite files.
+    assert.equal(existsSync(ballotDatabase), !postgres);
+    const replay = image?.replay ?? [
+      join(root, postgres ? "deploy/postgres/replay-poll.ts" : "scripts/dev/replay-poll.ts"),
+    ];
+    const copies = [prefixPath, reservationPath, closePath];
+    const stopped = postgres ? copies : [...copies, ballotDatabase];
+    const before = stopped.map((path) => readFileSync(path));
+    for (const path of stopped) {
+      if (process.platform !== "win32") chmodSync(path, 0o400);
+    }
     const recovered = execFileSync(runner, [...replay, definition, election, prefixPath], {
       cwd,
       maxBuffer: 16 * 1024 * 1024,
     });
     assert(recovered.equals(tally));
+    // A valid final history and complete primary are insufficient if either
+    // of the original authorities is missing. Replay may never recreate one.
+    for (const path of [reservationPath, closePath]) {
+      const moved = path + ".offline";
+      renameSync(path, moved);
+      try {
+        const missing = spawnSync(runner, [...replay, definition, election, prefixPath], { cwd });
+        assert.equal(missing.status, 1);
+        assert.equal(missing.stdout.length, 0);
+        assert(!existsSync(path));
+      } finally {
+        renameSync(moved, path);
+      }
+    }
     // Require both the exact final history and its independent freeze.
     // Replay must leave an earlier frozen copy and an unfrozen final copy intact.
     const earlierPath = join(folder, "earlier-prefix.sqlite");
     const missingPath = join(folder, "missing-prefix.sqlite");
-    const earlier = await openPrefix(earlierPath, pins, replacementHistory);
+    const earlier = await openPrefix(earlierPath, pins, openingHistory);
     try {
+      await earlier.retain(replacementHistory);
       const short = await earlier.read();
       assert.equal(short.size, 9);
       await earlier.freeze(short);
@@ -551,8 +662,20 @@ try {
     } finally {
       earlier.close();
     }
-    // Hand only the verified public dashboard record and its independently
-    // approved pins to the post-shutdown replay.
+    for (const [i, path] of stopped.entries()) {
+      assert(readFileSync(path).equals(item(before, i)));
+      for (const suffix of ["-wal", "-shm", "-journal"]) assert(!existsSync(path + suffix));
+    }
+    // Keep only the three custody files in the private disposable cluster
+    // for the PostgreSQL owner's post-shutdown damage controls.
+    if (postgres && mode !== "--compose") {
+      const target = join(socket, "browser-custody");
+      mkdirSync(target, { mode: 0o700 });
+      for (const name of ["prefix.sqlite", "reservation.sqlite", "close.sqlite"])
+        copyFileSync(join(folder, name), join(target, name));
+    }
+  }
+  if (postgres) {
     writeFileSync(join(socket, "browser-pins.txt"), definition + "\n" + election + "\n", {
       flag: "wx",
       mode: 0o600,
@@ -595,7 +718,7 @@ try {
     }
   }
   console.log(
-    "Poll CLI: three passkey accounts, three file signatures, replacement, signed history retention, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
+    "Poll CLI: three passkey accounts, three file signatures, replacement, guarded reservations and close, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");

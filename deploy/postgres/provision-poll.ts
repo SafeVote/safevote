@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { grantFormat2InTransaction } from "./format2.ts";
-import { checkPollRole, pollConfig, pollName } from "./poll-config.ts";
+import { checkPollRole, checkWriterGrants, pollConfig, pollName } from "./poll-config.ts";
 
 // The standalone migration owns its transaction. Here the same statements
 // must commit together with the writer grants. Fail if its wrapper changes.
@@ -52,7 +52,8 @@ async function provision(): Promise<void> {
       if (empty.rowCount !== 1) throw Error("not-empty-or-not-owner");
       await checkPollRole(client, config.user, config.database);
       await client.query(migration());
-      await grantFormat2InTransaction(client, config.user);
+      await grantFormat2InTransaction(client, config.user, "guarded");
+      await checkWriterGrants(client, config.user, "guarded");
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");

@@ -8,6 +8,8 @@ const entries = [
   "remote/format2/device-child.ts",
   "remote/format2/prefix.ts",
   "scripts/poll-archive.ts",
+  "scripts/dev/poll-recording.ts",
+  "scripts/dev/replay-poll.ts",
   "remote/format2/retained-store.ts",
   "remote/format2/setup.ts",
   "remote/format2/voter-server.ts",
@@ -28,6 +30,19 @@ const entries = [
   "deploy/postgres/replay-poll.ts",
   "remote/format2/service.ts",
   "remote/format2/routes.ts",
+];
+const replay = "remote/format2/guarded-replay.ts";
+const snapshot = "remote/format2/primary-snapshot.ts";
+const stopped = "remote/format2/stopped-sqlite.ts";
+const reservation = "remote/format2/sqlite-custody.ts";
+const ledger = "remote/format2/sqlite-close-custody.ts";
+const custodyImports = [
+  "node:crypto",
+  "node:fs",
+  "node:sqlite",
+  "node:url",
+  "remote/sqlite.ts",
+  "remote/format2/reservation-custody.ts",
 ];
 const schedule = "remote/format2/schedule.ts";
 const coordinator = "remote/format2/coordinator.ts";
@@ -139,14 +154,48 @@ const allowed = new Map<string, readonly string[]>([
       "deploy/postgres/replay.ts",
     ],
   ],
-  ["deploy/postgres/replay.ts", [finalize]],
+  ["deploy/postgres/replay.ts", [replay, "deploy/postgres/recovery-snapshot.ts"]],
+  ["deploy/postgres/recovery-snapshot.ts", [snapshot, "deploy/postgres/format2.ts"]],
+  [snapshot, [recording]],
+  [
+    replay,
+    [
+      "node:crypto",
+      "node:fs",
+      "node:path",
+      "node:sqlite",
+      "remote/format2/close-custody.ts",
+      finalize,
+      "remote/format2/prefix.ts",
+      snapshot,
+      "remote/format2/reservation-custody.ts",
+      ledger,
+      reservation,
+      stopped,
+    ],
+  ],
+  ["remote/format2/sqlite-snapshot.ts", ["node:sqlite", stopped, "remote/sqlite.ts", snapshot]],
+  [
+    "remote/format2/sqlite-replay.ts",
+    [
+      "node:path",
+      "node:sqlite",
+      "remote/sqlite.ts",
+      "remote/format2/close-custody.ts",
+      replay,
+      "remote/format2/sqlite-snapshot.ts",
+      stopped,
+    ],
+  ],
+  ["scripts/replay-poll.ts", []],
+  ["scripts/dev/replay-poll.ts", ["scripts/replay-poll.ts", "remote/format2/sqlite-replay.ts"]],
   [
     "scripts/poll-archive.ts",
     ["scripts/read-bounded-file.ts", "remote/format2/prefix.ts", "remote/format2/poll-archive.ts"],
   ],
   ["scripts/read-bounded-file.ts", ["node:fs"]],
   ["remote/format2/poll-archive.ts", ["node:crypto", recording]],
-  ["deploy/postgres/replay-poll.ts", ["deploy/postgres/poll-store.ts", "remote/format2/prefix.ts"]],
+  ["deploy/postgres/replay-poll.ts", ["deploy/postgres/poll-store.ts", "scripts/replay-poll.ts"]],
   ["deploy/postgres/poll-config.ts", ["node:fs", "node:path"]],
   ["remote/format2/service.ts", []],
   ["remote/format2/routes.ts", [fields]],
@@ -158,12 +207,25 @@ const allowed = new Map<string, readonly string[]>([
       "node:fs",
       "node:sqlite",
       "remote/format2/prefix-delta.ts",
-      "remote/format2/stopped-sqlite.ts",
+      stopped,
       "remote/sqlite.ts",
       recording,
     ],
   ],
-  ["remote/format2/stopped-sqlite.ts", ["node:fs", "node:url"]],
+  [stopped, ["node:fs", "node:url"]],
+  [
+    "scripts/dev/poll-recording.ts",
+    [
+      "node:fs",
+      "node:path",
+      "remote/format2/prefix.ts",
+      "remote/format2/retained-store.ts",
+      reservation,
+      ledger,
+    ],
+  ],
+  [reservation, custodyImports],
+  [ledger, [...custodyImports, "remote/format2/close-custody.ts"]],
   ["remote/format2/retained-store.ts", [recording]],
   [
     coordinator,
