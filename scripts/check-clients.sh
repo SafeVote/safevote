@@ -5,10 +5,11 @@ lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 suite=all
+if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
 if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
 # Generate the signed files once so all five bindings see the same key change.
-if [ "$suite" != opening ]; then
+if [ "$suite" = all ] || [ "$suite" = observer ]; then
     mkdir "$out/observer"
     node tests/observer-fixture.ts "$out/observer"
 fi
@@ -37,6 +38,36 @@ os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 os.environ.pop("SAFEVOTE_TEST_REVIEW", None)
 os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
+
+os.environ.pop("SAFEVOTE_TEST_LOG_ENTRY", None)
+if suite in ("all", "codec"):
+    vectors = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
+        import { logEntryVectors } from "./tests/log-entry-vectors.ts";
+        console.log(JSON.stringify(logEntryVectors()));
+    """]))
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "entry.cbor"
+        for index, vector in enumerate(vectors):
+            data = bytes.fromhex(vector["raw"])
+            expected = vector["expected"]
+            path.write_bytes(data)
+            native = subprocess.run([".lake/build/bin/safevote", "decode-log-entry"],
+                                    input=data, capture_output=True, check=False)
+            reply = native.stdout.removesuffix(b"\n")
+            if (native.stderr or native.stdout != reply + b"\n" or
+                    native.returncode != (0 if expected["ok"] else 1) or
+                    (json.loads(reply) != expected["entry"] if expected["ok"]
+                     else reply != ("refuse " + expected["error"]).encode())):
+                raise SystemExit(f"unexpected native answer for log entry {index}")
+            actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                env={**os.environ, "SAFEVOTE_TEST_LOG_ENTRY": str(path)})
+            if client == "typescript":
+                if json.loads(actual) != expected:
+                    raise SystemExit(f"unexpected typed log entry {index}")
+            elif actual != reply:
+                raise SystemExit(f"{client} returned different bytes for log entry {index}")
+    if suite == "codec":
+        sys.exit(0)
 
 # Authenticate a real observer bundle with an independent code. No voter packet.
 if suite != "opening":
@@ -428,6 +459,17 @@ for client in "$@"; do
 import os,pathlib,sys
 lib = next(pathlib.Path("build").resolve().glob("libsafevote.*"))
 api = SafeVote(lib)
+if entry := os.getenv("SAFEVOTE_TEST_LOG_ENTRY"):
+    data = pathlib.Path(entry).read_bytes()
+    if not data:
+        try:
+            api.decode_log_entry(bytes(65536))
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("accepted oversized log entry")
+    sys.stdout.buffer.write(api.decode_log_entry(data))
+    sys.exit(0)
 if review := os.getenv("SAFEVOTE_TEST_REVIEW"):
     fields = [(pathlib.Path(review) / (name + ".bin")).read_bytes()
               for name in ("definition", "election", "policy", "left", "right")]

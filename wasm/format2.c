@@ -28,6 +28,14 @@ static lean_object *copy(const uint8_t *raw, size_t length) {
     return input;
 }
 
+extern lean_object *safevote_lean_decode_log_entry_v1(lean_object *);
+const char *decode_log_entry(const uint8_t *raw, size_t length) {
+    if (length > 65535) return NULL;
+    if (answer) lean_dec(answer);
+    answer = safevote_lean_decode_log_entry_v1(copy(raw, length));
+    return lean_string_cstr(answer);
+}
+
 /* Local resource bounds, not part of the protocol. The caller borrows
    the returned string until the next check. */
 const char *check_cbor(uint32_t op, uint32_t depth, uint32_t limit,

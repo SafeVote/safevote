@@ -232,3 +232,29 @@ A JSON rendering MAY be published beside the CBOR for people to read
 signature or proof. Lean's JSON printer, which the [assurance notes](../assurance.md)
 record as opaque to the kernel, is therefore outside everything the bindings
 depend on.
+
+### Reading a compact log entry in a client
+
+The tile and receipt formats both carry a compact entry as a byte string.
+`decode-log-entry` reads exactly one such string from standard input, including
+its six-field array head and excluding the tile length prefix. The shared
+[entry codec](../../SafeVote/Format2/LogEntry.lean) accepts canonical entries up
+to 65,535 bytes and depth 16 in this operation. An accepted decode reports `rowType`, `version`
+as an unsigned decimal string, `critical` as a boolean, and `id`, `bodyDigest`
+and `publicFieldsCbor` as lowercase hex. The last field includes the array
+head and preserves extension fields byte for byte. A reader can inspect
+an unknown row type. Signature, body and inclusion checks require their
+respective verification operations.
+
+| Client input | Shared operation |
+| --- | --- |
+| Node reads one public tile or receipt entry | `decodeLogEntry(executable, bytes)` invokes the CLI. |
+| Browser reads one entry directly or in a worker | `decodeLogEntry(bytes)` returns the same six fields or a refusal. The existing `check` operation also checks a whole CBOR item, a prefix, a token or bounded text, and can return the leaf hash of an entry. |
+| Native client reads one entry | `safevote_decode_log_entry_v1` returns owned UTF-8 JSON or `refuse <code>` under the standard C ABI. |
+| Swift, Kotlin, Rust and Python application flows submit a complete recorded, tally or draft packet | Their existing operations decode the packet and its typed rows inside Lean. Receipt verification also checks the inclusion path and authenticated checkpoint. Python also exposes the structural entry decode as `decode_log_entry(entry)`. |
+
+The CLI writes one line. The native and browser hosts reject oversized input
+before copying it into Lean. Within the limit, a malformed entry gets the
+same Lean refusal on each path. The [parity vectors](../../tests/log-entry-vectors.ts)
+include an unknown row, an unsigned 64-bit version, nested fields and both
+resource boundaries.

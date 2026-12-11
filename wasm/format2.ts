@@ -1,6 +1,12 @@
 // Experimental, synchronous Format 2 checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
 import {
+  checkEntryInput,
+  entryReplyLimit,
+  parseEntryReply,
+  type LogEntryResult,
+} from "../clients/typescript/log-entry.ts";
+import {
   dispositionResponse,
   dispositionShape,
 } from "../clients/typescript/disposition-response.ts";
@@ -246,6 +252,7 @@ export type Format2 = {
     note: Uint8Array,
   ): ReceiptResult;
   verifyCheckpoint(trust: CheckpointTrust, note: Uint8Array): CheckpointResult;
+  decodeLogEntry(input: Uint8Array): LogEntryResult;
   check(
     this: void,
     entry: Entry,
@@ -274,6 +281,7 @@ type Reactor = {
   start(this: void): number;
   malloc(this: void, length: number): number;
   free(this: void, address: number): void;
+  decode_log_entry(this: void, address: number, length: number): number;
   check_cbor(
     this: void,
     op: number,
@@ -340,6 +348,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "start",
     "malloc",
     "free",
+    "decode_log_entry",
     "check_cbor",
     "verify_proof",
     "verify_checkpoint",
@@ -448,6 +457,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     start,
     malloc,
     free,
+    decode_log_entry,
     check_cbor,
     verify_proof,
     verify_checkpoint,
@@ -590,6 +600,12 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     return checkRecording(mode, bytes, verify_recorded, requestedPosition(bytes));
   };
   return {
+    decodeLogEntry(input) {
+      checkEntryInput(input);
+      return withInput(input, (address, length) =>
+        parseEntryReply(replyView(decode_log_entry(address, length), entryReplyLimit + 1), length),
+      );
+    },
     check(entry, { depth, size }, input) {
       const op = checkOperation(entry, depth, size, input);
       return withInput(input, (address, length) => {

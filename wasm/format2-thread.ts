@@ -100,6 +100,8 @@ async function execute(job: Job): Promise<unknown> {
       return verifier.verifyReceipt(job.trust, job.entry, job.index, job.proof, job.note);
     case "checkpoint":
       return verifier.verifyCheckpoint(job.trust, job.note);
+    case "decode-log-entry":
+      return verifier.decodeLogEntry(job.bytes);
     case "check":
       return verifier.check(job.entry, { depth: job.depth, size: job.size }, job.bytes);
     case "inclusion":

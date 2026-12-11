@@ -47,6 +47,17 @@ static jbyteArray finish(JNIEnv *env, int status, uint8_t *output, size_t output
     return result;
 }
 
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_decodeLogEntry(
+        JNIEnv *env, jclass cls, jbyteArray entry) {
+    (void)cls;
+    uint8_t *input, *output = NULL;
+    size_t input_len, output_len = 0;
+    if (!copy_input(env, entry, SAFEVOTE_MAX_LOG_ENTRY_BYTES_V1, &input, &input_len)) return NULL;
+    int status = safevote_decode_log_entry_v1(input, input_len, &output, &output_len);
+    free(input);
+    return finish(env, status, output, output_len);
+}
+
 enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,

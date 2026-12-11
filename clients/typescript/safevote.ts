@@ -17,7 +17,17 @@ import { MAX_OPENING_RESPONSE_BYTES, openingResponse, openingShape } from "./ope
 import { admissionResponse, admissionShape } from "./admission-response.ts";
 import { definitionResponse, definitionShape } from "./definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyResponse, tallyShape } from "./tally-response.ts";
+import { checkEntryInput, entryReplyLimit, parseEntryReply, type LogEntryResult } from "./log-entry.ts";
 import { runPublicVerifier } from "./public-input.ts";
+
+/** Decode one compact tile entry. This operation checks structure only. */
+export function decodeLogEntry(executable: string, input: Uint8Array): LogEntryResult {
+  checkEntryInput(input);
+  const result = runPublicVerifier(executable, ["decode-log-entry"], input, entryReplyLimit + 1);
+  if (result.error) throw result.error;
+  if (result.stderr.length || result.stdout.at(-1) !== 10) throw Error("invalid-log-entry-response");
+  return parseEntryReply(result.stdout.subarray(0, -1), input.byteLength, result.status);
+}
 
 /** Verify public recording evidence with independently supplied mode and pins.
  * Returns UTF-8 `recorded <tracker> <root> <index>` or `refuse <code>` without

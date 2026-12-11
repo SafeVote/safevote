@@ -8,6 +8,8 @@ class SafeVote:
         signature = [
             c.c_char_p, c.c_size_t, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)
         ]
+        self._lib.safevote_decode_log_entry_v1.argtypes = signature
+        self._lib.safevote_decode_log_entry_v1.restype = c.c_int
         pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
         for operation in (
             self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
@@ -32,6 +34,14 @@ class SafeVote:
         self._lib.safevote_verify_review_v1.restype = c.c_int
         self._lib.safevote_free_v1.argtypes = [c.c_void_p]
         self._lib.safevote_free_v1.restype = None
+
+    def decode_log_entry(self, entry: bytes) -> bytes:
+        """Decode one compact public entry. Returns structural JSON or a Lean refusal."""
+        if type(entry) is not bytes:
+            raise TypeError("entry must be bytes")
+        if len(entry) > 65535:
+            raise ValueError("entry exceeds 65535 bytes")
+        return self._call(self._lib.safevote_decode_log_entry_v1, entry, len(entry))
 
     def verify_recorded(self, mode: str, definition_pin: bytes, election_code: bytes,
                         evidence: bytes) -> bytes:

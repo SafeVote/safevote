@@ -2,6 +2,19 @@ import org.safevote.SafeVote
 import java.io.File
 
 fun main() {
+    System.getenv("SAFEVOTE_TEST_LOG_ENTRY")?.let { path ->
+        val entry = File(path).readBytes()
+        if (entry.isEmpty()) {
+            try {
+                SafeVote.decodeLogEntry(ByteArray(65536))
+                error("accepted oversized log entry")
+            } catch (e: IllegalArgumentException) {
+                check(e.message == "request-limit")
+            }
+        }
+        System.out.write(SafeVote.decodeLogEntry(entry))
+        return
+    }
     val review = System.getenv("SAFEVOTE_TEST_REVIEW")
     val amendedAgreement = System.getenv("SAFEVOTE_TEST_AMENDED_AGREEMENT")
     val agreement = amendedAgreement ?: System.getenv("SAFEVOTE_TEST_AGREEMENT")

@@ -7,6 +7,8 @@
 
 /* Generated ABI for the Lean version in lean-toolchain. The public header has
    no dependency on Lean object layout or its reference-counting conventions. */
+extern lean_obj_res safevote_lean_decode_log_entry_v1(lean_obj_arg);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_EntryCodec(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Recorded(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_TallyReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Disposition(uint8_t builtin);
@@ -68,6 +70,10 @@ static void detach(void *marker) {
 static void initialize(void) {
     if (pthread_key_create(&attached, detach) != 0) return;
     lean_object *res = initialize_safevote_SafeVote_Format2_Recorded(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_EntryCodec(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
     if (!ready) return;
@@ -174,6 +180,21 @@ static int copy_bounded_reply(lean_obj_arg text, size_t limit,
         return SAFEVOTE_RUNTIME;
     }
     return copy_reply(text, response, response_len);
+}
+
+int safevote_decode_log_entry_v1(const uint8_t *entry, size_t entry_len,
+                                uint8_t **response, size_t *response_len) {
+    if (!response || !response_len) return SAFEVOTE_ARGUMENT;
+    *response = NULL;
+    *response_len = 0;
+    if (entry_len && !entry) return SAFEVOTE_ARGUMENT;
+    if (entry_len > SAFEVOTE_MAX_LOG_ENTRY_BYTES_V1) return SAFEVOTE_TOO_LARGE;
+    int status = attach();
+    if (status != SAFEVOTE_RESPONSE) return status;
+    lean_object *input = lean_alloc_sarray(1, entry_len, entry_len);
+    if (entry_len) memcpy(lean_sarray_cptr(input), entry, entry_len);
+    return copy_bounded_reply(safevote_lean_decode_log_entry_v1(input),
+                              SAFEVOTE_MAX_LOG_ENTRY_RESPONSE_BYTES_V1, response, response_len);
 }
 
 /* All callers check the per-field length before allocating the request. */

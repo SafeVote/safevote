@@ -1,3 +1,4 @@
+import SafeVote.Format2.EntryCodec
 import SafeVote.BoundedInput
 import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.SigningInput
@@ -125,6 +126,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
+    if op == "decode-log-entry" then
+      unless rest.isEmpty do
+        IO.println "refuse invalid-arguments"
+        return 1
+      match EntryCodec.decode (← readRequest input Log.maxEntryBytes) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "check-count-stream" || op == "recording-stream" || op == "proposal-stream" then
       let some (pin, code) := (do
         let ["test", d, e] := rest | none

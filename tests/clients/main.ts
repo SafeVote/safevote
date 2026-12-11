@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   assessObserverHistory,
+  decodeLogEntry,
   checkPending,
   checkPendingPair,
   verifyObserverHistory,
@@ -27,6 +28,7 @@ import {
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString();
 const [, , executable] = process.argv;
 if (executable === undefined) throw Error("Pass the SafeVote executable.");
+const logEntry = process.env["SAFEVOTE_TEST_LOG_ENTRY"];
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const disposition = process.env["SAFEVOTE_TEST_DISPOSITION"];
@@ -45,7 +47,12 @@ const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
 const amendedTally = process.env["SAFEVOTE_TEST_AMENDED_TALLY"];
 const folder = rules ?? amended ?? admissions ?? opening ?? canvass ?? amendedTally;
 const review = process.env["SAFEVOTE_TEST_REVIEW"];
-if (pending !== undefined) {
+if (logEntry !== undefined) {
+  const entry = readFileSync(logEntry);
+  if (!entry.length)
+    assert.throws(() => decodeLogEntry(executable, Buffer.alloc(65536)), RangeError);
+  process.stdout.write(JSON.stringify(decodeLogEntry(executable, entry)));
+} else if (pending !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(pending, name));
   const pin = read("definition.bin"),
     code = read("election.bin"),

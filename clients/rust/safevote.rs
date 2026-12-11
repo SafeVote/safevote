@@ -4,6 +4,9 @@ use std::{ptr, slice};
 
 #[link(name = "safevote")]
 unsafe extern "C" {
+    fn safevote_decode_log_entry_v1(
+        entry: *const u8, entry_len: usize, output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_recorded_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -160,6 +163,20 @@ impl Mode {
             Mode::Live => 1,
         }
     }
+}
+
+/// Decode one canonical public log entry (up to 65,535 bytes).
+/// Returns UTF-8 JSON with the exact public fields or a Lean refusal.
+/// Decoding alone does not authenticate the entry. Transport failures are Err.
+pub fn decode_log_entry(entry: &[u8]) -> Result<Vec<u8>, c_int> {
+    let mut output = ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: the input is borrowed and both output slots are writable.
+    let status = unsafe {
+        safevote_decode_log_entry_v1(entry.as_ptr(), entry.len(), &mut output, &mut size)
+    };
+    // SAFETY: a successful v1 call transferred this buffer and its length.
+    unsafe { response(status, output, size) }
 }
 
 /// Check public recording evidence against an independently chosen mode and pins.

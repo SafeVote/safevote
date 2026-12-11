@@ -31,6 +31,49 @@ class CoreTests(unittest.TestCase):
             [CLI, "verify-disposition", "test", cls.pin.hex(), cls.code.hex()],
             input=cls.record).removesuffix(b"\n")
 
+    def test_decode_log_entry(self):
+        lib = self.api._lib
+        decode = lib.safevote_decode_log_entry_v1
+        decode.argtypes = [c.c_char_p, c.c_size_t, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)]
+        decode.restype = c.c_int
+
+        def call(data, size=None):
+            out, length = c.c_void_p(1), c.c_size_t(1)
+            status = decode(data, len(data) if size is None else size, c.byref(out), c.byref(length))
+            if status == 0:
+                try:
+                    return status, c.string_at(out, length.value)
+                finally:
+                    lib.safevote_free_v1(out)
+            self.assertIsNone(out.value)
+            self.assertEqual(length.value, 0)
+            return status, b""
+
+        row_id, body = bytes(range(32)), bytes(reversed(range(32)))
+        # Six definite fields; version is UINT64_MAX, criticality is integer one.
+        fixed = bytes.fromhex("8663783a311bffffffffffffffff015820") + row_id + bytes.fromhex("5820") + body
+        for public in (bytes.fromhex("81820142cafe"),
+                       bytes.fromhex("8159") + (65535 - len(fixed) - 4).to_bytes(2, "big") +
+                       bytes(65535 - len(fixed) - 4)):
+            status, data = call(fixed + public)
+            self.assertEqual(status, 0)
+            self.assertEqual(self.api.decode_log_entry(fixed + public), data)
+            self.assertEqual(json.loads(data), {"rowType": "x:1", "version": "18446744073709551615",
+                "critical": True, "id": row_id.hex(), "bodyDigest": body.hex(),
+                "publicFieldsCbor": public.hex()})
+            self.assertEqual(subprocess.check_output([CLI, "decode-log-entry"], input=fixed + public),
+                             data + b"\n")
+        self.assertEqual(self.api.decode_log_entry(b""), b"refuse encoding.truncated")
+        with self.assertRaises(ValueError):
+            self.api.decode_log_entry(bytes(65536))
+        self.assertEqual(call(None, 0), (0, b"refuse encoding.truncated"))
+        self.assertEqual(call(fixed + bytes(1)), (0, b"refuse encoding.shape"))
+        self.assertEqual(call(fixed + bytes.fromhex("81" * 16 + "00")), (0, b"refuse encoding.depth"))
+        self.assertEqual(call(bytes(65536)), (2, b""))
+        self.assertEqual(call(None, 1), (1, b""))
+        over = subprocess.run([CLI, "decode-log-entry"], input=bytes(65536), capture_output=True)
+        self.assertEqual((over.returncode, over.stdout, over.stderr), (1, b"refuse row.oversize\n", b""))
+
     def test_retired_entry_points_absent(self):
         for name in ("evaluate", "evaluate_bytes", "seal_bytes"):
             self.assertFalse(hasattr(self.api, name), name)

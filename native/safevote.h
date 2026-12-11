@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+#define SAFEVOTE_MAX_LOG_ENTRY_BYTES_V1 65535
+#define SAFEVOTE_MAX_LOG_ENTRY_RESPONSE_BYTES_V1 131582
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
@@ -33,6 +35,12 @@ enum safevote_status_v1 {
    Supply both output pointers. On status zero the caller owns exactly
    *response_len bytes and releases them with safevote_free_v1. The library
    owns a process-lifetime Lean runtime. */
+
+/* Decode the six fields of one canonical public log entry at depth 16.
+   Response: JSON with rowType, decimal-string version, critical, and lowercase
+   hex id, bodyDigest and publicFieldsCbor, or "refuse <code>". */
+int safevote_decode_log_entry_v1(const uint8_t *entry, size_t entry_len,
+                                uint8_t **response, size_t *response_len);
 
 /* Verify public recorded-ballot evidence using independently authenticated
    mode (0 for test, 1 for live), definition digest and election code.

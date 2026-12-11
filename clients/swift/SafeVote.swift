@@ -12,6 +12,13 @@ public enum SafeVote {
         case live = 1
     }
 
+    /// Decode one canonical public log entry (up to 65,535 bytes).
+    /// Returns UTF-8 JSON with the exact public fields, or a Lean refusal.
+    /// Decoding alone does not authenticate the entry.
+    public static func decodeLogEntry(_ entry: Data) throws -> Data {
+        try call(entry, safevote_decode_log_entry_v1)
+    }
+
     /// Supply a trusted mode and two independent 32-byte pins. The response
     /// is UTF-8 text, either "recorded <tracker> <root> <index>" or "refuse <code>".
     public static func verifyRecorded(mode: Mode, definitionPin: Data, electionCode: Data,

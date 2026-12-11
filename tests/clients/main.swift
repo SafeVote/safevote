@@ -18,7 +18,16 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
 ]
 let amendedAgreement = environment["SAFEVOTE_TEST_AMENDED_AGREEMENT"]
-if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
+if let path = environment["SAFEVOTE_TEST_LOG_ENTRY"] {
+    let entry = try Data(contentsOf: URL(fileURLWithPath: path))
+    if entry.isEmpty {
+        do {
+            _ = try SafeVote.decodeLogEntry(Data(repeating: 0, count: 65536))
+            fatalError("accepted oversized log entry")
+        } catch SafeVoteError.transport(2) {}
+    }
+    response = try SafeVote.decodeLogEntry(entry)
+} else if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
     let base = URL(fileURLWithPath: directory, isDirectory: true)
     func read(_ name: String) throws -> Data {
         try Data(contentsOf: base.appendingPathComponent(name))

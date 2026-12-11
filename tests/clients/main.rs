@@ -3,6 +3,14 @@ pub mod safevote;
 use std::io::{self, Write};
 
 fn main() {
+    if let Some(path) = std::env::var_os("SAFEVOTE_TEST_LOG_ENTRY") {
+        let entry = std::fs::read(path).unwrap();
+        if entry.is_empty() {
+            assert_eq!(safevote::decode_log_entry(&vec![0; 65536]), Err(2));
+        }
+        io::stdout().write_all(&safevote::decode_log_entry(&entry).unwrap()).unwrap();
+        return;
+    }
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
     let opening = std::env::var_os("SAFEVOTE_TEST_OPENING");

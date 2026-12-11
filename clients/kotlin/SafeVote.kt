@@ -5,6 +5,10 @@ object SafeVote {
 
     enum class Mode(internal val code: Int) { TEST(0), LIVE(1) }
 
+    /** Decode one canonical public log entry (up to 65,535 bytes). Returns UTF-8 JSON
+     * with the exact public fields or a Lean refusal. Decoding alone does not authenticate the entry. */
+    @JvmStatic external fun decodeLogEntry(entry: ByteArray): ByteArray
+
     /** Supply a trusted mode and two independent 32-byte pins. The response
      * is UTF-8 text, either "recorded <tracker> <root> <index>" or "refuse <code>". */
     @JvmStatic fun verifyRecorded(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,

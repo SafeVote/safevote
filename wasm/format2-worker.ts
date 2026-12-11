@@ -1,6 +1,11 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending requests.
 import {
+  checkEntryInput,
+  checkedEntryResult,
+  entryLimit,
+} from "../clients/typescript/log-entry.ts";
+import {
   dispositionResponse,
   dispositionShape,
 } from "../clients/typescript/disposition-response.ts";
@@ -93,6 +98,7 @@ export type Job =
       note: Uint8Array;
     }
   | { kind: "checkpoint"; trust: CheckpointTrust; note: Uint8Array }
+  | { kind: "decode-log-entry"; bytes: Uint8Array<ArrayBuffer> }
   | { kind: "init"; binary: Uint8Array<ArrayBuffer> }
   | { kind: "check"; entry: Entry; depth: number; size: number; bytes: Uint8Array<ArrayBuffer> }
   | {
@@ -344,6 +350,17 @@ export async function createFormat2Worker(
     ]);
   };
   return {
+    async decodeLogEntry(input) {
+      available();
+      checkEntryInput(input);
+      const bytes = snapshot(input, entryLimit);
+      const size = bytes.length;
+      return request(
+        { kind: "decode-log-entry", bytes },
+        (value) => checkedEntryResult(value, size),
+        [bytes.buffer],
+      );
+    },
     async check(entry, { depth, size }, input) {
       available();
       checkOperation(entry, depth, size, input);

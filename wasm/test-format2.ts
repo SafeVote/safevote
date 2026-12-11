@@ -19,6 +19,7 @@ import {
 import { testAgreementReport } from "./test-agreement-report.ts";
 import { testAmendedAgreement } from "./test-amended-agreement.ts";
 import { suiteBinary } from "./test-binary.ts";
+import { testLogEntry } from "./test-log-entry.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
 import { testPending } from "./test-pending.ts";
@@ -253,6 +254,7 @@ try {
   await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
   await page.addScriptTag({ content: await bundle("format2-worker", "Format2Worker") });
   await testWorkerLifecycle(page, wasm, thread);
+  await testLogEntry(page, wasm, thread);
   await testReview(page, wasm, thread);
   console.log(chosenEngine() + ": checked witness windows and signed source deliveries.");
   await testAgreementReport(page, wasm, thread);
