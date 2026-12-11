@@ -1,4 +1,5 @@
 import SafeVote.Log.Text
+import SafeVote.Format2.PacketReader
 import SafeVote.Profile.Checked
 import SafeVote.Sig.Ed25519
 
@@ -26,16 +27,20 @@ def trustCode (identity source key : Bytes) : Bytes :=
 private def field (b : Bytes) : Bytes := word b.size ++ b
 private def magic := "SSHSIG".toUTF8
 private def algorithm := field "ssh-ed25519".toUTF8
-private def context (p : Purpose) := field (scope p) ++ field .empty ++ field "sha512".toUTF8
+private def context (p : Purpose) (hashName : Bytes) :=
+  field (scope p) ++ field .empty ++ field hashName
+
+private def signedHash (p : Purpose) (hashName digest : Bytes) : Bytes :=
+  magic ++ context p hashName ++ field digest
 
 /-- SSHSIG signs these bytes, without the blob version or public key. -/
 def signedDataFor (p : Purpose) (statement : Bytes) : Bytes :=
-  magic ++ context p ++ field (Sig.Sha512.sha512 statement)
+  signedHash p "sha512".toUTF8 (Sig.Sha512.sha512 statement)
 
 /-- Reconstruct every length and tag. OpenSSH's ssh-keygen emits lines of
     70 base64 characters, with a shorter last line and an LF after the footer. -/
 def encodeFor (p : Purpose) (key signature : Bytes) : Bytes := Id.run do
-  let binary := magic ++ word 1 ++ field (algorithm ++ field key) ++ context p ++
+  let binary := magic ++ word 1 ++ field (algorithm ++ field key) ++ context p "sha512".toUTF8 ++
     field (algorithm ++ field signature)
   let body := Log.base64 binary
   let mut out := "-----BEGIN SSH SIGNATURE-----\n".toUTF8
@@ -75,6 +80,31 @@ theorem verifyFor_ok {p : Purpose} {statement armor key : Bytes} (ok : verifyFor
     rw [← Checked.pure_ok.mp returned]
     exact ⟨size, signature, length, canonical, Checked.require_ok.mp valid⟩
   · cases ok
+
+/-- The office compares the exact signed statement even when OpenSSH officers
+    selected different hash algorithms or rewrapped the same armor. The public
+    client profile above continues to require its fixed SHA-512 encoding. -/
+def verifyOffice (key statement armor : Bytes) : Check Unit := do
+  require (key.size == 32 && statement.size ≤ 8192 && armor.size ≤ 4096) "observer.signature"
+  let some text := String.fromUTF8? armor | throw "observer.signature"
+  let some body := text.dropPrefix? "-----BEGIN SSH SIGNATURE-----\n" | throw "observer.signature"
+  let some body := body.dropSuffix? "-----END SSH SIGNATURE-----\n" | throw "observer.signature"
+  let some blob := Log.readBase64 (body.toString.replace "\n" "").toUTF8 | throw "observer.signature"
+  let header := magic ++ word 1 ++ field (algorithm ++ field key) ++ field (scope .approval)
+  require (blob.extract 0 header.size == header) "observer.signature"
+  let read : PacketReader.Reader (Bytes × Bytes × Bytes) := do
+    return (← PacketReader.frame 4096, ← PacketReader.frame 6, ← PacketReader.frame 83)
+  let ((_, hashName, sigBlob), endPos) ← read.run {input := blob, pos := header.size}
+  let signature := sigBlob.extract (algorithm.size + 4) sigBlob.size
+  require (endPos.pos == blob.size && signature.size == 64 &&
+    sigBlob == algorithm ++ field signature) "observer.signature"
+  let digest ← if hashName == "sha256".toUTF8 then pure (sha statement)
+    else if hashName == "sha512".toUTF8 then pure (Sig.Sha512.sha512 statement)
+    else throw "observer.signature"
+  -- OpenSSH reads the reserved blob field and recreates it empty in the signed
+  -- preimage. The independently retained file digest covers its original bytes.
+  require (Sig.Ed25519.verify key (signedHash .approval hashName digest) signature)
+    "observer.signature"
 
 def verify := verifyFor .history
 def encode := encodeFor .history

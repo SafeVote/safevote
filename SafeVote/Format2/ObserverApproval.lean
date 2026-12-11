@@ -1,4 +1,5 @@
 import SafeVote.Format2.ObserverHistory
+import SafeVote.Format2.ObserverNotice
 
 /-! # An election office's approval of an observer code
 
@@ -22,16 +23,28 @@ structure Approval where
   armor : String
 
 private def hex (b : Bytes) := Hash.Sha256.Hex.encode b
-private def keyText (key : Bytes) : String :=
+def keyText (key : Bytes) : String :=
   "ssh-ed25519 " ++ String.fromUTF8! (Log.base64
     (word 11 ++ "ssh-ed25519".toUTF8 ++ word 32 ++ key))
 
-private def keyBytes (s : String) : Option Bytes := do
+def keyBytes (s : String) : Option Bytes := do
   let [_, encoded] := s.splitOn " " | none
   guard (encoded.utf8ByteSize == 68)
   let blob ← Log.readBase64 encoded.toUTF8
   guard (blob.size == 51)
-  return blob.extract 19 51
+  let key := blob.extract 19 51
+  guard (s == keyText key)
+  return key
+
+def digestText (s : String) : Bool :=
+  s.utf8ByteSize == 64 && (Hash.Sha256.Hex.decode? s).any fun d => hex d == s
+
+def validSubject (identity source : String) : Bool :=
+  ObserverHistory.validName identity 255 "@._+-" && ObserverHistory.validName source 64 "._-"
+
+def validLink (revision : Nat) (previous : String) : Bool :=
+  0 < revision && revision ≤ Log.maxNumber &&
+  (if revision == 1 then previous.isEmpty else digestText previous)
 
 /-- No field contains a comma. The embedded notice has seven leaves.
     Read only candidates here and compare the full canonical bytes below. -/
@@ -45,8 +58,7 @@ private def parse (raw : Bytes) : Option Approval := do
     text.splitOn "," | none
   let identity ← leaf who
   let source ← leaf whereFrom
-  guard (ObserverHistory.validName identity 255 "@._+-" &&
-         ObserverHistory.validName source 64 "._-")
+  guard (validSubject identity source)
   let observer ← keyBytes (← leaf observer)
   let office ← keyBytes (← leaf office)
   guard (observer != office)
@@ -54,15 +66,12 @@ private def parse (raw : Bytes) : Option Approval := do
     | [n, sig] => some ("", n, sig)
     | [prev, n, sig] => do
       let digest ← leaf prev
-      guard (digest.utf8ByteSize == 64)
-      let b ← Hash.Sha256.Hex.decode? digest
-      guard (hex b == digest)
       some (digest, n, sig)
     | _ => none
   let [_, digits] := number.splitOn ":" | none
   guard (digits.utf8ByteSize ≤ 16)
   let revision ← digits.toNat?
-  guard (0 < revision && revision ≤ 9007199254740991 && ((revision == 1) == previous.isEmpty))
+  guard (validLink revision previous)
   let armor := (← leaf signature).replace "\\n" "\n"
   return ⟨identity, source, observer, office, revision, previous, armor⟩
 
@@ -72,22 +81,36 @@ def observerCode (a : Approval) : String :=
 private def json (fields : List (String × Json)) := (Json.mkObj fields).compress ++ "\n"
 
 def canonical (pin code : Digest) (a : Approval) : Bytes × Bytes :=
-  let notice := json [("definition", toJson (hex pin.val)), ("election", toJson (hex code.val)),
-    ("format", toJson "safevote-observer-notice-v1"), ("identity", toJson a.identity),
-    ("mode", toJson "test"), ("observerCode", toJson (observerCode a)), ("source", toJson a.source)]
+  let notice := ObserverNotice.text pin code a.identity a.source (observerCode a)
   let fields := [("format", toJson "safevote-observer-authorization-v1"),
     ("notice", toJson notice), ("observerKey", toJson (keyText a.observer)),
     ("officeKey", toJson (keyText a.office)), ("revision", toJson a.revision)] ++
     (if a.revision == 1 then [] else [("previousSha256", toJson a.previous)])
   ((json fields).toUTF8, (json (("signature", toJson a.armor) :: fields)).toUTF8)
 
+/-- The embedded notice, chain link, keys and signature text must reproduce
+    the entire received envelope, including the final LF. -/
+def reconstruct (pin code : Digest) (raw : Bytes) : Check Approval := do
+  require (raw.size > 0 && raw.size ≤ 8192) "invalid-wire"
+  let some a := parse raw | throw "observer.attestation"
+  require (raw == (canonical pin code a).2) "observer.attestation"
+  return a
+
+theorem reconstruct_ok {pin code : Digest} {raw : Bytes} {a : Approval}
+    (ok : reconstruct pin code raw = .ok a) : raw = (canonical pin code a).2 := by
+  unfold reconstruct at ok
+  obtain ⟨_, _, ok⟩ := Checked.bind_ok.mp ok
+  split at ok
+  · obtain ⟨_, exactBytes, last⟩ := Checked.bind_ok.mp ok
+    rw [← Checked.pure_ok.mp last]
+    exact eq_of_beq (Checked.require_ok.mp exactBytes)
+  · cases ok
+
 def authenticate (pin code : Digest) (expected raw : Bytes) : Check Approval := do
   require (raw.size > 0 && raw.size ≤ 8192) "invalid-wire"
   require (sha raw == expected) "observer.identity"
-  let some a := parse raw | throw "observer.attestation"
-  let pair := canonical pin code a
-  require (raw == pair.2) "observer.attestation"
-  let signer ← ObserverSignature.verifyFor .approval pair.1 a.armor.toUTF8
+  let a ← reconstruct pin code raw
+  let signer ← ObserverSignature.verifyFor .approval (canonical pin code a).1 a.armor.toUTF8
   require (signer == a.office) "observer.signature"
   return a
 
@@ -98,14 +121,12 @@ theorem authenticate_ok {pin code : Digest} {expected raw : Bytes} {a : Approval
   unfold authenticate at ok
   obtain ⟨_, _, ok⟩ := Checked.bind_ok.mp ok
   obtain ⟨_, pinned, ok⟩ := Checked.bind_ok.mp ok
-  split at ok
-  · obtain ⟨_, exactBytes, ok⟩ := Checked.bind_ok.mp ok
-    obtain ⟨signer, verified, ok⟩ := Checked.bind_ok.mp ok
-    obtain ⟨_, same, last⟩ := Checked.bind_ok.mp ok
-    rw [← Checked.pure_ok.mp last]
-    rw [eq_of_beq (Checked.require_ok.mp same)] at verified
-    exact ⟨eq_of_beq (Checked.require_ok.mp pinned), eq_of_beq (Checked.require_ok.mp exactBytes), verified⟩
-  · cases ok
+  obtain ⟨record, valid, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨signer, verified, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_, same, last⟩ := Checked.bind_ok.mp ok
+  rw [← Checked.pure_ok.mp last]
+  rw [eq_of_beq (Checked.require_ok.mp same)] at verified
+  exact ⟨eq_of_beq (Checked.require_ok.mp pinned), reconstruct_ok valid, verified⟩
 
 def report (expected : Bytes) (a : Approval) : String :=
   (Json.mkObj [("check", toJson "observer-approval"), ("fingerprint", toJson (hex expected)),

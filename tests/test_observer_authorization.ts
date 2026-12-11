@@ -32,6 +32,25 @@ const publicKey = (name: string) => read(name).toString().split(/\s+/).slice(0, 
 const canonical = (fields: Record<string, unknown>) =>
   JSON.stringify(fields, Object.keys(fields).toSorted()) + "\n";
 
+function officeRequest(operation: string, fields: string[]) {
+  const packet = Buffer.concat(
+    fields.map((value) => {
+      const data = Buffer.from(value);
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(data.length);
+      return Buffer.concat([length, data]);
+    }),
+  );
+  const verifier = join(import.meta.dirname, "..", ".lake", "build", "bin", "safevote");
+  const reply = spawnSync(verifier, ["office-approval", operation, "test", definition, election], {
+    input: packet,
+    encoding: "utf8",
+  });
+  assert.ifError(reply.error);
+  assert.equal(reply.stderr, "");
+  return reply;
+}
+
 function scope(name: string, sample = name, historyFile = "history.sva") {
   // Keep both test secrets temporarily to exercise actual cross-role key reuse.
   const history = join(import.meta.dirname, "..", "scripts", "observer_history.py");
@@ -436,6 +455,69 @@ async function exercise() {
   );
   save("resigned", canonical({ ...statement, signature: alternateSignature }));
   assert.notEqual(digest("second"), digest("resigned"));
+
+  // OpenSSH skips the blob's reserved field when reconstructing the signed
+  // bytes. Rewrap such a real signature and verify it under the office policy.
+  const blob = Buffer.from(
+    alternateSignature.trimEnd().split("\n").slice(1, -1).join(""),
+    "base64",
+  );
+  const reservedAt = 6 + 4 + 4 + 51 + 4 + Buffer.byteLength(namespace);
+  assert.equal(blob.readUInt32BE(reservedAt), 0);
+  const withReserved = Buffer.concat([
+    blob.subarray(0, reservedAt),
+    Buffer.from([0, 0, 0, 1, 42]),
+    blob.subarray(reservedAt + 4),
+  ]);
+  const rewrapped = [
+    "-----BEGIN SSH SIGNATURE-----",
+    withReserved.toString("base64"),
+    "-----END SSH SIGNATURE-----",
+    "",
+  ].join("\n");
+  save("rewrapped", canonical({ ...statement, signature: rewrapped }));
+  run(
+    review(current, previous("1", "first"), "rewrapped"),
+    "rewrapped",
+    "Verified successor revision 2 with SHA-256 DIGEST.",
+  );
+  // The public Lean command has to authenticate the signature even when
+  // called directly, before the host checks its own allowed_signers policy.
+  const officeFields = [
+    item(current, 2),
+    item(current, 3),
+    publicKey("office.pub"),
+    publicKey("new.pub"),
+    "2",
+    digest("first"),
+    "",
+  ];
+  const prepared = officeRequest("prepare", [...officeFields, ""]);
+  assert.equal(prepared.status, 0);
+  assert.equal(
+    textOf(fieldsOf(parse(prepared.stdout))["statement"]),
+    Buffer.from(canonical(statement)).toString("base64"),
+  );
+  for (const armor of [signature, alternateSignature, rewrapped]) {
+    const attached = officeRequest("attach", [...officeFields, armor]);
+    assert.equal(attached.status, 0);
+    assert.equal(
+      textOf(fieldsOf(parse(attached.stdout))["approval"]),
+      Buffer.from(canonical({ ...statement, signature: armor })).toString("base64"),
+    );
+  }
+  for (const fields of [
+    [...officeFields.with(5, digest("second")), signature],
+    [...officeFields.with(3, publicKey("office.pub")), signature],
+    [...officeFields, signature, "trailing frame"],
+  ]) {
+    assert.equal(officeRequest("attach", fields).status, 1);
+  }
+  assert.equal(officeRequest("inspect", [...officeFields, read("resigned").toString()]).status, 0);
+  assert.equal(
+    officeRequest("inspect", [...officeFields, read("resigned").toString().trimEnd()]).status,
+    1,
+  );
 
   mkdirSync(join(cwd, "independent"), { mode: 0o700 });
   mkdirSync(join(cwd, "authority"), { mode: 0o700 });

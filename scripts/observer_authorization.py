@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline office approval and distribution of a test-election observer notice."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import observer_register
 from kit_attest import _json, _read, _ssh, signature_key
-from observer_history import DIGEST, MAX_PUBLIC_KEY, check_notice, notice_fields, observer_code, publish, regular
+from observer_history import MAX_PUBLIC_KEY, VERIFIER, check_notice, observer_code, publish, regular
 
 NAMESPACE = "safevote-observer-authorization-v1"
 MAX_REVISION = 2**53 - 1
@@ -35,41 +36,35 @@ def snapshot(directory, name, source, limit):
     return path, data
 
 
-def statement(number, data, observer_key, office_key, previous):
-    if observer_key == office_key:
-        raise ValueError("separate keys required")
-    fields = dict(format=NAMESPACE, revision=number, notice=data.decode("ascii"),
-                  observerKey=observer_key.decode("ascii"), officeKey=office_key.decode("ascii"))
-    # Revision one is the externally established root. Every later signature
-    # commits to the exact preceding envelope, including its signature and LF.
-    if number > 1:
-        if not isinstance(previous, str) or not DIGEST.fullmatch(previous):
-            raise ValueError("missing predecessor")
-        fields["previousSha256"] = previous
-    return fields
+def office_command(args, operation, number, office_key, observer_key=b"", previous=None,
+                  fingerprint=None, payload=b""):
+    fields = (args.identity.encode(), args.source.encode(), office_key, observer_key,
+              str(number).encode(), (previous or "").encode(), (fingerprint or "").encode(), payload)
+    packet = b"".join(len(field).to_bytes(4, "big") + field for field in fields)
+    result = subprocess.run(
+        [VERIFIER, "office-approval", operation, "test", args.definition, args.election],
+        input=packet, capture_output=True, env={}, check=True, timeout=120,
+    )
+    if result.stderr or len(result.stdout) > 32768:
+        raise ValueError("unexpected office approval reply")
+    report = json.loads(result.stdout)
+    message = base64.b64decode(report["statement"], validate=True)
+    if operation == "prepare":
+        return message
+    return message, report["signature"], base64.b64decode(report["approval"], validate=True)
 
 
-def read_approval(path, expected=None):
-    raw = _read(regular(path), 8192)
-    if expected is not None and (not DIGEST.fullmatch(expected)
-                                 or hashlib.sha256(raw).hexdigest() != expected):
-        raise ValueError("unexpected approval digest")
-    record = json.loads(raw)
-    if not isinstance(record, dict) or not isinstance(record.get("signature"), str):
-        raise ValueError("malformed approval")
-    return raw, record
-
-
-def verify(raw, fields, signature, office_key, policy):
-    if raw != _json(dict(fields, signature=signature)):
-        raise ValueError("unexpected authorization")
-    signer = signature_key(_json(fields), signature, namespace=NAMESPACE,
-                           identity="office", policy=policy)
+def inspect(args, policy, number, office_key, observer_key, prior, digest, approval, operation="inspect"):
+    statement, signature, envelope = office_command(
+        args, operation, number, office_key, observer_key, prior, digest, approval,
+    )
+    signer = signature_key(statement, signature, namespace=NAMESPACE, identity="office", policy=policy)
     if signer != office_key + b"\n":
         raise ValueError("wrong office key")
+    return envelope, statement
 
 
-def predecessor(args, directory, number, office_key, policy):
+def predecessor(args, number, office_key, policy):
     if number == 1:
         if (args.operation != "approve" or args.prior_authorization is not None
                 or args.prior_digest is not None):
@@ -77,19 +72,9 @@ def predecessor(args, directory, number, office_key, policy):
         return None
     if not args.prior_authorization or not args.prior_digest:
         raise ValueError("missing prior approval")
-    raw, prior = read_approval(args.prior_authorization, args.prior_digest)
-    # The observer key can rotate. Reconstruct the old notice for the same
-    # election, identity and source under the independently pinned office.
-    key = prior.get("observerKey")
-    if not isinstance(key, str):
-        raise ValueError("missing prior observer key")
-    path = directory / "previous.pub"
-    key_bytes = key.encode("ascii")
-    path.write_bytes(key_bytes)
-    old = notice_fields(args.definition, args.election, args.identity, args.source, path)
-    fields = statement(number - 1, _json(old), b" ".join(key_bytes.split()[:2]),
-                       office_key, prior.get("previousSha256"))
-    verify(raw, fields, prior["signature"], office_key, policy)
+    # The independent fingerprint pins the previous observer key across a rotation.
+    inspect(args, policy, number - 1, office_key, b"", None, args.prior_digest,
+            _read(regular(args.prior_authorization), 8192))
     return args.prior_digest
 
 
@@ -105,29 +90,23 @@ def checked(args, directory):
     office_key = b" ".join(office_bytes.split()[:2])
     policy = directory / "office.allowed"
     policy.write_bytes(f'office namespaces="{NAMESPACE}" '.encode("ascii") + office_key + b"\n")
-    prior = None if pinned else predecessor(args, directory, number, office_key, policy)
+    prior = None if pinned else predecessor(args, number, office_key, policy)
+    if pinned and not args.current_digest:
+        raise ValueError("missing current approval digest")
 
     def candidate(public_key, notice_path, bundle, authorization):
         observer, observer_bytes = snapshot(directory, "observer.pub", public_key, MAX_PUBLIC_KEY)
-        notice, data = snapshot(directory, "notice.json", notice_path, 1024)
+        notice, _ = snapshot(directory, "notice.json", notice_path, 1024)
         check_notice(args.definition, args.election, args.identity, args.source,
                      observer, notice, bundle)
         observer_key = b" ".join(observer_bytes.split()[:2])
-        previous = prior
-        if args.operation != "approve":
-            approval, record = read_approval(authorization, args.current_digest if pinned else None)
-            if pinned:
-                # The caller already pins this exact approval independently.
-                previous = record.get("previousSha256")
-        fields = statement(number, data, observer_key, office_key, previous)
         if args.operation == "approve":
-            signature = _ssh("sign", _json(fields), "-f", regular(args.signing_key),
-                             namespace=NAMESPACE).decode("ascii")
-            approval = _json(dict(fields, signature=signature))
-        else:
-            signature = record["signature"]
-        verify(approval, fields, signature, office_key, policy)
-        return approval, fields
+            message = office_command(args, "prepare", number, office_key, observer_key, prior)
+            signature = _ssh("sign", message, "-f", regular(args.signing_key), namespace=NAMESPACE)
+            return inspect(args, policy, number, office_key, observer_key, prior, None, signature, "attach")
+        raw = _read(regular(authorization), 8192)
+        return inspect(args, policy, number, office_key, observer_key, prior,
+                       args.current_digest if pinned else None, raw)
 
     if args.operation in COMPARISONS:
         first, left = candidate(*args.first)
