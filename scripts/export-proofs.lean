@@ -1,10 +1,10 @@
 import LeanExport.Basic
 
-/-! Export specific theorem roots and their full dependencies from the built library.
+/-! Export public theorem roots and their full dependencies from the built library.
     Used by check-independent-kernel.py. No elaboration of the proofs here. -/
 open Lean LeanExport
 
-private def roots : List Name := [
+private def required : List Name := [
   `SafeVote.Profile.q_prime,
   `SafeVote.Profile.g_order,
   `SafeVote.Format2.Tally.GroupEvidence.honest_total,
@@ -61,10 +61,24 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless !roots.isEmpty && roots.eraseDups == roots do
-    throw (IO.userError "Empty or repeated proof roots")
-  for n in roots do
-    let some (.thmInfo _) := env.find? n | throw (IO.userError s!"Missing theorem {n}")
+  unless required.length ≥ 50 && required.eraseDups == required do
+    throw (IO.userError "Missing or repeated required roots")
+  let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
+    match info with
+    | .thmInfo _ =>
+      if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
+    | _ => acc
+  -- Upstream Hash.Sha256.Fast.round_abs exhausts nanoda 0.4.17's stack.
+  -- Keep checking this refinement under Lean. Never admit it as an axiom.
+  let omitted := `SafeVote.ElectionGuard.electionHash_spec
+  unless publicTheorems.contains omitted do
+    throw (IO.userError s!"Revisit obsolete exclusion {omitted}")
+  let roots := (publicTheorems.filter (· != omitted)).qsort Name.lt
+  unless roots.size ≥ 3002 && roots.size + 1 == publicTheorems.size do
+    throw (IO.userError s!"Unexpected independent root count {roots.size} of {publicTheorems.size}")
+  for n in required do
+    unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")
+  IO.eprintln s!"Lean alone checks {omitted} because nanoda overflows on Hash.Sha256.Fast.round_abs"
   -- As in LeanExport.dumpEnv, with an independent count at end of export.
   LeanExport.M.run env do
     initState env
@@ -75,4 +89,4 @@ def main (args : List String) : IO Unit := do
     let seen := (← get).visitedConstants
     unless roots.all seen.contains do throw (IO.userError "Incomplete export")
     (← IO.getStdout).flush
-    IO.FS.writeFile counts s!"{roots.length} {seen.size}\n"
+    IO.FS.writeFile counts s!"{roots.size} {seen.size}\n"

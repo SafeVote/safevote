@@ -1,4 +1,4 @@
-"""Replay selected compiled proofs with the Lean toolchain's Rust checker."""
+"""Replay public SafeVote theorems with the Lean toolchain's Rust checker."""
 
 import json
 import os
