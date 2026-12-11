@@ -7,28 +7,42 @@ import { openHolderAssignment } from "./holder-retry.ts";
 
 interface Location {
   folder: string;
-  unlockFolder: string;
   file: File;
   expected: string;
   signal: AbortSignal;
 }
 
-function unlockPath(location: Location) {
-  const path = location.unlockFolder;
+export class SavedBallotError extends Error {}
+export class SavedKeyError extends Error {}
+
+function unlockPath(path: string) {
   if (!path || /[\p{C}\p{Zl}\p{Zp}]/u.test(path)) throw Error("invalid-unlock-folder");
   return resolve(path);
 }
 
 // Before a retained key becomes available, establish its exact retry slot.
 // A restart can only open that existing slot, even with both unlock inputs.
-async function beforeSigning(location: Location, create: boolean) {
+async function beforeSigning(
+  location: Location,
+  storage: { create: true; path: string } | { create: false; ask: () => Promise<string> },
+) {
   const { folder, file, expected, signal } = location;
   signal.throwIfAborted();
-  const { pins, input, retry } = await openHolderAssignment(file, expected, folder, create);
-  try {
-    if (await retry.read()) throw Error("pending-ballot");
+  const { pins, input, retry } = await openHolderAssignment(file, expected, folder, storage.create);
+  async function checkEmpty() {
+    const saved = await retry.read();
+    saved?.tracker.fill(0);
+    saved?.submission.fill(0);
     signal.throwIfAborted();
-    return { pins, input };
+    if (saved) throw new SavedBallotError();
+  }
+  try {
+    await checkEmpty();
+    // On resume route a saved packet to keyless recovery before requesting
+    // either key file. Another terminal might save while the prompt is open.
+    const path = storage.create ? storage.path : unlockPath(await storage.ask());
+    if (!storage.create) await checkEmpty();
+    return { pins, input, path };
   } finally {
     retry.close();
   }
@@ -36,18 +50,25 @@ async function beforeSigning(location: Location, create: boolean) {
 
 export async function retainHolderKey(
   device: RetainableTestDevice,
-  location: Location,
+  location: Location & { unlockFolder: string },
 ): Promise<void> {
-  const path = unlockPath(location);
-  await beforeSigning(location, true);
+  const { path } = await beforeSigning(location, {
+    create: true,
+    path: unlockPath(location.unlockFolder),
+  });
   location.signal.throwIfAborted();
   await device.retain(location.folder, path, location.expected);
 }
 
-export async function resumeHolderKey(location: Location): ReturnType<typeof resumeTestDevice> {
-  const path = unlockPath(location);
-  const { pins, input } = await beforeSigning(location, false);
-  const device = await resumeTestDevice(location.folder, path, location.expected);
+export async function resumeHolderKey(
+  location: Location,
+  askUnlock: () => Promise<string>,
+): ReturnType<typeof resumeTestDevice> {
+  const { pins, input, path } = await beforeSigning(location, { create: false, ask: askUnlock });
+  const device = await resumeTestDevice(location.folder, path, location.expected).catch(() => {
+    location.signal.throwIfAborted();
+    throw new SavedKeyError();
+  });
   try {
     location.signal.throwIfAborted();
     await checkDeviceAssignment(

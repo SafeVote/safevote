@@ -239,11 +239,16 @@ While the poll is running, open a terminal in the repository root and set `VOTER
 node scripts/dev/voter-device.ts --resume "$VOTER_DIR"
 ```
 
-Enter the original **Private assignment file**, its **Assignment code**, the **Unlock folder** path and the **Voter site** address, in that order. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
+Enter the original **Private assignment file** and **Assignment code**. If the terminal finds a saved ballot, it stops before asking for the unlock folder. Run [`--recover`](#recover-a-saved-terminal-ballot) with the same voter folder and choose `check`. This works even if the key is unavailable.
+
+Otherwise enter the **Unlock folder** path and **Voter site** address when prompted. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
 
 **If you typed `cast` and the terminal stopped**, use [`--recover`](#recover-a-saved-terminal-ballot). The signer marks the unlock record and then the voter record as used before producing the signature. If the terminal stops before saving the signed ballot, the key can be spent even though there’s nothing to resend.
 
-**Keys saved with an earlier version.** The current signer requires the matching one-use record in the unlock folder. It cannot resume a key saved before that record existed. Keep the original files and use the recovery steps below for a ballot you already submitted. For an unsigned rehearsal, start a fresh enrollment with the organizer.
+**If the key won’t open**, check that you selected both original folders. Keys saved before `unlock-grant.sqlite` was introduced cannot resume. A missing file alone does not identify an older key. Never create a replacement file or restore a backup. Keep both folders private.
+
+- **You may have typed `cast`.** Check for `receipt.json` and use [`--recover`](#recover-a-saved-terminal-ballot). If you cannot confirm what happened, contact the organizer before doing anything else.
+- **You know you never approved a ballot.** If the key is unavailable, ask the organizer about fresh enrollment for a new rehearsal. A failed unlock does not authorize a replacement or another vote.
 
 #### Recover a saved terminal ballot
 
@@ -272,7 +277,7 @@ Enter the original assignment file, its code and the voter site address. **Recov
 
 - **You have `receipt.json`.** The terminal saves a verified receipt before clearing the saved ballot. Keep the file and [check it against the final record](../ui/receipt/README.md#check-your-receipt) to see whether your ballot counted.
 - **There’s no receipt and you may have typed `cast`.** Keep your files private and contact the organizer. Don’t restore an older copy or sign again. A restored copy can make a spent key look unused.
-- **You stopped before approving.** If you saw **Signing key saved**, use [`--resume`](#resume-before-signing). If you used the ordinary command, the key is gone and you’ll need a new rehearsal.
+- **You stopped before approving.** If you saw **Signing key saved**, follow [the resume instructions](#resume-before-signing), including the advice for older keys. If you used the ordinary command, the key is gone and you’ll need a new rehearsal.
 
 The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
 

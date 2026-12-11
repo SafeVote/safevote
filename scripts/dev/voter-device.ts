@@ -13,7 +13,7 @@ import { checkDeviceAssignment } from "../../remote/format2/recording.ts";
 import { readOriginalAssignmentInput } from "../../ui/format2-voter/assignment.ts";
 import { answerEnrollment, enrollmentKey } from "./enrollment-files.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
-import { resumeHolderKey, retainHolderKey } from "./holder-key.ts";
+import { resumeHolderKey, retainHolderKey, SavedBallotError, SavedKeyError } from "./holder-key.ts";
 import { EmptyRecoveryError, runHolderVote } from "./holder-vote.ts";
 
 type Mode = "temporary" | "--keep" | "--resume" | "--recover";
@@ -85,8 +85,6 @@ async function bind(
 async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSignal) {
   const initial = await privateFolder(folder);
   if (mode === "--recover" || mode === "--resume") {
-    if (mode === "--resume" && !(await lstat(join(folder, "device.sqlite"))).isFile())
-      throw Error();
     const pending = await lstat(join(folder, "retry.sqlite"));
     if (!pending.isFile()) throw Error();
   } else if ((await readdir(folder)).length) throw Error();
@@ -125,9 +123,13 @@ async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSign
       assignment = await handoff(prompt);
     } else if (mode === "--resume") {
       assignment = await handoff(prompt);
-      const unlockFolder = await prompt("Unlock folder");
       await checkFolder();
-      device = await resumeHolderKey({ ...assignment, folder, unlockFolder, signal });
+      device = await resumeHolderKey({ ...assignment, folder, signal }, async () => {
+        if (!(await lstat(join(folder, "device.sqlite"))).isFile()) throw Error();
+        const path = await prompt("Unlock folder");
+        await checkFolder();
+        return path;
+      });
     } else if (mode === "--keep") {
       const fresh = await openRetainableTestDevice();
       device = fresh;
@@ -228,11 +230,19 @@ if (
     if (error !== quit) {
       if (mode === "--recover" && error instanceof EmptyRecoveryError)
         console.error(
-          "There is no saved ballot to resend. Check for receipt.json. If you stopped before approving and saved your key, use --resume. If you approved a ballot and have no receipt, keep your files private and contact the organizer. Do not restore an older copy or sign again.",
+          "No saved ballot to resend. Check for receipt.json. If you may have typed cast and have no receipt, contact the organizer. Do not restore a backup or sign again. Only use --resume if you saved your key and stopped before approving.",
+        );
+      else if (mode === "--resume" && error instanceof SavedBallotError)
+        console.error(
+          "A saved ballot needs checking. Run --recover with this voter folder and choose check. You do not need the unlock folder. Do not sign again.",
+        );
+      else if (mode === "--resume" && error instanceof SavedKeyError)
+        console.error(
+          "Could not open the signing key. Check both original folders. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.",
         );
       else if (mode === "--resume")
         console.error(
-          "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover.",
+          "Check the original voter folder, assignment file and assignment code. If you may have typed cast, use --recover. Keep your files private.",
         );
       else
         console.error(

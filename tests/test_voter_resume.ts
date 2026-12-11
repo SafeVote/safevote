@@ -60,10 +60,14 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
   const refreshed = join(root, "refreshed.json");
   const unlockName = "safevote-unlock.bin";
   const refusal =
-    "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover.\n";
+    "Check the original voter folder, assignment file and assignment code. If you may have typed cast, use --recover. Keep your files private.\n";
 
+  const keyError =
+    "Could not open the signing key. Check both original folders. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.\n";
+  const savedBallot =
+    "A saved ballot needs checking. Run --recover with this voter folder and choose check. You do not need the unlock folder. Do not sign again.\n";
   const empty =
-    "There is no saved ballot to resend. Check for receipt.json. If you stopped before approving and saved your key, use --resume. If you approved a ballot and have no receipt, keep your files private and contact the organizer. Do not restore an older copy or sign again.\n";
+    "No saved ballot to resend. Check for receipt.json. If you may have typed cast and have no receipt, contact the organizer. Do not restore a backup or sign again. Only use --resume if you saved your key and stopped before approving.\n";
   const unavailable =
     "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.\n";
 
@@ -74,7 +78,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
   ) {
     // No key process or draft worker may run during keyless recovery.
     const guard =
-      mode === "--recover"
+      mode === "--recover" || expectedError === savedBallot
         ? [
             "--import",
             "data:text/javascript," +
@@ -179,14 +183,12 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
     return election;
   }
 
-  async function resume(
-    prompt: Prompt,
-    path = assignment,
-    directory = unlock,
-    expected = code(path),
-  ) {
+  async function handoff(prompt: Prompt, path = assignment, expected = code(path)) {
     await prompt("Private assignment file", path);
     await prompt("Assignment code", expected);
+  }
+  async function resume(prompt: Prompt, directory = unlock) {
+    await handoff(prompt);
     await prompt("Unlock folder", directory);
   }
   function snapshot() {
@@ -201,9 +203,9 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
         }),
     );
   }
-  async function refuse(run: (prompt: Prompt) => Promise<void>) {
+  async function refuse(run: (prompt: Prompt) => Promise<void>, expected = refusal) {
     const before = snapshot();
-    await terminal("--resume", run, refusal);
+    await terminal("--resume", run, expected);
     assert(isDeepStrictEqual(snapshot(), before), "refusal changed retained files");
   }
   async function readRetry() {
@@ -229,20 +231,34 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
     assert.deepEqual(readdirSync(unlock).toSorted(), [unlockName, grant]);
     assert((await readRetry()) === undefined);
     if (scenario === "resume") {
-      await refuse((p) => resume(p, refreshed));
-      await refuse((p) => resume(p, assignment, unlock, code(refreshed)));
-      await refuse((p) => resume(p, assignment, wrong));
+      await refuse((p) => handoff(p, refreshed));
+      await refuse((p) => handoff(p, assignment, code(refreshed)));
+      await refuse((p) => resume(p, wrong), keyError);
       const other = readFileSync(join(unlock, unlockName));
       assert.equal(other.length, 32);
       other.writeUInt8(other.readUInt8() ^ 1);
       writeFileSync(join(wrong, unlockName), other, { mode: 0o600 });
       copyFileSync(join(unlock, grant), join(wrong, grant));
-      await refuse((p) => resume(p, assignment, wrong));
+      await refuse((p) => resume(p, wrong), keyError);
       for (const name of ["device.sqlite", "retry.sqlite"]) {
         renameSync(join(folder, name), join(root, name));
-        await refuse(() => Promise.resolve());
+        await refuse(name === "device.sqlite" ? handoff : () => Promise.resolve());
         renameSync(join(root, name), join(folder, name));
       }
+
+      // A single-grant rehearsal key must never be upgraded or treated as a
+      // reason to authorize a replacement. Keep the test's real key separate.
+      const current = join(folder, "device.sqlite");
+      const original = join(root, "current-device");
+      renameSync(current, original);
+      copyFileSync(original, current);
+      const legacy = new DatabaseSync(current);
+      legacy.exec("PRAGMA application_id=0x53564456");
+      legacy.close();
+      renameSync(join(unlock, grant), join(root, grant));
+      await refuse(resume, keyError);
+      renameSync(join(root, grant), join(unlock, grant));
+      renameSync(original, current);
 
       // Unlocking the device and stopping before review does not spend the grant.
       const before = snapshot();
@@ -305,7 +321,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
         // Model the gap after the vault commit and before a signed packet
         // reaches retry.sqlite. A restart cannot infer whether signing ran.
         consumeDevice(folder, unlock, readVault(folder));
-        await refuse(resume);
+        await refuse(resume, keyError);
         await recoveryError(empty);
         assert.throws(() => readVault(folder), /device-vault-spent/);
         assert((await readRetry()) === undefined);
@@ -356,7 +372,13 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
         assert(Buffer.from(pending.tracker).toString("hex") === recorded.tracker);
         assert.equal(pending.head.size, initial.size);
         assert(pending.head.root === initial.root);
-        await refuse(resume);
+        // A saved packet takes priority even if the key is gone. The terminal
+        // must not ask for an unlock path or start a signer or draft worker.
+        const current = join(folder, "device.sqlite");
+        const offlineKey = join(root, "offline-device");
+        renameSync(current, offlineKey);
+        await refuse(handoff, savedBallot);
+        renameSync(offlineKey, current);
         const moved = join(root, "offline");
         renameSync(unlock, moved);
         calls.length = 0;
@@ -387,7 +409,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
       // Acknowledgment cleared the retry packet. The spent grant must still
       // stop this same voter before another site prompt.
       assert((await readRetry()) === undefined);
-      await refuse(resume);
+      await refuse(resume, keyError);
       // Once a receipt is durable, an empty recovery must preserve it too.
       if (lostReply) await recoveryError(empty);
     } finally {
