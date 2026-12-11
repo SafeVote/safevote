@@ -276,6 +276,16 @@ theorem Checked.column (v : Checked code root shape group keys k ballots columns
 private theorem below_order {n : Nat} (h : n < 2^64) : n < q :=
   Nat.lt_trans h (by rw [q_value]; decide)
 
+/-- The accepted wire indices are distinct representatives of nonzero residues.
+    The roster guard supplies positivity; the UInt64 field is strictly below
+    this suite's order without any reduction modulo q. -/
+theorem Checked.quorum_indices (v : Checked code root shape group keys k ballots columns totals shares) :
+    (indices shares).Nodup ∧ ∀ i ∈ indices shares, 0 < i ∧ i < q := by
+  refine ⟨List.nodup_iff_pairwise_ne.mpr (v.ordered.imp Nat.ne_of_lt), ?_⟩
+  intro i hi
+  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hi
+  exact ⟨(v.guardians s hs).1, below_order s.1.toNat_lt⟩
+
 /-- Conditional soundness of the reported number, including non-bit marks.
     The lifted opening and the honest factors for the actual sharing
     polynomial are hypotheses. A single Fiat–Shamir check is not a proof
@@ -293,12 +303,8 @@ theorem Checked.honest_total (v : Checked code root shape group keys k ballots c
     (matched.symm.trans atFactors)
   subst actual
   have length : (indices shares).length = k := by simp [indices, v.quorum.2.2]
-  have lt : ∀ i ∈ indices shares, i < q := by
-    intro i hi
-    obtain ⟨s, _, rfl⟩ := List.mem_map.mp hi
-    exact below_order s.1.toNat_lt
-  have distinct := List.nodup_iff_pairwise_ne.mpr (v.ordered.imp Nat.ne_of_lt)
-  exact int4096_laws.honest_column keys.member members lt distinct (by omega)
+  obtain ⟨distinct, bounds⟩ := v.quorum_indices
+  exact int4096_laws.honest_column keys.member members (fun i hi => (bounds i hi).2) distinct (by omega)
     (count.trans length.symm) honest small
     (below_order (v.bounded n (List.mem_of_getElem? hn)).1) equation
 

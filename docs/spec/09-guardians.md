@@ -13,13 +13,6 @@ Guardians use polynomials of degree k − 1. The verifier computes Lagrange
 weights for the participating indices over the field of group order q.
 The proof establishes that q is prime and provides `q_inverse`.
 
-The [Format 2 sum verifier](../../SafeVote/Format2/SumShares.lean) requires
-exactly k distinct guardian indices in increasing order. Each decryption
-factor travels with its guardian's index. Reordering these pairs preserves
-the arithmetic result, but only the increasing order is valid on the wire.
-The `Checked.honest_total` theorem assumes an opening of the aggregate and
-honest factors for the sharing polynomial.
-
 The [test election](../../SafeVote/Format2/TestDefinition.lean) uses two
 guardians and requires both. Its [signed ceremony](../../tests/Ceremony.lean)
 uses public synthetic secrets. The [larger test vectors](14-test-vectors.md#guardian-ceremonies)
@@ -34,6 +27,40 @@ format sets no default ([§4.12](04-definition-policy.md)). The Swiss
 ordinance's trust model — "one of four control components per group, leaving
 open which one it is" may be considered trustworthy (OEV, Annex, 2.9.1.2) — is
 the case n = k = 4.
+
+### Membership and guardian indices
+
+The suite determines how to check a received element. The use of that
+element determines whether the identity is allowed. For example, both
+coordinates of an individual ballot ciphertext must be members and its
+first coordinate must differ from the identity. Multiplication of valid
+ciphertexts can yield the identity in either coordinate. An empty product
+has the identity in both. On a curve the corresponding operation is point
+addition. See [the ballot rule](06-ballot.md#63-ciphertexts) and
+[the sum path](10-tally.md#101-the-sum-path-in-full).
+
+| Ballot suite | Membership of received bytes | Relation to the checked tally |
+| --- | --- | --- |
+| `sv2-int4096-sha256` | A 512-byte big-endian integer `a` must satisfy `0 < a < p` and `a^q mod p = 1`. Proof scalars occupy 32 bytes and must be below `q`. [Integer parameters](01-notation-suites.md#sv2-int4096-sha256) | Lean proves the membership predicate equivalent to this power test. The ballot reader checks both elements and rejects first coordinate 1. The tally derives its columns from the admitted ballots. The membership proof for their product allows 1, and share verification checks both aggregate coordinates. [member_iff](../../SafeVote/Profile/Parameters.lean) · [Ballot reader](../../SafeVote/Format2/ContestProof.lean) · [Admitted aggregation](../../SafeVote/Format2/AdmittedPart.lean) · [Suite.product_inGroup](../../SafeVote/Profile/Suite/Encryption.lean) |
+| `sv2-p384-sha512` | The draft encodes infinity as 49 zero bytes. A finite point needs a 02/03 prefix, a 48-byte x below p, and a square root of the curve equation with the indicated parity. Scalars occupy 48 bytes and must be below the curve order. The cofactor-one argument uses the published curve order. §13.10 describes an additional order-times-point check. [Curve parameters](01-notation-suites.md#sv2-p384-sha512) · [Trust basis](13-trust.md#1310-which-suites-answer-which-adversary) · [NIST SP 800-186 §3.2.1.4](https://doi.org/10.6028/NIST.SP.800-186) | Lean recognizes the descriptor. The ballot verifier accepts the integer profile only. The P-384 signature verifier consumes uncompressed public keys under a separate encoding. The generic product theorem would require a curve instance of the suite laws. [Suite registry](../../SafeVote/Format2/Suite.lean) · [Definition gate](../../SafeVote/Format2/Definition.lean) · [ECDSA decoder](../../SafeVote/Sig/Ecdsa.lean) |
+
+For interpolation in either suite, the k participating guardian indices must
+be **distinct, positive and strictly below the group order**. The wire also
+requires increasing order and a position in the declared roster, `1..n`.
+Reordering whole index/factor pairs preserves the arithmetic result but fails
+the wire check. The integer verifier checks each roster position before
+checking the factor proofs. Each decoded index is a UInt64, so it is already
+below the integer suite order. `Checked.quorum_indices` supplies the
+distinctness and bounds used by `Checked.honest_total`. The latter assumes
+a valid aggregate opening and honest factors for the sharing polynomial.
+[Sum verifier and proofs](../../SafeVote/Format2/SumShares.lean) ·
+[Generic threshold theorem](../../SafeVote/Profile/Suite/Threshold.lean)
+
+The [count-row codec vectors](../../tests/CountRow.lean) distinguish the
+largest encodable index from tagged integers at 2⁶⁴ and at the group order.
+The [3-of-4 opening](../../tests/SumShares.lean) accepts positions 1, 3 and 4
+and an identity aggregate. It refuses duplicate positions, zero, 5 and the
+largest UInt64 as `tally.quorum` under both verification and total recovery.
 
 ## 9.2 The ceremony record
 

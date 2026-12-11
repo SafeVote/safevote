@@ -47,6 +47,11 @@ def main : IO Unit := do
   let keys ← unwrap (ElectionContext.Keys.read 4 (point (power g 7))
     ([1,2,3,4].map fun i => point (power g (exponent i))))
   let columns : List Cipher := [⟨power g 23, power g (7*23 + 2)⟩, ⟨1,1⟩]
+  -- The same [1,1] accepted as the second aggregate below is invalid as a
+  -- submitted column. The second coordinate alone may equal the identity.
+  refused (ContestProof.readColumn (ContestProof.ciphertext ⟨1,1⟩)) "ballot.shape"
+  let _ ← unwrap (ContestProof.readColumn (ContestProof.ciphertext ⟨g,1⟩))
+  refused (ContestProof.readColumn (ContestProof.ciphertext ⟨g,p-1⟩)) "suite.element"
   let all := [one,three,four]
   let check := verify (digest 1) (digest 2) city 3 keys 3 1 columns
   let _ ← unwrap (check [2,0] all)
@@ -62,7 +67,10 @@ def main : IO Unit := do
   refused (narrower {city with votesAllowed := 1}) "tally.range"
   refused (narrower {city with bound := 262144}) "limits.exceeded"
   refused (recover (digest 1) (digest 2) city 3 keys 3 0 columns all) "tally.group"
-  for bad in [[one,three], [one,three,three], [three,one,four], [one,three,four,four],
+  -- Same factor count and order up to the last row. A duplicate or an index
+  -- beyond the actual roster must fail before its borrowed factor is checked.
+  for bad in [[one,three,one], [one,three,(0xffffffffffffffff,four.2)],
+      [one,three], [one,three,three], [three,one,four], [one,three,four,four],
       [(0,one.2),three,four], [one,three,(5,four.2)],
       [one,three,(4,four.2.drop 1)], [one,three,(4,four.2 ++ four.2)]] do
     refused (check [2,0] bad) "tally.quorum"

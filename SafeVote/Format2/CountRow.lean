@@ -56,11 +56,11 @@ def Body.fingerprints (b : Body) : List (Token × Bytes) :=
 def Body.signatures (b : Body) : List (UInt64 × Bytes) :=
   b.signers.val.map fun (index,value) => (index,value.val)
 
-private def pair {α β : Type} (a : Codec α) (b : Codec β) : Codec (α × β) :=
+def pair {α β : Type} (a : Codec α) (b : Codec β) : Codec (α × β) :=
   (Codec.record (.field a (.field b .nil))).iso
     (fun (x,y,()) => (x,y)) (fun (x,y) => (x,y,()))
 
-private def field : Codec Field := .bytesUpTo maxBytes
+def field : Codec Field := .bytesUpTo maxBytes
 
 private def cell : Codec SumGroups.Cell :=
   (pair Codec.token Codec.token).iso (fun (u,c) => ⟨u,c⟩) (fun c => (c.unitId,c.category))
@@ -74,11 +74,15 @@ def groupCodec : Codec RawGroup :=
     (.field (.list .uint64 1 maxBytes) (.field (.list share 1 maxBytes) .nil))))).iso
     (fun (cs,n,ts,ss,()) => ⟨cs,n,ts,ss⟩) (fun g => (g.cells,g.ballots,g.totals,g.shares,()))
 
+def fingerprintsCodec : Codec (Items (Token × Field) 0) := .list (pair .token field) 0 maxBytes
+
+def signaturesCodec : Codec (Items (UInt64 × Field) 1) := .list (pair .uint64 field) 1 maxBytes
+
 def codec : Codec Body :=
   let path : Codec Unit := .enumeration [()] (fun _ => "sum")
   (Codec.record (.field .token (.field path (.field (.list groupCodec 0 maxBytes)
-    (.field (.list (pair .token field) 0 maxBytes)
-    (.field (.list (pair .uint64 field) 1 maxBytes) .nil)))))).iso
+    (.field fingerprintsCodec
+    (.field signaturesCodec .nil)))))).iso
     (fun (id,(),gs,fs,ss,()) => ⟨id,gs,fs,ss⟩)
     (fun b => (b.contestId,(),b.rows,b.prints,b.signers,()))
 
@@ -94,9 +98,12 @@ theorem body_fields (b : Body) :
     codec.enc b = .array (statement b ++ [.array (b.signers.val.map (pair Codec.uint64 field).enc)]) :=
   rfl
 
-def signingInput (version : UInt64) (code : Digest) (b : Body) : Bytes :=
+def statementInput (version : UInt64) (code : Digest) (fields : List Value) : Bytes :=
   "sv2/id".toUTF8.push 0 ++ Cbor.encode (.array
-    [.bytes code.val, .text "count-row", .uint version, .array (statement b)])
+    [.bytes code.val, .text "count-row", .uint version, .array fields])
+
+def signingInput (version : UInt64) (code : Digest) (b : Body) : Bytes :=
+  statementInput version code (statement b)
 
 private def projection (b : Body) : List Value → Bool
   | [.text id, .text path] => id == b.contestId.val && path == "sum"

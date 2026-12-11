@@ -105,6 +105,7 @@ import SafeVote.Format2.Audit
 import SafeVote.Format2.Canvass
 import SafeVote.Format2.Decision
 import SafeVote.Format2.Close
+import SafeVote.Format2.CountPath
 import SafeVote.Format2.ZeroReportLog
 import SafeVote.Format2.ZeroReportSound
 import SafeVote.Format2.ReadinessSound
