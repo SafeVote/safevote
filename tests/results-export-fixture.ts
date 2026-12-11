@@ -4,6 +4,15 @@ import { hash } from "node:crypto";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { operate, type Operators } from "../remote/format2/operator.ts";
 import { frame, type Pins } from "../remote/format2/recording.ts";
+import {
+  build,
+  consistencyFrom,
+  inclusionFrom,
+  printCheckpoint,
+  readCheckpoint,
+  readNote,
+  tileSource,
+} from "./reference/log.ts";
 import { contestFixture } from "./two-contest-fixture.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { fixtureKey } from "./sig/composite.ts";
@@ -23,7 +32,7 @@ export function runExport(
     pins.election,
     time,
   ];
-  const result = runPublicVerifier(".lake/build/bin/safevote", args, packet);
+  const result = runPublicVerifier(".lake/build/bin/safevote", args, packet, 1024 * 1024);
   assert.equal(result.status, refusal ? 1 : 0, result.stdout.toString() + result.stderr.toString());
   if (refusal) assert.equal(result.stdout.toString(), "refuse " + refusal + "\n");
   return result.stdout;
@@ -37,20 +46,25 @@ export const sha = (b: Uint8Array): Buffer => Buffer.from(hash("sha256", b, "hex
 
 const domain = (kind: string) => Buffer.from("sv2/mldsa65-p384-slh192s/" + kind);
 
+export type RecordKind = "participation" | "events";
+type ExportKind = RecordKind | "results";
+type RecordKey = ReturnType<typeof fixtureKey>;
+interface ExportSignature {
+  index: bigint;
+  key: RecordKey;
+}
+interface ExportRow {
+  fields: Value[];
+  entry: Buffer;
+  attached(publicFields: Value[], critical?: bigint, bodyDigest?: Buffer): Buffer;
+}
 interface SignedExportFixture {
   pins: Pins;
   svt: Buffer;
-  canvass: ReturnType<typeof fixtureKey>;
+  canvass: RecordKey;
   witness: Operators["witness"];
-  row: (
-    digest: Buffer,
-    key?: ReturnType<typeof fixtureKey>,
-    duplicate?: boolean,
-  ) => {
-    fields: Value[];
-    entry: Buffer;
-    attached(publicFields: Value[], critical?: bigint, bodyDigest?: Buffer): Buffer;
-  };
+  row: (digest: Buffer, key?: RecordKey, duplicate?: boolean) => ExportRow;
+  signRow: (kind: ExportKind, digest: Buffer, signatures?: ExportSignature[]) => ExportRow;
 }
 
 export async function signedExportFixture(): Promise<SignedExportFixture> {
@@ -63,14 +77,17 @@ export async function signedExportFixture(): Promise<SignedExportFixture> {
   });
   const { pins, history, operators, guardians } = election;
   const { tally: svt } = await operate(pins, history, operators, guardians);
-  function row(digest: Buffer, key = canvass, duplicate = false) {
-    const fields = ["results", digest];
+  function signRow(kind: ExportKind, digest: Buffer, signatures = [{ index: 0n, key: canvass }]) {
+    const fields = [kind, digest];
     const message = Buffer.concat([
       Buffer.from("sv2/id\0"),
       cbor([Buffer.from(pins.election, "hex"), "export-row", 1n, fields]),
     ]);
-    const sig = [0n, key.sign(message, domain("export-row")).sig];
-    const body = cbor([...fields, duplicate ? [sig, sig] : [sig]]);
+    const sigs = signatures.map(({ index, key }) => [
+      index,
+      key.sign(message, domain("export-row")).sig,
+    ]);
+    const body = cbor([...fields, sigs]);
     const id = sha(message);
     function attached(publicFields: Value[], critical = 0n, bodyDigest = sha(body)) {
       return Buffer.concat([
@@ -81,5 +98,97 @@ export async function signedExportFixture(): Promise<SignedExportFixture> {
     }
     return { fields, attached, entry: cbor(["export-row", 1n, 0n, id, sha(body), fields]) };
   }
-  return { pins, svt, canvass, row, witness: operators.witness };
+  function row(digest: Buffer, key = canvass, duplicate = false) {
+    const signer = { index: 0n, key };
+    return signRow("results", digest, duplicate ? [signer, signer] : [signer]);
+  }
+  return { pins, svt, canvass, row, signRow, witness: operators.witness };
+}
+
+// Recover log leaves directly from SVT1 framing and compare the independent Merkle root.
+export function tallyLog(svt: Buffer): {
+  entries: Buffer[];
+  checkpoint: ReturnType<typeof readCheckpoint>;
+} {
+  assert.equal(svt.toString("ascii", 0, 4), "SVT1");
+  let cursor = 4;
+  function word() {
+    const n = svt.readUInt32BE(cursor);
+    cursor += 4;
+    return n;
+  }
+  function readFrame() {
+    const length = word();
+    const start = cursor;
+    cursor += length;
+    assert(cursor <= svt.length);
+    return svt.subarray(start, cursor);
+  }
+  const countEntries = word(),
+    ceremony = word(),
+    leaves = word(),
+    changes = word(),
+    ballots = word(),
+    lifecycle = word(),
+    counts = word();
+  for (let i = 0; i < 4; i++) readFrame();
+  const note = readFrame();
+  const entries = Array.from({ length: countEntries }, readFrame);
+  for (let i = 0; i < ceremony + leaves * 2; i++) readFrame();
+  for (let i = 0; i < changes; i++) {
+    word();
+    readFrame();
+    readFrame();
+  }
+  for (let i = 0; i < ballots; i++) {
+    readFrame();
+    readFrame();
+    const parts = word();
+    for (let j = 0; j < parts; j++) readFrame();
+  }
+  for (let i = 0; i < lifecycle; i++) readFrame();
+  for (let i = 0; i < counts; i++) {
+    entries.push(readFrame());
+    readFrame();
+  }
+  assert.equal(cursor, svt.length);
+  const checkpoint = readCheckpoint(readNote(note).text);
+  assert.deepEqual(Buffer.from(build(entries).root), Buffer.from(checkpoint.root));
+  return { entries, checkpoint };
+}
+
+export async function exportProof(
+  witness: Operators["witness"],
+  checkpoint: ReturnType<typeof readCheckpoint>,
+  prefix: Buffer[],
+  suffix: Buffer[],
+  offset: number,
+): Promise<{
+  index: bigint;
+  note: Uint8Array;
+  inclusion: Uint8Array[];
+  consistency: Uint8Array[];
+}> {
+  const tree = build([...prefix, ...suffix]);
+  const index = prefix.length + offset;
+  const source = tileSource(tree.tiles);
+  const note = await witness(
+    Buffer.from(printCheckpoint({ ...checkpoint, size: tree.size, root: tree.root })),
+  );
+  return {
+    index: BigInt(index),
+    note,
+    inclusion: inclusionFrom(source, index, tree.size),
+    consistency: consistencyFrom(source, prefix.length, tree.size),
+  };
+}
+
+export function witnessedPacket(
+  packet: Buffer,
+  proof: Awaited<ReturnType<typeof exportProof>>,
+): Buffer {
+  return Buffer.concat([
+    packet,
+    frame(cbor([proof.index, proof.note, proof.inclusion, proof.consistency])),
+  ]);
 }

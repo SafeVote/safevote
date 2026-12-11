@@ -2,19 +2,18 @@
 // intervening-entry cases. Merkle proofs are constructed by the independent log.
 import assert from "node:assert/strict";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { frame } from "../remote/format2/recording.ts";
 import { item } from "./helpers.ts";
+import { printNote, readNote } from "./reference/log.ts";
 import {
-  build,
-  consistencyFrom,
-  inclusionFrom,
-  printCheckpoint,
-  printNote,
-  readCheckpoint,
-  readNote,
-  tileSource,
-} from "./reference/log.ts";
-import { cbor, generated, runExport, sha, signedExportFixture } from "./results-export-fixture.ts";
+  cbor,
+  generated,
+  runExport,
+  sha,
+  signedExportFixture,
+  tallyLog,
+  exportProof,
+  witnessedPacket,
+} from "./results-export-fixture.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
 const { pins, svt, row, witness } = await signedExportFixture();
@@ -23,69 +22,16 @@ const good = row(sha(file));
 const detached = good.attached(good.fields);
 const args = ["verify-witnessed-results-export", "test", pins.definition, pins.election, generated];
 
-// This generated election has an empty roll of submitted ballots. Read only
-// its log entries and count rows, checking the final root against the SVT1 note.
-function tallyLog() {
-  assert.equal(svt.toString("ascii", 0, 4), "SVT1");
-  let cursor = 4;
-  function word() {
-    const n = svt.readUInt32BE(cursor);
-    cursor += 4;
-    return n;
-  }
-  function readFrame() {
-    const length = word();
-    const start = cursor;
-    cursor += length;
-    assert(cursor <= svt.length);
-    return svt.subarray(start, cursor);
-  }
-  const countEntries = word(),
-    ceremony = word(),
-    leaves = word(),
-    changes = word(),
-    ballots = word(),
-    lifecycle = word(),
-    counts = word();
-  assert.equal(changes, 0);
-  assert.equal(ballots, 0);
-  for (let i = 0; i < 4; i++) readFrame();
-  const note = readFrame();
-  const entries = Array.from({ length: countEntries }, readFrame);
-  for (let i = 0; i < ceremony + leaves * 2 + lifecycle; i++) readFrame();
-  for (let i = 0; i < counts; i++) {
-    entries.push(readFrame());
-    readFrame();
-  }
-  assert.equal(cursor, svt.length);
-  const checkpoint = readCheckpoint(readNote(note).text);
-  assert.deepEqual(Buffer.from(build(entries).root), Buffer.from(checkpoint.root));
-  return { entries, checkpoint };
-}
-const { entries, checkpoint } = tallyLog();
+const { entries, checkpoint } = tallyLog(svt);
 function check(packet: Buffer, reason?: string) {
-  const reply = runPublicVerifier(".lake/build/bin/safevote", args, packet);
+  const reply = runPublicVerifier(".lake/build/bin/safevote", args, packet, file.length + 1);
   assert.equal(reply.status, reason ? 1 : 0, reply.stdout.toString() + reply.stderr.toString());
   assert.deepEqual(reply.stdout, reason ? Buffer.from(`refuse ${reason}\n`) : file);
 }
-async function proofs(prefix: Buffer[], suffix: Buffer[], offset: number) {
-  const tree = build([...prefix, ...suffix]);
-  const index = prefix.length + offset;
-  const source = tileSource(tree.tiles);
-  const note = await witness(
-    Buffer.from(printCheckpoint({ ...checkpoint, size: tree.size, root: tree.root })),
-  );
-  return {
-    index: BigInt(index),
-    note,
-    inclusion: inclusionFrom(source, index, tree.size),
-    consistency: consistencyFrom(source, prefix.length, tree.size),
-  };
-}
-type Proof = Awaited<ReturnType<typeof proofs>>;
-function attach(w: Proof, packet = detached) {
-  return Buffer.concat([packet, frame(cbor([w.index, w.note, w.inclusion, w.consistency]))]);
-}
+const proofs = (prefix: Buffer[], suffix: Buffer[], offset: number) =>
+  exportProof(witness, checkpoint, prefix, suffix, offset);
+const attach = (proof: Awaited<ReturnType<typeof proofs>>, packet = detached) =>
+  witnessedPacket(packet, proof);
 const direct = await proofs(entries, [good.entry], 0);
 check(attach(direct));
 const extra = (tag: number) =>

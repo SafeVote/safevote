@@ -1,7 +1,7 @@
 import SafeVote.Format2.Definition
 import SafeVote.Format2.PacketReader
 
-/-! Witnessed placement of a signed results export after a verified tally checkpoint.
+/-! Witnessed placement of a signed export after a verified tally checkpoint.
     The trusted log authorities and earlier checkpoint come from the same tally replay. -/
 namespace SafeVote.Format2.ResultsExportWitness
 open Cbor Profile

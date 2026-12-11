@@ -1,4 +1,4 @@
-import SafeVote.Format2.ResultsExport
+import SafeVote.Format2.FileExport
 import SafeVote.Format2.EntryCodec
 import SafeVote.BoundedInput
 import SafeVote.Format2.ScheduleAppend
@@ -48,7 +48,7 @@ private def digest (hex : String) : Option ByteArray := do
 
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
-  | results (op : ResultsExport.Mode) (generated : String)
+  | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
@@ -73,7 +73,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
     | .affidavit => Affidavit.maxBytes
-    | .results op _ => op.limit
+    | .file k op _ => FileExport.limit k op
     | .setup _ => SetupCommand.maxBytes
     | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
@@ -103,7 +103,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
-    | .results op generated => ResultsExport.run op generated mode definitionPin electionCode evidence
+    | .file k op generated => FileExport.run k op generated mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
     | .deviceAssignment => DeviceAssignment.check mode definitionPin electionCode evidence
@@ -154,11 +154,11 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
-    if ["export-results", "verify-results-export", "verify-witnessed-results-export"].contains op then
-      let [mode,pin,code,generated] := rest | IO.println "refuse invalid-arguments"; return 1
-      let kind := if op == "export-results" then ResultsExport.Mode.render
-        else if op == "verify-results-export" then .detached else .witnessed
-      return ← verify input [mode,pin,code] (.results kind generated)
+    if let some (kind, action) := FileExport.operation? op then
+      if kind.dated then
+        let [mode,pin,code,generated] := rest | IO.println "refuse invalid-arguments"; return 1
+        return ← verify input [mode,pin,code] (.file kind action generated)
+      return ← verify input rest (.file kind action "")
     if op == "decode-log-entry" then
       unless rest.isEmpty do
         IO.println "refuse invalid-arguments"
