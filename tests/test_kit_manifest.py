@@ -216,11 +216,19 @@ class ReleaseManifestTests(unittest.TestCase):
 
             launch = enter(patch("subprocess.run", side_effect=simulate))
             enter(redirect_stdout(io.StringIO()))
-            result, hashes = kit_build.build(kit, "0" * 64, root / "out", False, False, private_hacl=True)
+            result, private = kit_build.build(kit, "0" * 64, root / "out", False, False, private_hacl=True)
             self.assertEqual(launch.call_count, 4)
             self.assertEqual(result.read_bytes(), raw)
+            hashes, saved = private.hashes, private.encoded
             self.assertEqual(hashes[lib], hashlib.sha256(b"candidate").hexdigest())
             self.assertEqual(set(hashes), {lib, runtime, "HACL-LICENSE", "KaRaMeL-NOTICE"})
+            expected = dict(format="safevote-private-hacl-1", commit=self.commit,
+                            platform="linux-x64" if system == "Linux" else "darwin-arm64",
+                            inventory_sha256="0" * 64, manifest_sha256=hashlib.sha256(raw).hexdigest(),
+                            files={"build/native-hacl/" + name: hashlib.sha256((pair / name).read_bytes()).hexdigest()
+                                   for name in (lib, runtime, "HACL-LICENSE", "KaRaMeL-NOTICE")})
+            self.assertEqual(saved, (json.dumps(expected, sort_keys=True, indent=2) + "\n").encode())
+            self.assertEqual((build / "private-manifest.json").read_bytes(), saved)
 
     def test_canonical_bytes(self):
         duplicate = self.raw.replace(b'{\n', b'{\n  "format": "safevote-build-1",\n', 1)

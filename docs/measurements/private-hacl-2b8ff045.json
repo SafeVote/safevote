@@ -1,0 +1,13 @@
+{
+  "commit": "2b8ff045409ebd40a5cfabecd94598b381ee86266ec024239a56a80541ade2ee",
+  "files": {
+    "build/native-hacl/HACL-LICENSE": "998ce04fb8ad9dedb0bc1b44938f8c3dcf1089780fa105ce1c8c30fb5554d78c",
+    "build/native-hacl/KaRaMeL-NOTICE": "a4b372730514a7e3fddbd8cae8a3cc60320897c8f050b9d74af803ef2b182d05",
+    "build/native-hacl/libleanshared.dylib": "9fa4e429820684b59ff37740ca77744a2cd6de70e6e963ef0904760c6921aed5",
+    "build/native-hacl/libsafevote.dylib": "15193ff609696152a8b9e0f6af94f3ac29381838cdc290d7b131be49a0ed0a16"
+  },
+  "format": "safevote-private-hacl-1",
+  "inventory_sha256": "840c2bdba146cca4611fd25c68ad328fee987c6910e00f18c10e6287dcb156c4",
+  "manifest_sha256": "e081058ef3b2d49cad8f3bc4b0934722fbb99d489b5e9aaafd544f26c4468a02",
+  "platform": "darwin-arm64"
+}

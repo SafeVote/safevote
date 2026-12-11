@@ -194,7 +194,8 @@ class KitCliTests(unittest.TestCase):
     def test_private_comparison_rechecks_output_before_publication(self):
         for change, reason in (("clean", None), ("different", "builds differ: libsafevote"),
                                ("lost-notice", "unexpected private"), ("replaced", "changed before comparison"),
-                               ("extra", "unexpected private")):
+                               ("extra", "unexpected private"), ("forged", r"private HACL\* manifest changed"),
+                               ("redirected", "regular release artifact"), ("rewritten", "release manifest changed")):
             with self.subTest(change=change):
                 self.private_comparison(self.output / change, change, reason)
 
@@ -204,17 +205,31 @@ class KitCliTests(unittest.TestCase):
             pair = folder / "source/build/native-hacl"
             pair.mkdir(parents=True)
             manifest = pair.parent / "manifest.json"
-            manifest.write_bytes(b"same ordinary manifest")
+            manifest.write_bytes(json.dumps(dict(commit=COMMIT, platform="linux-x64")).encode())
             for name in ("libsafevote.so", "libleanshared.so", "HACL-LICENSE", "KaRaMeL-NOTICE"):
                 (pair / name).write_text(name)
             if second and change == "different":
                 (pair / "libsafevote.so").write_bytes(b"different")
-            return manifest, {p.name: worker.kit_manifest.hash_file(p) for p in pair.iterdir()}
+            hashes = {p.name: worker.kit_manifest.hash_file(p) for p in pair.iterdir()}
+            report = worker.private_manifest(manifest.read_bytes(), digest, hashes)
+            (pair.parent / "private-manifest.json").write_bytes(report.encoded)
+            return manifest, report
 
         def compare(*args, **kwargs):
             # Both snapshots have already passed the checks in their own build.
             first = output / "first/source/build/native-hacl"
-            if change == "lost-notice":
+            report = first.parent / "private-manifest.json"
+            if change == "forged":
+                # A second builder could have changed both files to the same bytes.
+                for directory in (first.parent, output / "second/deeper/source/build"):
+                    (directory / report.name).write_bytes(b"{}\n")
+            elif change == "redirected":
+                report.unlink()
+                report.symlink_to(output / "second/deeper/source/build" / report.name)
+            elif change == "rewritten":
+                for directory in (first.parent, output / "second/deeper/source/build"):
+                    (directory / "manifest.json").write_bytes(b'{"commit":"other","platform":"linux-x64"}')
+            elif change == "lost-notice":
                 (first / "KaRaMeL-NOTICE").unlink()
             elif change == "replaced":
                 (first / "libleanshared.so").write_bytes(b"replaced")
@@ -229,9 +244,13 @@ class KitCliTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     worker.main()
                 self.assertFalse((output / "manifest.json").exists())
+                self.assertFalse((output / "private-manifest.json").exists())
             else:
                 worker.main()
-                self.assertEqual((output / "manifest.json").read_bytes(), b"same ordinary manifest")
+                for name in ("manifest.json", "private-manifest.json"):
+                    saved = (output / name).read_bytes()
+                    self.assertEqual(saved, (output / "first/source/build" / name).read_bytes())
+                    self.assertEqual(saved, (output / "second/deeper/source/build" / name).read_bytes())
             ordinary.assert_called_once()
 
     def test_full_models_reject_core_only_kit_before_bootstrap(self):
@@ -410,6 +429,7 @@ class KitCliTests(unittest.TestCase):
         for tree, call, native in zip(trees, validate.call_args_list, captures):
             self.assertEqual(call.args, (tree, self.kit, (tree / "build/manifest.json").read_bytes(), COMMIT))
             self.assertEqual(call.kwargs, {"built": tree, "native": native})
+        self.assertFalse((self.output / "private-manifest.json").exists())
         self.assertEqual((self.output / "manifest.json").read_bytes(),
                          (trees[0] / "build/manifest.json").read_bytes())
 

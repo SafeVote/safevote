@@ -1,4 +1,6 @@
 """Consume an approved release kit on a builder with no network access."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -7,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 # Run from the trusted checkout with Python's isolated mode. Never import
 # bootstrap code or choose a verification policy from the unverified kit.
@@ -78,6 +81,35 @@ def private_hashes(folder: Path, names) -> dict[str, str]:
     if folder.is_symlink() or not folder.is_dir() or {p.name for p in folder.iterdir()} != set(names):
         raise ValueError("unexpected private HACL* files")
     return {name: kit_manifest.hash_file(folder / name) for name in names}
+
+
+class PrivateManifest(NamedTuple):
+    hashes: dict[str, str]
+    release_sha256: str
+    encoded: bytes
+
+
+def private_manifest(ordinary: bytes, inventory: str, hashes: dict[str, str]) -> PrivateManifest:
+    """Bind the separate candidate to the checked release and retained inputs."""
+    release = json.loads(ordinary)
+    files = {"build/native-hacl/" + name: digest for name, digest in hashes.items()}
+    record = dict(format="safevote-private-hacl-1", commit=release["commit"],
+                  platform=release["platform"], inventory_sha256=inventory,
+                  manifest_sha256=hashlib.sha256(ordinary).hexdigest(), files=files)
+    encoded = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("ascii")
+    return PrivateManifest(hashes, record["manifest_sha256"], encoded)
+
+
+def check_saved_private(manifest: Path, saved: PrivateManifest):
+    """Recheck against memory even if both copies on disk were changed together."""
+    folder = manifest.parent / "native-hacl"
+    if private_hashes(folder, saved.hashes) != saved.hashes:
+        raise ValueError(f"private HACL* files changed before comparison: {manifest.parent}")
+    if kit_manifest.hash_file(manifest) != saved.release_sha256:
+        raise ValueError("release manifest changed before comparison")
+    companion = manifest.with_name("private-manifest.json")
+    if kit_manifest.hash_file(companion) != hashlib.sha256(saved.encoded).hexdigest():
+        raise ValueError("private HACL* manifest changed before comparison")
 
 
 def check_private(source: Path, kit: Path) -> dict[str, str]:
@@ -162,7 +194,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
     if private_hacl:
         ordinary = manifest.read_bytes()
         kit_manifest.verify(source, kit, ordinary, commit, built=source, native=native)
-        private = check_private(source, kit)
+        private = private_manifest(ordinary, digest, check_private(source, kit))
         if manifest.read_bytes() != ordinary:
             raise ValueError("release manifest changed during private HACL* check")
     if wasm_inputs(output / "wasm") != wasm:
@@ -172,6 +204,11 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
     kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source, native=native)
     if kit_inventory.verify(kit, digest) != commit:
         raise ValueError("release kit changed during build")
+    if private is not None:
+        with manifest.with_name("private-manifest.json").open("xb") as stream:
+            stream.write(private.encoded)
+        check_saved_private(manifest, private)
+        print("Private HACL* manifest SHA-256:", hashlib.sha256(private.encoded).hexdigest(), flush=True)
     return manifest, private
 
 
@@ -225,13 +262,16 @@ def main():
                    cwd=second.parent.parent, check=True)
     if private is not None:
         # The first tree may have changed while the second build ran.
-        for manifest, expected in ((first, private), (second, other)):
-            if private_hashes(manifest.parent / "native-hacl", expected) != expected:
-                raise ValueError(f"private HACL* files changed before comparison: {manifest.parent}")
-        for name, digest in private.items():
-            if digest != other[name]:
+        check_saved_private(first, private)
+        check_saved_private(second, other)
+        for name, expected in private.hashes.items():
+            if expected != other.hashes[name]:
                 raise ValueError(f"private HACL* builds differ: {name}")
-        print("Both private HACL* pairs and notices match outside the release manifest.")
+        if private.encoded != other.encoded:
+            raise ValueError("private HACL* manifests differ")
+        with (folder / "private-manifest.json").open("xb") as stream:
+            stream.write(private.encoded)
+        print("Both private HACL* pairs and notices match the separate private manifest.")
     shutil.copyfile(first, folder / "manifest.json")
 
 
