@@ -504,6 +504,8 @@ Add `--private-hacl` before the probe names to use the [private desktop build](s
 - The [Swift test](../tests/clients/SwiftDraftTest.swift) keeps the original review buffer alive past the draft handle’s release. The [observer](../tests/clients/swift-cleanup.c) checks the handle and the full reply allocations, including completion, cancellation and review allocation failure.
 - The [Kotlin test](../tests/clients/JniCleanup.kt) checks caller arrays while the [JNI observer](../tests/clients/jni-cleanup.c) inspects the native copies. It injects allocation failures at all seven selection inputs and four finish inputs.
 
+The [Ubuntu 24.04 and 26.04 run](https://github.com/SafeVote/safevote/actions/runs/48806063493) passed both probes with private HACL*. Each host checked the four library hashes again after the tests. Both pairs stayed unchanged.
+
 The probes cover the instrumented host bridges. Swift and JVM copies, other runtime storage and physical phone builds require separate checks.
 
 ## Private session bindings

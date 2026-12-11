@@ -168,6 +168,13 @@ Run [Compare Linux native links](../.github/workflows/native-link.yml) on demand
 
 At [`0342f332`](https://github.com/SafeVote/safevote/actions/runs/48799092148), the Ubuntu 24.04 and 26.04 builders both passed the Linux call checks and the signed Python session against the relocated private library. Independent comparison of the downloaded artifacts matched all 193 inputs to the default link, the default library above and both copies of the private library. The private library’s SHA-256 was `eb49c591c2fde371965327fea88480b89acdb7ba4ac62743e11ae4332b14ca7e`.
 
+The [repeat at `5f69b06f`](https://github.com/SafeVote/safevote/actions/runs/48806063493) included the [Swift and Kotlin cleanup checks](clients.md#inspect-the-swift-and-kotlin-bridges) on both Ubuntu releases. Both builders compared the library and Lean runtime hashes before and after testing. The workflow matched the link inputs and both SafeVote libraries across hosts.
+
+| Library | SHA-256 on each host |
+| --- | --- |
+| Default | `66281cc6e028455aa4e5639d2c2069b1258a6e9478879df67096a575a89eb130` |
+| Private HACL* | `8e9efc44ed732a7964cbfb2360eab72e6e1e3e352c295e2260e7c059f72408f1` |
+
 All three jobs passed at `a5c070fa` on GitHub runner 2.338.2. [Two Ubuntu 26.04 x64 builds](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/149994391149) (image 20261129.15.1) produced byte-identical manifests for 40 files (37 web, one verifier, two native). The downloaded [macOS 26 arm64 manifest](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/150003842874) (image 20261207.0551.1) matched the Linux commit and all 37 web paths and hashes. The [offline Linux rebuild](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/150003843194) matched the full manifest byte for byte. Its activation rehearsal checked 40 installed files and rejected a single added newline in `build/web/remote/offline.html`.
 
 The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On macOS and Linux, `dladdr` checks that the relocated host library supplies the verifier entry point and the relocated Lean runtime supplies both `lean_nat_powmod` and `__gmpz_powm`. On Linux the test also checks the new process’s memory map. Ship both files in a directory protected against modification.
