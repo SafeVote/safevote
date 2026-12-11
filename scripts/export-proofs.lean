@@ -272,6 +272,9 @@ private def required : List Name := [
   `SafeVote.Format2.ChallengeCount.guardian,
   `SafeVote.Format2.ChallengeCount.finite_bound,
   `SafeVote.Format2.ChallengeCount.uniform_bound,
+  `SafeVote.Format2.ChallengeCount.fresh_probability,
+  `SafeVote.Format2.ChallengeCount.adaptive_probability,
+  `SafeVote.Format2.ChallengeCount.adaptive_of_recorded_hit,
   `SafeVote.Format2.Tally.GroupEvidence.reviewed_binary,
   `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_binary,
   `SafeVote.Format2.CeremonyKeys.Derived.share_keys,
@@ -340,7 +343,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 3660 do
+  unless roots.size ≥ 3670 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")

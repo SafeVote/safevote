@@ -30,3 +30,28 @@ example {α : Type} (trials : List α) (draw : α → Bytes → Bytes)
     rcases bad with left | right
     · exact ⟨(input, 188), List.mem_cons_self, left⟩
     · exact ⟨(input, 189), List.mem_cons_of_mem _ List.mem_cons_self, right⟩
+
+-- Exact rational probabilities on the actual 32-byte digest space. These
+-- boundary cases would disagree with a uniform-residue approximation.
+example : (digests.countP (fun d => num d % q == 188) : Rat) / digests.length =
+    2 / (2^256 : Nat) := by
+  exact fresh_probability ⟨188, by rw [q_value]; decide⟩
+
+example : (digests.countP (fun d => num d % q == 189) : Rat) / digests.length =
+    1 / (2^256 : Nat) := by
+  exact fresh_probability ⟨189, by rw [q_value]; decide⟩
+
+-- The second target changes after seeing the first answer. With a first
+-- answer of zero only the target 188 can produce a hit on the second draw.
+private def nextTarget : List Bytes → Fin q
+  | d :: _ => if num d == 0 then ⟨188, by rw [q_value]; decide⟩ else ⟨189, by rw [q_value]; decide⟩
+  | [] => ⟨189, by rw [q_value]; decide⟩
+
+example : adaptiveHit nextTarget [fixed 32 188, fixed 32 0] = true ∧
+    adaptiveHit nextTarget [fixed 32 189, fixed 32 0] = false := by
+  simp only [adaptiveHit, nextTarget, num_fixed (show 0 < 256^32 by decide),
+    num_fixed (show 188 < 256^32 by decide), num_fixed (show 189 < 256^32 by decide), q_value]
+  decide
+
+example : freshProbability 2 (adaptiveHit nextTarget) ≤ 4 / (2^256 : Nat) :=
+  adaptive_probability 2 nextTarget _ (fun _ _ h => h)

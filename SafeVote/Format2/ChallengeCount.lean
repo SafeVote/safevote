@@ -3,9 +3,9 @@ import SafeVote.Format2.ReviewedSelection
 /-! # Finite digest counts for false statements
 
 The integer suite reduces a 32-byte SHA-256 output modulo q. Count the
-possible output strings, not preimages of SHA-256. The final counting
-lemma is conditional on an explicit finite experiment and coverage of
-the event by fixed queries. It supplies no distribution for SHA-256. -/
+possible output strings, not preimages of SHA-256. The fixed-query result is conditional on an explicit finite experiment.
+The fresh-digest experiment gives each 32-byte answer equal weight after
+every possible prior history. Neither assigns a distribution to SHA-256. -/
 namespace SafeVote.Format2.ChallengeCount
 open Profile
 
@@ -234,5 +234,145 @@ theorem uniform_bound (trials : List α) (draw : α → Bytes → Bytes)
   rw [space, ← Nat.mul_assoc]
   exact Nat.mul_le_mul_right _ (finite_bound trials draw queries event k targets width
     (fun a ha d hd => Nat.le_of_eq (uniform a ha d hd)) covers)
+
+
+/-- The finite sample space of one fresh 32-byte digest, with every string
+    given the same mass. This enumeration is mathematical, never executed. -/
+noncomputable def digests : List Bytes := (List.range (256 ^ 32)).map (fixed 32)
+
+private theorem digest_count : digests.length = 2^256 := by
+  simp only [digests, List.length_map, List.length_range]
+
+private theorem digest_nodup : digests.Nodup := by
+  apply List.pairwise_map.mpr
+  exact List.nodup_range.imp_of_mem fun ma mb ne h =>
+    ne (fixed_injective (List.mem_range.mp ma) (List.mem_range.mp mb) h)
+
+private theorem mem_digests {d : Bytes} : d ∈ digests ↔ d.size = 32 := by
+  constructor
+  · intro h
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp h
+    exact fixed_size _ _
+  · intro size
+    have small := num_lt size
+    exact List.mem_map.mpr ⟨num d, List.mem_range.mpr small,
+      ((bytes_iff size small).mpr rfl).symm⟩
+
+private theorem hit_count (c : Fin q) :
+    digests.countP (fun d => num d % q == c.val) = (if c.val < 189 then 2 else 1) := by
+  obtain ⟨unique, size, spec⟩ := outputs_exact c.isLt
+  rw [List.countP_eq_length_filter, ← size]
+  apply List.Perm.length_eq
+  apply (List.perm_ext_iff_of_nodup (List.Pairwise.filter _ digest_nodup) unique).2
+  intro d
+  simp only [List.mem_filter, mem_digests, beq_iff_eq, spec]
+
+/-- Exact one-query probability under a uniform fresh digest. The 189
+    low residues have one additional preimage under reduction modulo q. -/
+theorem fresh_probability (c : Fin q) :
+    (digests.countP (fun d => num d % q == c.val) : Rat) / digests.length =
+      (if c.val < 189 then 2 else 1) / (2^256 : Nat) := by
+  rw [hit_count, digest_count]
+  split <;> rfl
+
+/-- Equiprobable transcripts of n fresh answers, most recent first.
+    Each extension ranges over the entire digest space after *each* history. -/
+noncomputable def freshTranscripts : Nat → List (List Bytes)
+  | 0 => [[]]
+  | n + 1 => (freshTranscripts n).flatMap fun past => digests.map (· :: past)
+
+theorem transcript_count (n : Nat) : (freshTranscripts n).length = (2^256)^n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [Nat.pow_succ _ n]
+    simp only [freshTranscripts, List.length_flatMap, List.length_map, List.map_const',
+      List.sum_replicate_nat, digest_count, ih]
+
+/-- The next target is a function only of the answers already returned. -/
+def adaptiveHit (target : List Bytes → Fin q) : List Bytes → Bool
+  | [] => false
+  | d :: past => adaptiveHit target past || (num d % q == (target past).val)
+
+private theorem extend_count (target : List Bytes → Fin q) (histories : List (List Bytes)) :
+    (histories.flatMap fun past => digests.map (· :: past)).countP (adaptiveHit target) ≤
+      histories.countP (adaptiveHit target) * 2^256 + histories.length * 2 := by
+  induction histories with
+  | nil => simp
+  | cons past histories ih =>
+    simp only [List.flatMap_cons, List.countP_append, List.countP_map, List.countP_cons,
+      List.length_cons, Nat.add_mul, Nat.succ_mul]
+    cases old : adaptiveHit target past
+    · have one := hit_count (target past)
+      simp only [Function.comp_def, adaptiveHit, old, Bool.false_or, one]
+      split <;> omega
+    · simp only [Function.comp_def, adaptiveHit, old, Bool.true_or, List.countP_true,
+        digest_count, ite_true, Nat.one_mul]
+      omega
+
+/-- Any target chosen before each fresh response, including as a function of
+    all earlier responses, has hit probability at most 2n / 2^256. Written
+    as exact counts so that comparisons require no rounding. -/
+theorem adaptive_count_bound (target : List Bytes → Fin q) (n : Nat) :
+    (freshTranscripts n).countP (adaptiveHit target) * 2^256 ≤
+      2 * n * (freshTranscripts n).length := by
+  induction n with
+  | zero => simp [freshTranscripts, adaptiveHit]
+  | succ n ih =>
+    have step := Nat.mul_le_mul_right (2^256) (extend_count target (freshTranscripts n))
+    apply Nat.le_trans step
+    rw [Nat.add_mul]
+    calc
+      _ ≤ (2 * n * (freshTranscripts n).length) * 2^256 +
+          (freshTranscripts n).length * 2 * 2^256 :=
+        Nat.add_le_add_right (Nat.mul_le_mul_right _ ih) _
+      _ = _ := by
+        rw [transcript_count n, transcript_count (n+1), Nat.pow_succ _ n,
+          Nat.mul_succ 2 n, Nat.add_mul]
+        ac_rfl
+
+/-- Relative frequency in the explicit finite uniform experiment. Its
+    denominator is positive even when no queries are made (one empty run). -/
+noncomputable def freshProbability (n : Nat) (event : List Bytes → Bool) : Rat :=
+  ((freshTranscripts n).countP event : Rat) / (freshTranscripts n).length
+
+/-- A bad event may include additional conditions. Coverage by a forced hit
+    suffices; the target of the next query must be set before its response. -/
+theorem adaptive_probability (n : Nat) (target : List Bytes → Fin q) (event : List Bytes → Bool)
+    (covered : ∀ t ∈ freshTranscripts n, event t = true → adaptiveHit target t = true) :
+    freshProbability n event ≤ (2 * n : Nat) / (2^256 : Nat) := by
+  have mono (ts : List (List Bytes)) (h : ∀ t ∈ ts, event t → adaptiveHit target t) :
+      ts.countP event ≤ ts.countP (adaptiveHit target) := by
+    induction ts with
+    | nil => exact Nat.le_refl _
+    | cons t ts ih =>
+      have top := h t List.mem_cons_self
+      have tail := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
+      simp only [List.countP_cons]
+      cases a : event t <;> cases b : adaptiveHit target t <;> simp_all <;> omega
+  have count := Nat.le_trans (Nat.mul_le_mul_right (2^256) (mono _ covered))
+    (adaptive_count_bound target n)
+  have population : 0 < ((freshTranscripts n).length : Rat) :=
+    Rat.natCast_pos.mpr (by rw [transcript_count]; exact Nat.pow_pos (by decide))
+  have domain : 0 < ((2^256 : Nat) : Rat) := Rat.natCast_pos.mpr (by decide)
+  unfold freshProbability
+  apply Rat.le_of_mul_le_mul_right _ domain
+  apply Rat.le_of_mul_le_mul_right _ population
+  rw [Rat.mul_assoc, Rat.mul_comm (((2^256 : Nat) : Rat)) _, ← Rat.mul_assoc,
+    Rat.div_mul_cancel (Rat.ne_of_gt population), Rat.div_mul_cancel (Rat.ne_of_gt domain),
+    ← Rat.natCast_mul, ← Rat.natCast_mul]
+  exact Rat.natCast_le_natCast.mpr count
+
+/-- Bridge from the exact `Hit` returned by `guardian` and `selection`. To
+    use the finite experiment for a concrete verifier trace, identify the
+    fresh query's prior history, its already fixed input and target, and its
+    answer. Reusing a cached answer is not an additional fresh draw. -/
+theorem adaptive_of_recorded_hit (query : List Bytes → Bytes × Fin q) (past later : List Bytes)
+    {input : Bytes} {c : Fin q} (atQuery : query past = (input, c)) (hit : Hit input c.val) :
+    adaptiveHit (fun history => (query history).2) (later ++ sha input :: past) = true := by
+  have reduced := ((outputs_exact c.isLt).2.2 _).mp hit.2
+  induction later with
+  | nil => simp [adaptiveHit, atQuery, reduced.2]
+  | cons d ds ih => simp [adaptiveHit, ih]
 
 end SafeVote.Format2.ChallengeCount
