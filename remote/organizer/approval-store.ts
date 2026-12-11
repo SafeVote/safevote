@@ -10,6 +10,7 @@ import {
   type RosterPolicy,
 } from "../format2/roster-approval.ts";
 import { statement } from "../sqlite.ts";
+import type { RosterSnapshot } from "./roster-recovery.ts";
 import {
   advanceSuccession,
   readSuccession,
@@ -39,7 +40,10 @@ interface EnrollmentJournal {
     scope: EnrollmentScope,
     challenge: Uint8Array,
     grant?: RosterGrant,
+    independent?: { prior: RosterSnapshot; spend(): true },
   ): true;
+  /** Supervisor only. Keep the journal fixed through the independent decision. */
+  checkRosterClaims(account: string, head: RosterSnapshot, confirm: () => true): true;
 }
 
 export interface PollBinding {
@@ -263,6 +267,44 @@ export function openApprovalStore(
       UPDATE approvals SET challenge=?,enrollment_open=0,roster_statement=?,roster_signature=?
       WHERE ${exact} AND ${sameRoster} AND approved=1 AND poll_bound=0 AND enrollment_open=1 AND challenge IS NULL
     `);
+    // One authenticated organizer account throughout this bounded rehearsal.
+    // The custodian may rotate the roster signing key. Compare each historical
+    // row with its own policy, including claims under withdrawn keys.
+    function checkClaims(account: string, head: RosterSnapshot) {
+      const { log, reference } = head;
+      // A mixed restore can lose the marker while keeping a binding.
+      const bound = db.prepare("SELECT 1 FROM poll_bindings WHERE id=? OR code=? LIMIT 1");
+      const rows = db.prepare(`SELECT count(*) AS n FROM approvals WHERE roster_signed=1
+        AND roster_reference=? AND (enrollment_open=0 OR poll_bound=1)`);
+      if (
+        !policy ||
+        policy.reference !== reference ||
+        !validReference(account) ||
+        rows.get(reference)?.["n"] !== log.length ||
+        head.reviews.some((stage) => bound.get(stage.id, stage.scope.code))
+      )
+        throw Error("roster.unavailable");
+      const matches = db.prepare(`SELECT 1 FROM approvals WHERE ${exact} AND ${sameRoster}
+        AND approved=1 AND poll_bound=0 AND enrollment_open=0
+        AND challenge=? AND roster_statement=? AND roster_signature=?`);
+      for (const entry of log) {
+        const p = entry.policy;
+        if (
+          !matches.get(
+            ...binding(entry.id, account, entry.scope),
+            1,
+            p.issuer,
+            p.reference,
+            p.roster,
+            p.revision,
+            Buffer.from(entry.challenge, "hex"),
+            Buffer.from(entry.statement, "hex"),
+            Buffer.from(entry.signature, "hex"),
+          )
+        )
+          throw Error("roster.unavailable");
+      }
+    }
     const lookup = statement<{ approved: number; poll_bound: number }>(
       db,
       "SELECT approved,poll_bound FROM approvals WHERE " + exact,
@@ -327,7 +369,15 @@ export function openApprovalStore(
       });
     }
     return {
-      claimEnrollment(id, reference, scope, challenge, grant) {
+      checkRosterClaims(account, head, confirm) {
+        return transaction(db, true, () => {
+          checkClaims(account, head);
+          const confirmed: unknown = confirm();
+          if (confirmed !== true) throw Error("roster.unavailable");
+          return true as const;
+        });
+      },
+      claimEnrollment(id, reference, scope, challenge, grant, independent) {
         const values = binding(id, reference, scope);
         if (!(challenge instanceof Uint8Array) || challenge.length !== 32)
           throw Error("invalid-challenge");
@@ -346,6 +396,12 @@ export function openApprovalStore(
             policy && grant !== undefined
               ? rosterEvidence(grant, policy, { definition, roll, code })
               : undefined;
+          if (independent) {
+            checkClaims(reference, independent.prior);
+            // The custodian's commit spends the grant even on local rollback.
+            const committed: unknown = independent.spend();
+            if (committed !== true) throw Error("roster.unavailable");
+          }
           if (
             claim.run(
               bytes,

@@ -82,6 +82,35 @@ a device exists only in the handle that made the claim and expires on restart.
 The [test](../../specs/mbt/roster-recovery.ts) stops at that decision.
 The live enrollment service still uses its own journal.
 
+### What if the voter loses a device during enrollment?
+
+The [private rehearsal](../../remote/organizer/roster-enrollment.ts) connects
+the custodian to the organizer’s signed approval journal before a poll is
+bound. The supervisor supplies one independently authenticated organizer
+account throughout. Given a staged, approved proposal, pass
+`rosterEnrollmentClaim(journal, account, authority, id, grant)` to
+`pending.enroll(scope, claim)`. It holds the local writer lock while the
+custodian spends the approval, then commits the local evidence. It locks
+the journal again to compare all spent claims for this election reference
+and check the original caller’s permission at the custodian.
+
+After restart, use the [reviewer’s checkpoint](#how-does-a-reviewer-check-a-restored-custodian)
+and call `inspectRosterEnrollment(journal, account, authority)`. A match
+confirms the saved evidence only. It cannot issue another signing request,
+establish delivery or recover a device key. A missing claim, conflicting
+evidence or a bound poll stops this pre-poll procedure. The check reads
+the binding rows as well as the approval marker. If a complete older
+backup predates both records, the custodian’s claim history alone cannot
+establish that a poll was bound. Confirm that separately before recovery.
+
+Run `node tests/test_roster_enrollment.ts` with the poll CLI built. The
+[test](../../tests/test_roster_enrollment.ts) interrupts both sides of the
+local commit and withdraws a registrar before dispatch. In a separate case
+the voter loses the device after signing but before returning its proof.
+A second, separately reviewed stage in the original plan uses a new device,
+corrected roster revision, new election code and fresh approval. Who may
+approve that correction and how to authenticate the voter remain open.
+
 ### How does a reviewer check a restored custodian?
 
 All elections that share a spent-challenge check must use the same private

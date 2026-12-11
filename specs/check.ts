@@ -251,6 +251,13 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const enrollmentSafety = [
+  "independentFirst",
+  "bothBeforeDispatch",
+  "currentDispatch",
+  "exactInspection",
+  "noReissue",
+];
 const recoverySafety = [
   "evidenceKept",
   "currentKey",
@@ -263,6 +270,27 @@ const recoverySafety = [
 ];
 const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "roster-enrollment",
+    step: "step",
+    holds: enrollmentSafety,
+    simulate: ["rosterEnrollment", 1000, 30],
+    enumerate: ["rosterEnrollment"],
+  },
+  {
+    file: "roster-enrollment",
+    step: "stepLocalFirst",
+    holds: without(enrollmentSafety, "independentFirst"),
+    reaches: ["orphanedLocal"],
+    enumerate: ["rosterEnrollment"],
+  },
+  {
+    file: "roster-enrollment",
+    step: "stepEarly",
+    holds: without(enrollmentSafety, "bothBeforeDispatch"),
+    reaches: ["unrecordedDispatch"],
+    enumerate: ["rosterEnrollment"],
+  },
   {
     file: "roster-recovery",
     step: "step",
@@ -1295,6 +1323,7 @@ const tests = [
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
+  ["roster-enrollment", "rosterEnrollment"],
   ["roster-recovery", "rosterRecovery"],
   ["management", "management"],
   ["recording", "recording"],
@@ -1319,6 +1348,7 @@ const groups: [string[], string[], string[]] = [
     "reissue",
     "roster-approval",
     "roster-recovery",
+    "roster-enrollment",
     "release",
   ],
   [
