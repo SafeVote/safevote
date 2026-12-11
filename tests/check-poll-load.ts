@@ -122,7 +122,7 @@ function checkArrivals(result: Record<string, unknown>) {
     assert(Number.isInteger(n) && n <= 24, name);
     return n;
   }
-  assert.equal(Object.keys(schedule).length, 20);
+  assert.equal(Object.keys(schedule).length, 24);
   assert.equal(count("offered"), 24);
   assert.equal(metric("intervalMs"), 4000);
   assert.equal(metric("offeredPerSecond"), 0.25);
@@ -141,12 +141,19 @@ function checkArrivals(result: Record<string, unknown>) {
   // Every late winner was still in flight at the deadline.
   const late = accepted - count("completedInWindow");
   assert(accepted > 0 && late >= 0 && late <= peak);
-  assert.equal(accepted + count("serialCasts"), 24);
+  const serial = count("serialCasts");
+  assert.equal(accepted + serial, 24);
   const accounted = 96000 + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
   const elapsed = result["elapsedMs"];
   // The three phase durations and the total round independently to hundredths.
   assert(typeof elapsed === "number" && Number.isFinite(elapsed));
   assert(Math.abs(elapsed - accounted) <= 4 * 0.005 + 1e-8);
+  const checks = metric("serialReceiptCheckMs");
+  const replay = metric("finalReplayMs");
+  assert(serial === 0 ? checks === 0 : checks > 0);
+  assert(metric("receiptCheckMs") > 0 && replay > 0);
+  const verified = elapsed + metric("postBatchSampleMs") + checks + replay;
+  assert(Math.abs(metric("endToEndMs") - verified) <= 5 * 0.005 + 1e-8);
 }
 
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {

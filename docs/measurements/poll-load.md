@@ -213,11 +213,12 @@ disconnect probes ran outside those intervals.
 ### Run with Linux poll limits
 
 In [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/container.yml)
-choose **Run workflow** and select 8 or 16 distinct ballots. Plain counts
+choose **Run workflow** and select a workload. Plain counts (8 or 16)
 run sequentially. The `-race` choices use three lanes. Choose `8-profile`
 or `16-profile` for a separate sequential run with [admission stage
 timings](#where-admission-time-goes) and [supervisor memory readings](#resource-boundaries).
-Choose `8-uploads` or `16-uploads` for the [concurrent upload probe](#concurrent-uploads).
+Choose `8-uploads` or `16-uploads` for the [concurrent upload probe](#concurrent-uploads),
+or `24-arrivals` for [distinct ballots on a fixed schedule](#independent-arrivals-on-a-growing-history).
 The default is off.
 
 After the image tests, the runner starts one local supervisor
@@ -363,10 +364,14 @@ trying any refused or skipped ballot in a separate serial pass. An
 uncertain reply aborts the trial. A final independent replay checks all
 24 trackers in order, followed by upload and recovery probes.
 
-The overall admission timer and poll counters include the window, drain,
-scheduled receipt checks and serial casts. Verification of serial receipts
-and final replay happen afterward. The full-batch rate includes serial
-completion and cannot measure the offered load alone.
+The admission timer (`elapsedMs`) and poll counters include the window,
+drain, scheduled receipt checks (`receiptCheckMs`) and serial casts.
+The driver then records the cost of sampling the poll (`postBatchSampleMs`),
+checking the remaining receipts in Wasm (`serialReceiptCheckMs`) and
+replaying the final history and checking tracker order (`finalReplayMs`).
+`endToEndMs` runs from the first scheduled slot through those checks.
+It excludes setup and the later probes. The full-batch rate includes
+serial completion and cannot measure the offered load alone.
 
 Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
 

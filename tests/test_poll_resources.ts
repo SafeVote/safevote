@@ -378,6 +378,10 @@ for (const backend of ["sqlite", "postgres"]) {
     serialCasts: 7,
     serialMs: 12000,
     receiptCheckMs: 8500,
+    postBatchSampleMs: 1,
+    serialReceiptCheckMs: 7000,
+    finalReplayMs: 1300,
+    endToEndMs: 125201,
     drainMs: 400,
   };
   function checkArrival(change: Record<string, unknown>) {
@@ -399,7 +403,25 @@ for (const backend of ["sqlite", "postgres"]) {
   }
   checkArrival({});
   checkArrival({ serialMs: 11999.99 }); // Independent hundredth-millisecond rounding.
+  const allScheduled = {
+    sent: 24,
+    skippedFull: 0,
+    skippedLate: 0,
+    completed: 24,
+    completedInWindow: 24,
+    busy503: 0,
+    conflicts409: 0,
+    pending409: 0,
+    stale409: 0,
+    serialCasts: 0,
+    serialMs: 0,
+    receiptCheckMs: 20500,
+    serialReceiptCheckMs: 0,
+    endToEndMs: 118201,
+  };
+  checkArrival(allScheduled);
   for (const change of [
+    { ...allScheduled, serialReceiptCheckMs: 1, endToEndMs: 118202 },
     { sent: 23 },
     { peakInFlight: 4 },
     { peakInFlight: 2 }, // Could never have skipped a slot because all three were full.
@@ -412,6 +434,12 @@ for (const backend of ["sqlite", "postgres"]) {
     { skippedLate: 0.5 },
     { busy503: -1 },
     { receiptCheckMs: NaN },
+    { receiptCheckMs: 0, serialMs: 20500 },
+    { serialReceiptCheckMs: 0, endToEndMs: 118201 },
+    { finalReplayMs: 0, endToEndMs: 123901 },
+    { postBatchSampleMs: -1 },
+    { endToEndMs: 116900 },
+    { endToEndMs: 125202 },
     { serialMs: 12001 },
     { serialMs: 11999 },
     { drainMs: Infinity },

@@ -753,7 +753,9 @@ async function growing(
   const pollCgroup = finishInterval?.();
   if (sampling.mark) await sampling.mark("afterBatch");
   assert(first && current);
+  const serialCheckStart = performance.now();
   if (width === 1) for (const receipt of receipts.slice(scheduled)) await check(receipt);
+  const replayStart = scheduled === receipts.length ? serialCheckStart : performance.now();
   const order = receipts.map(({ ballot }) => ballot.tracker.toString("hex"));
   assert.equal(conflicts.length, pending + staleHead);
   // Each wave fills all lanes until the final drain of width-1 ... 1.
@@ -769,6 +771,7 @@ async function growing(
   );
   assert(!reply.error && reply.status === 0, "Final admission verification failed");
   const accepted = countNewAdmissions(parse(reply.stdout.toString()), opening, latest, order);
+  const verified = performance.now();
   // The same never-admitted bytes now meet a stale head. A previously
   // accepted packet would instead return its original signed history.
   const stale = await send(cast(opening, altered));
@@ -808,6 +811,11 @@ async function growing(
           receiptCheckMs: round(serialStart - verifyStart),
           serialCasts: count - scheduled,
           serialMs: round(start + elapsed - serialStart),
+          // The batch timer and poll counters stop before these driver-side checks.
+          postBatchSampleMs: round(serialCheckStart - start - elapsed),
+          serialReceiptCheckMs: round(replayStart - serialCheckStart),
+          finalReplayMs: round(verified - replayStart),
+          endToEndMs: round(verified - start),
         },
       }),
       ...(width > 1 && {
