@@ -2,8 +2,8 @@ name: Exhaustive model checks
 
 # The CI workflow typechecks, tests and simulates the protocol models on every
 # change. This one visits every reachable state of the small instances, searches
-# for each expected violation and checks the witness proof in Lean's kernel. It
-# takes about an hour, so it runs when a model changes and on request.
+# for each expected violation and checks the witness proof in Lean's kernel.
+# Whole models run in three groups, each with an isolated Veil installation.
 on:
   workflow_dispatch:
   push:
@@ -20,13 +20,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: models-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   verify:
-    name: Every state, each expected violation and the witness proof
+    name: Exhaustive checks for model group ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
+    concurrency:
+      group: models-${{ github.ref }}-${{ matrix.group }}
+      cancel-in-progress: true
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -39,6 +42,7 @@ jobs:
       - name: Install Quint
         run: make specs/node_modules/.safevote-stamp
       - name: Export the witness model to TLA+
+        if: ${{ matrix.group == 3 }}
         working-directory: specs
         run: |
           mkdir -p "$RUNNER_TEMP/tla"
@@ -46,12 +50,17 @@ jobs:
             | awk '/^-+ MODULE /{on=1} on' > "$RUNNER_TEMP/tla/witness.tla"
       # A contributor without Java takes the export from here and commits it.
       - name: Keep the export
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.group == 3 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tla
           path: ${{ runner.temp }}/tla
           if-no-files-found: ignore
+      - name: Check the witness model export
+        if: ${{ !cancelled() && matrix.group == 3 }}
+        working-directory: specs
+        run: |
+          diff -u tla/witness.tla "$RUNNER_TEMP/tla/witness.tla"
       - name: Install the model checker and its Lean toolchain
         if: ${{ !cancelled() }}
         working-directory: specs
@@ -59,11 +68,6 @@ jobs:
           npx quint veil install
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           npx quint veil status
-      - name: Visit every state, find each expected violation and check the proof
+      - name: Verify the assigned models and their expected violations
         if: ${{ !cancelled() }}
-        run: make spec-verify
-      - name: Check the witness model export
-        if: ${{ !cancelled() }}
-        working-directory: specs
-        run: |
-          diff -u tla/witness.tla "$RUNNER_TEMP/tla/witness.tla"
+        run: node specs/check.ts verify --group=${{ matrix.group }}

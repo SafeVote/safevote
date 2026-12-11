@@ -610,6 +610,7 @@ node tests/test_revision_rival.ts
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
+node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
 node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify witness          # one model
@@ -617,6 +618,8 @@ node specs/check.ts verify witness stepRollback  # one step relation of one mode
 ```
 
 `quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 64 exhaustive checks and 55 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+
+The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
 To run individual checks from `specs/`, use
 

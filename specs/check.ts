@@ -4,6 +4,8 @@
    `node specs/check.ts verify` needs the Veil backend, which `npx quint veil install` sets up: it
    visits every reachable state of the small instances, searches for each expected violation and
    checks the witness proof. Seeds, samples and steps are fixed, so a run is repeatable. */
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -698,37 +700,62 @@ const tests = [
   ["witness", "witness"],
   ["witness", "witnessTwoFaulty"],
 ] as const;
-const files = [
-  "frozen-count-handoff",
-  "count-prefix-ack",
-  "count-signer-fence",
-  "guarded-tally",
-  "guarded-canvass",
-  "close-binding",
-  "guarded-close",
-  "guarded-freeze",
-  "reservation-journal",
-  "guardian-exchange",
-  "clock-retention",
-  "admission-window",
-  "primary-loss",
-  "writer-transfer",
-  "retention",
-  "assignment-recovery",
-  "release",
-  "management",
-  "witness",
-  "recording",
-  "freeze",
-  "reissue",
+// Balance whole models across runners. This keeps scenarios, counterexamples
+// and the universal witness proof with the model they exercise.
+const groups: [string[], string[], string[]] = [
+  [
+    "frozen-count-handoff",
+    "count-prefix-ack",
+    "guarded-close",
+    "guardian-exchange",
+    "clock-retention",
+    "reissue",
+    "release",
+  ],
+  [
+    "guarded-tally",
+    "count-signer-fence",
+    "close-binding",
+    "admission-window",
+    "primary-loss",
+    "recording",
+    "assignment-recovery",
+    "management",
+  ],
+  [
+    "witness",
+    "guarded-canvass",
+    "guarded-freeze",
+    "reservation-journal",
+    "freeze",
+    "retention",
+    "writer-transfer",
+  ],
 ];
+const files = groups.flat();
+assert.deepEqual(
+  files.map((file) => file + ".qnt").toSorted(),
+  readdirSync(specs)
+    .filter((file) => file.endsWith(".qnt"))
+    .toSorted(),
+  "assign each Quint model to exactly one group",
+);
+for (const { file } of relations) assert(files.includes(file), "unknown relation model " + file);
+for (const [file] of tests) assert(files.includes(file), "unknown scenario model " + file);
 /** Proved for every value of the constants of `witnessGeneral`, by proofs/witness.lean. */
 const proved = ["oneCertifiedClose", "certifiedPrefixesOrdered", "closeExtendsCertifiedPrefixes"];
 
 const verify = process.argv[2] === "verify";
 /** An optional model name after the mode, and an optional step relation of that model after it:
     only those checks are run. */
-const [only, relation] = process.argv.slice(verify ? 3 : 2);
+const filters = process.argv.slice(verify ? 3 : 2);
+const grouped = verify && filters[0]?.startsWith("--group=");
+const group = grouped
+  ? groups.find((_, i) => filters[0] === "--group=" + String(i + 1))
+  : undefined;
+if (grouped && (!group || filters.length !== 1))
+  throw Error("expected verify --group=1, 2 or 3 alone");
+const [only, relation] = grouped ? [] : filters;
 if (only !== undefined && !files.includes(only))
   throw Error("unknown model " + only + ": expected one of " + files.join(", "));
 if (relation !== undefined && !relations.some((r) => r.file === only && r.step === relation))
@@ -736,6 +763,7 @@ if (relation !== undefined && !relations.some((r) => r.file === only && r.step =
 let failures = 0;
 /** Runs one Quint command and prints one line: whether its output is the expected one. */
 function check(file: string, label: string, args: readonly string[], expected: RegExp): void {
+  if (group && !group.includes(file)) return;
   if (only !== undefined && only !== file) return;
   const started = performance.now();
   const done = spawnSync(process.execPath, [quint, ...args], {
