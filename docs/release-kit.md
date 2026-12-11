@@ -209,6 +209,16 @@ Before Make runs, the worker hashes `libleanshared` and reads the first version 
 
 The worker also snapshots the unpacked WASI SDK and the Lean and Lean VIR source trees under `wasm/` as soon as it prepares them. Before accepting the manifest, it checks the same paths, file SHA-256 values, executable bits and symbolic link targets again. Added files, even those Git ignores, stop the build. Only the two checkouts’ `.git/` directories are excluded. This check compares the working files within each build. The approved kit inventory still covers the original archives and Git packs.
 
+A network-isolated macOS arm64 trial on 11 December 2026 used the
+[worker change](https://github.com/SafeVote/safevote/commit/7f7c5cadc263c79746e21edf2aee040317f94461b6fa67a89c1092483f838af2)
+with [retained source](https://github.com/SafeVote/safevote/commit/3a5da74833c979ee712f15d019306c85af996572c1a997a3e68985bcdac14f4e).
+All 36,290 extracted entries stayed unchanged, including 33,968 regular
+files. Both Wasm modules compiled. The worker verified both receipts and
+the count, then accepted a 44-file manifest with SHA-256
+`7f977cf3d97b118a6b1236aebbf456d9a8b33c46ddff151dda56c79ab25190c1`.
+This trial covered one build of that retained source. Independent
+reproduction requires a second builder.
+
 After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
 
 `--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. Kits with the [optional Veil inputs](#include-the-veil-workspace) add the clock-retention check. To include all the Veil groups, use the following command with a fresh output path.
