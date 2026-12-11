@@ -89,6 +89,50 @@ try {
     assert.equal(calls, 1);
     await assert.rejects(late.prepare(input, "yes", unexpected, shown), cancelled);
 
+    // Terminate a real worker while the signer holds the review. The
+    // transferred buffers are detached. The signer's borrowed statement
+    // remains live until its promise settles, even after the worker exits.
+    let terminateSelected: (() => Promise<number>) | undefined;
+    let borrowed: Uint8Array | undefined;
+    let transferred = 0;
+    const watch = mock.method(
+      Worker.prototype,
+      "postMessage",
+      function (this: Worker, ...args: Parameters<typeof post>) {
+        post.apply(this, args);
+        const job: unknown = args[0];
+        const transfer = args[1];
+        if (!job || typeof job !== "object" || !("kind" in job) || job.kind !== "select") return;
+        assert(Array.isArray(transfer));
+        terminateSelected = () => this.terminate();
+        for (const buffer of transfer) {
+          assert(buffer instanceof ArrayBuffer && buffer.detached);
+          transferred++;
+        }
+      },
+    );
+    try {
+      await assert.rejects(
+        client.prepare(
+          input,
+          "yes",
+          async (statement) => {
+            borrowed = statement;
+            assert(terminateSelected);
+            await terminateSelected();
+            assert(statement.some((byte) => byte !== 0));
+            return poll.sign(1, statement);
+          },
+          shown,
+        ),
+        /session.consumed/,
+      );
+      assert.equal(transferred, 9); // Seven fields, the presentation and the module.
+      assert(borrowed && borrowed.every((byte) => byte === 0));
+    } finally {
+      watch.mock.restore();
+    }
+
     // Declining consumes the review. A signature from a different review of
     // the very same selection cannot finish its independently randomized proof.
     const declined = Error("declined");

@@ -91,6 +91,41 @@ await reading.promise;
 waiting.close();
 releaseRead.resolve(undefined);
 await assert.rejects(result, /retry-unavailable/);
+// Refuse the allocation that combines IV and encrypted bytes. The
+// uncommitted packet leaves an empty slot available for an exact retry.
+{
+  const Bytes = Uint8Array;
+  const original = { ...packet, submission: one };
+  const length = 12 + header + one.length + 16;
+  let stored: Uint8Array<ArrayBuffer> | undefined;
+  const slot = await openRetry(scope, key, async () => ({
+    async access(change) {
+      if (change) {
+        assert("add" in change && !stored);
+        stored = change.add;
+      }
+      return stored;
+    },
+    close() {},
+  }));
+  const denied = new RangeError("allocation denied");
+  try {
+    globalThis.Uint8Array = new Proxy(Bytes, {
+      construct(target, args: [number]) {
+        if (args[0] === length) throw denied;
+        return new target(...args);
+      },
+    });
+    await assert.rejects(slot.save(original), (error) => error === denied);
+  } finally {
+    globalThis.Uint8Array = Bytes;
+  }
+  assert.equal(await slot.read(), undefined);
+  await slot.save(original);
+  assert.deepEqual(await slot.read(), original);
+  slot.close();
+}
+
 // Storage can commit just before the old review closes. A new review must
 // see the committed state even if the old promise has yet to settle.
 for (const pause of ["add", "remove"]) {

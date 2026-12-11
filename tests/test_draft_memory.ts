@@ -39,7 +39,7 @@ function selection(): Extract<Job, { kind: "select" }> {
   };
 }
 
-function finish(): Job {
+function finish(): Extract<Job, { kind: "finish" }> {
   const { pin, code, evidence, signature } = sample;
   return { kind: "finish", fields: [copy(pin), copy(code), copy(evidence), copy(signature)] };
 }
@@ -307,6 +307,40 @@ for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel"]
     else await assert.rejects(w.run(begin()), /wasm-order/);
   }
   await w.spent();
+}
+
+// Exhaust the actual reactor after it accepted a review, with both pins
+// already copied and the refresh proof and signature still on the host.
+{
+  const w = await budgetWorker(true);
+  const job = begin();
+  const peak = job.fields.reduce((total, field) => total + field.length, 0);
+  assert(sample.review.equals(await w.run(job)));
+  const signed = finish();
+  signed.fields[2] = new Uint8Array(16 * mib);
+  await assert.rejects(w.run(signed), /wasm-memory/);
+  await w.spent();
+  await assert.rejects(w.run(finish()), /wasm-order/);
+  w.report("exhaustion during completion", peak);
+}
+
+// Cancellation has no input buffers. Refuse the host copy of the actual
+// terminal reply after Lean has consumed the review, for both terminal jobs.
+for (const action of ["cancel", "finish"]) {
+  const w = await worker();
+  const review = await w.run(begin());
+  assert(sample.review.equals(review));
+  const terminal: Job = action === "finish" ? finish() : { kind: "cancel", fields: [] };
+  const expected = action === "finish" ? sample.submission : Buffer.from("cancelled");
+  const allocation = Error("reply allocation denied");
+  mock.method(Uint8Array.prototype, "slice", function (this: Uint8Array) {
+    assert(expected.equals(this));
+    throw allocation;
+  });
+  await assert.rejects(w.run(terminal), (error) => error === allocation);
+  await w.spent();
+  await assert.rejects(w.run(finish()), /wasm-order/);
+  assert(sample.review.equals(review));
 }
 
 for (const exhaust of [false, true]) {

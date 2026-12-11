@@ -479,22 +479,26 @@ try {
         if (original) Object.defineProperty(document, "hidden", original);
         else Reflect.deleteProperty(document, "hidden");
       }
-      // A worker can disappear mid-finish without sending an error event.
+      // A worker can disappear during finish or cancel without sending an error event.
       // Simulate a completed review followed by silent termination. There
       // must be a deadline and no retry against the same session.
-      const dropped = await PrivateDraft.beginDraft(
-        binary,
-        `onmessage=({data})=>{
+      for (const operation of ["finish", "cancel"]) {
+        const dropped = await PrivateDraft.beginDraft(
+          binary,
+          `onmessage=({data})=>{
           if (data.kind !== 'begin') return self.close();
           const reply=Uint8Array.from(atob('${data.review}'),c=>c.charCodeAt(0));
           postMessage({kind:'begin',reply});
         }`,
-        fresh(),
-        { timeoutMs: 1500 },
-      );
-      if (!dropped.ok) throw Error("missing synthetic review");
-      await rejects(dropped.finish(refresh()), "wasm-timeout");
-      await rejects(dropped.finish(refresh()), "session.consumed");
+          fresh(),
+          { timeoutMs: 1500 },
+        );
+        if (!dropped.ok) throw Error("missing synthetic review");
+        const last = operation === "finish" ? dropped.finish(refresh()) : dropped.cancel();
+        await rejects(last, "wasm-timeout");
+        await rejects(dropped.cancel(), "session.consumed");
+        await rejects(dropped.finish(refresh()), "session.consumed");
+      }
       // A fresh visible session still completes after all interruptions.
       const start = performance.now();
       const first = await review();

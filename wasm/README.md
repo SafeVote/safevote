@@ -127,7 +127,8 @@ its reach. This test module offers no secure erasure or timing guarantee.
   check depends on the hook running. Forced termination can preempt it.
 - [Browser tests](test-draft.ts) compare the tracker, signing bytes and
   candidate with an independently signed fixture. They exercise invalid
-  prefixes and signatures, concurrent calls, lifecycle events and timeouts.
+  prefixes and signatures, concurrent calls, lifecycle events and lost replies
+  on both finish and cancel.
 
 `make holder-test` also runs the [Node worker journey](../tests/test_holder_draft.ts),
 including cancellation while a signature is in flight.
