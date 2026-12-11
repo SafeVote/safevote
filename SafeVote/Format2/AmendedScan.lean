@@ -161,4 +161,187 @@ theorem Trace.registration_eq (t : Trace r table pos ids rows items changes fina
   | ballot _ _ u _ _ ih | replace _ _ _ u _ ih => exact ih.trans (u.registration_eq tag)
   | amend _ _ _ ih | skip _ _ _ _ _ ih => exact ih
 
+private theorem walk_done {goal : Audit.Accounts c styles → List Receipt → Prop}
+    {acc : List Receipt}
+    (ext : ∀ f rs, Trace r table pos ids [] [] [] f rs → goal f (acc.reverse ++ rs)) :
+    (walk r goal c.history.code rfl table pos ids [] [] [] acc ext).map Subtype.val =
+      if ids = r.view.ids then .ok (table, acc.reverse) else .error "amend.chain" := by
+  change Except.map Subtype.val (if all : ids = r.view.ids then
+      Except.ok (⟨(table, acc.reverse), by simpa using ext _ _ (.done all)⟩ :
+        {out : Audit.Accounts c styles × List Receipt // goal out.1 out.2})
+    else .error "amend.chain") = _
+  split <;> rfl
+
+/- A fresh ballot adds no definition amendment. The two independently
+   checked timelines can differ in headers and checkpoint. Earlier roll
+   changes are excluded because their checks depend on the newer size. -/
+private theorem walk_append_ballot {later : Result mode}
+    (epochs : ∀ i, later.epochAt? i = r.epochAt? i)
+    (sameIds : later.view.ids = r.view.ids)
+    (selection : ∀ l h, DefinitionSelection.select later.view l h =
+      DefinitionSelection.select r.view l h)
+    {raw : Bytes} {entry : LogEntry} {item : LockedLog.Earlier}
+    {header : BallotHeader} {epoch : Epoch mode} {kept : List (Cbor.Token × Digest)}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (active : r.epochAt? r.view.ids.length = some epoch)
+    {u : Audit.Updated final header.handle
+      (AmendedAccount.Ballot epoch.checked.election r.view.ids entry item header)}
+    (updated : AmendedAccount.ballot final epoch.checked.election r.view.ids
+      entry item header u.checked.1 = .ok u)
+    (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept)
+    {goal next : Audit.Accounts c styles → List Receipt → Prop}
+    {acc : List Receipt}
+    {ext : ∀ f rs, Trace r table pos ids rows items [] f rs → goal f (acc.reverse ++ rs)}
+    (checked : (walk r goal c.history.code rfl table pos ids rows items [] acc ext).map
+      Subtype.val = .ok (final, reports))
+    (more : ∀ f rs, Trace later table pos ids (rows ++ [raw]) (items ++ [item]) [] f rs →
+      next f (acc.reverse ++ rs)) :
+    (walk later next c.history.code rfl table pos ids (rows ++ [raw]) (items ++ [item]) [] acc
+      more).map Subtype.val =
+        .ok (u.table, reports ++ [⟨pos + rows.length, entry.id, header, kept⟩]) := by
+  induction rows generalizing table pos ids items acc with
+  | nil =>
+    cases items with
+    | cons => cases checked
+    | nil =>
+      rw [walk_done] at checked
+      split at checked
+      · rename_i all
+        subst ids
+        cases checked
+        have kind := (BallotHeader.bind_ok u.checked.1).2.1
+        simp only [List.nil_append, List.length_nil, Nat.add_zero]
+        conv => lhs; arg 2; whnf
+        split
+        · rename_i _ bad
+          cases decoded.symm.trans bad
+        rename_i found read
+        cases Except.ok.inj (decoded.symm.trans read)
+        simp only [kind, dite_true]
+        have now := (epochs _).trans active
+        split
+        · rename_i bad
+          cases now.symm.trans bad
+        rename_i current found
+        cases Option.some.inj (now.symm.trans found)
+        split
+        · rename_i _ bad
+          cases u.checked.1.symm.trans bad
+        rename_i h bound
+        cases Except.ok.inj (u.checked.1.symm.trans bound)
+        split
+        · rename_i _ bad
+          cases updated.symm.trans bad
+        rename_i x accepted
+        cases Except.ok.inj (updated.symm.trans accepted)
+        have retained := (selection _ _).trans selected
+        split
+        · rename_i _ bad
+          cases retained.symm.trans bad
+        rename_i ks result
+        cases Except.ok.inj (retained.symm.trans result)
+        rw [walk_done, ite_eq_left sameIds.symm, List.reverse_cons]
+      · cases checked
+  | cons first rest ih =>
+    conv at checked => lhs; arg 2; whnf
+    conv => lhs; arg 2; whnf
+    rw [List.length_cons, Nat.add_comm rest.length, ← Nat.add_assoc]
+    split at checked
+    · cases checked
+    · rename_i e read
+      split at checked
+      · rename_i ballot
+        simp only [ballot, dite_true]
+        cases items with
+        | nil => cases checked
+        | cons body tail =>
+          dsimp only at checked
+          simp only [List.cons_append]
+          split at checked
+          · cases checked
+          · rename_i current here
+            have now := (epochs _).trans here
+            split
+            · rename_i bad
+              cases now.symm.trans bad
+            rename_i current' found
+            cases Option.some.inj (now.symm.trans found)
+            split at checked
+            · cases checked
+            · split at checked
+              · cases checked
+              · split at checked
+                · cases checked
+                · rename_i ks sel
+                  have retained := (selection _ _).trans sel
+                  split
+                  · rename_i _ bad
+                    cases retained.symm.trans bad
+                  rename_i ks' result
+                  cases Except.ok.inj (retained.symm.trans result)
+                  exact ih checked _
+      · rename_i other
+        simp only [other, dite_false]
+        split at checked
+        · cases checked
+        · rename_i ordinary
+          simp only [ordinary, dite_false]
+          split at checked
+          · rename_i amend
+            simp only [amend, dite_true]
+            exact ih checked _
+          · rename_i skip
+            simp only [skip, dite_false]
+            exact ih checked _
+
+/-- Only the timeline fields used to check earlier ballots and the new
+    candidate must agree. In particular, the signed checkpoints and lists
+    of ballot headers may differ. -/
+structure SameRules (r later : Result mode) : Prop where
+  start : later.start = r.start
+  current : later.view.current = r.view.current
+  ids : later.view.ids = r.view.ids
+  successors : later.view.successors = r.view.successors
+  changes : later.view.changes = r.view.changes
+
+/-- Exact successful scan of a one-ballot extension with no prior roll
+    changes. Definition amendments are allowed. This theorem concerns the
+    account scan only. The caller must authenticate the new timeline,
+    including the note, checkpoint root, row projection and duplicate IDs. -/
+theorem scan_append_ballot {later : Result mode} (same : SameRules r later)
+    {prior : Trace r table 0 [] rows items [] final reports}
+    (scanned : scan r table rows items [] = .ok ⟨(final, reports), prior⟩)
+    {raw : Bytes} {entry : LogEntry} {item : LockedLog.Earlier}
+    {header : BallotHeader} {kept : List (Cbor.Token × Digest)}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (active : r.epochAt? r.view.ids.length = some r.view.current)
+    {u : Audit.Updated final header.handle
+      (AmendedAccount.Ballot r.view.current.checked.election r.view.ids entry item header)}
+    (updated : AmendedAccount.ballot final r.view.current.checked.election r.view.ids
+      entry item header u.checked.1 = .ok u)
+    (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept) :
+    ∃ trace, scan later table (rows ++ [raw]) (items ++ [item]) [] =
+      .ok ⟨(u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]), trace⟩ := by
+  have epochs : ∀ i, later.epochAt? i = r.epochAt? i := by
+    intro i
+    rw [Result.epochAt?, Result.epochAt?, same.start, same.successors]
+  have selection : ∀ l h, DefinitionSelection.select later.view l h =
+      DefinitionSelection.select r.view l h := by
+    intro l h
+    unfold DefinitionSelection.select
+    rw [same.ids, same.current, same.changes]
+  have checked := congrArg (Except.map Subtype.val) scanned
+  have done : (scan later table (rows ++ [raw]) (items ++ [item]) []).map Subtype.val =
+      .ok (u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]) := by
+    simpa only [scan, Nat.zero_add] using
+      walk_append_ballot (next := Trace later table 0 [] (rows ++ [raw]) (items ++ [item]) [])
+        epochs same.ids selection decoded active updated selected checked (fun _ _ t => t)
+  cases h : scan later table (rows ++ [raw]) (items ++ [item]) [] with
+  | error => rw [h] at done; cases done
+  | ok result =>
+    rw [h] at done
+    obtain ⟨out, trace⟩ := result
+    cases Except.ok.inj done
+    exact ⟨trace, rfl⟩
+
 end SafeVote.Format2.AmendedScan

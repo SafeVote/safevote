@@ -135,6 +135,7 @@ import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.Command
 import SafeVote.Format2.PendingRecovery
+import SafeVote.Format2.PendingLimits
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource

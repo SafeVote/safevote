@@ -529,4 +529,27 @@ theorem replay_facts {pin code : Digest} {x : DefinitionWire.Input}
     exact scanned
   next => cases ok
 
+-- The last epoch and the lengths of the two scanned lists follow from
+-- the authenticated definition trace, including a lock at state zero.
+private theorem last_epoch {a code first} {start last : Epoch mode}
+    {ids entries changes out report headers successors}
+    (t : Trace a code first start ids entries changes last out report headers successors) :
+    (start :: successors)[successors.length]? = some last := by
+  induction t with
+  | done => rfl
+  | amend _ _ _ _ ih | header _ _ _ _ _ _ ih | skip _ _ _ _ ih => exact ih
+
+theorem verifyRows_current {pin code : Digest} {x : DefinitionWire.Input}
+    {rows : List RollPrefix.Row} {closed : Bool} {r : Result mode}
+    (verified : verifyRows mode pin code x rows closed = .ok r) :
+    r.epochAt? r.view.ids.length = some r.view.current ∧
+    r.view.changes.length = r.view.ids.length ∧
+    r.view.successors.length = r.view.ids.length := by
+  have ok := (replay_facts verified).2.2.2
+  have trace := scan_trace ok
+  have len := (scan_ok ok).2.2.1
+  have size := congrArg List.length trace.successors_ok.2.1
+  rw [List.length_map, List.length_map, len] at size
+  exact ⟨by rw [← size]; exact last_epoch trace, len, size⟩
+
 end SafeVote.Format2.DefinitionTimeline

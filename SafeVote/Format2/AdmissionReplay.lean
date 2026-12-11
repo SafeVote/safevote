@@ -106,4 +106,24 @@ theorem validate_update (ok : validate v s = .ok c) :
   cases Profile.Checked.pure_ok.mp ok
   exact updated
 
+/-- On a previously verified history without roll changes the candidate
+    gives the exact result of scanning one more ballot. Previous definition
+    amendments may be present. The new timeline must be checked separately
+    and its unchanged rules established before using this equality. -/
+theorem validate_scan_append {later : DefinitionTimeline.Result .test}
+    (verified : AdmissionReport.verify .test pin code x = .ok v)
+    (unchanged : v.changes = []) (same : AmendedScan.SameRules v.timeline later)
+    (accepted : validate v s = .ok c) :
+    ∃ trace, AmendedScan.scan later v.index.table (x.rules.entries ++ [s.entry])
+        (x.ballots ++ [s.body]) [] =
+      .ok ⟨(c.update.table, v.receipts ++
+        [⟨x.rules.entries.length, s.decoded.id, c.header, c.retained⟩]), trace⟩ := by
+  have scanned : ∃ trace, AmendedScan.scan v.timeline v.index.table x.rules.entries
+      x.ballots v.changes = .ok ⟨(v.final, v.receipts), trace⟩ :=
+    ⟨v.trace, (AdmissionReport.verify_computed verified).scanned⟩
+  rw [unchanged] at scanned
+  obtain ⟨_, prior⟩ := scanned
+  exact AmendedScan.scan_append_ballot same prior s.parsed
+    (DefinitionTimeline.verifyRows_current v.replayed).1 (validate_update accepted) c.selected
+
 end SafeVote.Format2.Submission

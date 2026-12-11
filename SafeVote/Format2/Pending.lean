@@ -73,28 +73,14 @@ def Authorized (v : AdmissionReport.Checked .test pin code x) (s : Saved)
       Nonempty (Audit.Updated table h.handle
         (AmendedAccount.Ballot epoch.checked.election ids s.ballot.decoded s.ballot.body h))
 
--- The last epoch and the lengths of the two scanned lists follow from
--- the authenticated definition trace, including a lock at state zero.
-private theorem last_epoch {a code first} {start last : DefinitionTimeline.Epoch .test}
-    {ids entries changes out report headers successors}
-    (t : DefinitionTimeline.Trace a code first start ids entries changes last out report headers successors) :
-    (start :: successors)[successors.length]? = some last := by
-  induction t with
-  | done => rfl
-  | amend _ _ _ _ ih | header _ _ _ _ _ _ ih | skip _ _ _ _ ih => exact ih
-
 private theorem final_view (v : AdmissionReport.Checked .test pin code x) (n : Nat) :
     let r := v.timeline
     r.epochAt? r.view.ids.length = some r.view.current ∧
     atBoundary r n r.view.ids r.view.current =
       {r with view := {r.view with headers := r.view.headers.filter (fun h => h.1 < n)}} := by
-  have ok := (DefinitionTimeline.replay_facts v.replayed).2.2.2
-  have scan := DefinitionTimeline.scan_trace ok
-  have len := (DefinitionTimeline.scan_ok ok).2.2.1
-  have size := congrArg List.length scan.successors_ok.2.1
-  rw [List.length_map, List.length_map, len] at size
+  obtain ⟨active, len, size⟩ := DefinitionTimeline.verifyRows_current v.replayed
   dsimp only [atBoundary, DefinitionTimeline.Result.epochAt?]
-  exact ⟨by rw [← size]; exact last_epoch scan,
+  exact ⟨active,
     by rw [List.take_of_length_le (Nat.le_of_eq len), List.take_of_length_le (Nat.le_of_eq size)]⟩
 
 private theorem no_earlier_change {r : DefinitionTimeline.Result .test} {c : LockedLog.Config}
