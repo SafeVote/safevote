@@ -317,6 +317,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-count-recovery.ts
 	./deploy/test-postgres.sh deploy/postgres/test-count-signer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts
+	./deploy/test-postgres.sh deploy/postgres/test-retained-count.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer.ts
 	./deploy/test-postgres.sh deploy/postgres/test-transfer-refusals.ts

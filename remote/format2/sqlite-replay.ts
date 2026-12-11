@@ -7,7 +7,12 @@ import type { Pins } from "./recording.ts";
 import { inspectPrimary } from "./sqlite-snapshot.ts";
 import { stoppedSQLite } from "./stopped-sqlite.ts";
 
-function snapshot(db: DatabaseSync, pins: Pins): ReplayPrimary {
+/** Bound the stopped rows and check the guarded freeze and binding before
+ * the caller inspects any journal or slot bytes in the same transaction. */
+export function inspectGuardedPrimary(
+  db: DatabaseSync,
+  pins: Pins,
+): Omit<ReplayPrimary, "journal"> {
   db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN");
   if (db.prepare("PRAGMA user_version").get()?.["user_version"] !== 2)
     throw Error("custody-unsupported");
@@ -24,6 +29,11 @@ function snapshot(db: DatabaseSync, pins: Pins): ReplayPrimary {
       AND length(CAST(b.history_digest AS BLOB))=64`,
   ).get(rows.frozen.size, rows.frozen.root);
   if (!binding) throw Error("custody-mismatch");
+  return { rows, ...binding };
+}
+
+function snapshot(db: DatabaseSync, pins: Pins): ReplayPrimary {
+  const primary = inspectGuardedPrimary(db, pins);
   // inspectPrimary bounded every blob in this transaction. Preserve insertion
   // order as the live recorder does, including the two distinct witness rows.
   const journal = statement<{ stage: string; request: Uint8Array; response: Uint8Array }>(
@@ -35,7 +45,7 @@ function snapshot(db: DatabaseSync, pins: Pins): ReplayPrimary {
       if (stage !== closeStages[index]) throw Error("journal-corrupt");
       return { stage, request: Buffer.from(request), response: Buffer.from(response) };
     });
-  return { rows, journal, ...binding };
+  return { ...primary, journal };
 }
 
 export async function replaySqlitePoll(pins: Pins, retainedPath: string): Promise<Buffer> {

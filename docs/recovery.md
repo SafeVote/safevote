@@ -380,6 +380,15 @@ All values except the size and writer name are 64 lowercase hexadecimal characte
 
 The check links the opening to the signed frozen history, compares the number of admissions with the reservation journal and replays the close, guardian evidence and exact signed contest rows. For two confirmed contests out of three it returns `{ confirmed: 2, total: 3, authority: "unknown" }`. A missing checkpoint, unresolved signing grant or disagreement stops the check.
 
+If you have a recorder backup, compare a separate stopped copy with that same independent evidence.
+
+- For **SQLite**, append `--candidate restored.sqlite` to the command above. Apply the same private file and sidecar rules to this copy.
+- For **PostgreSQL**, point `SV_POLL_SOCKET` and `SV_POLL_DATABASE` at the isolated restored database and set `SV_POLL_USER` to the original tenant named in the supervisor record. Run [`node deploy/postgres/check-retained-count.ts`](../deploy/postgres/check-retained-count.ts) with the same seven files. The reader uses one repeatable-read, read-only transaction with row security. It needs no owner privileges or recorder function grants.
+
+The [comparison](../scripts/compare-stopped-recorder.ts) requires the original binding, equal clocks and freeze, no pending reservation and the five exact journal pairs through the guardian responses. It replays each ballot and credential change and compares every checkpoint byte for byte with the retained chain. A missing intermediate copy stops the check even when the final root matches.
+
+A successful comparison adds `"candidate":"matched"` to the report. Authority remains `"unknown"`. Neither comparison changes the evidence, recorder rows, roles or fences. A failure prints no report. Keep the originals and investigate any discrepancy.
+
 This result cannot establish which database login controls the election, reconstruct the missing recorder slots or detect a coordinated rollback of every copy. It supplies no handoff approval. Keep the count paused until the original primary, writer access, independent transfer decision and current evidence can all be checked under the [handoff procedure](#hand-off-a-frozen-count).
 
 ### Authority and signing limits

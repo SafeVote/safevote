@@ -92,14 +92,18 @@ export async function readFrozenPrefix(path: string, pins: Pins): Promise<Prefix
   }
 }
 
+type Visit = (entry: Prefix) => Promise<void>;
+
 /** Inspect a stopped copy without creating SQLite sidecars or updating the journal.
- * A supplied opening pins the exact first packet, including its witness note. */
+ * An optional comparison sees each checked packet in order, one copy at a time.
+ * The whole chain, clock and freeze are confirmed only when this call returns. */
 export function readRetainedSnapshot(
   path: string,
   pins: Pins,
   expectedOpening?: Buffer,
+  visit?: Visit,
 ): Promise<RetainedSnapshot> {
-  return connect(path, pins, undefined, "snapshot", { expectedOpening });
+  return connect(path, pins, undefined, "snapshot", { expectedOpening, visit });
 }
 
 /** Collect an anchored copy from the running journal without taking the poll
@@ -122,7 +126,7 @@ function connect(
   pins: Pins,
   opening: undefined,
   mode: "snapshot" | "live",
-  options: { expectedOpening: Buffer | undefined },
+  options: { expectedOpening: Buffer | undefined; visit?: Visit | undefined },
 ): Promise<RetainedSnapshot>;
 function connect(
   path: string,
@@ -136,7 +140,11 @@ async function connect(
   pins: Pins,
   opening: Buffer | undefined,
   mode: "read" | "write" | "snapshot" | "live",
-  options: { expectedOpening?: Buffer | undefined; maxBytes?: number } = {},
+  options: {
+    expectedOpening?: Buffer | undefined;
+    maxBytes?: number;
+    visit?: Visit | undefined;
+  } = {},
 ): Promise<PrefixStore | RetainedSnapshot> {
   const { expectedOpening, maxBytes = storageLimit } = options;
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > storageLimit)
@@ -329,6 +337,8 @@ async function connect(
           if ("window" in checked && (checked.window !== null) !== scheduled)
             throw Error("invalid-prefix");
           if (!same(checked, row)) throw Error("invalid-prefix");
+          if (mode === "snapshot" && options.visit)
+            await options.visit({ size: row.size, root: row.root, history: Buffer.from(history) });
           if (known && same(known, row) && known.history.equals(history)) found = true;
           prior = {
             size: row.size,

@@ -1,4 +1,4 @@
-// Offline triage only. No login, primary, decision, or signing key is an input.
+// Offline triage only. No live primary, login, transfer decision or signing key.
 import { lstatSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { digest, readStoppedCheckpoint } from "../remote/format2/count-signer-checkpoint.ts";
@@ -10,6 +10,7 @@ import { historyLimit } from "../remote/format2/prefix-delta.ts";
 import { frozenLedgerRow } from "../remote/format2/sqlite-close-custody.ts";
 import { frozenReservationRow } from "../remote/format2/sqlite-custody.ts";
 import { stoppedSQLite } from "../remote/format2/stopped-sqlite.ts";
+import { compareStoppedRecorder, type StoppedInput } from "./compare-stopped-recorder.ts";
 import { readBoundedFile } from "./read-bounded-file.ts";
 
 function trustedScope(path: string) {
@@ -72,7 +73,9 @@ function read<T>(file: ReturnType<typeof stopped>, inspect: (db: DatabaseSync) =
   }
 }
 
-async function check(args: string[]) {
+type Compare = (input: StoppedInput) => ReturnType<typeof readRetainedSnapshot>;
+
+async function check(args: string[], compare?: Compare) {
   const [
     scopeFile,
     openingFile,
@@ -81,9 +84,14 @@ async function check(args: string[]) {
     ledgerFile,
     signerFile,
     checkpointFile,
+    option,
+    candidateFile,
   ] = args;
   if (
-    args.length !== 7 ||
+    !(
+      args.length === 7 ||
+      (!compare && args.length === 9 && option === "--candidate" && candidateFile)
+    ) ||
     !scopeFile ||
     !openingFile ||
     !prefixFile ||
@@ -111,7 +119,13 @@ async function check(args: string[]) {
       ledger: frozenLedgerRow(db, pin).state,
     };
   });
-  const retained = await readRetainedSnapshot(prefix.file, binding.pins, opening);
+  const candidate = candidateFile && stopped(candidateFile);
+  const input = { ...journals, prefix: prefix.file, opening, binding, source: scope.source };
+  const retained = compare
+    ? await compare(input)
+    : candidate
+      ? await compareStoppedRecorder(candidate.uri, input)
+      : await readRetainedSnapshot(prefix.file, binding.pins, opening);
   const report = await verifyRetainedCount(scope, anchor, {
     ...journals,
     retained,
@@ -119,7 +133,9 @@ async function check(args: string[]) {
     opening,
   });
   for (const file of [prefix, reservation, ledger, signer, checkpoint]) file.check();
-  return report;
+  if (!candidate && !compare) return report;
+  if (candidate) candidate.check();
+  return { ...report, candidate: "matched" };
 }
 
 function fail() {
@@ -127,10 +143,13 @@ function fail() {
   process.exitCode = 1;
 }
 
-try {
-  const report = await check(process.argv.slice(2));
-  process.stdout.once("error", fail);
-  process.stdout.write(JSON.stringify(report) + "\n");
-} catch {
-  fail();
+export async function checkRetainedCount(compare?: Compare): Promise<void> {
+  try {
+    const report = await check(process.argv.slice(2), compare);
+    process.stdout.once("error", fail);
+    process.stdout.write(JSON.stringify(report) + "\n");
+  } catch {
+    fail();
+  }
 }
+if (import.meta.main) await checkRetainedCount();

@@ -37,11 +37,12 @@ import {
 } from "../remote/format2/frozen-evidence.ts";
 import { frozenSigner } from "../remote/format2/frozen-signer.ts";
 import { readRetainedSnapshot } from "../remote/format2/prefix.ts";
-import { frame } from "../remote/format2/recording.ts";
+import { checkRecording, frame } from "../remote/format2/recording.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { openTestCountKey } from "../remote/format2/test-count-key.ts";
 import { prepareSignerRecorder, writer } from "./count-signer-recorder.ts";
+import { printNote, readNote } from "./reference/log.ts";
 
 function readRows(file: string) {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -62,12 +63,13 @@ function readRows(file: string) {
   }
 }
 
-function checkCommand(
+async function checkCommand(
   folder: string,
   scope: FrozenScope,
   opening: Buffer,
   confirmed: number,
   total: number,
+  populated: boolean,
 ) {
   const dir = join(folder, "stopped");
   mkdirSync(dir);
@@ -96,6 +98,66 @@ function checkCommand(
     copyFileSync(join(folder, name), join(dir, name));
     chmodSync(join(dir, name), 0o400);
   }
+  // A stopped backup can be checked with the original database absent.
+  // Make all damaged variants before recording the immutable file inventory.
+  const candidate = join(dir, "candidate");
+  copyFileSync(join(folder, "backup"), candidate);
+  chmodSync(candidate, 0o400);
+  const rejected: string[] = [];
+  async function alter(name: string, mutate: string | ((db: DatabaseSync) => Promise<void>)) {
+    const path = join(dir, name);
+    copyFileSync(candidate, path);
+    chmodSync(path, 0o600);
+    const db = new DatabaseSync(path);
+    try {
+      if (typeof mutate === "string") db.exec(mutate);
+      else await mutate(db);
+    } finally {
+      db.close();
+    }
+    chmodSync(path, 0o400);
+    rejected.push(name);
+  }
+  if (populated) {
+    await alter(
+      "slot",
+      "UPDATE slots SET payload=x'00' WHERE position=(SELECT min(position) FROM slots)",
+    );
+    await alter("reissue", "UPDATE slots SET credential=x'00' WHERE length(credential)>0");
+    // A valid alternative note at an intermediate position preserves the
+    // signed tip and every root. Only an exact retained-chain comparison notices.
+    await alter("renewed", async (db) => {
+      const row = db
+        .prepare("SELECT position,payload,note FROM slots ORDER BY position LIMIT 1")
+        .get();
+      assert(
+        row &&
+          typeof row["position"] === "number" &&
+          row["payload"] instanceof Uint8Array &&
+          row["note"] instanceof Uint8Array,
+      );
+      const parsed = readNote(row["note"]);
+      const note = Buffer.from(printNote({ text: parsed.text, lines: parsed.lines.toReversed() }));
+      assert(!note.equals(row["note"]));
+      const next = await checkRecording(pins, opening, Buffer.from(row["payload"]), note);
+      db.prepare("UPDATE slots SET note=? WHERE position=?").run(note, row["position"]);
+      assert.equal(
+        db
+          .prepare("UPDATE history SET history=? WHERE size=? AND root=?")
+          .run(next.history, row["position"] + 1, next.root).changes,
+        1,
+      );
+    });
+  } else {
+    await alter("pending", "INSERT INTO slots SELECT size,x'01',x'',NULL FROM frozen");
+    await alter("unfrozen", "PRAGMA foreign_keys=OFF; DELETE FROM frozen");
+    await alter("wrong-clock", "UPDATE election SET high=1");
+    await alter("wrong-ledger", "UPDATE close_binding SET ledger_id=lower(hex(zeroblob(32)))");
+    await alter("short", "DELETE FROM journal WHERE stage='guardians'");
+    await alter("wrong-request", "UPDATE journal SET request=x'01' WHERE stage='voting'");
+    await alter("wrong-reply", "UPDATE journal SET response=x'01' WHERE stage='canvass'");
+    await alter("extra-stage", "INSERT INTO journal VALUES(1,'counts',x'01',x'01')");
+  }
   const files = () =>
     readdirSync(dir)
       .toSorted()
@@ -114,16 +176,19 @@ function checkCommand(
       [
         "--disable-warning=ExperimentalWarning",
         "scripts/check-retained-count.ts",
-        ...args.map((name) => join(dir, name)),
+        ...args.map((name) => (name === "--candidate" ? name : join(dir, name))),
       ],
       { encoding: "utf8" },
     );
   }
   const args = ["scope", "opening", ...stores];
-  const ok = run(args);
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(ok.stdout, JSON.stringify({ confirmed, total, authority: "unknown" }) + "\n");
-  assert.equal(ok.stderr, "");
+  const matched = run([...args, "--candidate", "candidate"]);
+  assert.equal(matched.status, 0, matched.stderr);
+  assert.equal(
+    matched.stdout,
+    JSON.stringify({ confirmed, total, authority: "unknown", candidate: "matched" }) + "\n",
+  );
+  assert.equal(matched.stderr, "");
   function refuse(inputs: string[]) {
     const bad = run(inputs);
     assert.equal(bad.status, 1);
@@ -133,14 +198,27 @@ function checkCommand(
       "Retained count could not be confirmed. Keep the count paused. Authority unknown.\n",
     );
   }
-  refuse(args.with(0, "wrong"));
-  refuse(args.with(0, "extra"));
-  refuse(args.with(args.length - 1, "missing"));
-  refuse(args.with(args.length - 1, "rival-checkpoint"));
-  refuse([...args, "primary"]);
-  put("signer-journal", "unfinished");
-  refuse(args);
-  rmSync(join(dir, "signer-journal"));
+  for (const name of rejected) refuse([...args, "--candidate", name]);
+  if (!populated) {
+    const ok = run(args);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stdout, JSON.stringify({ confirmed, total, authority: "unknown" }) + "\n");
+    assert.equal(ok.stderr, "");
+    refuse(args.with(0, "wrong"));
+    refuse(args.with(0, "extra"));
+    refuse(args.with(args.length - 1, "missing"));
+    refuse(args.with(args.length - 1, "rival-checkpoint"));
+    refuse([...args, "candidate"]);
+    refuse([...args, "--candidate"]);
+    refuse([...args, "--candidate", "missing"]);
+    refuse([...args.with(args.length - 1, "rival-checkpoint"), "--candidate", "candidate"]);
+    put("candidate-wal", "unfinished");
+    refuse([...args, "--candidate", "candidate"]);
+    rmSync(join(dir, "candidate-wal"));
+    put("signer-journal", "unfinished");
+    refuse(args);
+    rmSync(join(dir, "signer-journal"));
+  }
   assert.deepEqual(files(), before);
 }
 
@@ -392,6 +470,7 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
     // The stopped primary is unavailable. Only independently kept material
     // can be used. Even a successful check cannot return a transfer digest.
     assert(opening);
+    if (fixture === 2 || populated) copyFileSync(path("primary"), path("backup"));
     renameSync(path("primary"), path("offline"));
     const copies = {
       ...admin.snapshot(scope),
@@ -399,7 +478,8 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
       retained: await readRetainedSnapshot(path("prefix"), pins),
       opening,
     };
-    if (fixture === 2) checkCommand(dir, scope, opening, stopAfter, contests);
+    if (fixture === 2 || populated)
+      await checkCommand(dir, scope, opening, stopAfter, contests, populated);
     const anchorNow = original.checkpoint.snapshot();
     assert(anchorNow);
     assert.deepEqual(await verifyRetainedCount(scope, anchorNow, copies), {
