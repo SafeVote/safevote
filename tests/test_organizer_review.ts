@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
+import { es } from "../ui/i18n/locales/es/organizer.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { checkPage } from "./accessibility.ts";
 import { installRegistrationJSON, virtualPasskey } from "./virtual-passkey.ts";
@@ -87,7 +88,9 @@ async function review(run: ReturnType<typeof startReview>) {
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0];
   assert(origin);
-  const page = await browser.newPage();
+  const locale = supplied ? "es-ES" : "en-GB";
+  const words = supplied ? es : en;
+  const page = await browser.newPage({ locale, timezoneId: "America/Los_Angeles" });
   // Chromium exercises its native WebAuthn implementation through CDP.
   // WebKit uses Playwright's virtual authenticator for this browser context.
   if (chosenEngine() === "webkit") await page.context().credentials.install();
@@ -95,7 +98,7 @@ async function review(run: ReturnType<typeof startReview>) {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(new URL(request.url()).pathname));
   await page.goto(origin + "/register");
-  const create = page.getByRole("button", { name: en["welcome.createAccount"], exact: true });
+  const create = page.getByRole("button", { name: words["welcome.createAccount"], exact: true });
   if (chosenEngine() === "webkit") {
     // Exercise the missing API on one fixture even on macOS. Keep the
     // native JSON path for the other fixture wherever the port provides it.
@@ -113,26 +116,27 @@ async function review(run: ReturnType<typeof startReview>) {
       );
     }, supplied);
     if (missing) {
-      await create.click();
-      await page.getByText(en["error.no-passkeys"], { exact: true }).waitFor();
+      await create.press("Enter");
+      await page.getByText(words["error.no-passkeys"], { exact: true }).waitFor();
       assert(!requests.some((path) => path.startsWith("/manage/auth/passkey/")));
       await page.reload();
       await installRegistrationJSON(page);
     }
   }
-  await create.click();
-  const heading = page.getByRole("heading", { name: en["code.title"], exact: true });
+  await create.press("Enter");
+  const heading = page.getByRole("heading", { name: words["code.title"], exact: true });
   const refusal = page.getByRole("alert").filter({ hasText: /\S/ });
   // Fail on the actual refusal instead of timing out on the next screen.
   // Only a known message key is safe to include in the public test log.
   await heading.or(refusal).waitFor();
   if (await refusal.isVisible()) {
     const message = await refusal.textContent();
-    const reason = Object.entries(en).find(
+    const reason = Object.entries(words).find(
       ([key, value]) => key.startsWith("error.") && value === message,
     );
     throw Error("Organizer registration failed (" + (reason?.[0] ?? "unknown") + ")");
   }
+  assert.equal(await page.locator("html").getAttribute("lang"), supplied ? "es" : "en");
   const account = await page.locator("code").innerText();
   assert.match(account, /^[A-Za-z0-9_-]{43}$/);
   child.stdin.write(account + "\n");
@@ -152,14 +156,18 @@ async function review(run: ReturnType<typeof startReview>) {
   // leave the other one visible, without staging a partial proposal.
   await titleField.fill("   ");
   await questionField.fill("é".repeat(129));
-  await propose.click();
+  await propose.press("Enter");
   assert(await titleField.evaluate((field) => field === document.activeElement));
   assert.equal(await titleField.getAttribute("aria-invalid"), "true");
   assert.equal(await questionField.getAttribute("aria-invalid"), "true");
+  const problem = (n: 1 | 2) =>
+    words["form.problems"][n === 1 ? "one" : "other"].replace("{count}", String(n));
+  await page.getByText(problem(2), { exact: true }).first().waitFor();
   await titleField.fill(title);
+  await page.getByText(problem(1), { exact: true }).first().waitFor();
   assert.notEqual(await titleField.getAttribute("aria-invalid"), "true");
   assert.equal(await questionField.getAttribute("aria-invalid"), "true");
-  await propose.click();
+  await propose.press("Enter");
   assert(await questionField.evaluate((field) => field === document.activeElement));
   assert(!requests.includes("/manage/propose"));
   await questionField.fill(question);
@@ -184,7 +192,7 @@ async function review(run: ReturnType<typeof startReview>) {
   assert(!(await timing.isChecked()));
   assert.equal(await page.getByTestId("field.proposal.opens").count(), 0);
   await timing.check();
-  await propose.click();
+  await propose.press("Enter");
   const times = {
     opens: "2030-01-01T00:00:01Z",
     closes: "2030-01-02T00:00:02Z",
@@ -206,13 +214,13 @@ async function review(run: ReturnType<typeof startReview>) {
     await page.getByTestId("field.proposal." + key).fill(time);
   }
   await opens.fill("2030-02-30T00:00:01Z");
-  await propose.click();
+  await propose.press("Enter");
   assert.equal(await opens.getAttribute("aria-invalid"), "true");
   assert(!requests.includes("/manage/propose"));
   await opens.fill(times.opens);
   await checkPage(page, "scheduled election form");
   await capture("organizer");
-  await propose.click();
+  await propose.press("Enter");
   await page.getByTestId("review.approve").waitFor();
   async function compareTerminal() {
     await expectLine(/^Voting and retention times \(UTC\)$/);
@@ -237,8 +245,16 @@ async function review(run: ReturnType<typeof startReview>) {
   await expectLine(/Still waiting for dashboard approval/);
   const panel = page.getByTestId("review.panel");
   await compareTerminal();
-  await panel.getByRole("heading", { name: en["review.schedule"], exact: true }).waitFor();
+  await panel.getByRole("heading", { name: words["review.schedule"], exact: true }).waitFor();
   assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
+  assert.equal(await panel.locator("#review-title").innerText(), title);
+  assert.equal(await panel.locator(".review-question").innerText(), question);
+  assert(
+    (await panel.getByTestId("review.schedule").innerText()).includes(
+      supplied ? "enero" : "January",
+    ),
+  );
+  assert((await panel.getByTestId("review.schedule").innerText()).includes("00:00:01"));
   async function compareVoters() {
     const rows = panel.locator("ol li");
     assert.deepEqual(
@@ -263,13 +279,17 @@ async function review(run: ReturnType<typeof startReview>) {
     },
     { times: 1 },
   );
-  await page.getByTestId("review.approve").click();
-  await page.getByRole("heading", { name: en["review.unconfirmed"], exact: true }).waitFor();
+  const approve = page.getByRole("button", { name: words["review.approveSchedule"] });
+  await approve.press("Enter");
+  await page.getByRole("heading", { name: words["review.unconfirmed"], exact: true }).waitFor();
   assert.equal(approvalStatus, 200);
   assert.equal(await page.getByTestId("review.approved").count(), 0);
   assert.equal(await page.getByTestId("review.approve").count(), 0);
   const beforeReload = requests.length;
-  await page.getByTestId("review.reload").click();
+  const tab = chosenEngine() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  assert(await page.getByTestId("review.reload").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
   await page.getByTestId("review.approved").waitFor();
   if (supplied) await compareVoters();
   const reload = requests.slice(beforeReload);

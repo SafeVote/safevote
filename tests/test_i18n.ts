@@ -12,7 +12,7 @@ import {
   type Tags,
 } from "../ui/i18n/index.ts";
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
-import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
+import { organizerCatalogues } from "../ui/i18n/organizer.ts";
 import { compareCatalogues, compareMessages } from "../ui/i18n/compare.ts";
 import { voterCatalogues, voterInvitation, voterMessages } from "../ui/i18n/voter.ts";
 import { receiptCatalogues, receiptMessages } from "../ui/i18n/receipt.ts";
@@ -146,11 +146,12 @@ const marks = (text: string): string[] =>
 const unpaired = (text: string): boolean =>
   /<\/?[A-Za-z][\w-]*>/.test(text.replace(/<([A-Za-z][\w-]*)>(.*?)<\/\1>/gs, "$2"));
 const multilingual: Record<string, Record<string, Catalogue> & { en: Catalogue }> = {
+  organizer: organizerCatalogues,
   compare: compareCatalogues,
   receipt: receiptCatalogues,
   voter: voterCatalogues,
 };
-const shipped: Record<string, Catalogue> = { organizer: organizerMessages, dev: devMessages };
+const shipped: Record<string, Catalogue> = { dev: devMessages };
 for (const [surface, catalogues] of Object.entries(multilingual)) {
   for (const [locale, catalogue] of Object.entries(catalogues))
     shipped[surface + "-" + locale] = catalogue;

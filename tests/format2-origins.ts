@@ -22,6 +22,7 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { launchBrowser, launchChromium, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, item, parse, textOf } from "./helpers.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
+import { organizerCatalogues } from "../ui/i18n/organizer.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
 import { withLostResponse, voteWithReplacement, checkReceipts } from "./format2-browser-voter.ts";
 
@@ -33,13 +34,20 @@ async function stopPortal(admin: Organizer) {
     admin.server.closeAllConnections();
   });
 }
-async function register(page: Page, origin: string) {
+async function register(page: Page, origin: string, locale: keyof typeof organizerCatalogues) {
   page.setDefaultTimeout(30000);
   await virtualPasskey(page);
   await page.goto(origin);
   await page.bringToFront();
-  await page.getByRole("button", { name: "Create account with a passkey", exact: true }).click();
-  await page.getByRole("heading", { name: "Your elections", exact: true }).waitFor();
+  await page
+    .getByRole("button", {
+      name: organizerCatalogues[locale]["welcome.createAccount"],
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("heading", { name: organizerCatalogues[locale]["list.title"], exact: true })
+    .waitFor();
   const reply = parse(await page.evaluate(async () => (await fetch("/manage/reference")).text()));
   return textOf(fieldsOf(reply)["reference"]);
 }
@@ -117,11 +125,19 @@ async function reviewAction(page: Page, expected: Head, pins: Pins, handle?: str
   await operationPhase(page, "confirm");
 }
 async function scheduleRefusal(page: Page, code: "still-open" | "outside-window") {
-  await page.getByTestId("operation.confirm").click();
+  await page.getByTestId("operation.confirm").press("Enter");
   await operationPhase(page, code);
+  const lang = await page.locator("html").getAttribute("lang");
+  assert(lang === "es" || lang === "en");
+  const words = organizerCatalogues[lang];
+  const problem = page.getByRole("heading", { name: words[`operation.${code}`], exact: true });
+  assert(await problem.evaluate((el) => el === document.activeElement));
   assert.equal(await page.getByTestId("operation.confirm").count(), 0);
   assert.equal(await page.getByTestId("operation.download").count(), 0);
-  await page.getByTestId("operation.refresh").click();
+  await page.keyboard.press("Tab");
+  const refresh = page.getByRole("button", { name: words["operation.refresh"], exact: true });
+  assert(await refresh.evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
   await operationPhase(page, "review");
   await page.getByTestId("operation.review").click();
   await operationPhase(page, "confirm");
@@ -161,10 +177,12 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
     const organizers = await launchChromium(process.env["CHROMIUM"]);
     let closeRoll: (() => Promise<void>) | undefined;
     try {
-      const registrar = await organizers.newPage();
-      const operator = await organizers.newPage();
-      const registerRef = await register(registrar, admin.origin);
-      const closeRef = await register(operator, admin.origin);
+      const locale = voteBeforeReplacement ? "es" : "en";
+      const words = organizerCatalogues[locale];
+      const registrar = await organizers.newPage({ locale });
+      const operator = await organizers.newPage({ locale });
+      const registerRef = await register(registrar, admin.origin, locale);
+      const closeRef = await register(operator, admin.origin, locale);
       assert.notEqual(registerRef, closeRef);
       const authorities = createTestAuthorities();
       const slot = createProposalSlot(admin.origin, registerRef, authorities);
@@ -236,9 +254,7 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
       assert(!shown?.includes(registerRef));
       await checkPage(registrar, "Organizer review");
       assert(await registrar.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await registrar
-        .getByRole("button", { name: "Approve election and voter list", exact: true })
-        .click();
+      await registrar.getByRole("button", { name: words["review.approve"], exact: true }).click();
       await registrar.getByTestId("review.approved").waitFor({ timeout: 10000 });
       assert.deepEqual(staged.approvedScope(), pending.scope);
       // Model a lost reply. The same account can repeat this approval, but a
@@ -466,6 +482,14 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                 await operator.getByTestId("operation.column/" + (i + 1)).textContent(),
                 String(total),
               );
+            const completed = operator.getByTestId("operation.panel");
+            await completed
+              .getByRole("heading", { name: words["operation.done.finish"], exact: true })
+              .waitFor();
+            assert.deepEqual(await completed.locator("bdi").allTextContents(), [
+              input.title,
+              input.question,
+            ]);
             const ballots = itemsOf(report["ballots"]);
             assert.equal(ballots.length, voteBeforeReplacement ? 2 : 1);
             assert.equal(trackers.length, ballots.length);

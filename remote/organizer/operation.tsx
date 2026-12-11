@@ -12,68 +12,11 @@ import {
 } from "solid-js";
 import { Button } from "../../ui/components/button.tsx";
 import { Panel } from "../../ui/components/card.tsx";
-import { createI18n } from "../../ui/i18n/index.ts";
+import { i18n } from "../../ui/i18n/organizer.ts";
 import type { State } from "./logic/operation.ts";
 import type { Operation, Result } from "./operation-port.ts";
 
-const { t } = createI18n(
-  {
-    en: {
-      replace: "Voting key replacement",
-      finish: "Election close and count",
-      "review.replace": "Replace a voter’s key",
-      "review.finish": "Close voting and count ballots",
-      "confirm.replace": "Confirm key replacement",
-      "confirm.finish": "Confirm the close and count",
-      "effect.replace":
-        "The old key will stop working. Earlier ballots from this voter will no longer count. The voter must vote again with the replacement key.",
-      "effect.finish":
-        "Closing permanently stops new ballots and key replacements. SafeVote will count the eligible ballots in the record shown here.",
-      check: "Compare these details with your independent copy before continuing.",
-      definition: "Election definition",
-      code: "Election code",
-      target: "Voter’s public ID",
-      replacement: "New voting key digest",
-      size: "Entries in the reviewed record",
-      root: "Root of the reviewed record",
-      "proceed.replace": "Review key replacement",
-      "proceed.finish": "Review close and count",
-      "submit.replace": "Replace voting key",
-      "submit.finish": "Close voting and count",
-      cancel: "Cancel",
-      working: "Waiting for confirmation…",
-      progress: "Keep this page open while SafeVote checks the result.",
-      "still-open": "Too early to close voting",
-      closeLater:
-        "SafeVote declined the close and count. At or after the scheduled closing time, refresh the assignment and review the latest record before trying again.",
-      "outside-window": "Voting key replacement declined",
-      votingHours:
-        "Keys can only be replaced while voting is open. If voting has not started yet, refresh the assignment when it opens and review the latest record.",
-      stale: "Review out of date",
-      changed:
-        "The election or record has changed. Refresh and review the latest details before deciding again.",
-      forbidden: "This action is unavailable",
-      account: "Check that you’re signed in to the assigned account, then refresh.",
-      refresh: "Refresh assignment",
-      uncertain: "Result unconfirmed",
-      uncertainHelp:
-        "The action may already have taken effect. Retry the same request to check its result. The election and reviewed record will stay the same.",
-      retry: "Retry the same request",
-      "done.replace": "Voting key replaced",
-      "done.finish": "Voting closed and ballots counted",
-      "next.replace":
-        "Ask the voter to vote again using the replacement key. Save the updated election record for verification.",
-      "next.finish":
-        "Save the final record so others can verify the count. A blank ballot counts toward turnout without adding a Yes or No vote.",
-      counted: "Ballots counted",
-      yes: "Yes",
-      no: "No",
-      "download.replace": "Download updated election record",
-      "download.finish": "Download final election record",
-    },
-  },
-  { locale: "en" },
-);
+const { t } = i18n;
 
 interface Props {
   operation: Operation;
@@ -98,7 +41,7 @@ function Details(props: { operation: Operation }): JSX.Element {
       <dl class="operation-details">
         <Show when={props.operation.action === "replace"}>
           <div>
-            <dt>{t("target")}</dt>
+            <dt>{t("operation.target")}</dt>
             <dd>
               <code data-testid="operation.target" dir="ltr">
                 {props.operation.target}
@@ -106,7 +49,7 @@ function Details(props: { operation: Operation }): JSX.Element {
             </dd>
           </div>
           <div>
-            <dt>{t("replacement")}</dt>
+            <dt>{t("operation.replacement")}</dt>
             <dd>
               <code data-testid="operation.replacement" dir="ltr">
                 {props.operation.replacement}
@@ -115,25 +58,25 @@ function Details(props: { operation: Operation }): JSX.Element {
           </div>
         </Show>
         <div>
-          <dt>{t("definition")}</dt>
+          <dt>{t("operation.definition")}</dt>
           <dd>
             <code dir="ltr">{props.operation.definition}</code>
           </dd>
         </div>
         <div>
-          <dt>{t("code")}</dt>
+          <dt>{t("operation.code")}</dt>
           <dd>
             <code dir="ltr">{props.operation.election}</code>
           </dd>
         </div>
         <div>
-          <dt>{t("size")}</dt>
+          <dt>{t("operation.size")}</dt>
           <dd class="operation-size" data-testid="operation.size">
             {props.operation.head.size}
           </dd>
         </div>
         <div>
-          <dt>{t("root")}</dt>
+          <dt>{t("operation.root")}</dt>
           <dd>
             <code data-testid="operation.root" dir="ltr">
               {props.operation.head.root}
@@ -149,15 +92,15 @@ function Totals(props: { result: Extract<Result, { action: "finish" }> }): JSX.E
   return (
     <dl class="operation-totals">
       <div>
-        <dt>{t("counted")}</dt>
+        <dt>{t("operation.counted")}</dt>
         <dd data-testid="operation.total">{props.result.counted}</dd>
       </div>
       <div>
-        <dt>{t("yes")}</dt>
+        <dt>{t("operation.yes")}</dt>
         <dd data-testid="operation.column/1">{props.result.totals[0]}</dd>
       </div>
       <div>
-        <dt>{t("no")}</dt>
+        <dt>{t("operation.no")}</dt>
         <dd data-testid="operation.column/2">{props.result.totals[1]}</dd>
       </div>
     </dl>
@@ -171,8 +114,8 @@ export function OperationPanel(props: Props): JSX.Element {
   const title = () => {
     const step = phase();
     if (step === "review" || step === "confirm" || step === "done")
-      return t(`${step}.${action()}` as const);
-    return t(step);
+      return t(`operation.${step}.${action()}` as const);
+    return t(`operation.${step}` as const);
   };
   const count = () => {
     const result = props.result;
@@ -193,7 +136,7 @@ export function OperationPanel(props: Props): JSX.Element {
     <Panel class="panel operation-panel" data-testid="operation.panel" data-phase={phase()}>
       <section aria-labelledby={id}>
         <Show when={phase() !== "forbidden"}>
-          <p class="eyebrow">{t(action())}</p>
+          <p class="eyebrow">{t(`operation.${action()}` as const)}</p>
         </Show>
         <h2
           id={id}
@@ -207,32 +150,32 @@ export function OperationPanel(props: Props): JSX.Element {
         <Switch>
           <Match when={phase() === "review" || phase() === "confirm"}>
             <p class="operation-effect" id={id + "-effect"}>
-              {t(`effect.${action()}` as const)}
+              {t(`operation.effect.${action()}` as const)}
             </p>
-            <p>{t("check")}</p>
+            <p>{t("operation.check")}</p>
           </Match>
           <Match when={phase() === "working"}>
-            <output>{t("progress")}</output>
+            <output>{t("operation.progress")}</output>
           </Match>
           <Match when={phase() === "still-open"}>
-            <p class="operation-effect">{t("closeLater")}</p>
+            <p class="operation-effect">{t("operation.closeLater")}</p>
           </Match>
           <Match when={phase() === "outside-window"}>
-            <p class="operation-effect">{t("votingHours")}</p>
+            <p class="operation-effect">{t("operation.votingHours")}</p>
           </Match>
           <Match when={phase() === "stale"}>
-            <p class="operation-effect">{t("changed")}</p>
+            <p class="operation-effect">{t("operation.changed")}</p>
           </Match>
           <Match when={phase() === "forbidden"}>
-            <p>{t("account")}</p>
+            <p>{t("operation.account")}</p>
           </Match>
           <Match when={phase() === "uncertain"}>
             <p class="operation-effect" id={id + "-retry"}>
-              {t("uncertainHelp")}
+              {t("operation.uncertainHelp")}
             </p>
           </Match>
           <Match when={phase() === "done"}>
-            <p>{t(`next.${action()}` as const)}</p>
+            <p>{t(`operation.next.${action()}` as const)}</p>
             <Show when={count()} keyed>
               {(result) => <Totals result={result} />}
             </Show>
@@ -245,7 +188,7 @@ export function OperationPanel(props: Props): JSX.Element {
           <Switch>
             <Match when={phase() === "review"}>
               <Button data-testid="operation.review" onClick={() => props.review()}>
-                {t(`proceed.${action()}` as const)}
+                {t(`operation.proceed.${action()}` as const)}
               </Button>
             </Match>
             <Match when={phase() === "confirm"}>
@@ -254,7 +197,7 @@ export function OperationPanel(props: Props): JSX.Element {
                 data-testid="operation.cancel"
                 onClick={() => props.cancel()}
               >
-                {t("cancel")}
+                {t("operation.cancel")}
               </Button>
               <Button
                 variant="destructive"
@@ -262,7 +205,7 @@ export function OperationPanel(props: Props): JSX.Element {
                 aria-describedby={id + "-effect"}
                 onClick={() => props.confirm()}
               >
-                {t(`submit.${action()}` as const)}
+                {t(`operation.submit.${action()}` as const)}
               </Button>
             </Match>
             <Match
@@ -274,7 +217,7 @@ export function OperationPanel(props: Props): JSX.Element {
               }
             >
               <Button data-testid="operation.refresh" onClick={() => props.refresh()}>
-                {t("refresh")}
+                {t("operation.refresh")}
               </Button>
             </Match>
             <Match when={phase() === "uncertain"}>
@@ -283,12 +226,12 @@ export function OperationPanel(props: Props): JSX.Element {
                 aria-describedby={id + "-retry"}
                 onClick={() => props.confirm()}
               >
-                {t("retry")}
+                {t("operation.retry")}
               </Button>
             </Match>
             <Match when={phase() === "done" && props.result?.action === action()}>
               <Button data-testid="operation.download" onClick={() => props.download()}>
-                {t(`download.${action()}` as const)}
+                {t(`operation.download.${action()}` as const)}
               </Button>
             </Match>
           </Switch>

@@ -182,4 +182,56 @@ export const en = {
   "review.reload": "Reload review",
 
   "list.title": "Your elections",
+
+  "operation.replace": "Voting key replacement",
+  "operation.finish": "Election close and count",
+  "operation.review.replace": "Replace a voter’s key",
+  "operation.review.finish": "Close voting and count ballots",
+  "operation.confirm.replace": "Confirm key replacement",
+  "operation.confirm.finish": "Confirm the close and count",
+  "operation.effect.replace":
+    "The old key will stop working. Earlier ballots from this voter will no longer count. The voter must vote again with the replacement key.",
+  "operation.effect.finish":
+    "Closing permanently stops new ballots and key replacements. SafeVote will count the eligible ballots in the record shown here.",
+  "operation.check": "Compare these details with your independent copy before continuing.",
+  "operation.definition": "Election definition",
+  "operation.code": "Election code",
+  "operation.target": "Voter’s public ID",
+  "operation.replacement": "New voting key digest",
+  "operation.size": "Entries in the reviewed record",
+  "operation.root": "Root of the reviewed record",
+  "operation.proceed.replace": "Review key replacement",
+  "operation.proceed.finish": "Review close and count",
+  "operation.submit.replace": "Replace voting key",
+  "operation.submit.finish": "Close voting and count",
+  "operation.cancel": "Cancel",
+  "operation.working": "Waiting for confirmation…",
+  "operation.progress": "Keep this page open while SafeVote checks the result.",
+  "operation.still-open": "Too early to close voting",
+  "operation.closeLater":
+    "SafeVote declined the close and count. At or after the scheduled closing time, refresh the assignment and review the latest record before trying again.",
+  "operation.outside-window": "Voting key replacement declined",
+  "operation.votingHours":
+    "Keys can only be replaced while voting is open. If voting has not started yet, refresh the assignment when it opens and review the latest record.",
+  "operation.stale": "Review out of date",
+  "operation.changed":
+    "The election or record has changed. Refresh and review the latest details before deciding again.",
+  "operation.forbidden": "This action is unavailable",
+  "operation.account": "Check that you’re signed in to the assigned account, then refresh.",
+  "operation.refresh": "Refresh assignment",
+  "operation.uncertain": "Result unconfirmed",
+  "operation.uncertainHelp":
+    "The action may already have taken effect. Retry the same request to check its result. The election and reviewed record will stay the same.",
+  "operation.retry": "Retry the same request",
+  "operation.done.replace": "Voting key replaced",
+  "operation.done.finish": "Voting closed and ballots counted",
+  "operation.next.replace":
+    "Ask the voter to vote again using the replacement key. Save the updated election record for verification.",
+  "operation.next.finish":
+    "Save the final record so others can verify the count. A blank ballot counts toward turnout without adding a Yes or No vote.",
+  "operation.counted": "Ballots counted",
+  "operation.yes": "Yes",
+  "operation.no": "No",
+  "operation.download.replace": "Download updated election record",
+  "operation.download.finish": "Download final election record",
 } as const;

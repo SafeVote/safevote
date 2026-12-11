@@ -5,6 +5,13 @@ import type { SetupState } from "./logic/setup.ts";
 import type { ElectionReview as Review } from "./review-port.ts";
 
 const { t } = i18n;
+// Review the same UTC instant as the terminal, even in a different local zone.
+const inUTC = new Intl.DateTimeFormat(i18n.formatLocale, {
+  dateStyle: "long",
+  timeStyle: "medium",
+  timeZone: "UTC",
+  hourCycle: "h23",
+});
 
 export function SetupView(props: {
   state: SetupState;
@@ -85,12 +92,14 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
             <dl class="review-columns" data-testid="review.schedule">
               <For each={["opens", "closes", "publicUntil", "archiveUntil"] as const}>
                 {(field) => {
-                  const iso = new Date(schedule[field] * 1000).toISOString().replace(".000Z", "Z");
+                  const instant = new Date(schedule[field] * 1000);
+                  const iso = instant.toISOString().replace(".000Z", "Z");
                   return (
                     <div>
                       <dt>{t(`review.${field}` as const)}</dt>
                       <dd>
-                        <time dir="ltr" datetime={iso}>
+                        <div>{inUTC.format(instant)}</div>
+                        <time class="muted" dir="ltr" datetime={iso}>
                           {iso}
                         </time>
                       </dd>
