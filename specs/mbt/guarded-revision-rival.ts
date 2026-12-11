@@ -4,18 +4,14 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import {
-  createCheckpointSigner,
-  signWithCheckpointPorts,
-} from "../../remote/format2/checkpoint.ts";
 import type { Slot } from "../../remote/format2/persistence.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
-import { checkRecording, propose, verifyHead, type Pins } from "../../remote/format2/recording.ts";
-import { createTestSigner } from "../../remote/format2/signing.ts";
+import { checkRecording, type Pins } from "../../remote/format2/recording.ts";
 import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
 import { openPollRecording, type PollBackend } from "../../scripts/dev/poll-recording.ts";
 import { item } from "../../tests/helpers.ts";
-import { revisionInputs, revisionPackets, visible } from "./revision-rival-runner.ts";
+import { checkpointNames, guardedRivalFixture } from "../../tests/guarded-rival-fixture.ts";
+import { visible } from "./revision-rival-runner.ts";
 
 interface Primary extends PollBackend {
   slots(pins: Pins): Promise<Slot[]>;
@@ -38,44 +34,21 @@ export async function replayGuardedRivals(
 }
 
 async function replay(folder: string, connect: () => Primary, first: "a" | "b", cut: Interruption) {
-  const intake = createCheckpointSigner();
-  const witness = createCheckpointSigner();
-  const voting = createTestSigner("record").publicKey;
-  const canvass = createTestSigner("record").publicKey;
-  const fields = revisionInputs(
-    Buffer.concat([intake.publicKey, witness.publicKey, voting, canvass]),
-  );
-  const origin = "log.example/lock";
-  const name = "witness.example/review";
-  const signedAt = 1800000009;
-  const opening = await signWithCheckpointPorts({
-    mode: "test",
-    origin,
-    text: item(fields, 35),
-    intake: { signer: intake, signedAt },
-    witnesses: [{ signer: witness, name, signedAt }],
-  });
-  const { pins, initial, oldTracker, a, b } = revisionPackets(fields, Buffer.from(opening));
-  const head = await verifyHead(pins, initial);
-  assert.equal(head.size, 9);
-  // Lean validates both signed packets against H9. Only the first one
-  // will ever get a checkpoint signature in this election.
-  const [left, right] = await Promise.all([
-    propose(pins, initial, a.submission),
-    propose(pins, initial, b.submission),
-  ]);
-  for (const [candidate, ballot, index] of [
-    [left, a, 6],
-    [right, b, 31],
-  ] as const) {
-    assert.equal(candidate.revision, 2);
-    assert.equal(candidate.position, head.size);
-    assert.equal(candidate.root, head.root);
-    assert.equal(candidate.tracker, ballot.tracker);
-    assert.deepEqual(candidate.checkpoint, item(fields, index));
-  }
-  assert.notEqual(left.tracker, right.tracker);
-  assert(!left.checkpoint.equals(right.checkpoint));
+  const {
+    intake,
+    witness,
+    voting,
+    canvass,
+    signedAt,
+    pins,
+    initial,
+    oldTracker,
+    a,
+    b,
+    head,
+    left,
+    right,
+  } = await guardedRivalFixture();
   const chosen = first === "a" ? a : b;
   const rival = first === "a" ? b : a;
   const expected = first === "a" ? left : right;
@@ -96,8 +69,7 @@ async function replay(folder: string, connect: () => Primary, first: "a" | "b", 
     };
   }
   const keys = {
-    origin,
-    name,
+    ...checkpointNames,
     intake: key("intake"),
     witness: key("witness"),
     now() {

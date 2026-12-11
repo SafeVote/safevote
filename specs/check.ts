@@ -138,6 +138,13 @@ const frozenHandoffSafety = [
   "exactPrefix",
   "activationLast",
 ];
+const frozenLossSafety = [
+  ...frozenHandoffSafety,
+  "separateDecision",
+  "isolatedBeforeApproval",
+  "oneDatabase",
+  "exactRestore",
+];
 const prefixAckSafety = [
   "observedWinners",
   "boundedWinners",
@@ -452,6 +459,30 @@ const relations: Relation[] = [
     holds: without(frozenHandoffSafety, "partialOnly"),
     reaches: ["emptyApproved", "completeApproved"],
     enumerate: ["frozenCountHandoff"],
+  },
+  {
+    file: "frozen-count-handoff",
+    init: "initLoss",
+    step: "stepLoss",
+    holds: frozenLossSafety,
+    simulate: ["frozenPrimaryLoss", 1000, 40],
+    enumerate: ["frozenPrimaryLoss"],
+  },
+  {
+    file: "frozen-count-handoff",
+    init: "initLoss",
+    step: "stepWriterOnly",
+    holds: without(frozenLossSafety, "isolatedBeforeApproval", "oneDatabase"),
+    reaches: ["bothDatabasesUsed"],
+    enumerate: ["frozenPrimaryLoss"],
+  },
+  {
+    file: "frozen-count-handoff",
+    init: "initLoss",
+    step: "stepFrozenHead",
+    holds: without(frozenLossSafety, "exactRestore"),
+    reaches: ["admissionLost", "guardianChanged"],
+    enumerate: ["frozenPrimaryLoss"],
   },
   {
     file: "count-prefix-ack",
@@ -1159,6 +1190,7 @@ const relations: Relation[] = [
 ];
 const tests = [
   ["frozen-count-handoff", "frozenCountHandoff"],
+  ["frozen-count-handoff", "frozenPrimaryLoss"],
   ["count-prefix-ack", "countPrefixAck"],
   ["count-signer-fence", "countSignerFence"],
   ["guarded-tally", "guardedTally"],
@@ -1299,6 +1331,7 @@ for (const [file, main] of relation === undefined ? tests : [])
       "--main",
       main,
       // Run only the new scenarios in modules that also import existing tests.
+      ...(main === "frozenPrimaryLoss" ? ["--match", "^loss.*Test$"] : []),
       ...(main === "admissionSigner" ? ["--match", "^admission.*Test$"] : []),
       ...(main === "canvassSigner" ? ["--match", "^canvass.*Test$"] : []),
       ...(main === "displacementHandoff" ? ["--match", "^replacement.*Test$"] : []),

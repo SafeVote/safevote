@@ -211,3 +211,130 @@ module frozenCountHandoff {
     .then(beginDrain(true)).then(confirmFence).then(fenceReservation)
     .then(authorize(false)).expect(completeApproved)
 }
+
+// Proposed recovery only. The old database disappears just before or after
+// the owner transaction. In both cases the ledger already names B, the
+// signer is fenced and reservations are paused. The old owner is a ghost:
+// no recovery decision can read it. Only an attempted use on return can.
+//
+// One separately authorized destination, one frozen head and two of three
+// rows. The independent authority knows the exact stopped admission slots
+// and acknowledged close journal, in addition to the retained frozen history.
+// A storage fence permanently disables the original database, including for
+// B. Fencing just the old writer A does not provide that guarantee.
+module frozenPrimaryLoss {
+  import frozenCountHandoff.*
+
+  type Image = Missing | Complete | MissingAdmission | ChangedGuardian | OtherSite
+  var db: {
+    lost: bool, owner: Writer, isolated: bool, approvedSite: bool, image: Image,
+    installed: bool, usedHere: bool, usedThere: bool,
+  }
+  action initLoss = all {
+    start(2, 3),
+    db' = { lost: false, owner: A, isolated: false, approvedSite: false, image: Missing,
+      installed: false, usedHere: false, usedThere: false },
+  }
+  action losePrimary = all {
+    not(db.lost), s.ledger == B, s.reservation == Paused, s.signer == Fenced,
+    db' = { ...db, lost: true, owner: s.primary }, s' = { ...s, event: Quiet },
+  }
+  action isolate = all {
+    db.lost, db' = { ...db, isolated: true }, s' = { ...s, event: Quiet },
+  }
+  // Reopening can give a different backup even after authorization or
+  // installation. The outside decision and signer checkpoint do not roll back.
+  action reopen(image: Image, evidence: Evidence): bool = all {
+    db.lost, restart(evidence), db' = { ...db, image: image },
+  }
+  def ready(weak: str): bool = and {
+    db.isolated or weak == "writer", matches(false),
+    db.image == Complete or
+      (weak == "head" and Set(MissingAdmission, ChangedGuardian).contains(db.image)),
+  }
+  // This decision names the replacement site. The original authorization
+  // covered a move within the missing database and cannot substitute for it.
+  action approveSite(weak: str): bool = all {
+    db.lost, s.running, not(db.installed),
+    if (ready(weak)) all { db' = { ...db, approvedSite: true }, s' = { ...s, event: Changed } }
+    else all { db' = db, s' = refused },
+  }
+  action install(weak: str): bool = all {
+    db.lost, s.running, not(db.installed),
+    if (db.approvedSite and ready(weak)) all {
+      db' = { ...db, installed: true }, s' = { ...s, primary: B, event: Changed },
+    } else all { db' = db, s' = refused },
+  }
+  action proceed(weak: str): bool = all {
+    db.installed, s.running,
+    if (not(ready(weak))) all { db' = db, s' = refused }
+    else if (s.signer == Fenced) all { promote(false), db' = db }
+    else if (s.reservation == Paused) all { activate(false, false), db' = db }
+    else all { use(B, false), db' = { ...db, usedHere: true } },
+  }
+  // Original storage comes back with its actual last owner. Can a request
+  // under the same B/1 capability also pass there after using the new site?
+  action returnOriginal = all {
+    s.running, db.usedHere, s' = { ...s, event: Quiet },
+    db' = { ...db, usedThere: db.usedThere or (not(db.isolated) and db.owner == B and
+      s.reservation == Successor and s.signer == Generation1 and matches(false)) },
+  }
+  action recovery(weak: str): bool = any {
+    all { not(db.lost), db' = db, any {
+      drain, confirmFence, fenceReservation, authorize(false), rebind(false), move(false),
+    } },
+    losePrimary, isolate, approveSite(weak), install(weak), proceed(weak), returnOriginal,
+    all { db.lost, db' = db, crash },
+    { nondet image = Set(Missing, Complete, MissingAdmission, ChangedGuardian, OtherSite).oneOf()
+      nondet evidence = Set(Exact, OldCheckpoint, Unavailable, ForkAt(0)).oneOf()
+      reopen(image, evidence) },
+  }
+  action stepLoss = recovery("")
+  action stepWriterOnly = recovery("writer")
+  action stepFrozenHead = recovery("head")
+
+  invariant separateDecision = db.installed implies db.approvedSite
+  invariant isolatedBeforeApproval = db.approvedSite implies db.isolated
+  invariant oneDatabase = not(db.usedThere)
+  invariant exactRestore = db.lost and accepted implies db.image == Complete
+  observation bothDatabasesUsed = db.usedHere and db.usedThere
+  observation admissionLost = s.event == UsedB and db.image == MissingAdmission
+  observation guardianChanged = s.event == UsedB and db.image == ChangedGuardian
+
+  run lossRebound = initLoss.then(all { drain, db' = db }).then(all { confirmFence, db' = db })
+    .then(all { fenceReservation, db' = db }).then(all { authorize(false), db' = db })
+    .then(all { rebind(false), db' = db })
+  run lossBefore = lossRebound.then(losePrimary)
+  run lossAfter = lossRebound.then(all { move(false), db' = db }).then(losePrimary)
+  action stop = all { crash, db' = db }
+  action exactCopy = stop.then(reopen(Complete, Exact))
+  action finishMove(weak: str): bool = proceed(weak).then(proceed(weak)).then(proceed(weak))
+  action resumeCount(weak: str): bool = approveSite(weak).then(install(weak)).then(finishMove(weak))
+  run lossBeforeTest = lossBefore.then(exactCopy).then(approveSite(""))
+    .expect(s.event == Refused).then(isolate).then(install("")).expect(not(db.installed))
+    .then(resumeCount("")).expect(s.event == UsedB and rows == ["first", "second"])
+  run lossAfterTest = lossAfter.then(isolate).then(exactCopy).then(approveSite(""))
+    .then(exactCopy).then(install("")).then(exactCopy).then(finishMove(""))
+    .expect(s.event == UsedB).then(returnOriginal).expect(db.usedHere and not(db.usedThere))
+  run lossSlotTest = lossAfter.then(isolate).then(stop).then(reopen(MissingAdmission, Exact))
+    .then(approveSite("")).expect(s.event == Refused and not(db.approvedSite))
+  run lossChangedTest = lossBefore.then(isolate).then(exactCopy).then(approveSite(""))
+    .then(stop).then(reopen(ChangedGuardian, Exact)).then(install(""))
+    .expect(s.event == Refused and not(db.installed))
+  run lossSiteTest = lossBefore.then(isolate).then(exactCopy).then(approveSite(""))
+    .then(stop).then(reopen(OtherSite, Exact)).then(install(""))
+    .expect(s.event == Refused and not(db.installed))
+  run lossCheckpointTest = lossBefore.then(isolate).then(exactCopy).then(approveSite(""))
+    .then(install("")).then(stop).then(reopen(Complete, OldCheckpoint))
+    .then(proceed("")).expect(s.event == Refused and s.signer == Fenced)
+  run lossRecheckTest = lossAfter.then(isolate).then(exactCopy).then(resumeCount(""))
+    .then(stop).then(reopen(Complete, ForkAt(0))).then(proceed("")).expect(s.event == Refused)
+    .then(exactCopy).then(proceed("")).expect(s.event == UsedB)
+  run lossWriterOnlyTest = lossAfter.then(exactCopy).then(resumeCount("writer"))
+    .then(returnOriginal).expect(bothDatabasesUsed)
+  run lossHeadTest = lossBefore.then(isolate).then(stop).then(reopen(MissingAdmission, Exact))
+    .then(resumeCount("head")).expect(admissionLost)
+  run lossGuardianTest = lossAfter.then(isolate).then(exactCopy).then(approveSite("head"))
+    .then(stop).then(reopen(ChangedGuardian, Exact)).then(install("head"))
+    .then(finishMove("head")).expect(guardianChanged)
+}

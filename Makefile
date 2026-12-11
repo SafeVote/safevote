@@ -182,6 +182,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/clock-retention.ts
 	node specs/mbt/intake-format2.ts
 	node tests/test_revision_rival.ts
+	node tests/test_revision_rival_crash.ts
 	node specs/mbt/reservation-journal.ts
 	node specs/mbt/append-ack.ts
 	node specs/mbt/guarded-freeze.ts
