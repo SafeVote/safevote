@@ -773,8 +773,9 @@ selections are known and distinct. One scan supplies both checks.
 bound the product of options and selections on accepted input. The caps
 are 1,048,576 name pairs per contest and 2,097,152 across the ballot, or
 68,157,440 and 136,314,880 byte pairs respectively. The [compiled
-tests](../tests/AuthenticatedDraft.lean) check 3,905 selection lists
-against direct membership and validity checks. [Key tests](../tests/ChoiceName.lean)
+tests](../tests/AuthenticatedDraft.lean) compare 781 selection lists across
+five canonical layouts with direct membership and validity checks
+(3,905 cases). [Key tests](../tests/ChoiceName.lean)
 cover 39,601 pairs. The [inspected Wasm](measurements/named-choices.md)
 reads all 65 positions even when the first byte differs. Lean proves
 `tokenByte_eq_class` for every byte, so compiled validation can combine
