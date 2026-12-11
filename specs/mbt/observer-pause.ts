@@ -1,4 +1,4 @@
-// Compare the three real durable commits with the observable part of observerPause.
+// Compare the durable interlock and three real SQL commits with the observable part of observerPause.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -78,6 +78,12 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
     "fork",
     ...registers,
   ];
+  const interlock = authority + ".interlock";
+  const initial = read(interlock);
+  const pinned = fieldsOf(parse(initial.toString()));
+  assert.equal(pinned["pause"], null);
+  assert.equal(hash("sha256", initial), item(registers, -1));
+  const sealed = Buffer.from(JSON.stringify({ ...pinned, pause: decision }) + "\n");
   const backup = [desk, reviewer, authority].map((name) => ({ name, bytes: read(name) }));
 
   function stopped(name: string) {
@@ -89,7 +95,7 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
       const body = Buffer.from(row["body"]);
       assert.equal(hash("sha256", body), Buffer.from(row["checksum"]).toString("hex"));
       const fields = fieldsOf(parse(body.toString()));
-      if (name === authority) assert.equal(fields["root"], root);
+      if (name === authority) assert.deepEqual(body, fields["pause"] === null ? initial : sealed);
       else assert.deepEqual(fields["history"], [root]);
       const evidence = fields["pause"];
       if (evidence === null) return false;
@@ -99,25 +105,41 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
       db.close();
     }
   }
+  function locked() {
+    const bytes = read(interlock);
+    if (bytes.equals(initial)) return false;
+    assert.deepEqual(bytes, sealed);
+    return true;
+  }
   const observe = (phase = "idle", event = "", evidence = "") => ({
     phase,
     event,
     evidence,
+    interlock: locked(),
     authority: stopped(authority),
     reviewer: stopped(reviewer),
     desk: stopped(desk),
   });
-  function restore(all = false) {
+  function restore(includeAuthority = false) {
     // Restore a whole stopped test copy, including the absence of a
-    // rollback journal. Leave the independent store untouched by default.
+    // rollback journal. Never overwrite the interlock in a DB restore.
     for (const { name, bytes } of backup) {
-      if (!all && name === authority) continue;
+      if (!includeAuthority && name === authority) continue;
       rmSync(join(cwd, name + "-journal"), { force: true });
       writeFileSync(join(cwd, name), bytes);
     }
     return observe();
   }
-  function interrupt(phase: "verified" | "filed" | "copied", status: number) {
+  function loseInterlock() {
+    // Restore an earlier valid ACTIVE file. A missing file would fail closed.
+    writeFileSync(join(cwd, interlock), initial);
+    return observe();
+  }
+  function reset() {
+    restore(true);
+    assert.deepEqual(loseInterlock(), open);
+  }
+  function interrupt(phase: "verified" | "stopped" | "filed" | "copied", status: number) {
     const driver = join(import.meta.dirname, "..", "..", "tests", "observer-pause-crash.py");
     const result = spawnSync("python3", ["-IB", driver, phase, ...pause], {
       cwd,
@@ -142,15 +164,18 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
 
   // Equal prefixes share measurements. The phases name the forced exits.
   // Ghost history and a publisher's remembered answer are not stored fields.
+  let states = 0;
   function compare(name: string, actual: ReturnType<typeof observe>[]) {
     const expected = trace(cwd, "observer-pause", "observerPause", name + "Test").map((state) => ({
       phase: state["phase"],
       event: state["event"],
       evidence: state["evidence"],
+      interlock: state["interlock"],
       authority: state["authority"],
       reviewer: state["reviewer"],
       desk: state["desk"],
     }));
+    states += expected.length;
     if (name === "cached") {
       // Only the weakened model can reuse the successful preflight.
       assert.deepEqual(item(expected, -1), {
@@ -175,7 +200,13 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
   const verified = interrupt("verified", 46);
   compare("earlyCrash", [open, verified, observe(), publish("early.json")]);
 
-  assert.deepEqual(restore(true), open);
+  reset();
+  const sealedOnly = interrupt("stopped", 49);
+  const interrupted = [open, verified, sealedOnly, observe()];
+  compare("interlock", [...interrupted, refuse(handout), refuse(advance)]);
+  compare("lostInterlock", [...interrupted, loseInterlock(), publish("lost.json")]);
+
+  reset();
   run(
     ["check-register", ...first, ...registers],
     undefined,
@@ -184,22 +215,48 @@ export function replayPause(cwd: string, old: string[], current: string[], run: 
   const checked = observe();
   const filed = interrupt("filed", 47);
   const afterStop = [filed, observe(), refuse(handout)];
-  compare("interrupted", [open, verified, ...afterStop]);
-  for (const name of ["recheck", "cached"]) compare(name, [open, checked, verified, ...afterStop]);
+  compare("interrupted", [open, verified, sealedOnly, ...afterStop, refuse(pause)]);
+  for (const name of ["recheck", "cached"])
+    compare(name, [open, checked, verified, sealedOnly, ...afterStop]);
 
-  assert.deepEqual(restore(true), open);
+  reset();
   const copied = interrupt("copied", 48);
-  compare("betweenCopies", [open, verified, filed, copied, observe(), restore(), refuse(advance)]);
+  compare("betweenCopies", [
+    open,
+    verified,
+    sealedOnly,
+    filed,
+    copied,
+    observe(),
+    restore(),
+    refuse(advance),
+  ]);
 
-  assert.deepEqual(restore(true), open);
+  reset();
+  assert.deepEqual(interrupt("stopped", 49), sealedOnly);
+  // Both inputs still verify. Substituting another real signature gives a
+  // different report. Only the original exact decision may finish the stop.
+  const alternative = pause.with(pause.indexOf("second"), "resigned");
+  run(
+    ["compare", ...alternative.slice(1, -registers.length)],
+    undefined,
+    JSON.stringify({ ...decision, firstSha256: digest("resigned") }),
+  );
+  const different = refuse(alternative);
   run(pause, desk, JSON.stringify(decision));
-  const paused = [open, verified, filed, copied, observe()];
+  compare("resumed", [...interrupted, different, filed, copied, observe()]);
+
+  reset();
+  run(pause, desk, JSON.stringify(decision));
+  const paused = [open, verified, sealedOnly, filed, copied, observe()];
   compare("restored", [...paused, restore(), refuse(handout), restore(), refuse(advance)]);
-  // Deliberately violate the independent-retention assumption. All original
-  // pins still match, so the real command can issue the old approval again.
-  compare("rollback", [...paused, restore(true), publish("rollback.json")]);
+  const databases = restore(true);
+  compare("sqlRollback", [...paused, databases, refuse(handout)]);
+  // Roll back the interlock too. All pins still match and the old handout
+  // can be issued again, just as in the model's weakened control.
+  compare("rollback", [...paused, databases, loseInterlock(), publish("rollback.json")]);
   run(advance, desk, `Advanced register to revision 2 with SHA-256 ${decision.firstSha256}.`);
   console.log(
-    "observer pause: nine Quint traces, three process exits and signed CLI checks passed",
+    `observer pause: 13 Quint traces (${states} states), four crash boundaries and signed CLI checks passed`,
   );
 }

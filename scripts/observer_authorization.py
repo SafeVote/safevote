@@ -186,7 +186,8 @@ def main(argv):
     for command in (initialize, advance, pause, check_register, distribute):
         command.add_argument("--register", required=True)
         command.add_argument("--reviewer", required=True)
-        command.add_argument("--pause-store", required=True)
+        command.add_argument("--pause-store", required=True,
+                             help="private pause database with its required .interlock sibling")
         if command is not initialize:
             command.add_argument("--pause-id", required=True, help="independently retained pause ID")
     advance.add_argument("--next-digest", required=True, help="independently reviewed successor SHA-256")

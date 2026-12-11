@@ -179,7 +179,9 @@ SQLite 3.37 or later.
 - `REGISTER` holds the distributor’s approval history.
 - `REVIEWER` holds the reviewer’s copy of that history.
 - `PAUSE_STORE` records an irreversible stop for that pair and the signed
-  first approval. Protect it independently of both register backups.
+  first approval. The command also reserves `$PAUSE_STORE.interlock` in
+  the same directory to stop distribution before the database commits.
+  Protect both files independently of the register backups.
 
 Agree on all three paths independently of the submitted files. The
 command runs as the owner of all three directories. Separate directories
@@ -187,8 +189,11 @@ let you rehearse different recovery procedures. They do not enforce
 separate custody or protect against someone controlling that account.
 
 For a new sequence only, authenticate the first signed approval and its
-digest independently. Initialize all three files once. The command refuses
-existing files and cannot upgrade a register from an earlier rehearsal.
+digest independently. Initialize the three databases and the interlock
+once. All four paths must be unused. Older pause records cannot be
+upgraded by copying or adding a file. If initialization is interrupted,
+keep the files and suspend distribution. Never recreate a missing file
+to continue an existing sequence.
 
 ```sh
 python3 -IB scripts/observer_authorization.py initialize \
@@ -224,11 +229,12 @@ trusted pins too.
 
 ## Make a checked distribution copy
 
-Every `distribute` call requires all three files, the original pause ID,
+Every `distribute` call requires all four files, the original pause ID,
 the independently confirmed current revision and digest, and a fresh
 output path. The command compares the complete approval histories and
-checks the pause record again. It holds all three read locks until it has
-written the exact signed approval.
+requires both the pause record and interlock to match the original active
+state. It holds all three database read locks until it has written the
+exact signed approval.
 
 ```sh
 python3 -IB scripts/observer_authorization.py distribute \
@@ -264,18 +270,25 @@ python3 -IB scripts/observer_authorization.py pause \
 ```
 
 A verified `signed-disagreement` or `same-statement` from a recorded
-prior permanently blocks advances and handouts from this pair. The stop
-commits first to the pause record, then to the reviewer’s register, then
-to the distributor’s. Identical approvals or invalid inputs leave all
-three files unchanged.
+prior permanently blocks advances and handouts from this pair. Identical
+approvals and invalid inputs leave all four files unchanged.
 
-If interrupted before the first commit, the stop may be lost. Keep
-distribution suspended even if a subsequent check succeeds. After the
-first commit the stop holds even if neither register changed. If only
-one register advanced, the mismatched histories also block distribution.
-A lost reply cannot tell you which commits succeeded.
+The command takes an exclusive lock on the pause database, so a handout
+already holding a read lock finishes first. It writes the verified decision
+to a private file, syncs it, atomically replaces the interlock and syncs the
+directory. **Distribution is durably stopped at that point**, even if the
+command exits before its first database commit. It then commits the pause
+database, the reviewer’s register and the distributor’s register, in that
+order. Only then does it return the comparison report.
 
-To check the three files without issuing a handout, supply the latest
+If the reply is lost, **keep distribution suspended**. An interruption
+before the interlock is durable can leave all four files active. Repeat
+`pause` with the same signed evidence in the same order. If the interlock
+alone recorded the stop, this can finish the database writes. Once the
+pause database has committed, the command refuses another pause. Neither
+a refusal nor a successful register check clears an incident.
+
+To check the four files without issuing a handout, supply the latest
 signed approval, revision and digest retained independently by the reviewer.
 
 ```sh
@@ -288,11 +301,12 @@ python3 -IB scripts/observer_authorization.py check-register \
 
 A match applies only at the time of the check. A missing, damaged,
 mismatched or paused file stops distribution. On any uncertainty
-keep distribution stopped. Never recreate the files or restore the pause
-record to clear a stop. The pause ID cannot detect a rollback to the
-original unpaused record if the registers also lose the stop. The pause
-record does not track the latest approval revision. No local check can
-detect a withheld approval or recall an earlier handout.
+keep distribution stopped. Never replace the interlock or restore the
+pause record to clear a stop. The pause ID cannot detect a rollback of
+every file that recorded the stop. Until the first database commit, the
+interlock alone holds that evidence. Neither pause file tracks the latest
+approval revision. No local check can detect a withheld approval or
+recall an earlier handout.
 
 ## Keep delivery separate
 

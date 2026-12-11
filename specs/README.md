@@ -73,7 +73,7 @@ Each file describes its assumptions. The models include the following failures.
 | accessWithdrawal | A supervisor can stop after either of the first two commits. Both local files can return to an earlier assignment or a different assignment at the same serial. |
 | observerReview | Another reviewer may advance the register first. The office can issue competing approvals or withhold one. A restart loses an unrecorded review. |
 | observerDistribution | The distributor can repeatedly restore an older copy. A crash can separate the two commits. The reviewer keeps the first commit independently. |
-| observerPause | A reviewer can crash before any of three commits. A publisher may have an earlier answer. The two local copies can roll back together. |
+| observerPause | A reviewer can crash around the durable interlock and three database commits. A publisher may have an earlier answer. The database copies can roll back together. |
 | rosterBinding | A crash can separate the two commits. Access or the issuer can be withdrawn. The organizer can lose the marker or restore its entire journal. |
 | rosterEnrollment | The process can stop between commits or before dispatch. A roster correction, key withdrawal or restored local journal can block the caller. |
 | rosterRecovery | A signed approval may outlive a key or roster change. The local journal may lag or return to its initial state. A control also rolls back the independent checkpoint. |
@@ -350,24 +350,27 @@ the exhaustive checks and both weaker rules.
 An office signature still verifies after a pause at the same revision.
 The [pause model](observer-pause.qnt) assumes a separate authority outside
 both register backups. The [local rehearsal](../docs/observer-notices.md#pause-distribution-and-check-recovery)
-uses a third SQLite file pinned to the register pair and its original signed
-approval. That approval binds the election, office, observer and source.
+keeps the authority database and its interlock outside both registers.
+The original approval binds the election, office, observer and source.
 
-The reviewer records a verified stop there **before** updating either
-register. Handout and advance require a fresh check of the pinned file
-under lock through publication or both register commits. Missing or
-wrong-scope evidence blocks both.
-`noUseAfterStop` requires both operations to remain blocked after the first
-durable stop, even after repeated restores.
+The reviewer records the verified decision in the interlock first, under
+the exclusive authority lock. It replaces the file, syncs the directory
+and then commits the authority, reviewer and distributor databases in order.
+Handout and advance hold the shared lock and require both authority records
+to agree that distribution remains open. `noUseAfterStop` requires both
+operations to stay blocked from the first durable stop.
 
-A crash before that first commit can lose the decision (`beforeCommit`).
-A cached answer can predate a stop. Restoring the authority as well can
-make even a live check report the old state. The model fixes one valid
-signed approval and checks permission to advance only. It assumes reliable
-locking and authenticated answers. Separate local directories alone cannot
-establish independent custody or recover a lost stop.
+The [signed replay](mbt/observer-pause.ts) covers 85 states across 13 traces.
+It interrupts the process at four points. An interruption after the durable
+replacement but before the authority commit leaves only one copy of the stop.
+The identical verified decision can finish that commit. Even restoring all
+three databases still blocks issuance if the interlock survives.
+The controls show what can go wrong before the first durable event
+(`beforeCommit`), with a cached answer, or if every record of the stop
+rolls back. The model assumes authenticated answers and reliable locking.
+Independent custody remains open.
 
-Run `node specs/check.ts observer-pause` for nine scenarios and simulation,
+Run `node specs/check.ts observer-pause` for 13 scenarios and simulation,
 then `node specs/check.ts verify observer-pause` for the exhaustive checks.
 
 ### Consuming a signed roster approval
@@ -1002,9 +1005,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `observerDistribution` | `step` | 34 | All 5 |
 | `observerDistribution` | `stepLocal` | 67 | `checkedWrite`, `exactCopy` |
 | `observerDistribution` | `stepRollback` | 91 | `checkedWrite`, `exactCopy`, `bothRequired` |
-| `observerPause` | `step` | 30 | All 4 |
-| `observerPause` | `stepCached` | 36 | `localChecks`, `stopSurvives` |
-| `observerPause` | `stepRollback` | 38 | `localChecks`, `liveCheck` |
+| `observerPause` | `step` | 36 | All 4 |
+| `observerPause` | `stepCached` | 44 | `localChecks`, `stopSurvives` |
+| `observerPause` | `stepRollback` | 56 | `localChecks`, `liveCheck` |
 | `rosterBinding` | `step` | 347 | All 6 |
 | `rosterBinding` | `stepLocal` | 363 | All except `terminal` |
 | `rosterBinding` | `stepRollback` | 1,119 | All except `singleBinding` and `terminal` |
@@ -1320,16 +1323,16 @@ reopening.
 
 The [pause replay](mbt/observer-pause.ts) runs with
 `node tests/test_observer_authorization.ts --pause-model`. It compares the
-three durable stop flags and command outcomes across 49 states in nine
+four durable stop flags and command outcomes across 85 states in 13
 traces, sharing observations for common prefixes. A [test driver](../tests/observer-pause-crash.py)
-exits before the first commit, after the independent commit and after the
-reviewer’s commit. Fresh readers check the exact disagreement in each
+exits before the interlock, after syncing it but before the database
+commit, after the authority commit and after the reviewer’s commit. Fresh readers check the exact disagreement in each
 paused file. Restoring both registers still blocks distribution and advance.
 
 The model’s ghost history and cached answer stay symbolic. The real command
 rechecks after a successful preflight and refuses the handout allowed by
-`cachedTest`. A crash before the first commit or a rollback of all three
-files really does allow the original signed handout again.
+`cachedTest`. A crash before the interlock or restoration of every file
+that recorded the stop permits the original signed handout again.
 
 The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
 

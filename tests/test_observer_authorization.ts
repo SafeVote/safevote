@@ -73,8 +73,10 @@ function run(args: string[], output = "refused", message?: string) {
   const writes = creates || changesRegister || args[0] === "initialize";
   const outputs = [output];
   if (writes && !creates) outputs.push(item(args, args.indexOf("--reviewer") + 1));
-  if (args[0] === "initialize" || args[0] === "pause")
-    outputs.push(item(args, args.indexOf("--pause-store") + 1));
+  if (args[0] === "initialize" || args[0] === "pause") {
+    const authority = item(args, args.indexOf("--pause-store") + 1);
+    outputs.push(authority, authority + ".interlock");
+  }
   const destination = creates ? ["--output", output] : [];
   const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
@@ -98,9 +100,16 @@ function run(args: string[], output = "refused", message?: string) {
     if (writes)
       for (const file of outputs) assert.equal(lstatSync(join(cwd, file)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
+  // A successful retry can remove the interrupted authority's rollback journal.
+  // Never allow a new journal, or any changes on refusal.
+  const recovered =
+    args[0] === "pause" ? item(args, args.indexOf("--pause-store") + 1) + "-journal" : undefined;
   assert.deepEqual(
     inventory().filter((entry) => !message || !writes || !outputs.includes(entry.name)),
-    before.filter((entry) => !message || !changesRegister || !outputs.includes(entry.name)),
+    before.filter(
+      (entry) =>
+        !message || !changesRegister || (!outputs.includes(entry.name) && entry.name !== recovered),
+    ),
   );
   return reply.stdout;
 }

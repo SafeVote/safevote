@@ -30,6 +30,18 @@ def child(mode, path, pin):
                 if "locked" in str(exc):
                     os._exit(41)
                 raise
+    elif mode == "before-rename":
+        with patch.object(os, "replace", lambda *_: os._exit(44)):
+            store.pause(*args)
+    elif mode == "after-sync":
+        stop = store._stop
+
+        def before_update(*a):
+            stop(*a)
+            os._exit(45)
+
+        with patch.object(store, "_stop", before_update):
+            store.pause(*args)
     elif mode == "interrupt":
         locked = store._locked
 
@@ -57,6 +69,7 @@ class PauseTests(unittest.TestCase):
         self.path = Path(directory.name) / "pause ?#.sqlite"
         self.pin = store.create(self.path, PAIR, ROOT)
         self.scope = self.path, self.pin, PAIR, ROOT
+        self.interlock = Path(str(self.path) + ".interlock")
 
     def refused(self, *args):
         with self.assertRaises((ValueError, OSError, sqlite3.Error)):
@@ -89,8 +102,48 @@ class PauseTests(unittest.TestCase):
         self.path.unlink()
         self.refused(*self.scope)
         self.assertFalse(self.path.exists())
+        with self.assertRaises(FileExistsError):
+            store.create(self.path, PAIR, ROOT)
+        self.assertFalse(self.path.exists())
+        self.interlock.unlink()
         store.create(self.path, PAIR, ROOT)
         self.refused(*self.scope)
+
+    def test_interlock_required_and_bound_to_original_authority(self):
+        self.assertEqual(self.interlock.stat().st_mode & 0o777, 0o600)
+        original = self.interlock.read_bytes()
+        self.assertEqual(hashlib.sha256(original).hexdigest(), self.pin)
+        self.interlock.unlink()
+        self.refused(*self.scope)
+        with self.assertRaises(FileExistsError):
+            store.create(self.path, PAIR, ROOT)
+        self.assertFalse(self.interlock.exists())
+        other = self.path.with_name("new")
+        store.create(other, PAIR, ROOT)
+        foreign = Path(str(other) + ".interlock")
+        for data in (b"", original + b"x", foreign.read_bytes(), b"x" * 2049):
+            self.interlock.write_bytes(data)
+            self.interlock.chmod(0o600)
+            self.refused(*self.scope)
+            self.assertEqual(self.interlock.read_bytes(), data)
+        self.interlock.write_bytes(original)
+        self.interlock.chmod(0o644)
+        self.refused(*self.scope)
+        self.interlock.chmod(0o600)
+        alias = self.path.with_name("alias")
+        os.link(self.interlock, alias)
+        self.refused(*self.scope)
+        self.interlock.unlink()
+        self.interlock.symlink_to(alias)
+        self.refused(*self.scope)
+
+    def test_no_implicit_upgrade(self):
+        legacy = self.interlock.read_bytes().replace(b"pause-v2", b"pause-v1")
+        checksum = hashlib.sha256(legacy).digest()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE observer_pause SET body=?,checksum=?", (legacy, checksum))
+        self.interlock.write_bytes(legacy)
+        self.refused(self.path, checksum.hex(), PAIR, ROOT)
 
     def test_private_paths(self):
         alias = self.path.with_name("alias")
@@ -141,28 +194,78 @@ class PauseTests(unittest.TestCase):
     def test_shared_lock_until_release(self):
         with store.active(*self.scope):
             self.process("race", 41)
+            self.assertEqual(hashlib.sha256(self.interlock.read_bytes()).hexdigest(), self.pin)
+        store.pause(*self.scope, CONFLICT)
+        self.refused(*self.scope)
+
+    def test_before_installation_is_unacknowledged(self):
+        self.process("before-rename", 44)
+        with store.active(*self.scope):
+            pass
+        # A leftover private temporary file is not an accepted stop.
+        store.pause(*self.scope, CONFLICT)
+        self.refused(*self.scope)
+
+    def test_directory_sync_required_before_commit(self):
+        # The rename is visible but unacknowledged after a directory sync error.
+        # An identical retry must sync it successfully before the SQL write.
+        sync = os.fsync
+        def fail_directory(fd):
+            if os.path.samestat(os.fstat(fd), self.path.parent.stat()):
+                raise OSError("directory sync failed")
+            sync(fd)
+
+        with patch.object(os, "fsync", fail_directory):
+            for _ in range(2):
+                with self.assertRaisesRegex(OSError, "directory sync"):
+                    store.pause(*self.scope, CONFLICT)
+                with closing(sqlite3.connect(self.path)) as db:
+                    body, = db.execute("SELECT body FROM observer_pause").fetchone()
+                self.assertIsNone(json.loads(body)["pause"])
+                self.assertEqual(json.loads(self.interlock.read_bytes())["pause"], CONFLICT)
         store.pause(*self.scope, CONFLICT)
         self.refused(*self.scope)
 
     def test_interrupted_stop_and_lost_reply(self):
+        self.process("after-sync", 45)
+        stopped = self.interlock.read_bytes()
+        self.assertEqual(json.loads(stopped)["pause"], CONFLICT)
+        with self.assertRaises(ValueError):
+            with store.active(*self.scope):
+                self.fail("published after the durable stop")
+        with self.assertRaises(ValueError):
+            store.pause(*self.scope, {**CONFLICT, "secondSha256": "e" * 64})
+        self.assertEqual(self.interlock.read_bytes(), stopped)
+        # Lose the exact retry after the SQLite update but before its commit.
         self.process("interrupt", 42)
-        with store.active(*self.scope):
-            pass
+        with closing(sqlite3.connect(self.path)) as db:
+            body, = db.execute("SELECT body FROM observer_pause").fetchone()
+        self.assertIsNone(json.loads(body)["pause"])
+        with self.assertRaises(ValueError):
+            with store.active(*self.scope):
+                self.fail("published after the lost commit")
         self.process("lost-reply", 43)
         with closing(sqlite3.connect(self.path)) as db:
             body, checksum = db.execute("SELECT body,checksum FROM observer_pause").fetchone()
-        self.assertEqual(json.loads(body)["pause"], CONFLICT)
+        self.assertEqual(body, stopped)
         self.assertEqual(hashlib.sha256(body).digest(), checksum)
         self.refused(*self.scope)
         self.refused(self.path, checksum.hex(), PAIR, ROOT)
 
-    def test_restoring_the_authority_loses_the_stop(self):
-        # The original active image still has the correct pin. Custody of this
-        # third file must be independent of both local register backups.
+    def test_interlock_rollback_requires_sql_rollback_too(self):
         original = self.path.read_bytes()
+        active = self.interlock.read_bytes()
         store.pause(*self.scope, CONFLICT)
+        stopped = self.interlock.read_bytes()
+        self.interlock.write_bytes(active)
         self.refused(*self.scope)
+        self.interlock.write_bytes(stopped)
         self.path.write_bytes(original)
+        with self.assertRaises(ValueError):
+            with store.active(*self.scope):
+                self.fail("published after SQL rollback")
+        # Restoring BOTH original images is outside the independent custody assumption.
+        self.interlock.write_bytes(active)
         with store.active(*self.scope):
             pass
 

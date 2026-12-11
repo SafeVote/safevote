@@ -18,9 +18,11 @@ register_lock = observer_register._locked
 @contextmanager
 def authority(*args, write):
     with authority_lock(*args, write=write) as state:
-        yield state
-        if write and cut == "verified":  # UPDATE executed but not committed.
+        if write and cut == "verified":  # No durable stop yet.
             os._exit(46)
+        yield state
+        if write and cut == "stopped":  # Interlock synced, SQL not committed.
+            os._exit(49)
     if write and cut == "filed":
         os._exit(47)
 

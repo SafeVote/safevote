@@ -1,12 +1,13 @@
 """Irreversible stop for one paired observer register in a test election.
 
-Keep this file and its initial digest outside the two register backups.
+Keep this authority, its interlock and its pin outside the register backups.
 The signed root binds the office, election, observer and source. SQLite
-cannot establish independent custody or detect rollback of all three files.
+cannot establish independent custody or detect rollback of all four files.
 """
 from contextlib import closing, contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import sqlite3
@@ -14,7 +15,7 @@ import tempfile
 
 from kit_attest import _json
 from observer_history import DIGEST, publish
-from observer_storage import locked_store
+from observer_storage import _private, locked_store
 
 SCHEMA = """CREATE TABLE observer_pause(
   id INTEGER PRIMARY KEY CHECK(id=1),
@@ -30,13 +31,58 @@ def _digest(value):
 def _row(pair, root, nonce, report=None):
     if not all(map(_digest, (pair, root, nonce))):
         raise ValueError("invalid pause scope")
-    body = _json(dict(format="safevote-observer-pause-v1", pair=pair, root=root,
+    body = _json(dict(format="safevote-observer-pause-v2", pair=pair, root=root,
                       nonce=nonce, pause=report))
     return body, hashlib.sha256(body).digest()
 
 
+def _interlock(path):
+    path = Path(path)
+    return path.with_name(path.name + ".interlock")
+
+
+def _read(path):
+    identity = _private(path)
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (info.st_dev, info.st_ino) != identity:
+            raise ValueError("pause interlock changed")
+        return stream.read(2049)
+
+
+def _stop(path, active, stopped):
+    # The exclusive SQLite lock excludes readers and other pause writers.
+    # On a retry the first rename may have survived without the directory
+    # sync. Require the same decision and sync again before the SQL update.
+    current = _read(path)
+    if current == active:
+        fd, name = tempfile.mkstemp(prefix=".stop-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                os.fchmod(fd, 0o600)
+                stream.write(stopped)
+                stream.flush()
+                os.fsync(fd)
+            os.replace(name, path)
+        finally:
+            Path(name).unlink(missing_ok=True)
+    elif current != stopped:
+        raise ValueError("mismatched pause interlock")
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    if _read(path) != stopped:
+        raise ValueError("pause interlock not retained")
+
+
 def create(path, pair, root):
     """Provision once and return the externally retained active-state pin."""
+    interlock = _interlock(path)
+    if os.path.lexists(interlock):
+        raise FileExistsError("pause interlock already exists")
     row = _row(pair, root, secrets.token_hex(32))
     with tempfile.TemporaryDirectory() as directory:
         fresh = Path(directory) / "pause.sqlite"
@@ -44,12 +90,13 @@ def create(path, pair, root):
             db.execute(SCHEMA)
             db.execute("INSERT INTO observer_pause VALUES(1,?,?)", row)
         publish(path, fresh.read_bytes())
+    publish(interlock, row[0])
     return row[1].hex()
 
 
 @contextmanager
 def _locked(path, expected, pair, root, *, write):
-    with locked_store(path, SCHEMA, write=write) as db:
+    with locked_store(path, SCHEMA, write=write, exclusive=write) as db:
         # Bound reads even when a damaged database violates its own constraints.
         rows = db.execute("SELECT id,substr(body,1,2049),substr(checksum,1,33) "
                           "FROM observer_pause LIMIT 2").fetchall()
@@ -63,6 +110,8 @@ def _locked(path, expected, pair, root, *, write):
         nonce = state.get("nonce") if isinstance(state, dict) else None
         if (body, checksum) != _row(pair, root, nonce):
             raise ValueError("wrong pause authority")
+        if not write and _read(_interlock(path)) != body:
+            raise ValueError("paused or mismatched interlock")
         yield db, nonce
 
 
@@ -84,5 +133,6 @@ def pause(path, expected, pair, root, report):
             or (report["revision"] == 2 and report["previousSha256"] != root)):
         raise ValueError("expected verified conflict")
     with _locked(path, expected, pair, root, write=True) as (db, nonce):
-        db.execute("UPDATE observer_pause SET body=?,checksum=? WHERE id=1",
-                   _row(pair, root, nonce, report))
+        stopped = _row(pair, root, nonce, report)
+        _stop(_interlock(path), _row(pair, root, nonce)[0], stopped[0])
+        db.execute("UPDATE observer_pause SET body=?,checksum=? WHERE id=1", stopped)

@@ -18,7 +18,7 @@ def _private(path):
 
 
 @contextmanager
-def locked_store(path, schema, *, write):
+def locked_store(path, schema, *, write, exclusive=False):
     """Hold the same private file from the first read through completion."""
     path = Path(path).absolute()
     identity = _private(path)
@@ -27,7 +27,9 @@ def locked_store(path, schema, *, write):
         db.execute("PRAGMA trusted_schema=OFF")
         if write:
             db.execute("PRAGMA synchronous=FULL")
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            db.execute("BEGIN EXCLUSIVE" if exclusive else "BEGIN IMMEDIATE")
+        else:
+            db.execute("BEGIN")
         # WAL would permit a committed stop during an outstanding handout.
         actual = db.execute("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 2")
         if (actual.fetchall() != [(schema,)]
