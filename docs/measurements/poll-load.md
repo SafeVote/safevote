@@ -180,9 +180,12 @@ disconnect probes ran outside those intervals.
 ### Run with Linux poll limits
 
 In [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/container.yml)
-choose **Run workflow** and select 8 or 16 distinct ballots. The two
-`-race` options use three lanes. The other counts run sequentially. The default
-is off. After the image tests, the runner starts one local supervisor
+choose **Run workflow** and select 8 or 16 distinct ballots. Plain counts
+run sequentially. The `-race` choices use three lanes. Choose `8-profile`
+or `16-profile` for a separate sequential run with [admission stage
+timings](#where-admission-time-goes). The default is off.
+
+After the image tests, the runner starts one local supervisor
 per database under the same CPU, memory and task limits as the poll.
 This measures the host build separately from the two image rehearsals.
 

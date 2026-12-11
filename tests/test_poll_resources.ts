@@ -1,6 +1,7 @@
 // Synthetic Linux host files. No Docker daemon, privileges or poll required.
 import { checkPollLoad } from "./check-poll-load.ts";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { pollInterval, pollUsage, prepareLoadGroup } from "./poll-container.ts";
 
 const id = "a9".repeat(32);
@@ -147,10 +148,30 @@ for (const backend of ["sqlite", "postgres"]) {
   }
 }
 
-console.log("Poll cgroup membership, peak, CPU throttling and resource events checked.");
+function stage(calls: number) {
+  return { calls, wallMs: calls * 10 };
+}
+
+function half(casts: number, windowCalls: number) {
+  const parts = {
+    "verify-window": stage(windowCalls),
+    "verify-admissions": stage(0),
+    "verify-admission-prefix": stage(casts),
+    "propose-recording": stage(2 * casts),
+    "check-recording": stage(casts),
+    "prepare-checkpoint": stage(casts),
+    "verify-checkpoint-part": stage(2 * casts),
+    "finish-checkpoint": stage(casts),
+    intake: stage(casts),
+    witness: stage(casts),
+    other: stage(casts),
+  };
+  const wallMs = Object.values(parts).reduce((sum, part) => sum + part.wallMs, 0);
+  return { ...parts, cast: { calls: casts, wallMs } };
+}
 
 for (const backend of ["sqlite", "postgres"]) {
-  for (const workload of ["8", "16", "8-race", "16-race"]) {
+  for (const workload of ["8", "16", "8-race", "16-race", "8-profile", "16-profile"]) {
     const count = Number(workload.split("-")[0]);
     const usage = sample(group);
     const result = {
@@ -159,14 +180,46 @@ for (const backend of ["sqlite", "postgres"]) {
       pollCgroup: pollInterval(() => usage)(),
       ...(workload.endsWith("-race") && { race: { width: 3 } }),
     };
-    const report = { backend, newBallots: result, pollCgroupBeforeShutdown: usage };
+    const base = { backend, newBallots: result, pollCgroupBeforeShutdown: usage };
+    const firstHalf = half(count / 2, count / 2);
+    const secondHalf = half(count / 2, 0);
+    const profiled = { ...base, admissionProfile: { firstHalf, secondHalf } };
+    const profileMode = workload.endsWith("-profile");
+    const report = profileMode ? profiled : base;
     checkPollLoad(report, backend, workload);
+    assert.throws(() => checkPollLoad(profileMode ? base : profiled, backend, workload));
+    if (profileMode) {
+      const check = (admissionProfile: unknown) =>
+        checkPollLoad({ ...base, admissionProfile }, backend, workload);
+      check({ firstHalf: secondHalf, secondHalf });
+      check({
+        firstHalf: {
+          ...firstHalf,
+          cast: { ...firstHalf.cast, wallMs: firstHalf.cast.wallMs + 0.01 },
+        },
+        secondHalf,
+      });
+      for (const bad of [
+        { firstHalf },
+        { firstHalf, secondHalf, extra: 1 },
+        { firstHalf: half(count, 0), secondHalf },
+        { firstHalf, secondHalf: { ...secondHalf, extra: 1 } },
+      ])
+        assert.throws(() => check(bad));
+      for (const bad of [
+        { cast: { ...secondHalf.cast, wallMs: 1 } },
+        { intake: { ...secondHalf.intake, calls: count } },
+        { witness: { ...secondHalf.witness, calls: -1 } },
+        { other: { ...secondHalf.other, wallMs: Infinity } },
+        { "verify-window": { calls: 0, wallMs: 0.01 } },
+        { "verify-admissions": { calls: 0.5, wallMs: 0 } },
+        { "verify-admission-prefix": undefined },
+        { "check-recording": { ...secondHalf["check-recording"], payload: "omitted" } },
+      ])
+        assert.throws(() => check({ firstHalf, secondHalf: { ...secondHalf, ...bad } }));
+    }
     assert.throws(() =>
-      checkPollLoad(
-        report,
-        backend,
-        workload.endsWith("-race") ? String(count) : workload + "-race",
-      ),
+      checkPollLoad(report, backend, workload.includes("-") ? String(count) : workload + "-race"),
     );
     for (const change of [
       { verifiedReceipts: count - 1 },
@@ -182,3 +235,15 @@ for (const backend of ["sqlite", "postgres"]) {
     );
   }
 }
+
+// Fail without letting a parse error or assertion echo untrusted output.
+for (const input of ['"omitted" broken', '{"backend":"omitted"}']) {
+  const child = spawnSync(process.execPath, ["tests/check-poll-load.ts", "sqlite", "8-profile"], {
+    input,
+    encoding: "utf8",
+  });
+  assert.equal(child.status, 1);
+  assert.equal(child.stdout, "");
+  assert.equal(child.stderr, "Invalid poll measurement\n");
+}
+console.log("Poll cgroup membership, limits and aggregate load reports checked.");
