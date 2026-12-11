@@ -21,7 +21,7 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
 OBSERVATION = "safevote-installation-observation-v1"
-EXAMINER = ("issue-challenge", "accept-observation", "recover-observation")
+EXAMINER = ("issue-challenge", "retire-challenge", "accept-observation", "recover-observation")
 
 
 def _canonical(value):
@@ -239,7 +239,7 @@ def _verify_reviews(args, root, message):
 
 
 def _challenge(args, root, claim, policy):
-    """Issue a challenge or locate its one reply after checking the retained request."""
+    """Issue or check the exact request and identify its single decision slot."""
     store = args.challenge_store
     info = store.lstat()
     directory = store.resolve(strict=True)
@@ -251,10 +251,13 @@ def _challenge(args, root, claim, policy):
     issued = directory / (args.challenge + ".issued")
     if args.command == "issue-challenge":
         _retain(issued, request)
-        return None
-    if _read(issued, 8192) != request:
-        raise ValueError("observation does not match the issued challenge")
-    return directory / (args.challenge + ".accepted")
+    elif _read(issued, 8192) != request:
+        raise ValueError("request does not match the issued challenge")
+    # Keep the original exclusive pathname so even an older accepting process
+    # competes for the same slot. A retirement is never a signed observation.
+    retirement = _canonical(dict(format="safevote-retired-challenge-v1", challenge=args.challenge,
+                                 issued_sha256=hashlib.sha256(request).hexdigest()))
+    return directory / (args.challenge + ".accepted"), retirement
 
 
 def _sync_directory(directory):
@@ -321,9 +324,13 @@ def _observation(args, root, report, statement, keys):
     snapshot = None
     if args.command in EXAMINER:
         snapshot = _read(policy, MAX_DETAILS)
-        accepted = _challenge(args, root, claim, snapshot)
+        decision, retirement = _challenge(args, root, claim, snapshot)
         if args.command == "issue-challenge":
             print(args.challenge)
+            return
+        if args.command == "retire-challenge":
+            _retain(decision, retirement)
+            print("retired", args.challenge)
             return
     message = _canonical(claim)
     signing = args.command == "attest-installed"
@@ -340,7 +347,9 @@ def _observation(args, root, report, statement, keys):
         signature = _ssh("sign", message, "-f", key, namespace=OBSERVATION).decode("ascii")
     else:
         if args.command == "recover-observation":
-            raw = _recover(accepted)
+            raw = _recover(decision)
+            if raw == retirement:
+                raise ValueError("challenge retired without acceptance")
         else:
             raw = _read(_review_file(root, args.kit, args.observation), 8192)
         parsed = json.loads(raw.decode("ascii"))
@@ -361,7 +370,7 @@ def _observation(args, root, report, statement, keys):
         with output.open("xb") as stream:
             stream.write(record)
     elif args.command == "accept-observation":
-        _retain(accepted, record)
+        _retain(decision, record)
     print(hashlib.sha256(record).hexdigest())
 
 
@@ -406,7 +415,7 @@ def main():
                                      help="private local directory held by the examiner")
                 if name != "issue-challenge":
                     cmd.add_argument("--challenge", required=True, help="examiner's fresh 32-byte hex challenge")
-                if name not in ("issue-challenge", "recover-observation"):
+                if name in ("attest-installed", "accept-observation", "verify-observation"):
                     cmd.add_argument("--observation", type=Path, required=True, help="signed installation record")
                 cmd.add_argument("--operator-identity", required=True)
                 cmd.add_argument("--operator-allowed-signers", type=Path, required=True)

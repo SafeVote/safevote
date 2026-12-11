@@ -224,7 +224,7 @@ class ChangeTests(unittest.TestCase):
             params.update(installed=self.installed, operator_key=self.operator)
         if action == "issue-challenge":
             del params["challenge"]
-        if action in ("issue-challenge", "recover-observation"):
+        if action in ("issue-challenge", "retire-challenge", "recover-observation"):
             del params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
@@ -264,8 +264,78 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(accepted.read_bytes(), raw)
         self.assertEqual(self.observe(), digest)  # Historical replay remains read-only.
         self.observe(**accept, error="already recorded")
+        retire = dict(action="retire-challenge", challenge_store=store)
+        self.observe(**retire, error="already recorded")
+        self.assertEqual(accepted.read_bytes(), raw)
         accepted.write_bytes(b"")  # Interrupted write leaves the reservation occupied.
         self.observe(**accept, error="interrupted")
+        self.observe(**retire, error="interrupted")
+        self.assertEqual(accepted.read_bytes(), b"")
+
+    def test_examiner_retires_only_the_original_challenge(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        issue = dict(action="issue-challenge", challenge_store=store)
+        retire = dict(action="retire-challenge", challenge_store=store)
+        accept = dict(action="accept-observation", challenge_store=store)
+        recover = dict(action="recover-observation", challenge_store=store)
+        self.observe(**retire, error="expected a regular file")
+        self.challenge = self.observe(**issue)
+        issued = store / (self.challenge + ".issued")
+        decision = store / (self.challenge + ".accepted")
+        delayed = self.observe(sign=True)
+        original = self.policy.read_bytes()
+        self.policy.write_bytes(original + b"# changed policy\n")
+        self.observe(**retire, error="does not match the issued")
+        self.policy.write_bytes(original)
+        self.observe(**retire, site="district-b", error="does not match the issued")
+        self.observe(**retire, reviewer_signature=self.root / "authority.sig", error="failed to verify")
+        self.observe(**retire, observation=self.observation, error="unrecognized arguments")
+        self.assertFalse(decision.exists())
+
+        self.assertEqual(self.observe(**retire), "retired " + self.challenge)
+        marker = canonical(dict(format="safevote-retired-challenge-v1", challenge=self.challenge,
+                                issued_sha256=hashlib.sha256(issued.read_bytes()).hexdigest()))
+        self.assertEqual(decision.read_bytes(), marker)
+        self.assertEqual(self.observe(), delayed)  # Valid signature, no longer acceptable.
+        self.observe(**accept, error="already recorded")
+        self.observe(**retire, error="already recorded")
+        self.observe(**recover, error="retired without acceptance")
+        self.assertEqual(decision.read_bytes(), marker)
+
+        self.challenge = self.observe(**issue)
+        self.observe(**accept, error="unexpected installation observation")
+        self.observation.unlink()
+        replacement = self.observe(sign=True)
+        self.assertEqual(self.observe(**accept), replacement)
+        self.assertEqual(decision.read_bytes(), marker)
+
+    def test_examiner_retirement_and_acceptance_share_one_slot(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        decision = store / (self.challenge + ".accepted")
+        recover = dict(action="recover-observation", challenge_store=store)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            accepted, retired = pool.map(
+                lambda action: self.observe(action=action, challenge_store=store, raw=True),
+                ("accept-observation", "retire-challenge"),
+            )
+        winner, loser = sorted((accepted, retired), key=lambda r: r.returncode)
+        self.assertEqual(winner.returncode, 0, winner.stderr)
+        self.assertNotEqual(loser.returncode, 0)
+        self.assertEqual(loser.stdout, "")
+        self.assertIn("already recorded", loser.stderr)
+        if winner is accepted:
+            self.assertEqual(winner.stdout.strip(), digest)
+            self.assertEqual(decision.read_bytes(), self.observation.read_bytes())
+            self.assertEqual(self.observe(**recover), digest)
+        else:
+            self.assertEqual(winner.stdout.strip(), "retired " + self.challenge)
+            self.observe(**recover, error="retired without acceptance")
 
     def test_examiner_recovers_only_the_complete_accepted_reply(self):
         self.observation_fixture()

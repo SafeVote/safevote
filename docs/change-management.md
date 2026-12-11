@@ -161,7 +161,9 @@ check_installation_observation() {
 }
 ```
 
-Before inspection, the examiner creates the directory once with `mkdir -m 700 "$CHALLENGE_STORE"`. Issue a challenge for the agreed site, owner, operator policy and reviewed build. The command saves those expectations locally before printing a fresh 32-byte random value. Send just the challenge to the operator.
+Before inspection, the examiner creates the directory once with `mkdir -m 700 "$CHALLENGE_STORE"`. Retain the exact original `operator.allowed` file separately. The examiner stores its SHA-256 and accepts at most 64 KiB. Even a changed comment or final newline changes the digest. Keep the approved release inputs, review signatures and policies too. OpenSSH checks key validity periods against the clock at each verification, so a previously valid signature may later fail.
+
+Issue a challenge for the agreed site, owner, operator policy and reviewed build. The command saves those expectations locally before printing a fresh 32-byte random value. Send just the challenge to the operator.
 
 ```sh
 CHALLENGE=$(check_installation_observation issue-challenge --challenge-store "$CHALLENGE_STORE")
@@ -190,7 +192,18 @@ check_installation_observation recover-observation --challenge-store "$CHALLENGE
   --challenge "$CHALLENGE"
 ```
 
-Recovery rechecks the saved reply, syncs the file and directory and prints the same SHA-256. It never records another acceptance. If the reply is missing, incomplete or invalid, preserve the evidence for investigation and issue a fresh challenge. Protect the directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
+Recovery rechecks the saved reply, syncs the file and directory and prints the same SHA-256. It never records another acceptance.
+
+**If you abandon a request**, retire the original challenge before issuing a replacement. Issuing a new challenge alone leaves the original open to a delayed reply. Use the original inputs and operator policy. Retirement checks both reviews and the issued request without needing a reply from the operator.
+
+```sh
+check_installation_observation retire-challenge --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE"
+```
+
+Acceptance and retirement compete for the same `$CHALLENGE.accepted` file. Only one can create it. Retirement prints `retired` and the challenge. Recovery reports a complete retirement as a refusal. After retirement, use a fresh challenge and a new inspection for any replacement.
+
+If either command stops before printing its result, try recovery with the original challenge. If there is no saved reply and you want to abandon the request, run retirement. If a delayed acceptance wins, recover that result. An incomplete or damaged file blocks both operations. Preserve it for investigation. Never delete or overwrite it to retry. Protect the directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
 
 For a later audit, `verify-observation` checks the signature and reconstructs the claim without recording an acceptance or establishing freshness.
 
