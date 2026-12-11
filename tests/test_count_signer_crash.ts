@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { authorizeCount } from "../remote/format2/count-signer-adapter.ts";
@@ -56,7 +57,8 @@ function counter(dir: string) {
   return existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "";
 }
 async function interrupt(dir: string, phase: string, pins: Pins) {
-  assert(["afterGrant", "afterKey", "afterRetain", "beforeAppend"].includes(phase));
+  const saving = phase === "beforeResultCheckpoint" || phase === "afterResultCheckpoint";
+  assert(saving || ["afterGrant", "afterKey", "afterRetain", "beforeAppend"].includes(phase));
   const key = probe(dir);
   const authority = openSqliteCustody(join(dir, "authority"), pins);
   const ledger = openSqliteCloseCustody(join(dir, "ledger"), pins, authority);
@@ -78,9 +80,7 @@ async function interrupt(dir: string, phase: string, pins: Pins) {
     prior: [],
     statement: readFileSync(join(dir, "statement")),
   };
-  if (phase === "beforeAppend") {
-    // The key holder has committed and returned its winner. Kill the caller
-    // with that exact row inserted in the ledger, just before SQLite COMMIT.
+  if (saving || phase === "beforeAppend") {
     const service = signerSession(dir, first, key);
     const prefix = await openPrefix(join(dir, "prefix"), pins);
     const raw = await openRecordingStore(join(dir, "primary"), pins, undefined, unexpected, {
@@ -90,6 +90,15 @@ async function interrupt(dir: string, phase: string, pins: Pins) {
     const store = withRetention(raw, pins, prefix);
     assert(store.prepareTally);
     killAtCommit(phase, (db) => {
+      if (saving) {
+        // Revision 1 observes the empty prefix, 2 grants the key operation,
+        // and 3 pins the verified result while the signer write is uncommitted.
+        if (db.location() !== join(dir, "checkpoint")) return undefined;
+        if (!db.prepare("SELECT 1 FROM checkpoint WHERE revision=3").get()) return undefined;
+        return phase === "beforeResultCheckpoint" ? "before" : "after";
+      }
+      // The key holder has committed and returned its winner. Kill the caller
+      // with that exact row inserted in the ledger, just before SQLite COMMIT.
       if (db.location() !== join(dir, "ledger")) return undefined;
       const pair = db.prepare("SELECT pair FROM count_prefix WHERE ordinal=0").get()?.["pair"];
       if (!pair) return undefined;
@@ -115,10 +124,48 @@ async function interrupt(dir: string, phase: string, pins: Pins) {
   await child.dispatch(first);
   assert.fail("signer returned without reaching requested boundary");
 }
+function checkInterruptedSave(dir: string, first: CountSignRequest, advanced: boolean) {
+  const { binding } = first;
+  const authority = openSqliteCustody(join(dir, "authority"), binding.pins);
+  const ledger = openSqliteCloseCustody(join(dir, "ledger"), binding.pins, authority);
+  const checkpoint = openCountSignerCheckpoint(join(dir, "checkpoint"));
+  const path = join(dir, "signer");
+  // Let SQLite roll back the interrupted signer transaction before inspection.
+  const local = new DatabaseSync(path);
+  try {
+    const row = local.prepare("SELECT revision, length(pairs) AS bytes FROM signer").get();
+    assert.equal(row?.["revision"], 2);
+    assert.equal(row["bytes"], 0);
+    const prior = ledger.snapshot();
+    assert.equal(prior.serial, 16);
+    assert.deepEqual(prior.counts?.request, first.request);
+    assert.equal(prior.counts?.response, null);
+    assert.deepEqual(prior.countPrefix, []);
+    const anchor = checkpoint.snapshot();
+    assert.equal(anchor?.revision, advanced ? 3 : 2);
+    if (advanced) {
+      // The checkpoint knows the winning digest, but cannot recover its bytes.
+      assert.throws(() => openCountSignerStore(path, checkpoint, binding), {
+        message: "count-signer-mismatch",
+      });
+      assert.deepEqual(checkpoint.snapshot(), anchor);
+    }
+  } finally {
+    local.close();
+    checkpoint.close();
+    ledger.close();
+    authority.close();
+  }
+}
 async function crashed(dir: string, first: CountSignRequest, phase: string) {
   crash(import.meta.url, dir, first.binding.pins, phase);
   const calls = phase === "afterGrant" ? "" : "1";
   assert.equal(counter(dir), calls);
+  if (phase === "beforeResultCheckpoint" || phase === "afterResultCheckpoint") {
+    const advanced = phase === "afterResultCheckpoint";
+    checkInterruptedSave(dir, first, advanced);
+    if (advanced) return;
+  }
   const resumed = signerSession(dir, first, probe(dir));
   try {
     if (phase === "afterRetain") {
@@ -317,7 +364,14 @@ async function run() {
     }
     const fresh = signerSession(base, first, probe(base), undefined, true);
     fresh.close();
-    for (const phase of ["afterGrant", "afterKey", "afterRetain", "fences"]) {
+    for (const phase of [
+      "afterGrant",
+      "afterKey",
+      "beforeResultCheckpoint",
+      "afterResultCheckpoint",
+      "afterRetain",
+      "fences",
+    ]) {
       const dir = join(root, phase);
       // Each scenario begins at the same independently provisioned state.
       cpSync(base, dir, { recursive: true, preserveTimestamps: true });
@@ -326,7 +380,7 @@ async function run() {
     }
     await interruptedAppend(base, fixture);
     console.log(
-      "Three signer process deaths distinguished unresolved key use from a retained randomized signature. A killed recorder recovered the exact first row and signed only the second. A draining fence waited for the winner and its authenticated successor reused it.",
+      "Five signer process deaths distinguished unresolved key use, a checkpoint ahead of storage and a retained signature. A killed recorder recovered the exact first row and signed only the second. A draining fence waited for the winner and its authenticated successor reused it.",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

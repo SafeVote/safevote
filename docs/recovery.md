@@ -209,7 +209,8 @@ The recorder asks the signer to confirm the current list of signed rows, even wh
 | --- | --- |
 | The signer retained a signature but the recorder lost the reply | Repeat the same call. If the row is still missing, the signer can return its exact saved bytes without using the key again. |
 | The recorder saved a row or batch but lost the signer’s confirmation | Reopen the original stores and repeat `prepareTally`. The signer can confirm the same progress again. A failed confirmation stops further work. |
-| The signer granted a slot but never retained its result | Keep signing and fence acknowledgment paused. A crash immediately before key use looks like a crash immediately after it. Generating a new randomized signature cannot resolve the uncertainty. |
+| Both signer files still show only a grant | Keep signing and fence acknowledgment paused. Even a verified signature can disappear if the process stops before the result checkpoint commits. The grant alone cannot tell you whether the key ran. |
+| The result checkpoint committed before a crash, but the local signer write did not | Reopening fails. Preserve both files and stop. The checkpoint digest cannot reconstruct the signed bytes. Do not roll back the checkpoint or sign again. [Crash test](../tests/test_count_signer_crash.ts) |
 | The ledger lost an already confirmed row or reverted from the confirmed batch to separate rows | Stop and preserve all copies. The signer detects the rollback even when all row bytes survived compaction or the ledger serial stayed the same. |
 | The signer store fell behind its checkpoint, or a nonempty older store lacks a record of confirmed progress | Preserve the original store and checkpoint for investigation. Creating replacements would discard evidence. |
 

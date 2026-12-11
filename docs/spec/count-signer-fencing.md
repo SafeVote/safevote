@@ -36,7 +36,7 @@ The signer reads the authority and close ledger directly. The recorder checks th
 
 If the fence wins, the signer refuses a new grant. If a grant wins, the fence drains. Its acknowledgment waits for the signer to retain the exact entry and signed body. A draining signer can finish that admitted key operation. It rechecks authorization before releasing the result. Once the original writer is fenced, its old pipe cannot obtain the row.
 
-A crash after grant and before durable retention leaves an unresolved slot, including when the process stopped just before using the key. The surviving intent cannot distinguish that case from loss of an already generated randomized signature. The signer blocks another invocation, fence acknowledgment and promotion. When the result was retained before the crash, an authorized exact retry gets the same bytes. [Crash and fence tests](../../tests/test_count_signer_crash.ts)
+If both stores still show only a grant after a crash, the slot is unresolved. The surviving intent cannot distinguish a stop just before key use from loss of an already generated randomized signature. The signer blocks another invocation, fence acknowledgment and promotion. Once the checkpoint and local write have both committed, an authorized exact retry gets the same bytes. [Crash and fence tests](../../tests/test_count_signer_crash.ts)
 
 ## When can another writer finish the count?
 
@@ -58,7 +58,9 @@ An empty legacy signer store can establish a fresh observation. A nonempty legac
 
 The [SQLite](../../tests/test_count_signer_recorder.ts) and [PostgreSQL](../../deploy/postgres/test-count-signer.ts) recorder rehearsals check a two-contest tally, lost replies and a shorter count prefix. The SQLite exercise uses rehearsal guardian responses and PostgreSQL uses the external guardian callback. Their [shared recovery cases](../../tests/count-signer-ack.ts) interrupt compaction before primary commit and on both sides of signer confirmation. They restore the same row bytes at the earlier phase and check that the signer refuses them.
 
-The [process test](../../tests/test_count_signer_crash.ts) kills a signer after grant, after key use and after retention. The [fence model](../../specs/README.md#fencing-an-independent-count-signer) covers both orders of the fence race. The [prefix model](../../specs/README.md#acknowledging-a-count-prefix) covers two appends and compaction. Both assume the outside checkpoint remains current.
+The [process test](../../tests/test_count_signer_crash.ts) kills the signer after grant, after key use and after retention. It also interrupts the first verified result on either side of the checkpoint commit, before the local commit. A stop just before that checkpoint leaves both stores at revision 2 with an unresolved grant. A stop just after it leaves the checkpoint at revision 3 and the local store at 2, so reopening fails. In both cases the recorder still has the original request and no signed rows.
+
+The [fence model](../../specs/README.md#fencing-an-independent-count-signer) covers both orders of the fence race. The [prefix model](../../specs/README.md#acknowledging-a-count-prefix) covers two appends and compaction. Both assume the outside checkpoint remains current.
 
 The local experiment shares an OS account and an unencrypted test key between canvass close and count signing. Separate capabilities restrict the two operations in the harness. A digest identifies the public key alone. It cannot distinguish another signer with the same key and separate state. The trusted supervisor must preserve the original signer instance and checkpoint. A rollback to before the first policy binding can erase the choice of signer, and a coherent restore of all copies including the checkpoint can conceal prior signatures.
 
