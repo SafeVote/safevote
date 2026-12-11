@@ -31,13 +31,32 @@ def replies():
             "package:" + APK, DIGEST + "  " + APK]
 
 
+MEMORY = """Applications Memory Usage (in Kilobytes):
+** MEMINFO in pid 3200 [org.safevote.practice] **
+                   Pss  Private  Private  SwapPss      Rss
+                 Total    Dirty    Clean    Dirty    Total
+                 ------   ------   ------   ------   ------
+           TOTAL  12345     6789      120        0    22222
+ App Summary
+      TOTAL PSS:  12345     TOTAL RSS: 22222     TOTAL SWAP PSS: 0
+private diagnostic
+"""
+
+
+def sampled():
+    data = replies()
+    for offset in range(4):
+        data.insert(5 + 2 * offset, MEMORY.replace("12345", str(40000 + offset)))
+    return data
+
+
 class AndroidDeviceTests(unittest.TestCase):
-    def exercise(self, data, answer="pass"):
+    def exercise(self, data, answer="pass", memory=False):
         devices = [subprocess.CompletedProcess([], 0, (line + "\r\n").encode()) for line in data]
         self.output = io.StringIO()
         with redirect_stdout(self.output), patch.object(subprocess, "run", side_effect=devices) as calls:
             self.calls = calls
-            desk.smoke(desk.reader(SERIAL), DIGEST, lambda prompt: answer)
+            desk.smoke(desk.reader(SERIAL), DIGEST, lambda prompt: answer, memory)
 
     def test_only_selected_device_and_read_only_queries(self):
         for level in ("33", "35"):
@@ -57,6 +76,30 @@ class AndroidDeviceTests(unittest.TestCase):
                 self.assertTrue(call.kwargs["check"] and call.kwargs["capture_output"])
                 self.assertFalse(call.kwargs.get("shell"))
                 self.assertLessEqual(call.kwargs["timeout"], 15)
+
+    def test_memory_only_for_same_app_and_confirmed_cycle(self):
+        self.exercise(sampled(), memory=True)
+        output = self.output.getvalue()
+        self.assertIn("start 40000\nreview 40001\nbackground 40002\nreset 40003\n", output)
+        for value in (SERIAL, "3200", "22222", "private diagnostic"):
+            self.assertNotIn(value, output)
+        for index in (5, 7, 9, 11):
+            self.assertEqual(self.calls.call_args_list[index].args[0],
+                             ["adb", "-s", SERIAL, "shell", "dumpsys", "meminfo", "--local", desk.PACKAGE])
+
+    def test_no_partial_samples_on_failure(self):
+        for index, bad in (
+            (9, MEMORY.replace("3200", "3300")), (9, MEMORY.replace(desk.PACKAGE, "other")),
+            (9, MEMORY + MEMORY), (9, MEMORY.replace("Pss  Private", "Rss  Private")),
+            (9, MEMORY.replace("TOTAL  12345", "TOTAL  unknown")),
+            (9, MEMORY + "  TOTAL  1200  1100\n"), (13, "0" * 64 + "  " + APK),
+        ):
+            data = sampled()
+            data[index] = bad
+            with self.subTest(index=index, bad=bad), self.assertRaises(desk.Stop):
+                self.exercise(data, memory=True)
+            self.assertNotIn("40000", self.output.getvalue())
+            self.assertNotIn("private diagnostic", self.output.getvalue())
 
     def test_no_implicit_device_or_raw_errors(self):
         for value in ("", " ", "-d", "any device", "device\nother"):

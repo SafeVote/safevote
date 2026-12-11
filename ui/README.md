@@ -69,6 +69,8 @@ practice activity to check that the same activity stops and resumes with
 the same WebView. A fresh launch, unavailable diagnostics or an ambiguous
 activity fails the check. You judge the visible result. Record the API level,
 WebView version and outcome without device identifiers or screenshots.
+Add `--memory` to sample the practice app’s proportional set size at start, review, background and reset. The harness reports the four readings in KiB after the final APK check. Separate WebView renderer processes and peaks between samples are outside these measurements.
+
 The harness sends read-only ADB queries. It never installs or opens an app,
 changes settings or sends taps. Run `python3 -IB tests/test_android_device.py`
 to check the harness with synthetic responses and no device.

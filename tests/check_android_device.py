@@ -70,7 +70,22 @@ def activity(query, foreground):
     return record.groups(), local[0], views[0][0]
 
 
-def smoke(query, digest, answer):
+def app_pss(query, pid):
+    # Ask the system for a snapshot without calling into the app. The
+    # first column of the default meminfo TOTAL row is proportional set
+    # size in KiB. Check the column heading and process before using it.
+    data = query("shell", "dumpsys", "meminfo", "--local", PACKAGE)
+    records = re.findall(r"(?m)^[ \t]*\*\* MEMINFO in pid .*$", data)
+    if (len(records) != 1 or records[0].strip() != f"** MEMINFO in pid {pid} [{PACKAGE}] **"
+            or not re.search(r"(?m)^[ \t]*Pss[ \t]+Private\b", data)):
+        raise Stop("Could not identify the practice app memory report.")
+    totals = re.findall(r"(?m)^[ \t]*TOTAL[ \t]+([1-9][0-9]{0,9})[ \t]+[0-9]+\b", data)
+    if len(totals) != 1:
+        raise Stop("Expected one practice app memory total.")
+    return int(totals[0])
+
+
+def smoke(query, digest, answer, memory=False):
     if query("get-state") != "device":
         raise Stop("The selected device is unavailable.")
     api = query("shell", "getprop", "ro.build.version.sdk")
@@ -78,6 +93,7 @@ def smoke(query, digest, answer):
         raise Stop("Expected Android API level 28 or later.")
     installed(query, digest)
     print(f"Android API {api}. Use only this practice app. Type pass at each successful step.")
+    samples = []
     original = None
     for foreground, prompt in (
         (True, "Open SafeVote Desk full screen. Check that the status icons are legible "
@@ -94,14 +110,22 @@ def smoke(query, digest, answer):
         if original is not None and current != original:
             raise Stop("The activity or WebView changed. A fresh launch cannot prove clearing.")
         original = current
+        if memory:
+            samples.append(app_pss(query, current[0][2]))
     installed(query, digest)
     print("Matched the APK. The same activity stopped and resumed with the same WebView. "
           "The operator confirmed the display, review and reset.")
+    if memory:
+        print("App process PSS snapshots (KiB), excluding separate WebView renderers.")
+        for stage, value in zip(("start", "review", "background", "reset"), samples):
+            print(f"{stage} {value}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="Explicit serial of an authorized test device")
+    parser.add_argument("--memory", action="store_true",
+                        help="Sample the practice app process PSS at each confirmed step")
     args = parser.parse_args()
     try:
         query = reader(args.serial)
@@ -113,7 +137,7 @@ def main():
         check_android.check(apk, Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0/aapt2")
         with apk.open("rb") as stream:
             digest = check_android.digest(stream)
-        smoke(query, digest, input)
+        smoke(query, digest, input, args.memory)
     except Stop as error:
         sys.exit(str(error))
     except (EOFError, KeyboardInterrupt):
