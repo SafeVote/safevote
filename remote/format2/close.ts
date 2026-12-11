@@ -72,6 +72,17 @@ function countRows(rows: readonly SignedRow[]): Buffer[] {
   return result;
 }
 
+/** Compare the returned framed statements with the exact requested prefix.
+ * Only proposeCount on the complete set can produce a checkpoint. */
+export async function checkCountPrefix(
+  pins: Pins,
+  closed: Uint8Array,
+  rows: readonly SignedRow[],
+): Promise<Buffer> {
+  const input = Buffer.concat([frame(closed), ...countRows(rows)]);
+  return operatorField(pins, "check-count-prefix", input, "statements", packetLimit);
+}
+
 export async function proposeCount(
   pins: Pins,
   closed: Uint8Array,

@@ -10,9 +10,10 @@ open Profile PacketReader
 open Lean (Json toJson)
 
 inductive Operation where
-  | voting | canvass | propose | confirm | proposeCount | confirmCount
+  | voting | canvass | propose | confirm | countPrefix | proposeCount | confirmCount
 
 def limit : Operation → Nat
+  | .countPrefix => 4 + 2 * TallyWire.maxBytes
   | .proposeCount | .confirmCount => 8 + 2 * TallyWire.maxBytes + Log.maxNoteBytes
   | _ => 24 + DefinitionWire.maxBytes + 2 * (Log.maxEntryBytes + headerLimit) + Log.maxNoteBytes
 
@@ -39,6 +40,24 @@ private def matchNote (text note : Bytes) : Check Unit := do
   let some signed := Log.readNote note | throw "log.checkpoint"
   require (signed.text == text) "log.checkpoint"
 
+/-- Authenticate an ordered prefix against the exact close. Return only the
+    framed unsigned statements so the caller can match its original request.
+    A partial prefix cannot authorize a checkpoint. -/
+private def countPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog.Row) :
+    Check (String × Bytes) := do
+  let e ← SumProducer.read pin code closed
+  let suffix : TallyLog.Input := ⟨.empty,rs⟩
+  let _ ← RollPrefix.project (suffix.fullRows e.base)
+  let _ ← Tally.orderedPrefix e.verified rs
+  let chunks ← rs.mapM fun r => do
+    let entry ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ r.raw
+    let body ← CountRow.bind 1 code entry r.body
+    let raw := Cbor.encode (.array (CountRow.statement body))
+    return [fixed 4 raw.size, raw]
+  let fields := chunks.flatten
+  require (fields.foldl (fun n b => n + b.size) 0 ≤ TallyWire.maxBytes) "limits.exceeded"
+  return ("statements", join fields)
+
 private def count (pin code : Digest) (closed : Bytes) (note : Option Bytes)
     (rs : List TallyLog.Row) : Check (String × Bytes) := do
   let e ← SumProducer.read pin code closed
@@ -62,6 +81,7 @@ private def count (pin code : Digest) (closed : Bytes) (note : Option Bytes)
 private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) := do
   let input ← field TallyWire.maxBytes
   match op with
+  | .countPrefix => liftM (countPrefix pin code input (← rows))
   | .proposeCount => liftM (count pin code input none (← rows))
   | .confirmCount =>
     let note ← field Log.maxNoteBytes

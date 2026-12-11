@@ -163,6 +163,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)
   if let "propose-close" :: rest := args then return ← verify input rest (.close .propose)
   if let "check-close" :: rest := args then return ← verify input rest (.close .confirm)
+  if let "check-count-prefix" :: rest := args then return ← verify input rest (.close .countPrefix)
   if let "propose-count" :: rest := args then return ← verify input rest (.close .proposeCount)
   if let "check-count" :: rest := args then return ← verify input rest (.close .confirmCount)
   if let "prepare-sum" :: rest := args then return ← verify input rest (.sum .prepare)

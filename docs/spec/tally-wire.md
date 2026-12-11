@@ -202,14 +202,19 @@ The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host ad
 | `prepare-canvass-close` | Same history, signed voting row | `statement` |
 | `propose-close` | Same history, both signed close rows in order | `checkpoint` |
 | `check-close` | Same history, both signed rows, signed note | `closed` |
+| `check-count-prefix` | Closed SVT1, signed count rows starting at the first declared contest | `statements` |
 | `propose-count` | Closed SVT1, one or more signed count rows | `checkpoint` |
 | `check-count` | Closed SVT1, signed final note, one or more signed count rows | `tally` |
 
 The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. This producer supports automatic acceptance, no intervening decisions, no definition changes or older drafts and no optional fingerprints on the two closes. Credential reissues are supported. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each SVA1 and SVT1 is independently limited to 16 MiB.
 
+`check-count-prefix` authenticates a nonempty run of rows in declaration order, starting the fingerprint stream at the verified close. It checks the entry projection, signatures, group products and openings. The decoded `statements` field is the concatenation of the unsigned canonical CBOR statements, each with its four-byte big-endian length. For N returned rows, compare the entire value with the first N framed statements from `finish-sum` or `rehearse-sum`. Exclude the journal context, stage name and outer length. Preserve the exact signed entries and bodies separately because two signatures can authenticate the same statement. A prefix can omit trailing contests. Only `propose-count` checks the complete batch for a checkpoint.
+
 The operator checks the signatures, products and contest coverage before proposing a count checkpoint. Confirmation also checks the signed note against the exact proposed text and the pinned witness policy. [TallyEncode.encode_ok](../../SafeVote/Format2/TallyEncode.lean) proves that decoding a successful output returns the exact definition, lifecycle and suffix supplied to the encoder. The [independent fixture test](../../tests/test_close_operator.ts) compares both proposals and the entire final packet with previously signed evidence.
 
 ## Resume a frozen election
+
+For a [guarded recorder](../recovery.md#connecting-the-recorder-to-the-close-ledger), use `prepareTally` with its original independent ledger. The steps below describe an ordinary recorder.
 
 Call `store.finalize(expected, operators, guardians)` with the intended size and
 root. The [coordinator](../../remote/format2/coordinator.ts) freezes that exact

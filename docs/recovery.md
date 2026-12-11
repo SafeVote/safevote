@@ -157,7 +157,7 @@ The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied hist
 2. The `voting` stage uses the voting close statement derived by Lean. Only that statement goes to the signer. The [dispatcher](../remote/format2/close-dispatch.ts) checks the active writer and exact request before the call and again when the reply arrives. The signer and Lean run outside the primary transaction. Lean verifies the signed entry and body against the frozen history and derives the next statement.
 3. The `canvass` signer receives the statement derived from the winning voting entry. If another caller retained a different valid canvass row first, Lean rechecks that winner and derives the checkpoint from it.
 4. The `close-witness` signer receives the checkpoint covering both winning entries. Lean checks the returned note against the frozen history and those two rows. Only after the recorder and ledger acknowledge the witness response does the caller receive the closed record (`SVT1`).
-5. The `guardians` request contains that exact closed record, including its witness note. In external mode Lean checks the returned opening proofs and derives the count statements. In rehearsal mode it generates the statements from public test material and compares them on replay.
+5. The ledger binds the `guardians` request to that exact closed record, including its witness note. The external guardian callback receives the encrypted products, number counted and canvass root. Lean checks the returned opening proofs and derives the count statements. In rehearsal mode it generates the statements from public test material and compares them on replay.
 6. The `counts` request contains the ordered statements. Each signer receives one statement. The dispatcher checks the writer and the entire request before and after every callback. Lean checks the signed rows together for authorization, openings and complete contest coverage. The first verified batch saved in the ledger wins.
 7. The `count-witness` signer receives the checkpoint for that winning batch. Lean checks the final note and tally. The dispatcher reads back the ledger acknowledgment before returning the result.
 
@@ -179,7 +179,7 @@ The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live cal
 
 ### Connecting the recorder to the close ledger
 
-The [SQLite recorder](../tests/test_recorder_close.ts) and [PostgreSQL recorder](../deploy/postgres/test-recorder-close.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The operator keeps three other records independently of the primary database.
+The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder](../deploy/postgres/test-guarded-canvass.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The operator keeps three other records independently of the primary database.
 
 | Record | What must survive |
 | --- | --- |
@@ -194,7 +194,7 @@ Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` 
 3. Call `prepareClosed(head, ledger, mode, { voting, canvass, witness })` to obtain the **witnessed closed record**. This call can start directly after binding or resume from the voting signature. After a lost reply, repeat the same call. A verified winner already in custody can be installed in the primary without another signing call. An acknowledged pair missing from the primary stops recovery.
 4. To obtain the **verified tally**, call `prepareTally(head, ledger, guardians, ops)` on the retained recorder. Supply either the external guardian callback or the explicit value `"rehearsal"`. Keep the same mode for every retry. The call can start directly after binding and returns both the closed record and the tally.
 
-The [shared rehearsal](../tests/guarded-canvass.ts) runs on [SQLite](../tests/test_guarded_canvass.ts) and [PostgreSQL](../deploy/postgres/test-guarded-canvass.ts). Competing canvass replies converge on the same witnessed result. If an earlier row changes while the witness response is being installed, the transaction rolls back. A restart uses the independently saved response. The dispatcher reads back the final acknowledgment itself before releasing the closed bytes.
+The [shared rehearsal](../tests/guarded-canvass.ts) runs on [SQLite](../tests/test_guarded_canvass.ts) and [PostgreSQL](../deploy/postgres/test-guarded-canvass.ts). Both databases run all seven stages for a single contest with zero turnout. The tests exercise competing canvass and count signatures, an external guardian response with empty groups and a restart after interrupted writes. Ordinary replay must refuse even when all seven rows are present and only the independent acknowledgment is missing. If an earlier row changes while the witness response is being installed, the transaction rolls back. A restart uses the independently saved response. The dispatcher reads back the final acknowledgment itself before releasing the closed bytes.
 
 If a restored database has the same ballots but predates the acknowledged binding, even an explicit retry of `bindClose` must stop. The [binding model](../specs/README.md#binding-one-close-ledger) checks this case. The [SQLite crash test](../tests/test_close_binding_crash.ts) stops the writer after intent, on either side of primary commit and after acknowledgment. Every restart refuses a substitute ledger. Preserve the files for investigation. A replacement ledger cannot establish the original choice.
 
@@ -204,9 +204,17 @@ New SQLite recorder databases use schema version 2. Version 1 supports its earli
 
 Suppose a two-contest election stops after the first contest has been signed. The journal holds the request for both contests. On restart the signer can receive that first statement again. Once the complete verified batch is durable, retries reuse both signed rows, even if the primary write was interrupted. A missing row after acknowledgment stops recovery.
 
-The [two-contest replay](../specs/mbt/guarded-tally.ts) checks that a change in writer authority stops the second signing call. When two callers race, the witness sees the checkpoint for the complete batch that won.
+The [two-contest replay](../specs/mbt/guarded-tally.ts) checks that a change in writer authority stops the second signing call. It uses a real SQLite ledger and simulates the primary and reservation authority. If a competing batch wins between calls, the interrupted attempt stops. After confirming the race, reopen the original stores to reverify the winning batch before asking for its witness. Investigate any unexplained mismatch before retrying.
 
-The batch is the unit Lean verifies. Matching a signed row to its expected statement alone cannot establish the signature quorum or coverage of every contest. To resume in the middle of a batch, first add a Lean check for the ordered prefix and a durable acknowledgment for each verified row. Keep the whole-election check before requesting the witness.
+The recorder saves a complete batch. The [Lean prefix checker](spec/tally-wire.md#from-witnessed-admissions-to-a-final-packet) can also authenticate the rows collected so far. It returns their exact statements for comparison with the original request. Resuming between contests still needs a durable acknowledgment for each row. Keep the whole-election check before requesting the witness.
+
+#### Planned recovery between contests
+
+Keep the single `counts` row in each recorder. In the independent ledger, append each verified signed pair at its contest position while the batch request is pending. The positions must start at zero and have no gaps. Limit the sequence to 256 rows and 16 MiB including framing. Compare the exact previous signed bytes and a separate progress revision under the writer lock. A competing signer must adopt the committed prefix before continuing.
+
+On restart, authenticate the stored prefix against the original witnessed close and compare every returned statement with the corresponding request. After Lean verifies complete coverage, replace the temporary rows atomically with the identical batch. Keep the existing primary commit, fresh read and independent acknowledgment before witnessing. This design requires the independent ledger to survive intact. The primary alone cannot detect a rollback of rows it has never received.
+
+Measure elapsed time, memory, lock duration and disk writes before enabling this path. Rechecking every growing prefix of N contests from the beginning verifies N(N+1)/2 rows, or 5,050 for 100 contests. Compare that cost with the signing work saved on restart. A future incremental verifier must preserve the exact fingerprint stream and authenticated election context.
 
 ### Authority and signing limits
 

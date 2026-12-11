@@ -117,10 +117,11 @@ export async function operatorField(
     | "prepare-canvass-close"
     | "propose-close"
     | "check-close"
+    | "check-count-prefix"
     | "propose-count"
     | "check-count",
   input: Buffer,
-  field: "statement" | "checkpoint" | "closed" | "tally",
+  field: "statement" | "statements" | "checkpoint" | "closed" | "tally",
   maximum: number,
 ): Promise<Buffer> {
   const result = await run(pins, operation, input);

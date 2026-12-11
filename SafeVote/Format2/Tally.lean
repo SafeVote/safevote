@@ -139,6 +139,36 @@ def candidate (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) :
   let complete ← TallyLog.coverage (declared d) (outputs.val.map Result.contest)
   return ⟨outputs.val,outputs.property,complete.down⟩
 
+/-- Recovery follows producer order. A partial prefix authenticates its own
+    rows, without claiming coverage or a witnessed checkpoint. -/
+structure OrderedPrefix (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) where
+  nonempty : rows ≠ []
+  bounded : rows.length ≤ (declared d).length
+  results : List Result
+  checked : Rows v (TallyLog.start v) rows results
+  ordered : results.map Result.contest = (declared d).take rows.length
+  distinct : (results.map Result.contest).Nodup
+
+def orderedPrefix (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row) :
+    Check (OrderedPrefix v rows) := do
+  if bounds : 0 < rows.length ∧ rows.length ≤ (declared d).length then
+    let outputs ← walk v (TallyLog.start v) rows
+    let ids := outputs.val.map Result.contest
+    if order : ids = (declared d).take rows.length ∧ ids.Nodup then
+      return ⟨List.ne_nil_of_length_pos bounds.1, bounds.2, outputs.val,
+        outputs.property, order.1, order.2⟩
+  throw "tally.rows"
+
+theorem OrderedPrefix.coverage {v : Lifecycle.Checked d code base} {rows : List TallyLog.Row}
+    (p : OrderedPrefix v rows) (full : rows.length = (declared d).length) :
+    TallyLog.Coverage (declared d) (p.results.map Result.contest) := by
+  refine ⟨p.distinct, ?_⟩
+  rw [p.ordered, full, List.take_length]
+
+def OrderedPrefix.toCandidate {v : Lifecycle.Checked d code base} {rows : List TallyLog.Row}
+    (p : OrderedPrefix v rows) (full : rows.length = (declared d).length) : Candidate v rows :=
+  ⟨p.results, p.checked, p.coverage full⟩
+
 def verify (v : Lifecycle.Checked d code base) (x : TallyLog.Input) : Check (Checked v x) := do
   let anchored ← TallyLog.anchor v x
   let rows ← candidate v x.rows
