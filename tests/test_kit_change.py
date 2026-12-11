@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "kit_change.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -222,7 +223,9 @@ class ChangeTests(unittest.TestCase):
         if sign:
             params.update(installed=self.installed, operator_key=self.operator)
         if action == "issue-challenge":
-            del params["challenge"], params["observation"]
+            del params["challenge"]
+        if action in ("issue-challenge", "recover-observation"):
+            del params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
         return self.cli(action or ("attest-installed" if sign else "verify-observation"),
@@ -263,6 +266,77 @@ class ChangeTests(unittest.TestCase):
         self.observe(**accept, error="already recorded")
         accepted.write_bytes(b"")  # Interrupted write leaves the reservation occupied.
         self.observe(**accept, error="interrupted")
+
+    def test_examiner_recovers_only_the_complete_accepted_reply(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        accept = dict(action="accept-observation", challenge_store=store)
+        recover = dict(action="recover-observation", challenge_store=store)
+        accepted = store / (self.challenge + ".accepted")
+        issued = store / (self.challenge + ".issued")
+        digest = self.observe(sign=True)
+        self.observe(**recover, error="no saved examiner reply")
+        self.assertFalse(accepted.exists())
+        self.observe(**accept)  # Lose the examiner's output, then remove the transport copy.
+        self.observation.unlink()
+
+        def records():
+            return {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes())
+                    for p in store.iterdir()}
+
+        before = records()
+        self.assertEqual(self.observe(**recover), digest)
+        self.assertEqual(self.observe(**recover), digest)
+        self.assertEqual(before, records())
+        self.observe(**recover, observation=accepted, error="unrecognized arguments")
+        self.observe(**recover, site="district-b", error="does not match the issued")
+        request = issued.read_bytes()
+        issued.write_bytes(request + b" ")
+        self.observe(**recover, error="does not match the issued")
+        issued.write_bytes(request)
+        record = accepted.read_bytes()
+        alias = self.root / "alias"
+        os.link(accepted, alias)
+        self.observe(**recover, error="complete private examiner reply")
+        alias.unlink()
+        # Keep a canonical record, but sign a different claim.
+        item = json.loads(record)
+        self.observe(sign=True, site="district-b")
+        item["signature"] = json.loads(self.observation.read_bytes())["signature"]
+        self.observation.write_bytes(record)
+        for damaged in (b"", record[:20], canonical(item)):
+            accepted.write_bytes(damaged)
+            refused = self.observe(**recover, raw=True)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(refused.stdout, "")
+            self.observe(**accept, error="already recorded")
+            self.assertEqual(accepted.read_bytes(), damaged)
+
+    def test_examiner_uses_one_operator_policy_snapshot(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        original = self.policy.read_bytes()
+        # Rotate the operator policy exactly when OpenSSH starts checking it.
+        shim = self.root / "ssh-keygen"
+        shim.write_text('#!/bin/sh\n'
+                        'if [ "$3" = verify ] && [ "$5" = safevote-installation-observation-v1 ]; then\n'
+                        '  echo "# rotated" > "$ROTATE_POLICY"\n'
+                        'fi\nexec "$REAL_KEYGEN" "$@"\n')
+        shim.chmod(0o700)
+        env = dict(REAL_KEYGEN=shutil.which("ssh-keygen"), ROTATE_POLICY=str(self.policy),
+                   PATH=str(self.root) + os.pathsep + os.environ["PATH"])
+        for action in ("accept-observation", "recover-observation"):
+            self.policy.write_bytes(original)
+            with patch.dict(os.environ, env):
+                self.assertEqual(self.observe(action=action, challenge_store=store), digest)
+            self.assertEqual(self.policy.read_bytes(), b"# rotated\n")
+            self.observe(action="recover-observation", challenge_store=store,
+                         error="does not match the issued")
 
     def test_examiner_requires_private_external_store_and_prior_issuance(self):
         self.observation_fixture()

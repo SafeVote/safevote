@@ -9,6 +9,7 @@ import secrets
 import stat
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_approval import _external
@@ -20,6 +21,7 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
 OBSERVATION = "safevote-installation-observation-v1"
+EXAMINER = ("issue-challenge", "accept-observation", "recover-observation")
 
 
 def _canonical(value):
@@ -236,8 +238,8 @@ def _verify_reviews(args, root, message):
     return keys
 
 
-def _retain(args, root, claim, policy, record=None):
-    """Record issuance or accept a single verified reply in the examiner's private directory."""
+def _challenge(args, root, claim, policy):
+    """Issue a challenge or locate its one reply after checking the retained request."""
     store = args.challenge_store
     info = store.lstat()
     directory = store.resolve(strict=True)
@@ -245,14 +247,25 @@ def _retain(args, root, claim, policy, record=None):
             or any(p.samefile(tree) for tree in (root, args.kit)
                    for p in (directory, *directory.parents))):
         raise ValueError("use a private examiner directory outside the checkout and kit")
-    request = _canonical(dict(claim=claim, policy_sha256=hashlib.sha256(_read(policy, MAX_DETAILS)).hexdigest()))
+    request = _canonical(dict(claim=claim, policy_sha256=hashlib.sha256(policy).hexdigest()))
     issued = directory / (args.challenge + ".issued")
-    if record is None:
-        target, content = issued, request
-    else:
-        if _read(issued, 8192) != request:
-            raise ValueError("observation does not match the issued challenge")
-        target, content = directory / (args.challenge + ".accepted"), record
+    if args.command == "issue-challenge":
+        _retain(issued, request)
+        return None
+    if _read(issued, 8192) != request:
+        raise ValueError("observation does not match the issued challenge")
+    return directory / (args.challenge + ".accepted")
+
+
+def _sync_directory(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _retain(target, content):
     # Reserve once, even across concurrent examiners. An interrupted write
     # leaves the name occupied and must be investigated before proceeding.
     try:
@@ -263,11 +276,27 @@ def _retain(args, root, claim, policy, record=None):
         output.write(content)
         output.flush()
         os.fsync(output.fileno())
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    _sync_directory(target.parent)
+
+
+def _recover(target):
+    # An interrupted examiner might have written a whole reply without
+    # syncing it. Never create, truncate or complete an occupied slot here.
     try:
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise ValueError("no saved examiner reply") from None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                info.st_uid != os.getuid() or info.st_mode & 0o077 or not 0 < info.st_size <= 8192):
+            raise ValueError("expected a complete private examiner reply")
+        data = stream.read(8193)
+        if len(data) != info.st_size:
+            raise ValueError("examiner reply changed during recovery")
         os.fsync(fd)
-    finally:
-        os.close(fd)
+    _sync_directory(target.parent)
+    return data
 
 
 def _observation(args, root, report, statement, keys):
@@ -289,10 +318,13 @@ def _observation(args, root, report, statement, keys):
                  installation=report, configuration_sha256=statement["baseline"]["configuration_sha256"],
                  authority_key_sha256=hashlib.sha256(keys[0]).hexdigest(),
                  reviewer_key_sha256=hashlib.sha256(keys[1]).hexdigest())
-    if args.command == "issue-challenge":
-        _retain(args, root, claim, policy)
-        print(args.challenge)
-        return
+    snapshot = None
+    if args.command in EXAMINER:
+        snapshot = _read(policy, MAX_DETAILS)
+        accepted = _challenge(args, root, claim, snapshot)
+        if args.command == "issue-challenge":
+            print(args.challenge)
+            return
     message = _canonical(claim)
     signing = args.command == "attest-installed"
     if signing:
@@ -307,12 +339,21 @@ def _observation(args, root, report, statement, keys):
             raise ValueError("expected a single-link operator key")
         signature = _ssh("sign", message, "-f", key, namespace=OBSERVATION).decode("ascii")
     else:
-        raw = _read(_review_file(root, args.kit, args.observation), 8192)
+        if args.command == "recover-observation":
+            raw = _recover(accepted)
+        else:
+            raw = _read(_review_file(root, args.kit, args.observation), 8192)
         parsed = json.loads(raw.decode("ascii"))
         signature = parsed.get("signature") if isinstance(parsed, dict) else None
         if not isinstance(signature, str) or raw != _canonical(dict(claim, signature=signature)):
             raise ValueError("unexpected installation observation")
-    signer = signature_key(message, signature, namespace=OBSERVATION, identity=identity, policy=policy)
+    with tempfile.TemporaryDirectory() as tmp:
+        if snapshot is not None:
+            # OpenSSH must see the exact policy bytes checked against issuance,
+            # even if the original policy is replaced while this command runs.
+            policy = Path(tmp) / "operator.allowed"
+            policy.write_bytes(snapshot)
+        signer = signature_key(message, signature, namespace=OBSERVATION, identity=identity, policy=policy)
     if signer in keys:
         raise ValueError("operator and a review role used the same key")
     record = _canonical(dict(claim, signature=signature))
@@ -320,7 +361,7 @@ def _observation(args, root, report, statement, keys):
         with output.open("xb") as stream:
             stream.write(record)
     elif args.command == "accept-observation":
-        _retain(args, root, claim, policy, record)
+        _retain(accepted, record)
     print(hashlib.sha256(record).hexdigest())
 
 
@@ -333,7 +374,7 @@ def _owner_uid(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    observations = ("attest-installed", "verify-observation", "issue-challenge", "accept-observation")
+    observations = ("attest-installed", "verify-observation", *EXAMINER)
     review_commands = ("statement", "verify-reviews", "verify-installed", *observations)
     for name in ("create", "check", *review_commands):
         cmd = commands.add_parser(name, allow_abbrev=False)
@@ -360,11 +401,12 @@ def main():
                                  help="expected POSIX owner UID from the installation policy")
             if name in observations:
                 cmd.add_argument("--site", required=True, help="independently assigned site label")
-                if name in ("issue-challenge", "accept-observation"):
+                if name in EXAMINER:
                     cmd.add_argument("--challenge-store", type=Path, required=True,
                                      help="private local directory held by the examiner")
                 if name != "issue-challenge":
                     cmd.add_argument("--challenge", required=True, help="examiner's fresh 32-byte hex challenge")
+                if name not in ("issue-challenge", "recover-observation"):
                     cmd.add_argument("--observation", type=Path, required=True, help="signed installation record")
                 cmd.add_argument("--operator-identity", required=True)
                 cmd.add_argument("--operator-allowed-signers", type=Path, required=True)
@@ -397,7 +439,7 @@ def main():
             if args.command in ("verify-installed", *observations):
                 # An examiner needs the checked manifest and the signed observation,
                 # never access to the installation or to the operator's private key.
-                if args.command in ("verify-observation", "issue-challenge", "accept-observation"):
+                if args.command in ("verify-observation", *EXAMINER):
                     count = sum(len(part) for part in files.values())
                 else:
                     count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)

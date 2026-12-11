@@ -181,7 +181,16 @@ check_installation_observation accept-observation --challenge-store "$CHALLENGE_
   --challenge "$CHALLENGE" --observation "$REVIEW/observation.json"
 ```
 
-Compare the printed SHA-256 with the operator’s copy. The examiner retains the issued request and the exact signed reply. Only one concurrent acceptance can create the reply file. An interruption may leave an incomplete file. Preserve it for investigation and issue a fresh challenge. Protect this directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
+Compare the printed SHA-256 with the operator’s copy. The examiner retains the issued request and the exact signed reply. Only one concurrent acceptance can create the reply file. Both acceptance and recovery check the operator signature with the same policy bytes they match against the issued request.
+
+If the examiner lost the output, recover the digest from the original private directory. Use the original challenge and review inputs. Recovery takes no replacement observation.
+
+```sh
+check_installation_observation recover-observation --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE"
+```
+
+Recovery rechecks the saved reply, syncs the file and directory and prints the same SHA-256. It never records another acceptance. If the reply is missing, incomplete or invalid, preserve the evidence for investigation and issue a fresh challenge. Protect the directory against deletion and rollback, since a stale copy can lose evidence of earlier use.
 
 For a later audit, `verify-observation` checks the signature and reconstructs the claim without recording an acceptance or establishing freshness.
 
