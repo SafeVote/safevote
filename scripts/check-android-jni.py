@@ -5,7 +5,11 @@ Use the local repository from make android-deps, JAVA_HOME, ANDROID_HOME
 (platform 35), and Node. No Gradle, downloads, APK,
 installation or signing. For a device also supply a recent Android NDK
 aarch64-linux-android28-clang, adb on PATH, and an Android libsafevote.so
-and its non-system dependencies for that ABI.
+and its complete set of non-system DT_NEEDED dependencies for that ABI.
+Set each ELF SONAME to the library filename. Leave runtime paths unset
+or use $ORIGIN. The driver's sibling llvm-readelf checks the staged files
+against the NDK's arm64 API 28 system libraries before any adb call.
+This does not check dynamic loads, symbol versions or device resolution.
 """
 import argparse
 import hashlib
@@ -61,13 +65,63 @@ def build_dex(work: Path, maven: Path) -> Path:
     return dex
 
 
+def arm64_shared(path: Path) -> bool:
+    with path.open("rb") as f:
+        header = f.read(20)
+    return header[:7] == b"\x7fELF\x02\x01\x01" and header[16:] == b"\x03\x00\xb7\x00"
+
+
 def check_library(path: Path) -> None:
     # This checks the ELF architecture, not whether an arm64 build targets
     # Android. The operator must supply the trusted Android libraries.
-    with path.open("rb") as f:
-        header = f.read(20)
-    if header[:7] != b"\x7fELF\x02\x01\x01" or header[16:] != b"\x03\x00\xb7\x00":
+    if not arm64_shared(path):
         raise ValueError(f"Expected an arm64 ELF shared library: {path.name}")
+
+
+def dependencies(readelf: Path, library: Path) -> set[str]:
+    # Inspect without loading target code or searching the host library path.
+    result = subprocess.run([readelf, "--dynamic", "--wide", library], check=True,
+                            capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
+    entries = re.findall(r"(?m)^[ \t]*0x[0-9a-fA-F]+[ \t]+\((\w+)\)[ \t]*(.*)$", result.stdout)
+    counts = re.findall(r"(?m)^Dynamic section .* contains (\d+) entries:", result.stdout)
+    if result.stderr or not entries or counts != [str(len(entries))] or entries[-1][0] != "NULL":
+        raise ValueError(f"Unreadable dynamic table: {library.name}")
+    if [value for tag, value in entries if tag == "SONAME"] != [f"Library soname: [{library.name}]"]:
+        raise ValueError(f"Missing or inconsistent SONAME: {library.name}")
+    needed = set()
+    for tag, value in entries:
+        if tag == "NEEDED":
+            match = re.fullmatch(r"Shared library: \[(lib[A-Za-z0-9_.+-]+\.so)\]", value)
+            if not match:
+                raise ValueError(f"Invalid dependency name: {library.name}")
+            needed.add(match[1])
+        if tag in ("RPATH", "RUNPATH") and value != f"Library {tag.lower()}: [$ORIGIN]":
+            raise ValueError(f"Unexpected runtime search path: {library.name}")
+    return needed
+
+
+def check_closure(cc: Path, common: dict[str, Path]) -> set[str]:
+    # Only target API stubs are system-provided. In particular, libc++_shared
+    # must travel with its consumer. Skip linker scripts such as libc++.so.
+    if cc.name != "aarch64-linux-android28-clang":
+        raise ValueError("Expected the arm64 API 28 NDK Clang driver")
+    api = cc.parent.parent / "sysroot/usr/lib/aarch64-linux-android/28"
+    system = {p.name for p in api.glob("*.so") if arm64_shared(p)}
+    if "libc.so" not in system:
+        raise ValueError("Missing arm64 API 28 NDK stubs alongside Clang")
+    if system.intersection(common):
+        raise ValueError("Cannot replace an Android system library")
+    pending = {"libsafevote.so"}
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name not in common:
+            raise ValueError(f"Missing Android runtime dependency: {name}")
+        seen.add(name)
+        pending.update(dependencies(cc.with_name("llvm-readelf"), common[name]) - system - seen)
+    if seen != common.keys():
+        raise ValueError("Unexpected library outside the Android runtime dependencies")
+    return system
 
 
 def build_native(work, cc, libraries):
@@ -78,11 +132,13 @@ def build_native(work, cc, libraries):
                 path.name == JNI or path.name in common):
             raise ValueError("Expected distinct library names and no prebuilt JNI bridge")
         staged = work / path.name
-        shutil.copyfile(path, staged)
+        with path.open("rb") as src, staged.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
         check_library(staged)
         common[path.name] = staged
     if "libsafevote.so" not in common:
         raise ValueError("An Android libsafevote.so is required")
+    system = check_closure(cc, common)
     bridge = (ROOT / "clients/kotlin/safevote_draft_jni.c").read_text()
     loop = "j < inputs[i].len;"
     if bridge.count(loop) != 1:
@@ -93,10 +149,12 @@ def build_native(work, cc, libraries):
         if variant == "short":
             (folder / "safevote_draft_jni.c").write_text(bridge.replace(loop, "j < inputs[i].len / 2;"))
         subprocess.run([cc, "-std=c11", "-O2", "-fPIC", "-shared", "-Wl,-z,defs",
-                        "-Wl,-z,max-page-size=16384", "-I", folder, "-I", "native",
+                        f"-Wl,-soname,{JNI}", "-Wl,-z,max-page-size=16384", "-I", folder, "-I", "native",
                         "-I", "clients/kotlin", "tests/clients/jni-cleanup.c",
                         "-L", work, "-lsafevote", "-o", folder / JNI], check=True, cwd=ROOT)
         check_library(folder / JNI)
+        if dependencies(cc.with_name("llvm-readelf"), folder / JNI) - system != {"libsafevote.so"}:
+            raise ValueError(f"Unexpected JNI dependencies: {variant}")
     return list(common.values())
 
 

@@ -249,7 +249,13 @@ hashes. It runs no native code. The next steps require **a separate
 Android arm64 build of libsafevote.so** and all its non-system dependencies.
 The desktop libraries cannot be used. Producing that target build remains
 open. Set `CC_ANDROID` to the NDK's `aarch64-linux-android28-clang` driver.
-List any needed shared runtimes after the library in both commands.
+List every non-system shared library required by `DT_NEEDED` after the
+library in both commands. Set each library’s `DT_SONAME` to its filename.
+Leave runtime paths unset or use the literal `$ORIGIN`. Before contacting
+a phone, the runner uses the NDK’s `llvm-readelf` and API 28 arm64 stubs to
+check the dependency list for both JNI variants. It rejects missing or
+extra libraries and attempts to replace system libraries. Only a device run
+can test how Android resolves symbols and loads the libraries.
 
 ```sh
 python3 -IB scripts/check-android-jni.py --build-only --cc "$CC_ANDROID" "$LIB/libsafevote.so"
