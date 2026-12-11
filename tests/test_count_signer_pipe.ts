@@ -469,6 +469,44 @@ async function badDelta(prefix: Buffer[], bad: Buffer, refuseLast = false) {
     await badDelta([base], bad);
 }
 
+// Simulate a caller discarding a signing reply and reconnecting with the
+// same acknowledged prefix. The old connection's base cannot cross over.
+{
+  const one = { ...observation, pairs: prior };
+  const previous = framed(Buffer.concat(prior));
+  const original = probe();
+  const opening = await original.observe(empty);
+  const saved = await original.observe(one);
+  assertWire(saved, 3, 1, idOf(opening), previous, Buffer.of(0));
+  const lost = await original.sign(command);
+  assertWire(lost, 2, 1, idOf(saved), framed(command.statement));
+  await original.end();
+
+  const resumed = probe();
+  const full = await resumed.observe(one);
+  assertWire(full, 1, 1, framed(command.request), previous, Buffer.of(0));
+  await badDelta([full], lost);
+  const retry = await resumed.sign(command);
+  const append = await resumed.observe(observation);
+  const finish = await resumed.observe(compacted);
+  await resumed.end();
+  const pair = Buffer.concat([framed(row.entry), framed(row.body)]);
+  assertWire(retry, 2, 1, idOf(full), framed(command.statement));
+  assertWire(append, 3, 2, idOf(full), framed(pair), Buffer.of(0));
+  assertWire(finish, 3, 2, idOf(append), Buffer.of(1));
+  assert.deepEqual(resumed.decoded, [one, command, observation, compacted]);
+  // One full observation, then a relative sign, append and compaction.
+  assert.deepEqual(
+    [full.length, retry.length, append.length, finish.length],
+    [
+      62 + command.request.length + previous.length,
+      93 + command.statement.length,
+      94 + pair.length,
+      90,
+    ],
+  );
+}
+
 // The inherited rows consume both count and byte budgets. Check each
 // endpoint independently by replaying the bad delta past the client.
 {

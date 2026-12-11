@@ -114,4 +114,11 @@ These passes repeat work in isolation. Subtracting them from the live tally woul
 
 The [signer pipe](../remote/format2/count-signer-pipe.ts) can refer to the last list of rows the signer acknowledged. For an uninterrupted replay starting empty, the [wire check](../tests/benchmark_count_pipe.ts) counts 62 bytes plus the initial request, 93 bytes plus each signing statement, 94 bytes plus each new signed pair and a final 90 bytes for compaction. Each figure includes the outer length field. A changed prefix or new connection requires a full message. The signer checks the complete reconstructed input on every call.
 
-The 100-contest replay sent 1,998,950 upstream bytes in total, including the batch request, statements and framing. The earlier encoding would send 200,116,808 bytes for the same message lengths. That estimate adds the repeated requests, statements and framing to the full-prefix baseline above. The difference concerns IPC traffic. The signer still reads saved rows and verifies new signatures.
+These runs used the encoding in `a743da5` on the same shared Mac. The earlier encoding column is calculated for the same message lengths. It adds the repeated count requests, statements and framing to the full-prefix bytes above. The current column is the replay child’s measured incoming traffic. Both exclude replies and setup. Times are single samples in milliseconds with other work running.
+
+| Contests | Earlier encoding (bytes, calculated) | Current encoding (bytes, measured) | Pipe and comparison | Stream verification | Recorder appends | Live tally |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 200,116,808 | 1,998,950 | 151 | 3,709 | 631 | 124,532 |
+| 256 | 1,303,399,976 | 5,117,234 | 232 | 7,939 | 2,289 | 206,931 |
+
+The change reduces bytes sent between processes. The signer still reads saved rows and verifies new signatures. The [reconnect test](../tests/test_count_signer_pipe.ts) checks the full first observation after a lost reply and the return to short messages. `make retention-test` runs the one-contest benchmark with an exact byte check and no timing threshold.
