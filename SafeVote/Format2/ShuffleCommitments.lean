@@ -20,7 +20,8 @@ private def foldProduct (xs : List Nat) := xs.foldl mul 1
 private def weightedProduct (xs exponents : List Nat) : Nat :=
   (xs.zip exponents).foldl (fun acc (x,e) => mul acc (power x e)) 1
 
-private def addRow (acc : List (Nat × Nat)) (weighted : Row × Nat) : List (Nat × Nat) :=
+/-- Advance both coordinate products for one weighted row. -/
+def addRow (acc : List (Nat × Nat)) (weighted : Row × Nat) : List (Nat × Nat) :=
   acc.zipWith (fun (left,right) (a,b) =>
     (mul left (power (num a) weighted.2),mul right (power (num b) weighted.2))) weighted.1
 
@@ -49,6 +50,10 @@ theorem column_coverage {w : Nat} {rows : List Row} {exponents : List Nat}
 private def twoPowers (a x b y : Nat) := PublicProof.product a b {v := x, c := y}
 
 private def element (x : Nat) : Value := .bytes (point x)
+
+/-- One encoded coordinate in the verifier's t4 pair. -/
+def columnElement (input challenge base response shuffled : Nat) : Value :=
+  element (mul (twoPowers input challenge base response) shuffled)
 
 /-- Output order is t1, t2, t3, the ordered pairs t4, and the chain links.
     Responses use mask minus challenge times witness; their factors multiply
@@ -94,8 +99,7 @@ def reconstruct (input output : List Row) (key : Bytes) (generators : List Bytes
   let mut t4 := #[]
   for (a,b) in ciphertexts, (x,y) in shuffled, response in proof.columns do
     let r := num response
-    t4 := t4.push (.array [element (mul (twoPowers a e g r) x),
-      element (mul (twoPowers b e k r) y)])
+    t4 := t4.push (.array [columnElement a e g r x, columnElement b e k r y])
   return .array [element t1,element t2,element t3,.array t4.toList,.array links.toList]
 
 end SafeVote.Format2.ShuffleCommitments
