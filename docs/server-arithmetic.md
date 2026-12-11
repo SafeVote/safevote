@@ -95,7 +95,7 @@ at `0x9a913c3` and `0x9a8bcd5` lead to `__gmpz_powm` at `0x9bec0c0`.
 The [core workflow](../.github/workflows/ci.yml) checks the linked CLI
 and shared runtime on Linux. The [container workflow](../.github/workflows/container.yml)
 copies the packaged CLI from the poll image and checks it separately.
-Confirm the final CLI and image traces on Linux. The trace establishes
+The [Linux checks at `66330b5`](https://github.com/SafeVote/safevote/actions/runs/48745233462/job/149847227812) passed on the CLI and shared runtime. Check the packaged image separately. The trace establishes
 the call target. Timing and the behavior of other primitives need separate evidence.
 
 ## Which primitives fit
@@ -147,6 +147,14 @@ native verifiers took a median 555 ms to accept a small public tally and
 551 ms to reject its signed wrong total. Budget for late refusals. The
 sample measures individual verifier processes and excludes the poll,
 database and queue wait. It cannot establish poll capacity.
+
+A separate [supervised SQLite run](measurements/poll-load.md) sent 192
+mixed requests through the voter listener. Four clients completed the
+batch in 21.805 seconds. Sampled resident memory across the service tree
+peaked at 607 MB. After eight interrupted uploads, the service returned
+the original signed result and current head in 713 ms with no additional
+signature. The run admitted one new ballot and exercised retries, refusals
+and head reads.
 
 Before increasing load, measure whole-service peak memory, CPU and tail
 latency with sustained arrivals, maximum-size requests, late refusals,

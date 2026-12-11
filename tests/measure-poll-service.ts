@@ -1,0 +1,101 @@
+// Private child of measure-poll.ts. Only test packets cross the inherited IPC
+// channel. Keep provisioning, the real device children and SQLite in this tree.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTestAuthorities } from "../remote/format2/authorities.ts";
+import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
+import type { Pins } from "../remote/format2/recording.ts";
+import { electionService } from "../remote/format2/service.ts";
+import { provisionTestElection } from "../remote/format2/setup.ts";
+import { startVoterServer } from "../remote/format2/voter-server.ts";
+import { holderDraft } from "../scripts/dev/holder-draft.ts";
+import { openPollRecording } from "../scripts/dev/poll-recording.ts";
+import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
+
+export interface LoadFixture {
+  pid: number;
+  origin: string;
+  pins: Pins;
+  ballots: { submission: Buffer; tracker: Buffer }[];
+}
+
+async function supervise(folder: string) {
+  const proposal = freshTestProposal();
+  const authorities = createTestAuthorities();
+  const roll = await openTestRoll(proposal, authorities);
+  try {
+    const election = await provisionTestElection(roll.keys, authorities, proposal);
+    const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest } = election;
+    await roll.bind(pins.election);
+    const draft = holderDraft(readFileSync("build/wasm/draft.wasm"));
+    const ballots = await Promise.all(
+      (["primary", "second"] as const).map(async (seat) => {
+        const input = {
+          ...election[seat],
+          evidence: history,
+          pin: Buffer.from(pins.definition, "hex"),
+          code: Buffer.from(pins.election, "hex"),
+        };
+        const { submission, tracker } = await draft.prepare(input, "yes", (message) =>
+          roll[seat].sign(message),
+        );
+        return { submission: Buffer.from(submission), tracker: Buffer.from(tracker) };
+      }),
+    );
+
+    const calls = { intake: 0, witness: 0 };
+    function track(role: keyof typeof calls) {
+      const signer = checkpointKeys[role];
+      return {
+        publicKey: signer.publicKey,
+        sign(message: Uint8Array) {
+          calls[role]++;
+          return signer.sign(message);
+        },
+      };
+    }
+    const poll = await openPollRecording(
+      folder,
+      pins,
+      history,
+      sqlitePollBackend(join(folder, "primary.sqlite")),
+      false,
+      votingKeyDigest,
+      canvassKeyDigest,
+      { ...checkpointKeys, intake: track("intake"), witness: track("witness") },
+    );
+    try {
+      const { voter } = electionService(poll.store, poll.witness);
+      const site = await startVoterServer({ pins, voter });
+      try {
+        assert(process.send && process.connected);
+        const done = once(process, "disconnect");
+        process.send({
+          pid: process.pid,
+          origin: site.origin,
+          pins,
+          ballots,
+        } satisfies LoadFixture);
+        await done;
+      } finally {
+        await site.close();
+      }
+      assert.deepEqual(calls, { intake: 1, witness: 1 });
+    } finally {
+      poll.close();
+    }
+  } finally {
+    await roll.close();
+  }
+}
+
+assert(process.send && process.connected, "Run tests/measure-poll.ts");
+const folder = mkdtempSync(join(tmpdir(), "sv-load-"));
+try {
+  await supervise(folder);
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}
