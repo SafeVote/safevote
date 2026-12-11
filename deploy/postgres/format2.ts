@@ -177,12 +177,17 @@ async function lockElection(client: PoolClient, pins: Pins, binding?: CustodyBin
   return locked;
 }
 
+// The stopped approval rehearsal needs the checked SQL sample before the
+// independent spend. The observer supplies neither time nor authorization.
+type PostgresCustody = CustodyBinding & { reservedAt?: (at: number) => void };
+
 function operations(
   client: PoolClient,
   pins: Pins,
   window: Schedule,
-  custodyId?: string,
+  custody?: PostgresCustody,
 ): Transaction {
+  const custodyId = custody?.authority.id;
   const scope = "tenant=session_user AND definition=$1 AND code=$2";
   async function query(sql: string, ...args: unknown[]): Promise<Row | undefined> {
     const result = await client.query<Row>(sql, [pins.definition, pins.election, ...args]);
@@ -351,7 +356,9 @@ function operations(
         payload,
         credential,
       );
-      return checked(row, "reserve", false);
+      const allowed = await checked(row, "reserve", false);
+      if (allowed && window) custody?.reservedAt?.(second(row?.["observed"]));
+      return allowed;
     },
     async commit(position, payload, credential, note, next) {
       if (next.size !== position + 1) throw Error("damaged-history");
@@ -425,7 +432,7 @@ function postgres(
   pool: Pool,
   pins: Pins,
   window: Schedule,
-  binding?: CustodyBinding,
+  binding?: PostgresCustody,
   recovery = false,
 ): Persistence {
   let closed = false;
@@ -439,7 +446,7 @@ function postgres(
           if (window && prior < window.opens) throw Error("stale-prefix");
           await checkRecoveryRows(client, pins, binding.writer);
         }
-        const tx = operations(client, pins, window, binding?.authority.id);
+        const tx = operations(client, pins, window, binding);
         if (!window || !retainClock) return fn(tx);
         // Cover reads and exact retries too. If either copy was restored,
         // do not let the primary silently overwrite the retained observation.
@@ -488,7 +495,7 @@ export async function openPostgresRecordingStore(
   pool: Pool,
   trusted: Pins,
   initial?: Uint8Array,
-  custody?: CustodyBinding,
+  custody?: PostgresCustody,
 ): Promise<RecordingStore> {
   const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };

@@ -164,10 +164,12 @@ It cannot call intake again.
 
 ### Rehearse one reservation
 
-The [local SQLite rehearsal](../../scripts/rehearse-displacement.ts) takes
-one case on the original writer. Its supervisor supplies authenticated
-registrar and reviewer decisions on the same case digest, a displacement
-finding and a trusted clock. Lean checks that both signed histories are
+The [local rehearsal](../../scripts/rehearse-displacement.ts) takes one
+case on the original writer. The primary can use SQLite or PostgreSQL.
+Both keep the approval and reservation together in a separate SQLite
+database. The supervisor supplies authenticated registrar and reviewer
+decisions on the same case digest, a displacement finding and a trusted
+clock. Lean checks that both signed histories are
 prefixes of the retained record and verifies the exact `void-earlier`
 amendment and new credential. Eligibility, consent, the ruling on the
 disputed revision and the independence of the sources remain external.
@@ -185,7 +187,7 @@ at least as late as the recorder’s last check under lock. A slow clock
 cannot backdate a decision after the recorder has observed closing.
 These checks still require a trusted clock.
 
-After `make poll-cli`, run both rehearsals.
+After `make poll-cli`, run the following checks.
 
 - [`node tests/test_displacement_reservation.ts`](../../tests/test_displacement_reservation.ts)
   races two callers on a manual poll, kills the writer on both sides of
@@ -197,6 +199,12 @@ After `make poll-cli`, run both rehearsals.
   request remains pending without a witness signature and the approval
   stays spent. This timing test uses the same signed opening twice and
   assumes the review outcome.
+- For [PostgreSQL](../../deploy/postgres/test-displacement-window.ts), run
+  `./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts`
+  with the [local server tools](../hosting.md#reproduce-without-a-cloud-account).
+  Lean checks the database time under lock before the supervisor compares
+  its own clock. A forced commit failure leaves the approval spent and
+  the primary without a slot. Reopening refuses another reservation.
 
 ### If the recorder stops during the key change
 

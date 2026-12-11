@@ -312,6 +312,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
+	./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-intake-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-revision-rival.ts
 	./deploy/test-postgres.sh deploy/postgres/test-revision-rival-crash.ts

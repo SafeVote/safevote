@@ -1,4 +1,4 @@
-// Stopped, private SQLite rehearsal for one case and its original writer.
+// Stopped, private rehearsal for one case and its original writer.
 // No endpoint, signing key or live approval format. The two authenticated
 // decisions, eligibility, consent, disputed revision, source independence,
 // ruling and a nondecreasing clock are supplied by the rehearsal supervisor.
@@ -6,6 +6,7 @@ import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { openPostgresRecordingStore } from "../deploy/postgres/format2.ts";
 import type { CustodyBinding } from "../remote/format2/custody-dispatch.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import {
@@ -42,7 +43,9 @@ export interface Review {
   reviewer: string;
 }
 interface Files {
-  primary: string;
+  // A SQLite path or a supervised PostgreSQL writer pool. The independent
+  // reservation and retained history always remain in their original files.
+  primary: string | Parameters<typeof openPostgresRecordingStore>[0];
   reservation: string;
   prefix: string;
 }
@@ -242,9 +245,9 @@ export async function rehearseDisplacement(
       // not predate either the checked retained floor or the reservation
       // sample still inside the primary transaction.
       let floor = 0;
-      function recordingTime() {
-        const at = now();
-        floor = Math.max(floor, at);
+      let sample: number | undefined;
+      function recordingTime(at: number) {
+        sample = Math.max(sample ?? 0, at);
         return at;
       }
 
@@ -252,6 +255,7 @@ export async function rehearseDisplacement(
         requireCase(sameCustody(initial, readStoppedReservation(db, reservationId)));
         const at = now();
         requireCase(seconds(at) && at >= floor && (!window || at >= window.opens));
+        if (window && !approve) requireCase(sample !== undefined && at >= sample);
         requireCase(typeof retained.confirmOpen === "function");
         retained.confirmOpen(before);
         return at;
@@ -306,7 +310,13 @@ export async function rehearseDisplacement(
           },
         },
       };
-      const raw = await openRecordingStore(primary, pins, undefined, recordingTime, binding);
+      const raw =
+        typeof primary === "string"
+          ? await openRecordingStore(primary, pins, undefined, () => recordingTime(now()), binding)
+          : await openPostgresRecordingStore(primary, pins, undefined, {
+              ...binding,
+              reservedAt: recordingTime,
+            });
       try {
         const store = raw.withClock(async (prior, next) => {
           requireCase(typeof retained.retainClock === "function");
