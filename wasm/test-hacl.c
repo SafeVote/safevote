@@ -4,6 +4,16 @@
 #include <string.h>
 
 extern lean_object *lp_safevote_SafeVote_Profile_p;
+#ifdef SV_HACL_SCALARS_ONLY
+/* Native probes link the fixed-width callbacks directly. Leave the Lean
+   runtime power routine untouched so it can serve as the reference. */
+#define EDGE_POWER lp_safevote_SafeVote_Profile_Scalar256_power
+#define EDGE_PRODUCT lp_safevote_SafeVote_Profile_Scalar256_powerProduct
+#define REFERENCE_POWER lean_nat_powmod
+#else
+#define EDGE_POWER __wrap_lp_safevote_SafeVote_Profile_Scalar256_power
+#define EDGE_PRODUCT __wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct
+#define REFERENCE_POWER __real_lean_nat_powmod
 extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_object *);
 
 int hacl_edge(unsigned i) {
@@ -93,10 +103,10 @@ int hacl_edge(unsigned i) {
     return equal;
 }
 
-extern lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_power(lean_object *, lean_object *);
+#endif
 
-extern lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct(
-    lean_object *, lean_object *, lean_object *, lean_object *);
+extern lean_object *EDGE_POWER(lean_object *, lean_object *);
+extern lean_object *EDGE_PRODUCT(lean_object *, lean_object *, lean_object *, lean_object *);
 
 static lean_object *byte_operand(const uint8_t *input, unsigned width) {
     lean_object *bytes = lean_alloc_sarray(1, width, width);
@@ -113,7 +123,7 @@ static lean_object *reference_power(lean_object *a, const uint8_t *input, unsign
         e = lean_nat_add(hi, lean_box(input[j]));
         lean_dec(hi);
     }
-    lean_object *expected = __real_lean_nat_powmod(a, e, lp_safevote_SafeVote_Profile_p);
+    lean_object *expected = REFERENCE_POWER(a, e, lp_safevote_SafeVote_Profile_p);
     lean_dec(e);
     return expected;
 }
@@ -163,7 +173,7 @@ static int product_edge(unsigned i) {
         default: return 0;
     }
     lean_object *xs = byte_operand(x, nx), *ys = byte_operand(y, ny);
-    lean_object *actual = __wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct(a, xs, b, ys);
+    lean_object *actual = EDGE_PRODUCT(a, xs, b, ys);
     lean_object *left = reference_power(a, x, nx), *right = reference_power(b, y, ny);
     lean_object *wide = lean_nat_mul(left, right);
     lean_object *expected = lean_nat_mod(wide, p);
@@ -214,7 +224,7 @@ int hacl_bytes_edge(unsigned i) {
             break;
     }
     lean_object *bytes = byte_operand(input, width);
-    lean_object *actual = __wrap_lp_safevote_SafeVote_Profile_Scalar256_power(a, bytes);
+    lean_object *actual = EDGE_POWER(a, bytes);
     lean_object *expected = reference_power(a, input, width);
     int equal = lean_nat_dec_eq(expected, actual)
              && memcmp(lean_sarray_cptr(bytes), input, width) == 0;
@@ -224,3 +234,46 @@ int hacl_bytes_edge(unsigned i) {
     lean_dec(a);
     return equal;
 }
+
+#ifdef SV_HACL_SCALARS_ONLY
+#include <stdio.h>
+#include <stdlib.h>
+
+extern lean_object *initialize_safevote_SafeVote_Profile_Crypto(uint8_t builtin);
+extern int hacl_thread_edges(void);
+
+/* Use the same byte and product cases as the Wasm probe. Run bad shapes
+   separately, so accepting one can never be mistaken for a later trap. */
+int main(int argc, char **argv) {
+    lean_object *init = initialize_safevote_SafeVote_Profile_Crypto(1);
+    lean_io_mark_end_initialization();
+    if (lean_io_result_is_error(init)) {
+        lean_io_result_show_error(init);
+        lean_dec_ref(init);
+        return 1;
+    }
+    lean_dec_ref(init);
+    if (argc == 2 && strcmp(argv[1], "--threads") == 0) return hacl_thread_edges();
+    if (argc == 2) {
+        char *end;
+        unsigned long i = strtoul(argv[1], &end, 10);
+        if (*end || !((11 <= i && i <= 13) || (54 <= i && i <= 59))) return 2;
+        hacl_bytes_edge((unsigned)i);
+        fprintf(stderr, "invalid scalar case %lu returned instead of trapping\n", i);
+        return 1;
+    }
+    if (argc != 1) return 2;
+    unsigned powers = 0, products = 0;
+    for (unsigned i = 0; i < 54; ++i) {
+        if (11 <= i && i <= 13) continue;
+        if (!hacl_bytes_edge(i)) {
+            fprintf(stderr, "scalar case %u differs from Lean or changed an input\n", i);
+            return 1;
+        }
+        if (i < 46) ++powers;
+        else ++products;
+    }
+    printf("%u powers and %u products agree with Lean\n", powers, products);
+    return 0;
+}
+#endif

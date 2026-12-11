@@ -42,6 +42,11 @@ private def required : List Name := [
   `SafeVote.Profile.ScalarWords.word_at,
   `SafeVote.Profile.ScalarWords.words_eq,
   `SafeVote.Profile.ScalarWords.assemble_power,
+  `SafeVote.Profile.NativeScalarWords.word_at,
+  `SafeVote.Profile.NativeScalarWords.load_eq,
+  `SafeVote.Profile.NativeScalarWords.assemble_load,
+  `SafeVote.Profile.NativeScalarWords.assemble_power,
+  `SafeVote.Profile.NativeScalarWords.assemble_product,
   `SafeVote.Format2.ContestRandomness.aggregate_eq_reference,
   `SafeVote.Format2.ContestProof.liftedDraw_eq,
   `SafeVote.Profile.Scalar256.selectEq_eq,
@@ -113,7 +118,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 102 && required.eraseDups == required do
+  unless required.length ≥ 107 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
@@ -121,7 +126,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 3129 do
+  unless roots.size ≥ 3137 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")

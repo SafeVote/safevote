@@ -699,7 +699,18 @@ python3 wasm/build.py --benchmark-hacl-format2 "$HACL"
 python3 wasm/build.py --benchmark-hacl-draft "$HACL"
 ```
 
-The separate [native experiment](test-native-hacl.py) compares 32-bit or 64-bit HACL* words with ordinary Lean on Format 2 draft and tally fixtures. It also checks the signed rehearsal record against both saved receipts and requires the same refusal after changing the count body. It redirects group powers only in temporary programs. Each run must report HACL* calls and match the native output and exit status. Timings include startup and fixture validation.
+Run `make native-hacl-test` to compare native Lean with both HACL* word sizes. The [test](test-native-hacl.py) fetches the pinned archive if needed and builds temporary programs. Pull requests and Full CI run this check in the core job. The installed native client library and CLI stay unchanged.
+
+The mixed draft redirects only `Scalar256.power` and `Scalar256.powerProduct`. It passes each 32-byte exponent directly to the adapter and keeps public verification on Lean and GMP. A [two-option contest](../tests/NativeContest.lean) checks the exact encrypted bytes and call counts for a blank ballot and each valid selection. Marking both options must fail before either callback runs. The second comparison redirects group powers across the draft, tally and signed rehearsal. It checks both receipt dispositions and requires the same refusal after changing the count body. Each run checks dispatch counts, output and exit status against ordinary Lean. Timings include startup and fixture validation.
+
+To repeat the [mixed draft measurements](../docs/shared-core.md#native-drafts-with-fixed-width-scalar-operations), alternate which program runs first across four pairs.
+
+```sh
+python3 -B wasm/test-native-hacl.py --fetch --draft-only --bits 64 --trials 4
+python3 -B wasm/test-native-hacl.py --fetch --draft-only --bits 32 --trials 4
+```
+
+To time both comparisons from a local archive, run the full fixture set.
 
 ```sh
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4

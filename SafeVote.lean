@@ -13,6 +13,7 @@ import SafeVote.Profile.Parameters
 import SafeVote.Profile.FixedWords
 import SafeVote.Profile.ScalarWords
 import SafeVote.Profile.ScalarProduct
+import SafeVote.Profile.NativeScalarWords
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection

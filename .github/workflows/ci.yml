@@ -188,6 +188,9 @@ jobs:
       - name: Replay selected proof terms with the Rust kernel
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make independent-kernel
+      - name: Compare native Lean and both HACL* word sizes on signed fixtures
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' }}
+        run: make native-hacl-test
       - name: Format 2 voter sessions, browser assets and served files
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make ui-test served-test

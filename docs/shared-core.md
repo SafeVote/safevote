@@ -411,6 +411,47 @@ The 64-bit variant narrowed the native gap. Neither variant justified
 replacing native GMP for speed. The [secret-path review](open-work.md#complete-the-shared-core)
 remains a separate requirement on every platform.
 
+### Native drafts with fixed-width scalar operations
+
+The [mixed build](../wasm/test-native-hacl.py) keeps ordinary Lean and GMP
+for public verification. Only two Lean operations switch to HACL*. The first
+raises a public base to a 32-byte exponent. The second multiplies two such
+powers and reduces the full product before returning it to Lean. The
+[authenticated draft fixture](../tests/AuthenticatedDraft.lean) exercised
+36 single powers and 180 products per run, or 396 fixed-width powers.
+It checked signing bytes, trackers, submitted ballots and refusals.
+
+The [single-contest check](../tests/NativeContest.lean) holds the test seed,
+election inputs and contest size fixed. A blank ballot and either selection
+each require three single powers and 15 products. Each of the three encrypted
+parts must be distinct and match all 2,489 bytes from ordinary Lean. An
+overvote must fail before either callback runs. Equal dispatch counts do
+not imply equal execution times.
+
+On an Apple M5 Max running macOS arm64 with Lean 4.36.0, each row used four
+pairs with alternating order. Times include process startup and the full
+fixture. Other tests shared the host. Values give medians and ranges.
+
+| HACL* word size | Ordinary Lean and GMP | Mixed build |
+| --- | ---: | ---: |
+| 64 bits | 3.77 s (3.67–6.45) | 4.67 s (4.53–5.89) |
+| 32 bits | 3.51 s (3.44–4.93) | 6.05 s (5.76–7.14) |
+
+The 64-bit mixed build took about 24% longer than its control. This makes
+it the first native candidate to [measure on phones](native-arithmetic.md).
+The shipping native library still uses Lean and GMP. A timing comparison
+cannot establish whether an implementation keeps secrets private.
+
+[Lean](../SafeVote/Profile/NativeScalarWords.lean) proves that loading the
+32 bytes into four 64-bit words preserves the scalar, including leading zeros.
+The power and product results assume reduced bases and the numerical
+contracts for exponentiation, multiplication and reduction. At each word
+size the C probe compared 43 powers and eight products against Lean and
+required nine invalid inputs to trap. Eight threads also raced to initialize
+the same context and checked all 16 results against Lean.
+The proofs cover the mathematical
+model. The adapter, memory handling and compiled timing need separate review.
+
 ### HACL* context and buffer review
 
 The [browser adapter](../wasm/benchmark-hacl.c) uses the [pinned archive](../wasm/build.py).

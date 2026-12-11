@@ -98,9 +98,13 @@ C buffers before release on the host. The signed Swift and Kotlin tests
 also check that caller-owned inputs and retained reviews survive session
 cleanup. They do not measure residue on a phone.
 
-Then use the [native HACL* experiment](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds)
-as a reference for paired builds. It substitutes group powers in disposable
-host programs only. For physical native measurements, implement these steps.
+Run the [native comparison](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds)
+with `make native-hacl-test`. It builds temporary programs for two comparisons.
+One redirects group exponentiation throughout the fixture. The other keeps
+public verification on Lean and GMP and redirects just the 32-byte scalar
+operations. Start with the [64-bit mixed build](shared-core.md#native-drafts-with-fixed-width-scalar-operations)
+on arm64. Its smaller overhead on this Mac is a reason to measure it first.
+For physical native measurements, implement these steps.
 
 1. Build the [C bridge and Lean runtime](../scripts/build-native.sh) for
    iOS device arm64 and each supported Android NDK ABI. Link the

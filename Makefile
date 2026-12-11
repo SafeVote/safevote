@@ -533,6 +533,7 @@ help:
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Profile a signed Format 2 tally' \
 	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
+	  'make native-hacl-test  Check 32-bit and 64-bit HACL* against native Lean' \
 	  'make android-apk  Build and inspect the offline practice APK with the local Android SDK' \
 	  'make android-unsigned-apk  Assemble and inspect the unsigned Android release before signing' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
@@ -897,6 +898,12 @@ build/wasm/draft.wasm: $(WASM_CURRENT) wasm/BrowserDraft.lean wasm/draft.c | bui
 	python3 wasm/build.py --fetch --draft
 
 wasm: dev-cores node_modules/.safevote-stamp
+
+# Compare temporary native builds without replacing the client library or CLI.
+.PHONY: native-hacl-test
+native-hacl-test:
+	python3 -B wasm/test-native-hacl.py --fetch --bits 32
+	python3 -B wasm/test-native-hacl.py --fetch --bits 64
 
 # Compare the installed HACL* workers with temporary portable Lean builds.
 # The portable binaries stay outside the shipped asset directories.

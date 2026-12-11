@@ -59,7 +59,11 @@ admission journal.
   for Lean’s `Nat.powMod`. The [integer prover](../SafeVote/Format2/ProofAssembly.lean)
   computes commitments at every public position and masks in the honest
   response. Review the compiled selection, group arithmetic and cleanup on
-  each target. Native exponentiation still needs a private implementation.
+  each target. A [native test build](shared-core.md#native-drafts-with-fixed-width-scalar-operations)
+  now reads both private exponents at fixed width and keeps the product
+  inside HACL*. The deployed native code still uses ordinary GMP. Keep
+  private operations out of the public verifier and review each private
+  caller separately before using real keys.
 
 ## Runtime evidence and backend limits
 

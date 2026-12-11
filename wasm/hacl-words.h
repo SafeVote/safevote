@@ -14,6 +14,8 @@ typedef Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 mont_context;
 #define init_context Hacl_Bignum4096_mont_ctx_init
 #define free_context Hacl_Bignum4096_mont_ctx_free
 #define group_power Hacl_Bignum4096_mod_exp_consttime_precomp
+#define group_mul Hacl_Bignum4096_mul
+#define group_reduce Hacl_Bignum4096_mod_precomp
 #else
 #include "Hacl_Bignum4096_32.h"
 typedef uint32_t limb;
@@ -23,6 +25,8 @@ typedef Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 mont_context;
 #define init_context Hacl_Bignum4096_32_mont_ctx_init
 #define free_context Hacl_Bignum4096_32_mont_ctx_free
 #define group_power Hacl_Bignum4096_32_mod_exp_consttime_precomp
+#define group_mul Hacl_Bignum4096_32_mul
+#define group_reduce Hacl_Bignum4096_32_mod_precomp
 #endif
 enum {
     WORD_BITS = 8 * sizeof(limb), BASE_WORDS = 4096 / WORD_BITS,

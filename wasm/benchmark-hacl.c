@@ -4,6 +4,10 @@
 #include <lean/lean.h>
 #include "hacl-words.h"
 
+#if defined(SV_HACL_SCALARS_ONLY) && (!defined(SAFEVOTE_NATIVE_HACL) || defined(__wasm__))
+#error "Scalar-only linking is for disposable native benchmarks"
+#endif
+
 extern lean_object *lp_safevote_SafeVote_Profile_p;
 extern lean_object *lp_safevote_SafeVote_Profile_q;
 #ifdef SAFEVOTE_NATIVE_HACL
@@ -43,10 +47,19 @@ static lean_object *nat(const limb *in) {
 static mont_context *ctx;
 #ifdef SAFEVOTE_NATIVE_HACL
 static pthread_once_t once = PTHREAD_ONCE_INIT;
+#ifdef SV_HACL_SCALARS_ONLY
+static _Atomic unsigned powers, products;
+#else
 static _Atomic unsigned calls;
+#endif
 static void finish(void) {
     free_context(ctx);
+#ifdef SV_HACL_SCALARS_ONLY
+    fprintf(stderr, "SafeVote scalar calls: power=%u powerProduct=%u\n",
+            atomic_load(&powers), atomic_load(&products));
+#else
     fprintf(stderr, "HACL* group powers: %u\n", atomic_load(&calls));
+#endif
 }
 #endif
 
@@ -59,7 +72,10 @@ static void setup(void) {
     ctx = init_context(modulus);
     if (!ctx) __builtin_trap();
 #ifdef SAFEVOTE_NATIVE_HACL
-    if (atexit(finish) != 0) __builtin_trap();
+    if (atexit(finish) != 0) {
+        free_context(ctx);
+        __builtin_trap();
+    }
 #endif
 }
 
@@ -76,10 +92,20 @@ static lean_object *take_result(limb *base, limb *result) {
     return value;
 }
 
-#ifndef SAFEVOTE_NATIVE_HACL
+#if !defined(SAFEVOTE_NATIVE_HACL) || defined(SV_HACL_SCALARS_ONLY)
+/* These symbols replace only the generated scalar operations in the native
+   fixture. The browser uses the linker wrappers as before. */
+#ifdef SV_HACL_SCALARS_ONLY
+#define SCALAR_POWER lp_safevote_SafeVote_Profile_Scalar256_power
+#define SCALAR_PRODUCT lp_safevote_SafeVote_Profile_Scalar256_powerProduct
+#else
+#define SCALAR_POWER __wrap_lp_safevote_SafeVote_Profile_Scalar256_power
+#define SCALAR_PRODUCT __wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct
+#endif
+
 /* Validate all public shapes and bases before decoding either exponent. */
 static void check_power(lean_object *a, lean_object *bytes) {
-    _Static_assert(WORD_BITS == 32 && EXP_WORDS == 8, "expected eight 32-bit words");
+    _Static_assert(EXP_WORDS * WORD_BITS == 256, "expected a 256-bit scalar");
     lean_object *p = lp_safevote_SafeVote_Profile_p;
     if (!p || !lean_nat_dec_lt(a, p) || lean_is_scalar(bytes) || !lean_is_sarray(bytes)
         || lean_sarray_elem_size(bytes) != 1 || lean_sarray_size(bytes) != EXP_BYTES)
@@ -87,15 +113,23 @@ static void check_power(lean_object *a, lean_object *bytes) {
 }
 
 /* Read every exponent byte exactly once, converting big-endian groups
-   of four to least-significant word first. Keep the power in fixed limbs. */
+   of four or eight to least-significant word first. Keep the power in fixed limbs. */
 static void power_words(lean_object *a, lean_object *bytes, limb *base, limb *result) {
     limb exponent[EXP_WORDS];
     words(a, base, BASE_WORDS);
     const uint8_t *input = lean_sarray_cptr(bytes);
     for (unsigned i = 0; i < EXP_WORDS; ++i) {
+#ifdef SAFEVOTE_HACL_64
+        const uint8_t *b = input + 8 * i;
+        exponent[EXP_WORDS - 1 - i] = ((limb)b[0] << 56) | ((limb)b[1] << 48)
+                                     | ((limb)b[2] << 40) | ((limb)b[3] << 32)
+                                     | ((limb)b[4] << 24) | ((limb)b[5] << 16)
+                                     | ((limb)b[6] << 8) | (limb)b[7];
+#else
         const uint8_t *b = input + 4 * i;
         exponent[EXP_WORDS - 1 - i] = ((limb)b[0] << 24) | ((limb)b[1] << 16)
                                      | ((limb)b[2] << 8) | (limb)b[3];
+#endif
     }
     group_power(ctx, base, 256, exponent, result);
     clear_words(exponent, EXP_WORDS);
@@ -104,37 +138,48 @@ static void power_words(lean_object *a, lean_object *bytes, limb *base, limb *re
 /* All Lean arguments to both power wrappers are borrowed. */
 lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
     check_power(a, bytes);
+#ifdef SV_HACL_SCALARS_ONLY
+    if (pthread_once(&once, setup) != 0) __builtin_trap();
+    atomic_fetch_add_explicit(&powers, 1, memory_order_relaxed);
+#else
     if (!ctx) setup();
+#endif
     limb base[BASE_WORDS], result[BASE_WORDS];
     power_words(a, bytes, base, result);
     return take_result(base, result);
 }
 
-lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_power(lean_object *a, lean_object *bytes) {
+lean_object *SCALAR_POWER(lean_object *a, lean_object *bytes) {
     return safevote_power_bytes(a, bytes);
 }
 
 /* Neither factor of the encrypted beta term becomes a Lean Nat. HACL*
-   multiplies two 128-word values into 256 words, then reduces the entire
+   multiplies the two fixed-width values, then reduces the entire
    product with the same public modulus context. */
-lean_object *__wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct(
+lean_object *SCALAR_PRODUCT(
     lean_object *a, lean_object *x, lean_object *b, lean_object *y) {
     check_power(a, x);
     check_power(b, y);
+#ifdef SV_HACL_SCALARS_ONLY
+    if (pthread_once(&once, setup) != 0) __builtin_trap();
+    atomic_fetch_add_explicit(&products, 1, memory_order_relaxed);
+#else
     if (!ctx) setup();
+#endif
     limb base[BASE_WORDS], left[BASE_WORDS], right[BASE_WORDS];
     limb wide[2 * BASE_WORDS], result[BASE_WORDS];
     power_words(a, x, base, left);
     power_words(b, y, base, right);
-    Hacl_Bignum4096_32_mul(left, right, wide);
+    group_mul(left, right, wide);
     clear_words(left, BASE_WORDS);
     clear_words(right, BASE_WORDS);
-    Hacl_Bignum4096_32_mod_precomp(ctx, wide, result);
+    group_reduce(ctx, wide, result);
     clear_words(wide, 2 * BASE_WORDS);
     return take_result(base, result);
 }
 #endif
 
+#ifndef SV_HACL_SCALARS_ONLY
 lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
     if (!lp_safevote_SafeVote_Profile_p || !lean_nat_dec_eq(m, lp_safevote_SafeVote_Profile_p))
         return ORDINARY_POWER(a, e, m);
@@ -173,3 +218,4 @@ lean_object *HACL_POWER(lean_object *a, lean_object *e, lean_object *m) {
     }
     return take_result(base, result);
 }
+#endif
