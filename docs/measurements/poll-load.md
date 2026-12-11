@@ -370,6 +370,22 @@ probe to 356,040,704 bytes afterward. That 215 MiB increase in the high-water
 mark warrants tracing the request copies and decoding work. It cannot
 identify which allocations were live together or retained after recovery.
 
+In three further runs per variant at `92d30b9`, the [reader](../../remote/format2/routes.ts)
+checked the canonical base64 text of the decoded submission either all at
+once or in blocks of at most 64 KiB. Each run verified both receipts and
+passed refusal and recovery. The figures below isolate that reader change,
+before the separate CLI framing change.
+
+| Re-encoding | Increase in supervisor peak during upload, MiB | Median increase | Median refusal time |
+| --- | --- | ---: | ---: |
+| Entire string | 214.34, 215.41, 215.39 | 215.39 MiB | 102.07 ms |
+| Blocks | 146.58, 196.03, 147.86 | 147.86 MiB | 113.35 ms |
+
+The reader now checks blocks on three-byte boundaries after checking the
+total encoded length. Only the last block can include padding. Comparing
+every block preserves exact spelling. Peak readings depend on when the
+runtime releases memory. Repeat under Linux limits before sizing a poll.
+
 The [CLI adapter](../../remote/format2/recording.ts) now writes the length
 headers and fields into a single request snapshot. For example, confirming
 a recording previously made full intermediate copies of both the prior

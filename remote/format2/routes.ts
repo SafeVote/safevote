@@ -39,7 +39,13 @@ export function binary(value: unknown, max: number): Buffer {
   if (value.length > encodedLimit(max)) throw new RequestError(413, "request-too-large");
   const data = Buffer.from(value, "base64");
   if (data.length > max) throw new RequestError(413, "request-too-large");
-  if (data.toString("base64") !== value) invalid();
+  // Re-encode on three-byte boundaries so padding occurs only at the end.
+  // Avoid materializing a second full base64 string for a 16 MiB ballot.
+  if (encodedLimit(data.length) !== value.length) invalid();
+  const block = 3 * 16384;
+  for (let i = 0; i < data.length; i += block) {
+    if (!value.startsWith(data.toString("base64", i, i + block), (i / 3) * 4)) invalid();
+  }
   return data;
 }
 // A runtime or database fault must not be reported as a rejected ballot.

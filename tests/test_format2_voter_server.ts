@@ -2,9 +2,27 @@
 // ballot. This port double lets us hold and interrupt individual requests.
 import assert from "node:assert/strict";
 import { request, type IncomingMessage } from "node:http";
+import { binary } from "../remote/format2/routes.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import type { ElectionService } from "../remote/format2/service.ts";
 import { parse } from "./helpers.ts";
+
+// Round-trip across the reader's base64 block boundary, including both
+// padding lengths and noncanonical encodings accepted by Buffer.from.
+const block = 3 * 16384;
+for (const size of [block - 1, block, block + 1, block + 2, 2 * block + 3]) {
+  const expected = Buffer.alloc(size, 0xff);
+  const encoded = expected.toString("base64");
+  assert.deepEqual(binary(encoded, size), expected);
+  assert.throws(() => binary(encoded, size - 1), { status: 413 });
+  const at = encoded.lastIndexOf("/");
+  const alias = encoded.slice(0, at) + "_" + encoded.slice(at + 1);
+  assert(Buffer.from(alias, "base64").equals(expected));
+  assert.throws(() => binary(alias, size), { status: 400 });
+  assert.throws(() => binary(encoded + "    ", size + 3), { status: 400 });
+}
+const twoBlocks = Buffer.alloc(block + 1).toString("base64");
+assert.throws(() => binary(twoBlocks.slice(0, -3) + "B==", block + 1), { status: 400 });
 
 const pins = { definition: "12".repeat(32), election: "34".repeat(32) };
 const head = { size: 7, root: "56".repeat(32) };

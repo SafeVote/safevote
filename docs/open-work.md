@@ -191,7 +191,7 @@ The [Format 2 specification](spec/README.md) covers more than the running intege
 
 ### Indexed admission replay
 
-[Confirmation](spec/submission-wire.md#reuse-a-confirmation-report) now reuses Lean’s clock check for the exact history committed by the winning writer. [Both stores](measurements/poll-load.md#where-admission-time-goes) avoided a separate clock replay on all eight new ballots. Measure longer histories under Linux poll limits. Trace the [215 MiB increase in supervisor peak memory](measurements/poll-load.md#resource-boundaries) during the large upload probe and reduce avoidable copies. Preserve independent signer and archive checks when reducing repeat work.
+[Confirmation](spec/submission-wire.md#reuse-a-confirmation-report) now reuses Lean’s clock check for the exact history committed by the winning writer. [Both stores](measurements/poll-load.md#where-admission-time-goes) avoided a separate clock replay on all eight new ballots. Measure longer histories under Linux poll limits. [Blockwise base64 checks](measurements/poll-load.md#resource-boundaries) reduced the median increase in supervisor peak memory from 215 to 148 MiB on a 16 MiB upload. Remeasure with the single-copy CLI framing under Linux limits, including concurrent uploads. Preserve independent signer and archive checks when reducing repeat work.
 
 The [signed prefix comparison](spec/admission-wire.md#compare-two-admission-histories) now checks two complete histories. Keep its entry-preservation theorem and the divergent-history test when optimizing the scan. It deliberately repeats verification of shared entries and makes no freshness claim.
 
