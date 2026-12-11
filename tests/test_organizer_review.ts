@@ -20,7 +20,7 @@ import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { checkPage } from "./accessibility.ts";
-import { virtualPasskey } from "./virtual-passkey.ts";
+import { installRegistrationJSON, virtualPasskey } from "./virtual-passkey.ts";
 import { parse, fieldsOf, item } from "./helpers.ts";
 import { freshHistory } from "./fresh-recording.ts";
 import { decode } from "./reference/cbor.ts";
@@ -95,7 +95,32 @@ async function review(run: ReturnType<typeof startReview>) {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(new URL(request.url()).pathname));
   await page.goto(origin + "/register");
-  await page.getByRole("button", { name: en["welcome.createAccount"], exact: true }).click();
+  const create = page.getByRole("button", { name: en["welcome.createAccount"], exact: true });
+  if (chosenEngine() === "webkit") {
+    // Exercise the missing API on one fixture even on macOS. Keep the
+    // native JSON path for the other fixture wherever the port provides it.
+    const missing = await page.evaluate((withoutAPI) => {
+      if (withoutAPI)
+        Object.defineProperty(globalThis, "PublicKeyCredential", {
+          configurable: true,
+          value: undefined,
+        });
+      const pk = globalThis.PublicKeyCredential;
+      return (
+        !pk?.parseCreationOptionsFromJSON ||
+        !pk?.parseRequestOptionsFromJSON ||
+        !pk.prototype.toJSON
+      );
+    }, supplied);
+    if (missing) {
+      await create.click();
+      await page.getByText(en["error.no-passkeys"], { exact: true }).waitFor();
+      assert(!requests.some((path) => path.startsWith("/manage/auth/passkey/")));
+      await page.reload();
+      await installRegistrationJSON(page);
+    }
+  }
+  await create.click();
   const heading = page.getByRole("heading", { name: en["code.title"], exact: true });
   const refusal = page.getByRole("alert").filter({ hasText: /\S/ });
   // Fail on the actual refusal instead of timing out on the next screen.
