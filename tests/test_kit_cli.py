@@ -186,22 +186,48 @@ class KitCliTests(unittest.TestCase):
                 self.assertEqual(args[0][-3:], ["1", str(int(action == "reproduce")), "--private-hacl"])
                 self.assertNotIn("HACL", options["env"])
 
-    def test_private_mismatch_blocks_publication_after_ordinary_match(self):
+    def test_private_comparison_rechecks_output_before_publication(self):
+        for change, reason in (("clean", None), ("different", "builds differ: libsafevote"),
+                               ("lost-notice", "unexpected private"), ("replaced", "changed before comparison"),
+                               ("extra", "unexpected private")):
+            with self.subTest(change=change):
+                self.private_comparison(self.output / change, change, reason)
+
+    def private_comparison(self, output, change, reason):
         def fixture(kit, digest, folder, checks, second, *, private_hacl, models=False):
             self.assertTrue(private_hacl)
-            folder.mkdir(parents=True)
-            manifest = folder / "manifest.json"
+            pair = folder / "source/build/native-hacl"
+            pair.mkdir(parents=True)
+            manifest = pair.parent / "manifest.json"
             manifest.write_bytes(b"same ordinary manifest")
-            return manifest, {"libsafevote.so": "b" * 64 if second else "a" * 64}
+            for name in ("libsafevote.so", "libleanshared.so", "HACL-LICENSE", "KaRaMeL-NOTICE"):
+                (pair / name).write_text(name)
+            if second and change == "different":
+                (pair / "libsafevote.so").write_bytes(b"different")
+            return manifest, {p.name: worker.kit_manifest.hash_file(p) for p in pair.iterdir()}
 
-        argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "0", "1", "--private-hacl"]
+        def compare(*args, **kwargs):
+            # Both snapshots have already passed the checks in their own build.
+            first = output / "first/source/build/native-hacl"
+            if change == "lost-notice":
+                (first / "KaRaMeL-NOTICE").unlink()
+            elif change == "replaced":
+                (first / "libleanshared.so").write_bytes(b"replaced")
+            elif change == "extra":
+                (output / "second/deeper/source/build/native-hacl/unexpected").touch()
+
+        argv = [str(SCRIPT), str(self.kit), self.pin, str(output), "0", "1", "--private-hacl"]
         with patch.object(sys, "argv", argv), patch.object(worker, "isolated_linux", return_value=True), \
                 patch.dict(os.environ), patch.object(worker, "build", side_effect=fixture), \
-                patch.object(subprocess, "run") as compare:
-            with self.assertRaisesRegex(ValueError, "builds differ: libsafevote"):
+                patch.object(subprocess, "run", side_effect=compare) as ordinary, redirect_stdout(io.StringIO()):
+            if reason:
+                with self.assertRaisesRegex(ValueError, reason):
+                    worker.main()
+                self.assertFalse((output / "manifest.json").exists())
+            else:
                 worker.main()
-            compare.assert_called_once()
-            self.assertFalse((self.output / "manifest.json").exists())
+                self.assertEqual((output / "manifest.json").read_bytes(), b"same ordinary manifest")
+            ordinary.assert_called_once()
 
     def test_full_models_reject_core_only_kit_before_bootstrap(self):
         with patch.dict(os.environ), patch.object(tempfile, "tempdir", None), \

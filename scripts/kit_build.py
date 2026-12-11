@@ -47,6 +47,12 @@ def native_inputs(prefix: Path) -> kit_manifest.NativeInputs:
     return kit_manifest.NativeInputs(clang.strip().partition("\n")[0], runtime)
 
 
+def private_hashes(folder: Path, names) -> dict[str, str]:
+    if folder.is_symlink() or not folder.is_dir() or {p.name for p in folder.iterdir()} != set(names):
+        raise ValueError("unexpected private HACL* files")
+    return {name: kit_manifest.hash_file(folder / name) for name in names}
+
+
 def check_private(source: Path, kit: Path) -> dict[str, str]:
     """Check the opt-in desktop pair without adding it to the release inventory."""
     target = (platform.system(), platform.machine())
@@ -70,12 +76,7 @@ def check_private(source: Path, kit: Path) -> dict[str, str]:
     notices = ("HACL-LICENSE", "KaRaMeL-NOTICE")
     names = (library, runtime, *notices)
 
-    def hashes():
-        if folder.is_symlink() or {p.name for p in folder.iterdir()} != set(names):
-            raise ValueError("unexpected private HACL* files")
-        return {name: kit_manifest.hash_file(folder / name) for name in names}
-
-    private = hashes()
+    private = private_hashes(folder, names)
     if private[library] == kit_manifest.hash_file(build / library):
         raise ValueError("private HACL* library matches the ordinary library")
     for name in (runtime, *notices):
@@ -84,7 +85,7 @@ def check_private(source: Path, kit: Path) -> dict[str, str]:
             raise ValueError(f"private HACL* copy differs: {name}")
     subprocess.run([sys.executable, "-IB", checker, folder / library], cwd=source, check=True)
     subprocess.run([sys.executable, "-IB", "tests/test_native_selection.py"], cwd=source, check=True)
-    if private != hashes():
+    if private != private_hashes(folder, names):
         raise ValueError("private HACL* files changed during checks")
     return private
 
@@ -191,6 +192,10 @@ def main():
     subprocess.run(["node", "scripts/manifest.ts", "compare", first, second],
                    cwd=second.parent.parent, check=True)
     if private is not None:
+        # The first tree may have changed while the second build ran.
+        for manifest, expected in ((first, private), (second, other)):
+            if private_hashes(manifest.parent / "native-hacl", expected) != expected:
+                raise ValueError(f"private HACL* files changed before comparison: {manifest.parent}")
         for name, digest in private.items():
             if digest != other[name]:
                 raise ValueError(f"private HACL* builds differ: {name}")
