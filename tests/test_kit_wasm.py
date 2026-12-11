@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,10 @@ class WasmTests(unittest.TestCase):
             member = tarfile.TarInfo("wasi-sdk-33.0-arm64-linux/VERSION")
             member.size = len(data)
             tar.addfile(member, io.BytesIO(data))
+            member = tarfile.TarInfo("wasi-sdk-33.0-arm64-linux/bin/llvm-objdump")
+            member.mode = 0o755
+            member.size = len(b"SDK tool")
+            tar.addfile(member, io.BytesIO(b"SDK tool"))
         self.sysroot = self.root / "local WASI sysroot.tar.gz"
         self.sysroot_bytes = b"pinned universal sysroot fixture"
         self.sysroot.write_bytes(self.sysroot_bytes)
@@ -126,6 +131,13 @@ class WasmTests(unittest.TestCase):
             self.assertFalse((repo / ".git/objects/info/alternates").exists())
             self.assertEqual((repo / "link").read_bytes(), (repo / "source").read_bytes())
         self.assertTrue((Path(paths["WASI_SDK_PATH"]) / "VERSION").is_file())
+        checker = Path(__file__).resolve().parents[1] / "wasm/check-draft-routing.py"
+        objdump = runpy.run_path(str(checker))["objdump_path"]
+        with patch.dict(os.environ, paths):
+            tool = objdump(self.work / "build")
+            self.assertEqual(tool, Path(paths["WASI_SDK_PATH"]) / "bin/llvm-objdump")
+            self.assertTrue(os.access(tool, os.X_OK))
+            self.assertEqual(tool.read_bytes(), b"SDK tool")
         self.assertEqual(Path(paths["WASI_SYSROOT_ARCHIVE"]), self.retained_sysroot)
         self.assertEqual(self.retained_sysroot.read_bytes(), self.sysroot_bytes)
         self.assertEqual(Path(paths["HACL"]), self.packed)

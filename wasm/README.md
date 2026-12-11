@@ -277,7 +277,10 @@ bodies. It compares the set of direct targets in the exponent loop and
 two recursive multiplication helpers, and the ordered calls elsewhere.
 Only generated Lean callers can omit listed runtime calls from this
 comparison. The standalone command above repeats that
-check using the retained map. Only use a map from a trusted build.
+check using the retained map and honors `WASI_SDK_PATH`. The draft map
+header binds the SHA-256 digests of the stripped module and the original
+map. Rebuild older maps with `--draft --keep-link-map`. These digests
+detect mismatched copies. Only use a map from a trusted build.
 The check cannot resolve indirect closure targets, establish runtime
 counts or inspect the machine code a browser generates later.
 

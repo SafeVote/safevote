@@ -13,6 +13,28 @@ install = build["install"]
 
 
 class LinkMapTests(unittest.TestCase):
+    def test_retained_draft_map(self):
+        checker = Path(__file__).resolve().parents[1] / "wasm/check-draft-routing.py"
+        read_map = runpy.run_path(str(checker))["read_map"]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "draft.wasm"
+            link_map = Path(tmp) / "reactor.map"
+            target.write_bytes(b"first")
+            raw = b" - 1d 5 /tmp/a.o:(caller)\n"
+            link_map.write_bytes(raw)
+            build["bind_draft_map"](target, link_map)
+            bound = link_map.read_bytes()
+            digest = hashlib.sha256(b"first").hexdigest()
+            self.assertEqual(target.read_bytes(), b"first")
+            self.assertEqual(read_map(link_map, digest), raw.decode())
+            # Body sizes and offsets still agree after either substitution.
+            with self.assertRaisesRegex(ValueError, "map binding"):
+                read_map(link_map, hashlib.sha256(b"other").hexdigest())
+            for bad in (raw, bound.replace(b"caller", b"callee"), bound[:-1], bound + raw):
+                link_map.write_bytes(bad)
+                with self.assertRaisesRegex(ValueError, "map binding"):
+                    read_map(link_map, digest)
+
     def test_draft_calls(self):
         prefix = "lp_safevote___private_SafeVote_Format2_"
         draw = prefix + "ContestProof_0__SafeVote_Format2_ContestProof_liftedDraw___redArg"

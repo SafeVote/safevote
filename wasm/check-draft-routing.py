@@ -9,6 +9,7 @@ or establish reachability, data flow or execution time.
 import argparse
 from collections import Counter
 from hashlib import sha256
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -212,6 +213,19 @@ def check(module, link_map, disassembly):
             check_body(name, disassembly[label.end():end], names)
 
 
+def read_map(link_map, digest):
+    header, newline, raw = link_map.read_bytes().partition(b"\n")
+    expected = f"# SafeVote draft v1 {digest} {sha256(raw).hexdigest()}".encode("ascii")
+    require(newline and header == expected,
+            "Missing or mismatched draft map binding. Rebuild with --draft --keep-link-map")
+    return raw.decode()
+
+
+def objdump_path(root):
+    sdk = Path(os.environ.get("WASI_SDK_PATH", root / "wasm-deps/wasi-sdk"))
+    return sdk / "bin/llvm-objdump"
+
+
 def main():
     build = Path(__file__).resolve().parents[1] / "build"
     parser = argparse.ArgumentParser(description=__doc__)
@@ -223,10 +237,11 @@ def main():
     digest = sha256(module).hexdigest()
     root = args.draft.parent.parent
     link_map = args.map or root / "wasm-maps" / f"{args.draft.name}.{digest}.map"
-    tool = args.objdump or root / "wasm-deps/wasi-sdk/bin/llvm-objdump"
-    text = subprocess.check_output([tool, "-d", "--no-show-raw-insn", "-"], input=module)
+    tool = args.objdump or objdump_path(root)
     try:
-        check(module, link_map.read_text(), text.decode())
+        symbols = read_map(link_map, digest)
+        text = subprocess.check_output([tool, "-d", "--no-show-raw-insn", "-"], input=module)
+        check(module, symbols, text.decode())
     except ValueError as error:
         raise SystemExit(str(error)) from error
     print(f"Checked {len(ROUTES)} linked draft callers, SHA-256 {digest}")

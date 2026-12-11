@@ -261,6 +261,15 @@ def notices(lean, vir, dist):
     }
 
 
+def bind_draft_map(target, link_map):
+    # The stripped module contains no names. Keep its association with the
+    # freshly linked symbols in local inspection data only.
+    raw = link_map.read_bytes()
+    module = hashlib.sha256(target.read_bytes()).hexdigest()
+    symbols = hashlib.sha256(raw).hexdigest()
+    link_map.write_bytes(f"# SafeVote draft v1 {module} {symbols}\n".encode("ascii") + raw)
+
+
 def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
           benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False, device_pair=False):
     if (kind not in ("draft", "format2", "cbor", "choices") or (measure_only and not compare)
@@ -407,6 +416,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     if kind == "draft":
         check_draft_calls(sdk, dict(zip(sources, objects)), symbols, private_powers)
         if use_hacl:
+            bind_draft_map(target, link_map)
             run("python3", "-IB", SRC / "check-draft-routing.py", target, link_map, sdk / "bin/llvm-objdump")
     if kind == "choices":
         run("node", "wasm/benchmark-choices.ts", target)
