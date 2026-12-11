@@ -45,6 +45,35 @@ To build from a separately retained Maven copy, run `python3 -IB scripts/android
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+### Check the Android SDK inputs
+
+On a trusted builder, set `ANDROID_HOME` to an absolute path. Use a clean
+checkout without `ui/kotlin/local.properties`. Record the installed packages
+outside the SDK and retain the approved SHA-256 separately.
+
+```sh
+mkdir -p build
+python3 -IB scripts/android_sdk.py inventory > build/android-sdk.json
+shasum -a 256 build/android-sdk.json
+```
+
+Give each builder the reviewed digest for its operating system and architecture.
+Keep the SDK unchanged during the build.
+
+```sh
+export SAFEVOTE_ANDROID_SDK_SHA256=...  # approved 64 lowercase hex digits
+make android-sdk-check
+```
+
+With that variable set, both APK targets check the digest before Gradle starts.
+Without it, they use the local SDK without comparing its inventory. The
+[inventory](../scripts/android_sdk.py) covers every directory and file in
+`platforms/android-35` and `build-tools/35.0.0`, including package metadata,
+file hashes and executable flags. It ignores installation paths and timestamps.
+Compare the JSON files to locate changes. This checks agreement with a
+reviewed installation. It does not authenticate the original download,
+retain SDK files in the release kit or cover the JDK and other host tools.
+
 ### Compare two unsigned Android builds
 
 Use two clean checkouts of the same commit with the same JDK, SDK and
