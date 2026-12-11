@@ -1,4 +1,4 @@
-import SafeVote.Format2.Definition
+import SafeVote.Format2.Ceremony
 import SafeVote.Format2.OpenedShare
 
 /-! Recipient-side test of actual HPKE openings against signed, synthetic rows.
@@ -33,6 +33,21 @@ def main (args : List String) : IO Unit := do
   let pin ← read
   let pin : Digest ← if h : pin.size = 32 then pure ⟨pin, h⟩ else throw (IO.userError "bad pin")
   let d ← require (Definition.read ⟨1,2,2,1,0,17⟩ .test pin raw)
+  if args == ["replay"] then
+    let mut entries := []
+    let mut bodies := []
+    for _ in [:6] do
+      let line ← stdin.getLine
+      if line.isEmpty then break
+      let some entry := Log.readBase64 line.trimAscii.toString.toUTF8
+        | throw (IO.userError "invalid entry")
+      let body ← read
+      entries := (RollPrefix.Row.mk entry none) :: entries
+      bodies := body :: bodies
+    unless (← stdin.getLine).isEmpty do throw (IO.userError "unexpected rows")
+    let result ← require (Ceremony.replay d ⟨6,4⟩ entries.reverse bodies.reverse)
+    IO.println (String.fromUTF8! (Log.base64 result.guardianRecord.val))
+    return
   let a := d.election.authorities
   let c1 ← require (CeremonyCommit.verify 1 pin a 1 (← commit (← read) (← read)))
   let c2 ← require (CeremonyCommit.verifyWith 1 pin a c1.valid 2 (← commit (← read) (← read)))

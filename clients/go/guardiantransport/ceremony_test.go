@@ -15,7 +15,10 @@ import (
 	"time"
 )
 
-type openRequest struct{ Public, Info, Wrapped []byte }
+type openRequest struct {
+	Public, Info, Wrapped []byte
+	Approval              *approvalRequest
+}
 
 // Each child generates its own key and exits on EOF. The test coordinator
 // receives the public key and synthetic openings, never either private key.
@@ -31,12 +34,29 @@ func TestGuardianProcess(t *testing.T) {
 	if err := send.Encode(recipient.PublicKey()); err != nil {
 		t.Fatal(err)
 	}
+	var key *testRecordKey
+	if os.Getenv("SAFEVOTE_TEST_GUARDIAN_FINAL") == "1" {
+		key = startRecordKey(t)
+		if err := send.Encode(key.public); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for {
 		var q openRequest
 		if err := read.Decode(&q); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
 			t.Fatal(err)
+		}
+		if key != nil {
+			if q.Approval == nil {
+				t.Fatal("unexpected opening request")
+			}
+			reply := runApproval(recipient, key, q.Approval)
+			if err := send.Encode(reply); err != nil {
+				t.Fatal(err)
+			}
+			continue
 		}
 		opened, _ := recipient.Open(q.Public, q.Info, q.Wrapped)
 		if err := send.Encode(opened); err != nil {
@@ -47,14 +67,18 @@ func TestGuardianProcess(t *testing.T) {
 
 type holder struct {
 	public []byte
+	record []byte
 	send   *json.Encoder
 	read   *json.Decoder
 }
 
-func startHolder(t *testing.T, ctx context.Context) *holder {
+func startHolder(t *testing.T, ctx context.Context, final bool) *holder {
 	t.Helper()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGuardianProcess$")
 	cmd.Env = append(os.Environ(), "SAFEVOTE_SYNTHETIC_GUARDIAN=1")
+	if final {
+		cmd.Env = append(cmd.Env, "SAFEVOTE_TEST_GUARDIAN_FINAL=1")
+	}
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -80,11 +104,16 @@ func startHolder(t *testing.T, ctx context.Context) *holder {
 	if err = ValidatePublicKey(h.public); err != nil {
 		t.Fatal(err)
 	}
+	if final {
+		if err := h.read.Decode(&h.record); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return h
 }
 func (h *holder) open(t *testing.T, public, info, packet []byte) []byte {
 	t.Helper()
-	if err := h.send.Encode(openRequest{public, info, packet}); err != nil {
+	if err := h.send.Encode(openRequest{Public: public, Info: info, Wrapped: packet}); err != nil {
 		t.Fatal(err)
 	}
 	var result []byte
@@ -94,19 +123,25 @@ func (h *holder) open(t *testing.T, public, info, packet []byte) []byte {
 	return result
 }
 
-func TestSignedCeremony(t *testing.T) {
+func TestSignedCeremony(t *testing.T) { signedCeremony(t, false) }
+func TestRecipientFinal(t *testing.T) { signedCeremony(t, true) }
+func signedCeremony(t *testing.T, final bool) {
 	// Running this explicitly requires Node 24, Lake and a built Lean core.
 	if os.Getenv("SAFEVOTE_TEST_GUARDIAN_EXCHANGE") != "1" {
 		t.Skip("set SAFEVOTE_TEST_GUARDIAN_EXCHANGE=1 for the signed Lean rehearsal")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	t.Cleanup(cancel)
-	first, second := startHolder(t, ctx), startHolder(t, ctx)
+	first, second := startHolder(t, ctx, final), startHolder(t, ctx, final)
 	if bytes.Equal(first.public, second.public) {
 		t.Fatal("shared transport key")
 	}
 	root := filepath.Join("..", "..", "..")
-	rows := exec.CommandContext(ctx, "node", "tests/generate-views.ts", "--guardian-transport")
+	args := []string{"tests/generate-views.ts", "--guardian-transport"}
+	if final {
+		args = []string{"tests/generate-views.ts", "--guardian-approval", base64.StdEncoding.EncodeToString(first.record), base64.StdEncoding.EncodeToString(second.record)}
+	}
+	rows := exec.CommandContext(ctx, "node", args...)
 	rows.Dir = root
 	rows.Stderr = os.Stderr
 	in, err := rows.StdinPipe()
@@ -163,11 +198,14 @@ func TestSignedCeremony(t *testing.T) {
 	if err = rows.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	if final {
+		verifyFinals(t, ctx, first, second, signed, w12, w21, wBad)
+		return
+	}
 	publicEvidence := append(signed, lines(first.public, second.public, info12, info21, w12, w21, wBad)...)
 	lean := func(input []byte, mode ...string) []byte {
 		t.Helper()
-		args := []string{"env", "lean", "-DwarningAsError=true", "--run", "tests/GuardianTransport.lean"}
-		cmd := exec.CommandContext(ctx, "lake", append(args, mode...)...)
+		cmd := exec.CommandContext(ctx, "./.lake/build/bin/test-guardian-transport", mode...)
 		cmd.Dir = root
 		cmd.Stdin = bytes.NewReader(input)
 		output, err := cmd.CombinedOutput()
@@ -200,8 +238,8 @@ func TestSignedCeremony(t *testing.T) {
 	changed[len(changed)-1] ^= 1
 	changedElection := bytes.Clone(info12)
 	changedElection[len(changedElection)-3] ^= 1
-	for _, q := range []openRequest{{second.public, info21, w12}, {second.public, changedElection, w12},
-		{first.public, info12, w12}, {second.public, info12, changed}, {second.public, info12, w12[:1665]}} {
+	for _, q := range []openRequest{{second.public, info21, w12, nil}, {second.public, changedElection, w12, nil},
+		{first.public, info12, w12, nil}, {second.public, info12, changed, nil}, {second.public, info12, w12[:1665], nil}} {
 		if second.open(t, q.Public, q.Info, q.Wrapped) != nil {
 			t.Fatal("changed request opened")
 		}

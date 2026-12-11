@@ -71,7 +71,9 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
-const guardianTransport = options.length === 1 && options[0] === "--guardian-transport";
+const guardianApproval = options.length === 3 && options[0] === "--guardian-approval";
+const guardianTransport =
+  guardianApproval || (options.length === 1 && options[0] === "--guardian-transport");
 const privacyWorlds = options.length === 1 && options[0] === "--privacy-worlds";
 const pendingBranches = options.length === 1 && options[0] === "--pending-branches";
 const disputeBranches =
@@ -215,6 +217,12 @@ const east = pair(),
   intake = key(),
   voter = key(),
   replacement = key();
+if (guardianApproval) {
+  for (const [index, g] of [east, west].entries()) {
+    g.record.pk = Buffer.from(item(options, index + 1), "base64");
+    assert.equal(g.record.pk.length, 2097);
+  }
+}
 const named = (k: typeof intake) => [k.kind, k.pk];
 const keys = (x: typeof issuer) => [named(x.row), named(x.record)];
 const origin = "log.example/lock",
@@ -524,6 +532,8 @@ const shares = guardians.map(({ i, keys: k }) => {
     : Uint8Array.of(Number(i));
   return row("ceremony-share", [i, 3n - i, sha256(wrapped)], [i, 3n - i], k.row);
 });
+const ids = (rows: typeof commits) => rows.map((r) => r.id);
+const record = digest("guardian-record", hd, ids(commits), ids(shares));
 if (transportPackets) {
   const wrong = row(
     "ceremony-share",
@@ -532,11 +542,11 @@ if (transportPackets) {
     east.row,
   );
   const fields = [raw, pin, ...[...commits, ...shares, wrong].flatMap((r) => [r.entry, r.body])];
+  if (guardianApproval)
+    fields.push(record, digest("guardian-record", hd, ids(commits), ids([wrong, item(shares, 1)])));
   await emitFields(fields);
   process.exit(0);
 }
-const ids = (rows: typeof commits) => rows.map((r) => r.id);
-const record = digest("guardian-record", hd, ids(commits), ids(shares));
 const finals = guardians.map(({ i, keys: k }) =>
   row("ceremony-final", [i, record, point(7n + 3n * i), point(7n)], [i], k.record),
 );

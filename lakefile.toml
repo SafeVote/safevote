@@ -34,3 +34,13 @@ root = "ReportReadback"
 name = "test-webauthn-enrollment"
 srcDir = "tests"
 root = "WebAuthnEnrollment"
+
+[[lean_exe]]
+name = "test-guardian-approval"
+srcDir = "scripts/dev"
+root = "GuardianApproval"
+
+[[lean_exe]]
+name = "test-guardian-transport"
+srcDir = "tests"
+root = "GuardianTransport"
