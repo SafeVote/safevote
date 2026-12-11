@@ -189,6 +189,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/voter-signing.ts
 	node specs/mbt/close-binding.ts
 	node specs/mbt/guarded-close.ts
+	node specs/mbt/signer-provisioning.ts
 	node specs/mbt/voting-signer.ts
 	node specs/mbt/checkpoint-signer.ts
 	node specs/mbt/admission-signer.ts

@@ -410,6 +410,14 @@ The [row signer](../remote/format2/close-signer.ts) and [witness store](../remot
 
 Restoring the old empty checkpoint while the signer file survives prevents the pair from reopening. Even if both local files lose the identity, the authority’s claim still blocks a second issuer. The model remembers the first two claims solely to check this rule. If the authority also rolls back to “never issued”, a second issuer can claim the same role. This can happen even when the first issuer never committed its local checkpoint.
 
+Run `node specs/mbt/signer-provisioning.ts` to replay ten Quint traces against
+the SQLite authority, checkpoint and witness store. Separate readers inspect
+the committed rows at each stage. The replay matches 109 states and checks
+one intentional difference. The real authority refuses the stale writer
+that the weakened model admits. Restoring the authority and both local
+files reproduces the second grant before either signer anchors. The replay
+stops before any key operation.
+
 Run `node specs/check.ts signer-provisioning` for 22 scenarios and a seeded simulation. Run `node specs/check.ts verify signer-provisioning` for five relations and eight [counterexample searches](#expected-violations). Two candidate identities compete for one role. The model assumes authenticated custody and an independent authority that cannot roll back. It ends at admission to the existing signer models. The [SQLite authority](../remote/format2/signer-provisioning.ts) serializes the role fence and issuance decisions. The caller checks the separate reservation journal at each boundary. Independent custody, recovery of an unresolved grant and progress still require separate work.
 
 ### Recovering a voting close signature
