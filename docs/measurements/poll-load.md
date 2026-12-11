@@ -502,6 +502,52 @@ Both original reports passed the run’s validator and the stricter
 accounting at `75aa45d2`. Each batch total was 0.01 ms above the sum
 of its reported phases, within the rounding allowance.
 
+### Reusing receipt evidence in the browser
+
+A voter who finds the exact signed ballot at the saved position can reuse
+the [verified account transition](../spec/submission-wire.md#check-an-interrupted-submission)
+when the definition has stayed the same since that position. The verifier
+still checks every entry in the signed history. It avoids checking the
+earlier ballots and the candidate a second time.
+
+To repeat the [browser comparison](../../tests/measure-pending.ts), keep
+copies of the two trusted `format2.wasm` builds. From the newer checkout run
+
+```sh
+make poll-cli wasm browser-install
+node tests/measure-pending.ts before.wasm after.wasm
+node tests/measure-pending.ts before.wasm after.wasm --scale
+```
+
+The first run uses the signed amendment fixture. The second prepares eight
+voters and checks the latest ballot as the history grows. Each offline
+worker runs one warmup followed by three measured passes, alternating which
+build runs first. The driver compares the raw responses and checks each
+report against the expected position, tracker status, revision and head.
+Timing includes the worker round trip and excludes fixture preparation,
+worker startup and network traffic.
+
+On 11 December 2026, Chromium 158.0.8127.108 in Brave on macOS arm64
+returned identical reports. These are median milliseconds on a shared
+build host. Repeat on idle hosts and phones before setting a latency target.
+
+| History | Saved position | Before | After |
+| --- | ---: | ---: | ---: |
+| 1 ballot, fixed roll | 7 | 1,574.7 | 1,262.3 |
+| 2 ballots, fixed roll | 8 | 2,135.7 | 1,491.7 |
+| 4 ballots, fixed roll | 10 | 3,537.6 | 2,175.3 |
+| 8 ballots, fixed roll | 14 | 6,491.0 | 3,586.3 |
+| Amendment fixture, 8 entries | 7 | 1,841.1 | 1,463.4 |
+| Amendment fixture, 10 entries | 9 | 3,123.2 | 2,138.8 |
+| Amendment fixture, 13 entries | 12 | 3,972.3 | 2,986.7 |
+| Earlier rules, 13 entries | 7 | 3,280.5 | 3,292.2 |
+
+The last row still requires a second replay. The [fixed fixture](pending-amended.json)
+and [growing history](pending-growing.json) reports include all timings and
+both module digests. This comparison measures the local receipt check. A
+poll can still have a pending reservation while the server obtains and
+confirms the signed checkpoint.
+
 ### Eight sequential voters under Linux limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)

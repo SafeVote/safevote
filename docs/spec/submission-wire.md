@@ -159,7 +159,9 @@ Use the same independently obtained pins as for `check-submission`. The request 
 | 68 | Signed candidate | Four-byte big-endian length followed by the exact SVB1 bytes |
 | 72 + candidate length | Current witnessed history | SVA1 through EOF |
 
-Each packet has a separate 16 MiB limit. The complete request is at most 33,554,504 bytes. Lean verifies the current history and checks that its first `position` entries hash to the saved root. It replays the credential and definition in force at that boundary and authenticates the candidate and tracker, even when another entry took the slot.
+Each packet has a separate 16 MiB limit. The complete request is at most 33,554,504 bytes. Lean verifies the current history and checks that its first `position` entries hash to the saved root. It authenticates the candidate and tracker under the credential and definition in force at that boundary, even when another entry took the slot.
+
+For an exact match under the current definition, Lean can use the account transition it already checked in the full history. The signed entry and the complete ballot body must match at the saved position, and the ordered definition amendment IDs through that position must equal the final list. Later credential changes are allowed. All other cases replay the earlier history and check the candidate separately. The [authorization proof](../../SafeVote/Format2/Pending.lean) requires the same evidence on both paths.
 
 Success returns one JSON line with six fields. The witnessed history supplies `size` and `root` (lowercase hex). The zero-based `position` equals the saved size, even if the ballot appears later. The signed candidate supplies `revision`.
 

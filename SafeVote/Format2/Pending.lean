@@ -73,6 +73,135 @@ def Authorized (v : AdmissionReport.Checked .test pin code x) (s : Saved)
       Nonempty (Audit.Updated table h.handle
         (AmendedAccount.Ballot epoch.checked.election ids s.ballot.decoded s.ballot.body h))
 
+-- The last epoch and the lengths of the two scanned lists follow from
+-- the authenticated definition trace, including a lock at state zero.
+private theorem last_epoch {a code first} {start last : DefinitionTimeline.Epoch .test}
+    {ids entries changes out report headers successors}
+    (t : DefinitionTimeline.Trace a code first start ids entries changes last out report headers successors) :
+    (start :: successors)[successors.length]? = some last := by
+  induction t with
+  | done => rfl
+  | amend _ _ _ _ ih | header _ _ _ _ _ _ ih | skip _ _ _ _ ih => exact ih
+
+private theorem final_view (v : AdmissionReport.Checked .test pin code x) (n : Nat) :
+    let r := v.timeline
+    r.epochAt? r.view.ids.length = some r.view.current ∧
+    atBoundary r n r.view.ids r.view.current =
+      {r with view := {r.view with headers := r.view.headers.filter (fun h => h.1 < n)}} := by
+  have ok := (DefinitionTimeline.replay_facts v.replayed).2.2.2
+  have scan := DefinitionTimeline.scan_trace ok
+  have len := (DefinitionTimeline.scan_ok ok).2.2.1
+  have size := congrArg List.length scan.successors_ok.2.1
+  rw [List.length_map, List.length_map, len] at size
+  dsimp only [atBoundary, DefinitionTimeline.Result.epochAt?]
+  exact ⟨by rw [← size]; exact last_epoch scan,
+    by rw [List.take_of_length_le (Nat.le_of_eq len), List.take_of_length_le (Nat.le_of_eq size)]⟩
+
+private theorem no_earlier_change {r : DefinitionTimeline.Result .test} {c : LockedLog.Config}
+    {styles : List Definition.Style} {table final : Audit.Accounts c styles}
+    {pos ids rows items changes receipts n}
+    (t : AmendedScan.Trace r table pos ids rows items changes final receipts)
+    (le : n ≤ pos) : (changes.filter fun ch => ch.position.toNat < n) = [] := by
+  induction t with
+  | done => rfl
+  | ballot _ _ _ _ _ ih | amend _ _ _ ih | skip _ _ _ _ _ ih => exact ih (by omega)
+  | replace _ _ _ u _ ih =>
+    rw [List.filter_cons, ite_eq_right (by simp [u.checked.1, Nat.not_lt_of_le le])]
+    exact ih (by omega)
+
+-- The full scan has already checked every signature and proof at this
+-- position. Split its evidence at the exact signed entry and body. Earlier
+-- changes remain in the trace, while later changes have no bearing on it.
+private theorem split_hit {r : DefinitionTimeline.Result .test} {c : LockedLog.Config}
+    {styles : List Definition.Style} {table final : Audit.Accounts c styles}
+    {pos ids rows items changes receipts n} {h : BallotHeader}
+    (t : AmendedScan.Trace r table pos ids rows items changes final receipts)
+    (bound : BallotHeader.bind c.version c.history.code s.ballot.decoded
+      s.ballot.body.header = .ok h)
+    (row : rows[n]? = some s.ballot.entry)
+    (body : items[(LockedLog.publicHeaders (rows.take n)).length]? = some s.ballot.body)
+    (same : ids ++ DefinitionTimeline.amendmentIds (rows.take n) = r.view.ids)
+    (last : r.epochAt? r.view.ids.length = some r.view.current)
+    (headers : List (Nat × LogEntry)) :
+    ∃ pre reports, AmendedScan.Trace {r with view := {r.view with headers}}
+      table pos ids (rows.take n) (items.take (LockedLog.publicHeaders (rows.take n)).length)
+      (changes.filter fun ch => ch.position.toNat < pos + n) pre reports ∧
+      Nonempty (Audit.Updated pre h.handle (AmendedAccount.Ballot
+        r.view.current.checked.election r.view.ids s.ballot.decoded s.ballot.body h)) := by
+  have header := (BallotHeader.bind_ok bound).2.1
+  induction t generalizing n with
+  | done => simp at row
+  | @ballot table pos ids raw rest item items changes final receipts entry hd epoch kept decoded active u selected tail ih =>
+    have kind := (BallotHeader.bind_ok u.checked.1).2.1
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      simp only [List.take_zero, LockedLog.publicHeaders, List.filterMap_nil,
+        List.length_nil, List.getElem?_cons_zero, Option.some.injEq] at body
+      simp only [List.take_zero, DefinitionTimeline.amendmentIds, List.filterMap_nil,
+        List.append_nil] at same
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      have eq := u.checked.1
+      rw [← decoded, body, bound, Except.ok.injEq] at eq
+      rw [same, last, Option.some.injEq] at active
+      refine ⟨table, [], ?_, ⟨?_⟩⟩
+      · simp only [List.take_zero, LockedLog.publicHeaders, List.filterMap_nil,
+          List.length_nil, Nat.add_zero]
+        rw [no_earlier_change tail (Nat.le_succ _)]
+        exact .done same
+      · rw [← same, active, decoded, ← body, eq]
+        exact u
+    | succ n =>
+      obtain ⟨pre, reports, earlier, update⟩ := ih (n := n) row
+        (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+        (by simpa [DefinitionTimeline.amendmentIds, decoded, kind] using same)
+      refine ⟨pre, ⟨pos, entry.id, hd, kept⟩ :: reports, ?_, update⟩
+      simpa [LockedLog.publicHeaders, decoded, kind, Nat.add_assoc, Nat.add_comm 1] using
+        AmendedScan.Trace.ballot (r := {r with view := {r.view with headers}})
+          decoded active u selected earlier
+  | replace decoded kind active u tail ih =>
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      rw [← decoded, header] at kind
+      contradiction
+    | succ n =>
+      obtain ⟨pre, reports, earlier, update⟩ := ih (n := n) row
+        (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+        (by simpa [DefinitionTimeline.amendmentIds, decoded, kind] using same)
+      refine ⟨pre, reports, ?_, update⟩
+      simpa [LockedLog.publicHeaders, decoded, kind, u.checked.1, Nat.add_assoc, Nat.add_comm 1] using
+        AmendedScan.Trace.replace (r := {r with view := {r.view with headers}})
+          decoded kind active u earlier
+  | amend decoded kind tail ih =>
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      rw [← decoded, header] at kind
+      contradiction
+    | succ n =>
+      obtain ⟨pre, reports, earlier, update⟩ := ih (n := n) row
+        (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+        (by simpa [DefinitionTimeline.amendmentIds, decoded, kind] using same)
+      refine ⟨pre, reports, ?_, update⟩
+      simpa [LockedLog.publicHeaders, decoded, kind, Nat.add_assoc, Nat.add_comm 1] using
+        AmendedScan.Trace.amend decoded kind earlier
+  | skip decoded kind unrelated fixed tail ih =>
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      exact (kind (decoded ▸ header)).elim
+    | succ n =>
+      obtain ⟨pre, reports, earlier, update⟩ := ih (n := n) row
+        (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+        (by simpa [DefinitionTimeline.amendmentIds, decoded, fixed] using same)
+      refine ⟨pre, reports, ?_, update⟩
+      simpa [LockedLog.publicHeaders, decoded, kind, Nat.add_assoc, Nat.add_comm 1] using
+        AmendedScan.Trace.skip decoded kind unrelated fixed earlier
+
 structure Checked (pin code : Digest) (x : AdmissionWire.Input) (s : Saved) where
   audit : AdmissionReport.Checked .test pin code x
   locked : audit.timeline.ceremony.entries.length < s.position
@@ -82,6 +211,24 @@ structure Checked (pin code : Digest) (x : AdmissionWire.Input) (s : Saved) wher
   header : BallotHeader
   bound : BallotHeader.bind 1 code s.ballot.decoded s.ballot.body.header = .ok header
   authorized : Authorized audit s header
+
+theorem authorized_of_match (v : AdmissionReport.Checked .test pin code x)
+    {h : BallotHeader} (bound : BallotHeader.bind 1 code s.ballot.decoded s.ballot.body.header = .ok h)
+    (hit : Matches x s)
+    (same : DefinitionTimeline.amendmentIds (x.rules.entries.take s.position) = v.timeline.view.ids) :
+    Authorized v s h := by
+  obtain ⟨last, view⟩ := final_view v s.position
+  have pinned : (BallotContext.History.mk v.timeline.start.pin
+      (ContestProof.digest x.rules.head) v.timeline.ceremony.digest v.timeline.ceremony.keys
+      [] (by decide)).code = code := (DefinitionTimeline.verifyRows_pins v.replayed).code
+  obtain ⟨table, reports, earlier, update⟩ := split_hit (s := s) v.trace
+    (pinned.symm ▸ bound) hit.1 hit.2 (by rw [List.nil_append, same]) last
+    (v.timeline.view.headers.filter fun h => h.1 < s.position)
+  simp only [Nat.zero_add] at earlier
+  unfold Authorized
+  dsimp only
+  rw [same]
+  exact ⟨_, last, table, reports, by rw [view]; exact earlier, update⟩
 
 def verify (pin code : Digest) (x : AdmissionWire.Input) (s : Saved) :
     Check (Checked pin code x s) := do
@@ -98,22 +245,29 @@ def verify (pin code : Digest) (x : AdmissionWire.Input) (s : Saved) :
         items ++ [s.ballot.body]⟩
       require (Audit.fits projected) "limits.exceeded"
       let ids := DefinitionTimeline.amendmentIds rows
-      match active : v.timeline.epochAt? ids.length with
-      | none => throw "amend.chain"
-      | some epoch =>
-        let t := atBoundary v.timeline n ids epoch
-        let changes := v.changes.filter fun change => change.position.toNat < n
-        let prior ← AmendedScan.scan t v.index.table rows items changes
+      if hit : Matches x s ∧ ids = v.timeline.view.ids then
         match bound : BallotHeader.bind 1 code s.ballot.decoded s.ballot.body.header with
         | .error reason => throw reason
         | .ok h =>
-          have pinned : (BallotContext.History.mk v.timeline.start.pin
-              (ContestProof.digest x.rules.head) v.timeline.ceremony.digest v.timeline.ceremony.keys
-              [] (by decide)).code = code := (DefinitionTimeline.verifyRows_pins v.replayed).code
-          let update ← AmendedAccount.ballot prior.val.1 epoch.checked.election ids
-            s.ballot.decoded s.ballot.body h (pinned.symm ▸ bound)
           return ⟨v,head.1,head.2.1,head.2.2,tracker,h,bound,
-            epoch,active,prior.val.1,prior.val.2,prior.property,⟨update⟩⟩
+            authorized_of_match v bound hit.1 hit.2⟩
+      else
+        match active : v.timeline.epochAt? ids.length with
+        | none => throw "amend.chain"
+        | some epoch =>
+          let t := atBoundary v.timeline n ids epoch
+          let changes := v.changes.filter fun change => change.position.toNat < n
+          let prior ← AmendedScan.scan t v.index.table rows items changes
+          match bound : BallotHeader.bind 1 code s.ballot.decoded s.ballot.body.header with
+          | .error reason => throw reason
+          | .ok h =>
+            have pinned : (BallotContext.History.mk v.timeline.start.pin
+                (ContestProof.digest x.rules.head) v.timeline.ceremony.digest v.timeline.ceremony.keys
+                [] (by decide)).code = code := (DefinitionTimeline.verifyRows_pins v.replayed).code
+            let update ← AmendedAccount.ballot prior.val.1 epoch.checked.election ids
+              s.ballot.decoded s.ballot.body h (pinned.symm ▸ bound)
+            return ⟨v,head.1,head.2.1,head.2.2,tracker,h,bound,
+              epoch,active,prior.val.1,prior.val.2,prior.property,⟨update⟩⟩
     else throw "row.id"
   else throw "log.consistency"
 

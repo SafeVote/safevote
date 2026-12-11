@@ -498,4 +498,35 @@ theorem verifyRows_ok {pin : Digest} {x : DefinitionWire.Input} {rows : List Rol
   have pins := verifyRows_pins ok
   exact ⟨pins.entries, pins.projected, pins.locked, pins.pin, pins.successors, pins.definitions⟩
 
+theorem replay_facts {pin code : Digest} {x : DefinitionWire.Input}
+    {rows : List RollPrefix.Row} {closed : Bool} {r : Result mode}
+    (ok : verifyRows mode pin code x rows closed = .ok r) :
+    (∃ start, epoch mode pin x.locked = .ok start ∧ start.val = r.start) ∧
+    (∃ drafts, DefinitionHistory.verify r.start.checked x.prior = .ok drafts ∧
+      drafts.oldest = r.oldest) ∧
+    Ceremony.replay r.start.checked ⟨256,256⟩ rows x.ceremony = .ok r.ceremony ∧
+    scan r.start code (r.ceremony.entries.length + 1)
+      (x.entries.drop r.ceremony.entries.length).tail x.changes true closed = .ok r.view := by
+  unfold verifyRows at ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, eq, ok⟩ := Profile.Checked.bind_ok.mp ok
+  rw [← Profile.Checked.pure_ok.mp eq] at ok
+  obtain ⟨⟨start, raw, pinned⟩, first, ok⟩ := Profile.Checked.bind_ok.mp ok
+  dsimp only at ok
+  obtain ⟨_, drafts, ok⟩ := Profile.Checked.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, ceremony, ok⟩ := Profile.Checked.bind_ok.mp ok
+  iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  split at ok
+  next bytes rest position =>
+    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, scanned, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    rw [← Profile.Checked.pure_ok.mp ok]
+    refine ⟨⟨_, first, rfl⟩, ⟨_, drafts, rfl⟩, ceremony, ?_⟩
+    dsimp only
+    rw [position]
+    exact scanned
+  next => cases ok
+
 end SafeVote.Format2.DefinitionTimeline
