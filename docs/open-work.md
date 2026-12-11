@@ -288,7 +288,7 @@ The [assurance notes](assurance.md) separate what is proven, what is tested and 
 
 An observer can [collect a signed history during voting](hosting.md#export-a-retained-voting-history). The [browser](../ui/format2-voter/README.md#compare-another-record) and [voter terminal](organizer.md#recover-a-saved-terminal-ballot) authenticate the [signed file](spec/observer-history.md) against a separately supplied observer code. [All five client bindings](clients.md#authenticate-an-observers-copy) expose the same Lean check.
 
-The [time check](spec/observer-history.md#check-recency) requires the observer and a quorum of checkpoint witnesses to have signed within the selected window. Both voter apps use the device clock and show the result alongside the comparison. Older evidence can still reveal conflicting histories.
+The [time check](spec/observer-history.md#check-recency) requires the observer and a quorum of checkpoint witnesses to have signed within the selected window. Both voter apps use the device clock and show the result alongside the comparison. Older evidence can still reveal conflicting histories. A [browser regression](../tests/test_concurrent_cast.ts) reassesses the same signed copy at the 24-hour boundary and after correcting the clock. A stale witness quorum changes the time verdict while the conflict finding and encrypted retry data stay intact.
 
 Arrange independent custody and distribution of observer codes. Define trusted time sources, clock tolerances and key revocation for real elections. Decide how to detect a withheld newer copy even when the supplied one passes the time check.
 

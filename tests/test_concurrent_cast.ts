@@ -456,7 +456,7 @@ async function race(
         const { code, bundle, identity, source, collectedAt } = observerFixture(
           pins,
           opening.history,
-          new Date().toISOString().slice(0, 19) + "Z",
+          new Date(Date.now() + 60_000).toISOString().slice(0, 19) + "Z",
         );
         const wrong = (code[0] === "0" ? "1" : "0") + code.slice(1);
         const input = first.getByTestId("observer-code");
@@ -527,6 +527,23 @@ async function race(
           await tabTo("observer-options");
           await first.keyboard.press("Space");
           await tabTo("observer-code");
+        }
+        // Reassess the same signed bytes on a fast device clock. Collection
+        // is exactly on the inclusive 24-hour boundary, but the opening
+        // witness signed earlier. Correcting the clock restores recency.
+        const collected = Date.parse(collectedAt);
+        for (const [time, assessment] of [
+          [collected + 86_400_000, "outside-window"],
+          [collected, "recent"],
+        ] as const) {
+          await first.clock.setFixedTime(time);
+          await anotherObserver();
+          await select(code, bundle);
+          await result.getByTestId("observer-" + assessment).waitFor();
+          await focused("comparison-second-shorter");
+          assert(await conflict.getByTestId("second-unresolved").isVisible());
+          assert.equal(await first.getByTestId("retry").count(), 0);
+          await unchanged();
         }
         // A correctly signed older copy still corroborates the same prefix.
         await anotherObserver();
