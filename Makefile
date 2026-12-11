@@ -39,6 +39,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_dispute_sources.ts
 	python3 tests/test_dispute_sources_terminal.py
 	node tests/format2-receipt-cases.ts
+	node tests/test_receipt_privacy.ts
 	node tests/test_operation_report.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
@@ -159,6 +160,7 @@ FUZZ_CBOR ?= --seeds 1 --cases 500000
 fuzz: build build/wasm/format2.wasm node_modules/.safevote-stamp
 	node tests/fuzz_format2.ts $(FUZZ)
 	node tests/format2-receipt-cases.ts
+	node tests/test_receipt_privacy.ts
 	node tests/fuzz_cbor.ts $(FUZZ_CBOR)
 	node tests/fuzz_log.ts $(FUZZ)
 

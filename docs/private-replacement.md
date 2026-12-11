@@ -17,16 +17,20 @@ This would change what a receipt proves. Preserve the old status meanings for ex
 
 ### What the current public record reveals
 
-The Format 2 [admission audit](spec/admission-wire.md) checks the sequence of revisions across a credential change. That continuity makes later activity visible. The [Format 1 box](box-wire.md) exposed a similar link through the voting key itself, together with a signed time for each admission.
+An earlier receipt lets its holder pick out one voter handle and follow its later activity. The public record already groups ballots by that handle. Lean verifies the entire final record under the election pins and reports each ballot’s position, tracker, revision and count status. The signed ballot headers also publish the handle and credential ID. [Disposition report](../SafeVote/Format2/Disposition.lean) · [Ballot header fields](../SafeVote/Format2/BallotHeader.lean)
+
+In the [Format 2 privacy test](../tests/test_receipt_privacy.ts), a reader with just one verified final sees two handles among three ballots. One handle has revisions 1 and 2 at positions 7 and 10. At position 8, a signed credential change for that handle names the new credential and directs the count to void earlier ballots. Revision 2 uses that credential. The other handle appears once, at position 9. The earlier receipt supplies the tracker for position 7, so its holder can identify which sequence belongs to the return they saw. [Credential change fields](../SafeVote/Format2/RollAmendment.lean)
+
+The test repeats the lookup against a second signed final that shares the voting history. In one canvass Lean counts the ballots at positions 9 and 10. In the other it counts none. Either final by itself reveals the same replacement and later use, even with the count-status column hidden. A person’s name would require another source linking them to the tracker or handle. Observing choices on a screen or obtaining a credential backup would also require separate evidence. To run the test after `make build`, use `node tests/test_receipt_privacy.ts`.
 
 #### Format 1 comparison
 
-Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history.
+Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. This controlled swap tests whether the same receipt distinguishes *who* voted again when the public counts and schedule are held fixed. The Format 2 fixtures above instead vary the canvass over the same admissions.
 
 | Observer | What distinguishes the histories |
 | --- | --- |
 | Earlier receipt holder | Find the tracker in a public admission, then look for that voting key in later rows. The same receipt is counted in one history and superseded in the other. Hiding the status label leaves this link intact. |
-| Issuer working with intake | A retained enrollment mapping ties a person to the key on admitted rows, even without a receipt. |
+| Issuer working with intake | The test supplies a known voter’s public key from their unlocked credential and finds their public revisions. An issuer would need a retained person-to-key mapping for this lookup. |
 | Compromised recovery service | Anyone who holds the encrypted Format 1 backup and knows whose it is can link revisions using the public modulus without the passphrase. |
 | Observer of the voting device | Someone watching each marking session also sees the choices before encryption. The test models that view using synthetic marks. |
 
