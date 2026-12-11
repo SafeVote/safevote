@@ -74,6 +74,14 @@ All three saved trackers match positions 7, 8 and 10. The change at position 9 v
 
 The [Lean producer](../SafeVote/Format2/SumProducer.lean) derives occupied cells and products from the verified close. [SumShares.Recovered.accepted](../SafeVote/Format2/SumShares.lean) certifies that the ordinary verifier accepts the recovered totals for those same inputs. The [opening check](../SafeVote/Format2/SumProducer.lean) also ties the unsigned groups to that partition. Recovery is bounded. Success does not prove the search will succeed for every election, the guardian secrets are protected or a witness will respond. The [synthetic guardians](../SafeVote/Format2/TestGuardian.lean) use public test secrets. The rehearsal sends their responses back through the separate operator command and compares the unsigned statements byte for byte.
 
+### Interrupted recording acknowledgment
+
+A [stopped-poll recovery](recovery.md#acknowledge-one-committed-recording) can finish one outstanding acknowledgment. The [shared check](../remote/format2/recover-ack.ts) matches the original writer and journal identity, the reserved position, payload and credential, and the primary’s stored note. Lean reconstructs the signed extension and the host compares the complete result with the committed bytes. The operator retains the extension if needed. The final journal update requires the original pending state and the exact adjacent records in the independent copy.
+
+The [SQLite](../tests/test_recover_ack.ts) and [PostgreSQL](../deploy/postgres/test-recover-ack.ts) tests interrupt recovery and check clock agreement. The [command test](../tests/test_acknowledge_recording.ts) runs the packaged scripts on each backend. It checks the primary stays unchanged and that a later receipt retry needs no new signature. The [model replay](../specs/mbt/append-ack.ts) compares 20 states with SQLite and follows five more states up to a refused acknowledgment by a fenced writer.
+
+This procedure assumes current original stores and a stopped service. Before the first independent copy of the extension exists, the predecessor and pending request cannot identify which of two valid witness signatures on that same request was originally stored. A coordinated rollback of all copies is also outside these checks.
+
 ### How Quint and Lean work together
 
 Lean proves properties of functions used by the verifier. Quint explores possible orders of service operations, including failure and retry. The [recording trace](../specs/mbt/recording.ts) runs one model scenario against real SQLite connections and native Lean. This helps detect differences between the model and implementation. It does not establish that every execution follows the model.

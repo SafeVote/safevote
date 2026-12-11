@@ -3,6 +3,7 @@
 For the interactive Format 2 poll, choose the procedure that matches what is still running.
 
 - **The terminal is still open.** [Restart the voter site](organizer.md#restart-the-voter-site-during-a-poll) with the original signing devices. After a confirmed freeze, restart restores the dashboard without reopening intake.
+- **The primary recorded one witnessed request but its reservation is still pending in the journal.** Keep voting stopped. For the original test stores only, [check whether you can acknowledge the recording](#acknowledge-one-committed-recording).
 - **The count finished and the poll stopped.** [Export the signed record](organizer.md#recover-the-signed-record-after-closing) from SQLite or PostgreSQL using the original journals and the two approved election codes. Replay needs no signing keys.
 - **A database or journal is missing or suspect.** Keep intake paused. [Compare stopped copies](hosting.md#compare-stopped-copies) and preserve the originals. Matching histories alone cannot establish who may sign or whether a reservation was lost.
 
@@ -25,6 +26,32 @@ The [recording coordinator](../remote/format2/coordinator.ts) also supports ordi
 3. Verify in Lean that the signed extension includes the reserved request. Commit it in the primary, acknowledge it in the journal, then release the result. While intake remains open, a lost reply after a durable acknowledgement allows an exact retry. A missing acknowledgement leaves intake paused.
 
 The [process interruption test](../tests/test_custody_crash.ts) stops a journal writer immediately before commit and immediately after commit, before the reply. It reopens the file to check which version survived.
+
+### Acknowledge one committed recording
+
+Use this procedure only after an interruption during a test poll, before freeze. The primary must already contain the witnessed ballot or credential change at the exact position reserved in `reservation.sqlite`. A request still waiting for a witness cannot be completed here. Startup never performs this repair.
+
+**Confirm the original writer and stores first.** Stop the supervisor and every other writer. You must know independently that you have the original live primary and both current journals. A restored backup or a matching signed head cannot establish that. If any copy was restored, the writer changed or the evidence is uncertain, stop and [compare the copies](hosting.md#compare-stopped-copies). Keep the originals for investigation.
+
+Use the definition pin (`PIN`) and election code (`CODE`) saved at approval, each 64 lowercase hexadecimal characters. Set `PREFIX` to the original `build/reviews/<id>/private/prefix.sqlite` path beside `reservation.sqlite`. Keep the directory and files private to their owner. The command refuses linked files, SQLite sidecars and a closing ledger. Never delete a file to make the check pass.
+
+Run `make poll-cli` in the checkout. For **SQLite**, keep `test.sqlite` in the same directory and run
+
+```sh
+node scripts/dev/acknowledge-recording.ts "$PIN" "$CODE" "$PREFIX" --confirm
+```
+
+For **PostgreSQL**, keep the original database running with all application writers stopped. Run `make hosted-install` and use the [original writer settings](organizer.md#run-the-poll-with-postgresql) for `SV_POLL_SOCKET`, `SV_POLL_DATABASE` and `SV_POLL_USER`. Then run
+
+```sh
+node deploy/postgres/acknowledge-recording.ts "$PIN" "$CODE" "$PREFIX" --confirm
+```
+
+The [recovery check](../remote/format2/recover-ack.ts) verifies the writer, election pins, journal identity and pending bytes against the committed extension. For a scheduled poll, both saved clocks must agree. The retained history must end at the exact preceding record or already contain the committed extension as its last entry. In the first case, the command saves that extension before updating the journal. It then acknowledges the recording in the reservation journal. It leaves the primary unchanged and never signs, issues a receipt or restarts voting.
+
+If interrupted after retention, repeat the command only while the original reservation is still pending. An already acknowledged request has no pending entry, so a new command refuses it. On any unexplained failure, keep the poll stopped. A successful acknowledgment does not recover the supervisor’s [retired test devices](organizer.md#restart-the-voter-site-during-a-poll).
+
+The [command test](../tests/test_acknowledge_recording.ts) interrupts both backends after the primary commit. It checks that an ordinary restart refuses the mismatch and that the original receipt can be recovered after acknowledgment without a second witness signature.
 
 ### Guarded restarts
 

@@ -3,6 +3,10 @@
 // Do not switch roles to multiplex tenants or recycle login names while
 // their data remains. The caller retains pool ownership.
 import type { Pool, PoolClient } from "pg";
+import { checkPollLogin, checkWriterGrants } from "./poll-config.ts";
+import { recoverAcknowledgment } from "../../remote/format2/recover-ack.ts";
+import type { PrefixStore } from "../../remote/format2/prefix.ts";
+import { copyCustody, type CustodyState } from "../../remote/format2/reservation-custody.ts";
 import { recordingStore, type RecordingStore } from "../../remote/format2/coordinator.ts";
 import {
   checkCustodyId,
@@ -394,13 +398,47 @@ async function checkCloseSupport(client: PoolClient) {
   if (result.rows[0]?.supported !== true) throw Error("custody-unsupported");
 }
 
-function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBinding): Persistence {
+// Recovery runs on the guarded login only. The shared replay checks the
+// exact opening, predecessor and committed winner. Also require contiguous
+// primary rows under the same lock on each read, with no close underway.
+async function checkRecoveryRows(client: PoolClient, pins: Pins, writer: string) {
+  if (!client.database) throw Error("invalid-poll-login");
+  await checkPollLogin(client, writer, client.database);
+  await checkWriterGrants(client, writer, "guarded");
+  const scope = "tenant=session_user AND definition=$1 AND code=$2";
+  const result = await client.query(
+    `SELECT 1 FROM (
+       SELECT min(size) AS first_size, max(size) AS last_size, count(*) AS n
+       FROM sv_format2.history WHERE ${scope}
+     ) h WHERE h.n >= 2 AND h.n = h.last_size - h.first_size + 1
+       AND (SELECT count(*) = h.n - 1 AND bool_and(
+              note IS NOT NULL AND position >= h.first_size AND position < h.last_size)
+            FROM sv_format2.slots WHERE ${scope})
+       AND NOT EXISTS (SELECT FROM sv_format2.frozen WHERE ${scope})
+       AND NOT EXISTS (SELECT FROM sv_format2.journal WHERE ${scope})`,
+    [pins.definition, pins.election],
+  );
+  if (result.rowCount !== 1) throw Error("custody-mismatch");
+}
+
+function postgres(
+  pool: Pool,
+  pins: Pins,
+  window: Schedule,
+  binding?: CustodyBinding,
+  recovery = false,
+): Persistence {
   let closed = false;
   return {
     async atomic(fn, retainClock) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
         const prior = checkWindow(await lockElection(client, pins, binding), window);
+        if (recovery) {
+          if (!binding) throw Error("custody-mismatch");
+          if (window && prior < window.opens) throw Error("stale-prefix");
+          await checkRecoveryRows(client, pins, binding.writer);
+        }
         const tx = operations(client, pins, window, binding?.authority.id);
         if (!window || !retainClock) return fn(tx);
         // Cover reads and exact retries too. If either copy was restored,
@@ -418,6 +456,30 @@ function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBin
       closed = true;
     },
   };
+}
+
+/** Explicit repair only. No provisioning, new clock sample, signer or receipt.
+ * The caller separately retains the original pending authority snapshot. */
+export async function recoverPostgresAcknowledgment(
+  pool: Pool,
+  trusted: Pins,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  expected: CustodyState,
+): Promise<void> {
+  const pins = { ...trusted };
+  const binding = { ...custody };
+  const prior = copyCustody(expected);
+  const id = binding.authority?.id;
+  checkCustodyId(id, binding);
+  const { window } = await verifiedWindowHead(pins, (await prefix.read()).history);
+  checkCustodyId(id, binding);
+  const primary = postgres(pool, pins, window, binding, true);
+  try {
+    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+  } finally {
+    primary.close();
+  }
 }
 
 /** Supply initial evidence only on exclusive creation. On reopen, always

@@ -2,7 +2,8 @@
 // run inside a transaction. A committed reservation survives their failure.
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, lstatSync, openSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { statement } from "../sqlite.ts";
 import {
   checkCustodyId,
@@ -19,7 +20,10 @@ import {
   type CloseStage,
   type ClosePrimary,
 } from "./close-custody.ts";
-import { guardFreeze } from "./reservation-custody.ts";
+import { copyCustody, guardFreeze, type CustodyState } from "./reservation-custody.ts";
+import { recoverAcknowledgment } from "./recover-ack.ts";
+import { inspectPrimary } from "./sqlite-snapshot.ts";
+import type { PrefixStore } from "./prefix.ts";
 import type { CloseBinding, Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
 import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
@@ -450,5 +454,87 @@ export async function openRecordingStore(
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+/** Explicit recovery for a stopped guarded recorder. Never expose a recorder
+ * that skipped the normal startup comparison, or reopen a missing primary.
+ * The only writes are to the independently owned prefix and authority. */
+export async function recoverSQLiteAcknowledgment(
+  path: string,
+  trusted: Pins,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  expected: CustodyState,
+): Promise<void> {
+  const pins = { ...trusted };
+  const binding = { ...custody };
+  const id = binding.authority.id;
+  const prior = copyCustody(expected);
+  match(!!path && path !== ":memory:" && !/^file:/i.test(path));
+  const url = pathToFileURL(path);
+  const name = fileURLToPath(url);
+  const file = lstatSync(name, { bigint: true });
+  function checkFile() {
+    const current = lstatSync(name, { bigint: true });
+    match(
+      current.isFile() &&
+        current.dev === file.dev &&
+        current.ino === file.ino &&
+        current.nlink === 1n &&
+        !(current.mode & 0o077n),
+    );
+  }
+  checkFile();
+  const db = new DatabaseSync(url.href + "?mode=rw");
+  try {
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON");
+    const guard = electionGuard(db, pins, binding);
+    // No primary writes are allowed between the bounded physical inspection
+    // and the later locked evidence checks, even while Lean runs elsewhere.
+    const version = statement<{ data_version: number }>(db, "PRAGMA data_version");
+    const revision = version.get()?.data_version;
+    function check() {
+      checkFile();
+      guard.check();
+      checkCustodyId(id, binding);
+      match(revision !== undefined && version.get()?.data_version === revision);
+    }
+    const { first, high } = await atomic(
+      db,
+      async () => {
+        const rows = inspectPrimary(db, pins);
+        match(!rows.frozen && !rows.stages.length);
+        match(
+          !guard.supportsClose ||
+            !db.prepare("SELECT 1 FROM close_binding WHERE ledger_id IS NOT NULL").get(),
+        );
+        match(
+          rows.histories === rows.slots.length + 1 &&
+            rows.latest.size === rows.first.size + rows.slots.length,
+        );
+        match(rows.slots.every((s, i) => !s.pending && s.position === rows.first.size + i));
+        return rows;
+      },
+      check,
+    );
+    const opening = await verifiedWindowHead(pins, first.history);
+    match(opening.size === first.size && opening.root === first.root);
+    if (opening.window) {
+      if (typeof high !== "number" || high < opening.window.opens || !prefix.retainClock)
+        throw Error("stale-prefix");
+    } else if (high !== 0 || prefix.retainClock) throw Error("stale-prefix");
+    const primary = sqlite(
+      db,
+      opening.window,
+      () => {
+        throw Error("custody-unsupported");
+      },
+      { ...guard, check },
+      binding,
+    );
+    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+  } finally {
+    db.close();
   }
 }

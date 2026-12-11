@@ -18,6 +18,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
+| [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
@@ -50,6 +51,7 @@ Each file describes its assumptions. The models include the following failures.
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
+| appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
@@ -117,6 +119,22 @@ Suppose two recovery terminals have already read the packet. The first finds the
 
 The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring an older vault can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
 
+### Recovering a committed recording
+
+A voter sends a ballot and the primary stores the signed result. The process stops before the independent journal learns that the request succeeded. [Ordinary startup](../remote/format2/custody-dispatch.ts) pauses on the mismatch. The [operator](../docs/recovery.md#acknowledge-one-committed-recording) must first identify the original writer and current stores.
+
+The [append model](append-ack.qnt) starts with the same outstanding request in the primary and journal. The witness runs once. The operator checks the committed request, retains the exact extension, then acknowledges it. An interruption after either write leaves enough evidence to check the same request again. A receipt requires a successful restart followed by an exact retry.
+
+| Invariant | Requirement |
+| --- | --- |
+| `exactRequest` | The verified slot still contains the original request and credential. |
+| `retainedFirst` | Explicit recovery saves the signed extension before acknowledging it. |
+| `currentAuthority` | A fence prevents an outstanding acknowledgment, including after retention. |
+| `gatedRelease` | Only a reopened, acknowledged recorder can return the exact retained result. |
+| `noResigning` | Recovery never calls the witness again. |
+
+This model focuses on explicit recovery. In an uninterrupted append, the service acknowledges the reservation before retaining the new history and returning a receipt. The model assumes correct verification, matching clocks, fixed journal identity and a current independent copy. It excludes promotion, rollback of all copies and progress guarantees.
+
 ### Proposed approval after displacement
 
 The [approval model](displacement-approval.qnt) starts with intake open at 198 and advances a nondecreasing clock through 199, 200 and 201. Every approval needs an explicit expiry. Zero represents an omitted expiry. A scheduled poll closes at 200 and caps approval expiry there. A manual poll can still take a new reservation at 200 if its approval lasts until 201 and nobody has frozen intake.
@@ -132,7 +150,10 @@ The [approval model](displacement-approval.qnt) starts with intake open at 198 a
 | `separateBallot` | Reserve a fresh ballot only after the witnessed amendment and within the ballot’s own voting window. |
 | `freezeStopsIntake` | Freeze prevents both new reservations, even if the caller inspected an unexpired approval. |
 | `freezeWaits` | Freeze cannot overtake a pending amendment. |
-| `currentRecoveryWriter` | Only the current writer can finish the pending change or return a verified case result. |
+| `currentRecoveryWriter` | Only the current writer can commit, retain, acknowledge or return the case result. |
+| `releaseAfterAck` | A private lookup requires an acknowledged amendment. |
+| `transferBeforeCommit` | A successor can take over pending work only before the primary commits. |
+| `checkedAck` | Acknowledgment requires verified evidence of the exact commitment. |
 
 An amendment reserved in time can finish after approval expiry. If manual intake remains open, a new ballot can follow. In `manualDrainTest`, freeze refuses while the amendment is pending. Resolve the reservation separately, then retry freeze at the resulting head. The model represents freeze intent through acknowledgment as one transition.
 
@@ -140,7 +161,7 @@ After freeze, `return` is a proposed read-only lookup of previously verified evi
 
 If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply.
 
-The model allows one handoff, assumes independently surviving evidence and combines completion and acknowledgment in one step. It ends the fresh ballot path at reservation. It leaves the gap between the primary commit and the independent acknowledgment open. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. This approval process is a proposal.
+The model separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
 
 ### Proposed assignment recovery
 
@@ -547,7 +568,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 27 files define 275 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 28 files define 289 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -557,7 +578,8 @@ Random walks from a fixed seed. None violated an invariant.
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
 | `voterSigning` | `step` | 1000 | 40 | 8 |
-| `displacementApproval` | `step` | 1000 | 40 | 10 |
+| `appendAck` | `step` | 1000 | 30 | 5 |
+| `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `guardianExchange` | `step` | 1000 | 30 | 6 |
@@ -596,15 +618,22 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
 | `voterSigning` | `stepRestore` | 247 | `spentFirst`, `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
 | `voterSigning` | `stepSend` | 96 | All except `savedBeforeSend` |
-| `displacementApproval` | `step` | 5,209 | All 10 |
-| `displacementApproval` | `stepAbsence` | 8,393 | All except `displacementRequired` |
-| `displacementApproval` | `stepCached` | 19,851 | All except `reviewedContext` and `oneUse` |
-| `displacementApproval` | `stepSubstitute` | 12,081 | All except `exactAmendment` |
-| `displacementApproval` | `stepJournal` | 5,785 | All except `decisionRequired` |
-| `displacementApproval` | `stepTime` | 5,279 | All except `onTime` and `separateBallot` |
-| `displacementApproval` | `stepFrozen` | 5,956 | All except `freezeStopsIntake` |
-| `displacementApproval` | `stepEarlyFreeze` | 5,949 | All except `freezeWaits` |
-| `displacementApproval` | `stepUnfenced` | 6,745 | All except `currentRecoveryWriter` |
+| `appendAck` | `step` | 31 | All 5 |
+| `appendAck` | `stepHeadOnly` | 47 | All except `exactRequest` |
+| `appendAck` | `stepEarly` | 36 | All except `retainedFirst` |
+| `appendAck` | `stepStale` | 34 | All except `currentAuthority` |
+| `displacementApproval` | `step` | 8,728 | All 13 |
+| `displacementApproval` | `stepAbsence` | 14,668 | All except `displacementRequired` |
+| `displacementApproval` | `stepCached` | 36,126 | All except `reviewedContext` and `oneUse` |
+| `displacementApproval` | `stepSubstitute` | 22,638 | All except `exactAmendment` |
+| `displacementApproval` | `stepJournal` | 9,784 | All except `decisionRequired` |
+| `displacementApproval` | `stepTime` | 8,798 | All except `onTime` and `separateBallot` |
+| `displacementApproval` | `stepFrozen` | 9,475 | All except `freezeStopsIntake` |
+| `displacementApproval` | `stepEarlyFreeze` | 11,388 | All except `freezeWaits` |
+| `displacementApproval` | `stepUnfenced` | 13,181 | All except `currentRecoveryWriter` |
+| `displacementApproval` | `stepEarlyRelease` | 8,888 | All except `releaseAfterAck` |
+| `displacementApproval` | `stepCommittedTransfer` | 9,603 | All except `transferBeforeCommit` |
+| `displacementApproval` | `stepUncheckedAck` | 11,218 | All except `checkedAck` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `guardianExchange` | `step` | 2,002 | All 6 |
@@ -702,6 +731,9 @@ These are searched for, and the check fails if one is not found.
 | Compare and spend in one transaction | `stepSplit` of voterSigning | In `doubleUse`, both openers rely on their earlier view of the unused slot and sign. |
 | Preserve the spent marker | `stepRestore` of voterSigning | In `doubleUse`, restoring an unused vault after a crash permits another signature. |
 | Save the retry packet before sending | `stepSend` of voterSigning | In `lostPacket`, the recorder has the ballot but a restart leaves the voter without a copy. |
+| Check the saved request against the reservation | `stepHeadOnly` of appendAck | `alteredSlot` accepts a different credential under the same signed history. |
+| Retain both adjacent signed histories | `stepEarly` of appendAck | `missingRetention` acknowledges before the retained copy advances. |
+| Check the writer again at acknowledgment | `stepStale` of appendAck | `fencedAck` accepts a writer that lost authority after retaining the extension. |
 | Review requires verified displacement | `stepAbsence` of displacementApproval | `absenceApproved` accepts absence alone. `forkApproved` accepts incompatible histories. |
 | Recheck the decision under the recording lock | `stepCached` of displacementApproval | `doubleUse` reserves twice. `staleReview` reserves after the reviewed head changes. |
 | Only the approved amendment may finish | `stepSubstitute` of displacementApproval | `changedPacket` finishes with different amendment bytes. |
@@ -710,6 +742,9 @@ These are searched for, and the check fails if one is not found.
 | Check manual freeze under the recording lock | `stepFrozen` of displacementApproval | `frozenApproval` reserves an inspected amendment after freeze. `frozenBallot` admits a fresh ballot after freeze. In both cases the approval has time left. |
 | Drain the pending amendment before freezing | `stepEarlyFreeze` of displacementApproval | `frozePending` freezes a manual poll with an unfinished amendment. |
 | Recheck the writer on every recovery | `stepUnfenced` of displacementApproval | In `retiredFinish` the old writer completes the successor’s pending change. In `retiredReturn` it returns a result after losing authority. |
+| Require independent acknowledgment before a case lookup | `stepEarlyRelease` of displacementApproval | `unacknowledgedReturn` releases the primary result after a crash. |
+| Transfer only a pending reservation | `stepCommittedTransfer` of displacementApproval | `transferredCommit` promotes a successor after the original writer committed. |
+| Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
 | Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
 | A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
@@ -777,6 +812,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
+node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
@@ -792,6 +828,7 @@ node specs/check.ts verify                  # every state at the bounds, expecte
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
 node specs/check.ts verify voter-signing # one-use key and keyless retry
+node specs/check.ts verify append-ack    # explicit acknowledgment after interruption
 node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify signer-provisioning # proposed recovery before the first request
@@ -799,7 +836,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 93 exhaustive checks and 96 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 100 exhaustive checks and 102 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -823,6 +860,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+The [append replay](mbt/append-ack.ts) compares 20 states in two traces with SQLite, native Lean and a pre-signed credential change. It interrupts both recovery writes, checks refusal on startup, changes a credential and retries the exact recorded result after reopening. Five further states match a weakened model before the real journal refuses a fenced writer. The witness callback runs once.
 
 The [voter signing replay](mbt/voter-signing.ts) compares 77 states across nine traces with the SQLite vault and encrypted retry slot. It drops volatile handles on restart and reopens the same assignment. A second reader keeps the exact packet after the first clears it, then encounters a conflict and confirms the slot is empty. In a separate comparison with `splitTest`, SQLite refuses the stale second claim that the weakened model allows. The replay uses opaque vault bytes and treats message validation, signing, recording and receipt checks as symbolic.
 

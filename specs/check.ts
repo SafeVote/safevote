@@ -83,6 +83,13 @@ const voterSigningSafety = [
   "exactRetry",
   "receiptFirst",
 ];
+const appendAckSafety = [
+  "exactRequest",
+  "retainedFirst",
+  "currentAuthority",
+  "gatedRelease",
+  "noResigning",
+];
 const displacementSafety = [
   "displacementRequired",
   "reviewedContext",
@@ -94,6 +101,9 @@ const displacementSafety = [
   "freezeStopsIntake",
   "freezeWaits",
   "currentRecoveryWriter",
+  "releaseAfterAck",
+  "transferBeforeCommit",
+  "checkedAck",
 ];
 const exchangeSafety = [
   "scheduledOnly",
@@ -765,6 +775,34 @@ const relations: Relation[] = [
     enumerate: ["voterSigning"],
   },
   {
+    file: "append-ack",
+    step: "step",
+    holds: appendAckSafety,
+    simulate: ["appendAck", 1000, 30],
+    enumerate: ["appendAck"],
+  },
+  {
+    file: "append-ack",
+    step: "stepHeadOnly",
+    holds: without(appendAckSafety, "exactRequest"),
+    reaches: ["alteredSlot"],
+    enumerate: ["appendAck"],
+  },
+  {
+    file: "append-ack",
+    step: "stepEarly",
+    holds: without(appendAckSafety, "retainedFirst"),
+    reaches: ["missingRetention"],
+    enumerate: ["appendAck"],
+  },
+  {
+    file: "append-ack",
+    step: "stepStale",
+    holds: without(appendAckSafety, "currentAuthority"),
+    reaches: ["fencedAck"],
+    enumerate: ["appendAck"],
+  },
+  {
     // Proposed approval of one exact amendment after a displaced ballot.
     file: "displacement-approval",
     step: "step",
@@ -826,6 +864,27 @@ const relations: Relation[] = [
     step: "stepUnfenced",
     holds: without(displacementSafety, "currentRecoveryWriter"),
     reaches: ["retiredFinish", "retiredReturn"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepEarlyRelease",
+    holds: without(displacementSafety, "releaseAfterAck"),
+    reaches: ["unacknowledgedReturn"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepCommittedTransfer",
+    holds: without(displacementSafety, "transferBeforeCommit"),
+    reaches: ["transferredCommit"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepUncheckedAck",
+    holds: without(displacementSafety, "checkedAck"),
+    reaches: ["uncheckedRecovery"],
     enumerate: ["displacementApproval"],
   },
   {
@@ -952,6 +1011,7 @@ const tests = [
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
   ["voter-signing", "voterSigning"],
+  ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
@@ -990,6 +1050,7 @@ const groups: [string[], string[], string[]] = [
   ],
   [
     "witness",
+    "append-ack",
     "guarded-canvass",
     "voting-signer",
     "guarded-freeze",

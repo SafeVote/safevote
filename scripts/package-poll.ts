@@ -51,6 +51,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "witness-signer",
       "witness-store",
       "custody-dispatch",
+      "recover-ack",
       "reservation-custody",
       "sqlite-custody",
       "sqlite-close-custody",
@@ -96,6 +97,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
     "scripts/web-notices.ts",
     "scripts/poll-archive.ts",
     "scripts/replay-poll.ts",
+    "scripts/acknowledge-recording.ts",
     "scripts/read-bounded-file.ts",
     ...[
       "organizer-review",
@@ -125,7 +127,8 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
   if (backend === "sqlite") {
     for (const name of ["store", "sqlite-snapshot", "sqlite-replay"])
       files.push("remote/format2/" + name + ".ts");
-    for (const name of ["sqlite-poll", "replay-poll"]) files.push("scripts/dev/" + name + ".ts");
+    for (const name of ["sqlite-poll", "replay-poll", "acknowledge-recording"])
+      files.push("scripts/dev/" + name + ".ts");
   } else {
     for (const name of [
       "poll-config",
@@ -134,6 +137,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "recovery-snapshot",
       "replay",
       "replay-poll",
+      "acknowledge-recording",
     ])
       files.push("deploy/postgres/" + name + ".ts");
   }
@@ -211,6 +215,19 @@ For each test voter, paste the 64-character assignment code from the
 terminal into the voter page before opening that private assignment file.
 Keep the code and original file for retries. Do not derive the expected
 code from a file you are trying to check.
+
+If voting stopped after a recording committed and before the reservation
+journal acknowledged it, keep the poll stopped. Use only the original
+current primary, current independent journal and retained history. Verify
+the saved definition pin (PIN) and election code (CODE) independently.
+Set PREFIX to the original private prefix.sqlite path. Keep all evidence.
+Once the operator has confirmed this exact interruption, run
+
+  node /absolute/path/to/package/deploy/postgres/acknowledge-recording.ts "$PIN" "$CODE" "$PREFIX" --confirm
+
+This finishes one pending acknowledgment. It cannot restore a backup,
+choose between conflicting copies, reconstruct lost signers or restart
+the poll. If it fails, keep voting stopped and inspect all three stores.
 
 To recover the final record after shutdown, use the same database writer.
 Set PIN and CODE to the saved definition pin and election code. Set PREFIX

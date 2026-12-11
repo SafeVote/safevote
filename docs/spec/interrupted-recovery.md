@@ -139,13 +139,15 @@ or authorize a different ballot on the strength of absence.
    absence of pending work, clock and freeze. Consume the approval exactly
    once with reservation of those same amendment bytes and credential.
    On a changed head, key, writer or expired approval, refuse a new
-   reservation and require fresh review. After interruption, first look up
-   the case. Resume only its exact durable reservation or return its verified
-   result. A missing or contradictory decision stops recovery. A delayed
-   copy of the old ballot cannot consume the same revision twice, even if
-   someone sends it against a newer head.
-4. Only after the [witnessed reissue](submission-wire.md#one-witnessed-credential-reissue)
-   verifies, provide a new assignment and separately authenticated code.
+   reservation and require fresh review. After interruption, check the
+   [commit and acknowledgment](#if-the-recorder-stops-during-the-key-change)
+   before resuming. A missing or contradictory decision stops recovery.
+   A delayed copy of the old ballot cannot consume the same revision twice,
+   even if someone sends it against a newer head.
+4. Provide a new assignment and separately authenticated code only after
+   the [witnessed reissue](submission-wire.md#one-witnessed-credential-reissue)
+   verifies, the independent journal acknowledges it and the retained
+   history includes it.
    Keep the original evidence available for appeal. The voter reviews and
    signs a fresh ballot under the new key through ordinary intake. If the
    disputed revision was 1, the next revision is 2. Changing a key never
@@ -154,14 +156,55 @@ or authorize a different ballot on the strength of absence.
 A manual poll needs a trusted clock to enforce approval expiry. That clock
 check belongs to the proposed approval process. Ordinary manual intake has
 no scheduled cutoff. If an amendment is pending, resolve it first and retry
-freeze at the updated head. A lookup after freeze reads a retained decision.
+freeze at the updated head. A lookup after freeze reads a retained result.
 It cannot call intake again.
+
+### If the recorder stops during the key change
+
+The [guarded recorder](../recovery.md#guarded-intake-rehearsal) already
+checks a witnessed extension in Lean, commits it in the primary database
+and then acknowledges the new head in a separate reservation journal.
+These are two durable writes. The [SQLite](../../tests/test_custody_dispatch.ts)
+and [PostgreSQL](../../deploy/postgres/test-custody-dispatch.ts) tests
+interrupt the second write. The private case decisions and lookup below
+are proposed additions.
+
+| What survived | What the proposal permits |
+| --- | --- |
+| Both stores show the same pending reservation and prior head | With the matching record of approval use, finish only that reservation. A writer change follows the handoff below. |
+| The primary committed the extension but the journal still shows the reservation | Withhold the result. Block another ballot, freeze and promotion. Ordinary startup stops here, even if the caller has the exact request. |
+| The journal acknowledged the verified extension but the reply was lost | Check the active writer and matching case, then return the retained result without signing or reserving again. |
+
+In the middle case the writer can acknowledge the verified commit during
+the original request. **After a restart**, keep intake stopped. The
+[guarded append recovery helper](../../remote/format2/recover-ack.ts)
+requires the original snapshot of the pending reservation, the same active
+writer, journal identity and election pins. Scheduled clock records must
+agree. A freeze, later entry, unfinished primary slot or close journal row
+blocks reconciliation.
+
+Lean must verify exactly one witnessed extension of the prior head for
+the reserved position, payload and credential. The retained history must
+match the exact prior history or, after an interrupted reconciliation,
+the exact committed extension. Before acknowledging the unchanged
+reservation, the helper ensures that the independent store holds both
+consecutive histories, including their exact witness notes. Repeating it
+after a lost reply requires the original pending snapshot. The
+[stopped-poll command](../../scripts/acknowledge-recording.ts) reads a
+still-pending snapshot for the original writer. It cannot recreate one
+after acknowledgment.
+
+This storage operation neither signs nor releases a result. Under the
+proposal, check the spent approval and writer generation before invoking
+it. Recheck both and the acknowledged result at a separate private lookup.
+If the writer has been fenced or the copies disagree, keep the case paused.
 
 ### If the writer changes after reservation
 
 Before reservation, a change of writer requires fresh review. Once the
 recorder reserves the amendment, the approval is spent. Only the pending
-request can pass to a successor. The handoff grants no extra voting time.
+request can pass to a successor, and only before the primary commits it.
+The handoff grants no extra voting time.
 
 1. **Stop the outgoing writer.** Record the fence durably with the
    independent authority. Until it confirms a successor, neither writer can
@@ -177,16 +220,16 @@ request can pass to a successor. The handoff grants no extra voting time.
    writer generation. Record the successor separately against the same
    pending reservation. Recheck current authority at completion and on
    every subsequent lookup, including after restart. A delayed request
-   from the former writer must fail even if its bytes match. Once witnessed,
-   the only remaining case operation is to return the verified result.
+   from the former writer must fail even if its bytes match. Once the journal
+   acknowledges the commit, the only remaining case operation is to return
+   the verified result.
 
 The [Quint model](../../specs/displacement-approval.qnt) covers one disputed
 revision and one writer change while the amendment is pending. It assumes
 authenticated participants, independently durable evidence and an effective
 fence. It takes the finding and both review decisions as inputs, treats
-freeze as one step and ends the fresh ballot path at reservation. It also
-combines completion and journal acknowledgment. A crash between those
-commits requires separate treatment. The
+freeze as one step and ends the fresh ballot path at reservation. It
+distinguishes primary commit from independent acknowledgment. The
 [model checks](../../specs/README.md#proposed-approval-after-displacement)
 do not establish recovery if all copies roll back together. This proposal
 has no live approval or handoff endpoint.
@@ -207,8 +250,10 @@ for appeal if time runs out.
 
 **Checks before enabling this route.** Race two uses of one approval,
 interrupt the reservation and restore an older decision journal. Restart
-between fencing and promotion. Check that only the successor can finish
-the same amendment and that the retired writer cannot retrieve its result.
+between the primary commit and acknowledgment, and again after retaining
+the new tip. Check that a fenced writer cannot acknowledge either case.
+Restart between fencing and promotion. Check that only the successor can
+finish the same amendment and that the retired writer cannot retrieve its result.
 Replay the old ballot before and after reissue, advance the head during
 review and exercise both sides of the deadline. Include a fork after a
 common ballot and an old credential restored while a delayed request is

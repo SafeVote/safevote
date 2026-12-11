@@ -177,6 +177,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/intake-format2.ts
 	node tests/test_revision_rival.ts
 	node specs/mbt/reservation-journal.ts
+	node specs/mbt/append-ack.ts
 	node specs/mbt/guarded-freeze.ts
 	node specs/mbt/voter-signing.ts
 	node specs/mbt/close-binding.ts
@@ -225,6 +226,8 @@ retention-test: poll-cli
 	node tests/test_custody_restart.ts
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
+	node tests/test_recover_ack.ts
+	node tests/test_acknowledge_recording.ts
 	node tests/test_custody_window.ts
 	node tests/test_poll_recording.ts
 	node tests/test_freeze_custody.ts
@@ -284,6 +287,8 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-recovery-snapshot.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody-dispatch.ts
+	./deploy/test-postgres.sh deploy/postgres/test-recover-ack.ts
+	./deploy/test-postgres.sh tests/test_acknowledge_recording.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody-restart.ts
 	./deploy/test-postgres.sh deploy/postgres/test-guarded-freeze.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recorder-close.ts

@@ -85,7 +85,7 @@ function sameHead(a: Head, b: Head): boolean {
 
 // Subtract the changes spent on handoffs, pending work and freeze.
 // Every remaining pair of changes must be one acknowledged append.
-function completed(state: CustodyState): number {
+export function completed(state: CustodyState): number {
   return (
     (state.serial -
       2 * state.retired.length -
