@@ -17,6 +17,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
+| [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers. Verified evidence, consent, independent review and a retained reservation that survives journal rollback are assumptions. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [guardian-exchange.qnt](guardian-exchange.qnt) | [When guardians can sign](#guardian-exchange) after checking the private shares sent to them | Authenticated public rows and private check results are inputs. Transport, key custody and complaint adjudication are outside the model. |
@@ -46,6 +47,7 @@ Each file describes its assumptions. The models include the following failures.
 | Model | Failure actions |
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
+| displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | guardianExchange | A share can arrive twice, fail a private check or be lost in a restart. A complaint ends the attempt. |
@@ -476,7 +478,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 24 files define 212 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 25 files define 228 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -485,6 +487,7 @@ Random walks from a fixed seed. None violated an invariant.
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
+| `displacementApproval` | `step` | 1000 | 40 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `guardianExchange` | `step` | 1000 | 30 | 6 |
@@ -517,6 +520,12 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
 | `release` | `step` | 525 | All 6 |
+| `displacementApproval` | `step` | 1,167 | All 7 |
+| `displacementApproval` | `stepAbsence` | 2,037 | All except `displacementRequired` |
+| `displacementApproval` | `stepCached` | 6,763 | All except `reviewedContext` and `oneUse` |
+| `displacementApproval` | `stepSubstitute` | 2,291 | All except `exactAmendment` |
+| `displacementApproval` | `stepJournal` | 1,287 | All except `decisionRequired` |
+| `displacementApproval` | `stepTime` | 1,205 | All except `onTime` and `separateBallot` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `guardianExchange` | `step` | 2,002 | All 6 |
@@ -606,6 +615,11 @@ These are searched for, and the check fails if one is not found.
 
 | Assumption removed | Relation | What is reached |
 | --- | --- | --- |
+| Review requires verified displacement | `stepAbsence` of displacementApproval | `absenceApproved` accepts absence alone. `forkApproved` accepts incompatible histories. |
+| Recheck the decision under the recording lock | `stepCached` of displacementApproval | `doubleUse` reserves twice. `staleReview` reserves after the reviewed head changes. |
+| Only the approved amendment may finish | `stepSubstitute` of displacementApproval | `changedPacket` finishes with different amendment bytes. |
+| Recovery requires the recorded use of the approval | `stepJournal` of displacementApproval | `lostDecision` finishes after a restore makes the approval look unused. |
+| The amendment and new ballot each need a timely reservation | `stepTime` of displacementApproval | `expiredReview` reserves at approval expiry. `inheritedTime` lets a new ballot use the amendment’s earlier reservation time. |
 | Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
 | A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
@@ -683,12 +697,13 @@ node tests/test_revision_rival.ts
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
+node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify assignment-recovery # proposed design only
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 75 exhaustive checks and 71 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 81 exhaustive checks and 79 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -699,7 +714,7 @@ The first split and the preceding serial run checked the same 22 models and 165 
 | [Serial](https://github.com/SafeVote/safevote/actions/runs/48715119031) | 34m 47s | 34m 47s | 6m 53s |
 | [Three groups](https://github.com/SafeVote/safevote/actions/runs/48718119122) | 23m 57s | 63m 36s | 25m 54s |
 
-Both runs passed. Group 1 took 23m 57s, group 2 took 19m 41s and group 3 took 19m 58s. The current suite also checks voting, canvass and checkpoint signer recovery, so use a fresh baseline when comparing toolchain installation changes.
+Both runs passed. Group 1 took 23m 57s, group 2 took 19m 41s and group 3 took 19m 58s. The current suite also checks displacement approval and recovery of voting, canvass and checkpoint signatures, so use a fresh baseline when comparing toolchain installation changes.
 
 To run individual checks from `specs/`, use
 

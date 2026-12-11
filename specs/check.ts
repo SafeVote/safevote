@@ -73,6 +73,15 @@ const clockSafety = [
   "exactCommit",
   "noLateAdmission",
 ];
+const displacementSafety = [
+  "displacementRequired",
+  "reviewedContext",
+  "oneUse",
+  "exactAmendment",
+  "decisionRequired",
+  "onTime",
+  "separateBallot",
+];
 const exchangeSafety = [
   "scheduledOnly",
   "pendingIsCurrent",
@@ -671,6 +680,49 @@ const relations: Relation[] = [
     enumerate: ["retention"],
   },
   {
+    // Proposed approval of one exact amendment after a displaced ballot.
+    file: "displacement-approval",
+    step: "step",
+    holds: displacementSafety,
+    simulate: ["displacementApproval", 1000, 40],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepAbsence",
+    holds: without(displacementSafety, "displacementRequired"),
+    reaches: ["absenceApproved", "forkApproved"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepCached",
+    holds: without(displacementSafety, "reviewedContext", "oneUse"),
+    reaches: ["doubleUse", "staleReview"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepSubstitute",
+    holds: without(displacementSafety, "exactAmendment"),
+    reaches: ["changedPacket"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepJournal",
+    holds: without(displacementSafety, "decisionRequired"),
+    reaches: ["lostDecision"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepTime",
+    holds: without(displacementSafety, "onTime", "separateBallot"),
+    reaches: ["expiredReview", "inheritedTime"],
+    enumerate: ["displacementApproval"],
+  },
+  {
     // Local traces exercise the stores. The independent authority remains a design.
     file: "assignment-recovery",
     step: "step",
@@ -792,6 +844,7 @@ const tests = [
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
+  ["displacement-approval", "displacementApproval"],
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
   ["management", "management"],
@@ -821,6 +874,7 @@ const groups: [string[], string[], string[]] = [
     "admission-window",
     "primary-loss",
     "recording",
+    "displacement-approval",
     "assignment-recovery",
     "management",
   ],

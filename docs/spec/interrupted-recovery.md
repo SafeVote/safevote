@@ -140,6 +140,16 @@ or authorize a different ballot on the strength of absence.
    disputed revision was 1, the next revision is 2. Changing a key never
    resets that number. The case approval cannot reserve or count a vote.
 
+The [Quint model](../../specs/displacement-approval.qnt) follows one disputed
+revision in a scheduled poll. It treats the evidence finding and the two
+decisions as inputs. The ordinary rules held in 1,167 reachable states.
+Removing individual checks allowed eight outcomes, including a second use
+of one approval and a new ballot inheriting the amendment’s earlier time.
+The [model checks](../../specs/README.md) cover a restart with an older
+decision journal. They assume an independent record survives. The model
+leaves manual polls and transfer to a new writer after reservation open.
+This proposal has no live approval endpoint.
+
 ### Deadline and failure cases
 
 For a scheduled poll the amendment and fresh ballot each need their **own**
