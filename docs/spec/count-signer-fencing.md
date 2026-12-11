@@ -2,6 +2,8 @@
 
 SafeVote has an opt-in, local test key holder for count rows. Both guarded recorders can send it a contest statement and the preceding signed rows. Before using its key, the holder reconstructs the approved count request from the acknowledged close and guardian evidence. The frozen election, writer and signer state must still agree when it releases a reply. The [recovery guide](../recovery.md#run-the-local-count-signer) gives the provisioning steps and runnable checks.
 
+Before the signer grants a slot, Lean reads the closed SVT1 under the independent pins. It accepts the key digest only for the canvass record key at the producer’s signer index, zero, when a single signature satisfies the quorum. `CountKey.checked_signature` ties that selection to the key used by the verified count row. A misplaced or unenrolled key leaves the signer slot available. A provisioned key device that returns a corrupt signature still leaves an unresolved intent. [Enrollment check](../../SafeVote/Format2/CountKey.lean) · [Signed threshold and role tests](../../tests/test_count_key_enrollment.ts)
+
 ## Where is the fence today?
 
 The supervisor binds a private stdin/stdout pipe to one writer and generation when it starts the key holder. The child reads operator-selected files and accepts count requests on this pipe. Its local store records grants, retained results and fence state in durable order. Fence and promotion require a separate administrative capability. A recorder configured with an ordinary count callback still depends on the checks around that callback. [Supervisor](../../remote/format2/test-count-endpoint.ts) · [Signer](../../remote/format2/count-signer.ts) · [Guarded recorder](../../remote/format2/recorder-close.ts)

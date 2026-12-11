@@ -9,6 +9,7 @@
 // node tests/generate-views.ts --districts > build/districts.txt
 // --two-contest and --many-contest N receive four public keys on stdin.
 // --populated-count N is used by the optional one-ballot count benchmark.
+// --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
@@ -76,7 +77,9 @@ const amendments =
   mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const scaledRun = options[0] === "--scale" || laterLock;
 const quorums = options.length === 1 && options[0] === "--witness-quorums";
-const scale = quorums ? 1 : scaledRun ? Number(options[1]) : 0;
+const keyRoster = options[0] === "--count-key-roster";
+if (keyRoster) assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
+const scale = quorums || keyRoster ? 1 : scaledRun ? Number(options[1]) : 0;
 if (
   scaledRun &&
   !(
@@ -120,7 +123,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -142,6 +145,7 @@ const issuer = pair(),
   reviewer = pair(),
   witness = pair(),
   authority = pair();
+const otherCanvass = keyRoster ? pair() : undefined;
 const east = pair(),
   west = pair(),
   intake = key(),
@@ -255,7 +259,10 @@ definition[10] = [
       : panel.map((member) => [member.name, ...keys(member)]),
     quorums ? 2n : 1n,
   ],
-  [[keys(authority)], 1n],
+  [
+    otherCanvass ? [keys(authority), keys(otherCanvass)] : [keys(authority)],
+    keyRoster ? BigInt(item(options, 1)) : 1n,
+  ],
   [
     2n,
     [
@@ -344,14 +351,19 @@ function row(
 ) {
   const msg = preimage("id", [scope, kind, 1n, statement]);
   const sign = (k: typeof intake) => k.sign(msg, Buffer.from("sv2/" + k.kind + "/" + kind)).sig;
-  // The quorum election also needs two record signatures on its voting close.
+  const cosigner =
+    kind === "close-row" && statement[0] === "voting" && quorums
+      ? item(panel, 1).record
+      : kind === "close-row" && statement[0] === "canvass" && keyRoster && options[1] === "2"
+        ? otherCanvass?.record
+        : undefined;
   const signatures = Array.isArray(signer)
     ? signer.map(sign)
     : kind === "close-row" || kind === "count-row"
-      ? quorums && kind === "close-row" && statement[0] === "voting"
+      ? cosigner
         ? [
             [0n, sign(signer)],
-            [1n, sign(item(panel, 1).record)],
+            [1n, sign(cosigner)],
           ]
         : [[0n, sign(signer)]]
       : kind === "decision"
@@ -1439,6 +1451,35 @@ if (scale) {
   const canvass = close("canvass", entries, fingerprints(stream));
   entries.push(canvass.entry);
   stream.push(...pairBytes(canvass));
+  const evidence = {
+    definition: raw,
+    canvass: note(entries),
+    lock: lock.body,
+    head,
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll: scaled.map((x): [Uint8Array, Uint8Array] => [x.leaf, x.credential]),
+    changes: [],
+    ballots: votes.map((x): [Uint8Array, Uint8Array, Uint8Array[]] => [
+      x.signed.body,
+      x.credential,
+      [x.part],
+    ]),
+    bodies: [voting.body, canvass.body],
+  };
+  if (otherCanvass) {
+    const closedPacket = frameTally({ ...evidence, checkpoint: evidence.canvass, counts: [] });
+    await emitFields([
+      pin,
+      hk,
+      closedPacket,
+      authority.record.pk,
+      otherCanvass.record.pk,
+      authority.row.pk,
+      witness.record.pk,
+    ]);
+    process.exit(0);
+  }
   const totals = [Math.ceil(scale / 2), Math.floor(scale / 2)];
   const openings = sharesFor(
     aggregate.map((n) => residue(n)),
@@ -1455,17 +1496,8 @@ if (scale) {
   );
   const final = [...entries, count.entry];
   const packet = frameTally({
-    definition: raw,
-    canvass: note(entries),
-    lock: lock.body,
-    head,
+    ...evidence,
     checkpoint: note(final),
-    entries,
-    ceremony: ceremony.map((r) => r.body),
-    roll: scaled.map((x) => [x.leaf, x.credential]),
-    changes: [],
-    ballots: votes.map((x) => [x.signed.body, x.credential, [x.part]]),
-    bodies: [voting.body, canvass.body],
     counts: [[count.entry, count.body]],
   });
   const pins = { pin: hex(pin), election: hex(hk) };

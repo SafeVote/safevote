@@ -16,6 +16,7 @@ import SafeVote.Format2.TallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.CountStream
+import SafeVote.Format2.CountKey
 import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
 import SafeVote.Format2.SetupCommand
@@ -33,7 +34,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | window | opening
+  | disposition | operation | window | opening | countKey
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -52,6 +53,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
     | .setup _ => SetupCommand.maxBytes
+    | .countKey => CountKey.maxBytes
     | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
     | .sum op => SumCommand.limit op
@@ -68,6 +70,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let evidence ← readRequest input limit
   let result := match kind with
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
+    | .countKey => CountKey.check mode definitionPin electionCode evidence
     | .record op => RecordCommand.check op mode electionCode evidence
     | .close op => CloseCommand.check op mode definitionPin electionCode evidence
     | .sum op => SumCommand.check op mode definitionPin electionCode evidence
@@ -165,6 +168,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "finish-test" :: rest := args then return ← verify input rest (.setup .finish)
   if let "prepare-record" :: rest := args then return ← verify input rest (.record .prepare)
   if let "attach-record" :: rest := args then return ← verify input rest (.record .attach)
+  if let "check-count-key" :: rest := args then return ← verify input rest .countKey
   if let "check-signed-row" :: rest := args then return ← verify input rest (.record .compare)
   if let "prepare-voting-close" :: rest := args then return ← verify input rest (.close .voting)
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)

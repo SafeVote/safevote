@@ -238,6 +238,7 @@ retention-test: poll-cli
 	node tests/test_count_recovery.ts
 	node tests/test_count_crash.ts
 	node tests/test_count_key.ts
+	node tests/test_count_key_enrollment.ts
 	node tests/test_count_signer_pipe.ts
 	node tests/test_count_signer_recorder.ts
 	node tests/test_count_signer_crash.ts

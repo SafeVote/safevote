@@ -12,6 +12,9 @@ open Lean (Json toJson)
 inductive Op where
   | prepare | attach | compare
 
+/-- The local attach operation produces exactly one signature at this zero-based index. -/
+def signerIndex : UInt64 := 0
+
 def maxBytes := 12 + 2 * TallyWire.maxBytes + Log.maxEntryBytes
 
 private def parse (op : Op) : Reader (Bytes × Bytes × Bytes) := do
@@ -49,7 +52,7 @@ def check (op : Op) (mode : UInt32) (election input : Bytes) : Check String := d
     return (Json.mkObj [("check",toJson "matched")]).compress
   require (withinNodes raw CountRow.maxNodes 1 0) "limits.exceeded"
   let .ok (.array fields) := Cbor.decode ⟨16,TallyWire.maxBytes⟩ raw | throw "invalid-wire"
-  let packed : Value := .array (fields ++ [.array [.array [.uint 0,.bytes sig]]])
+  let packed : Value := .array (fields ++ [.array [.array [.uint signerIndex,.bytes sig]]])
   let (role,kind,message,projection) ← match fields with
     | [.text name,.uint _,.bytes _,.array []] => do
       require (name == "voting" || name == "canvass") "class.unsupported"

@@ -188,14 +188,13 @@ async function badSignature(dir: string, first: CountSignRequest, wrongKey: bool
   const path = join(dir, wrongKey ? "different-key" : "count-key");
   if (wrongKey) provisionTestCountKey(path);
   const key = openTestCountKey(path);
-  const keyDigest = createHash("sha256").update(key.publicKey).digest("hex");
-  const command = { ...first, binding: { ...first.binding, keyDigest } };
+  const enrolled = openTestCountKey(join(dir, "count-key"));
   let calls = 0;
   const service = signerSession(
     dir,
-    command,
+    first,
     {
-      publicKey: key.publicKey,
+      publicKey: enrolled.publicKey,
       async sign(kind, message, scope) {
         calls++;
         const bytes = Buffer.from(await key.sign(kind, message, scope));
@@ -207,9 +206,9 @@ async function badSignature(dir: string, first: CountSignRequest, wrongKey: bool
     true,
   );
   try {
-    await assert.rejects(service.dispatch(command));
+    await assert.rejects(service.dispatch(first));
     assert.equal(calls, 1);
-    await assert.rejects(service.dispatch(command), { message: "count-signer-unresolved" });
+    await assert.rejects(service.dispatch(first), { message: "count-signer-unresolved" });
     assert.equal(calls, 1);
   } finally {
     service.close();

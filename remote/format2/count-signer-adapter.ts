@@ -10,7 +10,7 @@ import {
   type CountSignerBinding,
 } from "./count-signer.ts";
 import { closeContext, prepareClosed, type VotingJournal } from "./finalize.ts";
-import { frame } from "./recording.ts";
+import { checkCountKey, frame } from "./recording.ts";
 import { finishSum, rehearseSum } from "./sum.ts";
 import { guardFreeze } from "./reservation-custody.ts";
 import type { SQLiteCustody } from "./sqlite-custody.ts";
@@ -83,6 +83,9 @@ async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseS
     { voting: refused, canvass: refused, witness: refused },
     journal,
   );
+  // The key holder supplied this digest at provisioning. Lean authenticates
+  // the count authority and its threshold in the election that actually closed.
+  await checkCountKey(binding.pins, binding.keyDigest, closed);
   const guardian = state.guardians;
   match(
     !!guardian?.acknowledged &&
@@ -103,7 +106,7 @@ async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseS
         Buffer.concat([context, frame(Buffer.from("counts")), frame(statements)]),
       ),
   );
-  return { closed, statements: sum.statements };
+  return { closed, statements: sum.statements, keyDigest: binding.keyDigest };
 }
 
 /** Provision inside the key holder, with its own handles to the two stores.
@@ -112,7 +115,9 @@ export function authorizeCount(
   authority: Pick<SQLiteCustody, "id" | "snapshot" | "closeBinding">,
   ledger: Pick<Ledger, "id" | "reservationId" | "snapshot">,
 ): CountAuthorization {
-  let approved: { state: CloseState; closed: Buffer; statements: readonly Buffer[] } | undefined;
+  let approved:
+    | (Awaited<ReturnType<typeof checkAuthorityEvidence>> & { state: CloseState })
+    | undefined;
   function current(binding: CountSignerBinding, command: CountSignRequest, writer?: string) {
     const pin = authority.closeBinding();
     match(!!pin?.acknowledged);
@@ -150,12 +155,16 @@ export function authorizeCount(
     _generation: number,
     command: CountSignRequest,
   ) {
-    match(sameApproval(approved?.state, current(binding, command, writer)));
+    match(
+      approved?.keyDigest === binding.keyDigest &&
+        sameApproval(approved.state, current(binding, command, writer)),
+    );
   }
   return Object.assign(authorize, {
     async approve(command: CountSignRequest) {
       const state = current(command.binding, command);
-      if (sameApproval(approved?.state, state)) return;
+      if (approved?.keyDigest === command.binding.keyDigest && sameApproval(approved.state, state))
+        return;
       // Cache only detached, verified predecessor evidence. The changing count
       // prefix is read and checked anew under the signer lock at every dispatch.
       const evidence = copyClose({ ...state, countPrefix: [] });
@@ -167,6 +176,7 @@ export function authorizeCount(
       const saved = approved;
       match(
         !!saved?.state.counts &&
+          saved.keyDigest === command.binding.keyDigest &&
           saved.state.counts.request.equals(command.request) &&
           saved.statements[command.index]?.equals(command.statement) === true &&
           command.index === command.prior.length,

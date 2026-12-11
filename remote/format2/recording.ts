@@ -96,6 +96,17 @@ export function sumReport(
   return run(pins, operation, input);
 }
 
+/** Check the key that can fill signature slot zero in a test count row. */
+export async function checkCountKey(pins: Pins, keyDigest: string, closed: Buffer): Promise<void> {
+  if (!digest(keyDigest)) throw Error("invalid-pin");
+  if (!Buffer.isBuffer(closed) || !closed.length || closed.length > limit)
+    throw Error("limits.exceeded");
+  const input = Buffer.concat([Buffer.from(keyDigest, "hex"), closed]);
+  const result = await run(pins, "check-count-key", input);
+  if (Object.keys(result).length !== 1 || result["check"] !== "enrolled")
+    throw Error("verifier-failure");
+}
+
 export async function matchSignedRow(
   pins: Pins,
   statement: Buffer,

@@ -197,6 +197,71 @@ async function wrongOrder(dir: string, first: CountSignRequest, key: AuthoritySi
   }
 }
 
+// Simulate a supervisor who consistently provisioned the wrong private key,
+// public digest, and signer binding. Only the signed election can distinguish it.
+async function misprovisioned(dir: string, first: CountSignRequest, recorder: Session) {
+  const keyPath = join(dir, "unenrolled-key");
+  const keyDigest = createHash("sha256").update(provisionTestCountKey(keyPath)).digest("hex");
+  const binding = { ...first.binding, keyDigest };
+  const key = openTestCountKey(keyPath);
+  const storePath = join(dir, "unenrolled-signer"),
+    checkpointPath = join(dir, "unenrolled-checkpoint");
+  const authorityPath = join(dir, "authority"),
+    closePath = join(dir, "ledger");
+  const authority = openSqliteCustody(authorityPath, binding.pins);
+  const ledger = openSqliteCloseCustody(closePath, binding.pins, authority);
+  const checkpoint = openCountSignerCheckpoint(checkpointPath, true);
+  const store = openCountSignerStore(storePath, checkpoint, binding, writer);
+  let invocations = 0;
+  const config = join(dir, "unenrolled.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      keyPath,
+      storePath,
+      checkpointPath,
+      authorityPath,
+      closePath,
+      binding,
+      writer,
+      generation: 0,
+    }),
+    { flag: "wx", mode: 0o600 },
+  );
+  const endpoint = startTestCountSignerEndpoint(config, keyDigest);
+  try {
+    const anchor = checkpoint.snapshot();
+    const signer = makeTestCountSigner(
+      store,
+      {
+        publicKey: key.publicKey,
+        sign(kind, message, scope) {
+          invocations++;
+          return key.sign(kind, message, scope);
+        },
+      },
+      authorizeCount(authority, ledger),
+    );
+    await assert.rejects(recorder.tally({ keyDigest, sign: signer.writer(writer, 0) }), {
+      message: "row.signature",
+    });
+    await assert.rejects(recorder.tally(endpoint.client), { message: "count-signer-refused" });
+    assert.equal(invocations, 0);
+    assert.deepEqual(checkpoint.snapshot(), anchor);
+    assert.deepEqual(
+      store.atomic((s) => s.slots),
+      [],
+    );
+    assert.deepEqual(recorder.ledger.snapshot().countPrefix, []);
+  } finally {
+    await endpoint.close();
+    store.close();
+    checkpoint.close();
+    ledger.close();
+    authority.close();
+  }
+}
+
 export async function countSignerRecorder(
   dir: string,
   primary: Primary,
@@ -204,6 +269,12 @@ export async function countSignerRecorder(
   extraCopies: readonly string[],
 ): Promise<void> {
   const { first, keyDigest, pins, session } = await signerFixture(dir, primary, mode);
+  const before = await session();
+  try {
+    await misprovisioned(dir, first, before);
+  } finally {
+    before.close();
+  }
   const local = openTestCountKey(join(dir, "count-key"));
   let calls = 0;
   const counted: AuthoritySigner = {
