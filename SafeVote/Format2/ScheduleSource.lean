@@ -240,44 +240,15 @@ theorem Checked.counted_before_close (v : Checked d code x) {b : Canvass.Ballot}
 theorem Checked.counted_latest (v : Checked d code x) {b c : Canvass.Ballot}
     (selected : b ∈ v.counted) (candidate : c ∈ v.record.ballots)
     (eligible : v.eligible c = true) (sameHandle : c.handle = b.handle) :
-    c = b ∨ c.position < b.position := by
-  obtain ⟨_, _, before, after, split, last⟩ := (v.counted_iff_last b).mp selected
-  have inside := List.mem_filter.mpr (And.intro candidate eligible)
-  have ordered := v.ballots_ordered.filter v.eligible
-  rw [split] at inside ordered
-  rcases List.mem_append.mp inside with earlier | tail
-  · exact .inr ((List.pairwise_append.mp ordered).2.2 c earlier b (.head _))
-  rcases List.mem_cons.mp tail with eq | later
-  · exact .inl eq
-  have no := last c later
-  simp [sameHandle] at no
+    c = b ∨ c.position < b.position :=
+  Canvass.select_latest v.ballots_ordered selected candidate eligible sameHandle
 
 /-- Selection can equivalently be specified by comparing public log
     positions, without mentioning any list reversal or suffix search. -/
 theorem Checked.counted_iff_greatest (v : Checked d code x) (b : Canvass.Ballot) :
     b ∈ v.counted ↔ b.handle ∈ handles v.admitted ∧ b ∈ v.record.ballots ∧ v.eligible b ∧
-      ∀ c ∈ v.record.ballots, v.eligible c → c.handle = b.handle → c.position ≤ b.position := by
-  constructor
-  · intro selected
-    obtain ⟨inside, ok⟩ := Canvass.counted_selected selected
-    refine ⟨((v.counted_iff_last b).mp selected).1, inside, ok, ?_⟩
-    intro c member eligible same
-    rcases v.counted_latest selected member eligible same with rfl | earlier
-    · exact Nat.le_refl _
-    · exact Nat.le_of_lt earlier
-  · rintro ⟨listed, inside, ok, greatest⟩
-    obtain ⟨before, after, split⟩ := List.append_of_mem
-      (List.mem_filter.mpr (And.intro inside ok))
-    refine (v.counted_iff_last b).mpr ⟨listed, by simp, before, after, split, ?_⟩
-    intro c later
-    have ordered := v.ballots_ordered.filter v.eligible
-    rw [split] at ordered
-    have lt := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1 c later
-    have member : c ∈ v.record.ballots.filter v.eligible := by rw [split]; simp [later]
-    obtain ⟨present, eligible⟩ := List.mem_filter.mp member
-    have different : c.handle ≠ b.handle := fun same =>
-      Nat.not_le_of_lt lt (greatest c present eligible same)
-    simp [different]
+      ∀ c ∈ v.record.ballots, v.eligible c → c.handle = b.handle → c.position ≤ b.position :=
+  Canvass.select_iff_greatest v.ballots_ordered b
 
 /-- The position is an index in the original log. The evidence index counts
     only ballot headers strictly before that position. -/

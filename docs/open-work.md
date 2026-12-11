@@ -281,7 +281,7 @@ The [shared core](shared-core.md) prepares and checks Format 2 ballots in Lean. 
 | <a id="tally-02"></a>TALLY-02 | Open | Evaluate multiplication and cross-contest reuse | Run `node wasm/benchmark-tally.ts --compare BASELINE.wasm 4 16 64` in both orders on identical evidence and report timings and verdicts. Changed-key cases prevent table reuse across different authenticated keys, and missing admission proofs require independent membership checks. |
 | <a id="tally-03"></a>TALLY-03 | Open | Measure mixed styles and revotes | Before changing defaults, paired recounts in both execution orders report timings and confirm unchanged results on identical signed records with mixed styles and revotes. |
 | <a id="tally-04"></a>TALLY-04 | External | Measure recounts on phones | Before changing defaults, phone reports identify the device and matched evidence, compare timings in both execution orders and confirm equal verifier results. |
-| <a id="tally-05"></a>TALLY-05 | Open | Prove last-eligible selection after amendments | A Lean theorem extends [schedule order](../SafeVote/Format2/ScheduleSource.lean) to amended recounts, showing each selected ballot is the last eligible one before voting closes under the applicable changes. |
+| <a id="tally-05"></a>TALLY-05 | Done | Prove last-eligible selection after amendments | The [amended canvass theorem](../SafeVote/Format2/AmendedCanvassSource.lean) identifies the latest eligible receipt for its handle before the signed close. The [collector theorem](../SafeVote/Format2/AmendedSum.lean) characterizes each counted input by this selection and its retained contest. Both run through the independent kernel. |
 
 ## Private replacement and selection
 

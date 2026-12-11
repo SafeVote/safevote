@@ -103,4 +103,49 @@ theorem ordered (hs : List Bytes) (p : Ballot → Bool) (bs : List Ballot) :
       rw [List.map_cons, same]
       exact .cons_cons _ ih
 
+/-- For position-ordered input, the last eligible ballot for each handle
+    has the greatest log position. The output list is in roster order. -/
+theorem select_latest {hs : List Bytes} {eligibleForCount : Ballot → Bool} {bs : List Ballot}
+    (sorted : bs.Pairwise (fun a b => a.position < b.position)) {b c : Ballot}
+    (selected : b ∈ select hs eligibleForCount bs) (candidate : c ∈ bs)
+    (eligible : eligibleForCount c = true) (sameHandle : c.handle = b.handle) :
+    c = b ∨ c.position < b.position := by
+  obtain ⟨_, _, before, after, split, last⟩ := counted_iff_last.mp selected
+  have inside := List.mem_filter.mpr (And.intro candidate eligible)
+  have ordered := sorted.filter eligibleForCount
+  rw [split] at inside ordered
+  rcases List.mem_append.mp inside with earlier | tail
+  · exact .inr ((List.pairwise_append.mp ordered).2.2 c earlier b (.head _))
+  rcases List.mem_cons.mp tail with eq | later
+  · exact .inl eq
+  have no := last c later
+  simp [sameHandle] at no
+
+/-- Characterize the selector using only membership, eligibility and log positions. -/
+theorem select_iff_greatest {hs : List Bytes} {eligibleForCount : Ballot → Bool}
+    {bs : List Ballot} (sorted : bs.Pairwise (fun a b => a.position < b.position)) (b : Ballot) :
+    b ∈ select hs eligibleForCount bs ↔ b.handle ∈ hs ∧ b ∈ bs ∧ eligibleForCount b ∧
+      ∀ c ∈ bs, eligibleForCount c → c.handle = b.handle → c.position ≤ b.position := by
+  constructor
+  · intro selected
+    obtain ⟨inside, ok⟩ := counted_selected selected
+    refine ⟨(counted_iff_last.mp selected).1, inside, ok, ?_⟩
+    intro c member eligible same
+    rcases select_latest sorted selected member eligible same with rfl | earlier
+    · exact Nat.le_refl _
+    · exact Nat.le_of_lt earlier
+  · rintro ⟨listed, inside, ok, greatest⟩
+    obtain ⟨before, after, split⟩ := List.append_of_mem
+      (List.mem_filter.mpr (And.intro inside ok))
+    refine counted_iff_last.mpr ⟨listed, by simp, before, after, split, ?_⟩
+    intro c later
+    have ordered := sorted.filter eligibleForCount
+    rw [split] at ordered
+    have lt := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1 c later
+    have member : c ∈ bs.filter eligibleForCount := by rw [split]; simp [later]
+    obtain ⟨present, eligible⟩ := List.mem_filter.mp member
+    have different : c.handle ≠ b.handle := fun same =>
+      Nat.not_le_of_lt lt (greatest c present eligible same)
+    simp [different]
+
 end SafeVote.Format2.Canvass

@@ -156,6 +156,63 @@ theorem Checked.receipt_index (v : Checked mode pin code x) (selected : b ∈ v.
   rw [same] at left
   exact left.symm.trans right
 
+/-- The position is sufficient to identify a selected receipt among all
+    authenticated receipts, including its header and surviving parts. -/
+theorem Checked.receipt_eq_of_position (v : Checked mode pin code x) {r : AmendedScan.Receipt}
+    (selected : r ∈ v.selected) (member : b ∈ v.audit.receipts) (pos : b.position = r.position) :
+    b = r := by
+  obtain ⟨_, located, unique⟩ := v.receipt_index selected
+  obtain ⟨j, other⟩ := List.mem_iff_getElem?.mp member
+  rw [unique j b other pos] at other
+  exact Option.some.inj (other.symm.trans located)
+
+/-- A ballot's eligibility uses the final policy, rulings and credential
+    cutoff. Its position is compared with all authenticated receipts for the
+    handle, including those whose contests were later voided. -/
+structure Checked.LatestEligible (v : Checked mode pin code x) (b : AmendedScan.Receipt) : Prop where
+  registered : b.header.handle.val ∈ handles (x := x) v.audit
+  admitted : b ∈ v.audit.receipts
+  eligible : AmendedCanvass.eligible (x := x) v.audit v.schedule (asBallot b)
+  beforeClose : b.position < v.certified.voting.body.size.toNat
+  greatest : ∀ c ∈ v.audit.receipts, AmendedCanvass.eligible (x := x) v.audit v.schedule
+    (asBallot c) → c.header.handle = b.header.handle → c = b ∨ c.position < b.position
+
+/-- The equivalence holds for the full receipt (including its retained
+    parts). A log position identifies its unique authenticated receipt. -/
+theorem Checked.selected_iff_latest (v : Checked mode pin code x) (b : AmendedScan.Receipt) :
+    b ∈ v.selected ↔ v.LatestEligible b := by
+  have ordered := (Lifecycle.schedule_ordered v.scheduled).1
+  constructor
+  · intro sel
+    have chosen := List.mem_map_of_mem (f := asBallot) sel
+    rw [v.exactOrder] at chosen
+    obtain ⟨registered, _, allowed, _⟩ := (Canvass.select_iff_greatest ordered _).mp chosen
+    have signedSize := v.certified.voting.position
+    obtain ⟨ends, length, _⟩ := v.certified.positioned
+    simp only [Lifecycle.Boundary.prior, List.length_map, List.length_take] at signedSize
+    have before := (v.survives sel).1
+    refine ⟨registered, v.original _ sel, allowed, by omega, ?_⟩
+    intro c mem ok same
+    have inSchedule : asBallot c ∈ v.schedule.ballots := v.aligned ▸ List.mem_map_of_mem mem
+    rcases Canvass.select_latest ordered chosen inSchedule ok (congrArg Subtype.val same) with
+      eq | earlier
+    · exact .inl (v.receipt_eq_of_position sel mem (congrArg Canvass.Ballot.position eq))
+    · exact .inr earlier
+  · intro latest
+    have member : asBallot b ∈ v.schedule.ballots := v.aligned ▸ List.mem_map_of_mem latest.admitted
+    have selected : asBallot b ∈ v.selected.map asBallot := by
+      rw [v.exactOrder]
+      apply (Canvass.select_iff_greatest ordered _).mpr
+      refine ⟨latest.registered, member, latest.eligible, ?_⟩
+      intro c mem ok same
+      rw [← v.aligned] at mem
+      obtain ⟨r, inside, rfl⟩ := List.mem_map.mp mem
+      rcases latest.greatest r inside ok (Subtype.ext same) with rfl | earlier
+      · exact Nat.le_refl _
+      · exact Nat.le_of_lt earlier
+    obtain ⟨r, sel, eq⟩ := List.mem_map.mp selected
+    exact (v.receipt_eq_of_position sel latest.admitted (congrArg Canvass.Ballot.position eq.symm)) ▸ sel
+
 /-- Recompute the cryptographic context from the authenticated definition,
     frozen roll and ceremony. Amendments change only the state below it. -/
 def Checked.ballotCode (v : Checked mode pin code x) : Digest :=

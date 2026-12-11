@@ -42,10 +42,8 @@ theorem AmendedCanvass.Checked.eligible_successor (v : Checked .test pin code ba
     rcases List.mem_append.mp inside with earlier | tail
     · exact (List.pairwise_append.mp ordered).2.2 (asBallot b) earlier (asBallot later) (.head _)
     rcases List.mem_cons.mp tail with eq | after
-    · obtain ⟨i, loc, unique⟩ := v.receipt_index kept
-      obtain ⟨j, other⟩ := List.mem_iff_getElem?.mp member
-      rw [unique j b other (congrArg Canvass.Ballot.position eq)] at other
-      exact False.elim (excluded ((Option.some.inj (loc.symm.trans other)) ▸ kept))
+    · have sameReceipt := v.receipt_eq_of_position kept member (congrArg Canvass.Ballot.position eq)
+      exact False.elim (excluded (sameReceipt ▸ kept))
     · have no := last (asBallot b) after
       simp [asBallot] at no
 
@@ -77,30 +75,13 @@ private theorem contributions {item : LockedLog.Earlier}
   intro ri out returned
   obtain ⟨row, located, verified, rfl⟩ := f.tally.checked.atIndex returned
   refine ⟨row, located, verified, rfl, ?_⟩
-  obtain ⟨j, receipt⟩ := List.mem_iff_getElem?.mp member
-  have same (o : AmendedScan.Receipt) (sel : o ∈ f.closed.selected)
-      (pos : (asBallot o).position = b.position) : o = b := by
-    obtain ⟨k, hit, unique⟩ := f.closed.receipt_index sel
-    rw [unique j b receipt pos.symm] at receipt
-    exact Option.some.inj (hit.symm.trans receipt)
   constructor
-  · constructor
-    · rintro ⟨c, mem, pos⟩
-      obtain ⟨o, sel, digest, retained, ballot, _⟩ := verified.grouped.collected.source c mem
-      rw [ballot] at pos
-      cases same o sel pos
-      exact ⟨sel, List.any_eq_true.mpr ⟨_, retained, beq_self_eq_true _⟩⟩
-    · rintro ⟨sel, participates⟩
-      have present : asBallot b ∈ verified.grouped.collected.inputs.map
-          SumInput.Contribution.ballot := by
-        rw [verified.grouped.collected.ordered]
-        exact List.mem_map_of_mem (List.mem_filter.mpr ⟨sel, participates⟩)
-      obtain ⟨c, mem, ballot⟩ := List.mem_map.mp present
-      exact ⟨c, mem, by rw [ballot]; rfl⟩
+  · rw [f.closed.selected_iff_latest]
+    exact verified.grouped.collected.input_iff_latest b member
   · intro c mem pos i digest reference
     obtain ⟨o, sel, _, _, ballot, signed, part, _⟩ := verified.grouped.collected.source c mem
     rw [ballot] at pos
-    cases same o sel pos
+    cases f.closed.receipt_eq_of_position sel member pos.symm
     have atBody := signed.attached
     rw [← signed.indexed] at atBody
     have eq := Option.some.inj (attached.symm.trans atBody)
@@ -128,6 +109,7 @@ def Pending.Checked.AmendedDisposition (r : Pending.Checked pin code y s)
       b.header.revision = r.header.revision ∧ b.header.handle = r.header.handle ∧
       (verdict = .selected ↔ b ∈ f.closed.selected) ∧
       (verdict = .excluded ↔ b ∉ f.closed.selected) ∧
+      (verdict = .selected ↔ f.closed.LatestEligible b) ∧
       (verdict = .selected ↔ Canvass.Last (fun a => a.handle == b.header.handle.val)
         (f.closed.schedule.ballots.filter
           (AmendedCanvass.eligible (x := f.base) f.closed.audit f.closed.schedule)) (asBallot b)) ∧
@@ -183,7 +165,7 @@ theorem Pending.Checked.amended_disposition {admission final : Bytes}
   have registered : b.header.handle.val ∈ handles (x := f.base) f.closed.audit :=
     List.mem_map.mpr ⟨reg, listed, eq⟩
   refine ⟨f, tally, locked, changes, shared, before, same.trans slot, b, member, pos, tag, rev,
-    owner, sel, excluded, ?_, ?_, source.retained.2, item, pos ▸ attached,
+    owner, sel, excluded, sel.trans (f.closed.selected_iff_latest b), ?_, ?_, source.retained.2, item, pos ▸ attached,
     AmendedTally.contributions member attached, ?_⟩
   · rw [sel]
     constructor

@@ -54,6 +54,27 @@ def collect (v : AmendedCanvass.Checked mode pin code x) (id : Token)
         · obtain ⟨b,hb,source⟩ := tail.source z later
           exact ⟨b,List.mem_cons_of_mem _ hb,source⟩⟩
 
+/-- A count row consumes the latest eligible ballot for the handle only if
+    its original contest part survived. An earlier revision retaining the
+    contest cannot supply a substitute. -/
+theorem Collected.input_iff_latest (cs : Collected v id v.selected) (b : AmendedScan.Receipt)
+    (member : b ∈ v.audit.receipts) :
+    (∃ c ∈ cs.inputs, c.ballot.position = b.position) ↔
+      v.LatestEligible b ∧ participates id b := by
+  rw [← v.selected_iff_latest]
+  constructor
+  · rintro ⟨c, inside, pos⟩
+    obtain ⟨r, selected, digest, kept, ballot, _⟩ := cs.source c inside
+    rw [ballot] at pos
+    cases v.receipt_eq_of_position selected member pos.symm
+    exact ⟨selected, List.any_eq_true.mpr ⟨_, kept, beq_self_eq_true _⟩⟩
+  · rintro ⟨selected, kept⟩
+    have present : asBallot b ∈ cs.inputs.map Contribution.ballot := by
+      rw [cs.ordered]
+      exact List.mem_map_of_mem (List.mem_filter.mpr ⟨selected, kept⟩)
+    obtain ⟨c, inside, ballot⟩ := List.mem_map.mp present
+    exact ⟨c, inside, congrArg Canvass.Ballot.position ballot⟩
+
 theorem Collected.admitted {rs} (cs : Collected v id rs) (g : Group) :
     ∀ raw ∈ parts cs.inputs g, SumAggregate.Admitted raw := by
   intro raw inside
