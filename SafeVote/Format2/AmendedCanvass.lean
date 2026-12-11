@@ -114,21 +114,24 @@ theorem Checked.selected_iff (v : Checked mode pin code x) (b : Canvass.Ballot) 
   rw [v.exactOrder]
   exact Canvass.counted_iff_last
 
+def report (v : Checked mode pin code x) : String :=
+  let cp := v.audit.timeline.checkpoint.checkpoint
+  let c := v.certified
+  let hex := Hash.Sha256.Hex.encode
+  (Json.mkObj [("root",toJson (hex cp.root)), ("size",toJson cp.size),
+    ("state",toJson v.audit.timeline.view.ids.length),
+    ("votingRoot",toJson (hex c.voting.body.root.val)),
+    ("canvassRoot",toJson (hex c.canvass.body.root.val)),
+    ("votingUnknown",toJson c.votingUnknown), ("canvassUnknown",toJson c.canvassUnknown),
+    ("selected",toJson (v.selected.map AdmissionReport.receipt))]).compress
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
   let x ← read input
   let v ← verify (if mode == 0 then .test else .live) pin code x
-  let cp := v.audit.timeline.checkpoint.checkpoint
-  let c := v.certified
-  let hex := Hash.Sha256.Hex.encode
-  return (Json.mkObj [("root",toJson (hex cp.root)), ("size",toJson cp.size),
-    ("state",toJson v.audit.timeline.view.ids.length),
-    ("votingRoot",toJson (hex c.voting.body.root.val)),
-    ("canvassRoot",toJson (hex c.canvass.body.root.val)),
-    ("votingUnknown",toJson c.votingUnknown), ("canvassUnknown",toJson c.canvassUnknown),
-    ("selected",toJson (v.selected.map AdmissionReport.receipt))]).compress
+  return report v
 
 @[export safevote_lean_amended_canvass_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=

@@ -67,6 +67,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_amended_close.ts
 	node tests/test_amended_tally.ts
 	node tests/test_report_suffix.ts
+	node tests/test_report_readback.ts
 	node tests/test_mixed_amended_tally.ts
 	node tests/test_amended_dispute.ts
 	node tests/test_amended_agreement.ts

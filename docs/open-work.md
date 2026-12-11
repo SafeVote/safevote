@@ -354,7 +354,7 @@ The [shared core](shared-core.md) prepares and checks Format 2 ballots in Lean. 
 | <a id="proof-07"></a>PROOF-07 | Open | Replay failures and races on real stores | Replace symbolic primary and signing outcomes in [guarded close](../specs/mbt/guarded-close.ts) with actual commits and verified signed responses. Compare retained winners, refusals and restart behavior against model traces for outages, rollback, remaining storage failures and concurrent updates. |
 | <a id="proof-08"></a>PROOF-08 | Open | Review the candidate’s rule changes | For the selected preview diff, map changed rules to premises, replay the affected proofs and correct unsupported claims. Link the reviewed diff and results. |
 | <a id="proof-09"></a>PROOF-09 | Done | Resolve the SHA-256 proof split | The [upstream replay](../third_party/README.md#replaying-the-upstream-round-proof) on macOS arm64 exhausted the independent checker’s default stack. The split proof passed both comparisons with byte-identical generated C. Retain the split for this toolchain. |
-| <a id="proof-10"></a>PROOF-10 | Open | Read back producer output | For SVC1, SVX1 and SVO1, checked readback proofs recover the intended canvass, tally and ordered opening evidence from the corresponding producers under packet limits. |
+| <a id="proof-10"></a>PROOF-10 | Done | Read back producer output | The [Lean encoders and checked readers](../SafeVote/Format2/ReportReadback.lean) recover the SVC1 canvass, the SVX1 tally rows in order and the SVO1 opening bodies under packet limits. Five named roots replay independently. The [cross-language test](../tests/test_report_readback.ts) compares five signed fixtures byte for byte. |
 
 ## Intake and services
 

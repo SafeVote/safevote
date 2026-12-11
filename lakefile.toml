@@ -24,3 +24,8 @@ root = "SigDriver"
 [[lean_exe]]
 name = "safevote-diagnostics"
 root = "DiagnosticsMain"
+
+[[lean_exe]]
+name = "test-report-readback"
+srcDir = "tests"
+root = "ReportReadback"
