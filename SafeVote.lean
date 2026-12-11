@@ -71,6 +71,7 @@ import SafeVote.Format2.CeremonyKeys
 import SafeVote.Format2.CeremonyPairOrder
 import SafeVote.Format2.CeremonyCommit
 import SafeVote.Format2.OpenedShare
+import SafeVote.Format2.RecipientFinal
 import SafeVote.Format2.Recorded
 import SafeVote.Format2.Audit
 import SafeVote.Format2.Canvass

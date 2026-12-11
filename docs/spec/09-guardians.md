@@ -2,22 +2,30 @@
 
 ## 9.1 k of n
 
+All n guardians take part in setting up the election. Any k of them can
+then open the encrypted totals. In a three-of-four election, for example,
+guardians 1, 2 and 4 can finish the count if guardian 3 is unavailable.
+
 The definition's `authorities.guardians` is `[k, entries]`
-([§4.4](04-definition-policy.md)): one entry `[index, key, recordKey,
-affiliation]` per guardian, with the guardian's two keys and affiliation. The number of
-guardians n is the number of entries, and any k of them can open the encrypted
-totals. Polynomials are of degree k − 1; Lagrange weights are computed for any
-quorum over the field of the group order (q is proven prime and `q_inverse`
-exists). The [Format 2 sum verifier](../../SafeVote/Format2/SumShares.lean)
-checks k distinct guardian indices. Its `Checked.honest_total` theorem
-assumes an opening of the aggregate and honest factors for the sharing
-polynomial. The [test election](../../SafeVote/Format2/TestDefinition.lean)
-uses two of two guardians and public synthetic secrets. Its signed ceremony
-can be [replayed](../../tests/Ceremony.lean). A separate [two-of-three
-transcript](../../tests/CeremonyThree.lean) exercises all six directed
-deliveries under the [proved order](../../SafeVote/Format2/CeremonyPairOrder.lean).
-Private share transport remains
-open (§9.3).
+([§4.4](04-definition-policy.md)). Each entry gives one guardian's
+`[index, key, recordKey, affiliation]`. The number of entries is n.
+Guardians use polynomials of degree k − 1. The verifier computes Lagrange
+weights for the participating indices over the field of group order q.
+The proof establishes that q is prime and provides `q_inverse`.
+
+The [Format 2 sum verifier](../../SafeVote/Format2/SumShares.lean) requires
+exactly k distinct guardian indices in increasing order. Each decryption
+factor travels with its guardian's index. Reordering these pairs preserves
+the arithmetic result, but only the increasing order is valid on the wire.
+The `Checked.honest_total` theorem assumes an opening of the aggregate and
+honest factors for the sharing polynomial.
+
+The [test election](../../SafeVote/Format2/TestDefinition.lean) uses two
+guardians and requires both. Its [signed ceremony](../../tests/Ceremony.lean)
+uses public synthetic secrets. The [larger test vectors](14-test-vectors.md#guardian-ceremonies)
+replay two-of-three and three-of-four ceremonies in the
+[proved delivery order](../../SafeVote/Format2/CeremonyPairOrder.lean).
+A separate tally check exercises all four three-guardian quorums.
 
 **Validity** (rule 7 of [§4.6](04-definition-policy.md)). `2 ≤ k ≤ n`; the
 indices are 1 to n; no one affiliation holds k or more entries, so no single
@@ -103,9 +111,10 @@ of its guardian and `K`; `K` MUST NOT be the identity
 states that an accepted record implies K is the product of the constant
 commitments and every share key is consistent with the commitments.
 
-The one thing a public verifier cannot check is that the wrapped shares were
-correct. Each guardian's final row is its signed statement that those addressed
-to it were; a guardian that receives a bad share does not sign. The sender's
+The public record lets anyone check the commitments, directions and signatures.
+Checking a private delivery also requires its wrapped bytes and an opener.
+The recipient’s final row attests that all its incoming shares passed. A
+guardian that receives a bad share does not sign. The sender's
 signature on `wrappedDigest` fixes what was sent, so on a complaint the wrapped
 share is produced from the archive and compared with the digest. Who was at
 fault is then settled by the ceremony's procedure, and that ceremony is
@@ -165,6 +174,18 @@ transport makes sure that the transport is never the weakest point. That
 matters under classical erosion, where a transport on a smaller group than the
 suite's would be the first thing to fall, and for any later ciphertext type
 whose secrecy does not rest on discrete logarithms.
+
+The [recipient check](../../SafeVote/Format2/OpenedShare.lean) verifies the
+signed digest and packet length, supplies the recipient key, `info`, empty
+associated data and packet to an opener, then checks the returned scalar
+against the sender's commitments. The [batch test](../../tests/RecipientShares.lean)
+covers all three incoming shares for guardian 2 in the four-guardian example.
+The [test final check](../../SafeVote/Format2/RecipientFinal.lean) replays the
+public commitments and deliveries, checks the reviewed record digest, and
+matches the incoming statement IDs to the private batch. The supplied combined
+scalar must reproduce this guardian’s derived public key. The output is the
+unsigned statement. The test opener supplies public evaluations. HPKE decryption, private key
+custody and the handling of real complaints remain outside these checks.
 
 PENDING(share-transport): the pin is to a draft, and no implementation has yet
 reproduced vector A.6 through this specification's `info`. The clause closes

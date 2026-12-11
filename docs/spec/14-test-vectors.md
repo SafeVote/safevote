@@ -22,12 +22,58 @@ Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
 The roll cases cover a personal path and full-roll audit.
 
-The [two-of-three ceremony](../../tests/CeremonyThree.lean) checks all six
-directions and a signed final statement with the wrong share key. The
-[recipient test](../../tests/OpenedShare.lean) checks a supplied scalar
-against the signed delivery and polynomial commitments. A test opener provides
-the scalar. Private share transport, a standalone unit range proof and full
-registry coverage remain open.
+### Guardian ceremonies
+
+The [guardian ceremony](09-guardians.md) fixes the joint key and each
+guardian's verification key before voting starts. The two public transcripts
+exercise different thresholds. Each contains one commitment and one final
+statement per guardian, plus a signed delivery for every ordered pair of
+distinct guardians.
+
+| Replay | Signed rows | Sum of the public test polynomials | Expected keys |
+| --- | --- | --- | --- |
+| [Two of three](../../tests/CeremonyThree.lean) | 3 commitments, 6 deliveries, 3 finals | `12 + 6x` | Joint `g^12`, share exponents 18, 24, 30 |
+| [Three of four](../../tests/CeremonyFour.lean) | 4 commitments, 12 deliveries, 4 finals | `18 + 10x + 26x²` | Joint `g^18`, share exponents 54, 142, 282, 474 |
+
+Both replays reject a correctly signed final statement that names another
+guardian's share key. The four-guardian replay also rejects a signed commitment
+with only two coefficients where three are required.
+
+The [tally test](../../tests/GuardianSubsets.lean) uses the same four public
+polynomials with a separate encrypted aggregate. Quorums `123`, `124`, `134`
+and `234` each recover and verify totals `[2, 1]`. The factors recombine
+correctly in all 24 permutations. Both checked tally paths reject the 20
+orders with unsorted indices. They also reject repeated or missing guardians
+and factors attributed to the wrong guardian.
+
+The [single delivery](../../tests/OpenedShare.lean) and
+[recipient batch](../../tests/RecipientShares.lean) tests use a supplied
+opener. Both transcripts hash a 1,713-byte mock envelope for each directed pair.
+Guardian 2 checks deliveries from 1, 3 and 4 using public test scalars.
+These checks cover the signed context and polynomial equations. Private
+transport, a standalone unit range proof and full registry coverage remain open.
+
+#### Generate fresh public transcripts
+
+Run the [generator](../../tests/generate-ceremony-three.ts) from the repository
+root with the [development Node version](../development.md). To inspect new
+examples without replacing the checked-in fixtures, run
+
+```sh
+mkdir -p build
+node tests/generate-ceremony-three.ts > build/ceremony-three.txt
+node tests/generate-ceremony-three.ts --four > build/ceremony-four.txt
+```
+
+The generator creates fresh guardian signing keys in memory. Each run changes
+the definition pin and signatures. Each file starts with four base64 lines
+for the definition, its pin, `guardianRecord` and `ceremonyHash`. All entries
+come next, followed by their bodies in the same order and the signed negative
+cases. The [three-guardian file](../../tests/fixtures/ceremony-three.txt) has
+30 lines and the [four-guardian file](../../tests/fixtures/ceremony-four.txt)
+has 50, including a second signed delivery from guardian 1 to guardian 2. To refresh the fixtures, put the reviewed files at those paths under
+`tests/fixtures/` and run `make signed-ballot-test`. The tests read those
+paths directly.
 
 ## Conformance plan
 

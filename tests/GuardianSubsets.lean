@@ -1,0 +1,71 @@
+import SafeVote.Format2.CeremonyKeys
+import SafeVote.Format2.SumShares
+
+/-! Public synthetic 3-of-4 ceremony. The four rows [i+2,i,i+4] sum to
+    18 + 10x + 26x². Node BigInt, tests/reference/cbor.ts and SHA-256 gave
+    the eight challenges below for witnesses 100 + 2i + j and aggregate
+    (nonce, total) pairs (23,2) and (17,1). No private input is used. -/
+open SafeVote SafeVote.Profile SafeVote.Format2 SafeVote.Format2.SumShares
+
+private def digest (byte : UInt8) : Digest :=
+  ⟨⟨Array.replicate 32 byte⟩, by simp [ByteArray.size]⟩
+
+private def share (i : UInt64) (x c₀ c₁ : Nat) : Share :=
+  let factor := fun (nonce j c : Nat) =>
+    let w := 100 + 2*i.toNat + j
+    (point (power g (nonce*x)), scalar c, scalar ((w + q - c*x % q) % q))
+  (i, [factor 23 0 c₀, factor 17 1 c₁])
+
+private def one := share 1 54
+  0xe79a178adea2ff0decef70765f91f7c62448106a97d58b1c258944fd362028cb
+  0x37299fe729616f687ae823aa1103a69d563a19dde978c0c17a0a5b04ff5c231a
+private def two := share 2 142
+  0x10352b62daa0b0edb098d630ba4a08120e32944d8019356bbe2532fd168b3a75
+  0x46e0c74bf377bb56d06f3c39779c7dc7e4e858a0b908d62dc4aa0f28cdd1841f
+private def three := share 3 282
+  0x6dcb40fdfa59364c0c62361a8bc7b8ecd07682878ee5f79dd61c3c4acad8f666
+  0xfebf541bada911488728f3c222a21e1bb43091605ecb24fdf72546d42f0d6d4d
+private def four := share 4 474
+  0x3eba2eafd89eb91c3b5262ac8d0b22de6259b505676033989fdd6acef9a5bd4d
+  0xb8acd1f8c1b434925fce320f2d2421bbde9fa935560a0923df32b1a5111b6b4f
+
+private def unwrap {α} : Check α → IO α
+  | .ok value => pure value
+  | .error why => throw (IO.userError why)
+
+private def refused {α} (r : Check α) (wanted : String) : IO Unit := do
+  match r with
+  | .ok _ => throw (IO.userError s!"expected {wanted}, got success")
+  | .error why => unless why == wanted do throw (IO.userError s!"expected {wanted}, got {why}")
+
+def main : IO Unit := do
+  let matrix := [1,2,3,4].map fun i => [i+2,i,i+4].map fun x => point (power g x)
+  let keys := (← unwrap (CeremonyKeys.derive 4 3 12 matrix)).keys
+  unless keys.joint == power g 18 && keys.shares == [54,142,282,474].map (power g) do
+    throw (IO.userError "wrong joint or guardian key")
+  let shape : ContestShape := ⟨.of "city",2,1,1,false,0⟩
+  let columns : List Cipher := [⟨power g 23, power g (18*23 + 2)⟩,
+    ⟨power g 17, power g (18*17 + 1)⟩]
+  let read := recover (digest 1) (digest 2) shape 0 keys 3 3 columns
+  let check := verify (digest 1) (digest 2) shape 0 keys 3 3 columns [2,1]
+  for (a,b,c) in [(one,two,three),(one,two,four),(one,three,four),(two,three,four)] do
+    let quorum := [a,b,c]
+    let result ← unwrap (read quorum)
+    unless result.totals == [2,1] do throw (IO.userError "wrong quorum totals")
+    let _ ← unwrap (check quorum)
+    -- Interpolation follows the indices in any order. The authenticated
+    -- tally row separately requires strictly increasing guardian indices.
+    for order in [quorum,[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]] do
+      unless int4096.columnsOK 3 (int4096.weights (indices order)) columns (factors order) [2,1] do
+        throw (IO.userError s!"wrong recombination for {indices order}")
+      if indices order != indices quorum then
+        refused (read order) "tally.quorum"
+        refused (check order) "tally.quorum"
+  for bad in [[one,two],[one,one,three],[one,two,two],[one,two,three,four],
+      [(0,one.2),two,three],[one,two,(5,four.2)]] do
+    refused (read bad) "tally.quorum"
+    refused (check bad) "tally.quorum"
+  for wrong in [[one,two,(3,four.2)],[(1,one.2.reverse),two,three]] do
+    refused (read wrong) "proof.share"
+    refused (check wrong) "proof.share"
+  IO.println "All four quorums recovered the same totals. All 24 orders recombined correctly."

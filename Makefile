@@ -72,7 +72,7 @@ test: proofs native archive verify research-test publication-test reference-test
 test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
-signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree Audit AccountScan MultiAudit RecordedViews Decision Close CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally
+signed-ballot-test: drivers := SignedBallot ChoiceWire AuthenticatedDraft CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -152,11 +152,18 @@ fuzz: build build/wasm/format2.wasm node_modules/.safevote-stamp
 	node tests/fuzz_log.ts $(FUZZ)
 
 # Protocol models. spec needs Node only. spec-verify needs `npx quint veil install` in specs/ once.
-.PHONY: spec spec-test spec-verify
+.PHONY: spec spec-test spec-verify guardian-replay
 spec: specs/node_modules/.safevote-stamp
 	node specs/check.ts
 
-spec-test: build reference-cli specs/node_modules/.safevote-stamp
+guardian-replay: test-archives specs/node_modules/.safevote-stamp
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	"$(LAKE)" env lean -c "$$work/replay.c" tests/GuardianExchangeReplay.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/replay" "$$work/replay.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	node specs/mbt/guardian-exchange.ts "$$work/replay"
+
+spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stamp
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts

@@ -135,6 +135,38 @@ theorem scanShares_ok {pin : Digest} {a : Authorities.Block} {valid} {budget : B
 
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin : Digest} {raw : Bytes}
 
+/-- The complete public transcript before any final statements exist. -/
+structure Exchange where
+  commits : List Digest
+  shares : List Digest
+  keys : ElectionContext.Keys
+
+def Exchange.guardianRecord (x : Exchange) (pin : Digest) : Digest :=
+  record (ElectionContext.definition pin) x.commits x.shares
+
+/-- Share the commitment and delivery checks between the recipient preparing
+    a final and the public verifier replaying a completed ceremony. -/
+def checkExchange (d : Definition.Checked caps mode pin raw) (budget : Budget)
+    (valid : Authorities.validate d.election.authorities = .ok ())
+    (rows : Rows) : Check Exchange := do
+  let a := d.election.authorities
+  let n := a.guardians.length
+  require (within n a.threshold budget) "limits.exceeded"
+  require ((rows.take (n * n + 1)).length == n * n) "ceremony.incomplete"
+  let mut rest := rows
+  let mut commits := []
+  let mut matrix := []
+  for i in [1:n+1] do
+    let (entry, body, later) ← next rest
+    let checked ← CeremonyCommit.verifyWith 1 pin a valid i.toUInt64 ⟨entry, body⟩
+    matrix := checked.body.commitments :: matrix
+    commits := entry.id :: commits
+    rest := later
+  commits := commits.reverse
+  let derived ← CeremonyKeys.derive n.toUInt64 a.threshold budget.maxCells matrix.reverse
+  let checked ← scanShares pin a valid budget rest
+  return ⟨commits, checked.val, derived.keys⟩
+
 def replay (d : Definition.Checked caps mode pin raw) (budget : Budget)
     (rows : List RollPrefix.Row) (bodies : List Bytes) : Check Result := do
   let a := d.election.authorities
@@ -148,31 +180,19 @@ def replay (d : Definition.Checked caps mode pin raw) (budget : Budget)
   | .error reason => throw reason
   | .ok () =>
     let hd := ElectionContext.definition pin
-    let mut rest := prefixRows.zip bodies
-    let mut commits := []
-    let mut matrix := []
-    for i in [1:n+1] do
-      let (entry, body, later) ← next rest
-      let checked ← CeremonyCommit.verifyWith 1 pin a valid i.toUInt64 ⟨entry, body⟩
-      matrix := checked.body.commitments :: matrix
-      commits := entry.id :: commits
-      rest := later
-    commits := commits.reverse
-    let derived ← CeremonyKeys.derive n.toUInt64 a.threshold budget.maxCells matrix.reverse
-    let (deliveries, remaining) := rest.splitAt (n * (n - 1))
-    let checked ← scanShares pin a valid budget deliveries
-    let shares := checked.val
-    rest := remaining
-    let guardianRecord := record hd commits shares
+    let (exchange, remaining) := (prefixRows.zip bodies).splitAt (n * n)
+    let checked ← checkExchange d budget valid exchange
+    let guardianRecord := checked.guardianRecord pin
+    let mut rest := remaining
     let mut finals := []
     for i in [1:n+1] do
       let (entry, body, later) ← next rest
-      let _ ← CeremonyFinal.verifyWith 1 pin a valid i.toUInt64 guardianRecord derived.keys ⟨entry, body⟩
+      let _ ← CeremonyFinal.verifyWith 1 pin a valid i.toUInt64 guardianRecord checked.keys ⟨entry, body⟩
       finals := entry.id :: finals
       rest := later
     require rest.isEmpty "ceremony.incomplete"
-    return ⟨guardianRecord, ceremonyHash hd commits shares finals.reverse,
-      derived.keys, prefixRows.map RollPrefix.Row.raw⟩
+    return ⟨guardianRecord, ceremonyHash hd checked.commits checked.shares finals.reverse,
+      checked.keys, prefixRows.map RollPrefix.Row.raw⟩
 
 def Result.inputs (r : Result) (path : Roll.Path) (expected : Digest) : Definition.Inputs :=
   ⟨ContestProof.digest path.headBody, r.digest, r.keys, r.entries, expected⟩

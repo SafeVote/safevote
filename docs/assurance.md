@@ -1525,6 +1525,16 @@ Lean checks the length and signed digest of the delivery before asking an opener
 
 The [compiled test](../tests/OpenedShare.lean) uses [signed synthetic rows](../tests/fixtures/opened-share.txt) and an opener that supplies a known scalar. The check assumes the opener’s result. It cannot establish that the scalar came from decryption. The running rehearsal still uses public test secrets. Real exchange needs validated transport keys, authenticated setup, a checked HPKE implementation and arithmetic suitable for private inputs.
 
+### Approving a guardian’s final statement
+
+The [recipient batch check](../SafeVote/Format2/RecipientShares.lean) requires a signed commitment and delivery from every other guardian in index order. Its coverage theorem fixes the exact sender set and excludes duplicates. The result retains public statement IDs. An opener failure on the last share rejects the entire batch.
+
+The [final check](../SafeVote/Format2/RecipientFinal.lean) runs the same commitment and delivery checks as public replay. It compares the guardian record digest with the one supplied for review, checks the recipient’s own commitment ID and matches the incoming delivery and commitment IDs to the checked batch. A candidate combined scalar must produce the public share key. The check returns the unsigned statement. `Ready.deliveries_bound` ties its authenticated exchange to the exact IDs from the private batch.
+
+The [four-guardian test](../tests/RecipientShares.lean) includes two valid signed deliveries from guardian 1 to guardian 2. Both yield the same scalar under the test opener. Mixing one batch with the other transcript fails. The matching batch produces exactly the bytes covered by the original final signature. The [quorum tests](../tests/GuardianSubsets.lean) recover the same totals with each of four possible subsets of three guardians. [Quint and Lean](../specs/README.md#guardian-exchange) compare readiness across six setup scenarios.
+
+This evidence covers the test-only decision before a signature. The caller supplies the reviewed digest and candidate scalar. The rehearsal still prepares signing requests together. It needs a separate guardian process with durable abandonment and fresh-attempt rules before private checks can govern actual signatures.
+
 ### Recorded ballot history
 
 The [local evidence reader](../SafeVote/Format2/HistoryWire.lean) accepts

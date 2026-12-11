@@ -150,7 +150,36 @@ const clockSafety = [
   "exactCommit",
   "noLateAdmission",
 ];
+const exchangeSafety = [
+  "scheduledOnly",
+  "pendingIsCurrent",
+  "abandonedCannotLock",
+  "allFinalsRequired",
+  "checkedBeforeSigning",
+  "lockAfterChecks",
+];
 const relations: Relation[] = [
+  {
+    file: "guardian-exchange",
+    step: "step",
+    holds: exchangeSafety,
+    simulate: ["guardianExchange", 1000, 30],
+    enumerate: ["guardianExchange"],
+  },
+  {
+    file: "guardian-exchange",
+    step: "stepDuplicates",
+    holds: without(exchangeSafety, "checkedBeforeSigning", "lockAfterChecks"),
+    reaches: ["duplicateSubstitution"],
+    enumerate: ["guardianExchange"],
+  },
+  {
+    file: "guardian-exchange",
+    step: "stepEarly",
+    holds: without(exchangeSafety, "checkedBeforeSigning", "lockAfterChecks"),
+    reaches: ["signedWithoutOpening"],
+    enumerate: ["guardianExchange"],
+  },
   {
     file: "clock-retention",
     step: "step",
@@ -529,6 +558,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["guardian-exchange", "guardianExchange"],
   ["clock-retention", "clockRetention"],
   ["admission-window", "admissionWindow"],
   ["primary-loss", "primaryLoss"],
@@ -547,6 +577,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "guardian-exchange",
   "clock-retention",
   "admission-window",
   "primary-loss",

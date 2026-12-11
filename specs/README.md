@@ -19,6 +19,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
+| [guardian-exchange.qnt](guardian-exchange.qnt) | [When guardians can sign](#guardian-exchange) after checking the private shares sent to them | Authenticated public rows and private check results are inputs. Transport, key custody and complaint adjudication are outside the model. |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
 | [retention.qnt](retention.qnt) | [Checking replies and recovery](../remote/format2/retained-store.ts) against a [separate history and freeze marker](../remote/format2/prefix.ts) | One reply in flight. The retained copy can be unavailable but never rolls back. Lean verification and primary commits are atomic. |
 | [admission-window.qnt](admission-window.qnt) | [Voting window](#format-2-voting-window) for a signed Format 2 definition. Two locked checks, retries, restart and freeze. | One slot, two candidate packets, four clock readings. The model assumes an authenticated schedule and intact storage. |
@@ -41,6 +42,7 @@ Each file describes its assumptions. The models include the following failures.
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
+| guardianExchange | A share can arrive twice, fail a private check or be lost in a restart. A complaint ends the attempt. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
 | retention | Retention fails after a commit or freeze, a reply is lost, or a restored primary has different history or lacks the freeze at the same head. |
 | clockRetention | A retained write can fail, a transaction can stop between the two commits, or an older primary can return with exactly the same witnessed ballots. |
@@ -103,6 +105,27 @@ The [management model](management.qnt) covers two roles and one supervised resta
 | `drainedBeforeReopen` | No lookup or running callback can outlive its binding's store. |
 
 Run `node specs/check.ts verify management` for the bounded check. [Assignment tests](../tests/test_format2_assignments.ts) exercise the callback checks and [journal tests](../tests/test_approval_store.ts) cover the stored assignments and revocations.
+
+### Guardian exchange
+
+In this example, two of three guardians can open the totals, but [setting up the election](../docs/spec/09-guardians.md#92-the-ceremony-record) requires all three to sign. Each guardian must first check one private share from each of the other two. Receiving the same share twice still leaves one sender unaccounted for.
+
+The [model](guardian-exchange.qnt) starts with authenticated public commitments and share rows for all six directed pairs. It takes a pass or fail result for the [recipient's check](../SafeVote/Format2/OpenedShare.lean) of the wrapped bytes and the opened share against the sender's commitments. A public verifier can check the signed statements. It cannot observe what each guardian received privately.
+
+Only one delivery can await a check at a time. The model assumes a process restart discards that delivery and preserves completed checks, signatures and any decision to abandon the attempt. A failed check abandons the ceremony. One fresh attempt is possible with new keys and polynomials. It inherits no checks or signatures.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `scheduledOnly` | Each check names an assigned sender and recipient. Only the three guardians can sign. |
+| `pendingIsCurrent` | A pending delivery belongs to an active ceremony and names a valid pair. |
+| `abandonedCannotLock` | An abandoned ceremony cannot lock the election. |
+| `allFinalsRequired` | Lock requires all three final signatures. |
+| `checkedBeforeSigning` | Each guardian checked both senders before signing. Later checks cannot excuse an early signature. |
+| `lockAfterChecks` | All six directed shares have passed their checks when the election locks. |
+
+Run `make guardian-replay` to compare the [six traces](mbt/guardian-exchange.ts) with a [compiled Lean test](../tests/GuardianExchangeReplay.lean). It checks all four possible sender subsets for each of three recipients. At each of 15 signature attempts, the replay compares the model’s checked senders with the corresponding Lean verdict. Lean rejects the first unsafe signature in both weakened runs. This checks the private evidence needed for a final. Durable progress, restart, abandonment and fresh keys remain model assumptions.
+
+Run `node specs/check.ts guardian-exchange` for the six scenarios and simulation. Run `node specs/check.ts verify guardian-exchange` to enumerate the three relations and search for the two [expected violations](#expected-violations).
 
 ### Format 2 recording
 
@@ -276,7 +299,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All seventeen files typecheck. The 120 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All eighteen files typecheck. The 126 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -287,6 +310,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `release` | `step` | 1000 | 40 | 6 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
+| `guardianExchange` | `step` | 1000 | 30 | 6 |
 | `recording` | `step` | 1000 | 40 | 7 |
 | `retention` | `step` | 1000 | 40 | 6 |
 | `admissionWindow` | `step` | 1000 | 30 | 7 |
@@ -303,7 +327,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, recording, retention, the voting window, clock retention, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -312,6 +336,9 @@ Assignment recovery, management, recording, retention, the voting window, clock 
 | `release` | `step` | 525 | All 6 |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
+| `guardianExchange` | `step` | 2,002 | All 6 |
+| `guardianExchange` | `stepDuplicates` | 24,910 | All except `checkedBeforeSigning` and `lockAfterChecks` |
+| `guardianExchange` | `stepEarly` | 9,298 | All except `checkedBeforeSigning` and `lockAfterChecks` |
 | `recording` | `step` | 5,243 | All 7 |
 | `retention` | `step` | 5,750 | All 6 |
 | `admissionWindow` | `step` | 500 | All 7 |
@@ -357,6 +384,8 @@ These are searched for, and the check fails if one is not found.
 
 | Assumption removed | Relation | What is reached |
 | --- | --- | --- |
+| Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
+| A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
 | A refusal persists its deadline observation | `stepLostLatch` of admissionWindow | `reopenedAfterRollback` reserves after seeing the deadline and rolling the clock back. |
 | The retained clock commits first | `stepPrimaryFirst` of clockRetention | In `lostCutoff`, only the primary saves the cutoff observation. A crash and restore erase that observation and allow a new reservation at 100. |
@@ -428,7 +457,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 46 exhaustive checks and 34 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 49 exhaustive checks and 36 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
