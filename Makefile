@@ -16,6 +16,7 @@ proofs: build
 	"$(LAKE)" env lean -DwarningAsError=true tests/ReviewedChallenge.lean
 	"$(LAKE)" env lean -DwarningAsError=true tests/ChallengeCount.lean
 	"$(LAKE)" env lean -DwarningAsError=true tests/ShuffleOpening.lean
+	"$(LAKE)" env lean -DwarningAsError=true tests/ShufflePermutation.lean
 
 .PHONY: independent-kernel
 independent-kernel:
@@ -188,6 +189,8 @@ research-test:
 .PHONY: engine-test
 engine-test: build node_modules/.safevote-stamp
 	node tests/test_shuffle.ts
+	node tests/test_shuffle_vectors.ts
+	node tests/test_shuffle_seeded.ts
 	node tests/test_cbor.ts
 	node tests/test_entry.ts
 	node tests/test_header.ts
