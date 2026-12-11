@@ -4,7 +4,7 @@ import SafeVote.Format2.Disposition
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.OpeningReport
-import SafeVote.Format2.ObserverHistory
+import SafeVote.Format2.ObserverApproval
 import SafeVote.Format2.Pending
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AmendedTally

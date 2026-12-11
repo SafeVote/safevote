@@ -29,6 +29,9 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  approvalInput,
+  approvalResponse,
+  approvalReplyLimit,
   observerInput,
   observerRecencyInput,
   observerRecencyResponse,
@@ -122,6 +125,13 @@ export type Format2 = {
   ): Uint8Array;
   /** Compare two witnessed views of one private saved submission. */
   checkPendingPair(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    input: Uint8Array,
+  ): Uint8Array;
+  /** Check a fingerprint-prefixed office approval with both election pins. */
+  verifyObserverApproval(
     mode: "test" | "live",
     definitionPin: Uint8Array,
     electionCode: Uint8Array,
@@ -288,6 +298,7 @@ type Reactor = {
   check_pending(this: void, mode: number, address: number, length: number): number;
   check_pending_pair(this: void, mode: number, address: number, length: number): number;
   assess_observer_history(this: void, mode: number, address: number, length: number): number;
+  verify_observer_approval(this: void, mode: number, address: number, length: number): number;
   verify_observer_history(this: void, mode: number, address: number, length: number): number;
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
@@ -345,6 +356,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_definition",
     "check_pending",
     "check_pending_pair",
+    "verify_observer_approval",
     "verify_observer_history",
     "assess_observer_history",
     "verify_opening",
@@ -452,6 +464,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_definition,
     check_pending,
     check_pending_pair,
+    verify_observer_approval,
     verify_observer_history,
     assess_observer_history,
     verify_opening,
@@ -625,6 +638,13 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         MAX_PENDING_PAIR_RESPONSE_BYTES,
         (reply) => pendingPairResponse(reply, shape),
       );
+    },
+    verifyObserverApproval(mode, definitionPin, electionCode, input) {
+      const { bytes, shape } = approvalInput(mode, definitionPin, electionCode, input);
+      return withInput(bytes, (address, length) => {
+        const result = verify_observer_approval(mode === "test" ? 0 : 1, address, length);
+        return approvalResponse(replyView(result, approvalReplyLimit + 1), shape);
+      });
     },
     verifyObserverHistory(mode, definitionPin, electionCode, input) {
       const { bytes, shape } = observerInput(mode, definitionPin, electionCode, input);

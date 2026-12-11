@@ -338,7 +338,7 @@ values and `check-register` before confirming them. A fingerprint supplied
 only with the handout cannot establish its origin. The observer supplies
 the signed voting record separately.
 
-The office command verifies the office signature. The
+The office command and the browser both verify the office signature. The
 [voter page](../ui/format2-voter/README.md#use-an-election-office-notice)
 checks the handout against the supplied fingerprint and election, then
 asks the voter to review the observer and source for one check. It cannot

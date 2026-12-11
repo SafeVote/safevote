@@ -12,7 +12,9 @@ import {
   checkObserverLabels,
   observerInput,
   approvalLimit,
-  parseApproval,
+  reviewApproval,
+  type ApprovalMemory,
+  type ApprovalReview,
   type ObserverNotice,
 } from "./observer.ts";
 import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
@@ -57,7 +59,9 @@ export interface State {
   comparisonFailed?: true;
   notice?: ObserverNotice;
   observerRevision?: number;
-  handoutFailed?: true;
+  handoutFailed?: true | "older" | "conflict" | "gap" | "storage";
+  approvalMemory?: "same" | "next" | "saved";
+  forgotten?: "done" | "failed";
   observer?: ObserverRecency | "unavailable";
   observerOnly?: {
     recency: ObserverRecency;
@@ -84,7 +88,8 @@ export interface Actions {
   compareHistory(file: File): void;
   compareObserver(file: File, code: string): void;
   reviewNotice(file: File, digest: string): void;
-  approveNotice(): void;
+  approveNotice(remember?: boolean): void;
+  forgetApprovals(): void;
   cancelNotice(): void;
   compareWithNotice(file: File): void;
   saveCheckpoints(): void;
@@ -124,6 +129,7 @@ interface BrowserPorts extends CommonPorts {
   holder?: never;
   client: BallotClient;
   notice(file: File): Promise<Uint8Array>;
+  approvals: ApprovalMemory;
   download(request: Uint8Array, name: string): void;
   digest(bytes: Uint8Array): Promise<string>;
   signature(file: File): Promise<Uint8Array>;
@@ -185,7 +191,7 @@ export function voterSession(
   // Keep the authenticated first copy private and fixed across file picks.
   // No assignment key or writable retry handle is needed for comparison.
   let baseline: { input: Evidence; report: PendingReport } | undefined;
-  let notice: { expected: ObserverNotice; revision: number; previous: State } | undefined;
+  let notice: { review: ApprovalReview; previous: State; remember: boolean } | undefined;
   let handoff:
     | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
     | undefined;
@@ -397,7 +403,7 @@ export function voterSession(
   }
   function compare(
     file: File,
-    observer?: { code: string; notice?: ObserverNotice; revision?: number },
+    observer?: { code: string; review?: ApprovalReview; remember?: boolean },
     previous = state,
   ) {
     const base = baseline;
@@ -416,6 +422,27 @@ export function voterSession(
     const { pin, code } = scope;
     const revision = expectedRevision;
     run(async (epoch) => {
+      const review = observer?.review;
+      // Never remember an unverified copy. Compare the captured local state
+      // again just before releasing either kind of result.
+      async function confirmed() {
+        if (review) {
+          try {
+            await review.confirm(!!observer?.remember, () => generation === epoch);
+          } catch {
+            if (generation === epoch)
+              set({ ...previous, observer: "unavailable", handoutFailed: "storage" });
+            return false;
+          }
+        }
+        return generation === epoch;
+      }
+      const approval = review && {
+        observerRevision: review.revision,
+        ...((observer?.remember || review.continuity === "same") && {
+          approvalMemory: "saved" as const,
+        }),
+      };
       try {
         let history: Uint8Array;
         let assessment: ObserverRecency | undefined;
@@ -436,7 +463,7 @@ export function voterSession(
             packet,
           );
           check(assessment === "recent" || assessment === "outside-window");
-          if (observer.notice) checkObserverLabels(input.packet, observer.notice);
+          if (review) checkObserverLabels(input.packet, review.expected);
           history = input.history;
         } else {
           const copy = await ports.history(file);
@@ -455,11 +482,12 @@ export function voterSession(
           if (generation !== epoch) return;
           check(report.position === saved.head.size && report.revision === revision);
           const finding = report.status === "occupied" ? report.resolution : report.status;
+          if (review && (!(await confirmed()) || epoch !== generation)) return;
           discard();
           set({
             ...initial,
             phase: "conflict",
-            ...(observer?.revision && { observerRevision: observer.revision }),
+            ...approval,
             observerOnly: { recency: assessment, finding },
           });
           return;
@@ -482,10 +510,12 @@ export function voterSession(
             second.position === original.position &&
             second.revision === original.revision,
         );
+        const finding = second.status === "exact" ? "exact" : second.resolution;
         const references = {
           first: checkpointReference(first),
           second: checkpointReference(second),
         };
+        if (review && (!(await confirmed()) || epoch !== generation)) return;
         // Comparing records can never authorize another cast or a receipt.
         // A fork stays visible until reset. A later file cannot hide it.
         discard(relation === "fork" ? undefined : base);
@@ -498,11 +528,11 @@ export function voterSession(
           ...(previous.recordingCheck && { recordingCheck: previous.recordingCheck }),
           ...(previous.outsideWindow && { outsideWindow: true }),
           ...(assessment && { observer: assessment }),
-          ...(observer?.revision && { observerRevision: observer.revision }),
+          ...approval,
           comparison: {
             relation,
             firstDifference,
-            second: second.status === "exact" ? "exact" : second.resolution,
+            second: finding,
           },
         });
       } catch {
@@ -719,27 +749,59 @@ export function voterSession(
           if (generation !== epoch) return;
           check(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= approvalLimit);
           // Both the file port and the digest port may reuse their buffers.
-          // Parse the same snapshot that was handed to the digest port.
+          // Send Lean the same snapshot that was handed to the digest port.
           const snapshot = new Uint8Array(bytes);
           const actual = await ports.digest(snapshot.slice());
           if (generation !== epoch) return;
           check(actual === digest);
-          const { expected, revision } = parseApproval(snapshot, scope.pin, scope.code);
-          notice = { expected, revision, previous };
-          set({ ...initial, phase: "notice", notice: { ...expected }, observerRevision: revision });
+          const verified = await ports.client.verifyObserverApproval(scope, digest, snapshot);
+          if (generation !== epoch) return;
+          const review = await reviewApproval(
+            verified,
+            scope.pin,
+            scope.code,
+            digest,
+            (value) => ports.digest(value),
+            ports.approvals,
+          );
+          if (generation !== epoch) return;
+          if (typeof review === "string") {
+            set({ ...previous, observer: "unavailable", handoutFailed: review });
+            return;
+          }
+          notice = { review, previous, remember: false };
+          set({
+            ...initial,
+            phase: "notice",
+            notice: { ...review.expected },
+            observerRevision: review.revision,
+            ...(review.continuity !== "first" && { approvalMemory: review.continuity }),
+          });
         } catch {
           if (generation === epoch)
             set({ ...previous, observer: "unavailable", handoutFailed: true });
         }
       });
     },
-    approveNotice() {
+    forgetApprovals() {
+      if (ports.holder || state.phase !== "start") return;
+      run(async (epoch) => {
+        const forgotten = await ports.approvals.clear().then(
+          () => "done" as const,
+          () => "failed" as const,
+        );
+        if (generation === epoch) set({ ...initial, forgotten });
+      });
+    },
+    approveNotice(remember = false) {
       if (state.phase !== "notice" || !notice) return;
+      if (notice.review.continuity === "next" && !remember) return;
+      notice.remember = remember;
       set({
         ...initial,
         phase: "observer-file",
-        notice: { ...notice.expected },
-        observerRevision: notice.revision,
+        notice: { ...notice.review.expected },
+        observerRevision: notice.review.revision,
       });
     },
     cancelNotice() {
@@ -750,9 +812,9 @@ export function voterSession(
     },
     compareWithNotice(file) {
       if (state.phase !== "observer-file" || !notice) return;
-      const { expected, revision, previous } = notice;
+      const { review, remember, previous } = notice;
       notice = undefined;
-      compare(file, { code: expected.observerCode, notice: expected, revision }, previous);
+      compare(file, { code: review.expected.observerCode, review, remember }, previous);
     },
     compareObserver(file, code) {
       compare(file, { code });

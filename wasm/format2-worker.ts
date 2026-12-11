@@ -38,6 +38,8 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  approvalInput,
+  approvalResponse,
   observerInput,
   observerRecencyInput,
   observerRecencyResponse,
@@ -72,6 +74,7 @@ export type Job =
         | "amended-ballot"
         | "pending"
         | "pending-pair"
+        | "observer-approval"
         | "observer-history"
         | "observer-recency"
         | "opening"
@@ -395,6 +398,15 @@ export async function createFormat2Worker(
       return request(
         { kind: "pending-pair", mode, bytes },
         (value) => pendingPairResponse(value, shape),
+        [bytes.buffer],
+      );
+    },
+    async verifyObserverApproval(mode, definitionPin, electionCode, input) {
+      available();
+      const { bytes, shape } = approvalInput(mode, definitionPin, electionCode, input);
+      return request(
+        { kind: "observer-approval", mode, bytes },
+        (value) => approvalResponse(value, shape),
         [bytes.buffer],
       );
     },

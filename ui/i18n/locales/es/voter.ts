@@ -90,6 +90,29 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   noticeTrust:
     "Revisa el observador y la versión. Si cambió la clave del observador, espera a que la oficina electoral confirme el nuevo código del observador antes de continuar.",
   noticeApprove: "Usar este código una sola vez",
+  noticeRemember: "Verificar una vez y guardar la huella digital",
+  noticeAdvance: "Verificar una vez y actualizar la huella digital",
+  noticeRememberHelp:
+    "Tras una verificación exitosa, este navegador puede recordar la aprobación para detectar archivos antiguos o contradictorios. Quienes usen este navegador podrían saber que la verificaste. Pide siempre la huella vigente a la oficina electoral.",
+  noticeNext:
+    "Esta versión sigue a la guardada aquí. Revisa los nuevos datos antes de actualizarla.",
+  noticeSame:
+    "Esta aprobación coincide con la guardada en este navegador. Confirma con la oficina electoral que siga vigente.",
+  noticeSaved: "Este navegador guardó la huella digital de la aprobación.",
+  "notice.older":
+    "Esta aprobación es anterior a la guardada aquí. Detente y consulta a la oficina electoral.",
+  "notice.conflict":
+    "Esta aprobación contradice la guardada aquí. Conserva ambos archivos y comunícate con la oficina electoral.",
+  "notice.gap":
+    "Falta al menos una versión después de la guardada aquí. Pide a la oficina electoral que revise la secuencia.",
+  "notice.storage":
+    "La aprobación guardada cambió o no se pudo comprobar. Vuelve a abrir la aprobación con la huella vigente antes de intentarlo de nuevo.",
+  noticeSettings: "Aprobaciones de la oficina electoral guardadas en este navegador",
+  noticeForgetHelp:
+    "Al borrar todas las aprobaciones de este sitio perderás la protección contra aprobaciones antiguas o contradictorias. Se conservará tu voto guardado. Nunca borres aprobaciones para ignorar un aviso.",
+  noticeForget: "Borrar todas las aprobaciones de este sitio",
+  "forget.done": "Se borraron las aprobaciones. Tu voto guardado sigue intacto.",
+  "forget.failed": "No pudimos confirmar que se hayan borrado las aprobaciones.",
   noticeCancel: "Cancelar y volver",
   observerCode: "Código del observador",
   "compare-observer": "Elegir el archivo del observador (.svj)",

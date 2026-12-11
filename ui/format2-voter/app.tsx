@@ -4,6 +4,7 @@ import { createBallotClient } from "../../scripts/dev/ballot.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
 import { readNotice, readObserver } from "./observer.ts";
+import { browserApprovals } from "./approval-storage.ts";
 import { readAssignment } from "./assignment.ts";
 import { readHead, castBallot, decode } from "./transport.ts";
 import { voterSession, type State } from "./session.ts";
@@ -52,6 +53,7 @@ const { admission, disputedHistory, ...session } = voterSession(
     open: readAssignment,
     observer: readObserver,
     notice: readNotice,
+    approvals: browserApprovals,
     nowSeconds: () => Math.floor(Date.now() / 1000),
     current: readHead,
     cast: castBallot,

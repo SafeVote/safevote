@@ -85,6 +85,29 @@ export const en = {
   noticeTrust:
     "Check the observer and revision. If the observer’s key has changed, pause until the election office confirms the new observer code.",
   noticeApprove: "Use this code for one check",
+  noticeRemember: "Check once and save the fingerprint",
+  noticeAdvance: "Check once and update the saved fingerprint",
+  noticeRememberHelp:
+    "After a successful check, this browser can remember the approval to spot older or conflicting files. Other people using this browser may see that you checked it. Always ask the office for the current fingerprint.",
+  noticeNext:
+    "This is the next revision after the one saved here. Check the new details before updating it.",
+  noticeSame:
+    "This matches the approval saved in this browser. Confirm with the office that it’s still current.",
+  noticeSaved: "This browser has saved the approval fingerprint.",
+  "notice.older":
+    "This approval is older than the one saved here. Stop and check with the election office.",
+  "notice.conflict":
+    "This approval conflicts with the one saved here. Keep both files and contact the election office.",
+  "notice.gap":
+    "At least one revision is missing after the approval saved here. Ask the election office to check the sequence.",
+  "notice.storage":
+    "The saved approval changed or couldn’t be checked. Reopen the approval with the current fingerprint before trying again.",
+  noticeSettings: "Saved office approvals on this browser",
+  noticeForgetHelp:
+    "Forgetting all approvals for this site removes your protection against older or conflicting approvals. It keeps your saved ballot. Never forget approvals to dismiss a warning.",
+  noticeForget: "Forget all office approvals for this site",
+  "forget.done": "Office approvals forgotten. Your saved ballot was left alone.",
+  "forget.failed": "We couldn’t confirm that the approvals were removed.",
   noticeCancel: "Cancel and go back",
   observerCode: "Observer code",
   "compare-observer": "Choose the observer’s file (.svj)",

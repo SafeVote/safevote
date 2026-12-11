@@ -55,21 +55,24 @@ The handout is the complete canonical approval JSON, including its final LF,
 at most 8,192 bytes. The office verifies the SSH signature and both
 registers before distribution. The browser requires the independent current
 SHA-256 fingerprint of the entire handout as 64 lowercase hexadecimal
-digits. It hashes one local snapshot and parses that same snapshot. A bare
+digits. It passes that fingerprint and one snapshot to the Lean verifier. A bare
 notice, changed encoding or different revision cannot satisfy this check.
 
-The [reader](../../ui/format2-voter/observer.ts) checks the envelope shape,
-revision and predecessor field, then matches the embedded notice against
-both election pins. The voter reviews the revision, observer, source and
-code for one file. Lean authenticates the signed bundle against that code.
-The browser also matches the signed identity and source exactly. Failure
-keeps the saved ballot. A separately trusted observer code can still be
-used directly.
+The [Lean verifier](../../SafeVote/Format2/ObserverApproval.lean) checks
+the digest, canonical encoding, election pins and SSH signature on that
+snapshot. The fingerprint authenticates the included office key. An
+attacker who supplies both the file and fingerprint could choose the key.
+The voter reviews the revision, observer, source and code for one file.
+Lean checks the signed observer record against the code. The browser
+matches the signed identity and source and keeps the saved ballot on failure.
 
-The browser relies on the office for the SSH signature check and on the
-independent channel for the current decision. A matching old fingerprint
-and old file cannot reveal a later pause or key change. The time check
-below concerns the evidence, never the approval.
+After a successful check, a voter can [save a reference](../../ui/format2-voter/README.md#use-an-election-office-notice).
+For that election, observer and source, the browser then requires the same
+approval or its immediate signed successor under the same office key.
+Clearing or restoring site data can erase that protection. An independent
+channel must still supply the current fingerprint and news of a pause.
+The time check below concerns the observer record. The direct observer
+code path remains available independently of saved approvals.
 
 ## Bundle and verifier input
 

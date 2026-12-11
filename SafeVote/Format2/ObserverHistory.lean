@@ -19,7 +19,7 @@ private def maxAttestation := 8192
 def maxBytes := 32 + 8 + maxAttestation + DefinitionWire.maxBytes
 def maxAssessmentBytes := 24 + maxBytes
 
-private def validName (s : String) (limit : Nat) (extra : String) : Bool :=
+def validName (s : String) (limit : Nat) (extra : String) : Bool :=
   s.utf8ByteSize > 0 && s.utf8ByteSize ≤ limit && s.front.isAlphanum &&
   s.all (fun c : Char => c.isAlphanum || extra.contains c)
 

@@ -1,6 +1,7 @@
 import {
   observerCodeBytes, observerLimit, observerReplyLimit, observerShape, observerResponse,
   observerRecencyLimit, observerRecencyShape, observerRecencyResponse,
+  approvalFileLimit, approvalReplyLimit, approvalShape, approvalResponse,
 } from "./observer-input.ts";
 import { execFile } from "node:child_process";
 import {
@@ -238,14 +239,23 @@ export async function assessObserverHistory(
     observerRecencyLimit, observerReplyLimit, observerRecencyShape, observerRecencyResponse);
 }
 
+/** Prefix the exact signed office handout with its independently obtained SHA-256. */
+export async function verifyObserverApproval(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-observer-approval",
+    32 + approvalFileLimit, approvalReplyLimit, approvalShape, approvalResponse);
+}
+
 async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history",
+  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval",
   limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
 ): Promise<Uint8Array> {
-  const observer = command === "verify-observer-history" || command === "assess-observer-history";
+  const observer = command === "verify-observer-approval" || command === "verify-observer-history" || command === "assess-observer-history";
   if ((mode !== "test" && mode !== "live") ||
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||

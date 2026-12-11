@@ -100,6 +100,16 @@ const char *verify_observer_history(uint32_t mode, const uint8_t *raw, size_t le
     return lean_string_cstr(answer);
 }
 
+extern lean_object *safevote_lean_observer_approval_v1(uint32_t, lean_object *);
+
+/* Test election pins, independent file fingerprint and office handout. */
+const char *verify_observer_approval(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 64 + 32 + 8192) return NULL;
+    if (answer) lean_dec(answer);
+    answer = safevote_lean_observer_approval_v1(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}
+
 extern lean_object *safevote_lean_observer_recency_v1(uint32_t, lean_object *);
 
 /* Recency adds three nonnegative 64-bit seconds before the observer code. */

@@ -79,7 +79,13 @@ If the office sent you a `.json` approval file, you can use it to check one sign
 2. Paste the fingerprint into **Approval file fingerprint (SHA-256)** and choose **Open the approval file (.json)**. Check the revision, observer and record source. If the observer’s key has changed, choose **Cancel and go back** until the office confirms the new observer code.
 3. Choose **Use this code for one check** and select the signed `.svj` file. Your device checks who signed it and compares the record with your saved ballot.
 
-The page forgets your approval after one file, on cancellation or when you leave. An old file still matches its old fingerprint. Get the current fingerprint again before checking another file.
+**Use this code for one check** leaves no new reference. On your own device you can instead choose **Check once and save the fingerprint**. After a successful file check this browser keeps the approval revision, the fingerprint and a digest of the office key. It indexes them by a digest of the election identifiers, observer and source. Other people using this browser could tell which approvals you checked. This separate store contains no ballot or assignment.
+
+For the same election, observer and source, the browser accepts the same approval again. To move forward, review the next linked revision and choose **Check once and update the saved fingerprint**. A different office key, an older or conflicting approval, or a missing revision stops this path. If the reference changes during a check, start the review again. On disagreement, keep the files and contact the office. Don’t clear the warning by forgetting the reference.
+
+**Get the current fingerprint independently every time.** A saved reference cannot reveal a pause, a withheld decision or a restore of older browser data. A different browser, site address or profile won’t have this reference. Pasting an independently obtained observer code directly checks that one file without using or changing saved approvals.
+
+To remove the references, return to **Open your test ballot**. Expand **Saved office approvals on this browser**, then choose **Forget all office approvals for this site**. This removes the local check against older or conflicting approvals for every election at this site. It leaves encrypted retry data alone. Clearing all site data can erase your saved ballot.
 
 ### If your saved ballot needs review
 

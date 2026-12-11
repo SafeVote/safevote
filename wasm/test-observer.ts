@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { item } from "../tests/helpers.ts";
 import { observerRotation } from "../tests/observer-fixture.ts";
+import { observerApprovalCases } from "../tests/test_observer_approval.ts";
 import { observerCases } from "../tests/test_observer_native.ts";
 import { observerRecencyCases } from "../tests/test_observer_recency.ts";
 import type * as Client from "./format2.ts";
@@ -30,7 +31,14 @@ async function bundle(file: string, globalName: string): Promise<string> {
 const rotation = observerRotation();
 const historical = observerCases(true, rotation);
 const recency = observerRecencyCases(rotation);
-const cases = [...historical, ...recency];
+const approvals = observerApprovalCases(rotation);
+const historyLimit = 32 + 8 + 8192 + 16 * 1024 * 1024;
+const checks = [
+  { method: "verifyObserverHistory", cases: historical, limit: historyLimit },
+  { method: "assessObserverHistory", cases: recency, limit: historyLimit + 24 },
+  { method: "verifyObserverApproval", cases: approvals, limit: 32 + 8192 },
+] as const;
+const cases = checks.flatMap(({ method, cases: inputs }) => inputs.map((c) => ({ ...c, method })));
 const wasm = readFileSync("build/wasm/format2.wasm").toString("base64");
 const thread = await bundle("format2-thread", "Format2Thread");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -53,16 +61,14 @@ try {
       try {
         for (const client of [direct, worker]) {
           const valid = new Uint8Array(32);
-          for (const assess of [false, true]) {
-            const limit = 32 + 8 + 8192 + 16 * 1024 * 1024 + (assess ? 24 : 0);
+          for (const { method, limit } of data.bounds) {
             for (const [pin, code, input] of [
               [valid.subarray(1), valid, Uint8Array.of(0)],
               [valid, new Uint8Array(33), Uint8Array.of(0)],
               [valid, valid, new Uint8Array(limit + 1)],
             ] as const) {
               try {
-                if (assess) await client.assessObserverHistory("test", pin, code, input);
-                else await client.verifyObserverHistory("test", pin, code, input);
+                await client[method]("test", pin, code, input);
                 throw Error("unbounded observer input accepted");
               } catch (error) {
                 if (!(error instanceof RangeError) || error.message !== "invalid-format2-input")
@@ -75,9 +81,7 @@ try {
             const pin = decode(c.definition),
               code = decode(c.election),
               input = decode(c.input);
-            const pending = c.assess
-              ? client.assessObserverHistory(c.mode, pin, code, input)
-              : client.verifyObserverHistory(c.mode, pin, code, input);
+            const pending = client[c.method](c.mode, pin, code, input);
             // The worker must have copied every caller-owned input before yielding.
             pin.fill(0);
             code.fill(0);
@@ -96,8 +100,9 @@ try {
     {
       wasm,
       thread,
-      cases: cases.map(({ mode, definition, election, input }, i) => ({
-        assess: i >= historical.length,
+      bounds: checks.map(({ method, limit }) => ({ method, limit })),
+      cases: cases.map(({ method, mode, definition, election, input }) => ({
+        method,
         mode,
         definition: Buffer.from(definition, "hex").toString("base64"),
         election: Buffer.from(election, "hex").toString("base64"),
@@ -117,9 +122,11 @@ try {
     chosenEngine() +
       ": offline observer verification matched native on " +
       historical.length +
-      " authentication and " +
+      " authentication, " +
       recency.length +
-      " recency cases, direct and worker.",
+      " recency and " +
+      approvals.length +
+      " office approval cases, direct and worker.",
   );
 } finally {
   await browser.close();

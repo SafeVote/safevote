@@ -813,6 +813,7 @@ async function race(
       await reviewNotice(observer, "en");
       await checkPage(first, "review observer notice");
       await tabTo("approve-notice");
+      await tabTo("remember-approval");
       await cancelNotice();
 
       // The correct digest for another election cannot change scope. A
@@ -883,6 +884,70 @@ async function race(
       assert.equal(networkRequests, before);
       assert.deepEqual(await writes.jsonValue(), []);
       await writes.dispose();
+      await first.context().setOffline(false);
+
+      // One-use checks leave no reference. Save the genuine first approval
+      // and then its signed key change, reopening the assignment each time.
+      async function reopenApproval(approval: typeof current) {
+        await first.context().setOffline(false);
+        await first.reload();
+        await delayed.open();
+        await first.route(origin + "/api/head", (route) => route.abort(), { times: 1 });
+        await checkRecord();
+        await first.locator('output[data-check="unavailable"]').waitFor();
+        await first.context().setOffline(true);
+        await first.getByTestId("observer-options").click();
+        await fingerprint.fill(approval.digest);
+        await upload(first, "observer-notice", approval.handout);
+      }
+      for (const [approved, copy] of [
+        [old, observer],
+        [current, next],
+      ] as const) {
+        await reopenApproval(approved);
+        const remember = first.getByTestId("remember-approval");
+        await remember.waitFor();
+        if (approved === old) {
+          assert.equal(await first.getByTestId("approval-continuity").count(), 0);
+          await tabTo("approve-notice");
+        } else {
+          assert.equal(await first.getByTestId("approve-notice").count(), 0);
+          assert.equal(
+            await first.getByTestId("approval-continuity").innerText(),
+            voterCatalogues.en.noticeNext,
+          );
+        }
+        await tabTo("remember-approval");
+        await first.keyboard.press("Enter");
+        await first.getByTestId("compare-observer").waitFor();
+        await tabTo("compare-observer");
+        await choose(copy.bundle, ".svj");
+        await first.getByTestId("notice-saved").waitFor();
+        assert.equal(
+          await first.getByTestId("observer-revision").innerText(),
+          String(approved.revision),
+        );
+        assert.deepEqual(await savedDigest(first), encrypted);
+      }
+      await reopenApproval(old);
+      const warning = first.getByTestId("observer-unavailable");
+      assert.equal(await warning.innerText(), voterCatalogues.en["notice.older"]);
+      assert.equal(await first.getByTestId("approve-notice").count(), 0);
+      await switchLanguage(first, "es", "retry");
+      assert.equal(await warning.innerText(), voterCatalogues.es["notice.older"]);
+      await first.context().setOffline(false);
+      await first.reload();
+      await switchLanguage(first, "es", "start");
+      await first.getByTestId("approval-settings").click();
+      await first.getByTestId("forget-approvals").click();
+      assert.equal(
+        await first.getByTestId("approval-cleared").innerText(),
+        voterCatalogues.es["forget.done"],
+      );
+      assert.deepEqual(await savedDigest(first), encrypted);
+      await reopenApproval(old);
+      await first.getByTestId("approve-notice").waitFor();
+      assert.equal(await first.getByTestId("approval-continuity").count(), 0);
       await first.context().setOffline(false);
     }
     assert.deepEqual(await savedDigest(first), encrypted);

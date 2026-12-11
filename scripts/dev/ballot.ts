@@ -14,7 +14,8 @@ import {
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
 import { withDraftSeed } from "./draft-seed.ts";
-import { observerCheck } from "./observer-check.ts";
+import { approvalCheck, observerCheck } from "./observer-check.ts";
+import type { VerifiedApproval } from "../../clients/typescript/observer-input.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
 
@@ -50,6 +51,11 @@ interface Reports {
 }
 export type ObserverRecency = "recent" | "outside-window";
 export interface BallotClient {
+  verifyObserverApproval(
+    input: Pick<Evidence, "pin" | "code">,
+    fingerprint: string,
+    bytes: Uint8Array,
+  ): Promise<VerifiedApproval>;
   assessObserverHistory(
     input: Pick<Evidence, "pin" | "code">,
     packet: Uint8Array,
@@ -211,6 +217,9 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
 
   return {
     prepare: prepareCity(draft, draftThread),
+    verifyObserverApproval: approvalCheck(() =>
+      createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
+    ),
     assessObserverHistory: observerCheck(() =>
       createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
     ),

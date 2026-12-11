@@ -131,6 +131,11 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
     (props.state.comparison === "unavailable" || !!props.state.comparisonFailed);
   const codeFailed = () => observerFailed() && !props.state.handoutFailed;
   const handoutFailed = () => observerFailed() && !!props.state.handoutFailed;
+  function failureMessage() {
+    const reason = props.state.handoutFailed;
+    if (!reason) return t("observerUnavailable");
+    return reason === true ? t("noticeUnavailable") : t(`notice.${reason}` as const);
+  }
   let code: HTMLTextAreaElement | undefined;
   let fingerprint: HTMLTextAreaElement | undefined;
   function clear() {
@@ -196,7 +201,7 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
               role="alert"
               data-testid="observer-unavailable"
             >
-              {t(handoutFailed() ? "noticeUnavailable" : "observerUnavailable")}
+              {failureMessage()}
               <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
             </p>
           </Show>
@@ -250,12 +255,16 @@ function ObserverResult(
   props: Localized & {
     status: NonNullable<State["observerOnly"]>["recency"];
     revision: number | undefined;
+    saved: boolean;
   },
 ): JSX.Element {
   const t = translator(props);
   return (
     <div id="observer-result" data-testid="observer-authenticated" class="grid gap-2">
       <p>{t("observerVerified")}</p>
+      <Show when={props.saved}>
+        <p data-testid="notice-saved">{t("noticeSaved")}</p>
+      </Show>
       <Show when={props.revision !== undefined}>
         <p>
           {t("noticeRevision")}{" "}
@@ -322,6 +331,7 @@ function Findings(props: Localized & { state: State }): JSX.Element {
                 <ObserverResult
                   messages={props.messages}
                   revision={props.state.observerRevision}
+                  saved={props.state.approvalMemory === "saved"}
                   status={status}
                 />
               )}
@@ -507,6 +517,27 @@ export function Voter(
           <Switch>
             <Match keyed when={props.state.phase === "start" && props.state}>
               <Assignment messages={props.messages} actions={props.actions} />
+              <details class="border-t border-border pt-2">
+                <summary class="py-2" data-testid="approval-settings">
+                  {t("noticeSettings")}
+                </summary>
+                <p id="forget-help" class="voter-warning mb-3">
+                  {t("noticeForgetHelp")}
+                </p>
+                <Button
+                  variant="danger"
+                  data-testid="forget-approvals"
+                  aria-describedby="forget-help"
+                  onClick={() => props.actions.forgetApprovals()}
+                >
+                  {t("noticeForget")}
+                </Button>
+              </details>
+              <Show when={props.state.forgotten}>
+                {(result) => (
+                  <output data-testid="approval-cleared">{t(`forget.${result()}` as const)}</output>
+                )}
+              </Show>
             </Match>
             <Match when={phase() === "mismatch"}>
               <p role="alert">{t("mismatch")}</p>
@@ -549,13 +580,45 @@ export function Voter(
                     <p class="voter-warning" id="notice-trust">
                       {t("noticeTrust")}
                     </p>
-                    <Button
-                      data-testid="approve-notice"
-                      aria-describedby="notice-details notice-trust"
-                      onClick={() => props.actions.approveNotice()}
-                    >
-                      {t("noticeApprove")}
-                    </Button>
+                    <Show when={props.state.approvalMemory}>
+                      <p data-testid="approval-continuity" id="approval-continuity">
+                        {t(props.state.approvalMemory === "next" ? "noticeNext" : "noticeSame")}
+                      </p>
+                    </Show>
+                    <Show when={props.state.approvalMemory !== "next"}>
+                      <Button
+                        data-testid="approve-notice"
+                        aria-describedby={
+                          props.state.approvalMemory
+                            ? "notice-details notice-trust approval-continuity"
+                            : "notice-details notice-trust"
+                        }
+                        onClick={() => props.actions.approveNotice()}
+                      >
+                        {t("noticeApprove")}
+                      </Button>
+                    </Show>
+                    <Show when={props.state.approvalMemory !== "same"}>
+                      <p id="remember-help" class="voter-note">
+                        {t("noticeRememberHelp")}
+                      </p>
+                      <Button
+                        variant="outline"
+                        data-testid="remember-approval"
+                        aria-describedby={
+                          props.state.approvalMemory
+                            ? "notice-details notice-trust approval-continuity remember-help"
+                            : "notice-details notice-trust remember-help"
+                        }
+                        onClick={() => props.actions.approveNotice(true)}
+                      >
+                        {t(
+                          props.state.approvalMemory === "next"
+                            ? "noticeAdvance"
+                            : "noticeRemember",
+                        )}
+                      </Button>
+                    </Show>
                   </Show>
                   <Button
                     variant="outline"
@@ -701,6 +764,7 @@ export function Voter(
                     <ObserverResult
                       messages={props.messages}
                       revision={props.state.observerRevision}
+                      saved={props.state.approvalMemory === "saved"}
                       status={result.recency}
                     />
                   </div>

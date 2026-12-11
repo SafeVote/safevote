@@ -17,6 +17,10 @@ import {
   pendingResponse as checkedPending,
 } from "../clients/typescript/pending-response.ts";
 import {
+  approvalFileLimit,
+  approvalShape,
+  approvalReplyLimit,
+  approvalResponse as checkedApproval,
   observerCodeBytes,
   observerRecencyLimit,
   observerRecencyShape,
@@ -295,6 +299,15 @@ export const pendingPairResponse: FramedResponse<PendingPairShape> = framedRespo
 
 // Reject a success for the wrong mode or framing at either boundary. Lean
 // alone authenticates the observer statement and the enclosed voting history.
+export const approvalInput: FramedInput<string> = framedInput(
+  32 + approvalFileLimit,
+  approvalShape,
+);
+export const approvalResponse: FramedResponse<string> = framedResponse(
+  approvalReplyLimit,
+  checkedApproval,
+);
+export { approvalReplyLimit };
 export const observerInput: FramedInput<boolean> = framedInput(
   observerCodeBytes + observerLimit,
   observerShape,

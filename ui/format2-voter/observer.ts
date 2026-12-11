@@ -1,4 +1,6 @@
 import {
+  type VerifiedApproval,
+  approvalFileLimit,
   observerCodeBytes,
   observerHistoryOffset,
   observerLimit,
@@ -39,7 +41,7 @@ export interface ObserverNotice {
   readonly observerCode: string;
 }
 
-export const approvalLimit = 8192;
+export const approvalLimit: number = approvalFileLimit;
 
 export async function readNotice(file: File): Promise<Uint8Array> {
   const size = file.size;
@@ -62,101 +64,6 @@ function fields(bytes: Uint8Array) {
   return { text, value };
 }
 
-function parseNotice(bytes: Uint8Array, pin: Uint8Array, code: Uint8Array): ObserverNotice {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > 1024)
-    throw Error("observer");
-  const { text, value } = fields(bytes);
-  const { identity, source } = value;
-  if (
-    typeof identity !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}$/.test(identity) ||
-    typeof source !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(source) ||
-    !("observerCode" in value) ||
-    typeof value.observerCode !== "string" ||
-    !/^[0-9a-f]{64}$/.test(value.observerCode)
-  )
-    throw Error("observer");
-  const observerCode = value.observerCode;
-  // Require exactly the operator's canonical file for the open assignment.
-  const expected = {
-    definition: hex(pin),
-    election: hex(code),
-    format: "safevote-observer-notice-v1",
-    identity,
-    mode: "test",
-    observerCode,
-    source,
-  };
-  if (text !== JSON.stringify(expected) + "\n") throw Error("observer");
-  return { identity, source, observerCode };
-}
-
-// Base64 of the SSH strings "ssh-ed25519" and a 32-byte key. The 26th
-// character includes the first four key bits.
-function publicKey(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-P][A-Za-z0-9+/]{42}$/.test(value)
-  );
-}
-
-// The independent current fingerprint pins the exact approval, including
-// its signature. Only the office checks SSH signatures and the register.
-export function parseApproval(
-  bytes: Uint8Array,
-  pin: Uint8Array,
-  code: Uint8Array,
-): {
-  expected: ObserverNotice;
-  revision: number;
-} {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > approvalLimit)
-    throw Error("observer");
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  const approval: unknown = JSON.parse(text);
-  if (
-    !approval ||
-    typeof approval !== "object" ||
-    !("revision" in approval) ||
-    !("observerKey" in approval) ||
-    !("officeKey" in approval) ||
-    !("notice" in approval) ||
-    !("signature" in approval)
-  )
-    throw Error("observer");
-  const { revision, observerKey, officeKey, notice, signature } = approval;
-  const previousSha256 = "previousSha256" in approval ? approval.previousSha256 : undefined;
-  if (
-    typeof revision !== "number" ||
-    !Number.isSafeInteger(revision) ||
-    revision < 1 ||
-    (revision > 1 &&
-      (typeof previousSha256 !== "string" || !/^[0-9a-f]{64}$/.test(previousSha256))) ||
-    !publicKey(observerKey) ||
-    !publicKey(officeKey) ||
-    observerKey === officeKey ||
-    typeof notice !== "string" ||
-    typeof signature !== "string" ||
-    signature.length > 4096 ||
-    !/^-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]+-----END SSH SIGNATURE-----\n$/.test(
-      signature,
-    )
-  )
-    throw Error("observer");
-  const canonical = {
-    format: "safevote-observer-authorization-v1",
-    notice,
-    observerKey,
-    officeKey,
-    ...(revision > 1 && { previousSha256 }),
-    revision,
-    signature,
-  };
-  if (text !== JSON.stringify(canonical) + "\n") throw Error("observer");
-  return { expected: parseNotice(new TextEncoder().encode(notice), pin, code), revision };
-}
-
 // Lean has authenticated this exact envelope, including its canonical JSON.
 // Bind the labels the voter approved to the signed fields as well as the code.
 export function checkObserverLabels(packet: Uint8Array, notice: ObserverNotice): void {
@@ -164,4 +71,103 @@ export function checkObserverLabels(packet: Uint8Array, notice: ObserverNotice):
   if (offset === undefined) throw Error("observer");
   const { value } = fields(packet.subarray(observerCodeBytes + 8, offset));
   if (value.identity !== notice.identity || value.source !== notice.source) throw Error("observer");
+}
+
+export interface ApprovalSnapshot {
+  readonly generation: string;
+  readonly saved: string | null;
+}
+
+export interface ApprovalMemory {
+  read(index: string): Promise<ApprovalSnapshot>;
+  // Compare both fields atomically even for a one-use decision. A concurrent
+  // change invalidates the review. Only a deliberate opt-in supplies next.
+  confirm(
+    index: string,
+    before: ApprovalSnapshot,
+    next: string | null,
+    active: () => boolean,
+  ): Promise<void>;
+  clear(): Promise<void>;
+}
+export interface ApprovalReview {
+  expected: ObserverNotice;
+  revision: number;
+  continuity: "first" | "same" | "next";
+  confirm(remember: boolean, active: () => boolean): Promise<void>;
+}
+
+// The index excludes the keys, so changing either key cannot silently
+// create a new history for this observer and source under these pins.
+export async function reviewApproval(
+  approval: VerifiedApproval,
+  pin: Uint8Array,
+  code: Uint8Array,
+  fingerprint: string,
+  digest: (bytes: Uint8Array) => Promise<string>,
+  memory: ApprovalMemory,
+): Promise<ApprovalReview | "older" | "conflict" | "gap" | "storage"> {
+  const { expected, revision, officeKey, previous } = approval;
+  const text = new TextEncoder();
+  const index = await digest(
+    text.encode(
+      JSON.stringify([
+        "SafeVote/observer-approval/v1",
+        hex(pin),
+        hex(code),
+        expected.identity,
+        expected.source,
+      ]),
+    ),
+  );
+  const office = await digest(text.encode(officeKey));
+  if (!/^[a-f0-9]{64}$/.test(index) || !/^[a-f0-9]{64}$/.test(office)) return "storage";
+  let before: ApprovalSnapshot;
+  let continuity: ApprovalReview["continuity"] = "first";
+  try {
+    before = await memory.read(index);
+    if (before.saved !== null) {
+      if (before.saved.length > 160) return "storage";
+      const value: unknown = JSON.parse(before.saved);
+      if (!Array.isArray(value) || value.length !== 3) return "storage";
+      const tuple: unknown[] = value;
+      const [savedRevision, prior, key] = tuple;
+      if (
+        typeof savedRevision !== "number" ||
+        !Number.isSafeInteger(savedRevision) ||
+        savedRevision < 1 ||
+        typeof prior !== "string" ||
+        !/^[a-f0-9]{64}$/.test(prior) ||
+        typeof key !== "string" ||
+        !/^[a-f0-9]{64}$/.test(key) ||
+        JSON.stringify(tuple) !== before.saved
+      )
+        return "storage";
+      if (savedRevision > revision) return "older";
+      if (office !== key) return "conflict";
+      if (savedRevision === revision) {
+        if (fingerprint !== prior) return "conflict";
+        continuity = "same";
+      } else {
+        if (revision !== savedRevision + 1) return "gap";
+        if (previous !== prior) return "conflict";
+        continuity = "next";
+      }
+    }
+  } catch {
+    return "storage";
+  }
+  return {
+    expected,
+    revision,
+    continuity,
+    confirm(remember, active) {
+      return memory.confirm(
+        index,
+        before,
+        remember && continuity !== "same" ? JSON.stringify([revision, fingerprint, office]) : null,
+        active,
+      );
+    },
+  };
 }

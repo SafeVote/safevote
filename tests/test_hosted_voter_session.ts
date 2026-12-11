@@ -14,6 +14,8 @@ import { draftFixture } from "./draft-fixture.ts";
 import { fieldsOf, parse } from "./helpers.ts";
 
 const sample = draftFixture();
+type Approval = Awaited<ReturnType<BallotClient["verifyObserverApproval"]>>;
+const officeReplies = new Map<string, Approval>();
 const { root, size } = readPresentation(sample.presentation);
 const file = new File([], "test");
 const digest = hash("sha256", new Uint8Array());
@@ -50,7 +52,15 @@ const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
-type Step = (typeof steps)[number] | "history" | "pair" | "notice" | "observer" | "authenticate";
+type Step =
+  | (typeof steps)[number]
+  | "history"
+  | "pair"
+  | "notice"
+  | "observer"
+  | "authenticate"
+  | "remember"
+  | "lookup";
 type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
@@ -61,7 +71,11 @@ function presentation(revision: number) {
 type Verdict = Awaited<ReturnType<BallotClient["checkPending"]>>;
 type Pair = Awaited<ReturnType<BallotClient["checkPendingPair"]>>;
 
-function harness(pause?: Step, saved = new Map<File, Pending>()) {
+function localMemory() {
+  return { generation: 1, rows: new Map<string, string>() };
+}
+
+function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localMemory()) {
   const events: string[] = [];
   const screens: State[] = [];
   const opened: [File, string][] = [];
@@ -148,6 +162,26 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
         );
       },
       nowSeconds: () => host.now ?? 1800000000,
+      approvals: {
+        async read(index) {
+          await step("lookup");
+          return { generation: String(memory.generation), saved: memory.rows.get(index) ?? null };
+        },
+        async confirm(index, before, next, active) {
+          await step("remember");
+          if (
+            !active() ||
+            String(memory.generation) !== before.generation ||
+            (memory.rows.get(index) ?? null) !== before.saved
+          )
+            throw Error("approval-changed");
+          if (next) memory.rows.set(index, next);
+        },
+        async clear() {
+          memory.rows.clear();
+          memory.generation++;
+        },
+      },
       async notice(selected) {
         await step("notice");
         return host.localBytes ?? readNotice(selected);
@@ -191,6 +225,12 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
         return sample.signature;
       },
       client: {
+        async verifyObserverApproval(_scope, fingerprint, bytes) {
+          assert.equal(hash("sha256", bytes), fingerprint);
+          const result = officeReplies.get(fingerprint);
+          if (!result) throw Error("observer-unavailable");
+          return result;
+        },
         async checkReissue({ nextEvidence, replacement }) {
           await step("reissue");
           assert.equal(nextEvidence, sample.evidence);
@@ -919,8 +959,8 @@ const observerFile = new File([observerBytes], "observer.svj");
 
 // If the service check fails, an authenticated observer can still supply
 // evidence. Even an exact entry on that branch is not a service receipt.
-async function withoutService() {
-  const run = harness();
+async function withoutService(memory = localMemory()) {
+  const run = harness(undefined, undefined, memory);
   run.saved.set(file, structuredClone(packet));
   run.actions.open(file, digest);
   await setImmediate();
@@ -947,8 +987,8 @@ function publicKey(byte: number) {
 }
 const serialize = (fields: object) => JSON.stringify(fields) + "\n";
 
-// The office authenticates the signature before publishing the fingerprint.
-// Here we check the exact handout and one-use review, using dummy SSH fields.
+// The fake worker accepts only the approvals listed here. Exercise storage
+// and one-use review independently of real signatures and the wire parser.
 // Browser tests exercise an actual office approval and signed observer copy.
 {
   const expected = { identity: "one@example.test", source: "west", observerCode: digest };
@@ -980,6 +1020,28 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
       revision,
       signature: approval.signature,
     });
+  function allow(
+    text: string,
+    revision: number,
+    previous?: string,
+    officeKey = approval.officeKey,
+    labels = expected,
+  ) {
+    officeReplies.set(hash("sha256", text), { expected: labels, revision, previous, officeKey });
+  }
+  allow(first, 1);
+  for (const revision of [2, 3, 4]) allow(rotated(revision), revision, hash("sha256", first));
+  const next = hash("sha256", rotated(2));
+  allow(rotated(3, next), 3, next);
+  allow(rotated(3, next).replace(approval.officeKey, publicKey(0x23)), 3, next, publicKey(0x23));
+  allow(first.replace("west", "east"), 1, undefined, approval.officeKey, {
+    ...expected,
+    source: "east",
+  });
+  allow(first.replace("one@", "two@"), 1, undefined, approval.officeKey, {
+    ...expected,
+    identity: "two@example.test",
+  });
   const valid = asFile(first);
   const fingerprint = hash("sha256", first);
   const envelope = Buffer.from(
@@ -994,6 +1056,88 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
     ],
     "evidence.svj",
   );
+
+  const memory = localMemory();
+  async function review(text: string) {
+    const voter = await withoutService(memory);
+    voter.actions.reviewNotice(asFile(text), hash("sha256", text));
+    await setImmediate();
+    return voter;
+  }
+  async function remember(voter: Awaited<ReturnType<typeof review>>) {
+    voter.actions.approveNotice(true);
+    voter.actions.compareWithNotice(bundle);
+    await setImmediate();
+    assertPrivate(voter);
+  }
+  // A rejected file or a backgrounded page cannot create a reference.
+  const noFile = await review(first);
+  noFile.actions.approveNotice(true);
+  noFile.actions.cancelNotice();
+  const badSignature = await review(first);
+  badSignature.host.failure = "authenticate";
+  await remember(badSignature);
+  const abandoned = await review(first);
+  abandoned.pauseAt("remember");
+  await remember(abandoned);
+  abandoned.actions.reset();
+  abandoned.gate.resolve();
+  await setImmediate();
+  assert.equal(abandoned.current().phase, "start");
+  assert.equal(memory.rows.size, 0);
+
+  const stale = await review(first);
+  const other = harness(undefined, undefined, memory);
+  other.actions.forgetApprovals();
+  await setImmediate();
+  await remember(stale);
+  assert.equal(stale.current().handoutFailed, "storage");
+  assert.equal(memory.rows.size, 0);
+  const firstUse = await review(first);
+  await remember(firstUse);
+  assert.equal(firstUse.current().approvalMemory, "saved");
+  assert.equal(memory.rows.size, 1);
+  assert.equal((await review(first)).current().approvalMemory, "same");
+  const fork = rotated(2).replace("YWJj", "ZGVm");
+  allow(fork, 2, hash("sha256", first));
+  const rival = await review(fork);
+  assert.equal(rival.current().approvalMemory, "next");
+  const successor = await review(rotated(2));
+  successor.actions.approveNotice();
+  assert.equal(successor.current().phase, "notice");
+  await remember(successor);
+  assert.equal(successor.current().approvalMemory, "saved");
+  const retainedRows = new Map(memory.rows);
+  await remember(rival);
+  assert.equal(rival.current().handoutFailed, "storage");
+  for (const [text, reason] of [
+    [first, "older"],
+    [fork, "conflict"],
+    [rotated(3), "conflict"],
+    [rotated(4), "gap"],
+    [
+      rotated(3, hash("sha256", rotated(2))).replace(approval.officeKey, publicKey(0x23)),
+      "conflict",
+    ],
+  ] as const) {
+    const stopped = await review(text);
+    assert.equal(stopped.current().handoutFailed, reason);
+    assert.equal(stopped.current().notice, undefined);
+    assertPrivate(stopped);
+  }
+  assert.deepEqual(memory.rows, retainedRows);
+  const anotherSource = await review(first.replace("west", "east"));
+  assert.equal(anotherSource.current().phase, "notice");
+  assert.equal(anotherSource.current().approvalMemory, undefined);
+  const clearedTab = await review(rotated(3, hash("sha256", rotated(2))));
+  clearedTab.pauseAt("remember");
+  await remember(clearedTab);
+  other.actions.forgetApprovals();
+  await setImmediate();
+  clearedTab.gate.resolve();
+  await setImmediate();
+  assert.equal(clearedTab.current().handoutFailed, "storage");
+  assert.equal(memory.rows.size, 0);
 
   const invalid = await withoutService();
   for (const untrusted of [
@@ -1052,7 +1196,7 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
       line.replace(expected.identity, "a".repeat(256)),
     ].map((inner) => serialize({ ...approval, notice: inner })),
   ]) {
-    // Match even malformed bytes to make sure shape and scope still apply.
+    // A matching fingerprint cannot bypass a refusal from the verifier.
     invalid.actions.reviewNotice(asFile(text), hash("sha256", text));
     await setImmediate();
     assert.equal(invalid.current().observer, "unavailable");

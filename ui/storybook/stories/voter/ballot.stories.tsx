@@ -31,6 +31,7 @@ function Sample(props: { state: State; locale?: string }): JSX.Element {
     compareObserver: intent("compareObserver"),
     reviewNotice: intent("reviewNotice"),
     approveNotice: intent("approveNotice"),
+    forgetApprovals: intent("forgetApprovals"),
     cancelNotice: intent("cancelNotice"),
     compareWithNotice: intent("compareWithNotice"),
     retry: intent("retry"),

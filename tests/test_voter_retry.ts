@@ -12,13 +12,61 @@ import { electionService } from "../remote/format2/service.ts";
 import { provisionTestElection } from "../remote/format2/setup.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
+import type { ApprovalMemory, ApprovalSnapshot } from "../ui/format2-voter/observer.ts";
 import type { openRetry, Pending } from "../ui/format2-voter/retry.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { item } from "./helpers.ts";
 
-declare const RetryClient: { openRetry: typeof openRetry };
+declare const RetryClient: { openRetry: typeof openRetry; browserApprovals: ApprovalMemory };
+
+// Both tabs review the same empty slot. Only one may install its approval.
+// Forgetting references invalidates even a delayed review of an empty slot.
+async function approvalRace(first: Page) {
+  const second = await first.context().newPage();
+  try {
+    assert((await second.goto(first.url()))?.ok());
+    const scope = "12".repeat(32);
+    const read = (page: Page) =>
+      page.evaluate((index) => RetryClient.browserApprovals.read(index), scope);
+    function save(page: Page, before: ApprovalSnapshot, next: string | null, active = true) {
+      return page.evaluate(
+        async ({ index, snapshot, value, live }) => {
+          try {
+            await RetryClient.browserApprovals.confirm(index, snapshot, value, () => live);
+            return "saved";
+          } catch (error) {
+            if (error instanceof Error && error.message === "approval-storage") return "refused";
+            throw error;
+          }
+        },
+        { index: scope, snapshot: before, value: next, live: active },
+      );
+    }
+    const a = await read(first);
+    const b = await read(second);
+    assert.equal(a.saved, null);
+    assert.deepEqual(a, b);
+    const results = await Promise.all([save(first, a, "A"), save(second, b, "B")]);
+    assert.deepEqual(results.toSorted(), ["refused", "saved"]);
+    assert((await second.reload())?.ok());
+    const saved = await read(second);
+    assert.equal(saved.saved, results[0] === "saved" ? "A" : "B");
+    assert.equal(await save(first, a, null), "refused");
+    const clear = () => first.evaluate(() => RetryClient.browserApprovals.clear());
+    await clear();
+    assert.equal(await save(second, saved, "stale"), "refused");
+    const empty = await read(second);
+    assert.equal(empty.saved, null);
+    await clear();
+    assert.equal(await save(second, empty, "resurrected"), "refused");
+    assert.equal(await save(first, await read(first), "cancelled", false), "refused");
+    assert.equal((await read(second)).saved, null);
+  } finally {
+    await second.close();
+  }
+}
 
 async function exercise(afterReload: boolean) {
   const open = RetryClient.openRetry;
@@ -432,7 +480,11 @@ async function storageFailures(page: Page) {
 }
 
 const bundle = await build({
-  entryPoints: ["ui/format2-voter/retry.ts"],
+  stdin: {
+    contents: `export { openRetry } from "./ui/format2-voter/retry.ts";
+               export { browserApprovals } from "./ui/format2-voter/approval-storage.ts";`,
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   format: "iife",
   globalName: "RetryClient",
@@ -456,9 +508,11 @@ const app = await startVoterServer({
 try {
   const browser = await launchBrowser(process.env["CHROMIUM"]);
   try {
-    const page = await browser.newPage();
+    const context = await browser.newContext();
+    const page = await context.newPage();
     assert((await page.goto(app.origin))?.ok());
     await page.evaluate(exercise, false);
+    await approvalRace(page);
     assert((await page.reload())?.ok());
     await page.evaluate(exercise, true);
     await storageFailures(page);

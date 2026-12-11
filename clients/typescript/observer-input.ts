@@ -77,3 +77,54 @@ export function observerResponse(value: unknown, shape: boolean | undefined, sta
 export function observerRecencyResponse(value: unknown, shape: boolean | undefined, status?: number): Uint8Array {
   return reply(value, shape, status, true);
 }
+
+// The independent approval fingerprint precedes the exact office file.
+export const approvalFileLimit = 8192;
+export const approvalReplyLimit = 1024;
+export function approvalShape(mode: "test" | "live", input: Uint8Array): string | undefined {
+  if (mode !== "test" || input.length <= 32 || input.length > 32 + approvalFileLimit) return;
+  return Array.from(input.subarray(0, 32), (n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+// Bound and decode Lean's reply at each transport boundary. Only Lean
+// interprets the signed handout, reconstructs its notices and checks keys.
+export interface VerifiedApproval {
+  expected: { identity: string; source: string; observerCode: string };
+  revision: number;
+  officeKey: string;
+  previous: string | undefined;
+}
+
+export function approvalReport(value: Uint8Array, expected: string | undefined): VerifiedApproval {
+  if (value.length > approvalReplyLimit || !expected) throw Error("invalid observer approval");
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
+  const r: unknown = JSON.parse(text);
+  if (
+    !r || typeof r !== "object" ||
+    !("check" in r) || r.check !== "observer-approval" ||
+    !("fingerprint" in r) || r.fingerprint !== expected ||
+    !("identity" in r) || typeof r.identity !== "string" || !/^[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}$/.test(r.identity) ||
+    !("source" in r) || typeof r.source !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(r.source) ||
+    !("observerCode" in r) || typeof r.observerCode !== "string" || !/^[a-f0-9]{64}$/.test(r.observerCode) ||
+    !("officeKey" in r) || typeof r.officeKey !== "string" || !/^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(r.officeKey) ||
+    !("revision" in r) || typeof r.revision !== "number" || !Number.isSafeInteger(r.revision) || r.revision < 1 ||
+    !("previous" in r) || typeof r.previous !== "string" ||
+    (r.revision === 1 ? r.previous !== "" : !/^[a-f0-9]{64}$/.test(r.previous))
+  ) throw Error("invalid observer approval");
+  const { check, fingerprint, identity, observerCode, officeKey, previous, revision, source } = r;
+  if (JSON.stringify({ check, fingerprint, identity, observerCode, officeKey, previous, revision, source }) !== text)
+    throw Error("invalid observer approval");
+  return { expected: { identity, source, observerCode }, revision, officeKey, previous: previous || undefined };
+}
+
+export function approvalResponse(value: unknown, shape: string | undefined, status?: number): Uint8Array {
+  if (value instanceof Uint8Array && value.length <= approvalReplyLimit) {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
+    if ((status === undefined || status === 1) && /^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return value;
+    if (status === undefined || status === 0) {
+      approvalReport(value, shape);
+      return value;
+    }
+  }
+  throw Error("invalid observer approval");
+}
