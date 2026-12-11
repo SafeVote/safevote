@@ -19,6 +19,7 @@ import SafeVote.Format2.TallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.CountStream
+import SafeVote.Format2.RecordingStream
 import SafeVote.Format2.CountKey
 import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
@@ -117,11 +118,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
-    if op == "check-count-stream" then
+    if op == "check-count-stream" || op == "recording-stream" then
       let some (pin, code) := (do
         let ["test", d, e] := rest | none
         return (← digest d, ← digest e))
         | IO.println "refuse invalid-arguments"; return 1
+      if op == "recording-stream" then
+        return ← RecordingStream.run input (← IO.getStdout) pin code
       return ← CountStream.run input (← IO.getStdout) pin code
     if op == "verify-window" then
       let ["test", _, _] := rest

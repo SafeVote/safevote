@@ -145,6 +145,17 @@ Lean verifies the original history once and validates the proposed ballot agains
 
 On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Witnessed.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
 
+### One recording attempt
+
+`recording-stream test PIN CODE` keeps a checked history in a single Lean process while the signer independently validates the proposed checkpoint. The caller sends three nonempty fields, each prefixed with its four-byte unsigned big-endian length.
+
+1. Send the SVA1 history and SVB1 ballot, each at most 16 MiB. Read the flushed proposal JSON line. Its checkpoint is a request for a signature. The caller still has to reserve the position.
+2. Send the signed note, at most 1 MiB, then close stdin. Only exact EOF permits the final JSON line. Accept the recording after stdout closes and the process exits successfully.
+
+A refusal ends the attempt with `refuse CODE` and exit status 1. Discard the process on interruption. No second history, ballot or note can be submitted in the same process.
+
+[RecordingSession.prepare_eq and finish_eq](../../SafeVote/Format2/RecordingSession.lean) prove equality of the Lean results with the ordinary proposal and recording calls. After a successful proposal, the confirmation equation covers any note, including a refusal. The [transport tests](../../tests/test_recording_stream.ts) separately compare actual bytes and exercise framing, truncation and trailing input.
+
 ## Check an interrupted submission
 
 After a lost reply, retrieve a [witnessed admission history](admission-wire.md) with the public definition pin and election code alone. Compare it locally with the head, tracker and exact signed candidate saved before sending. Keep these three saved values on the device. The [native check](../../SafeVote/Format2/Pending.lean) reads one request from stdin and accepts test elections only.

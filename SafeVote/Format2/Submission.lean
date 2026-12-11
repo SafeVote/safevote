@@ -66,24 +66,56 @@ def proposal (history : AdmissionWire.Input) (ballot : SubmissionWire.Input)
     (checkpoint : Log.Checkpoint) : Check Bytes :=
   proposalFor history ballot.entry checkpoint
 
-def check (mode : UInt32) (definition election input : Bytes) (propose := false) : Check String := do
-  require (mode == 0) "invalid-arguments"
-  let pin ← DefinitionReport.digest definition
-  let code ← DefinitionReport.digest election
-  let (prefixBytes, submission) ← TallyReport.pair DefinitionWire.maxBytes input
-  let ballot ← SubmissionWire.read submission
-  let history ← AdmissionWire.read prefixBytes
-  let verified ← AdmissionReport.verify .test pin code history
-  let candidate ← validate verified ballot
+def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
+  match op with
+  | .error e => .error e
+  | .ok value => .ok ⟨value, rfl⟩
+
+/-- The same independently checked prefix and candidate underlie the
+    proposal text and any later confirmation. Only byte lengths are
+    needed in addition to the decoded evidence. -/
+structure Prepared where
+  pin : Digest
+  code : Digest
+  prefixSize : Nat
+  ballotSize : Nat
+  history : AdmissionWire.Input
+  ballot : SubmissionWire.Input
+  prior : AdmissionReport.Checked .test pin code history false
+  verified : AdmissionReport.verify .test pin code history = .ok prior
+  candidate : Candidate prior ballot
+  accepted : validate prior ballot = .ok candidate
+  reply : String
+
+private def render (verified : AdmissionReport.Checked .test pin code x false)
+    (ballot : SubmissionWire.Input) (candidate : Candidate verified ballot)
+    (propose : Bool) : Check String := do
   let checkpoint := verified.timeline.checkpoint.checkpoint
   let mut fields := []
   if propose then
-    let text ← proposal history ballot checkpoint
+    let text ← proposal x ballot checkpoint
     let some encoded := String.fromUTF8? (Log.base64 text) | throw "log.checkpoint"
     fields := [("checkpoint", toJson encoded)]
   return (Json.mkObj (fields ++ [("check", toJson "candidate"),
     ("root", toJson (Hash.Sha256.Hex.encode checkpoint.root)),
     ("position", toJson checkpoint.size), ("revision", toJson candidate.header.revision.toNat),
     ("tracker", toJson (Hash.Sha256.Hex.encode ballot.decoded.id.val))])).compress
+
+def prepare (mode : UInt32) (definition election input : Bytes) (propose : Bool) :
+    Check Prepared := do
+  require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  let (prefixBytes, submission) ← TallyReport.pair DefinitionWire.maxBytes input
+  let ballot ← SubmissionWire.read submission
+  let history ← AdmissionWire.read prefixBytes
+  let verified ← certified (AdmissionReport.verify .test pin code history)
+  let candidate ← certified (validate verified.val ballot)
+  let reply ← render verified.val ballot candidate.val propose
+  return ⟨pin, code, prefixBytes.size, submission.size, history, ballot,
+    verified.val, verified.property, candidate.val, candidate.property, reply⟩
+
+def check (mode : UInt32) (definition election input : Bytes) (propose := false) : Check String :=
+  (prepare mode definition election input propose).map Prepared.reply
 
 end SafeVote.Format2.Submission

@@ -17,7 +17,7 @@ open Lean (Json toJson)
 def maxBytes : Nat := 8 + DefinitionWire.maxBytes + SubmissionWire.maxBytes + Log.maxNoteBytes
 
 open PacketReader in
-private def parse : Reader (Bytes × Bytes × Bytes) := do
+def parse : Reader (Bytes × Bytes × Bytes) := do
   let history ← frame DefinitionWire.maxBytes
   let ballot ← frame SubmissionWire.maxBytes
   let s ← get
@@ -156,10 +156,7 @@ abbrev Replay (pin code : Digest) (y : AdmissionWire.Input) :=
 private def complete (pin code : Digest) {y : AdmissionWire.Input} : Replay pin code y :=
   fun packet _ => ⟨AdmissionReport.verify .test pin code packet false, rfl⟩
 
-def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
-  match op with
-  | .error e => .error e
-  | .ok value => .ok ⟨value, rfl⟩
+abbrev certified {α : Type} (op : Check α) := Submission.certified op
 
 def confirm (v : AdmissionReport.Checked .test pin code x false)
     (entry : Bytes) (next : AdmissionWire.Input)
@@ -187,14 +184,18 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
         else throw "log.origin"
     else throw "invalid-wire"
 
+def recordCandidate (v : AdmissionReport.Checked .test pin code x false)
+    (s : SubmissionWire.Input) (note : Bytes) (c : Submission.Candidate v s)
+    (run : Replay pin code (extend x s note)) : Check (Recorded v s note) := do
+  return ⟨← confirm v s.entry (extend x s note) rfl run, c⟩
+
 def record (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
     (strategy : ∀ c : Submission.Candidate v s, Submission.validate v s = .ok c →
       Replay pin code (extend x s note) := fun _ _ => complete pin code) :
     Check (Recorded v s note) := do
   let candidate ← certified (Submission.validate v s)
-  return ⟨← confirm v s.entry (extend x s note) rfl (strategy candidate.val candidate.property),
-    candidate.val⟩
+  recordCandidate v s note candidate.val (strategy candidate.val candidate.property)
 
 /-- Both append commands authenticate the extended packet in full replay
     order. The locked bytes, authority inputs and exact earlier rows
@@ -250,21 +251,15 @@ theorem record_eq_full (v : AdmissionReport.Checked .test pin code x false)
     exact Subtype.ext (afterBallot v s note prior c ok packet eq).property
   rw [same]
 
-def check (mode : UInt32) (definition election input : Bytes) : Check String := do
-  require (mode == 0) "invalid-arguments"
-  let pin ← DefinitionReport.digest definition
-  let code ← DefinitionReport.digest election
-  require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((prefixBytes, ballotBytes, note), _) ← parse.run {input, remaining := maxBytes}
-  let ballot ← SubmissionWire.read ballotBytes
-  let x ← AdmissionWire.read prefixBytes
-  -- Three changes of fixed-width counters cost no extra bytes. Drop the
-  -- SVB1 marker and replace the previous note before allocating the packet.
-  require (prefixBytes.size - x.rules.note.size + note.size + (ballotBytes.size - 4) ≤
+-- Three changes of fixed-width counters cost no extra bytes. Drop the
+-- SVB1 marker and replace the previous note before allocating the packet.
+def checkSize (prefixSize ballotSize : Nat) (x : AdmissionWire.Input) (note : Bytes) :
+    Check Unit :=
+  require (prefixSize - x.rules.note.size + note.size + (ballotSize - 4) ≤
     DefinitionWire.maxBytes) "limits.exceeded"
-  let checked ← certified (AdmissionReport.verify .test pin code x)
-  let v := checked.val
-  let r ← record v ballot note (afterBallot v ballot note checked.property)
+
+def report {v : AdmissionReport.Checked .test pin code x false}
+    {ballot : SubmissionWire.Input} (r : Recorded v ballot note) : Check String := do
   let some history := String.fromUTF8? (Log.base64 r.history) | throw "invalid-wire"
   let hex := Hash.Sha256.Hex.encode
   return (Json.mkObj [("check", toJson "recorded"),
@@ -273,5 +268,19 @@ def check (mode : UInt32) (definition election input : Bytes) : Check String := 
     ("root", toJson (hex r.replay.timeline.checkpoint.checkpoint.root)),
     ("revision", toJson r.candidate.header.revision.toNat),
     ("history", toJson history), ("windowHead", r.toWitnessed.windowHead)]).compress
+
+def check (mode : UInt32) (definition election input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  require (input.size ≤ maxBytes) "limits.exceeded"
+  let ((prefixBytes, ballotBytes, note), _) ← parse.run {input, remaining := maxBytes}
+  let ballot ← SubmissionWire.read ballotBytes
+  let x ← AdmissionWire.read prefixBytes
+  checkSize prefixBytes.size ballotBytes.size x note
+  let checked ← certified (AdmissionReport.verify .test pin code x)
+  let v := checked.val
+  let r ← record v ballot note (afterBallot v ballot note checked.property)
+  report r
 
 end SafeVote.Format2.Recording

@@ -45,21 +45,11 @@ private theorem frame_ok {s t : Cursor} {pre field tail result : Bytes} {cap : N
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj ok)
   exact ⟨rfl, rfl, by simp only [ByteArray.size_append, fixed_size, atPre]⟩
 
--- A proof-local name for the private command parser. Its identity is
--- checked by definitional equality when inverting Recording.check below.
-private noncomputable abbrev unpack : Reader (Bytes × Bytes × Bytes) := do
-  let history ← frame DefinitionWire.maxBytes
-  let ballot ← frame SubmissionWire.maxBytes
-  let s ← get
-  unless s.pos < s.input.size do throw "invalid-wire"
-  unless s.input.size - s.pos ≤ Log.maxNoteBytes do throw "limits.exceeded"
-  return (history, ballot, s.input.extract s.pos s.input.size)
-
 private theorem packet_ok {prior submission note : Bytes} {s t : Cursor} {triple}
     (input : s.input = fixed 4 prior.size ++ prior ++ fixed 4 submission.size ++ submission ++ note)
     (start : s.pos = 0) (small : s.input.size ≤ maxBytes)
-    (ok : unpack.run s = .ok (triple, t)) : triple = (prior, submission, note) := by
-  simp only [unpack, StateT.run_bind, StateT.run_get, pure_bind] at ok
+    (ok : parse.run s = .ok (triple, t)) : triple = (prior, submission, note) := by
+  simp only [parse, StateT.run_bind, StateT.run_get, pure_bind] at ok
   obtain ⟨⟨p, a⟩, first, rest⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨rfl, aInput, aPos⟩ := frame_ok (pre := ByteArray.empty) (field := prior)
     (tail := fixed 4 submission.size ++ (submission ++ note)) small
@@ -113,6 +103,7 @@ theorem check_readback {pin code : Digest} {prefixBytes submission note : Bytes}
   obtain ⟨⟨before, verified⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨r, recorded, ok⟩ := Profile.Checked.bind_ok.mp ok
   rw [record_eq_full] at recorded
+  unfold report at ok
   split at ok <;> try contradiction
   exact ⟨s, prior, before, r, _, read, initial, verified, recorded, by assumption, (Except.ok.inj ok).symm⟩
 
