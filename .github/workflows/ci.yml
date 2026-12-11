@@ -183,11 +183,18 @@ jobs:
             exit 1
           fi
       - name: Check linked Linux HACL* routes and the loaded client pair
+        id: hacl
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' }}
         run: |
           # Exercise the normal client closure before the proof suite builds
           # the full archive. The later word-size probes reuse the pinned input.
           sh .github/scripts/check-linux-hacl.sh
+      - name: Check Swift draft buffer cleanup
+        if: ${{ !cancelled() && steps.hacl.outcome == 'success' }}
+        run: sh .github/scripts/check-linux-cleanup.sh swift
+      - name: Check Kotlin JNI draft buffer cleanup
+        if: ${{ !cancelled() && steps.hacl.outcome == 'success' }}
+        run: sh .github/scripts/check-linux-cleanup.sh kotlin
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
