@@ -216,14 +216,17 @@ async function race(
       return checkRecording(pins, prior, packet, note);
     }
 
+    type Source = { history: Buffer; size: number; root: string };
     async function compareLocal(
       initial: "pending" | "occupied" | "displaced" | "changed" | "seen",
-      copy = recorded.history,
+      service: Source = recorded,
     ) {
       const before = networkRequests;
       await first.context().setOffline(true);
       const writes = await watchRetryWrites(first);
       const picker = first.getByTestId("compare-history");
+      const options = first.getByTestId("checkpoint-options");
+      const references = first.getByTestId("checkpoint-download");
       const disclosure = first.getByTestId("fork-options");
       const download = first.getByTestId("fork-download");
       async function noExport() {
@@ -231,6 +234,8 @@ async function race(
         assert.equal(await download.count(), 0);
       }
       await noExport();
+      assert.equal(await options.count(), 0);
+      assert.equal(await references.count(), 0);
       const retry = initial === "pending" || initial === "occupied";
       const original = retry ? "unresolved" : initial;
       await checkPage(first, "interrupted ballot " + initial);
@@ -271,11 +276,11 @@ async function race(
           assert.equal(await first.getByTestId(id).count(), 0);
       }
       async function compare(
-        bytes: Buffer,
+        selected: Source,
         relation: "same" | "first-shorter" | "second-shorter" | "fork",
         secondFinding: "exact" | "unresolved" | "displaced" | "seen" | "changed",
       ) {
-        await choose(bytes);
+        await choose(selected.history);
         await conflict.getByTestId("comparison-" + relation).waitFor();
         await focused("comparison-" + relation);
         await checkPage(first, "interrupted ballot comparison " + initial + " " + relation);
@@ -291,6 +296,26 @@ async function race(
         assert.equal(await first.getByTestId("retry").count(), 0);
         assert.equal(await first.getByTestId("check-recording").count(), 0);
         assert.equal(await first.getByTestId("comparison-unavailable").count(), 0);
+        // The optional file identifies exactly these two verified checkpoints.
+        // No tracker, personal result, source filename or ballot bytes cross over.
+        assert.equal(await references.isVisible(), false);
+        await tabTo("checkpoint-options");
+        await first.keyboard.press("Space");
+        await references.waitFor();
+        await checkPage(first, "private checkpoint references");
+        await tabTo("checkpoint-download");
+        assert.equal(
+          await references.getAttribute("aria-describedby"),
+          "checkpoint-help checkpoint-privacy",
+        );
+        const savedReferences = first.waitForEvent("download");
+        await first.keyboard.press("Enter");
+        const exported = await savedReferences;
+        assert.equal(exported.suggestedFilename(), "checkpoint-references.json");
+        assert.deepEqual(parse(readFileSync(await exported.path(), "utf8")), {
+          first: { size: service.size, root: service.root },
+          second: { size: selected.size, root: selected.root },
+        });
         const position = first.getByTestId("first-difference");
         if (relation === "fork") {
           assert.equal(await position.textContent(), String(opening.size));
@@ -338,26 +363,34 @@ async function race(
       }
       if (initial === "displaced") {
         await invalid();
-        await compare(opening.history, "second-shorter", "unresolved");
+        assert.equal(await options.count(), 0);
+        await compare(opening, "second-shorter", "unresolved");
         await invalid();
         assert(await conflict.getByTestId("comparison-second-shorter").isVisible());
         assert(await conflict.getByTestId("second-unresolved").isVisible());
-        await compare(recorded.history, "same", "displaced");
+        assert(await options.isVisible());
+        await compare(recorded, "same", "displaced");
 
         // These test signers can witness two branches. Admit the exact saved
         // submission on a fork offline, leaving the live service untouched.
         const fork = await admitSaved(opening.history);
         assert.equal(fork.position, opening.size);
         assert.notEqual(fork.root, recorded.root);
-        await compare(fork.history, "fork", "exact");
+        await compare({ ...fork, size: fork.position + 1 }, "fork", "exact");
       } else {
         if (initial === "occupied") await invalid();
-        await compare(copy, initial === "pending" ? "first-shorter" : "same", original);
+        await compare(
+          initial === "pending" ? recorded : service,
+          initial === "pending" ? "first-shorter" : "same",
+          original,
+        );
       }
       await tabTo("reset");
       await first.keyboard.press("Enter");
       await first.locator('main[data-phase="start"]').waitFor();
       await noExport();
+      assert.equal(await options.count(), 0);
+      assert.equal(await references.count(), 0);
       await unchanged();
       await writes.dispose();
       await first.context().setOffline(false);
@@ -401,7 +434,7 @@ async function race(
         await checkRecord();
         await first.getByTestId("compare-history").waitFor();
         if (kind !== "pending") await first.getByTestId("conflict-" + kind).waitFor();
-        await compareLocal(kind, kind === "pending" ? recorded.history : row.history);
+        await compareLocal(kind, { ...row, size });
       }
       await review("pending", opening, opening.size);
       const later = await admitSaved(recorded.history);

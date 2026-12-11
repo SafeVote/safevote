@@ -19,6 +19,7 @@ function Sample(props: { state: State }): JSX.Element {
     sign: intent("sign"),
     receipt: intent("receipt"),
     saveDisputedHistory: intent("saveDisputedHistory"),
+    saveCheckpoints: intent("saveCheckpoints"),
     saveAdmission() {
       send("saveAdmission");
       return 7;

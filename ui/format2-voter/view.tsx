@@ -88,6 +88,12 @@ const { t } = createI18n(
       compareKept: "The previous comparison is still shown.",
       compareFirst: "From the voting service",
       compareSecond: "From your file",
+      checkpointOptions: "Identify these records for a private review",
+      checkpointHelp:
+        "Save just the size and root of each record. The first is from the voting service and the second is from your file. A reviewer can use these references to locate the records.",
+      checkpointPrivacy:
+        "Keep the file private. The references may reveal when you voted. The file stays in Downloads after you clear this screen.",
+      checkpointSave: "Save checkpoint references",
       forkOptions: "Keep both records",
       forkKeep:
         "Save the voting service’s record before closing this page. Keep it with the file you chose and note where each came from.",
@@ -523,6 +529,27 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <Findings state={props.state} />
               <p>{t("conflictHelp")}</p>
               <p class="voter-warning">{t("conflictKeep")}</p>
+              <Show when={comparisonOf(props.state)}>
+                <details class="border-t border-border pt-2">
+                  <summary class="py-2" data-testid="checkpoint-options">
+                    {t("checkpointOptions")}
+                  </summary>
+                  <div class="grid gap-3 pt-2">
+                    <p id="checkpoint-help">{t("checkpointHelp")}</p>
+                    <p id="checkpoint-privacy" class="voter-warning">
+                      {t("checkpointPrivacy")}
+                    </p>
+                    <Button
+                      variant="outline"
+                      data-testid="checkpoint-download"
+                      aria-describedby="checkpoint-help checkpoint-privacy"
+                      onClick={() => props.actions.saveCheckpoints()}
+                    >
+                      {t("checkpointSave")}
+                    </Button>
+                  </div>
+                </details>
+              </Show>
               <Show when={comparisonOf(props.state)?.relation === "fork"}>
                 <details class="border-t border-border pt-2">
                   <summary class="py-2" data-testid="fork-options">

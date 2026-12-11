@@ -58,6 +58,7 @@ export interface Actions {
   retry(): void;
   checkRecording(): void;
   compareHistory(file: File): void;
+  saveCheckpoints(): void;
   disputedHistory(this: void): Uint8Array | undefined;
   reset(): void;
 }
@@ -91,6 +92,13 @@ const initial: State = {
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error("invalid-voter-state");
 }
+// Copy only the two public fields. A full report also identifies the
+// voter's expected position, ballot revision and personal finding.
+function checkpointReference({ size, root }: PendingReport): Head {
+  check(Number.isSafeInteger(size) && size > 0 && size <= 256);
+  check(typeof root === "string" && /^[0-9a-f]{64}$/.test(root));
+  return { size, root };
+}
 export function voterSession(ports: Ports, show: (state: State) => void): Actions {
   let state = initial;
   let generation = 0;
@@ -100,6 +108,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
   let admission: WitnessedAdmission | undefined;
   let disputed: Uint8Array | undefined;
+  let checkpoints: { first: Head; second: Head } | undefined;
   let pending: Pending | undefined;
   // Keep the authenticated first copy private and fixed across file picks.
   // No assignment key or writable retry handle is needed for comparison.
@@ -120,6 +129,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     ticket = undefined;
     admission = undefined;
     disputed = undefined;
+    checkpoints = undefined;
     pending = undefined;
     baseline = undefined;
     head = undefined;
@@ -377,6 +387,13 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     disputedHistory() {
       return disputed?.slice();
     },
+    saveCheckpoints() {
+      if (state.phase === "conflict" && checkpoints)
+        ports.download(
+          new TextEncoder().encode(JSON.stringify(checkpoints)),
+          "checkpoint-references.json",
+        );
+    },
     compareHistory(file) {
       const base = baseline;
       if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
@@ -406,9 +423,14 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
               second.position === original.position &&
               second.revision === original.revision,
           );
+          const references = {
+            first: checkpointReference(first),
+            second: checkpointReference(second),
+          };
           // Comparing records can never authorize another cast or a receipt.
           // A fork stays visible until reset. A later file cannot hide it.
           discard();
+          checkpoints = references;
           if (relation === "fork") disputed = base.input.evidence;
           else baseline = base;
           set({

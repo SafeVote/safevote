@@ -48,6 +48,8 @@ If **Check the record** verifies a history but can’t confirm your exact ballot
 
 The page shows what each record says about your ballot. The first comes from the voting service and the second from your file. Their entries can match, or one record can continue where the other ends. If entries at the same position differ, you’ll see **The signed records disagree**. Note the first differing position before leaving the screen. Positions start at zero. A disagreement stops further file selection on this screen.
 
+If a reviewer needs to locate the two records, open **Identify these records for a private review** and choose **Save checkpoint references**. The file lists the size and root of the service record first and the file you chose second. It leaves out your ballot and tracker. Share it privately, since a record size can help narrow down when you voted.
+
 To keep both sides of a disagreement, open **Keep both records** and select **Save the first record** before you leave. Store `disputed-history.sva` privately with the second file you chose. Keep track of where each came from. These records may identify your ballot.
 
 If a file check fails, the earlier finding stays visible and you can try again. A successful comparison opens the review screen and keeps your saved ballot, even if the second file contains an exact match. You can’t resend a ballot or get a receipt from that screen. The check can’t tell whether the sources are independent or which record is current.

@@ -798,6 +798,8 @@ async function checkedRecord(finding: Finding, pause?: Step) {
   run.actions.checkRecording();
   await setImmediate();
   const before = run.current();
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.downloads, []);
   assert.equal(
     before.phase,
     finding === "pending" || finding === "unresolved" ? "retry" : "conflict",
@@ -880,7 +882,27 @@ for (const [finding, relation, second] of [
     ["history", "pair"],
   );
   assertPrivate(run);
+  // The worker may reuse its report. Only the original, ordered size/root pairs
+  // can be saved, even when the file confirms the exact ballot or a fork.
+  const references = {
+    first: { size: pair.first.size, root: pair.first.root },
+    second: { size: pair.second.size, root: pair.second.root },
+  };
+  Object.assign(pair.first, { root: tracker.toString("hex"), size: 42 });
+  Object.assign(pair.second, { root: pins.election, size: 23 });
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.downloads, [
+    {
+      name: "checkpoint-references.json",
+      bytes: Buffer.from(JSON.stringify(references)),
+    },
+  ]);
+  assert.deepEqual(run.current(), result);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  assert.deepEqual(run.casts, []);
   run.actions.reset();
+  run.actions.saveCheckpoints();
+  assert.equal(run.downloads.length, 1);
   assert.deepEqual(run.current(), run.screens[0]);
   assert.equal(run.events.filter((event) => event === "close:test").length, 1);
 }
@@ -933,6 +955,9 @@ for (const [which, change] of [
   ["first", { revision: 1 }],
   ["second", { position: size + 1 }],
   ["second", { revision: 1 }],
+  ["second", { root: "private-history.sva" }],
+  ["second", { size: 1.5 }],
+  ["second", { size: 257 }],
 ] as const) {
   const run = await checkedRecord("changed");
   run.pair.relation = "fork";
@@ -947,6 +972,7 @@ for (const [which, change] of [
     JSON.stringify(change),
   );
   assert.equal(run.pairs.length, 1);
+  run.actions.saveCheckpoints();
   assertPrivate(run);
 }
 
@@ -1006,6 +1032,11 @@ for (const [which, change] of [
   run.actions.compareHistory(otherFile);
   await setImmediate();
   assert.deepEqual(run.current(), { ...result, comparisonFailed: true });
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.downloads.pop(), {
+    name: "checkpoint-references.json",
+    bytes: Buffer.from(JSON.stringify({ first: advanced, second: advanced })),
+  });
   delete run.host.failure;
   run.pair.relation = "fork";
   run.pair.firstDifference = size;
@@ -1021,6 +1052,16 @@ for (const [which, change] of [
   await setImmediate();
   assert.equal(run.histories.length, 3);
   assertPrivate(run);
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.downloads.pop(), {
+    name: "checkpoint-references.json",
+    bytes: Buffer.from(
+      JSON.stringify({
+        first: advanced,
+        second: { size: advanced.size, root: "ac".repeat(32) },
+      }),
+    ),
+  });
 }
 
 // Retrying delivery or refreshing the public record retires the previous
@@ -1051,6 +1092,8 @@ for (const stage of ["history", "pair"] as const) {
     await setImmediate();
     assert.equal(run.events.at(-1), stage);
     assert.equal(run.current().phase, "busy");
+    run.actions.saveCheckpoints();
+    assert.deepEqual(run.downloads, []);
     run.actions.reset();
     delete run.host.currentReply;
     await run.begin(new File([], "next"), "no");
@@ -1063,6 +1106,8 @@ for (const stage of ["history", "pair"] as const) {
     assert.equal(run.screens.length, shown);
     assert.equal(run.events.length, calls);
     assert.equal(run.pairs.length, stage === "history" ? 0 : 1);
+    run.actions.saveCheckpoints();
+    assert.deepEqual(run.downloads, []);
     assert.equal(run.actions.disputedHistory(), undefined);
     assert.equal(run.actions.admission(), undefined);
     assert.deepEqual(run.saved.get(file), structuredClone(packet));

@@ -63,45 +63,106 @@ second file shows the exact ballot.
 | Fork at any position | Preserve both originals and the first differing position, even if both show an exact match before the fork. Open **Keep both records** and select **Save the first record** before closing the page. Neither length nor tracker agreement resolves a fork. |
 | Second check fails | Keep the earlier finding. Obtain another copy. A failed comparison establishes no disagreement. |
 
-The [Lean proofs](../../SafeVote/Format2/Pending.lean) distinguish an
-ineligible credential at one checkpoint from a consumed revision in every
-valid extension. The [signed cases](../../tests/pending-fixture.ts) include
-a restored credential and a fork after an exact match.
+[Lean’s recovery proofs](../../SafeVote/Format2/PendingRecovery.lean) show why
+the distinction matters. No single append-only history can extend both sides
+of a fork. With compatible copies, displacement in either excludes the saved
+entry from every verified extension of the longer list of entries. A
+[credential change](../../SafeVote/Format2/Pending.lean) alone can be reversed.
+The [signed examples](../../tests/pending-fixture.ts) exercise both cases.
 
 ## Before authorizing another ballot
 
-These are proposed prerequisites for a recovery procedure. The rehearsal
-does **not** implement an independent authorization service.
+**Proposal for a first rehearsal.** Limit this route to a voter whose saved
+revision was consumed by a different ballot. Use the election’s existing
+[`reissue` rule](08-lifecycle.md#84-replacement-and-channel-precedence).
+Opening a case gives no permission to vote. Today the test registrar can
+request a [prearranged key change](../../SafeVote/Format2/TestSetup.lean) for the
+first test voter. The independent review below remains to be built.
 
-1. **Settle the record.** Resolve any fork through the election’s dispute
-   process. Establish which branch the writer may extend. Preserve
-   conflicting evidence even after a decision. Reconcile outstanding
-   reservations and signer work with the active writer and independently
-   retained state. A history export omits
-   unfinished work. An [existing reservation](submission-wire.md#local-test-storage)
-   can finish after the cutoff.
-2. **Account for the old request.** Recover a recorded return or complete
-   an exact pending request where possible. Otherwise require evidence that
-   the old request cannot still be admitted. Displacement supplies that
-   evidence only on the accepted branch. For an unused revision, even two
-   matching copies can miss a delayed request. A procedure to retire it
-   durably would need to cover retries, restarts and replacement writers.
-3. **Check the voter and the rules.** Authenticate the voter and current
-   credential independently. Apply the signed [replacement rule](08-lifecycle.md#84-replacement-and-channel-precedence).
-   In the rehearsal an earlier unvoided ballot requires a recorded
-   `void-earlier` reissue before another can be admitted. A key change
-   never resets the revision. An election allowing only one ballot cannot
-   admit a second one.
-4. **Prevent a race.** Bind any approval to the election, voter, current
-   credential, reviewed head and next permitted revision. At reservation,
-   recheck those facts, the voting window, freeze and competing work under
-   the writer lock. Consume approval once with that reservation. If the
-   evidence has changed, stop and review again. Keep the original evidence
-   available for appeal.
+### Who can establish what?
 
-**Decisions still open.** Who may resolve conflicting histories and approve
-a fresh ballot? What independent sources and freshness guarantees suffice?
-How can a voter challenge a competing ballot or recover without the private
-packet? How should an outstanding request be retired, and what remedy remains
-if review outlasts voting? These choices need an explicit election policy,
-privacy limits on case records and tests for delayed delivery and rollback.
+| Participant | Evidence required for this proposal |
+| --- | --- |
+| Voter | Locally check the saved packet against the service history and a separately obtained observer copy. Require compatible entries and `displaced` in at least one. Keep the original assignment, packet and both findings private. Ask for a review through an authenticated channel, identifying the two checkpoints by size and root. |
+| Registrar | Verify the person’s eligibility against the approved roll and identify the handle through enrollment records. Confirm the voter controls the proposed new key. Explain that reissue would void **all** earlier ballots for that handle, even if the voter never completes another vote. Obtain explicit consent. |
+| Independent reviewer | Obtain both named checkpoints directly from their custodians. Verify them under the approved pins. Require the writer’s current history to contain both exact entry lists as prefixes. Check that the disputed revision is the latest for this handle, remains unvoided and used the still-current credential. Require a decision on the disputed use under the election’s existing rules. |
+| Recorder | Reconcile the active writer, current head, pending work, freeze and clock with independently retained records. Block approval on a missing or inconsistent copy, unfinished reservation or uncertain writer authority. |
+
+The [paired report](submission-wire.md#compare-two-histories-after-an-interrupted-submission)
+contains both sizes and roots. After a verified comparison, **Save checkpoint
+references** writes just those pairs to a local file, service first and
+observer copy second. Keep the file private. Even these references can
+narrow down when someone voted. They identify which records to check and
+carry no signatures of their own.
+
+The voter’s local report cannot prove identity, who cast the competing
+ballot or whether the observer is independent. The reviewer can verify that
+the revision was used without receiving the voter’s private packet. The
+reviewer cannot verify the private mismatch from a screenshot. If policy
+requires proof of that mismatch, stop until a privacy-preserving review
+procedure exists. Never request a voter’s signing key, retry key or choices.
+
+**Other outcomes stay out of this route.** Recover an exact service result
+normally. Investigate a tracker found elsewhere or an unexpected key change.
+For missing or stale evidence, obtain another copy. Escalate a fork to the
+election’s dispute authority and preserve both originals. No participant
+may choose a branch merely because it is longer. With an unused revision,
+even two matching histories can miss a delayed request. A stale-head refusal
+doesn’t retire the signed ballot. Do not clear it, change its expected head
+or authorize a different ballot on the strength of absence.
+
+### Approve a key change once
+
+1. Require the issuer and reviewer to sign the
+   [`void-earlier` amendment](05-roll-credentials.md#54-roll-amendments)
+   under the existing rules. Those signatures alone leave the recording
+   position and approval expiry unspecified.
+2. Have the registrar and independent reviewer approve the same private
+   case record. Bind a unique case ID to the election codes, handle, disputed
+   revision, both source checkpoints, exact reviewed head (size and root),
+   current and new credential IDs, hash of the exact signed amendment,
+   writer generation and expiry. Preserve both decisions and the sources
+   privately. Check the case approval on every route that can submit this
+   amendment, including after a restart.
+3. Under the recording lock, recheck the approved facts, active authority,
+   absence of pending work, clock and freeze. Consume the approval exactly
+   once with reservation of those same amendment bytes and credential.
+   On a changed head, key, writer or expired approval, refuse a new
+   reservation and require fresh review. After interruption, first look up
+   the case. Resume only its exact durable reservation or return its verified
+   result. A missing or contradictory decision stops recovery. A delayed
+   copy of the old ballot cannot consume the same revision twice, even if
+   someone sends it against a newer head.
+4. Only after the [witnessed reissue](submission-wire.md#one-witnessed-credential-reissue)
+   verifies, provide a new assignment and separately authenticated code.
+   Keep the original evidence available for appeal. The voter reviews and
+   signs a fresh ballot under the new key through ordinary intake. If the
+   disputed revision was 1, the next revision is 2. Changing a key never
+   resets that number. The case approval cannot reserve or count a vote.
+
+### Deadline and failure cases
+
+For a scheduled poll the amendment and fresh ballot each need their **own**
+[on-time reservation](submission-wire.md#check-a-clock-observation), at or
+after opening and strictly before closing. An approval expires no later
+than closing. A manual poll still requires an explicit approval expiry and
+open intake. A timely reservation can finish after the deadline. It gives
+no time extension for the next operation.
+
+For example, with a closing second of 200, a reissue reserved at 199 can
+finish at 201. It voids earlier ballots. A fresh ballot first submitted at
+201 cannot be reserved. Explain this risk before consent. Preserve the case
+for appeal if time runs out.
+
+**Checks before enabling this route.** Race two uses of one approval,
+interrupt the reservation and restore an older decision journal. Verify
+that only the same amendment can finish. Replay the old ballot before and
+after reissue, advance the head during review, change the writer and exercise
+both sides of the deadline. Include a fork after a common ballot and an old
+credential restored while a delayed request is still possible.
+
+**Decisions still open.** The election authority would have to designate
+independent reviewers and a dispute process, set proof and appeal standards,
+and specify how long to retain private evidence. Lost packets, unresolved
+requests, forks and late remedies need separate procedures. This proposal
+does not change eligibility, the signed replacement policy or the count.
