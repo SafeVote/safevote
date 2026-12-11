@@ -1,10 +1,11 @@
 # Check an observer notice before handing it to voters
 
 An election office can check that its browser notice works with a signed
-record from the approved observer. The office can also sign an approval
-for a distribution team. Both steps run offline. Only the person approving
-the notice needs an office signing key. No step requires a voter assignment,
-saved ballot or receipt.
+record from the approved observer. To issue a handout through this tool,
+the office signs an approval and the reviewer and distributor keep
+[paired registers](#keep-a-local-review-register). The steps run offline.
+Only the person approving the notice needs an office signing key. No step
+requires a voter assignment, saved ballot or receipt.
 
 ## Prepare the notice
 
@@ -22,13 +23,14 @@ python3 -IB scripts/observer_history.py notice "$DEFINITION" "$ELECTION" "$OBSER
 
 The [notice](spec/observer-history.md#election-office-notice) contains the
 two election identifiers, observer identity, source and public observer
-code. The command refuses to overwrite a file.
+code. Keep this draft separate from approved handouts. The command
+refuses to overwrite a file.
 
 ## Check the copy you will distribute
 
 Ask the observer for a [signed sample](hosting.md#export-a-retained-voting-history)
 from this election. Set `BUNDLE` to its `.svj` path and `NOTICE` to the path
-of the notice on the distribution medium. Use regular files without links.
+of the proposed notice. Use regular files without links.
 
 ```sh
 python3 -IB scripts/observer_history.py check-notice "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
@@ -137,18 +139,22 @@ history separately and compares only the office approvals. It never selects
 a successor or updates the register. Resolve differing digests independently
 before continuing. An invalid file stops the comparison without a report.
 
-## Make a checked distribution copy
+## Check a signed copy without issuing it
+
+Use `check-copy` to verify an approval against independently obtained
+values. This read-only command cannot tell whether the registers agree
+or a reviewer has paused distribution. It accepts no output path.
 
 The distributor obtains `CURRENT` and `DIGEST` directly from the trusted
 current register for this election and observer. Never take either from
 the files awaiting distribution. Set `APPROVAL` to the office approval
-file and use a fresh output path.
+file.
 
 ```sh
-python3 -IB scripts/observer_authorization.py distribute \
+python3 -IB scripts/observer_authorization.py check-copy \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
-  --authorization "$APPROVAL" --output "$OUT/handout.json"
+  --authorization "$APPROVAL"
 ```
 
 Each command repeats the signed sample check. The office signature in
@@ -157,29 +163,32 @@ the exact notice including its final newline, and both public keys without
 comments. It approves the notice, so another valid sample from the same
 observer and election may be used. The distributor checks both the
 revision and digest, including when two approvals share a revision.
-Only the original checked notice is written to the new handout file.
+A match alone gives no permission to distribute.
 The [regression test](../tests/test_observer_authorization.ts) uses two
 observer keys signing the same witnessed history.
 
 ## Keep a local review register
 
-For a rehearsal on one machine, a reviewer can keep one approval sequence
-in a private directory with SQLite 3.37 or later. The officer still signs
-approvals separately. The reviewer keeps the signed files and the latest
-trusted revision, digest and pause decision independently of this database.
-Run the registered distribution check under the register owner’s account
-and give the distributor the checked copy. The script does not enforce
-separate officer and reviewer permissions.
+Use this rehearsal when a reviewer can keep a separate record of the
+office’s decisions. A reviewer’s pause then survives a restore of the
+distribution register, even when the approval digest stays the same.
 
-Set `REGISTER` to a new file in a dedicated private directory. Initialize
-it once with the first signed approval and its independently confirmed
-digest. Keep this same file across restarts.
+Set `REGISTER` and `REVIEWER` to new SQLite files in **different private
+directories** on one machine with SQLite 3.37 or later. The reviewer
+must control the second file independently. Keep it out of distribution
+backups. Agree on both paths separately from the submitted files. The
+command runs as the owner of both directories. It cannot enforce separate
+custody or make either file immune to rollback.
+
+For a new sequence only, authenticate the first signed approval and its
+digest independently. Initialize the pair once and keep both original
+files. Older single registers cannot be upgraded through this command.
 
 ```sh
 python3 -IB scripts/observer_authorization.py initialize \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision 1 --current-digest "$ROOT_DIGEST" \
-  --authorization "$ROOT_FILE" --register "$REGISTER"
+  --authorization "$ROOT_FILE" --register "$REGISTER" --reviewer "$REVIEWER"
 ```
 
 After reviewing a successor, set `REVIEWED_DIGEST` to the digest of the
@@ -190,49 +199,64 @@ python3 -IB scripts/observer_authorization.py advance \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" \
   --prior-digest "$PRIOR_DIGEST" --authorization "$PROPOSED" \
-  --next-digest "$REVIEWED_DIGEST" --register "$REGISTER"
+  --next-digest "$REVIEWED_DIGEST" --register "$REGISTER" --reviewer "$REVIEWER"
 ```
 
-Only one update can succeed from a given prior. The register keeps up to
-4,096 approval digests. Add `--register "$REGISTER"` to **every** `distribute`
-command and still supply the independently confirmed current revision and
-digest. Both must match the register. The read lock covers publication of
-the checked copy.
+Only one update can succeed from a given prior. The two files record
+their roles, a shared random identifier and up to 4,096 approval digests
+in order. Keep the signed approvals and independently trusted pins too.
+
+## Make a checked distribution copy
+
+Every `distribute` call requires **both** files, the independently
+confirmed current revision and digest, and a fresh output path. The command
+compares the complete approval histories and holds both read locks until
+it has written the checked notice.
+
+```sh
+python3 -IB scripts/observer_authorization.py distribute \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
+  --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER" \
+  --output "$OUT/handout.json"
+```
+
+## Pause distribution and check recovery
 
 For a suspected conflict, stop handouts immediately. Run the `compare`
-example with `pause` in place of `compare` and add `--register "$REGISTER"`.
-A verified `signed-disagreement` or `same-statement` from any recorded prior
-permanently blocks further advances and registered handouts. The command
-saves the comparison report before printing it. Identical approvals or
-invalid inputs leave the register unchanged. Preserve both originals.
+example with `pause` in place of `compare` and add
+`--register "$REGISTER" --reviewer "$REVIEWER"`. A verified
+`signed-disagreement` or `same-statement` from any recorded prior
+permanently blocks advances and handouts from this pair. Preserve both
+originals. Identical approvals and invalid inputs leave both files unchanged.
 
-If interrupted, keep distribution stopped until the reviewer reconciles
-the retained evidence. A missing reply can follow a committed change.
-To check for a lost update without making a handout, supply the latest
-signed approval, revision and digest the reviewer retained independently.
+Advances and pauses commit to the reviewer file first. Interruption
+between commits leaves distribution blocked. A missing reply can also
+follow two successful commits. To check agreement without issuing a
+handout, use the latest signed approval, revision and digest retained
+independently by the reviewer.
 
 ```sh
 python3 -IB scripts/observer_authorization.py check-register \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
-  --authorization "$APPROVAL" --register "$REGISTER"
+  --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER"
 ```
 
-A match confirms the checked approval was at the head of the active
-register when read. A paused register or a different approval fails.
-It writes no handout or register entry and gives no clearance to distribute.
-Check the reviewer’s independent pause decision too. A restore can
-erase a pause without changing the approval digest.
-
-Never reset the register to resume. Omitting `--register` from
-`distribute` bypasses the check. This local procedure
-cannot detect withheld approvals or recall copies already handed out.
+A match applies only at the time of the check. A missing, damaged,
+mismatched or paused file stops distribution. On any uncertainty
+keep distribution stopped. Never recreate a pair or restore the reviewer
+file to clear a pause. Losing the reviewer’s only committed pause or
+restoring both files together can hide a conflict.
+No local check can detect a withheld approval or recall an earlier handout.
 
 ## Keep delivery separate
 
-Give voters only the checked notice through an authenticated election-office
-channel independent of the observer and voting service. The observer supplies
-the signed record separately. The notice is unsigned. Anyone who replaces
+Give voters only the output of `distribute` through an authenticated
+election-office channel independent of the observer and voting service.
+The draft notice and the notice embedded in the office approval contain
+the same unsigned bytes. A voter cannot tell which file you copied.
+The observer supplies the signed record separately. Anyone who replaces
 both files can substitute a different observer. Voters
 [review the observer and source](../ui/format2-voter/README.md#use-an-election-office-notice)
 and approve one check at a time.

@@ -93,7 +93,7 @@ def predecessor(args, directory, number, office_key, policy):
 
 
 def checked(args, directory):
-    pinned = args.operation in ("distribute", "initialize", "check-register")
+    pinned = args.operation in ("distribute", "initialize", "check-register", "check-copy")
     number = revision(args.current_revision) if pinned else revision(args.prior_revision) + 1
     if not 1 <= number <= MAX_REVISION:
         raise ValueError("out of range")
@@ -159,7 +159,8 @@ def main(argv):
     advance = operations.add_parser("advance", allow_abbrev=False)
     pause = operations.add_parser("pause", allow_abbrev=False)
     check_register = operations.add_parser("check-register", allow_abbrev=False)
-    pinned = (distribute, initialize, check_register)
+    check_copy = operations.add_parser("check-copy", allow_abbrev=False)
+    pinned = (distribute, initialize, check_register, check_copy)
     for command in (approve, review, compare, advance, pause, *pinned):
         for field in ("definition", "election", "identity", "source"):
             command.add_argument(field)
@@ -181,9 +182,9 @@ def main(argv):
     for command in pinned:
         command.add_argument("--current-revision", required=True)
         command.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
-    for command in (initialize, advance, pause, check_register):
+    for command in (initialize, advance, pause, check_register, distribute):
         command.add_argument("--register", required=True)
-    distribute.add_argument("--register")
+        command.add_argument("--reviewer", required=True)
     advance.add_argument("--next-digest", required=True, help="independently reviewed successor SHA-256")
     for command in (approve, distribute):
         command.add_argument("--output", required=True)
@@ -193,20 +194,22 @@ def main(argv):
             number, output = checked(args, Path(tmp))
         if args.operation in ("compare", "pause"):
             if args.operation == "pause":
-                observer_register.pause(args.register, json.loads(output))
+                observer_register.pause(args.register, args.reviewer, json.loads(output))
             sys.stdout.buffer.write(output)
             return 0
         if args.operation == "initialize":
-            observer_register.initialize(args.register, number, args.current_digest)
+            observer_register.initialize(args.register, args.reviewer, number, args.current_digest)
         elif args.operation == "check-register":
-            observer_register.check_current(args.register, number, args.current_digest)
+            observer_register.check_current(args.register, args.reviewer, number, args.current_digest)
         elif args.operation == "advance":
             if hashlib.sha256(output).hexdigest() != args.next_digest:
                 raise ValueError("unexpected successor")
-            observer_register.advance(args.register, number, args.prior_digest, args.next_digest)
-        elif args.operation == "distribute" and args.register is not None:
-            observer_register.distribute(args.register, number, args.current_digest, args.output, output)
-        elif args.operation in ("approve", "distribute"):
+            observer_register.advance(args.register, args.reviewer, number,
+                                      args.prior_digest, args.next_digest)
+        elif args.operation == "distribute":
+            observer_register.distribute(args.register, args.reviewer, number,
+                                         args.current_digest, args.output, output)
+        elif args.operation == "approve":
             publish(args.output, output)
     except (OSError, ValueError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("Could not authorize observer notice.", file=sys.stderr)
@@ -214,7 +217,8 @@ def main(argv):
     if args.operation != "distribute":
         action = {"approve": "Approved", "review": "Verified successor",
                   "initialize": "Initialized register at", "advance": "Advanced register to",
-                  "check-register": "Register matches"}[args.operation]
+                  "check-register": "Register matches",
+                  "check-copy": "Verified approval at"}[args.operation]
         print(f"{action} revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
     else:
         print(f"Checked distribution copy for revision {number}.")

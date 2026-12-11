@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import {
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -57,8 +58,8 @@ function scope(name: string, sample = name, historyFile = "history.sva") {
 }
 
 function inventory() {
-  return readdirSync(cwd)
-    .toSorted()
+  return readdirSync(cwd, { recursive: true, encoding: "utf8" })
+    .toSorted((a, b) => a.localeCompare(b))
     .map((name) => {
       const info = lstatSync(join(cwd, name));
       return { name, mode: info.mode, ino: info.ino, digest: info.isFile() ? digest(name) : null };
@@ -70,6 +71,8 @@ function run(args: string[], output = "refused", message?: string) {
   const creates = args[0] === "approve" || args[0] === "distribute";
   const changesRegister = args[0] === "advance" || args[0] === "pause";
   const writes = creates || changesRegister || args[0] === "initialize";
+  const outputs = [output];
+  if (writes && !creates) outputs.push(item(args, args.indexOf("--reviewer") + 1));
   const destination = creates ? ["--output", output] : [];
   const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
@@ -82,13 +85,28 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
     assert.equal(reply.stdout, message.replace("DIGEST", () => digest(output)) + "\n");
-    if (writes) assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
+    if (writes)
+      for (const file of outputs) assert.equal(lstatSync(join(cwd, file)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
   assert.deepEqual(
-    inventory().filter((entry) => !message || !writes || entry.name !== output),
-    before.filter((entry) => !message || !changesRegister || entry.name !== output),
+    inventory().filter((entry) => !message || !writes || !outputs.includes(entry.name)),
+    before.filter((entry) => !message || !changesRegister || !outputs.includes(entry.name)),
   );
   return reply.stdout;
+}
+
+function usageRefusal(args: string[]) {
+  const before = inventory();
+  const result = spawnSync("python3", ["-IB", script, ...args, "--output", "unexpected"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 120000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 2, args.join(" "));
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /usage:/);
+  assert.deepEqual(inventory(), before);
 }
 
 function previous(number: string, file: string, pin = digest(file)) {
@@ -168,9 +186,38 @@ function race(args: string[]) {
   });
 }
 
+function pair(file: string) {
+  return ["--reviewer", join("independent", file), "--register", file];
+}
+
+function retainedPair(old: string[], current: string[], path: string, throughThird = false) {
+  const pairArgs = pair(path);
+  run(
+    ["initialize", ...distribute(old, "1", "first").slice(1), ...pairArgs],
+    path,
+    `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
+  );
+  const retain = (prior: string, from: string, name: string) => {
+    run(
+      [
+        "advance",
+        ...review(current, previous(prior, from), name).slice(1),
+        "--next-digest",
+        digest(name),
+        ...pairArgs,
+      ],
+      path,
+      `Advanced register to revision ${Number(prior) + 1} with SHA-256 ${digest(name)}.`,
+    );
+  };
+  retain("1", "first", "second");
+  if (throughThird) retain("2", "second", "third");
+  return pairArgs;
+}
+
 async function checkRegister(old: string[], current: string[]) {
-  const path = "review.sqlite";
-  const register = ["--register", path];
+  const path = "distribution.sqlite";
+  const register = pair(path);
   const initial = ["initialize", ...distribute(old, "1", "first").slice(1), ...register];
   const prior = previous("1", "first");
   const advance = (files: string[], name: string, expected = digest(name), destination = path) => [
@@ -178,8 +225,7 @@ async function checkRegister(old: string[], current: string[]) {
     ...review(files, prior, name).slice(1),
     "--next-digest",
     expected,
-    "--register",
-    destination,
+    ...pair(destination),
   ];
   run([...distribute(old, "1", "first"), ...register]);
   run(initial, path, `Initialized register at revision 1 with SHA-256 ${digest("first")}.`);
@@ -198,7 +244,8 @@ async function checkRegister(old: string[], current: string[]) {
     `Advanced register to revision 2 with SHA-256 ${digest(winner)}.\n`,
   );
   const inputs = (name: string) => (name === "second" ? current : old);
-  const handout = [...distribute(inputs(winner), "2", winner), ...register];
+  const approved = distribute(inputs(winner), "2", winner);
+  const handout = [...approved, ...register];
   // Reconcile a lost reply without handing out a copy or changing any file.
   const check = handout.with(0, "check-register");
   run(check, undefined, `Register matches revision 2 with SHA-256 ${digest(winner)}.`);
@@ -219,6 +266,14 @@ async function checkRegister(old: string[], current: string[]) {
     "--second",
   ];
   run([...pause, ...first, ...register]);
+  usageRefusal(approved);
+  usageRefusal([...approved, "--register", path]);
+  usageRefusal([...approved, "--reviewer", join("independent", path)]);
+  usageRefusal(approved.with(0, "check-copy"));
+  run([...approved, "--register", path, "--reviewer", "independent/missing"]);
+  save("independent/corrupt", "damaged");
+  run([...approved, "--register", path, "--reviewer", "independent/corrupt"]);
+  const beforePause = read(path);
   run(handout, "winner-copy", "Checked distribution copy for revision 2.");
   assert.deepEqual(read("winner-copy"), read(item(inputs(winner), 5)));
   run(
@@ -234,6 +289,17 @@ async function checkRegister(old: string[], current: string[]) {
   );
   run(handout);
   run(check); // Paused at the exact pinned approval.
+  usageRefusal(approved);
+  run(
+    approved.with(0, "check-copy"),
+    undefined,
+    `Verified approval at revision 2 with SHA-256 ${digest(winner)}.`,
+  );
+  // Restore the distributor to the active copy at this very same revision.
+  // The independently retained pause must still block all three operations.
+  writeFileSync(join(cwd, path), beforePause);
+  run(handout);
+  run(check);
   run(approve(current, "2", "office", winner), "next", "Approved revision 3 with SHA-256 DIGEST.");
   run([
     "advance",
@@ -246,12 +312,12 @@ async function checkRegister(old: string[], current: string[]) {
   // A second register latches a different encoding of the same decision too.
   const other = "paused.sqlite";
   run(
-    initial.with(initial.length - 1, other),
+    [...initial.slice(0, initial.length - register.length), ...pair(other)],
     other,
     `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
   );
   run(
-    [...pause, ...candidate(current, "resigned"), "--register", other],
+    [...pause, ...candidate(current, "resigned"), ...pair(other)],
     other,
     canonical({
       result: "same-statement",
@@ -300,6 +366,8 @@ async function exercise() {
   save("resigned", canonical({ ...statement, signature: alternateSignature }));
   assert.notEqual(digest("second"), digest("resigned"));
 
+  mkdirSync(join(cwd, "independent"), { mode: 0o700 });
+  const registered = retainedPair(old, current, "at-second.sqlite");
   if (process.argv[2] === "--model") {
     await checkRegister(old, current);
     const { replayObserver } = await import("../specs/mbt/observer-review.ts");
@@ -325,6 +393,7 @@ async function exercise() {
       D: ["child", current, "3"],
       Bad: ["invalid", current, "2"],
     } as const;
+    const atThird = retainedPair(old, current, "at-third.sqlite", true);
     replayObserver(cwd, {
       compare(label, result) {
         const [file, inputs] = vectors[label];
@@ -350,7 +419,10 @@ async function exercise() {
         const [retained, , revision] = vectors[pin];
         const out = "copy-" + pin + "-" + label;
         const reply = run(
-          distribute(inputs, revision, file, digest(retained)),
+          [
+            ...distribute(inputs, revision, file, digest(retained)),
+            ...(pin === "C" ? atThird : registered),
+          ],
           out,
           accepted ? `Checked distribution copy for revision ${revision}.` : undefined,
         );
@@ -380,17 +452,28 @@ async function exercise() {
     { cwd, input: canonical(statement) },
   );
 
-  const release = distribute(current, "2", "second");
+  const approved = distribute(current, "2", "second");
+  const release = [...approved, ...registered];
+  run(
+    approved.with(0, "check-copy"),
+    undefined,
+    `Verified approval at revision 2 with SHA-256 ${digest("second")}.`,
+  );
+  function refuseCopy(inputs: string[], revision: string, file: string, pin = digest(file)) {
+    const args = distribute(inputs, revision, file, pin);
+    run(args.with(0, "check-copy"));
+    run([...args, ...registered]);
+  }
   run(release, "handout", "Checked distribution copy for revision 2.");
   assert.deepEqual(read("handout"), read("new.json"));
   run(release, "handout");
   run(approve(current, "1"), "second");
-  run(distribute(old, "2", "first")); // Exact old scope and digest, stale revision.
-  run(distribute(old, "1", "first", digest("second")));
-  run(distribute(current, "3", "second"));
-  run(distribute(old, "2", "second")); // Both copies pass their own Lean check.
+  refuseCopy(old, "2", "first"); // Exact old scope and digest, stale revision.
+  refuseCopy(old, "1", "first", digest("second"));
+  refuseCopy(current, "3", "second");
+  refuseCopy(old, "2", "second"); // Both copies pass their own Lean check.
   // A conflicting genuine approval at the same revision has another digest.
-  run(distribute(old, "2", "fork", digest("second")));
+  refuseCopy(old, "2", "fork", digest("second"));
 
   // Both prior approvals and both successor signatures are genuine. A
   // reviewer has retained "second", while a restored office used "fork".
@@ -415,13 +498,15 @@ async function exercise() {
     "parallel",
     "Verified successor revision 3 with SHA-256 DIGEST.",
   );
-  // The distributor's stale pin is sufficient for a local copy. The reviewer
-  // can still reject that successor against their independently held prior.
+  // A valid approval on a different branch passes its own pin check.
+  // It cannot release a handout against the active registered decision.
+  const sibling = distribute(current, "3", "parallel");
   run(
-    distribute(current, "3", "parallel"),
-    "parallel-copy",
-    "Checked distribution copy for revision 3.",
+    sibling.with(0, "check-copy"),
+    undefined,
+    `Verified approval at revision 3 with SHA-256 ${digest("parallel")}.`,
   );
+  run([...sibling, ...registered]);
   run(review(current, previous("2", "second"), "parallel"));
   run(review(current, previous("2", "fork", digest("second")), "parallel"));
   run(review(current, previous("1", "first"), "third")); // skipped
@@ -449,26 +534,26 @@ async function exercise() {
   run(approve(current, "3", "office", "retargeted"));
 
   for (const prior of ["-1", "00", "9007199254740991"]) run(approve(current, prior));
-  run(distribute(current, "02", "second"));
+  refuseCopy(current, "02", "second");
   run(approve(current, "1", "old"));
-  run(distribute(current.with(7, "old.pub"), "2", "second"));
+  refuseCopy(current.with(7, "old.pub"), "2", "second");
   // Keep the same actual observer key under another name and comment.
   save("alias.pub", publicKey("new.pub") + " office\n");
   run(approve(current.with(7, "alias.pub"), "0", "new"));
 
   save("changed", canonical({ ...signed, revision: 3 }));
-  run(distribute(current, "3", "changed"));
+  refuseCopy(current, "3", "changed");
   const wrong = execFileSync(
     "ssh-keygen",
     ["-q", "-Y", "sign", "-n", "safevote-observer-history-v1", "-f", "office"],
     { cwd, input: canonical(statement), encoding: "ascii" },
   );
   save("other-namespace", canonical({ ...statement, signature: wrong }));
-  run(distribute(current, "2", "other-namespace"));
+  refuseCopy(current, "2", "other-namespace");
   save("trailing", Buffer.concat([read("second"), Buffer.of(10)]));
   save("oversize", Buffer.alloc(8193));
   symlinkSync("second", join(cwd, "linked"));
-  for (const name of ["trailing", "oversize", "linked"]) run(distribute(current, "2", name));
+  for (const name of ["trailing", "oversize", "linked"]) refuseCopy(current, "2", name);
 
   save("changed-notice", Buffer.concat([read("new.json"), Buffer.of(10)]));
   save("damaged", read("new.svj").subarray(0, -1));
@@ -514,7 +599,7 @@ async function exercise() {
   ].entries()) {
     const changed = current.with(index, value);
     run(approve(changed, "1"));
-    run(distribute(changed, "2", "second"));
+    refuseCopy(changed, "2", "second");
   }
   console.log(
     "Office notices checked against signed samples, pinned rotation and competing successors.",

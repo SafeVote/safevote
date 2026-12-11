@@ -251,6 +251,13 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const distributionSafety = [
+  "checkedWrite",
+  "exactCopy",
+  "bothRequired",
+  "noStaleHandout",
+  "pauseHolds",
+];
 const observerSafety = ["continuity", "exactReview", "readOnly", "paused", "exactCopy"];
 const rosterBindingSafety = [
   "singleBinding",
@@ -279,6 +286,27 @@ const recoverySafety = [
 ];
 const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "observer-distribution",
+    step: "step",
+    holds: distributionSafety,
+    simulate: ["observerDistribution", 1000, 30],
+    enumerate: ["observerDistribution"],
+  },
+  {
+    file: "observer-distribution",
+    step: "stepLocal",
+    holds: ["checkedWrite", "exactCopy"],
+    reaches: ["lostPause", "missingEvidence", "staleHandout"],
+    enumerate: ["observerDistribution"],
+  },
+  {
+    file: "observer-distribution",
+    step: "stepRollback",
+    holds: ["checkedWrite", "exactCopy", "bothRequired"],
+    reaches: ["lostPause", "staleHandout"],
+    enumerate: ["observerDistribution"],
+  },
   {
     file: "observer-review",
     step: "step",
@@ -1377,6 +1405,7 @@ const tests = [
   ["roster-approval", "rosterApproval"],
   ["roster-enrollment", "rosterEnrollment"],
   ["observer-review", "observerReview"],
+  ["observer-distribution", "observerDistribution"],
   ["roster-binding", "rosterBinding"],
   ["roster-recovery", "rosterRecovery"],
   ["management", "management"],
@@ -1421,6 +1450,7 @@ const groups: [string[], string[], string[]] = [
   [
     "witness",
     "observer-review",
+    "observer-distribution",
     "admission-signer",
     "append-ack",
     "guarded-canvass",

@@ -1,5 +1,6 @@
-// Only the read-only checks and handout are CLI operations. Retaining a
-// decision, noticing a missing update and stopping reviewers are external.
+// Replay review, comparison and paired handout decisions against the CLI.
+// The fixture provides the register state for each handout. This replay
+// does not exercise the separate commits in the distribution model.
 import assert from "node:assert/strict";
 import { fieldsOf, item, parse } from "../../tests/helpers.ts";
 import { trace } from "./trace.ts";

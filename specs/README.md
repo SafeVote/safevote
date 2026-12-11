@@ -25,6 +25,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [observer-review.qnt](observer-review.qnt) | [Reviewing an observer notice](#can-a-reviewer-tell-which-observer-notice-is-current) across a key change or two signed successors | One authenticated root, one office and three revisions. The reviewer protects the register. No signature implementation or delivery guarantee. |
+| [observer-distribution.qnt](observer-distribution.qnt) | [Pausing distribution after a restore](#can-a-restored-register-hide-a-pause) | One authenticated successor and a separately retained reviewer register. Only paired operations are covered. |
 | [roster-approval.qnt](roster-approval.qnt) | [Consuming a signed roster approval](#consuming-a-signed-roster-approval) at enrollment | Two callers, two possible commits and a current local journal. Staging, cryptography and device delivery are outside the model. |
 | [roster-binding.qnt](roster-binding.qnt) | [Closing enrollment for a poll](#when-is-enrollment-closed-for-a-poll) across a crash or restore | One spent claim, two candidate polls and up to two decisions. Paired restores assume a reviewer has retained the binding. |
 | [roster-enrollment.qnt](roster-enrollment.qnt) | [Releasing enrollment requests](#when-can-the-organizer-contact-the-devices) after two separate commits | One account, one registrar key and two approved scopes. The custodian stays current. Device delivery is outside the model. |
@@ -67,6 +68,7 @@ Each file describes its assumptions. The models include the following failures.
 | displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | observerReview | Another reviewer may advance the register first. The office can issue competing approvals or withhold one. A restart loses an unrecorded review. |
+| observerDistribution | The distributor can repeatedly restore an older copy. A crash can separate the two commits. The reviewer keeps the first commit independently. |
 | rosterBinding | A crash can separate the two commits. Access or the issuer can be withdrawn. The organizer can lose the marker or restore its entire journal. |
 | rosterEnrollment | The process can stop between commits or before dispatch. A roster correction, key withdrawal or restored local journal can block the caller. |
 | rosterRecovery | A signed approval may outlive a key or roster change. The local journal may lag or return to its initial state. A control also rolls back the independent checkpoint. |
@@ -285,9 +287,9 @@ and source stay fixed. Signature, notice and sample checks are abstracted.
   itself gives `same-approval`. Only a valid pair from R is classified.
 
 Reviewers must [protect the register](../docs/observer-notices.md#keep-a-local-review-register),
-serialize its updates and preserve a pause across restarts. The optional
-SQLite register serializes those decisions locally. The model treats detection
-and pausing as a single step. Use `pause` to record a verified conflict.
+serialize its updates and preserve a pause across restarts. This first
+model treats detection and pausing as a single step. The paired register
+model below separates the durable commits. Use `pause` to record a verified conflict.
 The read-only `compare` command cannot suspend distribution by itself.
 The strict checks still reach `hiddenSibling` and `hiddenUpdate`. The distributor can give out A while B or A’s successor
 remains unseen. Neither a conflict resolution policy nor
@@ -296,6 +298,38 @@ a way to learn about every approval follows from the checks.
 Run `node specs/check.ts observer-review` for ten scenarios and simulation,
 then `node specs/check.ts verify observer-review` to check every reachable
 state at this bound and reproduce both weaker rules.
+
+### Can a restored register hide a pause?
+
+The [distribution model](observer-distribution.qnt) starts after pairing the
+distributor’s register with a reviewer’s independently protected copy. The
+only possible histories are R and R followed by A. Each name stands for an
+exact signed approval. A verified conflict can pause either history without
+changing its latest digest.
+
+The reviewer commits an advance or pause first. A crash before the second
+commit leaves the distributor’s copy unchanged. A restart releases the locks
+and leaves the discrepancy in place. The model allows repeated restores of
+any earlier active distributor copy. It assumes both locks cover the check
+through publication. Missing files, damage, incorrect roles and a different
+pair identifier are abstract check failures.
+
+- `pauseHolds` forbids handout and advance from the first durable pause.
+  `noStaleHandout` forbids handing out R after the reviewer commits A.
+- `checkedWrite` requires valid paired evidence to begin an update.
+  `bothRequired` requires matching active histories to publish and
+  `exactCopy` requires the approved digest at the distributor.
+
+Checking only the distributor can miss a pause at the very same revision.
+Even both checks can pass if all durable evidence rolls back. During the
+gap between commits that can mean losing just the reviewer’s new copy.
+The `distribute` command requires both registers. The separate `check-copy`
+command checks the supplied evidence without issuing a handout. The model
+cannot detect withheld approvals or decide how to resolve a conflict.
+
+Run `node specs/check.ts observer-distribution` for eleven scenarios and
+simulation, then `node specs/check.ts verify observer-distribution` for
+the exhaustive checks and both weaker rules.
 
 ### Consuming a signed roster approval
 
@@ -818,7 +852,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 36 files define 420 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 37 files define 431 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -837,6 +871,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `observerReview` | `step` | 1000 | 30 | 5 |
+| `observerDistribution` | `step` | 1000 | 30 | 5 |
 | `rosterBinding` | `step` | 1000 | 30 | 6 |
 | `rosterEnrollment` | `step` | 1000 | 30 | 5 |
 | `rosterRecovery` | `step` | 1000 | 30 | 8 |
@@ -917,6 +952,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `observerReview` | `step` | 203 | All 5 |
 | `observerReview` | `stepRevision` | 339 | All except `continuity` and `exactReview` |
 | `observerReview` | `stepDigest` | 239 | All except `exactCopy` |
+| `observerDistribution` | `step` | 34 | All 5 |
+| `observerDistribution` | `stepLocal` | 67 | `checkedWrite`, `exactCopy` |
+| `observerDistribution` | `stepRollback` | 91 | `checkedWrite`, `exactCopy`, `bothRequired` |
 | `rosterBinding` | `step` | 347 | All 6 |
 | `rosterBinding` | `stepLocal` | 363 | All except `terminal` |
 | `rosterBinding` | `stepRollback` | 1,119 | All except `singleBinding` and `terminal` |
@@ -1061,6 +1099,8 @@ These are searched for, and the check fails if one is not found.
 | Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
 | Check the exact predecessor | `stepRevision` of observerReview | `switched` accepts Alt’s successor after A, even though the two approvals have different digests. |
 | Check the distribution digest | `stepDigest` of observerReview | `substituted` hands out B while A is pinned at the same revision. |
+| Require the reviewer’s copy | `stepLocal` of observerDistribution | `missingEvidence` hands out a notice without the reviewer. `lostPause` and `staleHandout` permit a paused notice or an earlier one. |
+| Protect the reviewer’s copy from rollback | `stepRollback` of observerDistribution | `lostPause` and `staleHandout` remain possible when both registers agree on old data. |
 | Consult the independent poll binding | `stepLocal` of rosterBinding | `reopened` allows pre-poll inspection with a missing local binding despite a committed decision. |
 | Protect the reviewer’s latest copy | `stepRollback` of rosterBinding | `replaced` accepts Y after X when both stores and the reviewer’s evidence roll back. |
 | Spend the grant independently first | `stepLocalFirst` of rosterEnrollment | `orphanedLocal` finds a local claim after restart that the custodian never committed. |
@@ -1167,6 +1207,7 @@ node specs/check.ts verify append-winner # save a verified note before primary c
 node specs/check.ts verify append-ack    # explicit acknowledgment after interruption
 node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify observer-review # signed successors and withheld approvals
+node specs/check.ts verify observer-distribution # paired registers, crashes and rollback
 node specs/check.ts verify roster-binding # independent binding and restored enrollment logs
 node specs/check.ts verify roster-enrollment # independent and local enrollment commits
 node specs/check.ts verify roster-recovery # proposed registrar rotation and recovery
@@ -1176,7 +1217,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 140 exhaustive checks and 143 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 143 exhaustive checks and 148 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -1214,8 +1255,9 @@ The [signed fixture](../tests/test_observer_authorization.ts) checks all three
 comparison results, invalid pairs and handouts against an exact pin. The office
 signs one decision twice in different envelopes. A successor of the second
 passes review under that envelope and fails under the first. The replay
-supplies the reviewer’s pins. Separate cases race two local updates and
-check that a recorded pause survives reopening.
+supplies the reviewer’s pins and uses paired registers for publication.
+Separate cases race two updates and check that a recorded pause survives
+reopening.
 
 The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
 
