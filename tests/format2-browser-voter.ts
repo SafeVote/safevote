@@ -18,26 +18,25 @@ interface VoterView {
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-// Lose each first response only after its durable write. The following
-// request must replay the saved head and signed bytes without another append.
+// Lose each first response only after its durable write. Recover revision one
+// by reading public history, then exercise exact resubmission on revision two.
 export function withLostResponse(voter: ElectionService["voter"]): {
   port: ElectionService["voter"];
   check: (trackers: readonly string[]) => Promise<void>;
 } {
   const committed: { head: Head; submission: Buffer; record: Recording }[] = [];
-  let casts = 0;
+  const replayed: string[] = [];
   return {
     port: {
       head: voter.head,
       async cast(head, submission) {
         const record = await voter.cast(head, submission);
-        casts++;
-        if (casts % 2 === 1) {
+        const first = committed.at(-1);
+        if (!first || record.position !== first.record.position) {
           committed.push({ head, submission: Buffer.from(submission), record });
           throw Error("response-lost");
         }
-        const first = committed.at(-1);
-        assert(first);
+        replayed.push(record.tracker);
         assert.deepEqual(head, first.head);
         assert.deepEqual(Buffer.from(submission), first.submission);
         assert.deepEqual(record, first.record);
@@ -45,11 +44,13 @@ export function withLostResponse(voter: ElectionService["voter"]): {
       },
     },
     async check(trackers) {
-      assert.equal(casts, 2 * trackers.length);
+      assert.deepEqual(replayed, trackers.slice(1));
       assert.deepEqual(
         committed.map(({ record }) => record.tracker),
         trackers,
       );
+      // Separately exercise server idempotence, including the earlier
+      // credential, after the browser journey and its request assertions.
       const before = await voter.head();
       for (const { head, submission, record } of committed)
         assert.deepEqual(await voter.cast(head, submission), record);
@@ -199,9 +200,23 @@ export async function voteWithReplacement(
       ])
         assert.equal(await field(id).count(), 0);
       assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast"]);
-      await field("retry").click();
+      const recoveryPath = revision === 1 ? "/api/head" : "/api/cast";
+      if (revision === 1) {
+        const [headRequest] = await Promise.all([
+          page.waitForRequest(origin + "/api/head"),
+          field("check-recording").click(),
+        ]);
+        assert.equal(headRequest.method(), "POST");
+        const { definition, election: electionCode } = election.pins;
+        assert(
+          headRequest.postData() === JSON.stringify({ definition, election: electionCode }),
+          "a read-only recording check must send exactly the public pins",
+        );
+      } else {
+        await field("retry").click();
+      }
       await phase("recorded");
-      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast", "/api/cast"]);
+      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast", recoveryPath]);
       const tracker = await field("tracker").textContent();
       assert(tracker && /^[0-9a-f]{64}$/.test(tracker));
       assert.deepEqual(await voter.head(), committed);
@@ -241,7 +256,7 @@ export async function voteWithReplacement(
       assert.deepEqual(apiRequests.slice(start), [
         "/api/head",
         "/api/cast",
-        "/api/cast",
+        recoveryPath,
         "/api/head",
       ]);
       assert.equal(await field("retry").count(), 0);

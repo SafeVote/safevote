@@ -28,6 +28,7 @@ export interface State {
   tracker: string;
   requestDigest: string;
   outsideWindow?: true;
+  recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
   readonly evidence: Uint8Array;
@@ -44,6 +45,7 @@ export interface Actions {
   receipt(): void;
   admission(this: void): WitnessedAdmission | undefined;
   retry(): void;
+  checkRecording(): void;
   reset(): void;
 }
 export interface Assignment {
@@ -112,13 +114,27 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       set({ ...initial, phase: "error" });
     });
   }
-  async function submit(epoch: number) {
+  async function confirm(epoch: number, action: "cast" | "check", outsideWindow = false) {
     const item = pending,
       assignment = active,
       revision = expectedRevision;
     check(item && assignment && revision !== undefined);
     try {
-      const response = await ports.cast(assignment.pins, item.head, item.submission);
+      let observed: Head | undefined;
+      let response: Uint8Array;
+      if (action === "check") {
+        // The server receives only the public pins. All comparisons with the
+        // saved submission and tracker take place in the local verifier.
+        const current = await ports.current(assignment.pins);
+        observed = { size: current.head.size, root: current.head.root };
+        response = current.history;
+      } else {
+        response = await ports.cast(
+          assignment.pins,
+          { ...item.head },
+          new Uint8Array(item.submission),
+        );
+      }
       if (epoch !== generation) return;
       // Keep exactly the byte range replayed by the local verifier, even if the
       // transport reuses its buffer while verification or retry cleanup awaits.
@@ -130,16 +146,36 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       const {
         position,
         size,
+        root,
         revision: recordedRevision,
-        tracker,
-      } = await ports.client.verifyRecording(
+        status,
+      } = await ports.client.checkPending(
         { pin, code, evidence: evidence.slice() },
-        item.tracker,
-      );
-      check(
-        position === item.head.size && size === item.head.size + 1 && recordedRevision === revision,
+        structuredClone(item),
       );
       if (epoch !== generation) return;
+      check(position === item.head.size && recordedRevision === revision);
+      if (observed) {
+        check(size === observed.size && root === observed.root);
+        if (status === "pending" || status === "occupied") {
+          check(
+            status === "pending" ? size === position && root === item.head.root : size > position,
+          );
+          set({
+            ...initial,
+            phase: "retry",
+            recordingCheck: status,
+            ...(outsideWindow && { outsideWindow: true }),
+          });
+          return;
+        }
+      } else {
+        // A cast must return the original witnessed append. Only a separate
+        // head read can supply a longer history containing that same entry.
+        check(size === position + 1);
+      }
+      check(status === "exact" && size > position);
+      const tracker = Array.from(item.tracker, (b) => b.toString(16).padStart(2, "0")).join("");
       await assignment.retry.clear(item);
       if (epoch !== generation) return;
       discard();
@@ -158,10 +194,18 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         set({
           ...initial,
           phase: "retry",
-          ...(error instanceof Error &&
-            error.message === "outside-window" && { outsideWindow: true }),
+          ...(action === "check" && { recordingCheck: "unavailable" }),
+          ...((outsideWindow ||
+            (action === "cast" &&
+              error instanceof Error &&
+              error.message === "outside-window")) && { outsideWindow: true }),
         });
     }
+  }
+  function resume(action: "cast" | "check") {
+    if (state.phase !== "retry") return;
+    const outsideWindow = state.outsideWindow;
+    run((epoch) => confirm(epoch, action, outsideWindow));
   }
   set(initial);
   return {
@@ -267,7 +311,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         await assignment.retry.save(item);
         if (epoch !== generation) return;
         pending = item;
-        await submit(epoch);
+        await confirm(epoch, "cast");
       });
     },
     request() {
@@ -297,7 +341,10 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       return { evidence: admission.evidence.slice(), position: admission.position };
     },
     retry() {
-      if (state.phase === "retry") run(submit);
+      resume("cast");
+    },
+    checkRecording() {
+      resume("check");
     },
     reset() {
       discard();

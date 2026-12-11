@@ -6,6 +6,7 @@ import {
   presentDraft,
   type PresentationInput,
 } from "../../wasm/draft-worker.ts";
+import { pendingEvidence, type Pending } from "../../ui/format2-voter/pending.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
 
@@ -41,6 +42,7 @@ export interface DispositionReport extends TallyReport {
   ballots: (Pick<Recording, "position" | "tracker" | "revision"> & { counted: boolean })[];
 }
 interface Reports {
+  checkPending: Omit<Recording, "tracker"> & { status: "pending" | "exact" | "occupied" };
   verifyDisposition: DispositionReport;
   verifyAdmissions: {
     root: string;
@@ -58,6 +60,7 @@ export interface BallotClient {
   checkReissue(
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
   ): Promise<Uint8Array>;
+  checkPending(input: Evidence, saved: Pending): Promise<Reports["checkPending"]>;
   verifyRecording(input: Evidence, tracker: Uint8Array): Promise<Recording>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
   verifyTally(input: Evidence): Promise<TallyReport>;
@@ -83,10 +86,13 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
   // The public worker already validates each report's shape against the
   // request, including reply bounds and refusal syntax.
   async function replay<K extends keyof Reports>(kind: K, input: Evidence): Promise<Reports[K]> {
-    const { pin, code, evidence } = capture(input);
+    const { pin, code, evidence } = input;
+    const definition = snapshot(pin, 32);
+    const election = snapshot(code, 32);
+    const packet = kind === "checkPending" ? evidence : snapshot(evidence, 16 * mib);
     const worker = await createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 });
     try {
-      const reply = await worker[kind]("test", pin, code, evidence);
+      const reply = await worker[kind]("test", definition, election, packet);
       const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
       if (text.startsWith("refuse ")) throw Error(text.slice(7));
       const report: unknown = JSON.parse(text);
@@ -132,6 +138,14 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
       const checked = await checkReissue(draft, draftThread, input);
       if (!checked.ok) throw Error(checked.error);
       return checked.presentation;
+    },
+    async checkPending(input, saved) {
+      const evidence = pendingEvidence(saved, input.evidence);
+      try {
+        return await replay("checkPending", { pin: input.pin, code: input.code, evidence });
+      } finally {
+        evidence.fill(0);
+      }
     },
     async verifyRecording(input, tracker) {
       if (!(tracker instanceof Uint8Array) || tracker.byteLength !== 32)

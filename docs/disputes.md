@@ -28,13 +28,15 @@ To see both outcomes from the library vote in the terminal, run `make verify`.
 
 ## Compare a witnessed admission with the voting close
 
-If you kept a witnessed admission from before voting closed, you can check whether its entries appear in the signed final record and what happened to one ballot. Use the offline `verify-admission-dispute` command for an ordinary Format 2 test election. It verifies the signatures and election rules in both packets under the same definition pin and election code.
+If you saved a witnessed voting history, you can check whether its entries appear in the signed final record and what happened to one ballot. Use the offline `verify-admission-dispute` command for an ordinary Format 2 test election. It verifies the signatures and election rules in both packets under the same definition pin and election code.
 
 On the hosted voter page, save the receipt JSON while **Ballot recorded** is on screen. It contains the tracker and revision. To retain your own copy of the witnessed history, open **Keep evidence for a dispute** and select **Save witnessed record**. Keep the downloaded `witnessed-admission.sva` (the original **SVA1** bytes). Privately note **Your ballot’s position in the record** when it appears after you select Save. This zero-based position counts every log entry. Keep each ballot’s position, receipt and witnessed file together.
 
-The witnessed history ends with the ballot just recorded. Possessing that copy may link its holder to the last ballot. The file contains encrypted choices. In this rehearsal the guardian secrets are public and permit decryption. Download only to private storage. Clearing the voter screen leaves downloaded copies on disk.
+If you used [**Check the record**](../ui/format2-voter/README.md#if-you-lose-your-connection) after a lost reply, the file may include later ballots. Use the position shown on screen to identify yours.
 
-After the election, obtain the complete signed **SVT1** final record and compare it with the SVA1 you retained at admission. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
+Keep the download private. It can link you to your ballot, and the rehearsal’s public guardian secrets can reveal encrypted choices. Clearing the voter screen leaves downloaded copies on disk.
+
+After the election, obtain the complete signed **SVT1** final record and compare it with the SVA1 you saved. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
 
 ### Run the comparison locally
 

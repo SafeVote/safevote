@@ -382,7 +382,7 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                   await scheduleRefusal(registrar, timing);
                   timing = undefined;
                   // A lost success is different. Commit the replacement and drop
-                  // its reply. Only an explicit retry may recover the same record.
+                  // its reply. The voter can check the record or retry the same ballot.
                   let committed = 0;
                   await registrar.route(
                     "**/manage/api/replace",
@@ -510,7 +510,7 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
             console.log(
               "Independent origins: key replaced " +
                 (voteBeforeReplacement ? "after" : "before") +
-                " the first vote, exact retries after lost replies, stale close refusal, displayed totals and offline receipts matched native Lean.",
+                " the first vote, history checks and exact retries after lost replies, stale close refusal, displayed totals and offline receipts matched native Lean.",
             );
           } finally {
             await site.close();

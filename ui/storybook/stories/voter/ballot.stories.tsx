@@ -22,6 +22,7 @@ function Sample(props: { state: State }): JSX.Element {
       send("saveAdmission");
       return 7;
     },
+    checkRecording: intent("checkRecording"),
     retry: intent("retry"),
     reset: intent("reset"),
   };
@@ -78,6 +79,15 @@ export const Sign: Story = {
   args: sample({ ...initial, phase: "sign", requestDigest: "0123456789abcdef".repeat(4) }),
 };
 export const Unconfirmed: Story = { args: sample({ ...initial, phase: "retry" }) };
+export const AwaitingEntry: Story = {
+  args: sample({ ...initial, phase: "retry", recordingCheck: "pending" }),
+};
+export const DifferentEntry: Story = {
+  args: sample({ ...initial, phase: "retry", recordingCheck: "occupied" }),
+};
+export const RecordUnavailable: Story = {
+  args: sample({ ...initial, phase: "retry", recordingCheck: "unavailable", outsideWindow: true }),
+};
 export const Recorded: Story = {
   args: sample({ ...initial, phase: "recorded", tracker: "7dfac42b".repeat(8) }),
 };

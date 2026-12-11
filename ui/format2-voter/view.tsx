@@ -68,11 +68,17 @@ const { t } = createI18n(
       signature: "Choose signature file and submit",
       waiting: "Keep this page open and visible while SafeVote checks your ballot.",
       retry: "Retry the same ballot",
+      checkRecording: "Check the record",
       outsideWindow:
-        "The voting service says it’s outside voting hours. Check the schedule with your organizer. If you already tried to vote, retry the same ballot to check for a receipt.",
-      uncertain:
-        "Your ballot may already be recorded. Retry to check it using the exact same signed ballot. You don’t need to sign again.",
-      stay: "This browser saved an encrypted copy for retry. If you leave, use the same code and assignment file to reopen it in this browser. Don’t clear its site data.",
+        "The voting service says it’s outside voting hours. Check the schedule with your organizer.",
+      uncertain: "Your ballot may have arrived. Check the signed record without sending it again.",
+      "check.pending":
+        "The record we checked ends just before your ballot’s expected position. You can retry the same signed ballot.",
+      "check.occupied":
+        "A different entry appears where your ballot was expected. Keep your saved ballot and contact the organizer for help.",
+      "check.unavailable":
+        "We couldn’t finish this check. Keep this page open and try again. If it keeps happening, contact the organizer.",
+      stay: "To come back later, keep this browser’s site data and reopen the same assignment with its code.",
       recorded:
         "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
       tracker: "Your ballot tracker",
@@ -354,9 +360,19 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               />
             </Match>
             <Match when={phase() === "retry"}>
-              <p>{props.state.outsideWindow ? t("outsideWindow") : t("uncertain")}</p>
+              <Show when={props.state.outsideWindow}>
+                <p>{t("outsideWindow")}</p>
+              </Show>
+              <output>
+                <Show when={props.state.recordingCheck} fallback={t("uncertain")}>
+                  {(result) => t(`check.${result()}` as const)}
+                </Show>
+              </output>
               <p class="voter-warning">{t("stay")}</p>
-              <Button data-testid="retry" onClick={() => props.actions.retry()}>
+              <Button data-testid="check-recording" onClick={() => props.actions.checkRecording()}>
+                {t("checkRecording")}
+              </Button>
+              <Button variant="outline" data-testid="retry" onClick={() => props.actions.retry()}>
                 {t("retry")}
               </Button>
             </Match>

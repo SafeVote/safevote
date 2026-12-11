@@ -92,7 +92,7 @@ A session using the general contract can track these fields alongside the screen
 
 Pass platform operations into the session through small typed interfaces. The [voter session](../ui/format2-voter/session.ts) asks its host to check and read the assignment, read the signature, retrieve witnessed history, run ballot operations, hash a request, save files and submit a signed ballot. The [browser host](../ui/format2-voter/app.tsx) connects these requests to workers, file readers and the network. Tests can supply fakes and inspect the order of calls.
 
-Keep sensitive data out of the rendered state. Hiding the voter page clears the current screen. A signed ballot awaiting confirmation must survive a page reset. The [retry store](../ui/format2-voter/retry.ts) encrypts the signed submission and saves it before the network request. Delete that entry only after a verified recording. Retry the exact bytes.
+Keep sensitive data out of the rendered state. Hiding the voter page clears the current screen. A signed ballot awaiting confirmation must survive a page reset. The [retry store](../ui/format2-voter/retry.ts) encrypts the signed submission and saves it before the network request. After a lost reply, the session offers two actions. **Check the record** sends only the public election identifiers. The [host](../scripts/dev/ballot.ts) gives the signed history and [saved packet](../ui/format2-voter/pending.ts) to Lean in a local worker. **Retry the same ballot** sends the original signed bytes again. Both paths require an exact match at the saved position before the session can clear that version of the packet and show the receipt.
 
 ## Views
 
@@ -152,7 +152,7 @@ The [voter session tests](../tests/test_hosted_voter_session.ts) check state and
 
 - The [assignment tests](../tests/test_assignment_code.ts) change the retry key, prior credential and witnessed history. A mismatch must stop before JSON parsing, key import or storage access.
 - A failure while opening or preparing a ballot must leave no saved submission.
-- An uncertain response must preserve the pending bytes and withhold the receipt. A verified retry clears the pending entry.
+- The [session tests](../tests/test_hosted_voter_session.ts) require the browser to keep the signed bytes and withhold the receipt when the record ends too early, another entry occupies the position, or the check fails. The [browser journey](../tests/format2-browser-voter.ts) loses two replies and exercises both recovery actions.
 - [Transport checks](../tests/test_voter_transport.ts) exercise the request boundary. [Browser storage checks](../tests/test_voter_retry.ts) exercise encrypted retry across tabs.
 - The [browser journey](../tests/format2-browser-voter.ts) transfers a request and signature between the real voter page and the test signer.
 

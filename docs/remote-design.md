@@ -18,7 +18,7 @@ For a guided run, [try the demo](../README.md#try-it-locally). To see how the wo
 
 ### If you need to check again
 
-**Did the connection drop?** The poll may already have your ballot. On the [voter page](../ui/format2-voter/README.md), choose **Retry the same ballot**. The browser resends the original signed ballot. If you closed the page, use the original address, browser profile, assignment code and file. Clearing site data can erase the saved copy.
+**Did the connection drop?** On the [voter page](../ui/format2-voter/README.md#if-you-lose-your-connection), choose **Check the record**. The browser requests the signed history using only the public election codes and looks for your saved ballot locally. If the history ends just before your expected position, **Retry the same ballot** resends the original without a new signature.
 
 **Is your tracking code missing?** Keep the receipt and record for [review with the organizer](disputes.md). The [offline checker](../ui/receipt/README.md) distinguishes a missing ballot in a verified record from a record it couldn’t verify. In the second case, the ballot’s status is unknown.
 
@@ -26,7 +26,7 @@ For a guided run, [try the demo](../README.md#try-it-locally). To see how the wo
 
 | Your question | Evidence you can check |
 | --- | --- |
-| Did the poll record my ballot? | Before offering the receipt, your browser finds the tracking code in a signed voting history that witnesses have also signed. |
+| Did the poll record my ballot? | Before offering a receipt, your browser verifies the witnesses’ signatures and matches your exact signed ballot at its expected position. |
 | Did it count? | The checker applies the election’s rules to that history. In the example, the key change rules out the first ballot even though its recording is still visible. |
 | Can someone else check the total? | Anyone with the signed record and the two opening codes can repeat the count. They don’t need your receipt or your signing key. |
 

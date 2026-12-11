@@ -59,7 +59,7 @@ In the [library vote](examples/sv2/rehearsal/), you said **Yes** first and **No*
 | --- | --- |
 | **Did my ballot arrive?** | Your browser finds your ballot in the signed election record before offering you a receipt. |
 | **Which vote counted?** | Open the [offline checker](ui/receipt/README.md) and select a receipt. It shows whether that ballot contributed to the result. |
-| **What if I lose my connection?** | Return to the [voter site](ui/format2-voter/README.md) in the same browser and reopen your assignment. Choose **Retry the same ballot** to [send the original vote again](ui/format2-voter/retry.ts). |
+| **What if I lose my connection?** | [Reopen your assignment](ui/format2-voter/README.md#if-you-lose-your-connection) in the same browser. Choose **Check the record** to look for your ballot without resending it. If the record ends just before your position, you can [retry the same ballot](ui/format2-voter/retry.ts). |
 | **Would I spot a changed result?** | Try it in the demo. SafeVote changes one byte in a copy of the result so you can watch the [verifier](SafeVote/Format2/Tally.lean) reject it. The [browser tests](tests/record-fresh.ts) also cover a signed result with the wrong total. |
 
 ### Run your own poll

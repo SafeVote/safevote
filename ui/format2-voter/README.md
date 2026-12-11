@@ -2,7 +2,7 @@
 
 When SafeVote finds your ballot in the signed election record, you’ll see **Ballot recorded**. Select **Save receipt** to [check whether it counted](../receipt/README.md) after the election closes.
 
-Lost your connection after submitting? [Retry the same ballot](#if-you-lose-your-connection).
+Lost your connection after submitting? [Check the record without resending your ballot](#if-you-lose-your-connection).
 
 ## From assignment to receipt
 
@@ -18,19 +18,24 @@ If you see **We couldn’t verify this assignment**, select **Try again** and tr
 
 ## Keep evidence for a dispute
 
-On **Ballot recorded**, **Save receipt** gives you a small JSON file with your tracker and ballot revision for the usual [offline receipt check](../receipt/README.md). To keep the history verified when your ballot arrived, take these steps before clearing the screen.
+On **Ballot recorded**, **Save receipt** gives you a small JSON file with your tracker and ballot revision for the usual [offline receipt check](../receipt/README.md). To keep the signed history your browser checked, take these steps before clearing the screen.
 
-1. Open **Keep evidence for a dispute** and select **Save witnessed record**. The browser offers `witnessed-admission.sva`, the verified voting history through your ballot.
-2. When **Your ballot’s position in the record** appears, write down the number privately. Positions start at zero. Keep it with the receipt and witnessed file for this ballot.
+1. Open **Keep evidence for a dispute** and select **Save witnessed record**. The browser offers `witnessed-admission.sva`. If you checked the record after a lost reply, the file may include later ballots.
+2. Write down **Your ballot’s position in the record**. Positions start at zero. Keep this number with your receipt and the witnessed file.
 3. After voting closes, an independent reviewer can [compare that saved history with the signed final record](../../docs/disputes.md#compare-a-witnessed-admission-with-the-voting-close) under the separately confirmed election codes.
 
-The last ballot in the witnessed file is yours. Someone with the file may associate its holder with that ballot. Download it only where you can keep it private. Clearing the screen leaves downloaded files on disk. Choices in the file are encrypted. The rehearsal publishes its guardian secrets, so anyone with the record and those secrets can recover the choices. Use fictional votes.
+This download can link you to your ballot. Keep it private. Clearing the screen leaves downloaded files on disk. Choices in the file are encrypted. The rehearsal publishes its guardian secrets, so anyone with the record and those secrets can recover the choices. Use fictional votes.
 
 ## If you lose your connection
 
-If you see **Recording unconfirmed**, your ballot may already have arrived. Choose **Retry the same ballot** to resend the original without signing again.
+If you left the page, return to the same voter address in the same browser profile. Enter the same code and open the original assignment file. Keep the browser’s site data.
 
-If you left the page, open the same voter address in the same browser profile. Paste the same code, reopen the original file and choose **Retry the same ballot**. Keep the browser’s site data. If you can’t recover the saved ballot, ask the organizer for help before preparing another one.
+On **Recording unconfirmed**, choose **Check the record**. Your browser sends only the two public election codes to fetch the signed history. It [compares your saved ballot and tracker](../../docs/spec/submission-wire.md#check-an-interrupted-submission) on your device.
+
+- **Ballot recorded** means the exact signed ballot appears at the expected position. Save your receipt.
+- If the record ends just before that position, choose **Retry the same ballot** to resend the original without signing again.
+- If another entry occupies that position, keep the saved ballot and contact the organizer.
+- If the check fails, try again. If you can’t recover your saved ballot, ask the organizer for help before preparing another one.
 
 ## Sign with the local poll terminal
 

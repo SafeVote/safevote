@@ -1163,6 +1163,8 @@ The [Lean comparison](../SafeVote/Format2/Pending.lean) authenticates a witnesse
 
 `Pending.check_ok` connects a successful command to the parsed inputs and the report. `Checked.witnessed` establishes the signed history, both pins and the prefix root. `Checked.tracked` binds the tracker to the candidate header. `Checked.eligible` covers the account update under the rules at the saved boundary. `Checked.classification` ties `exact` to equality of both the entry and ballot body. A second signature can preserve the tracker while changing the entry. The [signed cases](../tests/test_pending.ts) include this distinction and a ballot that appears later in a different position.
 
+The [browser cases](../wasm/test-pending.ts) run the signed inputs through the direct and worker APIs in Chromium and WebKit. The [hosted journey](../tests/format2-browser-voter.ts) drops a reply after commit and checks that the recovery request carries only the two public election identifiers. The browser compares the saved submission locally. A later append can change the signed head, so the voter keeps the position alongside the downloaded evidence.
+
 The saved root commits to earlier entries under the hash assumption. A history ending at that root leaves the request pending. Another entry at the expected position establishes only what occupies that position in this copy. Freshness and inclusion in the final count require further evidence.
 
 ### Comparing an admission with the final voting history

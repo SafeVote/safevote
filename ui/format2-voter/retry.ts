@@ -1,11 +1,9 @@
 // Device-local recovery of an already signed, encrypted submission. The caller
 // must supply a dedicated high-entropy key on every open. The key is never
 // persisted. This cannot protect against same-origin script or storage loss.
-export interface Pending {
-  head: { root: string; size: number };
-  submission: Uint8Array;
-  tracker: Uint8Array;
-}
+import { pack, type Pending } from "./pending.ts";
+
+export type { Pending } from "./pending.ts";
 export interface Retry {
   read(): Promise<Pending | undefined>;
   save(pending: Pending): Promise<void>;
@@ -23,32 +21,6 @@ const ivSize = 12;
 const tagSize = 16;
 const unavailable = () => Error("retry-unavailable");
 
-// Fixed-width framing includes only the expected head, tracker and packet.
-// Do not serialize an arbitrary caller object or any extra properties.
-function pack(value: Pending): Bytes {
-  if (!value?.head) throw Error("retry-invalid");
-  const { head, tracker, submission } = value;
-  const { size, root } = head;
-  if (
-    typeof root !== "string" ||
-    !digest.test(root) ||
-    !Number.isInteger(size) ||
-    size < 1 ||
-    size > 256 ||
-    !(tracker instanceof Uint8Array) ||
-    tracker.length !== 32 ||
-    !(submission instanceof Uint8Array) ||
-    !submission.length ||
-    submission.length > limit
-  )
-    throw Error("retry-invalid");
-  const bytes = new Uint8Array(header + submission.length);
-  new DataView(bytes.buffer).setUint32(0, size);
-  for (let i = 0; i < 32; i++) bytes[4 + i] = Number.parseInt(root.slice(i * 2, i * 2 + 2), 16);
-  bytes.set(tracker, 36);
-  bytes.set(submission, header);
-  return bytes;
-}
 function hex(bytes: Bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
