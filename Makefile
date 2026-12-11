@@ -29,6 +29,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_admission_prefix.ts
+	node tests/test_opening.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
 	node tests/test_disposition.ts
@@ -423,6 +424,7 @@ help:
 	  'make verify-amended-tally    Recount signed totals after definition changes' \
 	  'make verify-amended-canvass  Check both closes and final ballot selection after amendments' \
 	  'make check-submission  Check a signed format 2 candidate against a witnessed history' \
+	  'make verify-opening     Check guardian readiness and signed zero reports' \
 	  'make verify-admissions  Replay every ballot through rule and credential changes' \
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
@@ -577,6 +579,10 @@ check-submission: poll-cli diagnostics
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
+
+.PHONY: verify-opening
+verify-opening: poll-cli
+	node tests/test_opening.ts
 
 .PHONY: verify-admissions
 verify-admissions: poll-cli

@@ -13,6 +13,8 @@ obtained 64-digit hex strings. Neither changes when the rules change.
 The packet is an offline development format. It contains no private keys,
 ballot openings, publication instructions or network addresses.
 
+For guardian readiness and signed ballot-free prefixes, wrap this snapshot with the corresponding statement bodies in [SVO1](opening-wire.md).
+
 ## Layout
 
 Every integer is a big-endian unsigned 32-bit word. A frame consists of

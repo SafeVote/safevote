@@ -1,0 +1,35 @@
+# Checking opening evidence with SVO1
+
+An observer can check which guardians demonstrated possession of their shares and how much of the witnessed log the canvass team certified as ballot-free. Use the definition pin and election code obtained independently of the file.
+
+```sh
+make verify-opening
+.lake/build/bin/safevote verify-opening test PIN CODE < opening.svo
+```
+
+Replace `PIN` and `CODE` with the original 64-digit hex values. Choose the expected mode, `test` or `live`, before reading the file. The [signed example](../../tests/opening-fixture.ts) uses test mode.
+
+## Packet
+
+All numbers are unsigned 32-bit big-endian words. Each frame starts with one word giving the byte length of its contents. The entire file including framing is limited to 16 MiB.
+
+1. Four ASCII bytes `SVO1`.
+2. One word giving the number of statement bodies, at most 128.
+3. One framed [SVA1 admission snapshot](admission-wire.md) including its signed checkpoint.
+4. One frame per supported version 1 readiness or zero-report entry in log order, each at most 1 MiB.
+
+The [Lean reader](../../SafeVote/Format2/OpeningReport.lean) checks the admission snapshot against both pins. It derives the roster, ceremony keys and statement positions from that snapshot. The [scan](../../SafeVote/Format2/OpeningEvidence.lean) pairs each statement with its entry, checks the signatures and checks the proofs or covered prefix. It refuses missing or extra bodies, duplicate entries and trailing bytes. Reaching the guardian threshold never stops the scan.
+
+## Reading the result
+
+A successful response is a UTF-8 JSON object. A refusal is `refuse <code>`. The CLI adds a final newline and exits with status 1 on refusal.
+
+| Field | Meaning |
+| --- | --- |
+| `root`, `size` | Hex root and entry count of the witnessed checkpoint |
+| `guardians` | Distinct one-based indices of guardians with verified statements, in log order |
+| `threshold` | Number of guardians required by the locked definition |
+| `quorum` | Whether the verified statements reach that threshold |
+| `zeroReports` | Signed statements in log order. Each `position` is the zero-based index of the statement. Its `size` counts entries from the start of the log covered by the statement. |
+
+A report at position 8 with size 7 covers entries 0 through 6. Entry 7 may already be a ballot. An empty list means there was no supported statement of that kind. The [three signed checkpoints](../../tests/test_opening.ts) show a valid history with no statements, one guardian below threshold, and a quorum with one zero report. A quorum describes the evidence at that checkpoint. The election authority still sets its own opening policy and must establish freshness.
