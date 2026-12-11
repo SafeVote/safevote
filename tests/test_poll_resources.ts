@@ -398,18 +398,22 @@ for (const backend of ["sqlite", "postgres"]) {
     );
   }
   checkArrival({});
+  checkArrival({ serialMs: 11999.99 }); // Independent hundredth-millisecond rounding.
   for (const change of [
     { sent: 23 },
     { peakInFlight: 4 },
+    { peakInFlight: 2 }, // Could never have skipped a slot because all three were full.
     { pending409: 4 },
     { intervalMs: 3999 },
     { limit: 4 },
     { completedInWindow: 18 },
+    { completedInWindow: 13 }, // Four late winners would exceed the three lanes.
     { serialCasts: 6 },
     { skippedLate: 0.5 },
     { busy503: -1 },
     { receiptCheckMs: NaN },
     { serialMs: 12001 },
+    { serialMs: 11999 },
     { drainMs: Infinity },
     { windowMs: 95999 },
     { packet: "omitted" },

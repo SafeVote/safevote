@@ -127,21 +127,26 @@ function checkArrivals(result: Record<string, unknown>) {
   assert.equal(metric("intervalMs"), 4000);
   assert.equal(metric("offeredPerSecond"), 0.25);
   assert.equal(metric("windowMs"), 96000);
-  assert.equal(count("limit"), 3);
+  const limit = count("limit");
+  assert.equal(limit, 3);
   const sent = count("sent");
   const accepted = count("completed");
   const peak = count("peakInFlight");
-  assert(peak > 0 && peak <= Math.min(3, sent));
+  assert(peak > 0 && peak <= Math.min(limit, sent));
+  if (count("skippedFull")) assert.equal(peak, limit);
   assert(metric("maxDispatchLagMs") <= 4000);
   assert.equal(sent + count("skippedLate") + count("skippedFull"), 24);
   assert.equal(count("conflicts409"), count("pending409") + count("stale409"));
   assert.equal(accepted + count("conflicts409") + count("busy503"), sent);
-  assert(accepted > 0 && count("completedInWindow") <= accepted);
+  // Every late winner was still in flight at the deadline.
+  const late = accepted - count("completedInWindow");
+  assert(accepted > 0 && late >= 0 && late <= peak);
   assert.equal(accepted + count("serialCasts"), 24);
   const accounted = 96000 + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
   const elapsed = result["elapsedMs"];
-  // The component timers need not cover the few instructions between phases.
-  assert(typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed + 0.03 >= accounted);
+  // The three phase durations and the total round independently to hundredths.
+  assert(typeof elapsed === "number" && Number.isFinite(elapsed));
+  assert(Math.abs(elapsed - accounted) <= 4 * 0.005 + 1e-8);
 }
 
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {

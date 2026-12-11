@@ -803,6 +803,8 @@ async function growing(
           limit: 3,
           pending409: pending,
           stale409: staleHead,
+          // Use a shared boundary so the timers account for the complete batch.
+          drainMs: round(verifyStart - start - schedule.windowMs),
           receiptCheckMs: round(serialStart - verifyStart),
           serialCasts: count - scheduled,
           serialMs: round(start + elapsed - serialStart),
