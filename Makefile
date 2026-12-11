@@ -119,7 +119,7 @@ test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
-signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts Receipt AdmissionReceipt
+signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
 signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow ShuffleCommitments ShuffleTranscript
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: test-archives
@@ -898,6 +898,7 @@ verify-exchange: poll-cli
 	node tests/test_results_export.ts
 	node tests/test_witnessed_results_export.ts
 	node tests/test_record_exports.ts
+	node tests/test_open_exports.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli

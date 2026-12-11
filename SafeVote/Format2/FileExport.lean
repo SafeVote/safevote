@@ -1,3 +1,6 @@
+import SafeVote.Format2.OpenTallyWire
+import SafeVote.Format2.CvrExport
+import SafeVote.Format2.PrintExport
 import SafeVote.Format2.ResultsExport
 import SafeVote.Format2.RecordExport
 import SafeVote.Format2.DefinitionReport
@@ -10,10 +13,12 @@ namespace SafeVote.Format2.FileExport
 open Profile Cbor
 
 inductive Kind where
-  | results | participation | events
+  | results | participation | events | cvr | paper
   deriving DecidableEq
 
 def Kind.token : Kind → String
+  | .cvr => "cvr"
+  | .paper => "print"
   | .results => "results"
   | .participation => "participation"
   | .events => "events"
@@ -23,17 +28,19 @@ inductive Mode where
   deriving DecidableEq
 
 def operation? (op : String) : Option (Kind × Mode) := do
-  for k in [Kind.results, .participation, .events] do
+  for k in [Kind.results, .participation, .events, .cvr, .paper] do
     if op == "export-" ++ k.token then return (k, .render)
     if op == "verify-" ++ k.token ++ "-export" then return (k, .detached)
     if op == "verify-witnessed-" ++ k.token ++ "-export" then return (k, .witnessed)
   none
 
 def Kind.dated : Kind → Bool
-  | .results => true
+  | .results | .cvr => true
   | _ => false
 
-def Kind.recordLimit (_ : Kind) := TallyWire.maxBytes
+def Kind.recordLimit : Kind → Nat
+  | .cvr | .paper => OpenTallyWire.maxBytes
+  | _ => TallyWire.maxBytes
 
 def limit (k : Kind) (op : Mode) : Nat :=
   if op = .render then k.recordLimit
@@ -76,12 +83,17 @@ private structure File where
 
 private def reproduce (kind : Kind) (generated : String) (pin code : Digest) (record : Bytes) :
     Check File := do
-  let view ← TallyReport.read .test pin code record
-  let content ← match kind with
-    | .results => ResultsExport.render view generated
-    | .participation => RecordExport.participation view
-    | .events => RecordExport.events view
-  return ⟨content,view.definition.election.authorities,view.tally.anchored.log.checkpoint⟩
+  match kind with
+  | .cvr | .paper =>
+    let ⟨_,view⟩ ← OpenTallyWire.read pin code record
+    let content ← if kind == .cvr then CvrExport.render view generated else PrintExport.render view
+    return ⟨content,view.closed.definition.election.authorities,view.tally.anchored.log.checkpoint⟩
+  | .results | .participation | .events =>
+    let view ← TallyReport.read .test pin code record
+    let content ← if kind == .results then ResultsExport.render view generated
+      else if kind == .participation then RecordExport.participation view
+      else RecordExport.events view
+    return ⟨content,view.definition.election.authorities,view.tally.anchored.log.checkpoint⟩
 
 def run (kind : Kind) (op : Mode) (generated : String) (mode : UInt32)
     (pin code input : Bytes) : Check String := do

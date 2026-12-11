@@ -1,2 +1,7 @@
 # Preserve the pinned research tree and exclude it from GitHub language totals.
 third_party/helios-server/** -text linguist-vendored
+
+# Offline exchange files are hashed byte for byte, including the final LF.
+examples/sv2/exchange/*.json -text
+examples/sv2/exchange/*.html -text
+examples/sv2/exchange/*.svu binary

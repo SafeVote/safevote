@@ -1,4 +1,4 @@
-import SafeVote.Format2.OpenTally
+import SafeVote.Format2.OpenedBallots
 
 /-! End-to-end district fixtures share a signed two-contest election. The
     shorter East style has no library ballot. At minimum group size two its
@@ -85,14 +85,28 @@ private def election (minimum : Nat) : IO Unit := do
   let layouts := plan.map fun p => p.shapes.map ContestShape.id
   let trackers := plan.map fun p => p.trackers.map Subtype.val
   let rows := plan.map MixInput.Prepared.initial
+  let publicRows ← expect (OpenedBallots.project verified)
+  let auditIds := publicRows.map (·.auditId)
+  unless auditIds.length == 2 && auditIds.Nodup &&
+      publicRows.all (fun r => r.merged == (minimum == 2)) do
+    throw (IO.userError "wrong public audit IDs or merged flag")
   if minimum == 1 then
     unless layouts == [[city],[city,library]] && trackers == [[east.tracker],[west.tracker]] &&
         rows == [[eastCity],[westCity ++ westLibrary]] do
       throw (IO.userError "wrong separate unit order, trackers or source columns")
+    let pages ← expect (OpenedBallots.forPrint verified)
+    let marks := pages.map fun page => (page.style, page.contests.map fun c =>
+      (c.id, c.options.map fun o => (o.id, o.mark)))
+    unless pages.map (·.auditId) == auditIds && marks == [
+        ("east", [("city", [("yes",1),("no",0)])]),
+        ("west", [("library", [("yes",1),("no",0)]), ("city", [("no",1),("yes",0)])])] do
+      throw (IO.userError "paper lost its audit ID, signed display order or mark")
   else
     unless layouts == [[city,library]] && trackers == [[east.tracker,west.tracker]] &&
         rows == [[eastCity ++ pad,westCity ++ westLibrary]] do
       throw (IO.userError "wrong merged order, source columns or library padding")
+    let .error "class.unsupported" := OpenedBallots.forPrint verified
+      | throw (IO.userError "merged rows cannot identify a paper ballot style")
   let altered ← input sums otherUnits otherCounts otherNote
   match OpenTally.checkClosed pin code history altered with
   | .ok _ => throw (IO.userError "accepted displaced or missing unit")

@@ -16,6 +16,7 @@
 // --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
 // --open-empty closes the same contest without a cast and signs both zero-turnout count rows.
 // --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
+// --open-export uses one ballot style for both voters and signs supplied export digests.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -220,7 +221,9 @@ const districts =
 const tally = options.length === 1 && options[0] === "--tally";
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
-const openUnit = substitutedUnit || (options.length === 1 && options[0] === "--open-unit");
+const openExport = options.length === 1 && options[0] === "--open-export";
+const openUnit =
+  openExport || substitutedUnit || (options.length === 1 && options[0] === "--open-unit");
 const openPlaintext = options.length === 1 && options[0] === "--open-plaintext";
 const witnessedShuffle =
   openUnit ||
@@ -338,10 +341,12 @@ if (multi || scanPolicy) {
   const styles = item(definition, 9);
   const policy = item(definition, 11);
   assert(isArray(styles) && isArray(policy));
-  definition[9] = [
-    ...styles,
-    ["east", [scanPolicy ? "annex" : "ward"], [], ["en"], [["city", ["yes", "no"]]], []],
-  ];
+  definition[9] = openExport
+    ? styles
+    : [
+        ...styles,
+        ["east", [scanPolicy ? "annex" : "ward"], [], ["en"], [["city", ["yes", "no"]]], []],
+      ];
   const caps = item(policy, 11);
   assert(isArray(caps) && caps[3] === 1n);
   definition[11] = policy.with(11, caps.with(3, scanPolicy ? BigInt(scanRollSize) : 3n));
@@ -553,7 +558,7 @@ function additional(n: bigint, style: string, kind = "voter-hybrid") {
 const primary = registration(1234n, "west", oldId);
 const { handle, leaf } = primary;
 const extra = multi
-  ? { quiet: additional(1235n, "west"), active: additional(1236n, "east") }
+  ? { quiet: additional(1235n, "west"), active: additional(1236n, openExport ? "west" : "east") }
   : undefined;
 const scaled = Array.from({ length: scale }, (_, i) =>
   additional(1234n + BigInt(i), "west", matrix?.credentials[i % matrix.credentials.length]),
@@ -3250,6 +3255,22 @@ if (extra) {
           const cross = countReport(openedTotals, [], [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
           const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
+          if (openExport) {
+            const { signOpenExports, openTallyPacket } = await import("./open-export-fixture.ts");
+            const entries = [...withSum, cross.entry];
+            const tallyPacket = openTallyPacket(
+              closedPacket,
+              note(entries),
+              stages,
+              openings,
+              [b0, b1],
+              sum,
+              cross,
+            );
+            await emitFields([pin, hk, tallyPacket]);
+            await signOpenExports(hk, entries, note, authority.record, witness.record, emitFields);
+            process.exit(0);
+          }
           // Fields 0–30 carry the selected ciphertexts, openings and signed reports.
           // Fields 31–35 change placement or totals. At 36–46 the signed sum
           // precedes the shuffle, changing both the open fingerprint and checkpoint.
