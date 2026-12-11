@@ -26,18 +26,53 @@ To see both outcomes from the library vote in the terminal, run `make verify`.
 
 **What if two copies of the record disagree?** Keep each copy separately and note where and when you obtained it. Ask an independent reviewer to [compare both signed records](spec/tally-wire.md#compare-two-completed-records) using the same definition pin and election code. Two different histories can give the same total. New witness signatures can change a file’s hash even when the history stays the same. Even if both copies agree, a newer record may exist.
 
-## Which older dispute checks does Format 2 cover?
+## Compare a witnessed admission with the voting close
 
-The [voter app](../ui/format2-voter/session.ts) verifies the witnessed recording before offering a receipt download. The downloaded JSON contains only the definition pin, election code, tracker and revision. It carries no signature, log position or checkpoint. Keep any separately obtained recording evidence if you need to dispute what happened at intake.
+If you kept a witnessed admission from before voting closed, you can check whether its entries appear in the signed final record and what happened to one ballot. Use the offline `verify-admission-dispute` command for an ordinary Format 2 test election. It verifies the signatures and election rules in both packets under the same definition pin and election code.
+
+You need the original **SVA1** admission packet, the **SVT1** final record, and the selected ballot’s zero-based log position, tracker and revision. The position counts every log entry, including entries before the first ballot. The voter app’s downloaded JSON gives you the tracker and revision. The witnessed packet and position must have been retained separately. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
+
+### Run the comparison locally
+
+Build the verifier with `lake build safevote` in a trusted checkout. From the checkout root, use a private terminal on macOS or Linux with Python 3. Enter the public definition pin and election code from the independently confirmed election notice when the two `read` commands wait for input. The [local helper](../scripts/check-admission-dispute.py) then prompts for the position, tracker, revision and paths to the two existing files. It hides those answers as you type and sends the selector and both packets to the verifier through standard input. It writes no intermediate evidence file.
+
+```sh
+read -r PIN
+read -r CODE
+python3 scripts/check-admission-dispute.py "$PIN" "$CODE"
+```
+
+### Read the report
+
+A completed comparison exits **0**, including when it finds conflicting evidence. In the [synthetic district test](../tests/test_dispute_report.ts), this report says every saved entry matches the history through voting close and the selected ballot contributed to the result.
+
+```json
+{"ballot":"counted","definitionPin":"9e600d02790a82063f046bbf98f19b8eb8f77e0d6a26ee04d9ef3a995cae06a3","electionCode":"01c0bfefc9d002bd525c3e90306b52dd29512b57d27946b6056bbf4008de4d1e","history":"consistent"}
+```
+
+| Field | Value | What the verifier found |
+| --- | --- | --- |
+| `history` | `consistent` | Every entry in the saved admission matches the entry at that position before the voting close. The close may cover more entries. |
+| | `extends-past-close` | All overlapping entries agree. The saved admission continues past the last entry covered by the voting close. |
+| | `divergent` | At least one entry in the saved admission differs from the entry at the same position before voting closed. |
+| `ballot` | `counted` or `excluded` | Both records contain the same ballot entry at the supplied position. The verified final tally selected it or excluded it, respectively. |
+| | `outside-close` | The witnessed ballot’s position is at or beyond the voting-close boundary. |
+| | `slot-conflict` | The final record has different signed entry bytes at the witnessed position, even if the trackers match. |
+
+Read the two fields independently. For example, a fork after your ballot can produce `divergent` and `counted` together. If the inputs fail verification or the selected position, tracker and revision fail to identify the witnessed ballot, the verifier exits **1** with one `refuse <reason>` line.
+
+Appending `--private` after `"$CODE"` adds `firstDifference` (the earliest differing or excess zero-based position, or `null` for consistent histories) and the SHA-256 hashes `admissionSha256` and `finalSha256` of the two verified packet files. Keep these details restricted. The index and admission hash can link the report to a voter. A fresh witness signature can change a file hash while the entries still agree. Preserve both originals and their sources. Establishing which record is current, who cast a ballot, voter intent or responsibility for a conflict requires separate evidence. See the [wire specification](spec/tally-wire.md).
+
+## Which older dispute checks does Format 2 cover?
 
 | Question from the [Format 1 dispute tests](../tests/test_evidence.ts) | What Format 2 checks today |
 | --- | --- |
 | Did this ballot count? Was it replaced? | The [receipt cases](../tests/format2-receipt-cases.ts) check both revisions against a signed tally, a canvass that counted neither, an unknown tracker, mismatched revisions and invalid records. The [disposition test](../tests/test_disposition.ts) also checks log positions. An excluded ballot alone gives no reason for its exclusion. |
-| Did the recorder accept a ballot at a particular position? | With separate witnessed recording evidence, the [recording and extension tests](../tests/test_recorded.ts) verify each revision at its own position and reject a rollback or divergent extension. They compare two recording histories. The offline receipt checker cannot establish a signed omission from a missing tracker. |
+| Did the recorder accept a ballot at a particular position? | The [admission comparison](#compare-a-witnessed-admission-with-the-voting-close) authenticates a retained SVA1 and distinguishes a ballot outside the final voting close from a different entry at the same position. The [recording and extension checks](../tests/test_recorded.ts) verify continuity between two recording histories. |
 | Can two verified records disagree despite equal totals? | The [agreement tests](../tests/test_tally.ts) detect a different voting close with the same totals, a different canvass, and reordered count rows. Renewed witness signatures can agree on the same history. A damaged second record fails verification before it can establish a conflict. |
-| Can I identify the exact file or share a private incident report? | The [poll archive test](../tests/test_poll_archive.ts) checks an exact record against a separately retained summary for the single-question poll. The [browser test](../ui/receipt/test-browser.ts) checks local use without network requests. Neither provides the older redacted dispute report. |
+| Can I identify the exact file or share a private incident report? | The [admission report](#read-the-report) can include hashes of both verified packets for a private reviewer. The [poll archive test](../tests/test_poll_archive.ts) separately checks an exact final record against a retained summary. |
 
-**Still needed before retiring the older tests.** Preserve a way to compare a voter’s independently saved, witnessed admission against a completed record. Test both a signed position beyond the voting close and a different entry occupying the signed position. A tracker lookup cannot distinguish those cases. A replacement incident report needs tests for redaction, exact file hashes, the optional private receipt hash and how to report a verified contradiction alongside an unreadable second file.
+**Still needed before retiring the older tests.** The Format 2 command compares one witnessed admission with one final record per run. The older incident test also reports a verified contradiction alongside an unreadable second file. Preserve that case when replacing the historical incident workflow.
 
 Keep the [two-history privacy test](private-replacement.md#what-the-current-public-record-reveals) until the corresponding Format 2 scenario is covered. A public handle still links revisions. The old test also distinguishes what a receipt holder, an issuer, a backup holder and a person watching the screen can learn. Its backup result depends on the Format 1 key file.
 

@@ -113,6 +113,7 @@ import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Disposition
+import SafeVote.Format2.DisputeCommand
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment

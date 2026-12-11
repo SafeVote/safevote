@@ -1,5 +1,9 @@
 import SafeVote.Format2.Command
+import SafeVote.Format2.DisputeCommand
 
 /-- The public executable accepts only bounded Format 2 requests. -/
 def main (args : List String) : IO UInt32 := do
-  SafeVote.Format2.Command.run (← IO.getStdin) args
+  let input ← IO.getStdin
+  if let "verify-admission-dispute" :: rest := args then
+    return ← SafeVote.Format2.DisputeCommand.run input rest
+  SafeVote.Format2.Command.run input args

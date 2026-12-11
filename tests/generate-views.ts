@@ -2,6 +2,7 @@
 // node tests/generate-views.ts > build/views.txt
 // --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
+// --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -55,6 +56,7 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const disputeBranches = options.length === 1 && options[0] === "--dispute-branches";
 const revisionRivals = options.length === 1 && options[0] === "--revision-rivals";
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
@@ -104,7 +106,12 @@ const districts = twoContest || (options.length === 1 && options[0] === "--distr
 const tally = options.length === 1 && options[0] === "--tally";
 const closed =
   externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
-const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
+const multi =
+  disputeBranches ||
+  mixed ||
+  amendedAudit ||
+  closed ||
+  (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 ||
     populated ||
@@ -113,7 +120,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -236,7 +243,8 @@ if (manyCount) {
   ]);
 }
 // Bind the same ephemeral log keys used for all subsequent recording attempts.
-const freshLog = freshRecording ? freshCheckpoints(origin, witnessName) : undefined;
+const freshLog =
+  freshRecording || disputeBranches ? freshCheckpoints(origin, witnessName) : undefined;
 definition[10] = [
   keys(issuer),
   keys(reviewer),
@@ -755,6 +763,31 @@ if (practiceReissue || freshLog) {
     };
     const signCount = (fields: Value[]) =>
       row("count-row", fields, fields.slice(0, 2), authority.record, hk);
+    if (disputeBranches) {
+      const { buildDisputeBranches } = await import("./dispute-branches.ts");
+      const first = () => ballot(oldId, 1n, item(parts, 0), voter);
+      const other = () => ballot(active.id, 1n, item(parts, 2), active.owner, active);
+      await emitFields(
+        await buildDisputeBranches(
+          pins,
+          evidence,
+          {
+            voting: (message) => signClose("voting", message),
+            canvass: (message) => signClose("canvass", message),
+            count: (message) => signCount(decodeStatement(message)),
+            witness: freshLog.witness,
+          },
+          { original: first(), renewed: first(), credential: oldKey, part: item(parts, 0) },
+          {
+            original: other(),
+            renewed: other(),
+            credential: active.credential,
+            part: item(parts, 2),
+          },
+        ),
+      );
+      process.exit(0);
+    }
     const finish = async (history: Buffer) => {
       const voting = signClose("voting", await prepareVotingClose(pins, history));
       const canvass = signClose("canvass", await prepareCanvassClose(pins, history, voting));

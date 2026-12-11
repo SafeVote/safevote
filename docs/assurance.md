@@ -1157,6 +1157,10 @@ and [product](../tests/SumAggregate.lean) tests also exercise malformed inputs.
 The grouping alone is a proposal. The [integer recount](#signed-integer-tallies)
 takes that proposal from a signed row and verifies the published result.
 
+### Comparing an admission with the final voting history
+
+The [offline checker](spec/tally-wire.md#compare-a-witnessed-admission-with-a-final-count) authenticates a pre-close admission and an ordinary final tally under independently supplied pins. It compares their original log entries through the size in the signed voting-close body. In [Dispute.lean](../SafeVote/Format2/Dispute.lean), `compareHistory_classified` proves the reported index is the earliest unequal entry in the overlap or the first position beyond close. A matching admission prefix has no differing index. `slotConflict_iff` ties the selected slot check to byte inequality, and `slot_before_divergence` shows a later fork leaves a matching earlier slot intact. The final record supplies the counted or excluded disposition at a matching slot. These theorems concern authenticated input to the comparison. Freshness, voter intent and who caused a divergence require separate evidence.
+
 ### Witnessed tally suffix
 
 [TallyLog.anchor](../SafeVote/Format2/TallyLog.lean) takes an authenticated
