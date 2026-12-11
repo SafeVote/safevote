@@ -228,6 +228,8 @@ class CheckedInPins(unittest.TestCase):
                             and url.endswith(".jar") for url in pins))
         self.assertTrue(any(url.startswith(CENTRAL + "org/jetbrains/kotlin/kotlin-gradle-plugin/")
                             and url.endswith(".jar") for url in pins))
+        self.assertTrue(any(url.startswith(GOOGLE + "com/android/tools/lint/lint-gradle/")
+                            and url.endswith(".jar") for url in pins))
         self.assertTrue(all(url.startswith((GOOGLE, CENTRAL)) for url in pins))
 
 

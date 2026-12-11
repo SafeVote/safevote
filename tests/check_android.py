@@ -114,11 +114,15 @@ def compare_unsigned(left, right):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--compare-unsigned"]:
+    if sys.argv[1:2] in (["--unsigned"], ["--compare-unsigned"]):
         if len(sys.argv) != 4:
-            sys.exit("Usage: check_android.py --compare-unsigned LEFT.apk RIGHT.apk")
+            sys.exit("Usage: check_android.py --unsigned APK AAPT2 | --compare-unsigned LEFT.apk RIGHT.apk")
         try:
-            compare_unsigned(Path(sys.argv[2]), Path(sys.argv[3]))
+            if sys.argv[1] == "--unsigned":
+                inventory(Path(sys.argv[2]))
+                check(sys.argv[2], sys.argv[3])
+            else:
+                compare_unsigned(Path(sys.argv[2]), Path(sys.argv[3]))
         except (OSError, EOFError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
             sys.exit(str(error))
     else:

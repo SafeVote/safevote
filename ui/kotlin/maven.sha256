@@ -64,12 +64,28 @@ ab1288e6ec107a377cbaa3d0c558160fffa5813f5f263c24de3270a5eb73aa98  https://dl.goo
 83b1e6e593794ae9fd5193ad4d1d5935dad94009533b885a364a8bcd7b837dfb  https://dl.google.com/dl/android/maven2/com/android/tools/ddms/ddmlib/31.8.2/ddmlib-31.8.2.pom
 e3cf3fdc947788dee8d5baa76cb72a66571174bc4741edf0e3bab97a7ca90e1b  https://dl.google.com/dl/android/maven2/com/android/tools/dvlib/31.8.2/dvlib-31.8.2.jar
 b312bd6cbf30e4513ef22a45933630e89c14258d6002fdddb150846e16bfa2d6  https://dl.google.com/dl/android/maven2/com/android/tools/dvlib/31.8.2/dvlib-31.8.2.pom
+773beaca00b40d3e6924115d70e1db149f306521d24428d9152ff82f2e4b6abc  https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/31.8.2/intellij-core-31.8.2.jar
+4ee1b617521c3310b1a6c9e0eb2145a3a8766fc5bb05e628b86e9262a9fa6d7f  https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/intellij-core/31.8.2/intellij-core-31.8.2.pom
+798b73b17b221465e5d7490ebe5fdabbcbdbe499e96022f663c97144f1bceb4e  https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/31.8.2/kotlin-compiler-31.8.2.jar
+6ee9f4b4112d7ebdc59e36c5a05f67402aa6a6978aa0cf22b03e5cf8d11b3db7  https://dl.google.com/dl/android/maven2/com/android/tools/external/com-intellij/kotlin-compiler/31.8.2/kotlin-compiler-31.8.2.pom
+b6a67a529e606161880f32b07467f42f4dd6acddfaa9a65cb0713f2dc02baf29  https://dl.google.com/dl/android/maven2/com/android/tools/external/org-jetbrains/uast/31.8.2/uast-31.8.2.jar
+7f51e8c3f36f820fed44b11b3feb32526ace1ab6e9b964ce59d9e913269912f6  https://dl.google.com/dl/android/maven2/com/android/tools/external/org-jetbrains/uast/31.8.2/uast-31.8.2.pom
 5a536627470541d1b7f1f41ac6f06adf5269f656ed3aab23f909aa0208a4738f  https://dl.google.com/dl/android/maven2/com/android/tools/layoutlib/layoutlib-api/31.8.2/layoutlib-api-31.8.2.jar
 46400c95fefab850c1b3fa146f082117f25cb7ceed50186326e8e45250a20a7b  https://dl.google.com/dl/android/maven2/com/android/tools/layoutlib/layoutlib-api/31.8.2/layoutlib-api-31.8.2.pom
+54d45569a8bd02901f8848e3f5213dc3b1ace9291e0f82a5ba58d6d9750f7b24  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-api/31.8.2/lint-api-31.8.2.jar
+3377adf7c9855c3341e76765b0a14237f0e3ea38a3a252f09e19218dc5ea38db  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-api/31.8.2/lint-api-31.8.2.pom
+4b918f8781563934a7c72faf434c806b09cde3cf41bc0b13782af35e03c600e9  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/31.8.2/lint-checks-31.8.2.jar
+83c8052f99315ddb97e064e42c1782b8dac748cfe887328f3458dabe2ae6432a  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-checks/31.8.2/lint-checks-31.8.2.pom
+ec188c62447a6c7cd781072577b04470d7a8c321de926a95f5c7f92342060fbe  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-gradle/31.8.2/lint-gradle-31.8.2.jar
+b659de6d0fa7fe55bfe9f8fb0e9cad5543e8bf128eaadfe7ca704c151b8d6d99  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-gradle/31.8.2/lint-gradle-31.8.2.pom
 44df53687be1891d86a524d58b1ba74a9d066cc13245db37d9739ed14872f14d  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-model/31.8.2/lint-model-31.8.2.jar
 26b9ec6bf929db074d2cd96f07df93e4f94e74a3ab075711e1f5c9275feb1a67  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-model/31.8.2/lint-model-31.8.2.pom
 5b4f485215ca4d86ef2319fc398b5f2251e62f5446bc5fd0e00653648ddde318  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-typedef-remover/31.8.2/lint-typedef-remover-31.8.2.jar
 5a725750cfb0882ad8f228d69743cf9637fa065da0f71d34c765afb12b16b01c  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint-typedef-remover/31.8.2/lint-typedef-remover-31.8.2.pom
+4797077b5431223b419ad24823233e6c2280e4b5bb9fffaaf35ee13c8f46e709  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint/31.8.2/lint-31.8.2.jar
+e865abe038d3b79120c3295201cbfac30343c60cbeb2daf472ba7e4449ed2a1c  https://dl.google.com/dl/android/maven2/com/android/tools/lint/lint/31.8.2/lint-31.8.2.pom
+ec265a10db9d8c94b48f05975228a0423020081ce599e0bb8cb529b3444e4394  https://dl.google.com/dl/android/maven2/com/android/tools/play-sdk-proto/31.8.2/play-sdk-proto-31.8.2.jar
+d7f09928d90a4b0c63524fadff4716674117bf09574d61c000689a8f4a8529ec  https://dl.google.com/dl/android/maven2/com/android/tools/play-sdk-proto/31.8.2/play-sdk-proto-31.8.2.pom
 f9376c6812f8776a865b5e9a8177c50c27bfc03dbe29c26e46ad2976396cc856  https://dl.google.com/dl/android/maven2/com/android/tools/repository/31.8.2/repository-31.8.2.jar
 7897c2331b343bd0e4b5721c1dac6d1521600ac83818d5a4cf4eb7d355127749  https://dl.google.com/dl/android/maven2/com/android/tools/repository/31.8.2/repository-31.8.2.pom
 bbfcbccb1d63224a2704b1521a8b0293c6a1cdded3920572bfaac9a021a6de86  https://dl.google.com/dl/android/maven2/com/android/tools/sdk-common/31.8.2/sdk-common-31.8.2.jar
@@ -112,6 +128,7 @@ b48b04ddba40e8ac33bf036f06fc43995fc5084bd94bdaace807ce27d3bea3fb  https://repo.m
 19889dbdf1b254b2601a5ee645b8147a974644882297684c798afe5d63d78dfe  https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom
 4248e0882426c615182385d6086c3ef3262e769957189e29306280b85482b833  https://repo.maven.apache.org/maven2/com/google/code/gson/gson-parent/2.10.1/gson-parent-2.10.1.pom
 8acb1f3b72a6f026916ac0735bad9aab0293d527edb7b365327def13a9367b7a  https://repo.maven.apache.org/maven2/com/google/code/gson/gson-parent/2.11.0/gson-parent-2.11.0.pom
+4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593  https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar
 d2b115634f5c085db4b9c9ffc2658e89e231fdbfbe2242121a1cd95d4d948dd7  https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.10.1/gson-2.10.1.pom
 57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b  https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
 c0e547bea998888e6e25c5886a90e762272bc88b5275343dd2c05ded6ca2e360  https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.pom
@@ -120,6 +137,7 @@ c0e547bea998888e6e25c5886a90e762272bc88b5275343dd2c05ded6ca2e360  https://repo.m
 f1dd23f8ae34a8e91366723991ead0d6499d1a3e9163ce550c200b02d76a872b  https://repo.maven.apache.org/maven2/com/google/dagger/dagger/2.28.3/dagger-2.28.3.jar
 265ba959a8e13c3a06133f04b539169c1018daffd4d33f53c453ab4cb386f570  https://repo.maven.apache.org/maven2/com/google/dagger/dagger/2.28.3/dagger-2.28.3.pom
 0261ca01f2d2e9ac2ae2ece75d42c56323b385fb294b6bc943f62ef4e92ddf08  https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.11.0/error_prone_annotations-2.11.0.pom
+9e6814cb71816988a4fd1b07a993a8f21bb7058d522c162b1de849e19bea54ae  https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.18.0/error_prone_annotations-2.18.0.jar
 920135797dcca5917b5a5c017642a58d340a4cd1bcd12f56f892a5663bd7bddc  https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.18.0/error_prone_annotations-2.18.0.pom
 24c923372c58e35d0b9f16a028929bb9aedc77521867c274f2bd0735df5ba1f5  https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.27.0/error_prone_annotations-2.27.0.jar
 4ca5a35d61235e16549ac346d1e34551cdf0fe27e84aa57e03cbeb255ea4e5da  https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.27.0/error_prone_annotations-2.27.0.pom
@@ -170,6 +188,7 @@ b55d3efa9b158f483a30e92c78ccb600f93314733d089eba9b74436f01b314a4  https://repo.m
 056f3a1e144409f21ed16afc26805f58e9a21f3fce1543c42d400719d250c511  https://repo.maven.apache.org/maven2/com/sun/xml/fastinfoset/FastInfoset/1.2.16/FastInfoset-1.2.16.jar
 e147d258ab6e6691f70599a952400e6e6c7558f8c9c028dbe1be23178308e830  https://repo.maven.apache.org/maven2/com/sun/xml/fastinfoset/FastInfoset/1.2.16/FastInfoset-1.2.16.pom
 90582425adc1f40b41362dafb95173931225acaa5e79620d5e6bd52f646292ba  https://repo.maven.apache.org/maven2/com/sun/xml/fastinfoset/fastinfoset-project/1.2.16/fastinfoset-project-1.2.16.pom
+4241dfa94e711d435f29a4604a3e2de5c4aa3c165e23bd066be6fc1fc4309569  https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.10/commons-codec-1.10.jar
 bdb8db7012d112a6e3ea8fdb7c510b300d99eff0819d27dddba9c43397ea4cfb  https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.10/commons-codec-1.10.pom
 e599d5318e97aa48f42136a2927e6dfa4e8881dff0e6c8e3109ddbbff51d7b7d  https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.11/commons-codec-1.11.jar
 c1e7140d1dea8fdf3528bc1e3c5444ac0b541297311f45f9806c213ec3ee9a10  https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.11/commons-codec-1.11.pom
@@ -251,6 +270,8 @@ cd313494c670b483ec256972af1698b330e598f807002354eb765479f604b09c  https://repo.m
 2d4b12e18899063abd7c75278b5fa97a3729d80878ceecb6a40d946e9c0d5590  https://repo.maven.apache.org/maven2/org/apache/commons/commons-parent/58/commons-parent-58.pom
 c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar
 f18355af4cf80a8a4ef04ebd742a47e90a7eaf080c725b2095dbc4fc5dbdefb7  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.pom
+c03f813195e7a80e3608d0ddd8da80b21696a4c92a6a2298865bf149071551c7  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.6/httpclient-4.5.6.jar
+7efc1241e73e7fbb268bfd33242d11ebd3ca07061d7d85f2962dc32a0f0b8855  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.6/httpclient-4.5.6.pom
 5bad1de4f101447659f89d089868ccbad64a68cc503d2d65410b51f6904aa061  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcomponents-client/4.5.14/httpcomponents-client-4.5.14.pom
 b042b41f2391edb00d35f7f4e509aed2123648c1d246ce58d0f7b905c9fe1f73  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcomponents-client/4.5.6/httpcomponents-client-4.5.6.pom
 f2d75a2c2d423ad18539bf21656d56f88a4091944a662fcaf159d5ae283db7f7  https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcomponents-core/4.4.16/httpcomponents-core-4.4.16.pom
@@ -272,6 +293,8 @@ ad1382cfcd03bcdd8be13913c02f44fd469d0a76a53cf2caef5be180adc36b23  https://repo.m
 e316255bbfcd9fe50d165314b85abb2b33cb2a66a93c491db648e498a82c2de1  https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.33.0/checker-qual-3.33.0.jar
 e8521d75625d41272c767d262a153ac163cc505b66644a2ef705fa8949ffb4e5  https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.33.0/checker-qual-3.33.0.module
 f55a922027a78fdd8b3ea15a0d8bfe3fec6a5ceac30c86aa8afa4a5b9b0df603  https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.33.0/checker-qual-3.33.0.pom
+c92c92c4b9b183f9981ba7399f36592e5e3ad6f4cdac7101b5a22cc17998d13f  https://repo.maven.apache.org/maven2/org/codehaus/groovy/groovy/3.0.22/groovy-3.0.22.jar
+51b731e5cff121efd6d320f4a801cd616869c5bed4e9c0e353b29060b1d2355f  https://repo.maven.apache.org/maven2/org/codehaus/groovy/groovy/3.0.22/groovy-3.0.22.pom
 9ffe526bf43a6348e9d8b33b9cd6f580a7f5eed0cf055913007eda263de974d0  https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.23/animal-sniffer-annotations-1.23.jar
 5610db06b733641acbc7a0c48a80c40069db627bad043f8c7c8d7afb4f6a3d27  https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.23/animal-sniffer-annotations-1.23.pom
 6b7f054ab86a87f8e2599f35808b0989922e86b6cab13988021cd12640a4b404  https://repo.maven.apache.org/maven2/org/codehaus/mojo/animal-sniffer-parent/1.23/animal-sniffer-parent-1.23.pom
@@ -287,6 +310,8 @@ a79dd002fb038183ff286a2635be2e68c103b87e0e64717d8d44bfd017fd33ea  https://repo.m
 47b23a79fe336b741b82434c6e049d68165256e405e75c10921fd72fa8a65d8d  https://repo.maven.apache.org/maven2/org/jdom/jdom2/2.0.6/jdom2-2.0.6.pom
 ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478  https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.jar
 965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397  https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.pom
+7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05  https://repo.maven.apache.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar
+c9490f655132328df2cfbcfdf743f53fc3916d6c1d10437175a6ca6e3a67771c  https://repo.maven.apache.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.pom
 c5fd725bffab51846bf3c77db1383c60aaaebfe1b7fe2f00d23fe1b7df0a439d  https://repo.maven.apache.org/maven2/org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.jar
 87721cbaa65a3c97d8b1ba9d207840f164c9fe38759fc9ea10ffe26565f8d3e9  https://repo.maven.apache.org/maven2/org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.pom
 257be484f06af3ea02181c956c1f34a84f8993ca986897270a6f64c98270cb82  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.1.20/org.jetbrains.kotlin.android.gradle.plugin-2.1.20.pom
@@ -334,6 +359,8 @@ d4679ce80b04458e5fccbd69b5e314bf1c0c167987e0439546fdfecfb53e3346  https://repo.m
 57905524274a00ae028aaccc27283f6bc5925a934a046c1cc5d06c8ee4d6d5a9  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.pom
 a65166445bb85ef816cde127279fe0017d2b7cc439b3b972390e1b736d64e94c  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/1.9.24/kotlin-reflect-1.9.24.jar
 0a085c30051bd6d4ab765ad5a0c5179c413b35f7418f2883172fbd9ba1abccc9  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/1.9.24/kotlin-reflect-1.9.24.pom
+3ad2fcad0c09ddc0922debab4444d612144b7b465b75a8bb7587e20ddfafd799  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.0.21/kotlin-reflect-2.0.21.jar
+02ab7aeab03c68f40103026e5e9c277360cbc360818a5b2e36b9a3a9d8e8b049  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.0.21/kotlin-reflect-2.0.21.pom
 ae4397fbb3aa2a1ada09290e753bba99a4114548977c3115526b9958f4cb1a04  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-script-runtime/2.1.20/kotlin-script-runtime-2.1.20.jar
 0f83b5a90156c61a6ff109557b2d988e2710ee3fbe9f4a4257a6ea0d8748c3d6  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-script-runtime/2.1.20/kotlin-script-runtime-2.1.20.pom
 5fdbf6ae72237ce335d603eb12c49b09bc9c1a33c0c01f1d62e77ff33663cefb  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-scripting-common/2.1.20/kotlin-scripting-common-2.1.20.jar
@@ -351,6 +378,8 @@ b639ae20d87a815e304ddd20a0e4c4937e13b5fc7a4267b5e15c0e5902298665  https://repo.m
 858b902696da9cf585ab9d98ffc1c2712269828354dfe9107e3711b084a36468  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.jar
 f2e2a6573b5b5265c412d5c581fbf8ea00c62b10b9c92d5674c9e97f2f3335b3  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.module
 b9cead4c222dee90c74f6f013d316a9e50f811a0293313c3351aecb2f7cced5f  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.pom
+f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar
+fcbada4cd2e9f39658293570ef613752331db69fd1dad1cabaa60548403e17da  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.pom
 1bcc74e8ce84e2c25eaafde10f1248349cce3062b6e36978cbeec610db1e930a  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.1.20/kotlin-stdlib-2.1.20.jar
 55d296e45445f6c88699b0896706ea9550af87ad94873dc13b65bebbd5660a6f  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.1.20/kotlin-stdlib-2.1.20.module
 6750e1799ee502077dae5c3d599796f667606f60d35e95cb790448dc7912b40b  https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.1.20/kotlin-stdlib-2.1.20.pom

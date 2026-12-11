@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   android:
-    name: Assemble and inspect the debug APK
+    name: Assemble and inspect debug and unsigned release APKs
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -84,10 +84,10 @@ jobs:
           make android-deps
       - name: Prepare the offline practice ballot
         run: make wasm-practice
-      - name: Build and inspect the practice APK with an empty Gradle home
+      - name: Build and inspect both APKs starting with an empty Gradle home
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/safevote-gradle
         run: |
           mkdir "$GRADLE_USER_HOME"
           java -version
-          make android-apk GRADLE="$RUNNER_TEMP/gradle-8.10.2/bin/gradle"
+          make android-apk android-unsigned-apk GRADLE="$RUNNER_TEMP/gradle-8.10.2/bin/gradle"

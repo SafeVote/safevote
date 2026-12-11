@@ -525,6 +525,7 @@ help:
 	  'make wasm-profile  Profile a signed Format 2 tally' \
 	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
 	  'make android-apk  Build and inspect the offline practice APK with the local Android SDK' \
+	  'make android-unsigned-apk  Assemble and inspect the unsigned Android release before signing' \
 	  'make wasm-practice  Build the offline interactive Format 2 practice ballot' \
 	  'make format2-recording-test  Record, replace and recount votes in both browsers' \
 	  'make wasm-draft-device  Build the offline Format 2 private session test' \
@@ -630,7 +631,7 @@ $(RECORDING_GROUPS): build wasm browser-install
 # Acquisition is separate from Gradle. A stale or partial repository must
 # fail verification, never be repaired in place during a build.
 GRADLE ?= gradle
-.PHONY: android-deps android-apk
+.PHONY: android-deps android-apk android-unsigned-apk
 android-deps:
 	@if test -e build/android-maven || test -L build/android-maven; then \
 	  python3 -IB scripts/android_maven.py verify build/android-maven; \
@@ -645,6 +646,14 @@ android-apk: android-deps
 	  -Pandroid.builder.sdkDownload=false "-Pandroid.aapt2FromMavenOverride=$$tools/aapt2" assembleDebug; \
 	set -- ui/kotlin/build/outputs/apk/debug/*.apk; test "$$#" -eq 1; \
 	"$$tools/apksigner" verify "$$1"; python3 tests/check_android.py "$$1" "$$tools/aapt2"
+
+android-unsigned-apk: android-deps
+	@set -eu; tools="$${ANDROID_HOME:?Set ANDROID_HOME to an Android SDK with API 35}/build-tools/35.0.0"; \
+	test -x "$$tools/aapt2" || { echo "Install Android build-tools 35.0.0" >&2; exit 1; }; \
+	"$(GRADLE)" -p ui/kotlin --offline --no-daemon --max-workers=2 --no-build-cache --no-configuration-cache \
+	  -Pandroid.builder.sdkDownload=false "-Pandroid.aapt2FromMavenOverride=$$tools/aapt2" assembleRelease; \
+	set -- ui/kotlin/build/outputs/apk/release/*.apk; test "$$#" -eq 1; \
+	python3 -IB tests/check_android.py --unsigned "$$1" "$$tools/aapt2"
 
 .PHONY: wasm-practice wasm-practice-test
 wasm-practice: node_modules/.safevote-stamp build/wasm/draft.wasm

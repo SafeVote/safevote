@@ -39,7 +39,7 @@ xcrun simctl launch booted org.safevote.practice
 
 **Android.** Set `ANDROID_HOME` to an SDK with API 35 and build-tools 35.0.0. Use JDK 17 and [Gradle 8.10.2](kotlin/gradle.sha256). Run `make android-apk` from the repository root. If Gradle is outside your path, append `GRADLE=/absolute/path/to/gradle`. This builds the page, assembles the app, checks the debug signature and compares the embedded page with the original. Install the APK from `ui/kotlin/build/outputs/apk/debug/` on a device or emulator with a current Android WebView.
 
-On first use, `make android-deps` downloads about 204 MB into `build/android-maven/`. The APK target calls it for you. [The inventory](kotlin/maven.sha256) pins every plugin, library and metadata file. For Maven Central artifacts the [collector](../scripts/android_maven.py) tries [Google’s mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror) first. A digest mismatch stops collection. Gradle verifies the complete directory before loading plugins and resolves dependencies offline. A changed inventory needs a fresh directory. Move the old one aside before collecting again.
+On first use, `make android-deps` downloads about 315 MB into `build/android-maven/`. Both APK targets call it for you. [The inventory](kotlin/maven.sha256) pins every plugin, library and metadata file. For Maven Central artifacts the [collector](../scripts/android_maven.py) tries [Google’s mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror) first. A digest mismatch stops collection. Gradle verifies the complete directory before loading plugins and resolves dependencies offline. A changed inventory needs a fresh directory. Move the old one aside before collecting again.
 
 To build from a separately retained Maven copy, run `python3 -IB scripts/android_maven.py stage /path/to/maven build/android-maven` before the first build. The SDK, JDK, Gradle and inputs for `make wasm-practice` must also be available. The [Android workflow](../.github/workflows/android.yml) prepares the page before launching Gradle with an empty home.
 
@@ -47,21 +47,19 @@ Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the pag
 
 ### Compare two unsigned Android builds
 
-Start with two unsigned APKs from separate clean builds of the same commit,
-variant and toolchain. Keep each original file. The workflow above produces
-a **signed debug APK**. For this comparison, request the unsigned release
-variant before distribution signing. Availability of every release-only
-Gradle dependency in the pinned debug inventory still needs verification.
-
-On each builder, inspect its own unsigned APK against the page from that
-checkout. Pass the actual APK path in place of `practice-unsigned.apk`.
+Use two clean checkouts of the same commit with the same JDK, SDK and
+Gradle versions. From each repository root, build the unsigned release
+with a fresh Gradle home. Supply `GRADLE=/absolute/path/to/gradle` if needed.
 
 ```sh
-python3 -IB tests/check_android.py practice-unsigned.apk "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+GRADLE_USER_HOME=$(mktemp -d) make android-unsigned-apk
 ```
 
-After both inspections pass, compare the two original files offline. Only
-Python 3 is needed for this step.
+This runs `assembleRelease` with release lint enabled, checks for signing
+markers and inspects the package and its embedded ballot. Keep the original
+`ui/kotlin/build/outputs/apk/release/SafeVoteDesk-release-unsigned.apk`
+from each builder. Copy them as `first.apk` and `second.apk` to a machine
+with Python 3. Compare them offline before signing.
 
 ```sh
 python3 -IB tests/check_android.py --compare-unsigned first.apk second.apk
@@ -73,7 +71,18 @@ and flags packaging differences even when the extracted contents match.
 It refuses duplicate entries and recognized APK signing blocks or JAR
 signatures. It cannot establish who built a file or authenticate a signed
 distribution. The [Android workflow](../.github/workflows/android.yml)
-tests the comparison on fixtures and builds one signed debug APK.
+tests the comparison on fixtures and inspects both the signed debug APK
+and the unsigned release APK.
+
+**Local packaging check.** Two offline builds of the Android sources at
+`f8b8f92` with the 421-file Maven inventory ran all 45 release tasks,
+including lint, in separate clean directories and Gradle homes on one
+arm64 Mac. Both used Temurin 17, Gradle 8.10.2, SDK 35 and build-tools
+35.0.0. To isolate packaging, both reused the same prebuilt practice page
+(SHA-256 `3d9f32f434d27f245f920324e86c58604e19c696a9f3d4c8b911d72a1672e201`).
+The 15-entry APKs matched byte for byte (4,116,467 bytes, SHA-256
+`27cb9dc020ceaf1af7fe2dcde215b80fd3a299362c259769f40277348b5bdd55`).
+Building the web page independently on two machines remains open.
 
 ## Check opening evidence
 
