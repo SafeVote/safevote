@@ -14,10 +14,10 @@ abbrev Row := List (Bytes × Bytes)
 private def rowShape (width : Nat) (row : Row) : Bool :=
   row.length == width && row.all fun (a,b) => a.size == 512 && b.size == 512
 
-private def foldProduct (xs : List Nat) := xs.foldl mul 1
+def foldProduct (xs : List Nat) := xs.foldl mul 1
 
 /-- Each use follows equality of the two list lengths in reconstruct. -/
-private def weightedProduct (xs exponents : List Nat) : Nat :=
+def weightedProduct (xs exponents : List Nat) : Nat :=
   (xs.zip exponents).foldl (fun acc (x,e) => mul acc (power x e)) 1
 
 /-- Advance both coordinate products for one weighted row. -/
@@ -55,6 +55,27 @@ private def element (x : Nat) : Value := .bytes (point x)
 def columnElement (input challenge base response shuffled : Nat) : Value :=
   element (mul (twoPowers input challenge base response) shuffled)
 
+/-- The public group statements in the t1 and t2 equations. -/
+def sumStatement (commitments generators : List Nat) : Nat :=
+  mul (foldProduct commitments) (power (foldProduct generators) (q - 1))
+
+def endStatement (last initial total : Nat) : Nat :=
+  mul last (power initial ((q - total) % q))
+
+/-- t1 and t2 each have one blinding response on the generator. -/
+def blindingElement (statement challenge response : Nat) : Value :=
+  element (twoPowers statement challenge g response)
+
+/-- t3 uses the same permuted responses as the output columns and the links. -/
+def weightedElement (commitments batch generators permuted : List Nat)
+    (challenge response : Nat) : Value :=
+  columnElement (weightedProduct commitments batch) challenge g response
+    (weightedProduct generators permuted)
+
+/-- One tLink with its predecessor and both row responses. -/
+def linkElement (here previous challenge permuted link : Nat) : Value :=
+  columnElement here challenge previous permuted (power g link)
+
 /-- Output order is t1, t2, t3, the ordered pairs t4, and the chain links.
     Responses use mask minus challenge times witness; their factors multiply
     the public challenge powers directly. The only inverse exponents occur in
@@ -79,20 +100,16 @@ def reconstruct (input output : List Row) (key : Bytes) (generators : List Bytes
   let cs := proof.permutation.map num
   let permuted := proof.permuted.map num
   let initial := num h0
-  let sumStatement := mul (foldProduct cs) (power (foldProduct hs) (q - 1))
   let total := batch.foldl (fun acc u => (acc * u) % q) 1
   let mut previous := initial
   let mut links := #[]
   for d in proof.chain, s in permuted, r in proof.links do
     let here := num d
-    let pair := twoPowers here e previous s
-    links := links.push (element (mul pair (power g (num r))))
+    links := links.push (linkElement here previous e s (num r))
     previous := here
-  let endStatement := mul previous (power initial ((q - total) % q))
-  let t1 := twoPowers sumStatement e g (num proof.sum)
-  let t2 := twoPowers endStatement e g (num proof.product)
-  let t3 := mul (twoPowers (weightedProduct cs batch) e g (num proof.weighted))
-    (weightedProduct hs permuted)
+  let t1 := blindingElement (sumStatement cs hs) e (num proof.sum)
+  let t2 := blindingElement (endStatement previous initial total) e (num proof.product)
+  let t3 := weightedElement cs batch hs permuted e (num proof.weighted)
   let ciphertexts := columnProducts w input batch
   let shuffled := columnProducts w output permuted
   let k := num key
@@ -100,6 +117,6 @@ def reconstruct (input output : List Row) (key : Bytes) (generators : List Bytes
   for (a,b) in ciphertexts, (x,y) in shuffled, response in proof.columns do
     let r := num response
     t4 := t4.push (.array [columnElement a e g r x, columnElement b e k r y])
-  return .array [element t1,element t2,element t3,.array t4.toList,.array links.toList]
+  return .array [t1,t2,t3,.array t4.toList,.array links.toList]
 
 end SafeVote.Format2.ShuffleCommitments
