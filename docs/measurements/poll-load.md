@@ -561,6 +561,41 @@ verification calls. The first count included unrelated concurrent calls.
 The [reissue cases](../../tests/test_reissue.ts) include a return to the
 original credential, changed attachments and competing reasons for refusal.
 
+### Reusing the locked definition and ceremony
+
+The first rows of a verified history contain the key holders’ ceremony.
+Appending a ballot or a credential change leaves those rows intact.
+[Lean proves](../../SafeVote/Format2/DefinitionTimeline.lean) that reusing
+the checked definition and ceremony within this command gives the same
+result as checking both again. Each command still verifies the original
+history and authenticates the new timeline.
+
+On 11 December 2026 we compared two native builds on a shared M5 Max Mac
+with Node 24.24.0. Both already reused the checked account table. The
+second also reused the definition and ceremony. These are median wall
+times in milliseconds, including process startup and transfer.
+
+| Command and history | Before | After |
+| --- | ---: | ---: |
+| Record ballot 1 | 398.86 | 300.22 |
+| Record ballot 2 | 428.87 | 329.50 |
+| Record ballot 4 | 491.41 | 396.32 |
+| Record ballot 8 | 613.26 | 519.68 |
+| Reissue at lock | 370.07 | 277.42 |
+| Reissue after two ballots and two rule changes | 658.15 | 564.86 |
+
+Run `node tests/measure-recording.ts BEFORE AFTER` and
+`node tests/measure-reissue.ts BEFORE AFTER` after `make poll-cli`.
+The [recording samples](recording-ceremony.json) and
+[reissue samples](reissue-ceremony.json) include binary digests.
+Each case used one warm-up pair and four measured pairs with alternating
+order and identical signed input. All 60 replies matched their expected
+results and agreed byte for byte within each case. A separate comparison
+against the build before account reuse for reissue matched all 178 calls
+from the recording and reissue suites, including refusal status and output.
+These short runs measure local commands. The service also waits for
+independent signers, storage and receipts.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

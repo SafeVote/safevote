@@ -10,27 +10,6 @@ authenticate a new witness note on their own nor check its proposed text.
 namespace SafeVote.Format2.DefinitionTimeline
 open Profile
 
-/-- The ceremony consumes only the initial rows determined by the enrolled
-    guardians. A successful replay already had every one of those rows. -/
-private theorem ceremony_append {caps mode pin raw} {d : Definition.Checked caps mode pin raw}
-    {budget : Ceremony.Budget} {rows : List RollPrefix.Row} {bodies : List Bytes}
-    {result : Ceremony.Result}
-    (ok : Ceremony.replay d budget rows bodies = .ok result)
-    (suffix : List RollPrefix.Row) :
-    Ceremony.replay d budget (rows ++ suffix) bodies = .ok result := by
-  let n := d.election.authorities.guardians.length
-  have enough : n * (n + 1) ≤ rows.length := by
-    unfold Ceremony.replay at ok
-    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-    obtain ⟨_, shape, _⟩ := Profile.Checked.bind_ok.mp ok
-    have size := eq_of_beq (Bool.and_eq_true_iff.mp (Profile.Checked.require_ok.mp shape)).1
-    rw [List.length_take] at size
-    exact size ▸ Nat.min_le_right _ _
-  unfold Ceremony.replay at ok ⊢
-  dsimp only [n] at enough
-  simp (config := {zetaHave := true}) only [List.take_append_of_le_length enough]
-  exact ok
-
 /-- Split a verified projection at an already verified prefix. In particular,
     the next row is projected at the original length, not a supplied index. -/
 private theorem project_append {i : Nat} {rows : List RollPrefix.Row} {row : RollPrefix.Row}

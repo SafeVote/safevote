@@ -381,8 +381,9 @@ def Result.epochAt? (r : Result mode) (state : Nat) : Option (Epoch mode) :=
   (r.start :: r.view.successors)[state]?
 
 private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
-    (supplied : Option (List RollPrefix.Row)) (throughCanvass : Bool) :
-    Check (Result mode) := do
+    (supplied : Option (List RollPrefix.Row)) (throughCanvass : Bool)
+    (saved : Option ({e : Epoch mode // e.raw = x.locked ∧ e.pin = pin} × Ceremony.Result) :=
+      none) : Check (Result mode) := do
   require (x.entries.length ≤ 4096 && x.changes.length ≤ 64) "limits.exceeded"
   let rows ← match supplied with
     | none => pure (x.entries.map fun raw => RollPrefix.Row.mk raw none)
@@ -390,7 +391,9 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
       require (rows.length ≤ 4096) "limits.exceeded"
       require (rows.map RollPrefix.Row.raw == x.entries) "invalid-wire"
       pure rows
-  let ⟨start, _, _⟩ ← epoch mode pin x.locked
+  let ⟨start, _, _⟩ ← match saved with
+    | none => epoch mode pin x.locked
+    | some prior => pure prior.1
   let drafts ← DefinitionHistory.verify start.checked x.prior
   let d := start.checked
   let a := d.election.authorities
@@ -399,7 +402,9 @@ private def verifyCore (mode : Definition.Mode) (pin code : Digest) (x : Definit
     Log.mth x.entries == log.checkpoint.root) "log.root"
   -- Enforce exact attachment placement and reject duplicate ids in both profiles.
   let projected ← RollPrefix.project rows
-  let ceremony ← Ceremony.replay d ⟨256,256⟩ rows x.ceremony
+  let ceremony ← match saved with
+    | none => Ceremony.replay d ⟨256,256⟩ rows x.ceremony
+    | some prior => pure prior.2
   let n := a.guardians.length
   require (ceremony.keys.count.toNat == n && ceremony.entries.length == n * (n+1))
     "ceremony.incomplete"
@@ -428,6 +433,16 @@ def verify (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Inpu
 def verifyRows (mode : Definition.Mode) (pin code : Digest) (x : DefinitionWire.Input)
     (rows : List RollPrefix.Row) (throughCanvass : Bool := false) : Check (Result mode) :=
   verifyCore mode pin code x (some rows) throughCanvass
+
+private theorem verifyCore_saved {pin code : Digest} {x : DefinitionWire.Input}
+    {rows : List RollPrefix.Row} {start : {e : Epoch mode // e.raw = x.locked ∧ e.pin = pin}}
+    {ceremony : Ceremony.Result}
+    (locked : epoch mode pin x.locked = .ok start)
+    (replay : Ceremony.replay start.val.checked ⟨256,256⟩ rows x.ceremony = .ok ceremony) :
+    verifyCore mode pin code x (some rows) false (some (start, ceremony)) =
+      verifyRows mode pin code x rows false := by
+  unfold verifyRows verifyCore
+  simp only [locked, Bind.bind, Except.bind, Pure.pure, Except.pure, replay]
 
 /-- The same locked authorities authenticate the supplied note and the
     actual lock slot. The election code recomputed from the original pin,
@@ -535,6 +550,63 @@ theorem replay_facts {pin code : Digest} {x : DefinitionWire.Input}
     rw [position]
     exact scanned
   next => cases ok
+
+/-- The ceremony consumes only the initial rows determined by the enrolled
+    guardians. A successful replay already had every one of those rows. -/
+theorem ceremony_append {caps mode pin raw} {d : Definition.Checked caps mode pin raw}
+    {budget : Ceremony.Budget} {rows : List RollPrefix.Row} {bodies : List Bytes}
+    {result : Ceremony.Result}
+    (ok : Ceremony.replay d budget rows bodies = .ok result)
+    (suffix : List RollPrefix.Row) :
+    Ceremony.replay d budget (rows ++ suffix) bodies = .ok result := by
+  let n := d.election.authorities.guardians.length
+  have enough : n * (n + 1) ≤ rows.length := by
+    unfold Ceremony.replay at ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, shape, _⟩ := Profile.Checked.bind_ok.mp ok
+    have size := eq_of_beq (Bool.and_eq_true_iff.mp (Profile.Checked.require_ok.mp shape)).1
+    rw [List.length_take] at size
+    exact size ▸ Nat.min_le_right _ _
+  unfold Ceremony.replay at ok ⊢
+  dsimp only [n] at enough
+  simp (config := {zetaHave := true}) only [List.take_append_of_le_length enough]
+  exact ok
+
+/-- Reuse only the locked definition and ceremony of a verified test
+    prefix. The caller supplies the extended packet, never a new choice
+    of key or a digest proxy for the original bytes. -/
+def verifyAppend {pin code : Digest} {old : DefinitionWire.Input} {prior : List RollPrefix.Row}
+    (r : Result .test) (x : DefinitionWire.Input) (rows : List RollPrefix.Row)
+    (verified : verifyRows .test pin code old prior false = .ok r)
+    (locked : x.locked = old.locked) (_bodies : x.ceremony = old.ceremony)
+    (_extension : ∃ row, rows = prior ++ [row]) : Check (Result .test) :=
+  let pins := verifyRows_pins verified
+  let start := (⟨r.start, pins.locked.trans locked.symm, pins.pin⟩ :
+    {e : Epoch .test // e.raw = x.locked ∧ e.pin = pin})
+  verifyCore .test pin code x (some rows) false (some (start, r.ceremony))
+
+/-- Exact equality includes refusals. Bounds, prior definitions, note,
+    root, quorum, duplicate IDs, attachment positions, election lock and
+    the complete amendment scan are still checked on the new packet. -/
+theorem verifyAppend_eq {pin code : Digest} {old : DefinitionWire.Input}
+    {prior : List RollPrefix.Row} (r : Result .test) (x : DefinitionWire.Input)
+    (rows : List RollPrefix.Row) (verified : verifyRows .test pin code old prior false = .ok r)
+    (locked : x.locked = old.locked) (bodies : x.ceremony = old.ceremony)
+    (extension : ∃ row, rows = prior ++ [row]) :
+    verifyAppend r x rows verified locked bodies extension =
+      verifyRows .test pin code x rows false := by
+  obtain ⟨⟨start, read, same⟩, _, ceremony, _⟩ := replay_facts verified
+  unfold verifyAppend
+  apply verifyCore_saved
+  · have transport (raw : Bytes) (eq : raw = old.locked)
+        (h : r.start.raw = raw ∧ r.start.pin = pin) :
+        epoch .test pin raw = .ok ⟨r.start, h⟩ := by
+      subst raw
+      exact read.trans (congrArg Except.ok (Subtype.ext same))
+    exact transport _ locked _
+  · obtain ⟨row, rfl⟩ := extension
+    rw [bodies]
+    exact ceremony_append ceremony [row]
 
 -- The last epoch and the lengths of the two scanned lists follow from
 -- the authenticated definition trace, including a lock at state zero.

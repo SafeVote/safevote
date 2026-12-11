@@ -132,7 +132,7 @@ def afterReplacement (c : Candidate v raw credential) (note : Bytes)
     (verified : AdmissionReport.verify .test pin code x = .ok v)
     (accepted : validate v raw credential = .ok c) :
     Recording.Replay pin code (extend c note) :=
-  Recording.withTimeline fun later bounded checked =>
+  Recording.withTimeline v rfl rfl ⟨_, rfl⟩ fun later bounded checked =>
     have stable := DefinitionTimeline.reissue_same_rules v c.entry raw credential note checked
     AdmissionAppend.assemble v later (v.changes ++ [c.signed.change]) c.update.table v.receipts
       verified bounded checked stable.1.start stable.2.1
