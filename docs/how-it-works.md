@@ -19,15 +19,17 @@ Suppose you choose **Yes**. Before you send it, you can read the question again 
 
 When you seal the ballot, your browser encrypts your answer. It also creates a proof that you followed the rules. For the library vote, the proof lets anyone check that you picked at most one answer while the choice itself stays encrypted.
 
-You sign the sealed ballot with your voting key. The signature lets the election office check that the ballot came from an enrolled key and arrived unchanged.
+You sign the sealed ballot with your voting key. In the [full test poll](../ui/format2-voter/README.md#sign-with-the-local-poll-terminal), you compare the signing request’s fingerprint (SHA-256) on the voter page and the signing terminal. Approve only if they match. The signature lets anyone check that the ballot came from an enrolled key and arrived unchanged.
 
 <a id="3-save-evidence-that-the-poll-recorded-your-ballot"></a>
 
 ## Your receipt takes you back to your ballot
 
-The election keeps an ordered list of the sealed ballots it receives. Witnesses sign a summary of that list as it grows. Your browser checks their signatures and finds your ballot on the list. That’s when you see **Save receipt**.
+The election record lists accepted ballots and other events, such as changes of voting key, in order. Witnesses sign a summary as the record grows. Your browser checks the signatures and looks for your exact signed ballot at the expected position. When it finds a match, you can choose **Save receipt**.
 
-The receipt carries a unique tracking code for that ballot. Keep it until the results come in.
+Save the receipt for your own check after voting closes. Keep it private.
+
+**Lost your connection before you got a receipt?** On the voter page, choose [**Check the record**](../ui/format2-voter/README.md#if-you-lose-your-connection). Your browser can find the saved ballot and offer the receipt without sending the ballot again.
 
 <a id="4-see-why-two-receipts-can-lead-to-one-vote"></a>
 
@@ -62,7 +64,7 @@ The signed election record contains the evidence for every step of the count. Yo
 
 ## Try both receipts yourself
 
-The [sample election](../examples/sv2/rehearsal/) has just one voter, so you can tell at a glance whether the result adds up. Once you have the files and the [offline checker](../ui/receipt/README.md), you can disconnect from the internet.
+The [sample election](../examples/sv2/rehearsal/) has two recorded ballots and one counted vote, so you can tell at a glance whether the result adds up. Once you have the files and the [offline checker](../ui/receipt/README.md), you can disconnect from the internet.
 
 1. Open the checker. Enter the two codes from `definition.txt` and `election.txt`. Together they identify the election and its rules.
 2. Select `record.svt` and `receipt-1.json`. Choose **Check my receipt**.

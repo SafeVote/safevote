@@ -4,7 +4,11 @@
 
 Your receipt gives you a tracking code. The signed record tells you [which ballots counted](spec/tally-wire.md#check-which-ballots-counted). You can check both on your own computer without uploading either file.
 
-**Did submission stop before you got a receipt?** [Check the record on the voter page](../ui/format2-voter/README.md#if-you-lose-your-connection) with the original assignment and browser profile. If you also have a separately obtained witnessed voting history (`.sva`), you can [compare the two histories locally](../ui/format2-voter/README.md#compare-another-record) when the first check can’t confirm the saved ballot. If the records disagree, select **Keep both records** and **Save the first record**. Keep it with the file you supplied and make a private note of both findings and the first difference. On the review screen, tell the organizer what you see before selecting **Close and keep my saved ballot**. This comparison issues no receipt. The offline checker below requires one.
+**Lost the reply before you got a receipt?** Keep your browser’s site data. Return to the same voter site and browser profile, enter your original code and reopen the assignment. Choose [**Check the record**](../ui/format2-voter/README.md#if-you-lose-your-connection). If your exact signed ballot appears at the expected position, you can save your receipt without resending your ballot.
+
+If the first record verifies but doesn’t confirm your ballot, you can [compare it locally with a separately obtained voting history](../ui/format2-voter/README.md#compare-another-record) (`.sva`). Even an exact match in that file opens a review without issuing a receipt. The offline checker below requires one.
+
+If you see **The signed records disagree**, open **Keep both records** and select **Save the first record**. Keep both files private and note their sources, both findings and the first differing position. Tell the organizer what you see before selecting **Close and keep my saved ballot**.
 
 ## Check a Format 2 receipt
 
@@ -20,7 +24,7 @@ The checker recounts the election and looks for your tracking code and ballot re
 | --- | --- |
 | **Your ballot counted** | This ballot contributed to the result. The receipt itself doesn’t show your choice. |
 | **Recorded, but not counted** | The checker found your ballot. If you voted again, check the later receipt. If you expected this ballot to count, ask the organizer why it was excluded. |
-| **Tracker not found** | The record passed verification, but your tracker is missing. Keep both files and ask the organizer to investigate privately. The missing tracker alone can’t tell you whether a later ballot replaced yours. |
+| **Tracker not found** | A recorded ballot should still appear after a replacement. Keep the receipt and verified record and ask the organizer to investigate privately. |
 | **Receipt does not match** | Check that the receipt, codes and record belong to the same election. The codes or ballot revision may differ. |
 | **Record not verified** or **Could not complete the check** | No ballot status is available. Check both codes, try again with a complete copy of the record and keep the failed copy too. |
 

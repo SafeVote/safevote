@@ -103,7 +103,7 @@ The [SQLite supervisor test](../tests/test_poll_recording.ts) and [PostgreSQL cu
 
 ### Export a retained voting history
 
-A custodian can give a reviewer the signed voting history without handing over the database. The [export command](../scripts/export-history.ts) runs offline from the checkout. It needs the definition digest and election code obtained at approval, the original opening file and a stopped copy of the retained journal. It works for either poll backend. It needs no primary database, signing key, voter assignment or receipt.
+A custodian can give a reviewer the signed voting history without handing over the database. The [export command](../scripts/export-history.ts) runs offline from the checkout. It needs the definition digest and election code obtained at approval, the original opening file and the retained journal. By default it inspects a stopped copy. It works for either poll backend. It needs no primary database, signing key, voter assignment or receipt.
 
 Stop writers to the copy and keep the journal and any sidecars intact. Use the original `admissions.sva` as `OPENING` and the separately held `prefix.sqlite` as `RETAINED`. Put the output in a new private directory on a filesystem with hard links.
 
@@ -114,6 +114,15 @@ node scripts/export-history.ts "$DEFINITION" "$ELECTION" "$OPENING" "$RETAINED" 
 ```
 
 The [read-only replay](../remote/format2/prefix.ts) checks the exact first packet, including its witness note, against the approved opening. Lean authenticates the opening and each extension. The command writes the last verified SVA1 packet to a new owner-only file. It refuses a changed opening, an invalid chain, pending SQLite sidecars or an existing output. Keep the original journal for investigation if a check fails.
+
+**Collect a copy during voting.** An observer can also collect a history at agreed intervals while the poll continues. On the machine holding the live journal, use the active `prefix.sqlite` with its original sidecars. Keep the approved opening and pins separate from the journal. Use a new private output directory for each collection.
+
+```sh
+OUT=$(mktemp -d)
+node scripts/export-history.ts --live "$DEFINITION" "$ELECTION" "$OPENING" "$RETAINED" "$OUT/history.sva"
+```
+
+This mode opens SQLite read-only under its normal locking rules. It checks only committed entries. If a writer commits during replay, collection stops and the observer can try again. The observer never needs a voter’s tracker. Use the default stopped-copy check for a backup or investigation, even if an unexpected sidecar prevents export.
 
 Provide only `history.sva` through a separately authenticated channel. Record where the copy came from and when it was obtained. A voter can [compare it on their device](../ui/format2-voter/README.md#compare-another-record). This export covers voting entries and can be made before the count. It does not certify the latest checkpoint, the freeze or a tally. Running it on the same operator’s copy exercises the file exchange. Independent corroboration requires separate custody.
 

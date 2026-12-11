@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { checkPendingPair } from "../clients/typescript/safevote.ts";
-import { openPrefix } from "../remote/format2/prefix.ts";
+import { collectLiveHistory, openPrefix } from "../remote/format2/prefix.ts";
 import { frame, verifyHead } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
@@ -42,7 +42,8 @@ const opening = "approved #1.sva";
 const retained = "separate #2.sqlite";
 const output = "independent copy.sva";
 const args = [definition, election, opening, retained, output];
-const usage = "Usage: node scripts/export-history.ts DEFINITION ELECTION OPENING RETAINED OUTPUT\n";
+const usage =
+  "Usage: node scripts/export-history.ts [--live] DEFINITION ELECTION OPENING RETAINED OUTPUT\n";
 const failure = "Could not export voting history.\n";
 const success = "Wrote verified voting history.\n";
 
@@ -86,7 +87,34 @@ try {
   const store = await openPrefix(file(retained), pins, initial);
   try {
     await store.retain(draft.evidence);
+    // The live reader sees only committed bytes. The ordinary forensic
+    // export must still refuse the sidecar of this in-flight transaction.
+    const writer = new DatabaseSync(file(retained));
+    try {
+      writer.exec("BEGIN IMMEDIATE; DELETE FROM prefix WHERE size=12");
+      assert(lstatSync(file(retained + "-journal")).isFile());
+      run(args);
+      run(["--live", ...args], 0);
+      assert(readFileSync(file(output)).equals(draft.evidence));
+      assert(writer.isTransaction);
+      writer.exec("ROLLBACK");
+      // The first row is already in Lean when the other connection commits.
+      // Rewrite the same schema version so every signed row stays valid.
+      const collecting = collectLiveHistory(file(retained), pins, initial);
+      assert.equal(writer.prepare("PRAGMA user_version").get()?.["user_version"], 1);
+      writer.exec("PRAGMA user_version=1");
+      await assert.rejects(collecting, { message: "stale-prefix" });
+    } finally {
+      writer.close();
+    }
     await store.retain(valid);
+    run(["--live", ...args]); // The first collection cannot be overwritten.
+    assert(readFileSync(file(output)).equals(draft.evidence));
+    rmSync(file(output));
+    run(["--live", ...args], 0);
+    assert(readFileSync(file(output)).equals(valid));
+    assert.equal(lstatSync(file(output)).mode & 0o777, 0o600);
+    rmSync(file(output));
   } finally {
     store.close();
   }
@@ -158,6 +186,11 @@ try {
   assert.deepEqual(await verifyHead(pins, alternate), await verifyHead(pins, initial));
   writeFileSync(file("same root"), alternate, { mode: 0o600 });
   run(args.with(2, "same root"));
+  run(["--live", ...args.with(2, "same root")]);
+  run(["--live", ...args.with(1, definition)]);
+  run(["--live", ...args.with(3, "linked copy")]);
+  run(["--live", ...args.with(4, retained + "-wal")]);
+  run(["--live", "--live", ...args], 2);
 
   // A valid tip cannot hide a damaged link earlier in the retained chain.
   const damaged = "damaged.sqlite";
@@ -169,6 +202,7 @@ try {
     db.close();
   }
   run(args.with(3, damaged));
+  run(["--live", ...args.with(3, damaged)]);
   truncateSync(file(damaged), 256);
   run(args.with(3, damaged));
   chmodSync(file(retained), 0o640);

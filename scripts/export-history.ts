@@ -1,4 +1,4 @@
-// Export only the witnessed SVA1 tip of a stopped, independently held journal.
+// Export only the witnessed SVA1 tip from the retention journal.
 // Verifying the chain cannot establish that this copy is the latest one.
 import { randomUUID } from "node:crypto";
 import {
@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { readRetainedSnapshot } from "../remote/format2/prefix.ts";
+import { collectLiveHistory, readRetainedSnapshot } from "../remote/format2/prefix.ts";
 import { historyLimit } from "../remote/format2/prefix-delta.ts";
 import { readBoundedFile } from "./read-bounded-file.ts";
 
@@ -26,7 +26,7 @@ function publish(output: string, retained: string, history: Buffer) {
   const target = join(directory, basename(output));
   const database = realpathSync(retained);
   // Avoid creating sidecars even through directory aliases or a
-  // case-insensitive spelling of the stopped database's name.
+  // case-insensitive spelling of the database's name.
   const source = lstatSync(dirname(database));
   const name = basename(output).normalize().toLowerCase();
   const base = basename(database).normalize().toLowerCase();
@@ -62,6 +62,8 @@ function fail() {
 }
 
 const args = process.argv.slice(2);
+const live = args[0] === "--live";
+if (live) args.shift();
 const [definition, election, opening, retained, output] = args;
 const pin = /^[0-9a-f]{64}$/;
 if (
@@ -75,13 +77,16 @@ if (
   !output
 ) {
   console.error(
-    "Usage: node scripts/export-history.ts DEFINITION ELECTION OPENING RETAINED OUTPUT",
+    "Usage: node scripts/export-history.ts [--live] DEFINITION ELECTION OPENING RETAINED OUTPUT",
   );
   process.exitCode = 2;
 } else {
   try {
     const initial = readBoundedFile(opening, historyLimit);
-    const { history } = await readRetainedSnapshot(retained, { definition, election }, initial);
+    const pins = { definition, election };
+    const history = live
+      ? await collectLiveHistory(retained, pins, initial)
+      : (await readRetainedSnapshot(retained, pins, initial)).history;
     publish(output, retained, history);
     process.stdout.once("error", fail);
     console.log("Wrote verified voting history.");

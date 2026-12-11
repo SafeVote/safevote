@@ -46,15 +46,15 @@ A message about voting hours can’t tell you whether an earlier attempt arrived
 
 If **Check the record** verifies a history but can’t confirm your exact ballot, you can choose **Compare another record (optional)**. Select a witnessed voting history (`.sva`) for this election that you obtained separately. The comparison stays on your device.
 
-The first record comes from the voting service. The second comes from your file. They can match, one can extend the other, or they can disagree. If you see **First difference**, note the number before leaving the screen. Positions start at zero. A disagreement stops further file selection on this screen.
+The page shows what each record says about your ballot. The first comes from the voting service and the second from your file. Their entries can match, or one record can continue where the other ends. If entries at the same position differ, you’ll see **The signed records disagree**. Note the first differing position before leaving the screen. Positions start at zero. A disagreement stops further file selection on this screen.
 
-To keep both sides of a disagreement, open **Keep both records** and select **Save the first record** before you leave. Store `disputed-history.sva` privately with the second file you chose. Keep track of where each came from. The download contains the voting service’s signed record, with no assignment or extra ballot data.
+To keep both sides of a disagreement, open **Keep both records** and select **Save the first record** before you leave. Store `disputed-history.sva` privately with the second file you chose. Keep track of where each came from. These records may identify your ballot.
 
-A failed file check leaves the earlier finding visible. A successful comparison opens the review screen and keeps your saved ballot, even if the second file contains an exact match. It won’t send a ballot or issue a receipt. The check can’t tell whether the sources are independent or which record is current.
+If a file check fails, the earlier finding stays visible and you can try again. A successful comparison opens the review screen and keeps your saved ballot, even if the second file contains an exact match. You can’t resend a ballot or get a receipt from that screen. The check can’t tell whether the sources are independent or which record is current.
 
 ### If your saved ballot needs review
 
-If another entry took the expected position, SafeVote also checks the rest of that record for these findings.
+You’ll see this screen after a successful comparison or if the first check finds a problem below. Each finding applies only to the record it describes.
 
 - **Your tracker appears.** The same tracker can appear later or with a different signature. SafeVote can’t confirm your exact signed ballot at the expected position.
 - **A different ballot used your ballot number.** Your saved ballot can’t be added to this record, even as more entries arrive. Your ballot number counts ballots for your account. The position counts entries across the entire election.
@@ -68,11 +68,11 @@ Only the [final record](../receipt/README.md) can show whether your ballot count
 
 Keep the terminal beside the voter page. For the first voter, type `primary` followed by a space and the full request path. Keep any spaces in the path and omit quotation marks. Compare the terminal digest with the one on the page. If they match, type `sign` and use the signature file at the printed path.
 
-Use `second` for the second voter or `replacement` for a replacement ballot. While voting is open, enter the active device name alone to see its assignment path and original code again.
+Use `second` for the second voter. After the registrar replaces the first voter’s key, use `replacement` with the new assignment. The old and new devices can’t sign each other’s requests. While voting is open, enter the active device name alone to see its assignment path and original code again.
 
 ## Privacy and recovery
 
-Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. Your signing key stays on the [signing device](../../remote/format2/device-child.ts).
+Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. In the local poll, each [signing device](../../remote/format2/device-child.ts) runs as a separate process on the organizer’s computer. Your key stays in that process. The organizer’s `quit` command shuts down the signing devices.
 
 Someone who replaces both the file and its code can pass the assignment check. The assignment check alone cannot confirm who delivered the file, who you are or whether you’re eligible. The [signer’s digest](../../scripts/dev/file-signer.ts) identifies the request bytes. It cannot tell you how the device interpreted your choice.
 

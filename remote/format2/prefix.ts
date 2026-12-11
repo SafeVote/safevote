@@ -79,6 +79,17 @@ export function readRetainedSnapshot(
   return connect(path, pins, undefined, "snapshot", { expectedOpening });
 }
 
+/** Collect an anchored copy from the running journal without taking the poll
+ * lock. A commit during verification makes the caller start a new collection. */
+export async function collectLiveHistory(
+  path: string,
+  pins: Pins,
+  expectedOpening: Buffer,
+): Promise<Buffer> {
+  const snapshot = await connect(path, pins, undefined, "live", { expectedOpening });
+  return snapshot.history;
+}
+
 function digest(history: Buffer) {
   return createHash("sha256").update(history).digest("hex");
 }
@@ -87,7 +98,7 @@ function connect(
   path: string,
   pins: Pins,
   opening: undefined,
-  mode: "snapshot",
+  mode: "snapshot" | "live",
   options: { expectedOpening: Buffer | undefined },
 ): Promise<RetainedSnapshot>;
 function connect(
@@ -101,7 +112,7 @@ async function connect(
   path: string,
   pins: Pins,
   opening: Buffer | undefined,
-  mode: "read" | "write" | "snapshot",
+  mode: "read" | "write" | "snapshot" | "live",
   options: { expectedOpening?: Buffer | undefined; maxBytes?: number } = {},
 ): Promise<PrefixStore | RetainedSnapshot> {
   const { expectedOpening, maxBytes = storageLimit } = options;
@@ -294,7 +305,10 @@ async function connect(
         // snapshot so a concurrent freeze cannot look like corruption.
         db.exec("BEGIN");
         try {
-          if (start !== revision() || cached !== known) continue;
+          if (start !== revision() || cached !== known) {
+            if (mode === "live") throw Error("stale-prefix");
+            continue;
+          }
           if (!found || !prior) throw Error("invalid-prefix");
           checkClock();
           const frozen = schema.get()?.user_version === format + 2;
@@ -320,7 +334,7 @@ async function connect(
       }
     }
     const initialTip = await tip();
-    if (guard) {
+    if (mode === "snapshot" || mode === "live") {
       // Only this caller can access the private connection. The first tip
       // read checked both the clock and freeze marker in one transaction.
       const { size, root, history, frozen } = initialTip;
@@ -331,7 +345,8 @@ async function connect(
         frozen,
         high: scheduled ? seenHigh : null,
       };
-      guard.check();
+      checkFile();
+      guard?.check();
       db.close();
       return snapshot;
     }
