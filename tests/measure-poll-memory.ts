@@ -1,5 +1,7 @@
 // Test harness only. The driver and supervisor share the host monotonic clock.
 // A memory.current read measures the entire poll cgroup, including rival casts.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { fieldsOf, item, itemsOf } from "./helpers.ts";
 
@@ -87,4 +89,40 @@ export function checkSlotMemory(raw: unknown, peak: number): void {
     total += samples;
   }
   assert(total <= maxSlotSamples);
+}
+
+// One snapshot per sample. Summing separate per-child high-water marks
+// would report processes that may never have been resident together.
+export async function sampleProcessMemory(
+  pid: number,
+  postgres: number | undefined,
+  devices: boolean,
+): Promise<{
+  poll: { bytes: number; processes: number };
+  database: { bytes: number; processes: number } | undefined;
+  combined: number;
+}> {
+  const { stdout } = await promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,rss="]);
+  const children = new Map<number, number[]>();
+  const rss = new Map<number, number>();
+  for (const line of stdout.trim().split("\n")) {
+    const [id, parent, kib] = line.trim().split(/\s+/).map(Number);
+    if (!id || parent === undefined || kib === undefined) continue;
+    children.set(parent, [...(children.get(parent) ?? []), id]);
+    rss.set(id, kib * 1024);
+  }
+  function tree(root: number) {
+    const processes = [root];
+    let bytes = 0;
+    for (const id of processes) {
+      bytes += rss.get(id) ?? 0;
+      processes.push(...(children.get(id) ?? []));
+    }
+    assert(bytes > 0, "Process tree unavailable");
+    return { bytes, processes: processes.length };
+  }
+  const poll = tree(pid);
+  if (devices) assert(poll.processes >= 4, "Expected supervisor and three idle devices");
+  const database = postgres ? tree(postgres) : undefined;
+  return { poll, database, combined: poll.bytes + (database ? database.bytes : 0) };
 }

@@ -11,14 +11,13 @@
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
 // Keep HTTP clients, public checks and the RSS sampler outside the timed tree.
 import assert from "node:assert/strict";
-import { execFile, execFileSync, fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { hash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { availableParallelism, release } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import { propose, verifyHead, type Head } from "../remote/format2/recording.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { holderVerify } from "../scripts/dev/holder-verify.ts";
@@ -27,41 +26,17 @@ import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
 import { checkedPreparations } from "./measure-poll-mixed.ts";
-import { collectSlotMemory, type MemoryRead } from "./measure-poll-memory.ts";
+import {
+  collectSlotMemory,
+  sampleProcessMemory as memory,
+  type MemoryRead,
+} from "./measure-poll-memory.ts";
 import { admissionDiagnostic } from "./measure-poll-slots.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
 const round = (x: number) => Math.round(x * 100) / 100;
 const binaryDigest = () => hash("sha256", readFileSync(".lake/build/bin/safevote"));
-
-// One snapshot per sample. Summing separate per-child high-water marks
-// would report processes that may never have been resident together.
-async function memory(pid: number, postgres: number | undefined, devices: boolean) {
-  const { stdout } = await promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,rss="]);
-  const children = new Map<number, number[]>();
-  const rss = new Map<number, number>();
-  for (const line of stdout.trim().split("\n")) {
-    const [id, parent, kib] = line.trim().split(/\s+/).map(Number);
-    if (!id || parent === undefined || kib === undefined) continue;
-    children.set(parent, [...(children.get(parent) ?? []), id]);
-    rss.set(id, kib * 1024);
-  }
-  function tree(root: number) {
-    const processes = [root];
-    let bytes = 0;
-    for (const id of processes) {
-      bytes += rss.get(id) ?? 0;
-      processes.push(...(children.get(id) ?? []));
-    }
-    assert(bytes > 0, "Process tree unavailable");
-    return { bytes, processes: processes.length };
-  }
-  const poll = tree(pid);
-  if (devices) assert(poll.processes >= 4, "Expected supervisor and three idle devices");
-  const database = postgres ? tree(postgres) : undefined;
-  return { poll, database, combined: poll.bytes + (database ? database.bytes : 0) };
-}
 
 function post(origin: string, cast: boolean, length?: number) {
   const start = performance.now();

@@ -1,0 +1,55 @@
+name: Admission history limits
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  history:
+    name: ${{ matrix.backend }} / ${{ matrix.profile }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
+        profile: [last-counts, extended, reissue]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Build the verifier and fixture tools
+        run: |
+          ./scripts/install-lean.sh
+          export PATH="$HOME/.elan/bin:$PATH"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          make build deploy/node_modules/.safevote-stamp
+      - name: Locate the disposable PostgreSQL server
+        if: matrix.backend == 'postgres'
+        run: |
+          if ! test -x "$(pg_config --bindir)/initdb"; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql
+          fi
+          dir=$(pg_config --bindir)
+          test -x "$dir/initdb"
+          echo "PG_BINDIR=$dir" >> "$GITHUB_ENV"
+      - name: Measure the guarded recording service
+        env:
+          BACKEND: ${{ matrix.backend }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          command=("$(command -v node)" tests/measure-index-history.ts)
+          if [ "$BACKEND" = postgres ]; then command=(/bin/sh deploy/test-postgres.sh tests/measure-index-history.ts); fi
+          sudo -n systemd-run --quiet --wait --collect --pipe \
+            --unit="safevote-load-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$BACKEND" \
+            --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
+            -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver -p RuntimeMaxSec=55min \
+            --setenv="PATH=$PATH" --setenv="HOME=$HOME" --setenv="PG_BINDIR=${PG_BINDIR:-}" \
+            --setenv=SV_LOAD_QUOTA=1 "${command[@]}" "$PROFILE" > "$RUNNER_TEMP/history.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: history-${{ matrix.backend }}-${{ matrix.profile }}
+          path: ${{ runner.temp }}/history.json
+          if-no-files-found: error

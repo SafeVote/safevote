@@ -1430,3 +1430,44 @@ closing and counting, and deployment quotas. The mixed and fixed-rate workloads 
 The distinct-ballot run serializes requests on the latest head. Repeat under deployment limits with larger
 valid histories, many distinct voters and disconnects during committed
 work before sizing a service.
+
+## Admission at the 256-row limit
+
+A witnessed opening uses six ceremony rows and one lock. Each trial fills the
+remaining 249 rows in one signed, two-option contest. The final request uses
+the same guarded SQLite or PostgreSQL recorder, independent checkpoint signer
+and retained archive as the hosted poll.
+
+| Case | Ballots cast by one voter | Revotes | Credential rotations | Closing-time extensions |
+| --- | ---: | ---: | ---: | ---: |
+| Last ballot counts | 249 | 248 | 0 | 0 |
+| Last ballot counts, extended voting hours | 248 | 247 | 0 | 1 |
+| Reissue before each replacement | 125 | 124 | 124 | 0 |
+
+The fixture supplies a signed open history at row 255. For extended hours the
+recorder starts at row 254, installs the co-signed change as row 255 and obtains
+separate activation before admitting the ballot. After row 256 the driver
+checks the voter’s exact receipt on retry, the verifier’s refusal of a divergent
+signed history, the capacity refusal on another eligible submission,
+and the final bytes reconstructed by the stopped archive. The signer call count
+must match the successful admissions. The 256-row limit applies to open
+histories. Closing and tallying require their own rows. The standalone rules
+format accepts up to 64 definition amendments. The hosted schedule currently
+supports one closing-time extension.
+
+To check the signed input separately, run
+`node tests/check-index-trial.ts last-counts`, `extended` or `reissue`
+after `make build`. The native checker verifies the final revision and both
+sides of a signed fork before exercising the refusal at row 257.
+
+Dispatch [Admission history limits](../../.github/workflows/index-history.yml)
+to measure the six combinations in parallel. Each Linux runner records the
+build revision, verifier digest, packet sizes, service process-tree RSS and
+elapsed time for the last cast, its retry and the overflow refusal. PostgreSQL
+gets its own process-tree measurement. The combined peak uses both readings
+from one process table snapshot. Sampling begins after fixture generation and
+guarded-store initialization and continues through stopped archive replay.
+The 150 ms sampling interval can miss short peaks. The cgroup counters include
+a separate lifetime memory peak covering setup. Fixture preparation and that
+lifetime peak use the same two-CPU, 2 GiB poll limits as the other load trials.
+Each job retains its JSON report after all assertions pass.
