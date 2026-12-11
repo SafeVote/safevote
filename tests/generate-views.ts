@@ -14,6 +14,7 @@
 // --mix-opening appends two signed mix stages and both guardian openings to that election.
 // --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
 // --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
+// --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --refusal-sections checks signed SVT1 refusal precedence.
@@ -211,7 +212,8 @@ const districts =
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
-const openUnit = options.length === 1 && options[0] === "--open-unit";
+const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
+const openUnit = substitutedUnit || (options.length === 1 && options[0] === "--open-unit");
 const openPlaintext = options.length === 1 && options[0] === "--open-plaintext";
 const witnessedShuffle =
   openUnit ||
@@ -3017,11 +3019,15 @@ if (extra) {
       const fromPart = (part: Uint8Array, marks: bigint[]) =>
         columns(part, marks).map(({ alpha, beta }): readonly [bigint, bigint] => [alpha, beta]);
       // East cast at row index 9. West's replacement cast at 10 supersedes row index 7.
+      const westMarks = substitutedUnit ? [1n, 0n] : [0n, 1n];
       const selected = openUnit
         ? {
             unit,
             trackers: [third.id, second.id],
-            rows: [fromPart(item(parts, 2), [1n, 0n]), fromPart(item(parts, 1), [0n, 1n])],
+            rows: [
+              fromPart(item(parts, 2), [1n, 0n]),
+              fromPart(item(parts, substitutedUnit ? 0 : 1), westMarks),
+            ],
           }
         : undefined;
       const chain = witnessedShuffle
@@ -3048,7 +3054,7 @@ if (extra) {
         const { encodeRows } = await import("./shuffle-transcript-vector.ts");
         const output = encodeRows(chain.finalRows);
         const reports = chain.finalRows.map((cells, i): Value[] => {
-          const marks = openUnit ? (i === 0 ? [1n, 0n] : [0n, 1n]) : [1n];
+          const marks = openUnit ? (i === 0 ? [1n, 0n] : westMarks) : [1n];
           const textName = item(["B", "C", "A"], i);
           const expected = openUnit ? marks : [...marks, BigInt(textName.charCodeAt(0)) * 256n];
           cells.forEach(([a, b], j) =>
@@ -3097,13 +3103,16 @@ if (extra) {
             hk,
           );
           const prints = fingerprints([...closedStream, ...reportsStream]);
-          const good = countReport([1n, 1n], [], [], prints),
+          // The reports follow the mixed ciphertexts. The homomorphic sum above
+          // always uses the actual counted set, including West's replacement.
+          const openedTotals = [1n + item(westMarks, 0), item(westMarks, 1)];
+          const good = countReport(openedTotals, [], [], prints),
             bad = countReport([2n, 1n], [], [], prints);
           const withSum = [...closedEntries, sum.entry, ...reportedSuffix];
           const crossPrints = fingerprints([...closedStream, ...pairBytes(sum), ...reportsStream]);
-          const cross = countReport([1n, 1n], [], [], crossPrints),
+          const cross = countReport(openedTotals, [], [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
-          const wrongPrint = countReport([1n, 1n], [], [], [["shake256-48", Buffer.alloc(48)]]);
+          const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
           // Fields 0–30 carry the selected ciphertexts, openings and signed reports.
           // Fields 31–35 change placement or totals. At 36–46 the signed sum
           // precedes the shuffle, changing both the open fingerprint and checkpoint.
