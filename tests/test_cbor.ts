@@ -553,9 +553,8 @@ for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
 
 // ---------------------------------------------------------------------------
 // The tool on one input from its standard input, and on requests it cannot read.
-/** The exit status of `safevote-diagnostics cbor` with these arguments and this input, and what it printed. */
-function run(args: string[], input: Uint8Array | string): [number | null, string] {
-  const done = spawnSync(executable, ["cbor", ...args], {
+function diagnostics(args: string[], input: Uint8Array | string): [number | null, string] {
+  const done = spawnSync(executable, args, {
     input,
     encoding: "utf8",
     timeout: 60_000,
@@ -563,6 +562,18 @@ function run(args: string[], input: Uint8Array | string): [number | null, string
   if (done.error) throw done.error;
   assert.equal(done.stderr, "");
   return [done.status, done.stdout];
+}
+
+// Diagnostics must require a subcommand and never dispatch the public tally verifier.
+for (const args of [
+  [],
+  ["verify-tally"],
+  ["verify-tally", "test", "00".repeat(32), "11".repeat(32)],
+])
+  assert.deepEqual(diagnostics(args, ""), [1, "refuse invalid-arguments\n"]);
+
+function run(args: string[], input: Uint8Array | string): [number | null, string] {
+  return diagnostics(["cbor", ...args], input);
 }
 {
   assert.deepEqual(run(["item", "16", "65536"], unhex("8301820203820405")), [
