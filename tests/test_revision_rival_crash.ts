@@ -1,4 +1,4 @@
-// Kill the entire SQLite supervisor, including its private test keys, before
+// Kill the entire poll supervisor, including its private test keys, before
 // the recorder receives the checkpoint. A restart has only public keys.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,13 +7,12 @@ import { mkdtempSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import type { Slot } from "../remote/format2/persistence.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
-import { checkRecording, verifyHead } from "../remote/format2/recording.ts";
+import { checkRecording, verifyHead, type Pins } from "../remote/format2/recording.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { statement } from "../remote/sqlite.ts";
-import { openPollRecording } from "../scripts/dev/poll-recording.ts";
+import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { revisionPackets, visible } from "../specs/mbt/revision-rival-runner.ts";
 import { definitionLines } from "./definition-fixture.ts";
@@ -22,12 +21,17 @@ import { item } from "./helpers.ts";
 
 type Cut = "intake" | "witness" | "assembled";
 
+interface Primary extends PollBackend {
+  observe(pins: Pins): Promise<{ slots: Slot[]; histories: Uint8Array[] }>;
+  close(): void | Promise<void>;
+}
+
 function stop(): never {
   process.kill(process.pid, "SIGKILL");
   assert.fail("supervisor survived termination");
 }
 
-async function writer(folder: string, cut: Cut) {
+async function writer(folder: string, cut: Cut, backend: PollBackend) {
   const { intake, witness, voting, canvass, signedAt, fields, opening, pins, initial, a, b, head } =
     await guardedRivalFixture();
   writeFileSync(
@@ -53,7 +57,7 @@ async function writer(folder: string, cut: Cut) {
     folder,
     pins,
     initial,
-    sqlitePollBackend(join(folder, "primary.sqlite")),
+    backend,
     false,
     hash("sha256", voting),
     hash("sha256", canvass),
@@ -70,8 +74,8 @@ async function writer(folder: string, cut: Cut) {
   assert.fail("checkpoint reached the recorder");
 }
 
-async function restart(folder: string, cut: Cut) {
-  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), folder, cut], {
+function terminate(folder: string, cut: Cut) {
+  const child = spawnSync(process.execPath, [...process.argv.slice(1), folder, cut], {
     encoding: "utf8",
     timeout: 120_000,
   });
@@ -80,11 +84,14 @@ async function restart(folder: string, cut: Cut) {
   if (cut === "assembled") assert.match(child.stdout, /^intake\nwitness\n[0-9a-f]{64}$/);
   else assert.equal(child.stdout, cut === "intake" ? "intake\n" : "intake\nwitness\n");
 
+  return child.stdout;
+}
+
+async function restart(folder: string, cut: Cut, backend: Primary, trace: string) {
   const data = definitionLines(join(folder, "public.txt"));
   const { pins, initial, oldTracker, a, b } = revisionPackets(data.slice(5), item(data, 4));
   const head = await verifyHead(pins, initial);
   const [chosen, rival] = cut === "witness" ? ([b, a] as const) : ([a, b] as const);
-  const file = join(folder, "primary.sqlite");
   let calls = 0;
   function unexpected(): never {
     calls++;
@@ -95,7 +102,7 @@ async function restart(folder: string, cut: Cut) {
       folder,
       pins,
       initial,
-      sqlitePollBackend(file),
+      backend,
       true,
       hash("sha256", item(data, 2)),
       hash("sha256", item(data, 3)),
@@ -108,22 +115,17 @@ async function restart(folder: string, cut: Cut) {
     );
 
   async function inspect(history: Buffer, note: Buffer | null) {
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      const rows = statement<Slot>(
-        db,
-        "SELECT position, payload, credential, note FROM slots",
-      ).all();
-      assert.equal(rows.length, 1);
-      const row = item(rows, 0);
-      assert.equal(row.position, head.size);
-      assert(chosen.submission.equals(row.payload));
-      assert.equal(row.credential.length, 0);
-      if (note) assert(row.note && note.equals(row.note));
-      else assert.equal(row.note, null);
-    } finally {
-      db.close();
-    }
+    const { slots, histories } = await backend.observe(pins);
+    assert.equal(histories.length, note ? 2 : 1);
+    assert(initial.equals(item(histories, 0)));
+    assert(history.equals(item(histories, histories.length - 1)));
+    assert.equal(slots.length, 1);
+    const row = item(slots, 0);
+    assert.equal(row.position, head.size);
+    assert(chosen.submission.equals(row.payload));
+    assert.equal(row.credential.length, 0);
+    if (note) assert(row.note && note.equals(row.note));
+    else assert.equal(row.note, null);
     const prefix = await openPrefix(join(folder, "prefix.sqlite"), pins);
     try {
       const retained = await prefix.read();
@@ -173,7 +175,7 @@ async function restart(folder: string, cut: Cut) {
       assert.equal(settled.serial, prior.serial + 1);
       const note = settled.winner?.note;
       assert(note);
-      assert.equal(child.stdout, "intake\nwitness\n" + hash("sha256", note));
+      assert.equal(trace, "intake\nwitness\n" + hash("sha256", note));
       const expected = await checkRecording(pins, initial, chosen.submission, note);
       assert.deepEqual(recovered, expected);
       assert.deepEqual(await poll.store.record(head, chosen.submission, poll.witness), expected);
@@ -188,18 +190,67 @@ async function restart(folder: string, cut: Cut) {
   assert.equal(calls, 0);
 }
 
-if (process.argv.length === 4) {
-  const cut = item(process.argv, 3);
-  assert(cut === "intake" || cut === "witness" || cut === "assembled");
-  await writer(item(process.argv, 2), cut);
-} else {
+// A child re-enters the current test driver with its original arguments
+// (including the disposable socket on PostgreSQL), then the folder and cut.
+export async function revisionCrashes(
+  label: string,
+  args: string[],
+  connect: (folder: string) => Promise<Primary>,
+): Promise<void> {
+  if (args.length) {
+    assert.equal(args.length, 2);
+    const folder = item(args, 0);
+    const cut = item(args, 1);
+    assert(cut === "intake" || cut === "witness" || cut === "assembled");
+    const backend = await connect(folder);
+    try {
+      await writer(folder, cut, backend);
+    } finally {
+      await backend.close();
+    }
+    return;
+  }
   for (const cut of ["intake", "witness", "assembled"] as const) {
     const folder = mkdtempSync(join(tmpdir(), "sv-rival-crash-"));
     try {
-      await restart(folder, cut);
-      console.log("SQLite guarded revision checked after SIGKILL at", cut);
+      const trace = terminate(folder, cut);
+      const backend = await connect(folder);
+      try {
+        await restart(folder, cut, backend, trace);
+      } finally {
+        await backend.close();
+      }
+      console.log(label, "guarded revision checked after SIGKILL at", cut);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   }
+}
+
+if (import.meta.main) {
+  await revisionCrashes("SQLite", process.argv.slice(2), async (folder) => {
+    const file = join(folder, "primary.sqlite");
+    return {
+      ...sqlitePollBackend(file),
+      async observe() {
+        const db = new DatabaseSync(file, { readOnly: true });
+        try {
+          const slots = statement<Slot>(
+            db,
+            "SELECT position, payload, credential, note FROM slots",
+          ).all();
+          const histories = statement<{ history: Uint8Array }>(
+            db,
+            "SELECT history FROM history ORDER BY size",
+          )
+            .all()
+            .map((row) => row.history);
+          return { slots, histories };
+        } finally {
+          db.close();
+        }
+      },
+      close() {}, // The SQLite recording store closes its own handle.
+    };
+  });
 }
