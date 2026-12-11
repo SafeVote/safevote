@@ -1,5 +1,6 @@
 // An independent SQLite reader sees only the previous committed step.
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Slot } from "../../remote/format2/persistence.ts";
 import type { Head } from "../../remote/format2/recording.ts";
@@ -17,7 +18,7 @@ await replayIntake("SQLite", async (path, pins, history, samples) => {
     dispatched.resolve();
     return time;
   }
-  const store = await openRecordingStore(path, pins, history, () => now(false));
+  let store = await openRecordingStore(path, pins, history, () => now(false));
   const db = new DatabaseSync(path, { readOnly: true });
   const clock = statement<{ high: number }>(db, "SELECT high FROM election");
   const frozen = statement<Head>(db, "SELECT size, root FROM frozen");
@@ -30,17 +31,28 @@ await replayIntake("SQLite", async (path, pins, history, samples) => {
   try {
     // Verify the opening before dispatch. The second connection can then
     // queue the freeze without a timer or a verifier stub.
-    const other = await openRecordingStore(path, pins, undefined, () => now(true));
+    const other =
+      basename(path) === "emptyFreezeTest"
+        ? await openRecordingStore(path, pins, undefined, () => now(true))
+        : undefined;
     return {
-      store,
+      get store() {
+        return store;
+      },
+      async restart() {
+        assert(!other);
+        store.close();
+        store = await openRecordingStore(path, pins, undefined, () => now(false));
+      },
       read,
       observations: () => observations,
       async freeze(head) {
+        assert(other);
         await dispatched.promise;
         return other.freeze(head);
       },
       close() {
-        other.close();
+        other?.close();
         db.close();
         store.close();
       },

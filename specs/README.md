@@ -266,7 +266,7 @@ The [reservation rule](admission-window.qnt) requires a new reservation to win i
 
 The [Lean replay](mbt/admission-window.ts) checks 29 clock decisions across eight scenarios. An exact pending retry must still name the current head. One trace keeps two ballots under review at the same time and checks that only the winner gets the slot. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
 
-The [recorder replay](mbt/intake-format2-runner.ts) follows the same 14 states on [SQLite](mbt/intake-format2.ts) and [PostgreSQL](../deploy/postgres/test-intake-format2.ts). In `skewTest` the clock moves from 150 back to 100 during validation. Both samples are in the voting window. The earlier reading prevents reservation until the clock returns to 150. In `emptyFreezeTest` another writer freezes the original history before the first writer can reserve. The test checks committed state and counts witness calls. Run `make spec-test` for SQLite and `make hosted-format2-test` for PostgreSQL.
+The [recorder replay](mbt/intake-format2-runner.ts) follows the same 27 states on [SQLite](mbt/intake-format2.ts) and [PostgreSQL](../deploy/postgres/test-intake-format2.ts). In `skewTest` the clock moves from 150 back to 100 during validation. Both samples are in the voting window. The earlier reading prevents reservation until the clock returns to 150. In `emptyFreezeTest` another writer freezes the original history before the first writer can reserve. In `drainTest` a witness outage leaves a signed reissue pending. A refused freeze records the cutoff. The recorder reopens, finishes the reservation, freezes the advanced head and reopens again. After clock rollback the exact request returns its saved result without another clock sample or signature. A ballot from a different election tests refusal at frozen dispatch before validation. Run `make spec-test` for SQLite and `make hosted-format2-test` for PostgreSQL.
 
 Run `node specs/check.ts admission-window` for the ten scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
 
@@ -533,8 +533,8 @@ node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock recor
 make hosted-install            # PostgreSQL driver
 ./deploy/test-postgres.sh deploy/postgres/test-retention-traces.ts
 ./deploy/test-postgres.sh deploy/postgres/test-transfer-traces.ts
-make reference-cli             # for the Format 1 intake and PostgreSQL handoff replays
-node specs/mbt/intake.ts       # model-based test of the local intake
+make reference-spec-test       # 300 local Format 1 traces, including the reference build
+make reference-cli             # also needed by the historical PostgreSQL handoff replay
 
 (cd specs && npx quint veil install)        # once: a Lean toolchain and Veil, in your home directory
 node specs/check.ts verify                  # every state at the bounds, expected violations, the proof

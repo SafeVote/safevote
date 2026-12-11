@@ -165,7 +165,7 @@ guardian-replay: test-archives specs/node_modules/.safevote-stamp
 		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
 	node specs/mbt/guardian-exchange.ts "$$work/replay"
 
-spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stamp
+spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts
@@ -177,6 +177,9 @@ spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stam
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/retention.ts
+
+.PHONY: reference-spec-test
+reference-spec-test: reference-cli specs/node_modules/.safevote-stamp
 	node specs/mbt/intake.ts
 
 spec-verify: specs/node_modules/.safevote-stamp
@@ -465,6 +468,8 @@ help:
 	  'make check      Check formatting, lint rules and strict types' \
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
+	  'make spec-test  Replay current protocol models against local stores' \
+	  'make reference-spec-test  Replay 300 historical Format 1 intake traces' \
 	  'make reference-cli   Build the Format 1 reference checker' \
 	  'make reference-test  Check the Format 1 reference protocol' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \

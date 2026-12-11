@@ -163,9 +163,12 @@ jobs:
       - name: Format 2 voter sessions, browser assets and served files
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make ui-test served-test
-      - name: Intake model replayed against the service
+      - name: Replay current protocol models against local stores
         if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
         run: make spec-test
+      - name: Replay 300 historical Format 1 intake traces
+        if: ${{ !cancelled() && matrix.suite == 'service' && steps.build.outcome == 'success' }}
+        run: make reference-spec-test
       - name: Locate PostgreSQL server binaries
         id: postgres
         if: ${{ !cancelled() && (matrix.suite == 'service' || matrix.suite == 'browsers') && steps.build.outcome == 'success' }}
