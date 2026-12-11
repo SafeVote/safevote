@@ -4,7 +4,11 @@
 // their data remains. The caller retains pool ownership.
 import type { Pool, PoolClient } from "pg";
 import { checkPollLogin, checkWriterGrants } from "./poll-config.ts";
-import { recoverClock, type ClockRepair } from "../../remote/format2/recover-clock.ts";
+import {
+  recoverClock,
+  type ClockReview,
+  type ClockRepair,
+} from "../../remote/format2/recover-clock.ts";
 import { recoverAcknowledgment } from "../../remote/format2/recover-ack.ts";
 import type { PrefixStore } from "../../remote/format2/prefix.ts";
 import { copyCustody, type CustodyState } from "../../remote/format2/reservation-custody.ts";
@@ -558,26 +562,27 @@ export function recoverPostgresClock(
   trusted: Pins,
   custody: CustodyBinding,
   prefix: PrefixStore,
-  expected: ClockRepair,
+  expected: ClockRepair | ClockReview,
 ): Promise<void> {
-  return recoverClock(trusted, custody, prefix, expected, (pins, binding, window, run) =>
-    transaction(pool, async (client) => {
-      const high = async () => checkWindow(await lockElection(client, pins, binding), window);
-      await high();
-      await checkRecoveryRows(client, pins, binding.writer, 1);
-      await run({
-        tx: operations(client, pins, window, binding),
-        high,
-        slot: async (position) => {
-          const { rows } = await client.query<Row>(
-            `SELECT position,payload,credential,note FROM sv_format2.slots
-             WHERE tenant=session_user AND definition=$1 AND code=$2 AND position=$3`,
-            [pins.definition, pins.election, position],
-          );
-          return slot(rows[0]);
-        },
-      });
-    }),
+  return recoverClock(
+    trusted,
+    custody,
+    prefix,
+    expected,
+    (pins, binding, window, installation, run) =>
+      transaction(pool, async (client) => {
+        const row = await lockElection(client, pins, binding);
+        const installed = await installation(
+          operations(client, pins, window, binding),
+          pgActivation(row),
+        );
+        const effective = installed ?? window;
+        const high = async () => checkWindow(await lockElection(client, pins, binding), effective);
+        await high();
+        await checkRecoveryRows(client, pins, binding.writer, 1);
+        const tx = operations(client, pins, effective, binding);
+        await run({ tx, high, installed, slot: async (n) => tx.slotAt?.(n) });
+      }),
   );
 }
 

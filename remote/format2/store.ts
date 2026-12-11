@@ -25,7 +25,7 @@ import {
   type ClosePrimary,
 } from "./close-custody.ts";
 import { copyCustody, guardFreeze, type CustodyState } from "./reservation-custody.ts";
-import { recoverClock, type ClockRepair } from "./recover-clock.ts";
+import { recoverClock, type ClockReview, type ClockRepair } from "./recover-clock.ts";
 import { recoverAcknowledgment } from "./recover-ack.ts";
 import { inspectPrimary } from "./sqlite-snapshot.ts";
 import type { PrefixStore } from "./prefix.ts";
@@ -591,34 +591,48 @@ export async function recoverSQLiteAcknowledgment(
   });
 }
 
+function recoverySecond() {
+  return Math.floor(Date.now() / 1000);
+}
+
 export function recoverSQLiteClock(
   path: string,
   trusted: Pins,
   custody: CustodyBinding,
   prefix: PrefixStore,
-  expected: ClockRepair,
+  expected: ClockRepair | ClockReview,
 ): Promise<void> {
-  return recoverClock(trusted, custody, prefix, expected, (pins, binding, window, run) =>
-    stoppedPrimary(path, pins, binding, binding.authority.id, async (db, guard) => {
-      match(
-        guard.supportsClose &&
-          !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger'").get(),
-      );
-      const primary = sqlite(db, window, () => Math.floor(Date.now() / 1000), guard, binding);
-      const clock = statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
-      const slots = statement<Slot>(db, "SELECT * FROM slots WHERE position=?");
-      await primary.atomic((tx) =>
-        run({
-          tx,
-          high: async () => {
-            const row = clock.get();
-            match(!!row && Number.isSafeInteger(row.high) && row.high >= 0);
-            return row.high;
-          },
-          slot: async (position) => slots.get(position),
-        }),
-      );
-    }),
+  return recoverClock(
+    trusted,
+    custody,
+    prefix,
+    expected,
+    (pins, binding, window, installation, run) =>
+      stoppedPrimary(path, pins, binding, binding.authority.id, async (db, guard) => {
+        match(
+          guard.supportsClose &&
+            !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger'").get(),
+        );
+        const original = sqlite(db, window, recoverySecond, guard, binding);
+        const installed = await original.atomic((tx) => installation(tx, sqliteActivation(db)));
+        const primary = installed
+          ? sqlite(db, installed, recoverySecond, guard, binding)
+          : original;
+        const clock = statement<{ high: number }>(db, "SELECT high FROM election WHERE id=1");
+        const slots = statement<Slot>(db, "SELECT * FROM slots WHERE position=?");
+        await primary.atomic((tx) =>
+          run({
+            installed,
+            tx,
+            high: async () => {
+              const row = clock.get();
+              match(!!row && Number.isSafeInteger(row.high) && row.high >= 0);
+              return row.high;
+            },
+            slot: async (position) => slots.get(position),
+          }),
+        );
+      }),
   );
 }
 

@@ -5,7 +5,7 @@ import { requireNoLaterSigner } from "../remote/format2/admission-files.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import { historyLimit } from "../remote/format2/prefix-delta.ts";
 import type { Pins } from "../remote/format2/recording.ts";
-import type { ClockRepair } from "../remote/format2/recover-clock.ts";
+import type { ClockRepair, ClockReview } from "../remote/format2/recover-clock.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
 import { readBoundedFile } from "./read-bounded-file.ts";
 import { stoppedPollFiles } from "./stopped-poll.ts";
@@ -14,7 +14,7 @@ type Repair = (
   pins: Pins,
   authority: SQLiteCustody,
   prefix: PrefixStore,
-  expected: ClockRepair,
+  expected: ClockRepair | ClockReview,
   primary: string,
 ) => Promise<void>;
 
@@ -35,13 +35,18 @@ export async function repairClockCommand(
   repair: Repair,
 ): Promise<void> {
   const args = process.argv.slice(2);
-  const [definition, election, file, path, reservationId, historyDigest, prior, kept, confirm] =
-    args;
-  const primaryHigh = second(prior);
-  const retainedHigh = second(kept);
+  const [definition, election, file, path, reservationId, historyDigest, ...options] = args;
   const pin = /^[0-9a-f]{64}$/;
+  const amended = options[0] === "--activation";
+  const size = second(options[1]),
+    digest = options[2];
+  const mode = amended ? options.slice(3) : options;
+  const review = amended && mode.length === 1 && mode[0] === "--review";
+  const primaryHigh = second(mode[0]);
+  const retainedHigh = second(mode[1]);
   if (
-    args.length !== 9 ||
+    (amended &&
+      (!Number.isSafeInteger(size) || size < 2 || size > 256 || !digest || !pin.test(digest))) ||
     !definition ||
     !pin.test(definition) ||
     !election ||
@@ -52,22 +57,25 @@ export async function repairClockCommand(
     !pin.test(reservationId) ||
     !historyDigest ||
     !pin.test(historyDigest) ||
-    !Number.isSafeInteger(primaryHigh) ||
-    !Number.isSafeInteger(retainedHigh) ||
-    primaryHigh >= retainedHigh ||
-    confirm !== "--confirm"
+    (!review &&
+      (mode.length !== 3 ||
+        !Number.isSafeInteger(primaryHigh) ||
+        !Number.isSafeInteger(retainedHigh) ||
+        primaryHigh >= retainedHigh ||
+        mode[2] !== "--confirm"))
   ) {
     const dir = backend === "sqlite" ? "scripts/dev" : "deploy/postgres";
     console.error(
       "Usage: node " +
         dir +
-        "/repair-clock.ts DEFINITION ELECTION OPENING PREFIX RESERVATION_ID HISTORY_SHA256 PRIMARY_HIGH RETAINED_HIGH --confirm",
+        "/repair-clock.ts DEFINITION ELECTION OPENING PREFIX RESERVATION_ID HISTORY_SHA256 [--activation SIZE SHA256] PRIMARY_HIGH RETAINED_HIGH --confirm\nAmended review: replace PRIMARY_HIGH RETAINED_HIGH --confirm with --review.",
     );
     process.exitCode = 2;
     return;
   }
   process.umask(0o077);
   try {
+    let clockReview: { primaryHigh: number; retainedHigh: number } | undefined;
     const pins = { definition, election };
     const opening = readBoundedFile(file, historyLimit);
     const { primary, journal } = stoppedPollFiles(backend, path);
@@ -87,8 +95,14 @@ export async function repairClockCommand(
             reservationId,
             custody,
             historyDigest,
-            primaryHigh,
-            retainedHigh,
+            ...(amended && digest ? { activation: { size, digest } } : {}),
+            ...(review
+              ? {
+                  review: (first: number, last: number) => {
+                    clockReview = { primaryHigh: first, retainedHigh: last };
+                  },
+                }
+              : { primaryHigh, retainedHigh }),
           },
           primary,
         );
@@ -99,7 +113,10 @@ export async function repairClockCommand(
       authority.close();
     }
     process.stdout.once("error", fail);
-    console.log("Clock repair verified. Keep the poll stopped for review.");
+    if (review) {
+      if (!clockReview) throw Error("clock-mismatch");
+      console.log(JSON.stringify({ clockReview }));
+    } else console.log("Clock repair verified. Keep the poll stopped for review.");
   } catch {
     fail();
   }

@@ -31,6 +31,7 @@ import { readNote, signedMessage } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
+import { checkScheduleClock } from "./schedule-clock-recovery.ts";
 
 const fields = parseDefinitionLines(
   execFileSync(process.execPath, ["tests/generate-views.ts", "--schedule-example", "install"], {
@@ -100,20 +101,20 @@ const keys = await checkedCheckpointKeys(pins, before, {
   },
 });
 const folder = mkdtempSync(join(tmpdir(), "sv-schedule-install-"));
-const writer = "sv_hours";
+const writer = process.argv[2] ? "sv_hours" : "supervisor";
 let seconds = 99;
 let setTime = async (n: number) => {
   seconds = n;
 };
 let create = (history: Buffer | undefined, binding: CustodyBinding): Promise<RecordingStore> =>
-  openRecordingStore(join(folder, "record.sqlite"), pins, history, () => seconds, binding);
+  openRecordingStore(join(folder, "test.sqlite"), pins, history, () => seconds, binding);
 let activate = (binding: CustodyBinding, prefix: PrefixStore, marker: ActivationPin) =>
-  activateSQLiteWindow(join(folder, "record.sqlite"), pins, binding, prefix, marker);
+  activateSQLiteWindow(join(folder, "test.sqlite"), pins, binding, prefix, marker);
 let recover = (
   binding: CustodyBinding,
   prefix: PrefixStore,
   prior: ReturnType<SQLiteCustody["snapshot"]>,
-) => recoverSQLiteAcknowledgment(join(folder, "record.sqlite"), pins, binding, prefix, prior);
+) => recoverSQLiteAcknowledgment(join(folder, "test.sqlite"), pins, binding, prefix, prior);
 let loseWinner = false;
 let loseAck = false;
 let interruptFreeze = false;
@@ -157,7 +158,7 @@ if (process.argv[2]) {
 }
 async function open(initial?: Buffer) {
   const custody = openSqliteCustody(
-    join(folder, "custody.sqlite"),
+    join(folder, "reservation.sqlite"),
     pins,
     initial ? { writer, head } : undefined,
   );
@@ -333,6 +334,23 @@ try {
   } finally {
     poll.close();
   }
+  await checkScheduleClock(
+    folder,
+    pins,
+    writer,
+    before,
+    after,
+    item(prefixes, 2),
+    setTime,
+    async () => {
+      const stopped = await open();
+      try {
+        await assert.rejects(stopped.store.head(), { message: "stale-prefix" });
+      } finally {
+        stopped.close();
+      }
+    },
+  );
   poll = await open();
   try {
     const latest = await poll.store.head();

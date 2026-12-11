@@ -155,7 +155,7 @@ function repair(args: string[], status: 0 | 1 | 2) {
       : status === 2
         ? "Usage: node " +
           entry +
-          " DEFINITION ELECTION OPENING PREFIX RESERVATION_ID HISTORY_SHA256 PRIMARY_HIGH RETAINED_HIGH --confirm\n"
+          " DEFINITION ELECTION OPENING PREFIX RESERVATION_ID HISTORY_SHA256 [--activation SIZE SHA256] PRIMARY_HIGH RETAINED_HIGH --confirm\nAmended review: replace PRIMARY_HIGH RETAINED_HIGH --confirm with --review.\n"
         : "Clock repair unconfirmed. Keep the poll stopped and preserve every original store.\n",
   );
 }

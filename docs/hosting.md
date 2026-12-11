@@ -290,6 +290,20 @@ node deploy/postgres/repair-clock.ts "$DEFINITION" "$ELECTION" "$OPENING" "$PREF
   "$RESERVATION_ID" "$HISTORY_SHA256" "$PRIMARY_HIGH" "$RETAINED_HIGH" --confirm
 ```
 
+For a poll with one [activated closing extension](spec/schedule-amendments.md#activating-the-extension-in-a-stopped-rehearsal), use the size and SHA-256 of the exact installation SVA1 that the operator independently retained at activation. Keep the original opening, authority ID and separately confirmed latest history digest. On the stopped original stores, the following command checks the primary activation marker and reconstructs the full retained chain before reporting the two clock readings. Select the same backend for both commands.
+
+```sh
+REPAIR=scripts/dev/repair-clock.ts     # SQLite
+# REPAIR=deploy/postgres/repair-clock.ts
+node "$REPAIR" "$DEFINITION" "$ELECTION" "$OPENING" "$PREFIX" \
+  "$RESERVATION_ID" "$HISTORY_SHA256" --activation "$INSTALL_SIZE" "$INSTALL_SHA256" --review
+node "$REPAIR" "$DEFINITION" "$ELECTION" "$OPENING" "$PREFIX" \
+  "$RESERVATION_ID" "$HISTORY_SHA256" --activation "$INSTALL_SIZE" "$INSTALL_SHA256" \
+  "$PRIMARY_HIGH" "$RETAINED_HIGH" --confirm
+```
+
+Review accepts only a retained-ahead gap. After a lost confirmation reply, repeat the original confirmation with the same activation pin and reviewed readings. It checks both clock floors, the installation and every committed reservation, including its original witnessed note. The [two-store process-death test](../tests/schedule-clock-recovery.ts) runs this sequence after a ballot admitted under the extended hours.
+
 The [repair](../remote/format2/recover-clock.ts) locks the original
 primary, compares the full history chain and replays each committed ballot
 or credential replacement with its witness note through Lean. It checks
@@ -299,7 +313,7 @@ reach the retained value. The reviewed numbers cannot set the clock.
 The retained store advances first, followed by the primary. The operation
 never requests a signature, creates a reservation or reopens service.
 
-After success run the ordinary comparison again. The clocks should agree.
+After success on an unamended history, run the ordinary comparison again. The clocks should agree.
 If the reply was lost, rerun with the original arguments. Equal clocks
 at or above the reviewed retained value trigger a read-only check of the
 result. If only the retained clock advanced again, repeat the review
