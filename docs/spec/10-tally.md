@@ -310,12 +310,7 @@ itself and requires its digest to equal `fileDigest` (`export.mismatch`): it
 writes an export and never parses one, so no reader of JSON or XML enters the
 verified path.
 
-The [single-district ballot-measure preview](results-export-preview.md) reproduces a test results file, checks the canvass-signed export entry and can verify its inclusion in a later witnessed checkpoint extending the signed tally.
-
-PENDING(export-profile): outside that preview, the byte-exact rendering of each export kind — the
-mapping to the NIST formats and its serialisation — is written with the
-exports; until then a verifier checks the signatures of an `export-row` and
-reports the file as not compared.
+The [file profiles and digest vectors](file-exports.md) define all five test exports. SVT1 supplies results, participation and events. SVU1 supplies verified opened ballots for cast vote records and printable sheets. The [witness check](file-exports.md#verify-signatures-and-placement) binds each signed digest to a later checkpoint extending that tally. Print layouts for individual jurisdictions and comparison with scanner records are separate integration work.
 
 ## 10.5 Subtotals and privacy
 

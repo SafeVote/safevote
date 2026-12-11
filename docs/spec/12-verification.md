@@ -292,7 +292,7 @@ on the records in its scope.
   cross-check; `voter-hybrid` and `voter-hybrid-prf` credentials; the suite
   `sv2-int4096-sha256`. Step 13 requires deriving the counted inputs, checking the
   [shuffle](shuffle-transcript.md), opening every row and reconciling totals.
-  The comparison of step 15 still depends on PENDING(export-profile).
+  Step 15 uses the [five integer preview export profiles](file-exports.md).
 - **Curve suite.** Adds the suite `sv2-p384-sha512`: arithmetic on P-384 and
   SHA-512 as the suite hash.
 - **Ranked.** Adds ranked contests: their range proofs in step 10 and their

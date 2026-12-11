@@ -99,7 +99,7 @@ what would settle it, for a reader who has not followed the work.
 | `voter-credential` | [5](05-roll-credentials.md) | types and derivation fixed; a pinned implementation and a device test are open |
 | `comfort-thresholds` | [6](06-ballot.md) | bounds fixed; measurements on phones are open |
 | `share-transport` | [9](09-guardians.md) | draft vector checked; compare the eventual RFC |
-| `export-profile` | [10](10-tally.md) | open |
+| `export-profile` | [10](10-tally.md) | [five test profiles with digest vectors](file-exports.md) |
 | `amendable-fields` | [4](04-definition-policy.md) | mechanism fixed; the table of stages is open |
 
 ### `forward-secret-ballot`
@@ -221,16 +221,7 @@ token is registered.
 
 ### `export-profile`
 
-**Question.** The byte-exact rendering of each exported file: results
-(NIST SP 1500-100), cast vote records (SP 1500-103), the print file, the
-participation list and the event log ([§10.4](10-tally.md)).
-
-**Known.** A verifier writes an export from the record and compares digests;
-it never parses one. The definition takes its names from the NIST formats.
-
-**What settles it.** The mapping written together with the export code, with
-vectors. Until then a verifier checks the signatures of an `export-row` and
-reports the file as not compared.
+The [five export profiles](file-exports.md) fix the byte mappings and digest vectors for the integer preview. The verifier reproduces each file from the authenticated record, checks the canvass quorum and can check witnessed placement. [Paper remakes](print-export-preview.md) use the test layout and require a unique style.
 
 ### `amendable-fields`
 

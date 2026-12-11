@@ -24,6 +24,10 @@ Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
 The roll cases cover a personal path and full-roll audit.
 
+### File exports
+
+[The five file digests](file-exports.md) fix the results, participation, event, cast vote and print bytes. `make verify-exchange` compares each file to its checked-in vector, checks fresh signatures and witnessed placements, and refuses changed file digests. The [CVR schema check](file-exports.md#check-the-cvr-schema) also rejects a string in place of a numeric vote count.
+
 ### Guardian ceremonies
 
 The [guardian ceremony](09-guardians.md) fixes the joint key and each
