@@ -91,7 +91,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	"$(LAKE)" env lean --run tests/Credential.lean
 	"$(LAKE)" build SafeVote.Format2.WebAuthnEnrollment
 	"$(LAKE)" env lean --run tests/WebAuthnPreview.lean
-	"$(LAKE)" env lean --run tests/WebAuthnEnrollment.lean
+	"$(LAKE)" exe test-webauthn-enrollment
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
 	"$(LAKE)" env lean --run tests/Canvass.lean
