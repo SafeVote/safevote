@@ -61,20 +61,19 @@ private def smaller (a b : NaturalUnit) : NaturalUnit :=
 
 /-- A remaining unit already has at least the minimum. At most one needs
     to join the short units to reach it. -/
-private def mergePlan (units : List NaturalUnit) (minimum : Nat) :
-    List NaturalUnit × List NaturalUnit :=
+private def joinedUnits (units : List NaturalUnit) (minimum : Nat) : List NaturalUnit :=
   match units with
   | _ :: _ :: _ =>
     let (short, full) := units.partition fun u => u.ballots < minimum
-    if short.isEmpty then (full, [])
+    if short.isEmpty then []
     else if (short.map (·.ballots)).sum < minimum then
       match full with
-      | [] => ([], short)
+      | [] => short
       | first :: tail =>
         let donor := tail.foldl smaller first
-        (full.filter (fun u => u.contests != donor.contests), donor :: short)
-    else (full, short)
-  | _ => (units, [])
+        donor :: short
+    else short
+  | _ => []
 
 private def normalize (ranks : Positions) (ballot : Ballot α) : Check (Ballot α) := do
   let ids ← canonical ranks ballot.contests
@@ -91,15 +90,23 @@ structure Plan where
   ordinary : List (Digest × List Token)
   mergedSources : Std.TreeSet (List Token)
 
+private abbrev Counts := Std.TreeMap (List Token) Nat
+
+private def count (counts : Counts) (b : Ballot α) : Counts :=
+  counts.insert b.contests (counts.getD b.contests 0 + 1)
+
+private def naturalUnits (code : Digest) (group : Token) (counts : Counts) :=
+  counts.toList.map fun (ids, size) => NaturalUnit.mk ids size (digest code group ids false)
+
+private def schedule (units : List NaturalUnit) (merged : Std.TreeSet (List Token)) : Plan :=
+  ⟨(units.filter (fun u => !merged.contains u.contests)).map (fun u => (u.id, u.contests)), merged⟩
+
 /-- Group sizes come from the participating ballots. Every distinct nonempty
     contest list contributes one natural unit before the short-unit rule applies. -/
 def plan (code : Digest) (group : Token) (minimum : Nat) (eligible : List (Ballot α)) : Plan :=
-  let counts := eligible.foldl (init := ({} : Std.TreeMap (List Token) Nat)) fun counts b =>
-    counts.insert b.contests (counts.getD b.contests 0 + 1)
-  let natural := counts.toList.map fun (ids, size) =>
-    NaturalUnit.mk ids size (digest code group ids false)
-  let (unchanged, combined) := mergePlan natural minimum
-  ⟨unchanged.map (fun u => (u.id, u.contests)), Std.TreeSet.ofList (combined.map (·.contests))⟩
+  let natural := naturalUnits code group (eligible.foldl count {})
+  let merged := Std.TreeSet.ofList ((joinedUnits natural minimum).map (·.contests))
+  schedule natural merged
 
 /-- `none` denotes the merged bucket. A natural bucket is keyed by its contest list. -/
 def Plan.bucket (p : Plan) (ids : List Token) : Option (List Token) :=
@@ -199,5 +206,133 @@ theorem derive_refs_sublist {code : Digest} {group : Token} {ids : List Token} {
   apply List.Sublist.trans (List.Sublist.map Ballot.ref (List.filter_sublist ..))
   rw [participating_refs kept]
   exact List.Sublist.map Ballot.ref (List.filter_sublist ..)
+
+private theorem counted_shape {cs : List Token} {xs : List (Ballot α)} {m : Counts}
+    (seen : cs ∈ m ∨ ∃ b ∈ xs, b.contests = cs) : cs ∈ xs.foldl count m := by
+  induction xs generalizing m with
+  | nil => rcases seen with h | ⟨_, h, _⟩; exact h; cases h
+  | cons b bs ih =>
+    apply ih
+    rcases seen with h | ⟨v, hv, h⟩
+    · exact .inl (Std.TreeMap.mem_insert.mpr (.inr h))
+    · rcases List.mem_cons.mp hv with rfl | hv
+      · subst cs; exact .inl Std.TreeMap.mem_insert_self
+      · exact .inr ⟨v,hv,h⟩
+
+private theorem natural_shapes (code : Digest) (group : Token) (m : Counts) :
+    (naturalUnits code group m).map NaturalUnit.contests = m.keys := by
+  simp [naturalUnits, List.map_map, Function.comp_def]
+
+private def unitKey (u : Unit α) : Option (List Token) :=
+  if u.merged then none else some u.contests
+
+private def keys (p : Plan) : List (Option (List Token)) :=
+  (p.ordinary.map fun pair => some pair.2) ++ (if p.mergedSources.isEmpty then [] else [none])
+
+private theorem output_keys (code : Digest) (group : Token) (ids : List Token) (p : Plan)
+    (xs : List (Ballot α)) : (output code group ids p xs).map unitKey = keys p := by
+  cases h : p.mergedSources.isEmpty <;> simp [h, output, keys, unitKey, List.map_map, Function.comp_def]
+
+private theorem scheduled_keys (natural : List NaturalUnit) (merged : Std.TreeSet (List Token)) :
+    keys (schedule natural merged) =
+      (((natural.map NaturalUnit.contests).filter fun cs => !merged.contains cs).map some) ++
+        (if merged.isEmpty then [] else [none]) := by
+  cases empty : merged.isEmpty <;> simp [keys, schedule, List.filter_map, List.map_map, Function.comp_def, empty]
+
+private theorem key_nodup {cs : List (List Token)} (d : cs.Nodup) (empty : Bool) :
+    (cs.map some ++ (if empty then [] else [none])).Nodup := by
+  induction cs with
+  | nil => cases empty <;> simp
+  | cons k tail ih =>
+    obtain ⟨absent, unique⟩ := List.nodup_cons.mp d
+    apply List.nodup_cons.mpr
+    refine ⟨?_, ih unique⟩
+    cases empty <;> simp [absent]
+
+private theorem plan_keys (code : Digest) (group : Token) (minimum : Nat) (xs : List (Ballot α)) :
+    let p := plan code group minimum xs
+    (keys p).Nodup ∧ ∀ b ∈ xs, p.bucket b.contests ∈ keys p := by
+  let m : Counts := xs.foldl count {}
+  let natural := naturalUnits code group m
+  let merged := Std.TreeSet.ofList ((joinedUnits natural minimum).map (·.contests))
+  change (keys (schedule natural merged)).Nodup ∧
+    ∀ b ∈ xs, (schedule natural merged).bucket b.contests ∈ keys (schedule natural merged)
+  rw [scheduled_keys, natural_shapes]
+  refine ⟨key_nodup (List.filter_sublist.nodup m.nodup_keys) _, ?_⟩
+  intro b hb
+  have used : b.contests ∈ m.keys :=
+    Std.TreeMap.mem_keys.mpr (counted_shape (.inr ⟨b,hb,rfl⟩))
+  cases h : merged.contains b.contests with
+  | false => simpa [Plan.bucket, schedule, h] using used
+  | true =>
+    have nonempty : merged.isEmpty = false := by
+      cases he : merged.isEmpty
+      · rfl
+      · have missing := (Std.TreeSet.isEmpty_iff_forall_contains.mp he) b.contests
+        simp [h] at missing
+    simp [Plan.bucket, schedule, nonempty, h]
+
+/-- Grouping a list under distinct covering keys preserves each element's count. -/
+private theorem partition_perm {α κ : Type} [BEq κ] [LawfulBEq κ] (key : α → κ)
+    (ks : List κ) (xs : List α) (unique : ks.Nodup) (covers : ∀ a ∈ xs, key a ∈ ks) :
+    (ks.flatMap (fun k => xs.filter (fun a => key a == k))).Perm xs := by
+  classical
+  apply List.perm_iff_count.mpr
+  intro a
+  have multiplicity (s : List κ) :
+      (s.flatMap (fun k => xs.filter (fun x => key x == k))).count a =
+        xs.count a * s.count (key a) := by
+    induction s with
+    | nil => simp
+    | cons k s ih =>
+      rw [List.flatMap_cons, List.count_append, ih, List.count_cons]
+      by_cases same : key a = k
+      · subst k
+        rw [List.count_filter (by simp)]
+        simp [Nat.mul_add, Nat.add_comm]
+      · have absent : a ∉ xs.filter (fun x => key x == k) := by simp [same]
+        simp [Ne.symm same, List.count_eq_zero_of_not_mem absent]
+  rw [multiplicity]
+  by_cases ha : a ∈ xs
+  · rw [unique.count_of_mem (covers a ha), Nat.mul_one]
+  · simp [List.count_eq_zero_of_not_mem ha]
+
+private theorem output_perm (code : Digest) (group : Token) (ids : List Token) (minimum : Nat)
+    (xs : List (Ballot α)) :
+    ((output code group ids (plan code group minimum xs) xs).flatMap Unit.ballots).Perm xs := by
+  let p := plan code group minimum xs
+  let units := output code group ids p xs
+  let choose := fun k => xs.filter fun b => p.bucket b.contests == k
+  have h : units.map Unit.ballots = units.map (fun u => choose (unitKey u)) :=
+    List.map_congr_left (fun _ hu => in_output hu)
+  have grouped : units.flatMap Unit.ballots = (keys p).flatMap choose := by
+    rw [← output_keys code group ids p xs, List.flatMap_map]
+    exact congrArg List.flatten h
+  obtain ⟨unique, covers⟩ := plan_keys code group minimum xs
+  exact grouped ▸ partition_perm (fun b => p.bucket b.contests) (keys p) xs unique covers
+
+/-- Flattening the derived units preserves the full normalized ballots, including
+    their original references and each ballot's own participating contest list. -/
+theorem derive_ballots_perm {code : Digest} {group : Token} {ids : List Token} {minimum : Nat}
+    {counted eligible : List (Ballot α)} {units : List (Unit α)}
+    (ok : derive code group ids minimum counted = .ok units)
+    (kept : participating ids counted = .ok eligible) : (units.flatMap Unit.ballots).Perm eligible := by
+  obtain ⟨actual, seen, done⟩ := Checked.bind_ok.mp ok
+  rw [kept] at seen
+  cases seen
+  cases done
+  exact output_perm code group ids minimum _
+
+/-- Across all final units, each participating source occurrence appears exactly once.
+    Equal references retain their multiplicities even when short units combine. -/
+theorem derive_refs_perm {code : Digest} {group : Token} {ids : List Token} {minimum : Nat}
+    {counted : List (Ballot α)} {units : List (Unit α)}
+    (ok : derive code group ids minimum counted = .ok units) :
+    ((units.flatMap Unit.ballots).map Ballot.ref).Perm
+      ((counted.filter fun b => !b.contests.isEmpty).map Ballot.ref) := by
+  obtain ⟨eligible, kept, done⟩ := Checked.bind_ok.mp ok
+  cases done
+  rw [← participating_refs kept]
+  exact (output_perm code group ids minimum eligible).map Ballot.ref
 
 end SafeVote.Format2.MixUnits
