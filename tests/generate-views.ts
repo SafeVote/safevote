@@ -11,6 +11,7 @@
 // --scan-policy POLICY emits the two pins and an SVA1 packet for tests/IndexedRoll.lean.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
+// --mix-opening appends two signed mix stages and both guardian openings to that election.
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --refusal-sections checks signed SVT1 refusal precedence.
 // node tests/generate-views.ts --districts > build/districts.txt
@@ -205,8 +206,13 @@ const districts =
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
+const mixOpening = options.length === 1 && options[0] === "--mix-opening";
 const closed =
-  externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
+  externalKeys ||
+  districts ||
+  tally ||
+  mixOpening ||
+  (options.length === 1 && options[0] === "--closed");
 const multi =
   privacyWorlds ||
   disputeBranches ||
@@ -2948,6 +2954,48 @@ if (extra) {
     // 37 full checkpoint, 38–42 entries, 43–47 bodies. Fields 0–36 still
     // carry the exact pre-close evidence used by the multi-account test.
     fields.push(fullNote(voting, canvass), ...tail.map((r) => r.entry), ...tail.map((r) => r.body));
+
+    if (mixOpening) {
+      const closedPacket = frameElection((i) => Buffer.from(item(fields, i)), {
+        canvass: 37,
+        checkpoint: 37,
+        end: [38, 39, 40, 41, 42],
+        bodies: [43, 44, 45, 46, 47],
+        counts: [],
+      });
+      const signers = guardians.map((guardian) => guardian.keys.row);
+      const polynomial = (i: bigint) =>
+        guardians.reduce((sum, { coeff }) => sum + item(coeff, 0) + i * item(coeff, 1), 0n);
+      const { mixRowVectors } = await import("./mix-row-vectors.ts");
+      const { openRowVectors } = await import("./open-row-vectors.ts");
+      const stages = mixRowVectors(hk, signers, polynomial, "valid-chain");
+      const finalStage = decode(limits, item(stages, 4));
+      assert(finalStage.ok);
+      const finalStageId = item(arrayAt(finalStage.value), 3);
+      assert(finalStageId instanceof Uint8Array);
+      const canvassPrefix = prefix(voting);
+      const openings = openRowVectors(hk, signers, polynomial, {
+        canvassRoot: treeHash(canvassPrefix),
+        finalStageId,
+      });
+      const closedEntries = [...canvassPrefix, canvass.entry];
+      const mix0 = item(stages, 0),
+        mix1 = item(stages, 4);
+      const open1 = item(openings, 0),
+        open2 = item(openings, 4);
+      // Every order has a valid note over its own tree; refusal must come from the attached rows.
+      await emitFields([
+        pin,
+        hk,
+        closedPacket,
+        note([...closedEntries, mix0, mix1, open1, open2]),
+        note([...closedEntries, mix0, mix1, open2, open1]),
+        note([...closedEntries, mix1, mix0, open1, open2]),
+        ...stages,
+        ...openings,
+      ]);
+      process.exit(0);
+    }
 
     // 48–52: a second version with both fingerprints. Reuse the decisions.
     const v = close("voting", after, fingerprints(votingStream));

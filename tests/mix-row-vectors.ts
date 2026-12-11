@@ -20,6 +20,7 @@ export function mixRowVectors(
   code: Uint8Array,
   signers: ReturnType<typeof fixtureKey>[],
   polynomial: (i: bigint) => bigint,
+  selection: "all" | "valid-chain" = "all",
 ): Uint8Array[] {
   const unit = Buffer.alloc(32, 3);
   const trackers = [5, 6, 7].map((octet) => Buffer.alloc(32, octet));
@@ -73,9 +74,10 @@ export function mixRowVectors(
     return { id, attachment: [entry, body, ...chunks] };
   }
   const first = stage(0, 1, initial);
+  const chain = [...first.attachment, ...stage(1, 2, first.id).attachment];
+  if (selection === "valid-chain") return chain;
   return [
-    ...first.attachment,
-    ...stage(1, 2, first.id).attachment,
+    ...chain,
     ...stage(0, 1, initial, "wrong-key").attachment,
     ...stage(0, 1, initial, "damaged-signature").attachment,
     ...stage(0, 1, initial, "wrong-public").attachment,

@@ -22,10 +22,11 @@ export function openRowVectors(
   code: Uint8Array,
   signers: ReturnType<typeof fixtureKey>[],
   polynomial: (i: bigint) => bigint,
+  anchor?: { canvassRoot: Uint8Array; finalStageId: Uint8Array },
 ): Uint8Array[] {
-  const root = Buffer.alloc(32, 2),
+  const root = anchor?.canvassRoot ?? Buffer.alloc(32, 2),
     unit = Buffer.alloc(32, 3),
-    final = Buffer.alloc(32, 4);
+    final = anchor?.finalStageId ?? Buffer.alloc(32, 4);
   function factors(i: bigint, r: number, t: number, bad: boolean) {
     const exponent = 11n + 2n * BigInt(r) + BigInt(t);
     const a = pow(G, exponent),
@@ -78,9 +79,10 @@ export function openRowVectors(
       ...chunks,
     ];
   }
+  const quorum = [...row(1), ...row(2)];
+  if (anchor) return quorum;
   return [
-    ...row(1),
-    ...row(2),
+    ...quorum,
     ...row(3),
     ...row(1, "wrong-key"),
     ...row(1, "proof"),
