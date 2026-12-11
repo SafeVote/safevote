@@ -87,6 +87,11 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
               ...binding,
               authority: {
                 ...authority,
+                snapshot() {
+                  const state = authority.snapshot();
+                  slots?.readCustody(state.pending !== null && state.winner !== null);
+                  return state;
+                },
                 change(prior, action) {
                   const saved = authority.change(prior, action);
                   timing.observe(action.kind);

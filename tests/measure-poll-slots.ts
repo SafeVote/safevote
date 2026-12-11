@@ -27,16 +27,41 @@ const database = new Map([
   ["40P01", "deadlock"],
   ["55P03", "lock-unavailable"],
   ["57014", "query-cancelled"],
+  ["P0001", "postgres-exception"],
   ["ERR_SQLITE_ERROR", "sqlite"],
 ]);
+
+const reasons = [...faults, ...database.values()];
+const phases = [
+  "before-reserve",
+  "before-reserve-saw-winner",
+  "reserved",
+  "retained",
+  "acknowledged",
+] as const;
+type FaultPhase = (typeof phases)[number];
 
 export function admissionDiagnostic(value: unknown): string {
   const counters = fieldsOf(value);
   const safe: Record<string, number> = {};
-  for (const name of ["reserved", "retained", "acknowledged", ...faults, ...database.values()]) {
+  for (const name of ["reserved", "retained", "acknowledged", ...reasons]) {
     const n = counters[name];
     if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw Error("Invalid counters");
     if (n) safe[name] = n;
+  }
+  // Emit only enumerated reason/phase pairs, even when the IPC object has
+  // additional keys. Each internal failure belongs to exactly one bucket.
+  for (const reason of reasons) {
+    let total = 0;
+    for (const phase of phases) {
+      const key = reason + "/" + phase;
+      const n = Object.hasOwn(counters, key) ? counters[key] : 0;
+      if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0)
+        throw Error("Invalid counters");
+      total += n;
+      if (n) safe[key] = n;
+    }
+    if (total !== counters[reason]) throw Error("Invalid counters");
   }
   return "Scheduled admission totals " + JSON.stringify(safe);
 }
@@ -95,6 +120,7 @@ export function pendingSlots(
 ): {
   cast<T>(work: () => Promise<T>): Promise<T>;
   sign<T>(role: "intake" | "witness", work: () => Promise<T>): Promise<T>;
+  readCustody(pendingWinner: boolean): void;
   observe(kind: CustodyAction["kind"]): void;
   diagnostic(): Record<string, number>;
   report(
@@ -110,7 +136,7 @@ export function pendingSlots(
   assert(Number.isInteger(count) && count >= 2 && count <= 24);
   // One live slot. Keep bounded durations, never actions, positions or requests.
   const spans: Span[] = [];
-  const counts = Object.fromEntries([...faults, ...database.values()].map((key) => [key, 0]));
+  const counts = Object.fromEntries(reasons.map((key) => [key, 0]));
   let start: number | undefined;
   let winner: number | undefined;
   let invalid = false;
@@ -118,6 +144,7 @@ export function pendingSlots(
     child?: ChildProcess;
     readyAt?: number;
     wrongOrder?: boolean;
+    faultPhase: FaultPhase;
     proposed: boolean;
     prepared: boolean;
     early: boolean;
@@ -146,7 +173,12 @@ export function pendingSlots(
   }
   return {
     async cast(work) {
-      const token: Attempt = { proposed: false, prepared: false, early: false };
+      const token: Attempt = {
+        proposed: false,
+        prepared: false,
+        early: false,
+        faultPhase: "before-reserve",
+      };
       // Observe both streams in their originating cast. Charge only work
       // inside its own reservation, never a rival's.
       const stop = observeVerifier(
@@ -183,6 +215,8 @@ export function pendingSlots(
               : faults.find((name) => error instanceof Error && name === error.message);
           const key = reason ?? "other";
           counts[key] = (counts[key] ?? 0) + 1;
+          const bucket = key + "/" + token.faultPhase;
+          counts[bucket] = (counts[bucket] ?? 0) + 1;
         }
         throw error;
       } finally {
@@ -201,7 +235,20 @@ export function pendingSlots(
         finish?.();
       }
     },
+    readCustody(pendingWinner) {
+      // This cast read the independent record. An overlapping cast merely
+      // being in flight is insufficient to ascribe the observation to it.
+      const token = context.getStore();
+      if (pendingWinner && token?.faultPhase === "before-reserve")
+        token.faultPhase = "before-reserve-saw-winner";
+    },
     observe(kind) {
+      const token = context.getStore();
+      if (token) {
+        if (kind === "reserve") token.faultPhase = "reserved";
+        if (kind === "retain") token.faultPhase = "retained";
+        if (kind === "acknowledge") token.faultPhase = "acknowledged";
+      }
       if (kind === "checkpoint") return;
       const time = now();
       if (kind === "reserve" && start === undefined && spans.length < count) {

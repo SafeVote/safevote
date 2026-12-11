@@ -535,12 +535,45 @@ function expectedStages(count: number, other: number) {
       (e) => e === error,
     );
   }
+  // A nonwinning request may actually read a pending, retained winner.
+  // Keep its observation distinct from concurrent faults which never saw it.
+  const barrier = Promise.withResolvers<void>();
+  const rival = aborted.cast(async () => {
+    aborted.readCustody(true);
+    await barrier.promise;
+    throw Error("custody-mismatch");
+  });
+  const independent = aborted.cast(async () => {
+    await Promise.resolve();
+    aborted.readCustody(false);
+    throw Object.assign(Error("private SQL detail"), { code: "P0001" });
+  });
+  await assert.rejects(independent, /private SQL detail/);
+  barrier.resolve();
+  await assert.rejects(rival, /custody-mismatch/);
   const counts = aborted.diagnostic();
   assert.equal(
     admissionDiagnostic({ ...counts, extra: "private" }),
-    'Scheduled admission totals {"reserved":1,"custody-mismatch":1,"witness-signer-unresolved":1,"other":2,"serialization":1}',
+    'Scheduled admission totals {"reserved":1,"custody-mismatch":2,"witness-signer-unresolved":1,"other":2,"serialization":1,"postgres-exception":1,"custody-mismatch/before-reserve":1,"custody-mismatch/before-reserve-saw-winner":1,"witness-signer-unresolved/before-reserve":1,"other/before-reserve":1,"other/reserved":1,"serialization/before-reserve":1,"postgres-exception/before-reserve":1}',
   );
   assert.throws(() => admissionDiagnostic({ ...counts, other: "private" }), /Invalid counters/);
+  assert.throws(
+    () => admissionDiagnostic({ ...counts, "custody-mismatch/retained": 1 }),
+    /Invalid counters/,
+  );
+  for (const phase of ["retained", "acknowledged"] as const) {
+    const meter = pendingSlots(2);
+    await assert.rejects(
+      meter.cast(async () => {
+        meter.observe("reserve");
+        meter.observe("retain");
+        if (phase === "acknowledged") meter.observe("acknowledge");
+        throw Error("custody-mismatch");
+      }),
+      /custody-mismatch/,
+    );
+    assert.equal(meter.diagnostic()["custody-mismatch/" + phase], 1);
+  }
   assert(!spawnEvent.hasSubscribers);
   for (const bad of ["reserve", "acknowledge"] as const) {
     const broken = pendingSlots(2);
