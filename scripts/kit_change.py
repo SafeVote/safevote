@@ -214,7 +214,7 @@ def _review_statement(args, root, data):
         raise ValueError("invalid release inventory file")
     # The same validation as the builder comparison ties the supplied bytes
     # to the host, kit tree, archived source and complete release profile.
-    validate_release(kit, baseline["inventory_sha256"], manifest)
+    inputs = validate_release(kit, baseline["inventory_sha256"], manifest, graph=args.command in RELEASE)
     report = json.loads(manifest)
     if report["commit"] != args.candidate:
         raise ValueError("release evidence does not identify the candidate")
@@ -235,7 +235,7 @@ def _review_statement(args, root, data):
                      base=args.base, candidate=args.candidate,
                      request_sha256=hashlib.sha256(data).hexdigest(),
                      authority=identities[0], reviewer=identities[1])
-    return statement, report["files"]
+    return statement, report["files"], inputs
 
 
 def _verify_reviews(args, root, message):
@@ -320,7 +320,7 @@ def _recover(target):
     return data
 
 
-def _builders(args, root, baseline, other_keys):
+def _builders(args, root, baseline, other_keys, inputs):
     """Bind the agreed build to the exact manifest already checked by _review_statement."""
     identities = {args.authority_identity, args.reviewer_identity, args.operator_identity}
     policies = [args.authority_allowed_signers, args.reviewer_allowed_signers,
@@ -337,7 +337,7 @@ def _builders(args, root, baseline, other_keys):
         identities.add(identity)
         policies.append(policy)
         builders.append(Authority(identity, policy, evidence))
-    manifest, keys = signed_pair(args.kit, baseline["inventory_sha256"], *builders)
+    manifest, keys = signed_pair(args.kit, baseline["inventory_sha256"], *builders, validated_inputs=inputs)
     if hashlib.sha256(manifest).hexdigest() != baseline["manifest_sha256"]:
         raise ValueError("builders signed a different release manifest")
     if any(key in other_keys for key in keys):
@@ -346,7 +346,7 @@ def _builders(args, root, baseline, other_keys):
             for builder, key in zip(builders, keys)]
 
 
-def _observation(args, root, report, statement, keys):
+def _observation(args, root, report, statement, keys, inputs):
     """Reconstruct the signed observation entirely from independently checked inputs."""
     if args.command == "issue-challenge":
         args.challenge = secrets.token_hex(32)
@@ -424,7 +424,7 @@ def _observation(args, root, report, statement, keys):
         if args.command in RELEASE:
             baseline = statement["baseline"]
             result.update(format="safevote-release-check-v1", inventory_sha256=baseline["inventory_sha256"],
-                          builders=_builders(args, root, baseline, (*keys, signer)))
+                          builders=_builders(args, root, baseline, (*keys, signer), inputs))
         if args.command == "audit-release":
             # Reconstruct the earlier report, including the ordered builder
             # identities and key digests. Never emit a current preflight here.
@@ -515,7 +515,7 @@ def main():
             raise ValueError("stale or mismatched change request")
         if args.command in review_commands:
             root = Path(_git("rev-parse", "--show-toplevel").decode().removesuffix("\n"))
-            statement, files = _review_statement(args, root, data)
+            statement, files, inputs = _review_statement(args, root, data)
             data = _canonical(statement)
             if args.command == "statement":
                 sys.stdout.buffer.write(data)
@@ -535,7 +535,7 @@ def main():
                 if args.command == "verify-installed":
                     sys.stdout.buffer.write(_canonical(result))
                 else:
-                    _observation(args, root, result, statement, keys)
+                    _observation(args, root, result, statement, keys, inputs)
                 return
         print(hashlib.sha256(data).hexdigest())
     except (ValueError, OSError, RuntimeError) as error:

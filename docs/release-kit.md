@@ -327,6 +327,15 @@ On macOS arm64, two separate local builds of `3a5da748` produced the same 44-fil
 
 ## Compare signed results from two builders
 
+Each builder’s v2 attestation binds the native `.lake/build/bin/safevote` SHA-256 to the kit’s source and host Lean toolchain archives. It records the SHA-256 of each linked project module, including vendored SHA-256 sources, and the build and manifest recipes. The pinned Lean archive supplies Lean, Lake, the C compiler and runtime. The signer checks Lake’s linker response file in the original built source tree against the [reviewed module list](../scripts/kit_verifier_modules.txt). After a deliberate change to the executable’s imports, build it and inspect the new list before approving a kit.
+
+```sh
+lake build safevote
+python3 -IB scripts/kit_verifier.py . | diff -u scripts/kit_verifier_modules.txt -
+```
+
+Both the offline builder comparison and the election release check reconstruct these edges from the approved kit and release manifest. An older builder statement lacks the required edges. Use the trusted tools for that revision to examine historical evidence. Digest-only development checks continue to use the ordinary manifest. This graph covers the verifier’s project module inputs. The host SDK, system linker inputs, other release artifacts and evidence of independent builder operation require separate review.
+
 The reviewer's signature approves the input inventory. A builder's attestation identifies the kit and the exact output manifest that builder signed. Arrange for two operators to control separate machines and separate plain Ed25519 keys. The attestation tool accepts no SSH certificates. Give each the same approved digest and a verified copy of the kit for the same target. Each operator needs a trusted copy of the [attestation tool](../scripts/kit_attest.py).
 
 On each builder, set `DIGEST` and `KIT` as in the recovery example. Both evidence commands require the separately retained digest, even if the kit also has a reviewer’s signature. Use `NAME=north` on the first and `NAME=south` on the second. Run a fresh build on each machine and retain the outputs until signing is complete. The example assumes each operator has their own key at the local path `$HOME/.ssh/build-signing`.

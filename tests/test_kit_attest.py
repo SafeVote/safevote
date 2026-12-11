@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import kit_attest as attest
 import kit_inventory
 import kit_source
-from test_kit_manifest import encode, fixture
+from test_kit_manifest import encode, fixture, verifier_fixture
 
 
 class AttestationTests(unittest.TestCase):
@@ -30,6 +30,7 @@ class AttestationTests(unittest.TestCase):
         self.built = self.root / "build one/source"
         self.manifest = self.built / "build/manifest.json"
         raw = fixture(self.source, self.kit, self.built, "0" * 40, *kit_inventory._host())
+        verifier_fixture(self.source, self.kit, self.built)
         shutil.copytree(self.source, self.built, dirs_exist_ok=True)
         env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": os.devnull}
@@ -101,6 +102,48 @@ class AttestationTests(unittest.TestCase):
         self.second.attestation.write_bytes(attest._json(dict(record, identity="alias")))
         with self.assertRaisesRegex(ValueError, "verify"):
             self.compare()
+
+    def test_native_link_inputs_checked_before_signing(self):
+        rsp = self.built / ".lake/build/bin/safevote.rsp"
+        original = rsp.read_text()
+        for changed in (original.replace('".lake/build/ir/Main.c.o.export"\n', ''),
+                        original.replace("SafeVote/Checked", "SafeVote/Other"),
+                        original.replace("SafeVote/Checked", "SafeVote.Checked"),
+                        original + '".lake/build/ir/Main.c.o.export"\n',
+                        original + '"unreviewed.o"\n'):
+            rsp.write_text(changed)
+            with self.subTest(changed=changed), patch.object(attest, "_ssh") as sign:
+                with self.assertRaisesRegex(ValueError, "native verifier"):
+                    self.sign(self.first)
+                sign.assert_not_called()
+        rsp.unlink()
+        with self.assertRaisesRegex(ValueError, "linker response"):
+            self.sign(self.first)
+
+    def test_two_valid_signatures_cannot_omit_or_swap_artifact_edges(self):
+        self.sign(self.first)
+        self.sign(self.second)
+        originals = [json.loads(w.attestation.read_bytes()) for w in (self.first, self.second)]
+        for label in ("all", "module", "compiler", "recipe", "output"):
+            for who, original in zip((self.first, self.second), originals):
+                statement = json.loads(json.dumps(original))
+                del statement["signature"]
+                graph = statement["verifierInputs"]
+                if label == "all":
+                    del statement["verifierInputs"]
+                elif label == "module":
+                    del graph["linkedSources"]["SafeVote/Checked.lean"]
+                elif label == "compiler":
+                    archive = next(k for k in graph["kitFiles"] if k.startswith("toolchain/"))
+                    graph["kitFiles"][archive] = graph["kitFiles"]["source/source.tar"]
+                elif label == "recipe":
+                    del graph["recipe"]["lakefile.toml"]
+                else:
+                    graph["sha256"] = "0" * 64
+                signature = attest._ssh("sign", attest._json(statement), "-f", self.root / who.identity)
+                who.attestation.write_bytes(attest._json(dict(statement, signature=signature.decode())))
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "malformed|verifier inputs"):
+                self.compare()
 
     def test_source_drift_stops_before_signing(self):
         # The approved kit, manifest and every output hash still agree.

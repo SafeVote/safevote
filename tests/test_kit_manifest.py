@@ -14,7 +14,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import kit_build
+import kit_inventory
 import kit_manifest
+import kit_verifier
 
 
 def encode(report):
@@ -63,6 +65,28 @@ def fixture(root: Path, kit: Path, built: Path, commit: str,
             files[part][path] = hashlib.sha256(path.encode()).hexdigest()
     return encode(dict(format="safevote-build-1", commit=commit, platform=target,
                        tools=dict(sorted(tools.items())), files=files))
+
+
+def verifier_fixture(root: Path, kit: Path, built=None):
+    """Small tracked inputs for tests that sign or review per-artifact provenance."""
+    system, arch = kit_inventory._host()
+    name = f"lean-4.36.0-{system.lower()}{'_aarch64' if arch == 'arm64' else ''}.tar.zst"
+    (kit / "toolchain" / name).write_bytes(b"test toolchain")
+    sha = hashlib.sha256(b"test toolchain").hexdigest()
+    url = "https://github.com/leanprover/lean4/releases/download/v4.36.0/" + name
+    for path in kit_verifier.RECIPE:
+        file = root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if not file.exists():
+            file.write_text("fixture\n")
+    (root / "lean-toolchain.sha256").write_text(f"{sha}  {url}\n")
+    (root / kit_verifier.MODULES).write_text("Main\nSafeVote.Checked\n")
+    (root / "Main.lean").write_text("import SafeVote.Checked\n")
+    (root / "SafeVote").mkdir(exist_ok=True)
+    (root / "SafeVote/Checked.lean").write_text("-- signed module\n")
+    if built is not None:
+        (built / (kit_verifier.ARTIFACT + ".rsp")).write_text(
+            '".lake/build/ir/Main.c.o.export"\n".lake/build/ir/SafeVote/Checked.c.o.export"\n"-lLean"\n')
 
 
 class ReleaseManifestTests(unittest.TestCase):

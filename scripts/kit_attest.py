@@ -17,6 +17,7 @@ from kit_approval import _external
 import kit_inventory
 import kit_manifest
 import kit_source
+import kit_verifier
 
 NAMESPACE = "safevote-build-attestation-v1"
 
@@ -36,23 +37,25 @@ def _read(path, limit):
     return data
 
 
-def _validate(kit, digest, manifest, built=None):
+def _validate(kit, digest, manifest, built=None, *, graph=False):
     commit = kit_inventory.verify(kit, digest)
     if kit_source.verify(None, kit, built=built) != commit:
         raise ValueError("source and inventory commits differ")
     with tempfile.TemporaryDirectory() as tmp:
         root = kit_source.prepare(None, kit, Path(tmp))
         kit_manifest.verify(root, kit, manifest, commit, built)
+        if graph:
+            return kit_verifier.inputs(root, kit, json.loads(manifest), built)
 
 
 def _json(fields):
     return (json.dumps(fields, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
-def _statement(digest, identity, manifest):
+def _statement(digest, identity, manifest, inputs):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", identity):
         raise ValueError("invalid builder identity")
-    return dict(format=NAMESPACE, kit=digest, identity=identity,
+    return dict(format="safevote-build-attestation-v2", kit=digest, identity=identity, verifierInputs=inputs,
                 manifest=base64.b64encode(manifest).decode("ascii"))
 
 
@@ -106,8 +109,8 @@ def attest(kit: Path, manifest: Path, digest: str, identity: str, key: Path, out
     if any(parent.samefile(built) for parent in target.parents):
         raise ValueError("attestation output must be outside the built source tree")
     data = _read(path, kit_manifest.MAX_BYTES)
-    statement = _statement(digest, identity, data)
-    _validate(kit, digest, data, built)
+    inputs = _validate(kit, digest, data, built, graph=True)
+    statement = _statement(digest, identity, data, inputs)
     signature = _ssh("sign", _json(statement), "-f", signing_key).decode("ascii")
     signature_key(_json(statement), signature, namespace=NAMESPACE, identity=identity, policy=None)
     with target.open("xb") as stream:
@@ -122,35 +125,39 @@ def _verified(kit, digest, authority):
     except (ValueError, RecursionError) as error:
         raise ValueError("invalid build attestation") from error
     if (not isinstance(record, dict) or not isinstance(record.get("signature"), str)
-            or not isinstance(record.get("manifest"), str)):
+            or not isinstance(record.get("manifest"), str) or not isinstance(record.get("verifierInputs"), dict)):
         raise ValueError("malformed build attestation")
     manifest = base64.b64decode(record["manifest"], validate=True)
-    statement = _statement(digest, authority.identity, manifest)
+    inputs = record["verifierInputs"]
+    statement = _statement(digest, authority.identity, manifest, inputs)
     signature = record["signature"]
     # Exact canonical bytes also reject duplicate fields and alternative encodings.
     if data != _json(dict(statement, signature=signature)):
         raise ValueError("unexpected attestation, kit digest or builder identity")
-    return manifest, signature_key(_json(statement), signature, namespace=NAMESPACE,
+    return manifest, inputs, signature_key(_json(statement), signature, namespace=NAMESPACE,
                                    identity=authority.identity, policy=policy)
 
 
-def signed_pair(kit: Path, digest: str, first: Authority, second: Authority):
-    """Verify both signatures. The caller must validate the agreed manifest against the kit."""
+def signed_pair(kit: Path, digest: str, first: Authority, second: Authority, *, validated_inputs=None):
+    """Verify both signatures and their graph against the approved kit."""
     if first.identity == second.identity or first.allowed_signers.samefile(second.allowed_signers):
         raise ValueError("use distinct builder identities and separate allowed-signers files")
-    left, key = _verified(kit, digest, first)
-    right, other = _verified(kit, digest, second)
+    left, left_inputs, key = _verified(kit, digest, first)
+    right, right_inputs, other = _verified(kit, digest, second)
     if key == other:
         raise ValueError("the two builders signed with the same key")
     if left != right:
         raise ValueError("build manifests differ")
+    if validated_inputs is None:
+        validated_inputs = _validate(kit, digest, left, graph=True)
+    if left_inputs != validated_inputs or right_inputs != validated_inputs:
+        raise ValueError("signed native verifier inputs differ from the approved kit or manifest")
     return left, (key, other)
 
 
 def compare(kit: Path, digest: str, first: Authority, second: Authority) -> str:
     """Check both signatures and return the agreed manifest's lowercase SHA-256."""
     manifest, _ = signed_pair(kit, digest, first, second)
-    _validate(kit, digest, manifest)
     return hashlib.sha256(manifest).hexdigest()
 
 
