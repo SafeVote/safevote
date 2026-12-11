@@ -6,7 +6,7 @@ SafeVote is research software for verifiable remote voting. A change is ready fo
 
 - Install the prerequisites in the [developer guide](docs/development.md) and run `make doctor`.
 - Run `make dev` once to see the voter journey you are changing.
-- Read the [master plan](MASTER_PLAN.md) for the current milestone and priorities, and [open work](docs/open-work.md) for what is waiting to be done. Open an issue before starting a large change.
+- Read the [master plan](MASTER_PLAN.md) for the current milestone and priorities, and pick an ID from [open work](docs/open-work.md). Read its **Finish when** column before coding. When that check passes, mark the item done and link the evidence in the same change. Put any follow-up under its own ID. See [how to close an item](docs/open-work.md#how-to-close-an-item). Open an issue before starting a large change.
 - SafeVote is licensed under [MIT](LICENSE) and contributions are accepted under MIT. The archived Helios source and the vendored components keep their own licenses. See the [third-party notices](third_party/README.md). Do not copy code from the archived Helios tree, Belenios or any other source whose terms you have not checked. See the [reuse decisions](docs/protocol-review.md).
 
 Implement protocol decisions, ballot construction and verification in [the shared Lean core](docs/shared-core.md). Bind the native or Wasm build from the host. Keep TypeScript for platform code, orchestration, views and independent tests. Document a measured blocker and retirement condition before introducing another implementation.
