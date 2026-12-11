@@ -1,0 +1,55 @@
+--- a/wasm/benchmark-hacl.c
++++ b/wasm/benchmark-hacl.c
+@@ -84,6 +84,35 @@
+     return result;
+ }
+
++/* Disposable TALLY-02 experiment. Cache only public powers of the left base.
++   Compare all 4096 bits of the base. The public modulus is fixed for this
++   worker. The right base and every cross product remain local to this call. */
++static void prepare_left(mont_context *field, const limb *base,
++                         limb table[16][BASE_WORDS]) {
++    static struct {
++        int present;
++        limb base[BASE_WORDS];
++        limb powers[3][BASE_WORDS];
++    } slots[2];
++    static unsigned next;
++    unsigned slot = 0;
++    while (slot < 2 && !(slots[slot].present &&
++           memcmp(base, slots[slot].base, sizeof(slots[slot].base)) == 0))
++        ++slot;
++    if (slot == 2) {
++        slot = next;
++        next ^= 1;
++        memcpy(slots[slot].base, base, sizeof(slots[slot].base));
++        limb (*powers)[BASE_WORDS] = slots[slot].powers;
++        Hacl_GenericField32_to_field(field, slots[slot].base, powers[0]);
++        Hacl_GenericField32_sqr(field, powers[0], powers[1]);
++        Hacl_GenericField32_mul(field, powers[0], powers[1], powers[2]);
++        slots[slot].present = 1;
++    }
++    for (unsigned i = 0; i < 3; ++i)
++        memcpy(table[4 * (i + 1)], slots[slot].powers[i], sizeof(table[0]));
++}
++
+ /* PublicProof.joint on published responses only. Keep the whole scan in
+    Montgomery form. The field API owns a separate context for this worker. */
+ lean_object *__wrap_lp_safevote_SafeVote_Profile_PublicProof_publicProduct(
+@@ -109,13 +138,11 @@
+     words(c, y, EXP_WORDS);
+     /* Entry 4*i+j is a^i*b^j. Skip index zero (multiplication by one). */
+     words(a, tmp, BASE_WORDS);
+-    Hacl_GenericField32_to_field(field, tmp, table[4]);
++    prepare_left(field, tmp, table);
+     words(b, tmp, BASE_WORDS);
+     Hacl_GenericField32_to_field(field, tmp, table[1]);
+-    for (unsigned k = 1; k <= 4; k += 3) {
+-        Hacl_GenericField32_sqr(field, table[k], table[2*k]);
+-        Hacl_GenericField32_mul(field, table[k], table[2*k], table[3*k]);
+-    }
++    Hacl_GenericField32_sqr(field, table[1], table[2]);
++    Hacl_GenericField32_mul(field, table[1], table[2], table[3]);
+     for (unsigned i = 4; i <= 12; i += 4)
+         for (unsigned j = 1; j <= 3; ++j)
+             Hacl_GenericField32_mul(field, table[i], table[j], table[i+j]);

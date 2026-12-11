@@ -46,8 +46,12 @@ def main : IO Unit := do
   let changed := fun columns => Cbor.encode (.array [name, .array columns, proofs, limit, text])
   for columns in [[a], [a,b,a]] do
     refused (SumAggregate.aggregate city [west,changed columns]) "ballot.column-count"
+  -- No admission witness is supplied. Check each coordinate independently,
+  -- including the in-range nonmember p - 1 after a valid part.
   for bad in [point 0, point (p - 1), zeros 511] do
     refused (SumAggregate.aggregate city [west,changed [a, ContestProof.pair bad (point g)]])
+      "suite.element"
+    refused (SumAggregate.aggregate city [west,changed [a, ContestProof.pair (point g) bad]])
       "suite.element"
   refused (SumAggregate.aggregate city [changed [ContestProof.pair (point 1) (point g), b]])
     "ballot.shape"

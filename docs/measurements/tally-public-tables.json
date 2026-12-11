@@ -1,0 +1,894 @@
+{
+  "date": "2026-12-11",
+  "coreCommit": "1530983efc5a2f98f571ecd262c44f852cc418e990020c93df5c4d231094ef2c",
+  "testProfile": "test",
+  "cpu": "Apple M5 Max",
+  "logicalCpus": 18,
+  "os": "macOS 27.2.1 (26B131)",
+  "node": "v24.24.0",
+  "candidatePatch": "tests/experiments/tally-public-tables.patch",
+  "candidatePatchSha256": "1ea72c920358e44edbc7f209b966a5fcfd3de267852861ef620d4427f8ce3955",
+  "baselineBytes": 4634548,
+  "candidateBytes": 4634766,
+  "order": [
+    "baseline",
+    "current",
+    "current",
+    "baseline"
+  ],
+  "loadUnits": "macOS load averages over 1, 5 and 15 minutes before and after the worker trial, including any key sequence",
+  "samples": [
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:41:12.004Z",
+      "loadBefore": [
+        268.9052734375,
+        191.396484375,
+        96.1513671875
+      ],
+      "loadAfter": [
+        245.8916015625,
+        190.10302734375,
+        97.35400390625
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "f7fc4ca36acfd8d83dc1294762c7bdd8fbf41781621b534b1dfc5d2ef383e9d7",
+      "nativeReportSha256": "d83cf73021f262487b71670aa052dc413db83d53cd5e13418cf159532c1bd756",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "48bd8f7da604e8b505b1371fe92c3e757d3367a7f814aebb702674354b8124d1",
+          "reportSha256": "9b76b9b9860925d600676a071c77232cca6289a3026ef545e60a054721c97210"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        4676,
+        2483,
+        4542
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 123,
+      "verifyMs": 3565,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:41:27.906Z",
+      "loadBefore": [
+        245.8916015625,
+        190.10302734375,
+        97.35400390625
+      ],
+      "loadAfter": [
+        212.1259765625,
+        186.1044921875,
+        98.07958984375
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "f7fc4ca36acfd8d83dc1294762c7bdd8fbf41781621b534b1dfc5d2ef383e9d7",
+      "nativeReportSha256": "d83cf73021f262487b71670aa052dc413db83d53cd5e13418cf159532c1bd756",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "48bd8f7da604e8b505b1371fe92c3e757d3367a7f814aebb702674354b8124d1",
+          "reportSha256": "9b76b9b9860925d600676a071c77232cca6289a3026ef545e60a054721c97210"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        4602,
+        2621,
+        4842
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 166,
+      "verifyMs": 3732,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:41:44.368Z",
+      "loadBefore": [
+        212.1259765625,
+        186.1044921875,
+        98.07958984375
+      ],
+      "loadAfter": [
+        192.84423828125,
+        183.125,
+        98.5546875
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "f7fc4ca36acfd8d83dc1294762c7bdd8fbf41781621b534b1dfc5d2ef383e9d7",
+      "nativeReportSha256": "d83cf73021f262487b71670aa052dc413db83d53cd5e13418cf159532c1bd756",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "48bd8f7da604e8b505b1371fe92c3e757d3367a7f814aebb702674354b8124d1",
+          "reportSha256": "9b76b9b9860925d600676a071c77232cca6289a3026ef545e60a054721c97210"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        4873,
+        2771,
+        5068
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 143,
+      "verifyMs": 3790,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:42:01.500Z",
+      "loadBefore": [
+        192.84423828125,
+        183.125,
+        98.5546875
+      ],
+      "loadAfter": [
+        183.0546875,
+        181.69677734375,
+        99.5380859375
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "f7fc4ca36acfd8d83dc1294762c7bdd8fbf41781621b534b1dfc5d2ef383e9d7",
+      "nativeReportSha256": "d83cf73021f262487b71670aa052dc413db83d53cd5e13418cf159532c1bd756",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "48bd8f7da604e8b505b1371fe92c3e757d3367a7f814aebb702674354b8124d1",
+          "reportSha256": "9b76b9b9860925d600676a071c77232cca6289a3026ef545e60a054721c97210"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        4487,
+        2332,
+        4361
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 184,
+      "verifyMs": 3707,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:42:56.851Z",
+      "loadBefore": [
+        162.46240234375,
+        175.69580078125,
+        101.05615234375
+      ],
+      "loadAfter": [
+        186.609375,
+        180.3515625,
+        103.57568359375
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "e94e1cd39decdd0f1d35e8b2b09312416dfd3666ecc14c5fdc82254dfa6912b1",
+      "nativeReportSha256": "3a506f0977c68475bc13c3a8f920490cf0d1a256334bec8a3938a0f47cd9f2ce",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 139,
+      "verifyMs": 6761,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:43:04.528Z",
+      "loadBefore": [
+        186.609375,
+        180.3515625,
+        103.57568359375
+      ],
+      "loadAfter": [
+        208.421875,
+        184.9775390625,
+        105.658203125
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "e94e1cd39decdd0f1d35e8b2b09312416dfd3666ecc14c5fdc82254dfa6912b1",
+      "nativeReportSha256": "3a506f0977c68475bc13c3a8f920490cf0d1a256334bec8a3938a0f47cd9f2ce",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 221,
+      "verifyMs": 6214,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:43:12.006Z",
+      "loadBefore": [
+        208.421875,
+        184.9775390625,
+        105.658203125
+      ],
+      "loadAfter": [
+        247.57421875,
+        194.10595703125,
+        109.822265625
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "e94e1cd39decdd0f1d35e8b2b09312416dfd3666ecc14c5fdc82254dfa6912b1",
+      "nativeReportSha256": "3a506f0977c68475bc13c3a8f920490cf0d1a256334bec8a3938a0f47cd9f2ce",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 162,
+      "verifyMs": 6285,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:43:18.989Z",
+      "loadBefore": [
+        247.57421875,
+        194.10595703125,
+        109.822265625
+      ],
+      "loadAfter": [
+        263.22314453125,
+        198.23779296875,
+        111.7744140625
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "e94e1cd39decdd0f1d35e8b2b09312416dfd3666ecc14c5fdc82254dfa6912b1",
+      "nativeReportSha256": "3a506f0977c68475bc13c3a8f920490cf0d1a256334bec8a3938a0f47cd9f2ce",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 139,
+      "verifyMs": 5455,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:45:03.304Z",
+      "loadBefore": [
+        178.11669921875,
+        202.15087890625,
+        123.51513671875
+      ],
+      "loadAfter": [
+        131.2333984375,
+        189.2431640625,
+        121.14013671875
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "d5f10c8e960f1e4c7a17566d6abe89da1967e24f3909436013eed8ae842a094d",
+      "nativeReportSha256": "7972524e9df1bf9a3ef00c252843fc749ff6dad7f51790642338abfe45b7beff",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 159,
+      "verifyMs": 22237,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:45:26.214Z",
+      "loadBefore": [
+        131.2333984375,
+        189.2431640625,
+        121.14013671875
+      ],
+      "loadAfter": [
+        103.96337890625,
+        179.2275390625,
+        119.12744140625
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "d5f10c8e960f1e4c7a17566d6abe89da1967e24f3909436013eed8ae842a094d",
+      "nativeReportSha256": "7972524e9df1bf9a3ef00c252843fc749ff6dad7f51790642338abfe45b7beff",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 137,
+      "verifyMs": 19942,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:45:46.788Z",
+      "loadBefore": [
+        103.96337890625,
+        179.2275390625,
+        119.12744140625
+      ],
+      "loadAfter": [
+        80.55615234375,
+        167.7158203125,
+        116.71826171875
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "d5f10c8e960f1e4c7a17566d6abe89da1967e24f3909436013eed8ae842a094d",
+      "nativeReportSha256": "7972524e9df1bf9a3ef00c252843fc749ff6dad7f51790642338abfe45b7beff",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 153,
+      "verifyMs": 21052,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "chromium",
+      "version": "158.0.8127.108",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:46:08.492Z",
+      "loadBefore": [
+        80.55615234375,
+        167.7158203125,
+        116.71826171875
+      ],
+      "loadAfter": [
+        66.72509765625,
+        158.9482421875,
+        114.759765625
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "d5f10c8e960f1e4c7a17566d6abe89da1967e24f3909436013eed8ae842a094d",
+      "nativeReportSha256": "7972524e9df1bf9a3ef00c252843fc749ff6dad7f51790642338abfe45b7beff",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 129,
+      "verifyMs": 19951,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:46:45.791Z",
+      "loadBefore": [
+        56.76025390625,
+        152.23681640625,
+        113.1376953125
+      ],
+      "loadAfter": [
+        47.58203125,
+        145.52978515625,
+        111.427734375
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "c31c662bb81a4dc1ad9d98a6b4da8ddffb10d33cfade0fe662c09b7014249b10",
+      "nativeReportSha256": "e1cf426852e0e20afd6326e2a93d565c7d40a070e6652ca6585312a54e5b07ad",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "6d6521de767cb253db2631ed43339090d9769d3382c7ff880e939c59395570ab",
+          "reportSha256": "8a66a64923c2aef6dd10b5e0e78662c52912f820ad99eab5311c2848a65266b7"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        3820,
+        2119,
+        3939
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 72,
+      "verifyMs": 2953,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:46:58.923Z",
+      "loadBefore": [
+        47.58203125,
+        145.52978515625,
+        111.427734375
+      ],
+      "loadAfter": [
+        42.572265625,
+        141.23095703125,
+        110.30029296875
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "c31c662bb81a4dc1ad9d98a6b4da8ddffb10d33cfade0fe662c09b7014249b10",
+      "nativeReportSha256": "e1cf426852e0e20afd6326e2a93d565c7d40a070e6652ca6585312a54e5b07ad",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "6d6521de767cb253db2631ed43339090d9769d3382c7ff880e939c59395570ab",
+          "reportSha256": "8a66a64923c2aef6dd10b5e0e78662c52912f820ad99eab5311c2848a65266b7"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        3516,
+        1696,
+        2815
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 56,
+      "verifyMs": 2664,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:47:09.886Z",
+      "loadBefore": [
+        42.572265625,
+        141.23095703125,
+        110.30029296875
+      ],
+      "loadAfter": [
+        38.595703125,
+        137.13818359375,
+        109.20947265625
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "c31c662bb81a4dc1ad9d98a6b4da8ddffb10d33cfade0fe662c09b7014249b10",
+      "nativeReportSha256": "e1cf426852e0e20afd6326e2a93d565c7d40a070e6652ca6585312a54e5b07ad",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "6d6521de767cb253db2631ed43339090d9769d3382c7ff880e939c59395570ab",
+          "reportSha256": "8a66a64923c2aef6dd10b5e0e78662c52912f820ad99eab5311c2848a65266b7"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        2893,
+        1523,
+        2521
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 91,
+      "verifyMs": 2303,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:47:19.455Z",
+      "loadBefore": [
+        38.595703125,
+        137.13818359375,
+        109.20947265625
+      ],
+      "loadAfter": [
+        36.6259765625,
+        135.09375,
+        108.6513671875
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "c31c662bb81a4dc1ad9d98a6b4da8ddffb10d33cfade0fe662c09b7014249b10",
+      "nativeReportSha256": "e1cf426852e0e20afd6326e2a93d565c7d40a070e6652ca6585312a54e5b07ad",
+      "keySequence": [
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        },
+        {
+          "jointKeySha256": "baddc70bc210efadeeb9a7a9478d831b646424b9b3f7e41fce89348501f64c86",
+          "evidenceSha256": "6d6521de767cb253db2631ed43339090d9769d3382c7ff880e939c59395570ab",
+          "reportSha256": "8a66a64923c2aef6dd10b5e0e78662c52912f820ad99eab5311c2848a65266b7"
+        },
+        {
+          "jointKeySha256": "eb912be6a35cd7d5658d1ca316debd55966ab18b96ab6096b27b108a3cf8571c",
+          "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+          "reportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8"
+        }
+      ],
+      "keySequenceMs": [
+        2520,
+        1430,
+        2609
+      ],
+      "ballots": 4,
+      "evidenceBytes": 250700,
+      "initMs": 50,
+      "verifyMs": 2013,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:47:36.349Z",
+      "loadBefore": [
+        32.4521484375,
+        130.95751953125,
+        107.49267578125
+      ],
+      "loadAfter": [
+        30.57373046875,
+        128.9326171875,
+        106.91552734375
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "2c60854acb75fcbccd64de269c47b42eda1e8ed2ca24eddbc88f5c4abe89b557",
+      "nativeReportSha256": "892d79cb1d0bc594f85976fb890f141280f129b080502b2af50f42bb548aaa4f",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 58,
+      "verifyMs": 4417,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:47:40.980Z",
+      "loadBefore": [
+        30.57373046875,
+        128.9326171875,
+        106.91552734375
+      ],
+      "loadAfter": [
+        29.7265625,
+        127.1240234375,
+        106.40625
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "2c60854acb75fcbccd64de269c47b42eda1e8ed2ca24eddbc88f5c4abe89b557",
+      "nativeReportSha256": "892d79cb1d0bc594f85976fb890f141280f129b080502b2af50f42bb548aaa4f",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 62,
+      "verifyMs": 4110,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:47:45.330Z",
+      "loadBefore": [
+        29.7265625,
+        127.1240234375,
+        106.40625
+      ],
+      "loadAfter": [
+        27.986328125,
+        125.14599609375,
+        105.82958984375
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "2c60854acb75fcbccd64de269c47b42eda1e8ed2ca24eddbc88f5c4abe89b557",
+      "nativeReportSha256": "892d79cb1d0bc594f85976fb890f141280f129b080502b2af50f42bb548aaa4f",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 55,
+      "verifyMs": 3773,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:47:49.314Z",
+      "loadBefore": [
+        27.986328125,
+        125.14599609375,
+        105.82958984375
+      ],
+      "loadAfter": [
+        27.986328125,
+        125.14599609375,
+        105.82958984375
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "2c60854acb75fcbccd64de269c47b42eda1e8ed2ca24eddbc88f5c4abe89b557",
+      "nativeReportSha256": "892d79cb1d0bc594f85976fb890f141280f129b080502b2af50f42bb548aaa4f",
+      "ballots": 16,
+      "evidenceBytes": 376210,
+      "initMs": 38,
+      "verifyMs": 3573,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 1,
+      "trialStarted": "2026-12-11T20:51:22.902Z",
+      "loadBefore": [
+        6.1181640625,
+        64.59521484375,
+        83.822265625
+      ],
+      "loadAfter": [
+        6.74365234375,
+        61.8837890625,
+        82.51953125
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "daa0371b8e2e3f1411ea48eebddc578f29d2c10b310f4f46667102a0835b8b76",
+      "nativeReportSha256": "cf58b7ceed963fa985e96dbeccfbcb8b23082e2e14b545fff6dcaea622232d54",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 69,
+      "verifyMs": 11192,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 2,
+      "trialStarted": "2026-12-11T20:51:34.379Z",
+      "loadBefore": [
+        6.74365234375,
+        61.8837890625,
+        82.51953125
+      ],
+      "loadAfter": [
+        7.07763671875,
+        60.14111328125,
+        81.65966796875
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "daa0371b8e2e3f1411ea48eebddc578f29d2c10b310f4f46667102a0835b8b76",
+      "nativeReportSha256": "cf58b7ceed963fa985e96dbeccfbcb8b23082e2e14b545fff6dcaea622232d54",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 43,
+      "verifyMs": 11181,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "current",
+      "sample": 3,
+      "trialStarted": "2026-12-11T20:51:45.778Z",
+      "loadBefore": [
+        7.07763671875,
+        60.14111328125,
+        81.65966796875
+      ],
+      "loadAfter": [
+        7.6484375,
+        58.521484375,
+        80.83349609375
+      ],
+      "wasmSha256": "966ac30e1d640e7c7fa5599eda749ee4912cf0bb113d2b8e448e6ba1aef45139",
+      "evidenceSha256": "daa0371b8e2e3f1411ea48eebddc578f29d2c10b310f4f46667102a0835b8b76",
+      "nativeReportSha256": "cf58b7ceed963fa985e96dbeccfbcb8b23082e2e14b545fff6dcaea622232d54",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 44,
+      "verifyMs": 10927,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    },
+    {
+      "engine": "webkit",
+      "version": "27.2",
+      "artifact": "baseline",
+      "sample": 4,
+      "trialStarted": "2026-12-11T20:51:56.923Z",
+      "loadBefore": [
+        7.6484375,
+        58.521484375,
+        80.83349609375
+      ],
+      "loadAfter": [
+        8.4482421875,
+        57.00830078125,
+        80.03466796875
+      ],
+      "wasmSha256": "e367f8b05aecd0d9b9ec07ea2b2216be4ca8543fc40acaad51a24612ff75c6e6",
+      "evidenceSha256": "daa0371b8e2e3f1411ea48eebddc578f29d2c10b310f4f46667102a0835b8b76",
+      "nativeReportSha256": "cf58b7ceed963fa985e96dbeccfbcb8b23082e2e14b545fff6dcaea622232d54",
+      "ballots": 64,
+      "evidenceBytes": 878250,
+      "initMs": 43,
+      "verifyMs": 11334,
+      "nativeMatch": true,
+      "timeoutMs": 600000,
+      "defaultTimeoutMs": 30000,
+      "initOverDefault": false,
+      "verifyOverDefault": false
+    }
+  ]
+}

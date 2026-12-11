@@ -36,7 +36,7 @@ Work in this order when goals compete.
 
 **Curve recount arithmetic.** The [paired measurement](docs/measurements/curve-recount.md) covers 1,024 and 4,096 already-admitted ballots across four contests. Lean verified identical totals for the integer and P-384 cases. The signed record reader currently accepts the integer profile.
 
-**Mixed-style recount.** [TALLY-03](docs/open-work.md#tally-03) finished the paired Chromium and WebKit comparison on the same signed record with replacement ballots. All sixteen workers matched native Lean and the expected results. [Workload and medians](wasm/README.md#mixed-styles-and-replacement-ballots)
+**Mixed-style recount.** The [public multiplication table trial](docs/measurements/tally-public-tables.md) kept the existing verifier after the candidate split the twelve pairs evenly. [TALLY-03](docs/open-work.md#tally-03) finished the paired Chromium and WebKit comparison on the same signed record with replacement ballots. All sixteen workers matched native Lean and the expected results. [Workload and medians](wasm/README.md#mixed-styles-and-replacement-ballots)
 
 **Phone measurements.** The [offline device page](docs/native-arithmetic.md#measure-the-current-phone-path) reports Wasm memory capacity at startup and after display, preparation and completion. The [tally page](wasm/README.md#test-a-signed-tally-on-a-phone) follows one worker through recount and optional agreement. Only the standalone test pages collect these figures. Collect device timings alongside platform memory profiles through cancellation and retry.
 

@@ -104,6 +104,8 @@ if (scanPolicy !== undefined)
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
 if (matrix) assert(options.length === 2 && options[1] === String(ruleCombinations.indexOf(matrix)));
+const otherTallyKey = options[0] === "--scale-key";
+const jointSecret = otherTallyKey ? 8n : 7n;
 const laterLock = options[0] === "--scale-v2";
 const disputes =
   options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
@@ -138,7 +140,7 @@ const amendments =
   amendedAudit ||
   (options.length === 1 && options[0] === "--definition-amend");
 const guardedScale = options[0] === "--guarded-scale";
-const scaledRun = options[0] === "--scale" || laterLock || guardedScale;
+const scaledRun = options[0] === "--scale" || otherTallyKey || laterLock || guardedScale;
 const refusalSections = options.length === 1 && options[0] === "--refusal-sections";
 const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
 const quorums = openingQuorum || (options.length === 1 && options[0] === "--witness-quorums");
@@ -202,7 +204,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -547,7 +549,7 @@ function row(
 // Public synthetic guardian coefficients. Transport bytes are placeholders.
 const guardians = [
   { i: 1n, keys: east, coeff: [3n, 1n] },
-  { i: 2n, keys: west, coeff: [4n, 2n] },
+  { i: 2n, keys: west, coeff: [jointSecret - 3n, 2n] },
 ];
 // The two public contexts go to the independent test holders. Only public
 // transport keys and wrapped packets come back to the signed-row generator.
@@ -614,13 +616,18 @@ if (transportPackets) {
   process.exit(0);
 }
 const finals = guardians.map(({ i, keys: k }) =>
-  row("ceremony-final", [i, record, point(7n + 3n * i), point(7n)], [i], k.record),
+  row(
+    "ceremony-final",
+    [i, record, point(jointSecret + 3n * i), point(jointSecret)],
+    [i],
+    k.record,
+  ),
 );
 const ceremony = [...commits, ...shares, ...finals];
 const ch = digest("ceremony", hd, ids(commits), ids(shares), ids(finals));
-const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
-  point(10n),
-  point(13n),
+const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(jointSecret), [
+  point(jointSecret + 3n),
+  point(jointSecret + 6n),
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
 
@@ -741,7 +748,7 @@ if (witnessedOpening) {
   const [first, firstBody, second, secondBody] = readinessVectors(
     hk,
     [east.row, west.row],
-    (i) => 7n + 3n * i,
+    (i) => jointSecret + 3n * i,
   );
   assert(first && firstBody && second && secondBody);
   const locked = [...ceremony, lock].map((r) => r.entry);
@@ -815,7 +822,7 @@ const parts =
       : sealParts(
           scale
             ? [
-                "--scale",
+                otherTallyKey ? "--scale-key" : "--scale",
                 ...scaledCasts.map(({ account, revision }) =>
                   ballotHash(account, account.id, revision),
                 ),
@@ -908,7 +915,7 @@ function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
       return fromBigEndian(field);
     });
     assert(alpha && beta);
-    assert.equal(beta, (alpha ** 7n * G ** item(marks, i)) % P);
+    assert.equal(beta, (alpha ** jointSecret * G ** item(marks, i)) % P);
     return { alpha, beta };
   });
 }
@@ -925,7 +932,7 @@ function products(westPart: Uint8Array, eastPart: Uint8Array) {
     const e = item(eastVote, i);
     const alpha = (w.alpha * e.alpha) % P;
     const beta = (w.beta * e.beta) % P;
-    assert.equal(beta, (alpha ** 7n * G) % P); // one mark per column
+    assert.equal(beta, (alpha ** jointSecret * G) % P); // one mark per column
     return [residue(alpha), residue(beta)];
   });
 }
@@ -940,7 +947,7 @@ function sharesFor(
   group = 0n,
 ) {
   return [1n, 2n].map((i) => {
-    const share = 7n + 3n * i;
+    const share = jointSecret + 3n * i;
     const factors = [0, 1].map((j) => {
       const A = item(aggregate, 2 * j);
       const B = item(aggregate, 2 * j + 1);
