@@ -139,7 +139,7 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 `check-recording test PIN CODE` takes a framed SVA1 history, a framed SVB1 return, then the raw signed note through EOF (at most 1 MiB). Lean reconstructs the entire next SVA1, checks its witness quorum and root, and compares the signed text with the proposal. It preserves prior attachments. The two pins must be obtained independently as before.
 
-Lean verifies the original history once and validates the proposed ballot against it. When there have been no definition amendments or credential changes, it extends that account table and receipt list with the checked ballot. Earlier votes by the same voter are allowed. Lean still authenticates the extended timeline, including the new checkpoint and witness signatures. Reissuing a credential and recording after a change use full replay. No state carries over to the next call.
+Lean verifies the original history once and validates the proposed ballot against it. It extends that account table and receipt list with the checked ballot, including after a credential replacement, an earlier vote or a definition amendment. Lean checks the extended packet’s size limits and authenticates its timeline, including the new checkpoint and witness signatures. A failed check returns its original refusal immediately. The separate credential reissue command still uses full replay. No state carries over to the next call.
 
 [Recording.record_eq_full](../../SafeVote/Format2/Recording.lean) proves that the optimized call returns the same result as full replay, including refusal codes. The signer checks its own proposal independently.
 

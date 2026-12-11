@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
 import { checkRecording, propose, verifyHead } from "../remote/format2/recording.ts";
+import { revisionInputs, revisionPackets, visible } from "../specs/mbt/revision-rival-runner.ts";
 import { decode } from "./reference/cbor.ts";
 import { printNote, readCheckpoint, readNote, treeHash } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
@@ -211,6 +212,33 @@ async function unchangedRoll() {
   run(packet(damaged, ballot, damageWitness(signed)), "ballot.part", parameters);
 }
 await unchangedRoll();
+
+// The definition is still unchanged, but the credential at position 8
+// replaced the one used at 7. Both rival ballots are signed revision 2.
+async function afterReplacement() {
+  const rows = revisionInputs();
+  const opening = item(rows, 35);
+  const { pins, initial, oldTracker, a, b } = revisionPackets(rows, opening);
+  const parameters = ["test", pins.definition, pins.election];
+  const left = item(rows, 6),
+    right = item(rows, 31);
+  const winner = await checkRecording(pins, initial, a.submission, left);
+  const expectedRoot = Buffer.from(treeHash(rows.slice(9, 19))).toString("hex");
+  assert.equal(winner.root, expectedRoot);
+  assert.deepEqual(visible(pins, { size: 10, root: expectedRoot, history: winner.history }), [
+    [7, 1, oldTracker],
+    [9, 2, a.tracker],
+  ]);
+  const rival = await checkRecording(pins, initial, b.submission, right);
+  assert.notEqual(rival.root, winner.root);
+  run(packet(initial, a.submission, right), "log.root", parameters);
+  run(packet(initial, a.submission, damageWitness(left)), "log.signature", parameters);
+  // Substitute the original credential for the replacement attachment,
+  // preserving every signed row, both checkpoints and the actual candidate.
+  const stale = revisionPackets(rows.with(5, item(rows, 28)), opening);
+  run(packet(stale.initial, a.submission, left), "amend.credential", parameters);
+}
+await afterReplacement();
 
 console.log(
   "Checked plain and amended recordings, alternate checkpoints, altered submissions and framing.",

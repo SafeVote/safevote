@@ -491,10 +491,10 @@ was `14dd481a6e8ebafc67e05761ec77623f6a0bd35c80df58058d42c41ca26a0036`.
 ### Reusing the verified account scan
 
 A ballot confirmation starts by checking the history and the proposed vote.
-When the election definition and credentials have stayed fixed, Lean can
+The first optimization at `3853c0fb` allowed Lean to
 [extend the checked account table](../../SafeVote/Format2/AdmissionAppend.lean)
-while it verifies the new signed timeline. The signer still makes an
-independent check.
+while it verified the new signed timeline on histories with a fixed
+definition and credentials. The signer still makes an independent check.
 
 On 11 December 2026, we ran the same signed requests through two native
 builds on an Apple M5 Max with Node 24.24.0. All 40 responses matched
@@ -517,6 +517,27 @@ input and output. Setup, proposal generation and signing happen outside
 the timer. The [samples and executable digests](recording-paired.json)
 describe this local comparison. Service capacity needs a separate run
 with competing requests and a database.
+
+#### After extending the proof to changed histories
+
+We repeated those same four workload sizes with the build that also
+handles earlier credential replacements and definition amendments.
+[The second set of samples](recording-general-paired.json) again covers
+ordinary ballots with fixed rules. All 40 replies matched byte for byte.
+
+| Ballots including this one | Full replay (ms) | Reuse (ms) | Reduction |
+| ---: | ---: | ---: | ---: |
+| 1 | 434.95 | 393.09 | 9.6% |
+| 2 | 485.18 | 421.74 | 13.1% |
+| 4 | 612.37 | 484.49 | 20.9% |
+| 8 | 927.57 | 665.48 | 28.3% |
+
+Separately, we sent each invocation from the [recording](../../tests/test_recording.ts)
+and [reissue](../../tests/test_reissue.ts) tests to both executables.
+All 29 successes and 49 refusals agreed on the exit status and every
+output byte. Those tests include signed rule changes, two competing
+ballots after credential replacement and a stale credential attachment.
+They check correctness on those histories. Their timings were not collected.
 
 ### 24 arrivals under Linux poll limits
 

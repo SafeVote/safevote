@@ -126,4 +126,38 @@ theorem validate_scan_append {later : DefinitionTimeline.Result .test}
   exact AmendedScan.scan_append_ballot same prior s.parsed
     (DefinitionTimeline.verifyRows_current v.replayed).1 (validate_update accepted) c.selected
 
+/-- A verified single-row extension moves the replacement cutoff forward
+    by one. The admission limit keeps the new cutoff representable. -/
+theorem append_cutoff {later : DefinitionTimeline.Result .test} {rules : DefinitionWire.Input}
+    {row : RollPrefix.Row} (verified : AdmissionReport.verify .test pin code x = .ok v)
+    (replayed : DefinitionTimeline.verifyRows .test pin code rules (x.rows ++ [row]) false =
+      .ok later) :
+    v.timeline.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64 := by
+  have prior := DefinitionTimeline.verifyRows_pins v.replayed
+  have after := (DefinitionTimeline.verifyRows_pins replayed).length
+  have rows := congrArg List.length prior.entries
+  have bound := (AdmissionReport.verify_computed verified).bounded
+  rw [List.length_map] at rows
+  rw [List.length_append, List.length_singleton] at after
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at bound
+  rw [← prior.length, ← after, rows]
+  omega
+
+/-- Rescanning an appended ballot preserves all earlier replacements and
+    receipts. The new timeline and its cutoff must be verified separately. -/
+theorem validate_scan_append_with_replacements {later : DefinitionTimeline.Result .test}
+    (verified : AdmissionReport.verify .test pin code x = .ok v)
+    (grows : v.timeline.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64)
+    (same : AmendedScan.SameRules v.timeline later)
+    (accepted : validate v s = .ok c) :
+    ∃ trace, AmendedScan.scan later v.index.table (x.rules.entries ++ [s.entry])
+        (x.ballots ++ [s.body]) v.changes =
+      .ok ⟨(c.update.table, v.receipts ++
+        [⟨x.rules.entries.length, s.decoded.id, c.header, c.retained⟩]), trace⟩ :=
+  AmendedScan.scan_append_ballot_with_replacements same (fun _ => grows)
+    (AdmissionReport.verify_computed verified).scanned s.parsed
+    (DefinitionTimeline.verifyRows_current v.replayed).1 (validate_update accepted) c.selected
+
 end SafeVote.Format2.Submission

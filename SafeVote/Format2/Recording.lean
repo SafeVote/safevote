@@ -7,7 +7,7 @@ import SafeVote.Format2.ClockCommand
 Start with the exact SVA1 history and an SVB1 submission. Preserve the old
 attachments and append only the submitted entry and its ballot. Re-read the
 new packet and require equality with that extension. Verify the new signed
-timeline under both original pins. For a plain ballot append, the prior
+timeline under both original pins. For a ballot append, the prior
 scan and validated candidate give the exact result of a full replay. The caller
 supplies the signed note, never a new trust policy. This offline operation neither stores nor publishes a record. -/
 namespace SafeVote.Format2.Recording
@@ -146,14 +146,15 @@ theorem Recorded.prefix {v : AdmissionReport.Checked .test pin code x false}
   simp [extend, AdmissionAppend.next, root]
 
 /-- A replay strategy can return only the exact result of the ordinary
-    checked verifier, including the refusal code. Delay the work until
-    after the extended packet has round-tripped. -/
+    checked verifier, including the refusal code. Pass it the packet
+    already round-tripped by the caller, so it need not rebuild it. -/
 abbrev Replay (pin code : Digest) (y : AdmissionWire.Input) :=
-  Unit → { result : Check (AdmissionReport.Checked .test pin code y false) //
-    result = AdmissionReport.verify .test pin code y false }
+  (packet : AdmissionWire.Input) → packet = y →
+    { result : Check (AdmissionReport.Checked .test pin code packet false) //
+      result = AdmissionReport.verify .test pin code packet false }
 
-private def complete (pin code : Digest) (y : AdmissionWire.Input) : Replay pin code y :=
-  fun _ => ⟨AdmissionReport.verify .test pin code y false, rfl⟩
+private def complete (pin code : Digest) {y : AdmissionWire.Input} : Replay pin code y :=
+  fun packet _ => ⟨AdmissionReport.verify .test pin code packet false, rfl⟩
 
 private def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
   match op with
@@ -163,14 +164,14 @@ private def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
 def confirm (v : AdmissionReport.Checked .test pin code x false)
     (entry : Bytes) (next : AdmissionWire.Input)
     (extension : next.rules.entries = x.rules.entries ++ [entry])
-    (run : Replay pin code next := complete pin code next) :
+    (run : Replay pin code next := complete pin code) :
     Check (Witnessed v entry next) := do
   let history := encode next
   match parsed : AdmissionWire.read history with
   | .error e => throw e
   | .ok recovered =>
     if eq : recovered = next then
-      match verified : (run ()).val with
+      match verified : (run next rfl).val with
       | .error e => throw e
       | .ok replay =>
         let old := v.timeline.checkpoint.checkpoint
@@ -179,7 +180,7 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
           | some signed, .ok text =>
             if exactText : text = signed.text then
               return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay,
-                (run ()).property.symm.trans verified, signed, read,
+                (run next rfl).property.symm.trans verified, signed, read,
                 proposed.trans (congrArg Except.ok exactText), origin⟩
             else throw "log.checkpoint"
           | _, _ => throw "log.checkpoint"
@@ -189,7 +190,7 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
 def record (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
     (strategy : ∀ c : Submission.Candidate v s, Submission.validate v s = .ok c →
-      Replay pin code (extend x s note) := fun _ _ => complete pin code (extend x s note)) :
+      Replay pin code (extend x s note) := fun _ _ => complete pin code) :
     Check (Recorded v s note) := do
   let candidate ← certified (Submission.validate v s)
   return ⟨← confirm v s.entry (extend x s note) rfl (strategy candidate.val candidate.property),
@@ -201,29 +202,26 @@ def afterBallot (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
     (prior : AdmissionReport.verify .test pin code x false = .ok v)
     (c : Submission.Candidate v s) (accepted : Submission.validate v s = .ok c) :
-    Replay pin code (extend x s note) := fun _ =>
-  let y := extend x s note
-  if fixed : x.rules.changes = [] then
-    if unchanged : v.changes.isEmpty then
-      match checked : DefinitionTimeline.verifyRows .test pin code y.rules y.rows false with
-      | .error _ => complete pin code y ()
-      | .ok later =>
-        have stable := DefinitionTimeline.same_rules v s c note fixed checked
-        match AdmissionAppend.reuse v s c note later prior accepted
-            (List.isEmpty_iff.mp unchanged) checked stable.1 stable.2.1 stable.2.2 with
-        | some replay => ⟨.ok replay.val, replay.property.symm⟩
-        | none => complete pin code y ()
-    else complete pin code y ()
-  else complete pin code y ()
+    Replay pin code (extend x s note) := fun y same =>
+  if bounded : AdmissionAppend.fits y then
+    match checked : DefinitionTimeline.verifyRows .test pin code y.rules y.rows false with
+    | .error e => ⟨.error e, (AdmissionAppend.rows_error bounded checked).symm⟩
+    | .ok later => by
+      subst y
+      have stable := DefinitionTimeline.same_rules v s c note checked
+      let replay := AdmissionAppend.reuse v s c note later prior accepted
+        bounded checked stable.1 stable.2.1 stable.2.2
+      exact ⟨.ok replay.val, replay.property.symm⟩
+  else ⟨.error "limits.exceeded", (AdmissionAppend.over_limit bounded).symm⟩
 
 theorem record_eq_full (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
     (prior : AdmissionReport.verify .test pin code x false = .ok v) :
     record v s note (afterBallot v s note prior) = record v s note := by
   have same : afterBallot v s note prior =
-      fun _ _ => complete pin code (extend x s note) := by
-    funext c ok u
-    exact Subtype.ext (afterBallot v s note prior c ok u).property
+      fun _ _ => complete pin code := by
+    funext c ok packet eq
+    exact Subtype.ext (afterBallot v s note prior c ok packet eq).property
   rw [same]
 
 def check (mode : UInt32) (definition election input : Bytes) : Check String := do

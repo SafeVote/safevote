@@ -83,6 +83,22 @@ def replay (ctx : Context) (handle : Digest) (s : Current) (changes : List Chang
     Check { final // Chain ctx handle s changes final } :=
   walk ctx handle s changes s changes fun _ h => h
 
+/-- The indexed scan consumes one credential change at a time. A checked
+    singleton chain fixes the exact return value of the executable replay. -/
+theorem Chain.replay_single {ctx : Context} {handle : Digest} {start last : Current}
+    {change : Change} (chain : Chain ctx handle start [change] last) :
+    replay ctx handle start [change] = .ok ⟨last, chain⟩ := by
+  cases chain with
+  | step valid done =>
+    cases done
+    unfold replay
+    rw [walk, dite_eq_left valid.ordered, dite_eq_left valid.replaces, dite_eq_left valid.permitted]
+    obtain ⟨_, key⟩ := valid.authorized
+    split
+    · rename_i _ bad
+      cases key.symm.trans bad
+    · rfl
+
 def initial (l : Leaf) : Current := ⟨l.credentialId, 0, none⟩
 
 structure Resolved (ctx : Context) (path : Path) (changes : List Change) where

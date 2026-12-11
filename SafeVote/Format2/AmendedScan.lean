@@ -161,6 +161,55 @@ theorem Trace.registration_eq (t : Trace r table pos ids rows items changes fina
   | ballot _ _ u _ _ ih | replace _ _ _ u _ ih => exact ih.trans (u.registration_eq tag)
   | amend _ _ _ ih | skip _ _ _ _ _ ih => exact ih
 
+/-- Replaying a checked singleton change under a larger cutoff computes
+    the same credential state. The new cutoff must fit before conversion. -/
+private theorem replay_later {old : Audit.Account c styles}
+    {policy : SignedBallot.Policy} {replacement : Admission.Policy}
+    {size later : Nat} {change : Roll.Change} {state : Roll.Current}
+    (grows : size ≤ later) (small : later < 2^64)
+    (chain : Roll.Chain (Audit.replacementContext old policy replacement size)
+      old.registration.leaf.handle old.current [change] state) :
+    ∃ valid, Roll.replay (Audit.replacementContext old policy replacement later)
+      old.registration.leaf.handle old.current [change] = .ok ⟨state, valid⟩ := by
+  cases chain with
+  | step h done =>
+    cases done
+    have cutoff : size.toUInt64 ≤ later.toUInt64 := by
+      rw [UInt64.le_iff_toNat_le, Nat.toUInt64_eq, Nat.toUInt64_eq,
+        UInt64.toNat_ofNat', UInt64.toNat_ofNat', Nat.mod_eq_of_lt small,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt grows small)]
+      exact grows
+    have valid : Roll.ValidChange (Audit.replacementContext old policy replacement later)
+        old.registration.leaf.handle old.current change :=
+      ⟨⟨h.ordered.1, UInt64.lt_of_lt_of_le h.ordered.2 cutoff⟩, h.replaces, h.permitted,
+        h.authorized⟩
+    exact ⟨.step valid (.done _), Roll.Chain.replay_single _⟩
+
+/-- Extending a checkpoint changes the cutoff checked by earlier
+    replacements, but does not alter their account-table updates. -/
+theorem replace_later {current : Definition.Election} {size later : Nat} {change : Roll.Change}
+    {u : Audit.Updated table change.handle (AmendedAccount.Replacement current size pos change)}
+    (grows : size ≤ later) (small : later < 2^64)
+    (accepted : AmendedAccount.replace table current size pos change = .ok u) :
+    ∃ w, AmendedAccount.replace table current later pos change = .ok w ∧ w.table = u.table := by
+  unfold AmendedAccount.replace Audit.replaceWith at accepted ⊢
+  obtain ⟨_, _, accepted⟩ := Profile.Checked.bind_ok.mp accepted
+  split at accepted
+  · rename_i atIndex
+    split at accepted
+    · cases accepted
+    split at accepted
+    · rename_i named
+      obtain ⟨chain, _, accepted⟩ := Profile.Checked.bind_ok.mp accepted
+      split at accepted
+      · cases accepted
+      cases Profile.Checked.pure_ok.mp accepted
+      obtain ⟨valid, replayed⟩ := replay_later grows small chain.property
+      rw [dite_eq_left atIndex, dite_eq_left named, replayed, decide_eq_true small]
+      exact ⟨_, rfl, rfl⟩
+    · cases accepted
+  · cases accepted
+
 private theorem walk_done {goal : Audit.Accounts c styles → List Receipt → Prop}
     {acc : List Receipt}
     (ext : ∀ f rs, Trace r table pos ids [] [] [] f rs → goal f (acc.reverse ++ rs)) :
@@ -174,12 +223,14 @@ private theorem walk_done {goal : Audit.Accounts c styles → List Receipt → P
 
 /- A fresh ballot adds no definition amendment. The two independently
    checked timelines can differ in headers and checkpoint. Earlier roll
-   changes are excluded because their checks depend on the newer size. -/
+   changes are checked against a weakly larger, representable cutoff. -/
 private theorem walk_append_ballot {later : Result mode}
     (epochs : ∀ i, later.epochAt? i = r.epochAt? i)
     (sameIds : later.view.ids = r.view.ids)
     (selection : ∀ l h, DefinitionSelection.select later.view l h =
       DefinitionSelection.select r.view l h)
+    (cutoff : changes ≠ [] → r.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64)
     {raw : Bytes} {entry : LogEntry} {item : LockedLog.Earlier}
     {header : BallotHeader} {epoch : Epoch mode} {kept : List (Cbor.Token × Digest)}
     (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
@@ -191,16 +242,21 @@ private theorem walk_append_ballot {later : Result mode}
     (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept)
     {goal next : Audit.Accounts c styles → List Receipt → Prop}
     {acc : List Receipt}
-    {ext : ∀ f rs, Trace r table pos ids rows items [] f rs → goal f (acc.reverse ++ rs)}
-    (checked : (walk r goal c.history.code rfl table pos ids rows items [] acc ext).map
+    {ext : ∀ f rs, Trace r table pos ids rows items changes f rs → goal f (acc.reverse ++ rs)}
+    (checked : (walk r goal c.history.code rfl table pos ids rows items changes acc ext).map
       Subtype.val = .ok (final, reports))
-    (more : ∀ f rs, Trace later table pos ids (rows ++ [raw]) (items ++ [item]) [] f rs →
+    (more : ∀ f rs, Trace later table pos ids (rows ++ [raw]) (items ++ [item]) changes f rs →
       next f (acc.reverse ++ rs)) :
-    (walk later next c.history.code rfl table pos ids (rows ++ [raw]) (items ++ [item]) [] acc
+    (walk later next c.history.code rfl table pos ids (rows ++ [raw]) (items ++ [item]) changes acc
       more).map Subtype.val =
         .ok (u.table, reports ++ [⟨pos + rows.length, entry.id, header, kept⟩]) := by
-  induction rows generalizing table pos ids items acc with
+  induction rows generalizing table pos ids items changes acc with
   | nil =>
+    have empty : changes = [] := by
+      cases changes
+      · rfl
+      · cases items <;> cases checked
+    subst changes
     cases items with
     | cons => cases checked
     | nil =>
@@ -279,20 +335,48 @@ private theorem walk_append_ballot {later : Result mode}
                     cases retained.symm.trans bad
                   rename_i ks' result
                   cases Except.ok.inj (retained.symm.trans result)
-                  exact ih checked _
+                  exact ih cutoff checked _
       · rename_i other
         simp only [other, dite_false]
         split at checked
-        · cases checked
+        · rename_i roll
+          simp only [roll, dite_true]
+          cases changes with
+          | nil => cases checked
+          | cons change tail =>
+            dsimp only at checked ⊢
+            split at checked
+            · cases checked
+            · rename_i current here
+              have now := (epochs _).trans here
+              split
+              · rename_i bad
+                cases now.symm.trans bad
+              rename_i current' found
+              cases Option.some.inj (now.symm.trans found)
+              split at checked
+              · cases checked
+              · rename_i before applied
+                have bounds := cutoff (by simp)
+                obtain ⟨after, accepted, eq⟩ := replace_later bounds.1 bounds.2 applied
+                split
+                · rename_i _ bad
+                  cases accepted.symm.trans bad
+                rename_i after' found
+                cases Except.ok.inj (accepted.symm.trans found)
+                cases before
+                cases after
+                cases eq
+                exact ih (fun _ => bounds) checked _
         · rename_i ordinary
           simp only [ordinary, dite_false]
           split at checked
           · rename_i amend
             simp only [amend, dite_true]
-            exact ih checked _
+            exact ih cutoff checked _
           · rename_i skip
             simp only [skip, dite_false]
-            exact ih checked _
+            exact ih cutoff checked _
 
 /-- Only the timeline fields used to check earlier ballots and the new
     candidate must agree. In particular, the signed checkpoints and lists
@@ -303,6 +387,47 @@ structure SameRules (r later : Result mode) : Prop where
   ids : later.view.ids = r.view.ids
   successors : later.view.successors = r.view.successors
   changes : later.view.changes = r.view.changes
+
+/-- A ballot can extend a history containing replacements. The cutoff
+    bound is only needed for the credential replacements that use it.
+    The caller separately authenticates the new timeline and checkpoint. -/
+theorem scan_append_ballot_with_replacements {later : Result mode} (same : SameRules r later)
+    (cutoff : changes ≠ [] → r.checkpoint.checkpoint.size ≤ later.checkpoint.checkpoint.size ∧
+      later.checkpoint.checkpoint.size < 2^64)
+    {prior : Trace r table 0 [] rows items changes final reports}
+    (scanned : scan r table rows items changes = .ok ⟨(final, reports), prior⟩)
+    {raw : Bytes} {entry : LogEntry} {item : LockedLog.Earlier}
+    {header : BallotHeader} {kept : List (Cbor.Token × Digest)}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (active : r.epochAt? r.view.ids.length = some r.view.current)
+    {u : Audit.Updated final header.handle
+      (AmendedAccount.Ballot r.view.current.checked.election r.view.ids entry item header)}
+    (updated : AmendedAccount.ballot final r.view.current.checked.election r.view.ids
+      entry item header u.checked.1 = .ok u)
+    (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept) :
+    ∃ trace, scan later table (rows ++ [raw]) (items ++ [item]) changes =
+      .ok ⟨(u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]), trace⟩ := by
+  have epochs : ∀ i, later.epochAt? i = r.epochAt? i := by
+    intro i
+    rw [Result.epochAt?, Result.epochAt?, same.start, same.successors]
+  have selection : ∀ l h, DefinitionSelection.select later.view l h =
+      DefinitionSelection.select r.view l h := by
+    intro l h
+    unfold DefinitionSelection.select
+    rw [same.ids, same.current, same.changes]
+  have checked := congrArg (Except.map Subtype.val) scanned
+  have done : (scan later table (rows ++ [raw]) (items ++ [item]) changes).map Subtype.val =
+      .ok (u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]) := by
+    simpa only [scan, Nat.zero_add] using
+      walk_append_ballot (next := Trace later table 0 [] (rows ++ [raw]) (items ++ [item]) changes)
+        epochs same.ids selection cutoff decoded active updated selected checked (fun _ _ t => t)
+  cases h : scan later table (rows ++ [raw]) (items ++ [item]) changes with
+  | error => rw [h] at done; cases done
+  | ok result =>
+    rw [h] at done
+    obtain ⟨out, trace⟩ := result
+    cases Except.ok.inj done
+    exact ⟨trace, rfl⟩
 
 /-- Exact successful scan of a one-ballot extension with no prior roll
     changes. Definition amendments are allowed. This theorem concerns the
@@ -321,27 +446,8 @@ theorem scan_append_ballot {later : Result mode} (same : SameRules r later)
       entry item header u.checked.1 = .ok u)
     (selected : DefinitionSelection.select r.view u.old.registration.leaf header = .ok kept) :
     ∃ trace, scan later table (rows ++ [raw]) (items ++ [item]) [] =
-      .ok ⟨(u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]), trace⟩ := by
-  have epochs : ∀ i, later.epochAt? i = r.epochAt? i := by
-    intro i
-    rw [Result.epochAt?, Result.epochAt?, same.start, same.successors]
-  have selection : ∀ l h, DefinitionSelection.select later.view l h =
-      DefinitionSelection.select r.view l h := by
-    intro l h
-    unfold DefinitionSelection.select
-    rw [same.ids, same.current, same.changes]
-  have checked := congrArg (Except.map Subtype.val) scanned
-  have done : (scan later table (rows ++ [raw]) (items ++ [item]) []).map Subtype.val =
-      .ok (u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]) := by
-    simpa only [scan, Nat.zero_add] using
-      walk_append_ballot (next := Trace later table 0 [] (rows ++ [raw]) (items ++ [item]) [])
-        epochs same.ids selection decoded active updated selected checked (fun _ _ t => t)
-  cases h : scan later table (rows ++ [raw]) (items ++ [item]) [] with
-  | error => rw [h] at done; cases done
-  | ok result =>
-    rw [h] at done
-    obtain ⟨out, trace⟩ := result
-    cases Except.ok.inj done
-    exact ⟨trace, rfl⟩
+      .ok ⟨(u.table, reports ++ [⟨rows.length, entry.id, header, kept⟩]), trace⟩ :=
+  scan_append_ballot_with_replacements same (fun ne => (ne rfl).elim)
+    scanned decoded active updated selected
 
 end SafeVote.Format2.AmendedScan

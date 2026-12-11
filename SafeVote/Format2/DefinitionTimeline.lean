@@ -164,6 +164,13 @@ def amendmentIds (entries : List Bytes) : List Digest :=
     | .error _ => none
     | .ok e => if e.rowType.val = "definition-amend" then some e.id else none
 
+/-- Record the specific transition computed by the scan. This equality
+    lets two authenticated scans agree on each common amendment without
+    inferring link equality from its digest. -/
+structure ComputedLink (a : Authorities.Block) (code : Digest) (old : Epoch mode) (n : Nat)
+    (entry : LogEntry) (body raw : Bytes) extends Link a code old n entry body raw where
+  computed : ∃ valid, advance a valid code old n entry body raw = .ok toLink
+
 /-- The full trace is erased. Each amendment consumes the next supplied
     pair and retains its signed transition under the original authorities.
     Header state counts preceding amendments, independently of the locked
@@ -175,7 +182,7 @@ inductive Trace (a : Authorities.Block) (code : Digest) :
   | amend {pos old ids raw rows body definition rest final out report headers successors entry}
       (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
       (kind : entry.rowType.val = "definition-amend")
-      (step : Link a code old ids.length entry body definition)
+      (step : ComputedLink a code old ids.length entry body definition)
       (tail : Trace a code (pos + 1) step.current (ids ++ [entry.id]) rows rest
         final out report headers successors) :
       Trace a code pos old ids (raw :: rows) ((body,definition) :: rest) final out
@@ -243,14 +250,14 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     next amend =>
       split at step
       next body definition rest =>
-        obtain ⟨link, _, step⟩ := Profile.Checked.bind_ok.mp step
+        obtain ⟨link, advanced, step⟩ := Profile.Checked.bind_ok.mp step
         rw [← Profile.Checked.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
         intro final out cs hs es tail
         dsimp only at tail
         rw [stride] at tail
         simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using
-          ih _ _ _ _ _ (.amend decoded (eq_of_beq amend) link tail)
+          ih _ _ _ _ _ (.amend decoded (eq_of_beq amend) ⟨link, ⟨_, advanced⟩⟩ tail)
       next => cases step
     next other =>
       split at step
