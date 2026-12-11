@@ -56,6 +56,62 @@ PYTHON
 diff -ru "$original" third_party/lean4-hash
 ```
 
+### Replaying the upstream round proof
+
+At SafeVote `464d08ac` on macOS arm64 with Lean 4.36.0 (`611c117b`), both
+pinned subsets above built from scratch. The bundled nanoda checker ran with
+the [project settings](../scripts/check-independent-kernel.py) and its
+default thread stack. Each row is a separate export including dependencies.
+
+| Theorem | Upstream | SafeVote |
+| --- | --- | --- |
+| `Hash.Sha256.Fast.round_abs` | Stack overflow, exit 134 | 2,282 declarations checked |
+| `Hash.Sha256.sha256_spec` | Stack overflow, exit 134 | 2,991 declarations checked |
+
+Keep the split for independent replay. The original `round_abs` simplified
+the round and vector lookups together. The [local proof](lean4-hash/Hash/Sha256/Fast.lean#L230)
+moves the word arithmetic into `round_congr`, then supplies the eight state
+lookups, the round constant and the schedule lookup to that lemma. Both
+generated `Fast.c` files had SHA-256
+`ea4cf9fd796902b6d1d98dc34711a074ba6388680a414b372074571f0bc0e0a9`.
+
+To repeat offline, use the verified `original` directory from the comparison
+above and run this in Bash from the SafeVote root. The loop reports each
+checker failure so both versions run. Check for the stack overflow diagnostic
+on the upstream exports and the two successful counts on the local exports.
+
+```bash
+(
+  set -eu
+  ulimit -c 0
+  unset RUST_MIN_STACK
+  export LEAN_NUM_THREADS=2
+  work=$(mktemp -d)
+  checker="$(lean --print-prefix)/bin/nanoda_bin"
+  python3 -B -c 'import json, runpy; print(json.dumps(runpy.run_path("scripts/check-independent-kernel.py")["CONFIG"]))' > "$work/config.json"
+  for variant in upstream local; do
+    dir="$work/$variant"
+    mkdir -p "$dir/third_party"
+    cp lean-toolchain lakefile.toml lake-manifest.json "$dir"
+    source=third_party/lean4-hash
+    if [ "$variant" = upstream ]; then source="$original"; fi
+    cp -R "$source" "$dir/third_party/lean4-hash"
+    (
+      cd "$dir"
+      lake build Hash.Sha256.Api
+      for root in Hash.Sha256.Fast.round_abs Hash.Sha256.sha256_spec; do
+        echo "$variant $root"
+        lake env leanexport Hash.Sha256.Api -- "$root" > proof.jsonl
+        "$checker" "$work/config.json" < proof.jsonl || echo "nanoda exit $?"
+      done
+    )
+  done
+  c=.lake/build/ir/Hash/Sha256/Fast.c
+  cmp "$work/upstream/$c" "$work/local/$c"
+  shasum -a 256 "$work/local/$c"
+)
+```
+
 ## Test data for the Merkle log
 
 The [vectors of the witnessed log](../tests/log/vectors.json) include 196 inclusion and consistency checks and the reference leaves of transparency-dev/merkle. None of that project's code is compiled or run here. [The converter](../tests/log/make_vectors.ts) reads a checkout and writes each test file as one request with its hashes in hexadecimal. The vectors file states the source's own expectation for each. This verifier answers as the source expects in all but one, which the source accepts with roots of 12 bytes and this verifier refuses. It refuses two more before checking them, because their index is above the largest number it reads. The file marks all three.
