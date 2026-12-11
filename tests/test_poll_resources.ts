@@ -354,6 +354,69 @@ for (const backend of ["sqlite", "postgres"]) {
   }
 }
 
+// Only the scheduled portion measures offered load. Serial completion
+// cannot disguise a missed slot, an unresolved admission or leaked detail.
+for (const backend of ["sqlite", "postgres"]) {
+  const usage = sample(group);
+  const arrivals = {
+    offered: 24,
+    intervalMs: 4000,
+    offeredPerSecond: 0.25,
+    windowMs: 96000,
+    limit: 3,
+    sent: 22,
+    skippedFull: 1,
+    skippedLate: 1,
+    peakInFlight: 3,
+    maxDispatchLagMs: 52,
+    completed: 17,
+    completedInWindow: 16,
+    busy503: 1,
+    conflicts409: 4,
+    pending409: 3,
+    stale409: 1,
+    serialCasts: 7,
+    serialMs: 12000,
+    receiptCheckMs: 8500,
+    drainMs: 400,
+  };
+  function checkArrival(change: Record<string, unknown>) {
+    checkPollLoad(
+      {
+        backend,
+        pollCgroupBeforeShutdown: usage,
+        newBallots: {
+          accepted: 24,
+          verifiedReceipts: 24,
+          elapsedMs: 116900,
+          pollCgroup: pollInterval(() => usage)(),
+          arrivals: { ...arrivals, ...change },
+        },
+      },
+      backend,
+      "24-arrivals",
+    );
+  }
+  checkArrival({});
+  for (const change of [
+    { sent: 23 },
+    { peakInFlight: 4 },
+    { pending409: 4 },
+    { intervalMs: 3999 },
+    { limit: 4 },
+    { completedInWindow: 18 },
+    { serialCasts: 6 },
+    { skippedLate: 0.5 },
+    { busy503: -1 },
+    { receiptCheckMs: NaN },
+    { serialMs: 12001 },
+    { drainMs: Infinity },
+    { windowMs: 95999 },
+    { packet: "omitted" },
+  ])
+    assert.throws(() => checkArrival(change));
+}
+
 // Fail without letting a parse error or assertion echo untrusted output.
 for (const input of ['"omitted" broken', '{"backend":"omitted"}']) {
   const child = spawnSync(process.execPath, ["tests/check-poll-load.ts", "sqlite", "8-profile"], {

@@ -337,6 +337,39 @@ mark across the upload probe. An earlier peak can mask allocations. These
 few samples do not establish a memory bound or predict the change under
 Linux poll limits.
 
+### Independent arrivals on a growing history
+
+After setup, run the same two commands on a local development host.
+
+```sh
+node tests/measure-poll.ts --new 24 --arrivals 4000
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 24 --arrivals 4000
+```
+
+The driver schedules one distinct, pre-signed ballot every four seconds
+for 96 seconds, starting immediately. It uses the last head whose bytes
+matched a winning reply. At most three clients are in flight, including
+the matching head reads. Each timer is relative to the original start.
+The driver skips a slot if it is a full interval late or all clients are
+busy. Neither event causes a catch-up burst. For shorter local trials,
+choose 2–24 voters and intervals of 250–5,000 milliseconds.
+
+In `newBallots.arrivals`, divide `completedInWindow` by 96 to get the rate
+of matching cast and head replies before the deadline. `completed` also
+includes requests that finished during `drainMs`. The report separates
+pending and stale-head conflicts, busy replies and missed client slots.
+The driver verifies every scheduled winner with the browser core before
+trying any refused or skipped ballot in a separate serial pass. An
+uncertain reply aborts the trial. A final independent replay checks all
+24 trackers in order, followed by upload and recovery probes.
+
+The overall admission timer and poll counters include the window, drain,
+scheduled receipt checks and serial casts. Verification of serial receipts
+and final replay happen afterward. The full-batch rate includes serial
+completion and cannot measure the offered load alone.
+
+Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
+
 ### Eight sequential voters under Linux limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)

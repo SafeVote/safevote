@@ -5,18 +5,32 @@ import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { fileURLToPath } from "node:url";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
-import { countNewAdmissions, pollWorkload, raceWinner, supervisorMemory } from "./measure-poll.ts";
+import {
+  countNewAdmissions,
+  fixedRate,
+  pollWorkload,
+  raceWinner,
+  supervisorMemory,
+} from "./measure-poll.ts";
 
 for (const count of [2, 3, 64]) assert.deepEqual(pollWorkload(["--new", String(count)]), { count });
 assert.deepEqual(pollWorkload(["--new", "2", "--uploads"]), { count: 2, uploads: true });
 assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
 assert.deepEqual(pollWorkload(["--new", "2", "--race", "2"]), { count: 2, race: 2 });
 assert.deepEqual(pollWorkload(["--new", "64", "--race", "8"]), { count: 64, race: 8 });
+assert.deepEqual(pollWorkload(["--new", "24", "--arrivals", "4000"]), {
+  count: 24,
+  intervalMs: 4000,
+});
 assert.deepEqual(pollWorkload([]), { workers: 4, rounds: 8, rate: undefined });
 assert.deepEqual(pollWorkload(["8", "3"]), { workers: 8, rounds: 3, rate: undefined });
 assert.deepEqual(pollWorkload(["16", "1", "--rate", "100"]), { workers: 16, rounds: 1, rate: 100 });
 for (const args of [
   ["--new"],
+  ["--new", "25", "--arrivals", "4000"],
+  ["--new", "24", "--arrivals"],
+  ["--new", "24", "--arrivals", "4000", "--profile"],
+  ...["0", "249", "0250", "5001", "4e3", "+4000"].map((n) => ["--new", "24", "--arrivals", n]),
   ...["", "0", "1", "-2", "65", "02", "2.0", "2e1", "+4", " 4", "4 "].map((n) => ["--new", n]),
   ["--new", "4", "--rate", "1"],
   ["--new", "4", "--race"],
@@ -39,6 +53,67 @@ for (const args of [
   ["2", "1", "--rate", "0"],
 ])
   assert.throws(() => pollWorkload(args), /Use --new/);
+
+// Hold two dispatches without wall-clock sleeps. Later slots stay anchored
+// to the original start, even through saturation and a delayed timer.
+{
+  const timers = new Map<number, () => void>();
+  let time = 0;
+  const delayed = Promise.withResolvers<"completed">();
+  const slow = Promise.withResolvers<"completed">();
+  const sent: number[] = [];
+  const result = fixedRate(
+    0,
+    6,
+    1,
+    2,
+    async (i) => {
+      sent.push(i);
+      if (i === 0) return slow.promise;
+      if (i === 1) return "conflict";
+      if (i === 2) return delayed.promise;
+      return "busy";
+    },
+    {
+      now: () => time,
+      until: (due) => new Promise<void>((resolve) => timers.set(due, resolve)),
+    },
+  );
+  async function fire(due: number, at = due) {
+    time = at;
+    const wake = timers.get(due);
+    assert(wake);
+    wake();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  await fire(0);
+  await fire(1000);
+  await fire(2000);
+  await fire(3000); // Both lanes occupied.
+  await fire(4000, 5000); // A missed slot, no catch-up.
+  delayed.resolve("completed");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await fire(5000, 5100);
+  await fire(6000);
+  time = 6400;
+  slow.resolve("completed");
+  assert.deepEqual(await result, {
+    offeredPerSecond: 1,
+    offered: 6,
+    sent: 4,
+    skippedLate: 1,
+    skippedFull: 1,
+    peakInFlight: 2,
+    completed: 2,
+    completedInWindow: 1,
+    busy503: 1,
+    conflicts409: 1,
+    maxDispatchLagMs: 100,
+    windowMs: 6000,
+    drainMs: 400,
+  });
+  assert.deepEqual(sent, [0, 1, 2, 5]);
+}
 
 // Position in the batch is unrelated to who wins a reservation. Only two
 // specific conflicts are eligible to compete again after verification.

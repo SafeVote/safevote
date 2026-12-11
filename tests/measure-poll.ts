@@ -1,6 +1,7 @@
 // Synthetic loopback measurement only. Never accept a target, record or key.
 // --new N (2..64) supplies N independently signed ballots from the scale
 // fixture. Add --race W to compete in waves of up to W packets (2..8).
+// --new N --arrivals MS offers distinct ballots independently of completion.
 // Or use --new N --profile to time sequential service admission stages.
 // Use --new N --uploads for two concurrent cast bodies under the same byte budget.
 // SV_LOAD_MEMORY=1 adds cumulative supervisor RSS high-water marks.
@@ -133,13 +134,33 @@ async function until(due: number) {
 
 // Schedule against one monotonic clock. An expired slot never becomes a
 // catch-up request, and a full client never shifts later deadlines.
-async function fixedRate(
+interface Schedule {
+  offeredPerSecond: number;
+  offered: number;
+  skippedLate: number;
+  skippedFull: number;
+  sent: number;
+  completed: number;
+  completedInWindow: number;
+  busy503: number;
+  conflicts409: number;
+  peakInFlight: number;
+  maxDispatchLagMs: number;
+  windowMs: number;
+  drainMs: number;
+}
+
+export async function fixedRate(
   start: number,
   offered: number,
   rate: number,
   limit: number,
-  dispatch: (index: number) => Promise<"completed" | "busy">,
-) {
+  dispatch: (index: number) => Promise<"completed" | "busy" | "conflict">,
+  clock: { until: (due: number) => Promise<void>; now: () => number } = {
+    until,
+    now: () => performance.now(),
+  },
+): Promise<Schedule> {
   const step = 1000 / rate;
   const end = start + offered * step;
   let active = 0,
@@ -149,12 +170,13 @@ async function fixedRate(
     completedInWindow = 0;
   let skippedLate = 0,
     skippedFull = 0,
+    conflicts409 = 0,
     overload = 0,
     maxLag = 0;
   async function arrival(index: number) {
     const due = start + index * step;
-    await until(due);
-    const lag = performance.now() - due;
+    await clock.until(due);
+    const lag = clock.now() - due;
     if (lag >= step) {
       skippedLate++;
       return;
@@ -167,10 +189,12 @@ async function fixedRate(
     sent++;
     peak = Math.max(peak, ++active);
     try {
-      if ((await dispatch(index)) === "busy") overload++;
+      const outcome = await dispatch(index);
+      if (outcome === "busy") overload++;
+      else if (outcome === "conflict") conflicts409++;
       else {
         completed++;
-        if (performance.now() < end) completedInWindow++;
+        if (clock.now() < end) completedInWindow++;
       }
     } finally {
       active--;
@@ -179,10 +203,12 @@ async function fixedRate(
   // At most 300 timer slots. Drain every started HTTP request before
   // beginning the separate upload tests, including on an unexpected reply.
   const pending = Array.from({ length: offered }, (_, i) => arrival(i));
-  const results = await Promise.allSettled([...pending, until(end)]);
+  const results = await Promise.allSettled([...pending, clock.until(end)]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
   assert(active === 0 && peak <= limit);
-  assert(offered === sent + skippedLate + skippedFull && sent === completed + overload);
+  assert(
+    offered === sent + skippedLate + skippedFull && sent === completed + overload + conflicts409,
+  );
   return {
     offeredPerSecond: rate,
     offered,
@@ -192,10 +218,11 @@ async function fixedRate(
     completed,
     completedInWindow,
     busy503: overload,
+    conflicts409,
     peakInFlight: peak,
     maxDispatchLagMs: round(maxLag),
     windowMs: round(end - start),
-    drainMs: round(performance.now() - end),
+    drainMs: round(clock.now() - end),
   };
 }
 
@@ -554,6 +581,23 @@ export function countNewAdmissions(
   return rows.length;
 }
 
+async function admissionConflict({
+  status,
+  text,
+  headers,
+}: {
+  status: number;
+  text: string;
+  headers: HeadersInit;
+}) {
+  assert.equal(status, 409, "Unexpected admission response");
+  const reason = fieldsOf(await boundedJson(new Response(text, { status, headers }), 409));
+  assert.equal(Object.keys(reason).length, 1);
+  const code = reason["error"];
+  assert(code === "recording-pending" || code === "stale-head", "Unexpected admission conflict");
+  return code;
+}
+
 // This synthetic driver owns every request. A wave must finish with one
 // winner and explicit refusal of every other packet. A voter recovering
 // from an uncertain delivery cannot assume the same and change saved heads.
@@ -569,12 +613,8 @@ export async function raceWinner(
       winner = i;
       continue;
     }
-    assert.equal(status, 409, "Unexpected admission response");
-    const reason = fieldsOf(await boundedJson(new Response(text, { status, headers }), 409));
-    assert.equal(Object.keys(reason).length, 1);
-    if (reason["error"] === "recording-pending") pending++;
-    else if (reason["error"] === "stale-head") stale++;
-    else throw Error("Unexpected admission conflict");
+    if ((await admissionConflict({ status, text, headers })) === "recording-pending") pending++;
+    else stale++;
   }
   assert(winner >= 0, "No admission at this head");
   return { winner, pending, stale };
@@ -587,6 +627,7 @@ async function growing(
   width = 1,
   sample?: () => Record<string, number>,
   uploads = false,
+  intervalMs?: number,
 ) {
   const { pins, ballots } = fixture;
   assert.equal(ballots.length, count);
@@ -631,10 +672,67 @@ async function growing(
     staleHead = 0;
   let latest = opening;
   let first: Reply | undefined, current: Reply | undefined;
+  async function accept(before: Head, ballot: Receipt["ballot"], recorded: Reply) {
+    const evidence = Buffer.from(await received(recorded).cast(pins, before, ballot.submission));
+    first ??= recorded;
+    current = await send();
+    const { history, head: after } = await received(current).current(pins);
+    assert(evidence.equals(history), "Head does not contain the accepted history");
+    assert(before === latest && after.size === before.size + 1, "Unexpected admission order");
+    const receipt = { before, after, evidence, ballot };
+    // In race mode, verify this exact append before trying any refused
+    // packet on its successor. The original serial timer excludes checks.
+    if (width > 1) {
+      const started = performance.now();
+      await check(receipt);
+      checks.push(performance.now() - started);
+    }
+    receipts.push(receipt);
+    const index = remaining.indexOf(ballot);
+    assert(index >= 0, "Duplicate admission");
+    remaining.splice(index, 1);
+    latest = after;
+    casts.push(recorded.ms);
+    reads.push(current.ms);
+  }
+
+  // Offer each original packet once, using the last head whose read matched
+  // the winning response. A slow request never shifts the next timer.
+  async function offer(index: number): Promise<"completed" | "busy" | "conflict"> {
+    const before = latest;
+    const ballot = item(ballots, index);
+    const reply = await send(cast(before, ballot.submission));
+    if (reply.status === 503) {
+      busy(reply);
+      return "busy";
+    }
+    if (reply.status !== 200) {
+      if ((await admissionConflict(reply)) === "recording-pending") pending++;
+      else staleHead++;
+      conflicts.push(reply.ms);
+      return "conflict";
+    }
+    await accept(before, ballot, reply);
+    return "completed";
+  }
+
   if (sampling.mark) await sampling.mark("beforeBatch");
   const finishInterval = sample && pollInterval(sample);
   sampling.mixed = true;
   const start = performance.now();
+  const schedule = intervalMs
+    ? await fixedRate(start, count, 1000 / intervalMs, 3, offer)
+    : undefined;
+  const verifyStart = performance.now();
+  const scheduled = receipts.length;
+  if (schedule) {
+    assert(scheduled > 0 && scheduled === schedule.completed);
+    assert.equal(schedule.conflicts409, conflicts.length);
+    // No retry before all in-flight results have settled and every winning
+    // append has verified. Ambiguous outcomes abort the entire measurement.
+    for (const receipt of receipts) await check(receipt);
+  }
+  const serialStart = performance.now();
   while (remaining.length) {
     const batch = remaining.slice(0, width);
     const settled = await Promise.allSettled(batch.map((b) => send(cast(latest, b.submission))));
@@ -648,36 +746,18 @@ async function growing(
     for (const r of replies) if (r.status === 409) conflicts.push(r.ms);
     const ballot = item(batch, outcome.winner);
     const recorded = item(replies, outcome.winner);
-    const evidence = Buffer.from(await received(recorded).cast(pins, latest, ballot.submission));
-    first ??= recorded;
-    current = await send();
-    const { history, head: after } = await received(current).current(pins);
-    assert(evidence.equals(history), "Head does not contain the accepted history");
-    assert.equal(after.size, latest.size + 1);
-    const receipt = { before: latest, after, evidence, ballot };
-    // In race mode, verify this exact append before trying any refused
-    // packet on its successor. The original serial timer excludes checks.
-    if (width > 1) {
-      const before = performance.now();
-      await check(receipt);
-      checks.push(performance.now() - before);
-    }
-    receipts.push(receipt);
-    remaining.splice(outcome.winner, 1);
-    latest = after;
-    casts.push(recorded.ms);
-    reads.push(current.ms);
+    await accept(latest, ballot, recorded);
   }
   const elapsed = performance.now() - start;
   sampling.mixed = false;
   const pollCgroup = finishInterval?.();
   if (sampling.mark) await sampling.mark("afterBatch");
   assert(first && current);
-  if (width === 1) for (const receipt of receipts) await check(receipt);
+  if (width === 1) for (const receipt of receipts.slice(scheduled)) await check(receipt);
   const order = receipts.map(({ ballot }) => ballot.tracker.toString("hex"));
   assert.equal(conflicts.length, pending + staleHead);
   // Each wave fills all lanes until the final drain of width-1 ... 1.
-  assert.equal(conflicts.length, (width - 1) * (count - width / 2));
+  if (!schedule) assert.equal(conflicts.length, (width - 1) * (count - width / 2));
   // Independently replay the whole final history, not just a collection of
   // successful immediate receipts. Every tracker must appear once, in order.
   const final = item(receipts, count - 1).evidence;
@@ -697,7 +777,11 @@ async function growing(
   const duplicateMs = exact(await send(retry), first);
   const overload = await pressure(client, latest, current, retry, first, sampling, uploads, sample);
   const { cast200, refused409, ...other } = client.totals;
-  const refusals = { refused409: refused409 - conflicts.length, ...other };
+  const refusals = {
+    refused409: refused409 - conflicts.length,
+    ...other,
+    busy503: other.busy503 - (schedule?.busy503 ?? 0),
+  };
   // A duplicate before and after disconnect, and one 422 per large upload plus the altered cast.
   assert.equal(cast200, accepted + 2);
   assert.deepEqual(refusals, {
@@ -712,6 +796,18 @@ async function growing(
       accepted,
       verifiedReceipts: receipts.length,
       pollCgroup,
+      ...(schedule && {
+        arrivals: {
+          ...schedule,
+          intervalMs,
+          limit: 3,
+          pending409: pending,
+          stale409: staleHead,
+          receiptCheckMs: round(serialStart - verifyStart),
+          serialCasts: count - scheduled,
+          serialMs: round(start + elapsed - serialStart),
+        },
+      }),
       ...(width > 1 && {
         race: {
           width,
@@ -745,7 +841,7 @@ async function growing(
 export function pollWorkload(
   args: readonly string[],
 ):
-  | { count: number; race?: number; profile?: true; uploads?: true }
+  | { count: number; race?: number; profile?: true; uploads?: true; intervalMs?: number }
   | { workers: number; rounds: number; rate: number | undefined } {
   const [width = "4", batches = "8", flag, frequency, ...extra] = args;
   const scheduled = flag === "--rate";
@@ -755,14 +851,21 @@ export function pollWorkload(
   const racing = flag === "--race";
   const profiling = flag === "--profile";
   const uploads = flag === "--uploads";
+  const arrivals = flag === "--arrivals";
   if (
     fresh
       ? !upTo100.test(batches) ||
         count < 2 ||
         count > 64 ||
-        (racing
-          ? args.length !== 4 || !/^[2-8]$/.test(frequency ?? "") || Number(frequency) > count
-          : args.length !== (profiling || uploads ? 3 : 2))
+        (arrivals
+          ? args.length !== 4 ||
+            count > 24 ||
+            !/^[1-9][0-9]{2,3}$/.test(frequency ?? "") ||
+            Number(frequency) < 250 ||
+            Number(frequency) > 5000
+          : racing
+            ? args.length !== 4 || !/^[2-8]$/.test(frequency ?? "") || Number(frequency) > count
+            : args.length !== (profiling || uploads ? 3 : 2))
       : !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
         (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
         !upTo100.test(batches) ||
@@ -770,7 +873,7 @@ export function pollWorkload(
         extra.length
   )
     throw Error(
-      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads | --arrivals <250..5000 ms, up to 24 voters>], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   return fresh
     ? {
@@ -778,6 +881,7 @@ export function pollWorkload(
         ...(racing && { race: Number(frequency) }),
         ...(profiling && { profile: true }),
         ...(uploads && { uploads: true }),
+        ...(arrivals && { intervalMs: Number(frequency) }),
       }
     : {
         workers: Number(width),
@@ -876,7 +980,15 @@ export async function measurePoll(
     };
     const [result] = await Promise.all([
       (fresh
-        ? growing(fixture, count, sampling, workload.race, samplePoll, workload.uploads)
+        ? growing(
+            fixture,
+            count,
+            sampling,
+            workload.race,
+            samplePoll,
+            workload.uploads,
+            workload.intervalMs,
+          )
         : exercise(fixture, workload.workers, workload.rounds, sampling, workload.rate)
       ).finally(() => {
         stop.abort();

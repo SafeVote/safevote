@@ -108,9 +108,45 @@ function checkUploads(report: Record<string, unknown>, peak: number) {
   return group;
 }
 
+// The published 24-voter schedule is fixed. A conflict, a missed slot and
+// a late completion are different outcomes. Only the serial drain retries.
+function checkArrivals(result: Record<string, unknown>) {
+  const schedule = fieldsOf(result["arrivals"]);
+  function metric(name: string) {
+    const n = schedule[name];
+    assert(typeof n === "number" && Number.isFinite(n) && n >= 0, name);
+    return n;
+  }
+  function count(name: string) {
+    const n = metric(name);
+    assert(Number.isInteger(n) && n <= 24, name);
+    return n;
+  }
+  assert.equal(Object.keys(schedule).length, 20);
+  assert.equal(count("offered"), 24);
+  assert.equal(metric("intervalMs"), 4000);
+  assert.equal(metric("offeredPerSecond"), 0.25);
+  assert.equal(metric("windowMs"), 96000);
+  assert.equal(count("limit"), 3);
+  const sent = count("sent");
+  const accepted = count("completed");
+  const peak = count("peakInFlight");
+  assert(peak > 0 && peak <= Math.min(3, sent));
+  assert(metric("maxDispatchLagMs") <= 4000);
+  assert.equal(sent + count("skippedLate") + count("skippedFull"), 24);
+  assert.equal(count("conflicts409"), count("pending409") + count("stale409"));
+  assert.equal(accepted + count("conflicts409") + count("busy503"), sent);
+  assert(accepted > 0 && count("completedInWindow") <= accepted);
+  assert.equal(accepted + count("serialCasts"), 24);
+  const accounted = 96000 + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
+  const elapsed = result["elapsedMs"];
+  // The component timers need not cover the few instructions between phases.
+  assert(typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed + 0.03 >= accounted);
+}
+
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
   assert.match(backend, /^(sqlite|postgres)$/);
-  assert.match(workload, /^(8|16)(-(race|profile|uploads))?$/);
+  assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|24-arrivals)$/);
   const [count, mode] = workload.split("-");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
@@ -119,6 +155,8 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
   else assert.equal(result["race"], undefined);
+  if (mode === "arrivals") checkArrivals(result);
+  else assert(!("arrivals" in result));
   if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
   else assert(!("admissionProfile" in report));
   if (mode === "profile" || mode === "uploads")
