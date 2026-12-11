@@ -147,7 +147,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,097 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 83 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,098 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 83 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -490,7 +490,9 @@ The caller supplies the verified group key, ballot context and contest shape.
   randomness to the product of the ciphertexts. `limit_accepted` proves
   acceptance against that product.
 - `sealPart_proofs` identifies the response arrays in the exact encoded
-  output of a successful seal. There is one array per column in order.
+  output of a successful seal. The preparer computes each column ciphertext
+  once and uses it for both the proof transcript and the encoded ballot.
+  There is one response array per column in order.
   Each satisfies the public check for its own ciphertext, ballot digest,
   contest, index and bound. Where required, the single aggregate response
   satisfies the public check against the product of those ciphertexts.

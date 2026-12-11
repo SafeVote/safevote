@@ -363,11 +363,15 @@ theorem Scope.fixedChallenge_val (scope : Scope) (key : Nat) (ct : Cipher)
     (scope.fixedChallenge ct bound commits).val = scope.challenge key ct bound commits :=
   Scalar256.fromDigest_val _ (Hash.Sha256.sha256 (scope.input ct bound.toUInt64 commits)).size_eq
 
+private def proveLifted {bound : Nat} (scope : Scope) (key : Nat)
+    (d : ContestRandomness.Draw .int4096 bound) (ct : Cipher) : Check (List Response) :=
+  proveFixed scope.fixedChallenge key ct bound d.mark d.nonce d.witness d.raw
+
 /-- Scan every public branch twice. The first scan constructs the
     commitments and the second substitutes the completed response. -/
 def prove {bound : Nat} (scope : Scope) (key : Nat)
     (d : ContestRandomness.Draw .int4096 bound) : Check (List Response) :=
-  proveFixed scope.fixedChallenge key (liftedDraw key d) bound d.mark d.nonce d.witness d.raw
+  proveLifted scope key d (liftedDraw key d)
 
 /-- Every prepared draw gives the exact response list of the generic prover. -/
 theorem prove_eq_reference {bound : Nat} (scope : Scope) (key : Nat)
@@ -409,9 +413,11 @@ theorem limit_accepted {ctx : Nonce.Context} {shape : ContestShape} {budget : Bu
 
 private def buildPart (shape : ContestShape) (ballot : Digest) (key : Nat)
     (draws : ContestRandomness.Contest .int4096 shape) : Check Value := do
-  let columns := draws.columns.map fun d => ciphertext (liftedDraw key d)
-  let proofs ← draws.columns.zipIdx.mapM fun (d, j) => do
-    return responses (← prove ⟨ballot, shape.id, .selection j.toUInt64⟩ key d)
+  -- Use each lifted ciphertext for both the transcript and the encoded column.
+  let lifted := draws.columns.map fun d => (d, liftedDraw key d)
+  let columns := lifted.map fun (_, ct) => ciphertext ct
+  let proofs ← lifted.zipIdx.mapM fun ((d, ct), j) => do
+    return responses (← proveLifted ⟨ballot, shape.id, .selection j.toUInt64⟩ key d ct)
   let limits ← match draws.limit with
     | none => pure []
     | some d => do pure [responses (← prove ⟨ballot, shape.id, .limit⟩ key d)]
@@ -502,7 +508,8 @@ theorem sealPart_proofs {shape : ContestShape} {budget : Budget} {ballot : Diges
     obtain ⟨part, built, ok⟩ := step_ok ok
     obtain ⟨_, _, ok⟩ := step_ok ok
     cases ok
-    unfold buildPart at built
+    simp only [buildPart, List.zipIdx_map, List.mapM_map, List.map_map, Function.comp_def,
+      Prod.map, id_eq, ← prove.eq_1] at built
     simp only [liftedDraw_eq] at built
     obtain ⟨proofs, emitted, built⟩ := step_ok built
     obtain ⟨len, atProof⟩ := traversal emitted
@@ -804,7 +811,8 @@ private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
     exact Nat.le_trans (pair_size _ _) (by rw [point_size, point_size]; decide))
   refine ⟨.array [.text s.id.val, .array (draws.columns.map col), .array proofs, .array ls, .array []],
     ?_, ?_⟩
-  · unfold buildPart
+  · simp only [buildPart, List.zipIdx_map, List.mapM_map, List.map_map, Function.comp_def,
+      Prod.map, id_eq, ← prove.eq_1]
     simp only [liftedDraw_eq]
     rw [made]
     cases h : draws.limit with

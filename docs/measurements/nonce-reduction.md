@@ -82,6 +82,36 @@ print(body[eq], body[calls[product][-5]])
 PY
 ```
 
+## Reusing a ciphertext
+
+At `4ec7a73` the preparer encrypted each selection once for the ballot and
+again for its proof. The [preparer](../../SafeVote/Format2/ContestProof.lean)
+now passes the same ciphertext to both steps. This saves one `g^nonce`
+and one fused product of two powers per column. The aggregate proof still
+uses a separate ciphertext derived from the summed nonce and marks.
+
+For the [city fixture](../../tests/ContestProof.lean), three columns have
+three branches each and the limit proof has four. In a temporary native
+`-O2` build, we counted entries to the generated `Scalar256.power` function
+while sealing one contest with marks `[0, 1, 2]`. The count fell from 73
+to 64. Both encodings had SHA-256
+`85a04cd02f812f06ea87084a578f8f80cebafeb3e370881711a6165744208d65`.
+The count excludes public preflight and verification powers.
+
+To repeat the count, run the [development probe](../../scripts/contest-powers/measure.sh)
+from the repository root.
+
+```sh
+make test-archives
+sh scripts/contest-powers/measure.sh
+```
+
+The script compiles a temporary instrumented copy of the generated scalar
+power module. The four synthetic totals 0 through 3 each took 64 calls.
+Four encryptions cost three powers each. The 13 proof branches add four
+powers each. The probe checks every encoded contest with the public verifier
+outside the counter. No instrumentation enters the shipped library.
+
 ## Scope and remaining work
 
 The earlier `ed4b109` draft decoded the reduced nonce immediately.
