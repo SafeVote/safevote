@@ -430,6 +430,30 @@ The final replay verified all 24 receipts in order. The history grew from
 separate from the offered arrival rate. This single run on a shared Mac
 does not establish service capacity.
 
+### 24 arrivals under Linux poll limits
+
+The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)
+at `7f82ca07` sent all 24 ballots on each store. Six on each met a pending
+reservation. Neither run skipped a slot or received a busy or stale-head
+reply during the schedule. Both verified all 24 receipts and the final
+tracker order.
+
+| Store | Completed in 96 s | Completed during drain | Cast p50, first → last 12 | Check 18 scheduled receipts | Send remaining six | Batch elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48793877330/sqlite.json) | 18 | 0 | 2.771 → 5.246 s | 111.161 s | 36.209 s | 243.371 s |
+| [PostgreSQL 18.7](poll-48793877330/postgres.json) | 17 | 1 | 2.821 → 5.287 s | 111.140 s | 36.441 s | 244.889 s |
+
+The median winning cast rose above the four-second interval on both
+stores. Neither poll recorded CPU throttling during the batch or a
+memory limit event. The largest measured phase was checking receipts
+in the driver, outside the poll’s CPU quota. These reports predate the
+separate timings for checking the six serial receipts and replaying the
+final history. Both steps ran after the batch timer stopped.
+
+Both original reports passed the run’s validator and the stricter
+accounting at `75aa45d2`. Each batch total was 0.01 ms above the sum
+of its reported phases, within the rounding allowance.
+
 ### Eight sequential voters under Linux limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)

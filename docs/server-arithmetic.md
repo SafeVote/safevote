@@ -210,7 +210,14 @@ uses a different signed ballot for every admission. Both databases passed
 [sixteen sequential admissions](measurements/poll-load.md#sixteen-voters-after-append-reuse-under-linux-limits)
 under Linux limits. Casts and head reads took 51.420 seconds on SQLite
 and 52.233 seconds on PostgreSQL after reusing the verified append.
-These serial timings do not establish a sustained arrival rate.
+The [24-voter schedule](measurements/poll-load.md#independent-arrivals-on-a-growing-history)
+then offered one ballot every four seconds. Of 24 attempts per store, 18
+on SQLite and 17 on PostgreSQL completed a cast and matching head read
+within the 96-second window. Six per store met a pending request. The
+poll reported no CPU throttling during that measurement. The driver
+spent a further 111 seconds checking the first 18 receipts on each
+store before it retried the six remaining ballots. Keep driver checks
+separate from service latency when planning capacity.
 
 In the [two-upload comparison](measurements/poll-load.md#upload-reader-comparison-under-linux-limits),
 the supervisor’s peak resident memory rose by 157.4 MiB on SQLite and
