@@ -1,4 +1,4 @@
-// An independent custodian keeps this summary separately from the public SVT1.
+// An independent custodian keeps this summary separately from the signed tally.
 // It identifies the exact approved bytes. It is not a signature or a backup.
 import { createHash } from "node:crypto";
 import { operationReport, retentionReport, type Head, type Pins } from "./recording.ts";

@@ -404,8 +404,10 @@ Check the exit status before opening `recovered.svt` in the [offline receipt che
 ### Check signed retention deadlines
 
 For a scheduled poll, keep the signed result and the reviewer’s [separate
-summary](#check-an-archived-result-after-database-loss). The supervisor can
-check which period applies with
+summary](#check-an-archived-result-after-database-loss). After one approved
+closing extension, use the signed amended result and the original election
+pins. The verifier reads the effective close and retention deadlines from
+the signed successor definition. The supervisor can check the period with
 
 ```sh
 node scripts/poll-archive.ts retention "$PIN" "$CODE" summary.txt result.svt

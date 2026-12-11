@@ -35,17 +35,26 @@ theorem review_iff (ordered : published ≤ archived) :
   · simp [Nat.not_lt.mpr (Nat.le_trans (by assumption) ordered)]
   · split <;> simp_all [Nat.not_le]
 
-/-- A Unix second encoded in eight big-endian bytes precedes a complete SVT1. Only the checked
-    definition supplies the schedule. The caller compares the prior head
-    with the separately held summary before releasing a copy. -/
+/-- Use the signed definition in force at the canvass close. The amended
+    supervisor supports only a single cited extension of closing time. -/
+private def source (pin code : Digest) (record : Bytes) : Check (Cbor.Value × Close.Body) := do
+  if record.extract 0 4 == "SVX1".toUTF8 then
+    let v ← AmendedTally.read .test pin code record
+    ScheduleReview.singleExtension v.closed.audit
+    return (v.closed.audit.timeline.view.current.checked.value, v.closed.certified.voting.body)
+  let v ← TallyReport.read .test pin code record
+  return (v.definition.value, v.closed.voting.body)
+
+/-- A big-endian Unix second precedes the entire signed record. The host
+    checks the returned voting boundary against the separately held summary. -/
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   require (input.size > 8) "invalid-wire"
   let some now := Log.stamp (input.extract 0 8) | throw "invalid-wire"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
-  let view ← TallyReport.read .test pin code (input.extract 8 input.size)
-  let .array fields := view.definition.value | throw "definition.invalid"
+  let (definition, prior) ← source pin code (input.extract 8 input.size)
+  let .array fields := definition | throw "definition.invalid"
   let some metadata := fields[4]? | throw "definition.invalid"
   let (opens, closes, _) ← Definition.metadata metadata
   require (20 < opens) "class.unsupported"
@@ -57,7 +66,6 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
     | .serving => "public"
     | .custody => "archive"
     | .review => "review"
-  let prior := view.closed.voting.body
   return (Json.mkObj [("size", toJson prior.size.toNat),
     ("root", toJson (Hash.Sha256.Hex.encode prior.root.val)),
     ("publicUntil", toJson pub.toNat), ("archiveUntil", toJson archive.toNat),

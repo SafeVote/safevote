@@ -30,12 +30,14 @@ import {
   checkSchedule,
   proposeSchedule,
   schedulePayload,
+  type Head,
 } from "../remote/format2/recording.ts";
 import { checkedCheckpointKeys } from "../remote/format2/witness-signer.ts";
 import { readNote, signedMessage } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { checkAmendedRetention } from "./amended-retention.ts";
 import { checkScheduleClock } from "./schedule-clock-recovery.ts";
 
 const fields = parseDefinitionLines(
@@ -421,6 +423,7 @@ try {
       item(fields, 73).toString("hex"),
       keys,
     );
+  let archived: { head: Head; tally: Buffer };
   let hosted = await resume();
   try {
     const latest = await hosted.store.state();
@@ -516,10 +519,15 @@ try {
     hosted.close();
     hosted = await resume();
     assert.deepEqual(await hosted.finish(latest, ops), result);
+    archived = { head: latest, tally: result.tally };
     assert.deepEqual(invoked, ["voting", "canvass", "count"]);
   } finally {
     hosted.close();
   }
+  await checkAmendedRetention(folder, pins, archived.head, archived.tally);
+  console.log(
+    "Verified amended public delivery and separately retained archive at both signed cutoffs.",
+  );
   console.log(
     "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and reproduced the signed amended canvass and tally after restarting the frozen poll.",
   );
