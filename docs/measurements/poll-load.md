@@ -772,7 +772,12 @@ The driver verified receipts and the final tracker order after the window.
 The memory figures include the supervisor and its children. The driver and
 the PostgreSQL server ran outside the group. The comparison spans separate
 runners and changes to lock and timeline checks as well as the recorder.
-Halving the arrival interval will test how the service handles overlap.
+At [two seconds between arrivals](poll-48824228036/README.md), each store
+completed 16 of 24 casts and matching head reads in 48 seconds. SQLite
+finished one more without a retry after the window. Seven requests on
+each store retried after a pending reservation. PostgreSQL needed one
+more retry after a stale head. All 48 receipts verified after the retries.
+The two schedules used the same native executable on separate runners.
 
 ### One recorder process per ballot
 
