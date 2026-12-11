@@ -5,7 +5,9 @@ import SafeVote.Format2.DraftChoices
     Wasm: `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 
     Set SV_CHOICE_FACTORS=1 on either command for matched count × width trials.
-    Both modes time the result checks. The default compares mapping positions.
+    On Wasm, SV_CHOICE_ALLOCATIONS=1 instead reports malloc calls over
+    those same batches. All modes include the result checks. The default
+    compares mapping positions.
     Neither times sample generation, election verification or sealing.
     Synthetic inputs only.
     Timing results alone cannot establish constant-time execution. -/
@@ -111,10 +113,10 @@ private def trial (k width : Nat) : IO Trial := do
   return ⟨x, wire, malformed, names, padded, display, sha display⟩
 
 private inductive Phase where
-  | read | invalid | prepare | copy65 | columns | optionsSha
+  | read | invalid | prepare | copy65 | columns | optionsSha | loop
 
 -- The copy control includes allocation, traversal and comparison of the
--- same 65-byte outputs as prepare. It does not count allocator requests.
+-- same 65-byte outputs as prepare. Only the Wasm allocation run counts requests.
 private def blank := zeros 65
 
 @[noinline] private def checkPhase (phase : Phase) (cases : Array Trial) (i : Nat) : Bool :=
@@ -138,39 +140,49 @@ private def blank := zeros 65
     | .copy65 => x.padded.map (fun b => b.copySlice 0 blank 0 65) == x.padded
     | .columns => DraftChoices.columns x.input.canonical x.input.selected == x.input.expected
     | .optionsSha => sha x.display == x.digest
+    | .loop => x.wire.size > 0
 
-private def elapsed (phase : Phase) (cases : Array Trial) (calls : Nat) : IO Nat := do
+private def batchDelta (phase : Phase) (cases : Array Trial) (calls : Nat) : IO Nat := do
   let start ← IO.monoNanosNow
   for i in [:calls] do
     unless checkPhase phase cases i do throw (IO.userError "wrong named-choice result")
   return (← IO.monoNanosNow) - start
 
 @[export sv_choice_factors]
-def benchmarkChoiceFactors : IO String := do
+def benchmarkChoiceFactors (allocations : Bool) : IO String := do
   let mut cases := #[]
   for width in [2,12,64] do
     for k in [0,1,8,64] do
       let a ← trial k width
       let b ← trial k width
       cases := cases.push (k, width, a.wire.size, a.display.size, #[a,b])
-  -- Raw nanoseconds per batch, not per call. Rotate the starting cell in
+  -- Raw totals per batch, not per call. Rotate the starting cell in
   -- each round. Each phase uses the same batch size for every cell.
-  let mut csv := "phase,round,options,selected,name_bytes,wire_bytes,display_bytes,calls,elapsed_ns"
+  let unit := if allocations then "malloc_calls,loop_malloc_calls" else "elapsed_ns"
+  let mut csv := s!"phase,round,options,selected,name_bytes,wire_bytes,display_bytes,calls,{unit}"
   for (label,phase,calls) in [("read", Phase.read, 32), ("invalid", .invalid, 32),
       ("prepare", .prepare, 128), ("copy65", .copy65, 128), ("columns", .columns, 128),
       ("options_sha", .optionsSha, 4)] do
     for (_,_,_,_,pair) in cases do
-      let _ ← elapsed phase pair 2
+      let _ ← batchDelta phase pair 2
     for round in [:5] do
       for j in [:cases.size] do
         let some (k,width,wire,display,pair) := cases[(j + 5 * round) % cases.size]?
           | throw (IO.userError "missing choice trial")
-        let ns ← elapsed phase pair calls
-        csv := csv ++ s!"\n{label},{round+1},64,{k},{width},{wire},{display},{calls},{ns}"
+        let delta ← batchDelta phase pair calls
+        csv := csv ++ s!"\n{label},{round+1},64,{k},{width},{wire},{display},{calls},{delta}"
+        -- Include harness overhead separately. The control does the same
+        -- loop and pair selection, checking only that the input exists.
+        if allocations then
+          let control ← batchDelta .loop pair calls
+          unless delta > control do throw (IO.userError "missing allocation count")
+          csv := csv ++ s!",{control}"
   return csv
 
 def main : IO Unit := do
+  if (← IO.getEnv "SV_CHOICE_ALLOCATIONS").isSome then
+    throw (IO.userError "Allocation counts require the disposable Wasm build")
   match ← IO.getEnv "SV_CHOICE_FACTORS" with
   | none => IO.println (← benchmarkChoiceNames)
-  | some "1" => IO.println (← benchmarkChoiceFactors)
+  | some "1" => IO.println (← benchmarkChoiceFactors false)
   | _ => throw (IO.userError "Expected SV_CHOICE_FACTORS=1 or unset")

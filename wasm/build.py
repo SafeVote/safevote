@@ -379,12 +379,16 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         wrapped.extend(f"-Wl,--wrap={name}" for name in private_powers)
     linked = wrapped if use_hacl else objects[:len(sources)]
     link_map = work / "reactor.map"
-    run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *linked,
+    count_allocations = kind == "choices" and os.environ.get("SV_CHOICE_ALLOCATIONS") == "1"
+    if count_allocations:
+        linked = [*linked, "-Wl,--wrap=malloc"]
+    link = [sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *linked,
         "-Xlinker", f"-Map={link_map}",
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,-z,stack-size=8388608",
-        "-Wl,--strip-debug" if profile_tally else "-Wl,--strip-all", "-o", target)
+        "-Wl,--strip-debug" if profile_tally else "-Wl,--strip-all", "-o", target]
+    run(*link)
     # Check live sections after garbage collection, before installing the
     # stripped binary. Compiling an adapter alone does not prove it was linked.
     symbols = {line.split()[-1] for line in link_map.read_text().splitlines() if line.strip()}
@@ -407,8 +411,14 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     if kind == "choices":
         run("node", "wasm/benchmark-choices.ts", target)
         if os.environ.get("SV_CHECK_CHOICE_FACTORS") == "1":
-            subprocess.run(["node", "wasm/benchmark-choices.ts", target], cwd=ROOT,
-                           check=True, env={**os.environ, "SV_CHOICE_FACTORS": "1"})
+            if count_allocations or "SV_CHOICE_FACTORS" in os.environ:
+                raise SystemExit("Choose the full check or one choice benchmark")
+            for mode in ("SV_CHOICE_FACTORS", "SV_CHOICE_ALLOCATIONS"):
+                # Reuse the same objects. Only the last, untimed run counts malloc.
+                if mode == "SV_CHOICE_ALLOCATIONS":
+                    run(*link, "-Wl,--wrap=malloc")
+                subprocess.run(["node", "wasm/benchmark-choices.ts", target], cwd=ROOT,
+                               check=True, env={**os.environ, mode: "1"})
         return
     if profile_tally:
         # Function names are for local sampling only. Never install this module.

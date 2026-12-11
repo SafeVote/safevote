@@ -224,6 +224,35 @@ The reported clock unit is nanoseconds. Its accuracy depends on the host.
 These desktop trials leave device timing, cancellation and memory traffic
 open for measurement.
 
+### Count allocation requests in Wasm
+
+Run the same batches with a counter in place of the clock. This option
+links a disposable reactor with `--wrap=malloc`. A test allocation must
+increment the counter exactly once before any measurement is accepted.
+
+```sh
+SV_CHOICE_ALLOCATIONS=1 python3 -IB wasm/build.py --benchmark-choices --fetch
+```
+
+Subtract `loop_malloc_calls` from `malloc_calls` and divide by `calls`.
+The matched loop selects each input and checks that it exists. It made
+two requests per batch. Three runs gave identical counts on all 360
+rows with the toolchain above. The table shows requests per checked call
+at all three identifier widths.
+
+| Selected | Decode | Reject malformed | Prepare keys | Copy keys | Map choices |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 73 | 32 | 192 | 128 | 192 |
+| 1 | 83 | 66 | 195 | 130 | 195 |
+| 8 | 143 | 120 | 216 | 144 | 216 |
+| 64 | 597 | 518 | 384 | 256 | 384 |
+
+Longer names cost more time to decode with the same number of requests.
+The public option-list hash made 36,827, 41,044 and 62,991 requests
+for 2-, 12- and 64-byte names respectively, independent of selection
+count. The counter sees calls routed through the wrapped symbol. It
+does not measure allocation sizes, live memory or native behavior.
+
 ### Reusing a zero-filled name key
 
 [ChoiceName.prepare](../SafeVote/Format2/ChoiceName.lean) now sets the length

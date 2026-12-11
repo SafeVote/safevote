@@ -212,6 +212,10 @@ version and timing remain self-reported.
 
 For the isolated cost of [mapping option names](../docs/benchmark.md#replay-the-mapping-benchmark-in-wasm),
 run `python3 -IB wasm/build.py --benchmark-choices --fetch`.
+Set `SV_CHOICE_FACTORS=1` to time selection counts and identifier widths
+or `SV_CHOICE_ALLOCATIONS=1` to [count allocation requests](../docs/benchmark.md#count-allocation-requests-in-wasm).
+CI sets `SV_CHECK_CHOICE_FACTORS=1` to run all three cases from one set
+of compiled objects. Only the last link wraps the allocator.
 
 ## Build
 
