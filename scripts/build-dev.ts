@@ -52,6 +52,7 @@ export async function ballotBundle(entry: string): Promise<string> {
     ]),
     SV_PUBLIC_CORE: reactor("format2", [
       "verify_disposition",
+      "verify_receipt_lookup",
       "verify_admissions",
       "verify_tally",
       "check_pending",
