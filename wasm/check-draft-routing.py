@@ -171,6 +171,58 @@ ROUTES = {
 }
 
 
+def clear_loop(address, size, counter, pointer):
+    """Pinned clang clears eight 32-bit words per iteration, counting up to zero."""
+    ops = [f"i32.const {-size}", f"local.set {counter}", "loop",
+           *address, f"local.get {counter}", "i32.add", f"local.tee {pointer}"]
+    for offset in range(0, 32, 4):
+        if offset:
+            ops.append(f"local.get {pointer}")
+        ops.extend([f"i32.const {size + offset}", "i32.add", "i32.const 0", "i32.store 0"])
+    return [*ops, f"local.get {counter}", "i32.const 32", "i32.add",
+            f"local.tee {counter}", "br_if 0", "end"]
+
+
+def check_cleanup(name, ops):
+    """Check contiguous instruction suffixes including the calls that own the buffers.
+
+    These are deliberately specific to the pinned SDK's frame layout. Counting
+    stores alone would miss a repeated offset or a wipe of the wrong factor.
+    """
+    if name == "power_words":
+        expected = ["i32.const 256", "local.get 4", "local.get 3", f"call {EXP}"]
+        for offset in range(0, 32, 4):
+            expected.extend(["local.get 4", "i32.const 0", f"i32.store {offset}"])
+        expected.extend(["local.get 4", "i32.const 32", "i32.add", "global.set 0", "end"])
+    elif name == "take_result":
+        expected = [*clear_loop(["local.get 0"], 512, 2, 5),
+                    *clear_loop(["local.get 1"], 512, 2, 5), "local.get 3", "end"]
+    elif name in ("safevote_power_bytes", PRODUCT):
+        product = name == PRODUCT
+        frame = ["local.get 4" if product else "local.get 2"]
+        base = [*frame, "i32.const 2560" if product else "i32.const 512", "i32.add"]
+        expected = ["local.get 0", "local.get 1", *base]
+        if product:
+            left = [*frame, "i32.const 2048", "i32.add"]
+            right = [*frame, "i32.const 1536", "i32.add"]
+            wide = [*frame, "i32.const 512", "i32.add"]
+            # Only the address of the public Montgomery context varies with the link.
+            ops = ["i32.load" if re.fullmatch(r"i32\.load [0-9]+", op) else op for op in ops]
+            expected.extend([*left, "call power_words", "local.get 2", "local.get 3",
+                             *base, *right, "call power_words", *left, *right, *wide,
+                             f"call {HACL}mul", *clear_loop(left, 512, 3, 1),
+                             *clear_loop(right, 512, 3, 1), "i32.const 0", "i32.load",
+                             *wide, *frame, f"call {HACL}mod_precomp", *clear_loop(wide, 1024, 3, 1)])
+        else:
+            expected.extend([*frame, "call power_words"])
+        expected.extend([*base, *frame, "call take_result", "local.set 1", *frame,
+                         "i32.const 3072" if product else "i32.const 1024", "i32.add",
+                         "global.set 0", "local.get 1", "return", "end", "unreachable", "end"])
+    else:
+        return
+    require(ops[-len(expected):] == expected, f"Changed compiled buffer cleanup in {name}")
+
+
 def check_body(name, body, names):
     calls = []
     ops = []
@@ -183,6 +235,7 @@ def check_body(name, body, names):
             require(len(op) == 2 and op[0] == "call" and op[1].isdigit()
                     and int(op[1]) < len(names), f"Unexpected call form in {name}")
             target = names[int(op[1])]
+            op = ["call", target]
             if not (name.startswith("lp_safevote_") and target in HOUSEKEEPING):
                 calls.append(target)
             if name == "power_words" and target == EXP:
@@ -195,6 +248,7 @@ def check_body(name, body, names):
     if name == SCALAR + "selectEq":
         require([op[0] for op in ops] == ["local.get", "local.get", "i64.eq", "local.get",
                                          "local.get", "call", "end"], "Changed scalar equality scan")
+    return [" ".join(op) for op in ops]
 
 
 def check(module, link_map, disassembly):
@@ -210,7 +264,8 @@ def check(module, link_map, disassembly):
                 f"Wrong disassembly label for {name}")
         if name in ROUTES:
             end = labels[i + 1].start() if i + 1 < len(labels) else len(disassembly)
-            check_body(name, disassembly[label.end():end], names)
+            ops = check_body(name, disassembly[label.end():end], names)
+            check_cleanup(name, ops)
 
 
 def read_map(link_map, digest):

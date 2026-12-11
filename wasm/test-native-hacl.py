@@ -36,6 +36,30 @@ def scalar_edges(work, cc, leanc, injected, libraries):
     print("43 powers and 8 products agree with Lean, 9 invalid shapes trapped", flush=True)
 
 
+def scalar_cleanup(work, cc, leanc, objects, libraries):
+    # Repeat just the serial edges. Inspect live buffers after each wipe,
+    # including both factors before reduction. No observer in timing runs.
+    probe = work / "scalar-cleanup"
+    adapter = work / "observed.o"
+    source = (SRC / "benchmark-hacl.c").read_text()
+    # A short wipe of the double-width product still gives correct arithmetic.
+    short = source.replace("clear_words(wide, 2 * BASE_WORDS);", "clear_words(wide, BASE_WORDS);")
+    for code, status in [(source, 0), (short, 87)]:
+        path = work / "observed.c"
+        path.write_text(code)
+        run(*cc, f"-I{SRC}", "-DSV_HACL_CHECK_CLEANUP", "-c", path, "-o", adapter)
+        run(*leanc, "-pthread", "-o", probe, work / "edges.o", work / "threads.o",
+            adapter, *objects, *libraries)
+        child = subprocess.run([probe], cwd=work, capture_output=True, timeout=60)
+        # Each call clears base and result. Products also clear a second
+        # exponent, both full-width factors and a double-width product.
+        total = 43 * (32 + 2 * 512) + 8 * (64 + 6 * 512)
+        summary = f"Checked {total} cleared bytes\n".encode()
+        if child.returncode != status or (not status and not child.stderr.startswith(summary)):
+            raise SystemExit(f"Unexpected scalar cleanup result: {child}")
+    print(f"Checked {total} cleared bytes and detected a short product wipe", flush=True)
+
+
 # The production builder makes all draws before the column proofs. The
 # aggregate draw and its proof come last. ABC describe call sites, not data.
 CITY = b"AB" * 2 + b"C" * 8 + b"AB" + b"C" * 4
@@ -153,6 +177,7 @@ def test(work, archive, trials, bits, draft_only):
     run(*scalar_cc, "-c", SRC / "benchmark-hacl.c", "-o", work / "scalar-adapter.o")
     scalars = [work / "scalar-adapter.o", *objects]
     scalar_edges(work, scalar_cc, leanc, scalars, libraries)
+    scalar_cleanup(work, scalar_cc, leanc, objects, libraries)
     # Keep the module initializer, but give both original definitions and
     # their boxed thunks unused names. Only the adapter supplies the two direct
     # callbacks. The mixed program links ordinary Profile.Crypto from Lake.

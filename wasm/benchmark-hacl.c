@@ -23,6 +23,22 @@ extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_ob
 #define HACL_POWER __wrap_lean_nat_powmod
 #endif
 
+/* Only a disposable, single-threaded native probe reads the live arrays
+   after the normal volatile writes. Never inspect an expired stack frame. */
+#ifdef SV_HACL_CHECK_CLEANUP
+#ifndef SV_HACL_SCALARS_ONLY
+#error "Cleanup observations are for the native scalar probe only"
+#endif
+static unsigned checked_bytes;
+static void check_cleared(const volatile limb *p, unsigned count) {
+    for (unsigned i = 0; i < count; ++i)
+        if (p[i] != 0) _Exit(87);
+    checked_bytes += count * sizeof(limb);
+}
+#else
+#define check_cleared(p, count) ((void)0)
+#endif
+
 /* Stick to the public, borrowed Nat API. Each word is little-endian by index. */
 static void words(lean_object *x, limb *out, unsigned count) {
     for (unsigned i = 0; i < count; ++i)
@@ -54,6 +70,9 @@ static _Atomic unsigned calls;
 #endif
 static void finish(void) {
     free_context(ctx);
+#ifdef SV_HACL_CHECK_CLEANUP
+    fprintf(stderr, "Checked %u cleared bytes\n", checked_bytes);
+#endif
 #ifdef SV_HACL_SCALARS_ONLY
     fprintf(stderr, "SafeVote scalar calls: power=%u powerProduct=%u\n",
             atomic_load(&powers), atomic_load(&products));
@@ -89,6 +108,8 @@ static lean_object *take_result(limb *base, limb *result) {
     lean_object *value = nat(result);
     clear_words(base, BASE_WORDS);
     clear_words(result, BASE_WORDS);
+    check_cleared(base, BASE_WORDS);
+    check_cleared(result, BASE_WORDS);
     return value;
 }
 
@@ -133,6 +154,7 @@ static void power_words(lean_object *a, lean_object *bytes, limb *base, limb *re
     }
     group_power(ctx, base, 256, exponent, result);
     clear_words(exponent, EXP_WORDS);
+    check_cleared(exponent, EXP_WORDS);
 }
 
 /* All Lean arguments to both power wrappers are borrowed. */
@@ -173,8 +195,11 @@ lean_object *SCALAR_PRODUCT(
     group_mul(left, right, wide);
     clear_words(left, BASE_WORDS);
     clear_words(right, BASE_WORDS);
+    check_cleared(left, BASE_WORDS);
+    check_cleared(right, BASE_WORDS);
     group_reduce(ctx, wide, result);
     clear_words(wide, 2 * BASE_WORDS);
+    check_cleared(wide, 2 * BASE_WORDS);
     return take_result(base, result);
 }
 #endif

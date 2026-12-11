@@ -109,6 +109,56 @@ class DraftRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected linked calls"):
             inspect(HACL + "mont_ctx_init", *setup[:-1])
 
+    def test_compiled_exponent_cleanup(self):
+        check = audit["check_cleanup"]
+        before = ["i32.const 256", "local.get 4", "local.get 3", "call " + audit["EXP"]]
+        clear = []
+        for offset in range(0, 32, 4):
+            clear.extend(["local.get 4", "i32.const 0", f"i32.store {offset}"])
+        after = ["local.get 4", "i32.const 32", "i32.add", "global.set 0", "end"]
+        check("power_words", before + clear + after)
+        for wrong in [clear[:-3], clear[:-3] + clear[:3], ["local.get 3", *clear[1:]],
+                      [clear[0], "i32.const 1", *clear[2:]], ["return", *clear]]:
+            with self.assertRaisesRegex(ValueError, "buffer cleanup"):
+                check("power_words", before + wrong + after)
+
+    def test_compiled_buffer_loops(self):
+        check = audit["check_cleanup"]
+        loop = audit["clear_loop"]
+        base = loop(["local.get 0"], 512, 2, 5)
+        result = loop(["local.get 1"], 512, 2, 5)
+        tail = ["local.get 3", "end"]
+        check("take_result", base + result + tail)
+        for wrong in [base, loop(["local.get 1"], 256, 2, 5),
+                      ["i32.const 64" if op == "i32.const 32" else op for op in result],
+                      ["i32.const 536" if op == "i32.const 540" else op for op in result],
+                      ["br_if 1" if op == "br_if 0" else op for op in result]]:
+            with self.assertRaisesRegex(ValueError, "buffer cleanup"):
+                check("take_result", base + wrong + tail)
+
+    def test_compiled_product_cleanup(self):
+        def at(offset):
+            return ["local.get 4", f"i32.const {offset}", "i32.add"]
+
+        loop = audit["clear_loop"]
+        base, left, right, wide = map(at, (2560, 2048, 1536, 512))
+        mul = ["local.get 0", "local.get 1", *base, *left, "call power_words",
+               "local.get 2", "local.get 3", *base, *right, "call power_words",
+               *left, *right, *wide, "call " + HACL + "mul"]
+        reduce = ["i32.const 0", "i32.load 1234", *wide, "local.get 4", "call " + HACL + "mod_precomp"]
+        result = [*base, "local.get 4", "call take_result", "local.set 1", "local.get 4",
+                  "i32.const 3072", "i32.add", "global.set 0", "local.get 1", "return",
+                  "end", "unreachable", "end"]
+        first, second = (loop(address, 512, 3, 1) for address in (left, right))
+        product = loop(wide, 1024, 3, 1)
+        check = audit["check_cleanup"]
+        check(PRODUCT, mul + first + second + reduce + product + result)
+        for wrong in [first + first + reduce + product, first + second + reduce,
+                      reduce + first + second + product,
+                      first + second + reduce + loop(wide, 512, 3, 1)]:
+            with self.assertRaisesRegex(ValueError, "buffer cleanup"):
+                check(PRODUCT, mul + wrong + result)
+
     def test_exponent_width(self):
         names = ["words", HACL + "mod_exp_consttime_precomp"]
         body = "  1: call 0\n  3: i32.const 256\n  6: local.get 4\n  8: local.get 3\n  a: call 1\n"
