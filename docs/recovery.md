@@ -350,6 +350,25 @@ The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) stops afte
 
 Keep the count paused if the primary is lost, a key operation is unresolved, the signer and checkpoint disagree or any required evidence is missing or inconsistent. Preserve the copies for investigation. Creating a new decision, signer or checkpoint could erase the only record of earlier work.
 
+### Check a partial count after primary loss
+
+Keep both writers and signing stopped. If the original signer and reservation journal already fenced A and the close ledger still names A, you can check how many contest signatures the surviving copies confirm. Never change a fence to make the check pass.
+
+Use the original supervisor binding and signer identity, the exact opening SVA1 saved at provisioning and the latest independently protected signer checkpoint. Take the journal snapshots through `frozenCountCustody` and `frozenSigner` with those original identities. The [stopped rehearsal](../tests/test_frozen_evidence.ts) sets the primary file aside before running this [read-only check](../remote/format2/frozen-evidence.ts).
+
+```ts
+const report = await verifyRetainedCount(scope, checkpoint.snapshot(), {
+  ...custody.snapshot(scope),
+  signer: signer.snapshot(),
+  retained: await readRetainedSnapshot(prefixPath, scope.binding.pins),
+  opening,
+});
+```
+
+The check links the opening to the signed frozen history, compares the number of admissions with the reservation journal and replays the close, guardian evidence and exact signed contest rows. For two confirmed contests out of three it returns `{ confirmed: 2, total: 3, authority: "unknown" }`. A missing checkpoint, unresolved signing grant or disagreement stops the check.
+
+This result cannot establish which database login controls the election, reconstruct the missing recorder slots or detect a coordinated rollback of every copy. It supplies no handoff approval. Keep the count paused until the original primary, writer access, independent transfer decision and current evidence can all be checked under the [handoff procedure](#hand-off-a-frozen-count).
+
 ### Authority and signing limits
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.

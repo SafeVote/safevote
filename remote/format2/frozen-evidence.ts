@@ -17,12 +17,24 @@ import {
   unpackCountPair,
   type CountSignerBinding,
 } from "./count-signer.ts";
+import { sameAnchor, type SignerAnchor } from "./count-signer-checkpoint.ts";
 import { checkAuthorityEvidence } from "./count-signer-adapter.ts";
 import { promotionAnchors, signerProgress, type FrozenSignerSnapshot } from "./frozen-signer.ts";
 import type { CloseBinding } from "./persistence.ts";
 import type { RetainedSnapshot } from "./recovery-snapshot.ts";
-import { frame, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
-import { checkWinnerHistory, copyCustody, type CustodyState } from "./reservation-custody.ts";
+import {
+  frame,
+  verifiedWindowHead,
+  verifyAdmissionPrefix,
+  type Head,
+  type Pins,
+} from "./recording.ts";
+import {
+  checkWinnerHistory,
+  completed,
+  copyCustody,
+  type CustodyState,
+} from "./reservation-custody.ts";
 
 export interface FrozenPrimary extends CloseBinding {
   readonly source: string;
@@ -138,47 +150,60 @@ export function frozenPhase(scope: FrozenScope, input: FrozenEvidence): FrozenPh
   return ledger.writer === source ? "paused" : "rebound";
 }
 
+function inspectRetained(
+  scope: Pick<FrozenScope, "binding" | "signerIdentity">,
+  input: Omit<FrozenEvidence, "primary">,
+) {
+  const binding = copyCountSignerBinding(scope.binding);
+  const { signer, retained } = input;
+  const custody = copyCustody(input.custody);
+  const ledger = copyClose(input.ledger);
+  match(
+    hex(scope.signerIdentity) &&
+      signer.anchor.identity === scope.signerIdentity &&
+      sameElection(binding, ledger) &&
+      sameElection(binding, custody) &&
+      JSON.stringify(copyCountSignerBinding(signer.binding)) === JSON.stringify(binding),
+  );
+  const { history, high } = retained;
+  match(
+    typeof retained.frozen === "boolean" &&
+      retained.frozen &&
+      sameHead(binding.head, retained) &&
+      Buffer.isBuffer(history) &&
+      history.length > 0 &&
+      history.length <= 16 * 1024 * 1024 &&
+      hash(history) === binding.historyDigest &&
+      (high === null || (Number.isSafeInteger(high) && high >= 0)),
+  );
+  checkWinnerHistory(custody, binding.historyDigest);
+  const counts = ledger.counts;
+  match(counts && partialCounts(ledger));
+  // The signer must confirm exactly the saved rows. Its request binds all
+  // statements, including the ones the successor will still need to sign.
+  const total = signerProgress(signer, counts.request, ledger.countPrefix);
+  return { binding, custody, ledger, counts, high, history, total };
+}
+
 function inspect(scope: FrozenScope, input: FrozenEvidence) {
   frozenPhase(scope, input);
   const { source, destination, primaryIdentity, signerIdentity } = scope;
-  const binding = copyCountSignerBinding(scope.binding);
-  const { signer, primary, retained } = input;
-  const custody = copyCustody(input.custody);
-  const ledger = copyClose(input.ledger);
+  const { signer, primary } = input;
+  const checked = inspectRetained(scope, input);
+  const { binding, custody, ledger, counts, high, history } = checked;
   match(
     hex(primaryIdentity) &&
       primary.identity === primaryIdentity &&
       hex(primary.digest) &&
-      hex(signerIdentity) &&
-      signer.anchor.identity === signerIdentity &&
       sameElection(binding, primary) &&
-      sameElection(binding, ledger) &&
-      sameElection(binding, custody) &&
       primary.id === binding.closeId &&
       primary.reservationId === binding.reservationId &&
       primary.historyDigest === binding.historyDigest &&
-      JSON.stringify(copyCountSignerBinding(signer.binding)) === JSON.stringify(binding),
+      Buffer.isBuffer(primary.history) &&
+      history.equals(primary.history) &&
+      high === primary.high,
   );
-
-  const { history, high } = primary;
-  match(
-    Buffer.isBuffer(history) &&
-      history.length > 0 &&
-      history.length <= 16 * 1024 * 1024 &&
-      hash(history) === binding.historyDigest &&
-      typeof retained.frozen === "boolean" &&
-      retained.frozen &&
-      sameHead(binding.head, retained) &&
-      Buffer.isBuffer(retained.history) &&
-      history.equals(retained.history) &&
-      high === retained.high &&
-      (high === null || (Number.isSafeInteger(high) && high >= 0)),
-  );
-
-  checkWinnerHistory(custody, binding.historyDigest);
   const rows = copyClosePrimary(primary.rows);
-  const counts = ledger.counts;
-  match(counts && partialCounts(ledger));
   const stages = closeStages.map((stage) => {
     const slot = ledger[stage];
     const row = rows[stage];
@@ -196,9 +221,6 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
     return [stage, hash(slot.request), hash(slot.response)];
   });
 
-  // The signer must confirm exactly the saved rows. Its request binds all
-  // statements, including the ones the successor will still need to sign.
-  const total = signerProgress(signer, counts.request, ledger.countPrefix);
   const { before, after } = promotionAnchors(signer, source, destination);
   // The approved bytes remain fixed while role markers and checkpoint
   // revisions advance. Normalize only the precisely checked transitions.
@@ -235,7 +257,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
       ]),
     )
     .digest("hex");
-  return { digest, binding, ledger, high, history, total };
+  return { digest, checked };
 }
 
 /** Recheck fresh copies against the exact digest already verified in Lean. */
@@ -249,7 +271,13 @@ export async function verifyFrozenEvidence(
   scope: FrozenScope,
   input: FrozenEvidence,
 ): Promise<string> {
-  const { digest, binding, ledger, high, history, total } = inspect(scope, input);
+  const { digest, checked } = inspect(scope, input);
+  await replay(checked);
+  return digest;
+}
+
+async function replay(input: ReturnType<typeof inspectRetained>) {
+  const { binding, ledger, high, history, total } = input;
   const saved = Buffer.from(history);
   const head = await verifiedWindowHead(binding.pins, saved);
   match(
@@ -267,5 +295,41 @@ export async function verifyFrozenEvidence(
     .slice(0, ledger.countPrefix.length)
     .map((statement) => frame(statement));
   match(checked.equals(Buffer.concat(expected)));
-  return digest;
+  return saved;
+}
+
+/** Read-only triage after primary loss. Use the provisioned opening, pinned
+ * signer identity and independently held latest checkpoint. No primary,
+ * authorization digest, signing operation or transfer capability is involved. */
+export async function verifyRetainedCount(
+  scope: Pick<FrozenScope, "source" | "binding" | "signerIdentity">,
+  checkpoint: SignerAnchor | null,
+  input: Omit<FrozenEvidence, "primary"> & { opening: Buffer },
+): Promise<{ confirmed: number; total: number; authority: "unknown" }> {
+  const { source } = scope;
+  const { signer, opening } = input;
+  match(checkpoint && sameAnchor(checkpoint, signer.anchor));
+  const checked = inspectRetained(scope, input);
+  const { custody, ledger, binding, total } = checked;
+  match(
+    custody.writer === source &&
+      custody.fenced &&
+      custody.retired.length === 0 &&
+      custody.freeze === "frozen" &&
+      custody.pending === null &&
+      ledger.writer === source &&
+      signer.state.writer === source &&
+      signer.state.generation === 0 &&
+      signer.state.gate === "fenced",
+  );
+  match(Buffer.isBuffer(opening) && opening.length > 0 && opening.length <= 16 * 1024 * 1024);
+  const initial = Buffer.from(opening);
+  const saved = await replay(checked);
+  const admitted = completed(custody);
+  if (admitted === 0) match(initial.equals(saved));
+  else {
+    const link = await verifyAdmissionPrefix(binding.pins, initial, saved);
+    match(sameHead(binding.head, link) && link.size - link.prior.size === admitted);
+  }
+  return { confirmed: ledger.countPrefix.length, total, authority: "unknown" };
 }

@@ -2,7 +2,7 @@
 // identity, manifest digest and login change stand in for the owner transaction.
 // The five committed rows, custody journals, signatures and checkpoints are real.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +18,7 @@ import {
   frozenEvidenceDigest,
   frozenPhase,
   verifyFrozenEvidence,
+  verifyRetainedCount,
   type FrozenEvidence,
   type FrozenPhase,
 } from "../remote/format2/frozen-evidence.ts";
@@ -59,10 +60,13 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
     return resource;
   }
   try {
+    let opening: Buffer | undefined;
     const { session, pins, keyDigest } = await prepareSignerRecorder(
       dir,
-      (scope, initial, binding) =>
-        openRecordingStore(path("primary"), scope, initial, undefined, binding),
+      (scope, initial, binding) => {
+        if (initial) opening = Buffer.from(initial);
+        return openRecordingStore(path("primary"), scope, initial, undefined, binding);
+      },
       populated ? "rehearsal" : "external",
       fixture,
     );
@@ -80,6 +84,7 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
       const signer = makeTestCountSigner(store, key, authorizeCount(authority, ledger));
       return {
         identity: anchor.identity,
+        checkpoint,
         admin: frozenSigner(store, anchor.identity),
         sign: signer.writer(writer, 0),
         observe: signer.observer(writer, 0),
@@ -286,7 +291,55 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
     const approved = () => assert.equal(frozenEvidenceDigest(scope, start), digest);
     original.admin.fence(check("active").signer);
     original.admin.acknowledgeFence(check("draining").signer);
-    admin.change(check("fenced"), "fence", approved, scope);
+    const fenced = check("fenced");
+    admin.change(fenced, "fence", approved, scope);
+
+    // The stopped primary is unavailable. Only independently kept material
+    // can be used. Even a successful check cannot return a transfer digest.
+    assert(opening);
+    renameSync(path("primary"), path("offline"));
+    const copies = {
+      ...admin.snapshot(scope),
+      signer: original.admin.snapshot(),
+      retained: await readRetainedSnapshot(path("prefix"), pins),
+      opening,
+    };
+    const anchorNow = original.checkpoint.snapshot();
+    assert(anchorNow);
+    assert.deepEqual(await verifyRetainedCount(scope, anchorNow, copies), {
+      confirmed: stopAfter,
+      total: contests,
+      authority: "unknown",
+    });
+    await assert.rejects(verifyRetainedCount(scope, null, copies), mismatch);
+    await assert.rejects(verifyRetainedCount(scope, anchor, copies), mismatch);
+    await assert.rejects(
+      verifyRetainedCount(scope, anchorNow, { ...copies, custody: fenced.custody }),
+      mismatch,
+    );
+    await assert.rejects(
+      verifyRetainedCount(scope, anchor, { ...copies, signer: start.signer }),
+      mismatch,
+    );
+    await assert.rejects(
+      verifyRetainedCount(scope, anchorNow, {
+        ...copies,
+        ledger: { ...copies.ledger, countPrefix: countPrefix.with(0, alternate) },
+      }),
+      wrongProgress,
+    );
+    if (populated) {
+      // A genuine signed tip cannot stand in for the opening of four admissions.
+      await assert.rejects(
+        verifyRetainedCount(scope, anchorNow, { ...copies, opening: retained.history }),
+        mismatch,
+      );
+    }
+    assert.deepEqual(admin.snapshot(scope), { custody: copies.custody, ledger: copies.ledger });
+    assert.deepEqual(original.admin.snapshot(), copies.signer);
+    assert.deepEqual(original.checkpoint.snapshot(), anchorNow);
+    renameSync(path("offline"), path("primary"));
+
     admin.change(check("paused"), "rebind", approved, scope);
     check("rebound");
     primary = { ...primary, writer: destination };
