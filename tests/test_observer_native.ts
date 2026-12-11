@@ -10,6 +10,7 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { fieldsOf, item, parse, textOf } from "./helpers.ts";
 import { observerRotation, signObserverStatement } from "./observer-fixture.ts";
+import { signatureEncodingCases } from "./signature-encoding-fixture.ts";
 import { badWitness } from "./pending-fixture.ts";
 
 interface ObserverCase {
@@ -83,6 +84,8 @@ export function observerCases(
 
   check("independent observer", input);
   check("new approved key", rotation.rotated);
+  for (const c of signatureEncodingCases(rotation))
+    check(c.name, c.input, c.refusal, { definition: c.definition });
   check("old code with new signature", rotation.oldCodeNewFile, "observer.identity");
   check("new code with old signature", rotation.newCodeOldFile, "observer.identity");
   check("test evidence in live mode", input, "invalid-arguments", { mode: "live" });

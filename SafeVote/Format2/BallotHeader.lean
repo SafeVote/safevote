@@ -185,6 +185,16 @@ theorem bind_ok {version : UInt64} {election : Digest} {entry : LogEntry}
       matchesPublic_ok projection⟩
   · cases ok
 
+/-- The two body digests commit to their respective encodings, but the row ID
+    depends only on the unsigned statement under this election and version. -/
+theorem id_eq_of_statement {version : UInt64} {election : Digest} {first second : LogEntry}
+    {a b : ByteArray} {x y : BallotHeader}
+    (left : bind version election first a = .ok x) (right : bind version election second b = .ok y)
+    (same : x.statement = y.statement) : first.id = second.id := by
+  apply Subtype.ext
+  rw [(bind_ok left).2.2.2.2.2.2.1, (bind_ok right).2.2.2.2.2.2.1]
+  simp only [signingInput, same]
+
 /-- Two headers bound to the same entry under the same context agree,
     or the two submitted bodies exhibit a SHA-256 collision. -/
 theorem bind_unique {version : UInt64} {election : Digest} {entry : LogEntry}

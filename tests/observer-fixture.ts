@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { amendedFixture } from "./amended-fixture.ts";
+import { signatureEncodingCases } from "./signature-encoding-fixture.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 
 const script = join(import.meta.dirname, "..", "scripts", "observer_history.py");
@@ -288,8 +289,15 @@ export function signObserverStatement(statement: Uint8Array): ObserverKey & { si
 if (import.meta.main) {
   assert.equal(process.argv.length, 3);
   const directory = item(process.argv, 2);
-  const { definition, election, original, rotated, oldCodeNewFile, newCodeOldFile } =
-    observerRotation();
+  const rotation = observerRotation();
+  const { definition, election, original, rotated, oldCodeNewFile, newCodeOldFile } = rotation;
+  const manifest = signatureEncodingCases(rotation).map(
+    ({ name, definition: pin, input, refusal }) => {
+      writeFileSync(join(directory, name + ".bin"), input, { flag: "wx" });
+      return { name, definition: pin, refusal };
+    },
+  );
+  writeFileSync(join(directory, "encodings.json"), JSON.stringify(manifest), { flag: "wx" });
   for (const [name, value] of Object.entries({
     definition: Buffer.from(definition, "hex"),
     election: Buffer.from(election, "hex"),

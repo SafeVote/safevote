@@ -147,4 +147,22 @@ def verify (publicKey M signature : Bytes) : Bool := Id.run do
   let k := toInt (SHA512 (Rs ++ publicKey ++ M))                            -- 2
   return point_equal (point_mul S B) (point_add R (point_mul (k % L) A'))   -- 3
 
+/-- Successful verification requires canonical decodings in both positions
+    and excludes every point killed by the cofactor, independently of the
+    final signature equation. -/
+theorem verified_points {key message signature : Bytes} (ok : verify key message signature = true) :
+    ∃ A R, decode key = some A ∧ decode (signature.extract 0 32) = some R ∧
+      smallOrder A = false ∧ smallOrder R = false := by
+  cases ha : decode key with
+  | none =>
+    cases hr : decode (signature.extract 0 32) <;> simp [verify, hr, ha, Id.run, pure] at ok
+  | some A =>
+    cases hr : decode (signature.extract 0 32) with
+    | none => simp [verify, hr, Id.run, pure] at ok
+    | some R =>
+      refine ⟨A, R, rfl, rfl, ?_⟩
+      by_cases h : smallOrder R || smallOrder A
+      · simp [verify, hr, ha, h, Id.run, pure] at ok
+      · simpa [Bool.or_eq_true, not_or, and_comm] using h
+
 end SafeVote.Sig.Ed25519

@@ -196,7 +196,16 @@ signature  = S("ssh-ed25519") || S(Ed25519_signature64)
 blob       = "SSHSIG" || u32(1) || S(publicKey) || context || S(signature)
 ```
 
-Verify the Ed25519 signature over `signedData`. The 198-byte blob uses
+Verify the Ed25519 signature over `signedData`. Decode both the public key
+`A` and the signature point `R` using RFC 8032 §5.1.3. Reject either point
+if multiplication by 8 gives the neutral element, including the neutral
+element itself. Require `S < L` and check the uncofactored verification
+equation in the [shared verifier](../../SafeVote/Sig/Ed25519.lean). The
+same point rules apply to the office approval signature. The [shared host
+vectors](../../tests/signature-encoding-fixture.ts) place each of Wycheproof’s
+eight canonical small-order points in each position.
+
+The 198-byte blob uses
 canonical standard base64. Match `ssh-keygen -Y sign` output exactly,
 with a `-----BEGIN SSH SIGNATURE-----` line, four base64 lines of lengths
 70, 70, 70 and 54, then a `-----END SSH SIGNATURE-----` line. Each line

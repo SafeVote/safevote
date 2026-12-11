@@ -1,4 +1,5 @@
 import SafeVote.Format2.SignedBallot
+import SafeVote.Format2.RollPrefix
 
 /-! Fixed synthetic public data. Python independently encoded the two
     contests from tests/DraftBallot.lean with this credential's digest.
@@ -258,6 +259,26 @@ def main : IO Unit := do
   let h ← unwrap (DraftBallot.withSignature draft sig)
   let e := evidence s credential h draft.val.parts
   let _ ← unwrap (verify s policy cap e)
+  -- Python integer subtraction of the last 48 bytes of signatureHex from the
+  -- P-384 subgroup order. Python hashlib hashed the seven-field CBOR bodies
+  -- built from the fixed signingInputHex fields and the two signature strings.
+  let secondS ← unhex "e660b21fd39ddedbe3ecd4e06f52a45e0f888909dd905f45f559492c3053551b38b696f88e53d6ea0aa8ff10510d80cb"
+  let secondSignature := sig.extract 0 (sig.size - 48) ++ secondS
+  let secondHeader ← unwrap (DraftBallot.withSignature draft secondSignature)
+  let second := evidence s credential secondHeader e.parts
+  let _ ← unwrap (verify s policy cap second)
+  unless Hash.Sha256.Hex.encode e.entry.bodyDigest.val ==
+        "80fe3e7e44604d4e9eb0277eaa6fef6d26c7b29701666151e48932b96ec56d05" &&
+      Hash.Sha256.Hex.encode second.entry.bodyDigest.val ==
+        "ba6e5b19497da39809e9744e0155d04ea66df6826b53e5b454d83f715920b508" &&
+      Hash.Sha256.Hex.encode e.entry.id.val == trackerHex &&
+      Hash.Sha256.Hex.encode second.entry.id.val == trackerHex do
+    throw (IO.userError "signature variant must change the body and preserve the statement id")
+  for (first, other) in [(e, second), (second, e)] do
+    refused (verify s policy cap {first with headerBody := other.headerBody}) "row.body-digest"
+    let rows : List RollPrefix.Row :=
+      [⟨LogEntry.codec.encode first.entry, none⟩, ⟨LogEntry.codec.encode other.entry, none⟩]
+    refused (RollPrefix.project rows) "row.duplicate"
   -- Re-encode and re-hash the outer body so corruptions reach both signature checks.
   for bad in [sig.set! 0 (sig[0]! ^^^ 1), sig.set! 3404 (sig[3404]! ^^^ 1),
       sig.extract 0 3404, sig.push 0, ← unhex wrongContextHex] do

@@ -104,6 +104,13 @@ if suite != "opening":
                      "SAFEVOTE_TEST_PENDING_LIMITS": "1" if packet in (good, instant + good) else "0"})
             if actual != expected:
                 raise SystemExit(f"{client} returned a different {flag} reply")
+        for case in json.loads((observer / "encodings.json").read_text()):
+            (files / "definition.bin").write_bytes(bytes.fromhex(case["definition"]))
+            (files / "evidence.bin").write_bytes((observer / (case["name"] + ".bin")).read_bytes())
+            actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                env={**os.environ, "SAFEVOTE_TEST_OBSERVER": directory})
+            if actual != ("refuse " + case["refusal"]).encode():
+                raise SystemExit(f"{client} returned a different verdict for {case['name']}")
     if suite == "observer":
         sys.exit(0)
 

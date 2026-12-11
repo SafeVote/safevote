@@ -82,6 +82,20 @@ def remember (seen : Std.TreeSet Nat) (raw : Bytes) : Check (Std.TreeSet Nat) :=
   if seen.contains id then throw "row.duplicate"
   return seen.insert id
 
+/-- Once the first raw entry has been indexed, any well-formed second entry
+    with the same ID is a duplicate, regardless of its body digest. -/
+theorem remember_duplicate {seen next : Std.TreeSet Nat} {a b : Bytes} {x y : LogEntry}
+    (left : LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ a = .ok x)
+    (right : LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ b = .ok y)
+    (accepted : remember seen a = .ok next) (same : x.id = y.id) :
+    remember next b = .error "row.duplicate" := by
+  simp only [remember, left, Bind.bind, Except.bind] at accepted
+  split at accepted
+  · cases accepted
+  · cases accepted
+    simp [remember, right, Bind.bind, Except.bind, same]
+    rfl
+
 private theorem index_cons {row : Row} {entry : LogEntry} {rest : List Row}
     {seen final : Std.TreeSet Nat}
     (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)

@@ -124,7 +124,9 @@ order, each part at its fixed width: the ML-DSA-65 public key and signature as
 FIPS 204 encodes them; the P-384 public key as the uncompressed point,
 `0x04 ‖ X ‖ Y`; the ECDSA signature as `r ‖ s`, each a 48-byte big-endian
 integer with 1 ≤ r, s < n; the SLH-DSA public key and signature as FIPS 205
-encodes them.
+encodes them. For the P-384 component only the uncompressed tag `0x04` is
+accepted. Reject hybrid tags `0x06` and `0x07` even when their parity bit
+agrees with the supplied Y coordinate.
 
 **The two-part type** is the composite `id-MLDSA65-ECDSA-P384-SHA512` of
 RFC 10073, with its message representative, label and context handling
@@ -188,7 +190,13 @@ follows the pattern of RFC 10073 and is specified here.
    stores nothing ([§7.5](07-log.md)); a verifier that is shown two bodies
    with one id takes the one whose digest the log entry carries as the
    record's, and the other proves nothing against anyone. A low `s` is not
-   required, since it would not restore the property.
+   required, since it would not restore the property. For a fixed ballot
+   statement, replacing a valid P-384 component `(r, s)` with `(r, n − s)`
+   preserves its tracker. The [signed ballot vector](../../tests/SignedBallot.lean)
+   checks both bodies against their own entries. Substituting one body for the
+   other gives `row.body-digest`. Including both entries in either order gives
+   `row.duplicate`. The current [recorder retry](../hosting.md#the-receipt-contract)
+   retrieves the first receipt only for an exact saved submission.
 
 **Which keys sign what.** Each official role holds two keys: a **row key** of
 class `row`, which signs what the role signs often, and a **record key** of
