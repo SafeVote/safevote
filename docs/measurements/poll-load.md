@@ -681,6 +681,35 @@ The remaining cases showed no consistent improvement. All 60 timing
 replies matched. In an isolated comparison using the same two executables,
 all 119 successes and 59 refusals agreed on status and every output byte.
 
+### Where a 24-voter append spends its time
+
+Run `python3 -IB scripts/append-profile/build.py --long` after `make poll-cli`.
+The [extended profile](append-phases-long.json) uses one fixed roll with 24
+different voters, then the two reissue fixtures. Each proposal and each
+confirmation gets one warm-up pair and four timed pairs. The 120 native
+replies agreed byte for byte within each case. Each of the 60 instrumented
+calls met the expected counts for all 13 stages. The default profile uses
+the eight-voter roll and also measures both commands.
+
+The table gives mean milliseconds on a shared M5 Max on 11 December 2026
+using the one-row timeline check. Wall times come from ordinary processes.
+The scan and extension columns come from the instrumented partner.
+Scheduling and the extra instrumentation affect these measurements.
+
+| Ballot | Propose, wall | Prior scan in proposal | Confirm, wall | Prior scan in confirmation | Timeline extension |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 312 | 0.1 | 248 | 0.1 | 15 |
+| 8 | 477 | 235 | 499 | 234 | 16 |
+| 16 | 882 | 554 | 886 | 591 | 20 |
+| 24 | 1,227 | 901 | 1,383 | 952 | 20 |
+
+Ballot 24 has 23 predecessors. Both commands checked them independently.
+A normal guarded service request also asks the signer to reconstruct its
+own proposal. That separate invocation is outside these timings. The next
+experiment keeps one recorder process alive from its proposal through the
+response to that exact request. The signer must continue checking the
+history independently.
+
 ### 24 arrivals under Linux poll limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48793877330/job/150013783945)

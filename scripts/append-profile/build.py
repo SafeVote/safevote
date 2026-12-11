@@ -78,8 +78,9 @@ def build(folder):
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    if len(sys.argv) != 1:
-        raise SystemExit("usage: python3 -IB scripts/append-profile/build.py")
+    if sys.argv[1:] not in ([], ["--long"]):
+        raise SystemExit("usage: python3 -IB scripts/append-profile/build.py [--long]")
     subprocess.run(["lake", "build", "safevote"], check=True, stdout=sys.stderr)
     with TemporaryDirectory() as tmp:
-        subprocess.run(["node", "tests/profile-append.ts", BIN, build(Path(tmp))], check=True)
+        subprocess.run(["node", "tests/profile-append.ts", BIN, build(Path(tmp)), *sys.argv[1:]],
+                       check=True)

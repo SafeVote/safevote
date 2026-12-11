@@ -11,6 +11,7 @@ export interface AppendCase {
   pins: Pins;
   input: Buffer;
   expected: unknown;
+  proposal: { input: Buffer; expected: unknown };
   ballots: number;
   amendments?: number;
 }
@@ -43,15 +44,15 @@ function measure(executable: string, args: string[], input: Buffer) {
 export const appendDigest = (file: string): string => hash("sha256", readFileSync(file));
 const round = (n: number) => Math.round(n * 100) / 100;
 // Every measured pair sees identical signed bytes. Never include setup,
-// proposal checks or response comparisons in the CLI wall clock.
+// signing or response comparisons in the CLI wall clock.
 export async function compareAppend(
-  operation: "recording" | "reissue",
+  command: `${"propose" | "check"}-${"recording" | "reissue"}`,
   files: readonly string[],
-  { pins, input, expected }: AppendCase,
+  { pins, input, expected }: Pick<AppendCase, "pins" | "input" | "expected">,
   profile?: (diagnostics: Buffer, warmup: boolean) => void,
 ): Promise<[number[], number[]]> {
   assert.equal(files.length, 2);
-  const args = ["check-" + operation, "test", pins.definition, pins.election];
+  const args = [command, "test", pins.definition, pins.election];
   let reference: Buffer | undefined;
   const samples: [number[], number[]] = [[], []];
   // Warm both builds. Alternate which runs first across four measured
@@ -81,7 +82,7 @@ async function main(operation: "recording" | "reissue", requests: () => Promise<
   const timings = [];
   for (const request of cases) {
     const { ballots, amendments } = request;
-    const samples = await compareAppend(operation, files, request);
+    const samples = await compareAppend(`check-${operation}`, files, request);
     timings.push({
       ballots,
       ...(amendments !== undefined && { amendments }),

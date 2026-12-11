@@ -16,6 +16,7 @@ import { readNote } from "./reference/log.ts";
 // Each successor contains exactly one replacement. Extract its signed
 // amendment, credential and checkpoint without constructing a new record.
 async function signedCase(pins: Pins, prior: Buffer, next: Buffer) {
+  const previous = await verifiedWindowHead(pins, prior);
   const windowHead = await verifiedWindowHead(pins, next);
   const leaves = next.readUInt32BE(4);
   assert.equal(next.readUInt32BE(8), 1);
@@ -38,9 +39,18 @@ async function signedCase(pins: Pins, prior: Buffer, next: Buffer) {
   const body = field(),
     credential = field();
   const { checkpoint, ...candidate } = await proposeReissue(pins, prior, body, credential);
+  assert(previous.size === index && previous.root === candidate.root);
   assert(index === candidate.position && windowHead.size === index + 1);
   assert.equal(candidate.effect, "void-earlier");
   assert(checkpoint.equals(readNote(note).text));
+  const proposal = {
+    input: Buffer.concat([frame(prior), frame(body), frame(credential)]),
+    expected: {
+      check: "reissue-candidate",
+      ...candidate,
+      checkpoint: checkpoint.toString("base64"),
+    },
+  };
   const expected = {
     check: "reissued",
     ...candidate,
@@ -53,7 +63,8 @@ async function signedCase(pins: Pins, prior: Buffer, next: Buffer) {
     ballots,
     amendments,
     expected,
-    input: Buffer.concat([frame(prior), frame(body), frame(credential), note]),
+    proposal,
+    input: Buffer.concat([proposal.input, note]),
   };
 }
 

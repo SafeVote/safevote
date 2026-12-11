@@ -1,0 +1,1113 @@
+{
+  "sha256": [
+    "6954420a5f817317caa2b2c4d30338197414798c39fa0d0bc438eff3172a9128",
+    "129277a2190d09de104393db777678058751c0acedc0eb82f6e2c8f0d2254e12"
+  ],
+  "recordingVoters": 24,
+  "timings": [
+    {
+      "command": "propose-recording",
+      "priorBallots": 0,
+      "ballots": 1,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 311.593,
+        "instrumented": 286.399,
+        "overhead": -25.194
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 210.436,
+          "meanExclusiveMs": 0.026
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 206.385,
+          "meanExclusiveMs": 91.451
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 114.933,
+          "meanExclusiveMs": 114.933
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.532,
+          "meanExclusiveMs": 0.532
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.374,
+          "meanExclusiveMs": 3.374
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 0.121,
+          "meanExclusiveMs": 0.121
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 41.834,
+          "meanExclusiveMs": 41.834
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.153,
+          "meanExclusiveMs": 0.153
+        }
+      ]
+    },
+    {
+      "command": "check-recording",
+      "priorBallots": 0,
+      "ballots": 1,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 248.471,
+        "instrumented": 250.183,
+        "overhead": 1.713
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 170.464,
+          "meanExclusiveMs": 0.024
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 166.982,
+          "meanExclusiveMs": 72.412
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 15.204,
+          "meanExclusiveMs": 15.204
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 94.57,
+          "meanExclusiveMs": 94.57
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.463,
+          "meanExclusiveMs": 0.463
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 2.894,
+          "meanExclusiveMs": 2.894
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 0.102,
+          "meanExclusiveMs": 0.102
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 31.066,
+          "meanExclusiveMs": 31.066
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 15.92,
+          "meanExclusiveMs": 0.598
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.117,
+          "meanExclusiveMs": 0.117
+        }
+      ]
+    },
+    {
+      "command": "propose-recording",
+      "priorBallots": 7,
+      "ballots": 8,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 476.938,
+        "instrumented": 481.271,
+        "overhead": 4.333
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 417.522,
+          "meanExclusiveMs": 0.024
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 179.177,
+          "meanExclusiveMs": 77.474
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 101.703,
+          "meanExclusiveMs": 101.703
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.489,
+          "meanExclusiveMs": 0.489
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.191,
+          "meanExclusiveMs": 3.191
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 234.641,
+          "meanExclusiveMs": 234.641
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 33.37,
+          "meanExclusiveMs": 33.37
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.257,
+          "meanExclusiveMs": 0.257
+        }
+      ]
+    },
+    {
+      "command": "check-recording",
+      "priorBallots": 7,
+      "ballots": 8,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 499.175,
+        "instrumented": 506.356,
+        "overhead": 7.181
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 420.537,
+          "meanExclusiveMs": 0.022
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 182.946,
+          "meanExclusiveMs": 78.651
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 16.283,
+          "meanExclusiveMs": 16.283
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 104.295,
+          "meanExclusiveMs": 104.295
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.493,
+          "meanExclusiveMs": 0.493
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.163,
+          "meanExclusiveMs": 3.163
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 233.913,
+          "meanExclusiveMs": 233.913
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 32.241,
+          "meanExclusiveMs": 32.241
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 17.159,
+          "meanExclusiveMs": 0.635
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.24,
+          "meanExclusiveMs": 0.24
+        }
+      ]
+    },
+    {
+      "command": "propose-recording",
+      "priorBallots": 15,
+      "ballots": 16,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 882.357,
+        "instrumented": 832.846,
+        "overhead": -49.512
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 761.923,
+          "meanExclusiveMs": 0.025
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 203.585,
+          "meanExclusiveMs": 86.304
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 117.282,
+          "meanExclusiveMs": 117.282
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.542,
+          "meanExclusiveMs": 0.542
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.451,
+          "meanExclusiveMs": 3.451
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 554.32,
+          "meanExclusiveMs": 554.32
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 36.986,
+          "meanExclusiveMs": 36.986
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.455,
+          "meanExclusiveMs": 0.455
+        }
+      ]
+    },
+    {
+      "command": "check-recording",
+      "priorBallots": 15,
+      "ballots": 16,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 886.446,
+        "instrumented": 897.298,
+        "overhead": 10.852
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 798.007,
+          "meanExclusiveMs": 0.027
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 202.74,
+          "meanExclusiveMs": 89.164
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 19.571,
+          "meanExclusiveMs": 19.571
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 113.575,
+          "meanExclusiveMs": 113.575
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.562,
+          "meanExclusiveMs": 0.562
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.598,
+          "meanExclusiveMs": 3.598
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 591.081,
+          "meanExclusiveMs": 591.081
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 39.833,
+          "meanExclusiveMs": 39.833
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 20.9,
+          "meanExclusiveMs": 0.843
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.486,
+          "meanExclusiveMs": 0.486
+        }
+      ]
+    },
+    {
+      "command": "propose-recording",
+      "priorBallots": 23,
+      "ballots": 24,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 1227.284,
+        "instrumented": 1190.063,
+        "overhead": -37.221
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 1113.893,
+          "meanExclusiveMs": 0.027
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 208.408,
+          "meanExclusiveMs": 90.681
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 117.727,
+          "meanExclusiveMs": 117.727
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.547,
+          "meanExclusiveMs": 0.547
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.636,
+          "meanExclusiveMs": 3.636
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 901.276,
+          "meanExclusiveMs": 901.276
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 41.353,
+          "meanExclusiveMs": 41.353
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.707,
+          "meanExclusiveMs": 0.707
+        }
+      ]
+    },
+    {
+      "command": "check-recording",
+      "priorBallots": 23,
+      "ballots": 24,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 1383.395,
+        "instrumented": 1276.463,
+        "overhead": -106.932
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 1172.752,
+          "meanExclusiveMs": 0.028
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 216.85,
+          "meanExclusiveMs": 93.936
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 20.269,
+          "meanExclusiveMs": 20.269
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 122.913,
+          "meanExclusiveMs": 122.913
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.596,
+          "meanExclusiveMs": 0.596
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 3.648,
+          "meanExclusiveMs": 3.648
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 951.631,
+          "meanExclusiveMs": 951.631
+        },
+        {
+          "name": "ballot",
+          "calls": 1,
+          "meanInclusiveMs": 39.256,
+          "meanExclusiveMs": 39.256
+        },
+        {
+          "name": "replacement",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 21.817,
+          "meanExclusiveMs": 0.897
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.651,
+          "meanExclusiveMs": 0.651
+        }
+      ]
+    },
+    {
+      "command": "propose-reissue",
+      "priorBallots": 0,
+      "ballots": 0,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 251.593,
+        "instrumented": 247.303,
+        "overhead": -4.29
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 202.472,
+          "meanExclusiveMs": 0.022
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 201.82,
+          "meanExclusiveMs": 86.761
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 115.058,
+          "meanExclusiveMs": 115.058
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.078,
+          "meanExclusiveMs": 0.078
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 0.435,
+          "meanExclusiveMs": 0.435
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 0.117,
+          "meanExclusiveMs": 0.117
+        },
+        {
+          "name": "ballot",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "replacement",
+          "calls": 1,
+          "meanInclusiveMs": 12.588,
+          "meanExclusiveMs": 12.588
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.142,
+          "meanExclusiveMs": 0.142
+        }
+      ]
+    },
+    {
+      "command": "check-reissue",
+      "priorBallots": 0,
+      "ballots": 0,
+      "amendments": 0,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 274.367,
+        "instrumented": 274.41,
+        "overhead": 0.043
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 205.361,
+          "meanExclusiveMs": 0.024
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 204.701,
+          "meanExclusiveMs": 86.983
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 18.68,
+          "meanExclusiveMs": 18.68
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 117.719,
+          "meanExclusiveMs": 117.719
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.082,
+          "meanExclusiveMs": 0.082
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 0.438,
+          "meanExclusiveMs": 0.438
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 0.116,
+          "meanExclusiveMs": 0.116
+        },
+        {
+          "name": "ballot",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "replacement",
+          "calls": 1,
+          "meanInclusiveMs": 12.355,
+          "meanExclusiveMs": 12.355
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 19.532,
+          "meanExclusiveMs": 0.699
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0.001,
+          "meanExclusiveMs": 0.001
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.153,
+          "meanExclusiveMs": 0.153
+        }
+      ]
+    },
+    {
+      "command": "propose-reissue",
+      "priorBallots": 2,
+      "ballots": 2,
+      "amendments": 2,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 466.883,
+        "instrumented": 468.428,
+        "overhead": 1.545
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 420.866,
+          "meanExclusiveMs": 0.025
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 342.398,
+          "meanExclusiveMs": 226.322
+        },
+        {
+          "name": "extension",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 116.076,
+          "meanExclusiveMs": 116.076
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.092,
+          "meanExclusiveMs": 0.092
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 0.459,
+          "meanExclusiveMs": 0.459
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 77.892,
+          "meanExclusiveMs": 77.892
+        },
+        {
+          "name": "ballot",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "replacement",
+          "calls": 1,
+          "meanInclusiveMs": 12.532,
+          "meanExclusiveMs": 12.532
+        },
+        {
+          "name": "confirm",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "assemble",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.239,
+          "meanExclusiveMs": 0.239
+        }
+      ]
+    },
+    {
+      "command": "check-reissue",
+      "priorBallots": 2,
+      "ballots": 2,
+      "amendments": 2,
+      "pairs": 4,
+      "meanPerCheckMs": {
+        "ordinary": 430.666,
+        "instrumented": 446.138,
+        "overhead": 15.472
+      },
+      "stages": [
+        {
+          "name": "prior",
+          "calls": 1,
+          "meanInclusiveMs": 380.382,
+          "meanExclusiveMs": 0.022
+        },
+        {
+          "name": "timeline",
+          "calls": 1,
+          "meanInclusiveMs": 310.678,
+          "meanExclusiveMs": 203.577
+        },
+        {
+          "name": "extension",
+          "calls": 1,
+          "meanInclusiveMs": 16.911,
+          "meanExclusiveMs": 16.911
+        },
+        {
+          "name": "ceremony",
+          "calls": 1,
+          "meanInclusiveMs": 107.101,
+          "meanExclusiveMs": 107.101
+        },
+        {
+          "name": "roster",
+          "calls": 1,
+          "meanInclusiveMs": 0.066,
+          "meanExclusiveMs": 0.066
+        },
+        {
+          "name": "index",
+          "calls": 1,
+          "meanInclusiveMs": 0.383,
+          "meanExclusiveMs": 0.383
+        },
+        {
+          "name": "changes",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "scan",
+          "calls": 1,
+          "meanInclusiveMs": 69.234,
+          "meanExclusiveMs": 69.234
+        },
+        {
+          "name": "ballot",
+          "calls": 0,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "replacement",
+          "calls": 1,
+          "meanInclusiveMs": 11.319,
+          "meanExclusiveMs": 11.319
+        },
+        {
+          "name": "confirm",
+          "calls": 1,
+          "meanInclusiveMs": 17.827,
+          "meanExclusiveMs": 0.71
+        },
+        {
+          "name": "assemble",
+          "calls": 1,
+          "meanInclusiveMs": 0,
+          "meanExclusiveMs": 0
+        },
+        {
+          "name": "proposal",
+          "calls": 1,
+          "meanInclusiveMs": 0.206,
+          "meanExclusiveMs": 0.206
+        }
+      ]
+    }
+  ]
+}
