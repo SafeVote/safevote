@@ -1,4 +1,4 @@
-/* Browser group arithmetic adapter, also used by disposable native benchmarks.
+/* Browser group arithmetic adapter, also used by native tests.
    HACL*'s exponent guarantee does not cover Lean Nats, these conversions,
    the compiler or the Wasm engine. Never accept real ballot inputs here. */
 #include <lean/lean.h>
@@ -6,7 +6,7 @@
 #include "hacl-scratch.h"
 
 #if defined(SV_HACL_SCALARS_ONLY) && (!defined(SAFEVOTE_NATIVE_HACL) || defined(__wasm__))
-#error "Scalar-only linking is for disposable native benchmarks"
+#error "Scalar-only linking is for native tests"
 #endif
 
 extern lean_object *lp_safevote_SafeVote_Profile_p;
@@ -64,13 +64,16 @@ static lean_object *nat(const limb *in) {
 static mont_context *ctx;
 #ifdef SAFEVOTE_NATIVE_HACL
 static pthread_once_t once = PTHREAD_ONCE_INIT;
+#ifndef SV_HACL_CLIENT
 #ifdef SV_HACL_SCALARS_ONLY
 static _Atomic unsigned powers, products;
 #else
 static _Atomic unsigned calls;
 #endif
+#endif
 static void finish(void) {
     free_context(ctx);
+#ifndef SV_HACL_CLIENT
 #ifdef SV_HACL_CHECK_CLEANUP
     fprintf(stderr, "Checked %u cleared bytes\n", checked_bytes);
 #endif
@@ -79,6 +82,7 @@ static void finish(void) {
             atomic_load(&powers), atomic_load(&products));
 #else
     fprintf(stderr, "HACL* group powers: %u\n", atomic_load(&calls));
+#endif
 #endif
 }
 #endif
@@ -164,7 +168,9 @@ lean_object *safevote_power_bytes(lean_object *a, lean_object *bytes) {
     check_power(a, bytes);
 #ifdef SV_HACL_SCALARS_ONLY
     if (pthread_once(&once, setup) != 0) __builtin_trap();
+#ifndef SV_HACL_CLIENT
     atomic_fetch_add_explicit(&powers, 1, memory_order_relaxed);
+#endif
 #else
     if (!ctx) setup();
 #endif
@@ -186,7 +192,9 @@ lean_object *SCALAR_PRODUCT(
     check_power(b, y);
 #ifdef SV_HACL_SCALARS_ONLY
     if (pthread_once(&once, setup) != 0) __builtin_trap();
+#ifndef SV_HACL_CLIENT
     atomic_fetch_add_explicit(&products, 1, memory_order_relaxed);
+#endif
 #else
     if (!ctx) setup();
 #endif

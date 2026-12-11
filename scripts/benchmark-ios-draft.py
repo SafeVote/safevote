@@ -45,32 +45,13 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "wasm"))
 import build as core  # noqa: E402
+from native_hacl import SCALAR, scalar_objects  # noqa: E402
 
 TARGET = "arm64-apple-ios16.0-simulator"
 
 
 def hacl_objects(work, dist, cc, flags, sources, objects, include_public):
-    # As in wasm/test-native-hacl.py, preserve the module initializer and
-    # rename only the two private operations and their boxed thunks.
-    scalar = core.IR / "SafeVote/Profile/ScalarPower.c"
-    rename = [f"-Dlp_safevote_SafeVote_Profile_Scalar256_{name}=unused_{name}"
-              for name in ("power", "powerProduct", "power___boxed", "powerProduct___boxed")]
-    mixed = objects.copy()
-    replacement = work / "scalar.o"
-    core.run(cc, *flags, "-std=c11", *rename, "-c", scalar, "-o", replacement)
-    mixed[sources.index(scalar)] = replacement
-    portable = dist / "portable-gcc-compatible"
-    common = [cc, *flags, "-std=c11", "-D_DEFAULT_SOURCE", "-DSAFEVOTE_HACL_64",
-              f"-I{portable}", f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"]
-    for name in ("Hacl_Bignum", "Hacl_Bignum4096"):
-        obj = work / (name + ".o")
-        core.run(*common, "-include", core.SRC / "hacl-alloc.h", "-c", portable / (name + ".c"),
-                 "-o", obj)
-        mixed.append(obj)
-    adapter = work / "adapter.o"
-    core.run(*common, "-DSAFEVOTE_NATIVE_HACL", "-DSV_HACL_SCALARS_ONLY=1", "-c",
-             core.SRC / "benchmark-hacl.c", "-o", adapter)
-    mixed.append(adapter)
+    mixed, common = scalar_objects(work, dist, cc, flags, objects, sources.index(SCALAR))
     if not include_public:
         return mixed, None
 

@@ -1,13 +1,30 @@
 #!/bin/sh
 # Build the host library behind native/safevote.h: build/libsafevote.dylib on
-# macOS or build/libsafevote.so on Linux.
+# macOS or build/libsafevote.so on Linux. --private-hacl instead places a
+# test-only 64-bit scalar candidate and its runtime in build/native-hacl/.
+# Supply the pinned HACL archive locally or add --fetch to download it.
 #
 # The host and the Lean runtime move together. Resolve the runtime relative
 # to the host library, even when a client loads it from another directory.
 set -eu
 cd "$(dirname "$0")/.."
+destination=build
+fetch=
+if [ "${1:-}" = --private-hacl ]; then
+  shift
+  destination=build/native-hacl
+  if [ -L "$destination" ]; then
+    echo "Refusing a symlink for the native candidate directory" >&2
+    exit 1
+  fi
+  if [ "${1:-}" = --fetch ]; then fetch=--fetch; shift; fi
+fi
+if [ "$#" -ne 0 ]; then
+  echo "Usage: $0 [--private-hacl [--fetch]]" >&2
+  exit 2
+fi
 prefix=$(lean --print-prefix)
-mkdir -p build
+mkdir -p "$destination"
 # Stage on the destination filesystem. Concurrent client tests must never
 # see a missing or partially linked library while another build runs.
 work=$(mktemp -d build/.native.XXXXXXXX)
@@ -31,6 +48,13 @@ done <"$work/modules"
 lake build "$@"
 sed 's|\.|/|g; s|^|.lake/build/ir/|; s|$|.c.o.export|' "$work/modules" >"$work/objects.rsp"
 
+compile_bridge() {
+  "$@" -std=c11 -O2 -fPIC -pthread -c native/safevote.c -o "$work/safevote.o"
+  if [ "$destination" != build ]; then
+    python3 -IB wasm/native_hacl.py "$work" "$fetch" "$@" -O2 -fPIC -pthread
+  fi
+}
+
 case $(uname -s) in
   Darwin)
     lib=libsafevote.dylib
@@ -45,8 +69,7 @@ case $(uname -s) in
     # brings no C library headers, so those come from the macOS SDK.
     # lean.h writes its own path into the checks it compiles in. The
     # -ffile-prefix-map options replace each folder of this machine in such a path.
-    MACOSX_DEPLOYMENT_TARGET=$macos "$prefix/bin/clang" -std=c11 -O2 -fPIC -pthread \
-      -c native/safevote.c -o "$work/safevote.o" \
+    MACOSX_DEPLOYMENT_TARGET=$macos compile_bridge "$prefix/bin/clang" \
       -I "$prefix/include" -isystem "$prefix/include/clang" -isysroot "$sdk" \
       "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$sdk=sdk" "-ffile-prefix-map=$PWD=."
     # Linked as Lake links the verifier: with the toolchain's linker, against the
@@ -76,7 +99,7 @@ case $(uname -s) in
     else
       set -- "$prefix/bin/clang" -isystem "$prefix/include/clang"
     fi
-    "$@" -std=c11 -O2 -fPIC -pthread -c native/safevote.c -o "$work/safevote.o" \
+    compile_bridge "$@" \
       "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$PWD=." \
       -I"$prefix/include"
     # Use the pinned startup objects and glibc link inputs, as in Lean's
@@ -97,5 +120,8 @@ case $(uname -s) in
     exit 1
     ;;
 esac
-mv -f "$work/$runtime" "build/$runtime"
-mv -f "$work/$lib" "build/$lib"
+if [ "$destination" != build ]; then
+  mv -f "$work/HACL-LICENSE" "$work/KaRaMeL-NOTICE" "$destination/"
+fi
+mv -f "$work/$runtime" "$destination/$runtime"
+mv -f "$work/$lib" "$destination/$lib"

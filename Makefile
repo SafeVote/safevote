@@ -116,7 +116,13 @@ clients: poll-cli native
 	./scripts/check-clients.sh
 	./scripts/check-draft-clients.sh
 
-.PHONY: draft-clients
+.PHONY: draft-clients native-private-hacl draft-clients-hacl
+native-private-hacl:
+	./scripts/build-native.sh --private-hacl
+
+draft-clients-hacl: native-private-hacl node_modules/.safevote-stamp
+	./scripts/check-draft-clients.sh --private-hacl
+
 draft-clients: native node_modules/.safevote-stamp
 	./scripts/check-draft-clients.sh
 
@@ -547,6 +553,8 @@ help:
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
 	  'make wasm-profile  Profile a signed Format 2 tally' \
 	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
+	  'make native-private-hacl  Build the optional private HACL* client library from pinned local inputs' \
+	  'make draft-clients-hacl   Exercise all four native bindings against that library' \
 	  'make native-hacl-test  Check 32-bit and 64-bit HACL* against native Lean' \
 	  'make android-apk  Build and inspect the offline practice APK with the local Android SDK' \
 	  'make android-unsigned-apk  Assemble and inspect the unsigned Android release before signing' \

@@ -411,6 +411,34 @@ The 64-bit variant narrowed the native gap. Neither variant justified
 replacing native GMP for speed. The [secret-path review](open-work.md#complete-the-shared-core)
 remains a separate requirement on every platform.
 
+### Try the private arithmetic in the desktop library
+
+Use `make native-private-hacl` to build a second copy of the same client
+library in `build/native-hacl/`. It takes the pinned [HACL* archive](release-kit.md#browser-arithmetic)
+from `HACL` or the browser build cache. To download that source explicitly
+on first use, run `./scripts/build-native.sh --private-hacl --fetch`.
+
+Run `make draft-clients-hacl` to test the same signed draft through Python,
+Rust, Swift and Kotlin. To use a subset of installed clients, pass their
+names to `./scripts/check-draft-clients.sh --private-hacl python swift`
+after building. Each run checks the review bytes and signed ballot and
+exercises replacement and stale inputs. The launcher checks the library
+and its paired runtime and rejects a copy of the ordinary library.
+
+The [build](../wasm/native_hacl.py) keeps the same Lean code for the
+election rules and the same C interface. It substitutes 64-bit HACL*
+arithmetic for the two fixed-width private operations described below.
+Public verification still uses Lean with GMP. The output includes the
+HACL* and KaRaMeL notices. `make native` and the release manifest continue
+to use the ordinary library in `build/`.
+
+On macOS arm64 the four bindings passed with the same candidate. Three
+local links produced SHA-256
+`a8db5dc536b838abb2fe0b5ffa5011b86f888d3008a365d3f7df512aee92998f`.
+The ordinary library and runtime kept their previous hashes. This checks
+the desktop integration. Phone latency, memory use, native scratch
+cleanup and the timing of the complete private path remain open.
+
 ### Native drafts with fixed-width scalar operations
 
 The [mixed build](../wasm/test-native-hacl.py) keeps ordinary Lean and GMP

@@ -256,6 +256,12 @@ def notices(lean, vir, dist):
         "Lean-LICENSES": (lean / "LICENSES").read_bytes(),
         "VIR-LICENSE": (vir / "LICENSE").read_bytes(),
         "VIR-NOTICE": (vir / "NOTICE").read_bytes(),
+        **hacl_notices(dist),
+    }
+
+
+def hacl_notices(dist):
+    return {
         "HACL-LICENSE": (dist / "LICENSE.txt").read_bytes(),
         "KaRaMeL-NOTICE": (b"KaRaMeL headers. Copyright (c) INRIA and Microsoft Corporation. "
                            b"All rights reserved. Licensed under the Apache 2.0 and MIT Licenses.\n"),

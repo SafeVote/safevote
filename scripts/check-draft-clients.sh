@@ -8,27 +8,32 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 exercise() {
-    node --input-type=module <<'JS' | "$@"
-import { amendmentPractice, draftFixture, reissuePractice } from "./tests/draft-fixture.ts";
-const f = draftFixture();
-const a = amendmentPractice();
-const r = reissuePractice();
-for (const field of [f.pin, f.code, f.handle, f.credential, f.seed, f.choices,
-                     f.evidence, f.signature, f.review, f.submission, f.changedEvidence, f.presentation,
-                     f.selection, f.staleSelection, a.handle, a.credential, a.evidence, a.next,
-                     r.pin, r.code, r.handle, r.oldCredential, r.newCredential, r.evidence, r.nextEvidence]) {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(field.length);
-    process.stdout.write(length);
-    process.stdout.write(field);
-}
-JS
+    node tests/clients/draft-packet.ts | "$@"
 }
 case $(uname -s) in
     Darwin) platform=darwin; extension=dylib ;;
     Linux) platform=linux; extension=so ;;
     *) exit 1 ;;
 esac
+if [ "${1:-}" = --private-hacl ]; then
+    shift
+    lib="$lib/native-hacl"
+    unset LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+    for file in "$lib/libsafevote.$extension" "$lib/libleanshared.$extension"; do
+        if [ -L "$lib" ] || [ -L "$file" ] || [ ! -f "$file" ]; then
+            echo "Build the private HACL* candidate with scripts/build-native.sh --private-hacl" >&2
+            exit 1
+        fi
+    done
+    # The ordinary library passes the same signed vectors. Catch accidental
+    # substitution here. Actual call routing needs separate binary inspection.
+    nm "$lib/libsafevote.$extension" >"$out/symbols"
+    if ! grep -Eq ' t _?Hacl_Bignum4096_mod_exp_consttime_precomp$' "$out/symbols" ||
+       grep -Eq ' _?sv_hacl_powmod$' "$out/symbols"; then
+        echo "Expected the private-only 64-bit HACL* candidate" >&2
+        exit 1
+    fi
+fi
 if [ "$#" -eq 0 ]; then set -- python rust swift kotlin; fi
 for client in "$@"; do
     case "$client" in

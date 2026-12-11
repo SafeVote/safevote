@@ -225,9 +225,10 @@ speed. Follow [nonce derivation](../SafeVote/Format2/Nonce.lean) through
 fixed-width integer reduction, [encryption](../SafeVote/Format2/ContestProof.lean)
 of zero and nonzero marks, and [proof construction](../SafeVote/Format2/ProofAssembly.lean).
 The integer prover makes two [masked passes](../SafeVote/Format2/SimulationScan.lean)
-over the full branch list. Native [group powers](../SafeVote/Profile/ScalarPower.lean)
-still decode secret exponents into Lean natural numbers. In Wasm the
-adapter receives the fixed-width bytes directly.
+over the full branch list. The default native [group powers](../SafeVote/Profile/ScalarPower.lean)
+still decode secret exponents into Lean natural numbers. In Wasm and the
+[optional desktop library](shared-core.md#try-the-private-arithmetic-in-the-desktop-library),
+the adapter receives the fixed-width bytes directly.
 Check secret-dependent branches, indexing, allocation and scalar arithmetic
 in Lean and the [power adapter](../wasm/benchmark-hacl.c).
 
