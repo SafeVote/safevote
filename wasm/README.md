@@ -572,7 +572,11 @@ as the native clients, including 17 signed reports and seven refusals.
 
 ### Authenticate an observer’s copy
 
-The direct client and worker support two test-mode checks. Supply the
+To obtain a code from an election office, follow the separate
+[approval check](../docs/clients.md#check-an-election-office-approval).
+Both the direct client and worker run it in Lean.
+
+For the two test-mode checks on the signed observer file, supply the
 definition pin and election code as separate 32-byte arrays. For `input`,
 prepend the **32 raw bytes of the independently trusted observer code** to the
 complete [SVJ1 bundle](../docs/spec/observer-history.md). Keep the saved

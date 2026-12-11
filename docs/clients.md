@@ -210,6 +210,24 @@ Run `make poll-cli native` and `./scripts/check-clients.sh --observer` for
 the five host bindings. This test needs OpenSSH and Python as described
 in the [development guide](development.md).
 
+### Check an election-office approval
+
+In test mode, Node and the browser can obtain an observer code from a
+[signed office handout](spec/observer-history.md#election-office-notice).
+Get the current SHA-256 fingerprint independently. Prepend its 32 raw
+bytes to the exact JSON file, including its last newline. Supply the
+result (at most 8,224 bytes) as `input`.
+
+- Node uses `await verifyObserverApproval(executable, "test", pin, code, input)`.
+- The browser uses `await verifier.verifyObserverApproval("test", pin, code, input)`.
+
+Only a successful `observer-approval` report can supply the observer code.
+Show its identity, source, revision and observer code for review. Match
+the identity and source to the signed observer file and authenticate that
+file with the reviewed code. A refusal or transport failure leaves the
+saved ballot untouched. Native clients can still use a separately trusted
+observer code directly.
+
 ## Check opening evidence
 
 Build the [offline opening checker](../ui/opening/README.md) with
