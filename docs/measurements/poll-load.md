@@ -344,9 +344,38 @@ respectively, including the diagnostic round trip and process scan.
 
 The 21 and 35 tree samples include the supervisor and exclude PostgreSQL
 and the driver. Sampling can miss brief peaks and count shared pages twice.
-Two slots held incomplete bodies, so only six reached verification. This
-does not establish headroom under the Linux two-CPU, 2 GiB quota. Keep the
-current limits pending a quota-controlled trial with all eight bodies ready.
+Two slots held incomplete bodies, so only six reached verification.
+
+#### All eight bodies under the Linux quota
+
+On 11 December 2026, both stores completed the eight-body trial under the
+two-CPU, 2 GiB, no-swap and 512-task poll limits. The Linux x86-64 runner
+used Node 24.24.0 and PostgreSQL 18.7. The seven earlier sequential casts
+had median latencies of 696 ms on SQLite and 710 ms on PostgreSQL.
+[Container rehearsal 48840604331 at `574c2e98`](https://github.com/SafeVote/safevote/actions/runs/48840604331)
+
+| Store | Valid cast, s | Seven refusals, median / max s | Wave CPU, s | Throttled periods | Preparations ready / peak open | Peak sampled poll children | Whole-run poll cgroup peak, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite | 4.48 | 3.89 / 4.09 | 8.53 | 40 of 45 | 4 / 8 | 16 | 644.7 |
+| PostgreSQL | 4.54 | 4.18 / 4.40 | 8.82 | 41 of 45 | 5 / 6 | 12 | 472.4 |
+
+Both runs reserved exactly 32 MiB. The over-budget cast and the head read
+at eight active slots each got 503. Once the eight bodies completed,
+the valid ballot got 200 and the seven damaged submissions got 422.
+All eight independent history preparations started and closed. Only the
+valid ballot dispatched a signature. The first cleanup check saw zero
+remaining children in both runs. The following head read took 3.02 ms
+on SQLite and 6.47 ms on PostgreSQL. Each run verified all eight receipts
+and completed the later retry and head read without another refusal.
+
+Neither poll cgroup recorded a memory-limit, OOM or task-limit event.
+CPU throttling affected nearly every period in this single wave per store.
+The timings cover one synthetic history at the current limits.
+
+Both reports passed `node tests/check-poll-load.ts STORE 8-mixed` with the
+corresponding JSON on stdin. The downloaded ZIP had SHA-256
+`fe8e03197d1b77681a016d93c3ba87781b24fad07121a0f3b9bbbdf02ded74ef`.
+[Workflow artifact 16554004267](https://github.com/SafeVote/safevote/actions/runs/48840604331/artifacts/16554004267)
 
 ### Concurrent uploads
 
