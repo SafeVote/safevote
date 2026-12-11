@@ -183,6 +183,22 @@ Set `WASI_SYSROOT_ARCHIVE` to the compressed `wasi-sysroot-33.0+m.tar.gz` and `H
 
 These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Without a module flag, `python3 wasm/build.py` defaults to the HACL* public verifier (`--format2`). The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
+To inspect the symbols in an installed module, keep the map from its link.
+This example selects the map by the SHA-256 of the installed draft.
+
+```sh
+python3 wasm/build.py --draft --keep-link-map
+digest=$(shasum -a 256 build/wasm/draft.wasm | cut -d ' ' -f 1)
+grep '__wrap_lean_nat_powmod' "build/wasm-maps/draft.wasm.$digest.map"
+```
+
+Use `--format2` and `format2.wasm` for the verifier. Recompute the digest
+after every rebuild. If that file is missing, no map was saved for those
+bytes. An interrupted build can leave a map for a different binary. Maps
+may contain local paths and stay outside the shipped files. Delete
+`build/wasm-maps/` when finished. Run `python3 -IB tests/test_wasm_link_map.py`
+to check interrupted installs without compiling a reactor.
+
 The [linker checks](build.py) inspect the live symbols after garbage
 collection. Both installed reactors wrap `lean_nat_powmod`. Only the
 installed draft also wraps [`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean).

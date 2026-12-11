@@ -238,7 +238,7 @@ def notices(lean, vir, dist):
 
 
 def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
-          benchmark=False, profile_tally=False, tally_ballots=None):
+          benchmark=False, profile_tally=False, tally_ballots=None, keep_link_map=False):
     if (kind not in ("draft", "format2", "cbor") or (measure_only and not compare)
             or (compare and benchmark) or ((compare or benchmark) and not hacl)
             or bool(hacl) != (kind != "cbor" and not profile_tally)):
@@ -412,15 +412,32 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         return
     for name, content in notices(lean, vir, dist).items():
         (BUILD / name).write_bytes(content)
-    artifact = BUILD / target.name
+    install(BUILD, target, link_map if keep_link_map else None)
+
+
+def install(directory, target, link_map=None):
+    artifact = directory / target.name
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    if link_map is not None:
+        # Publish the checked map first. An interruption can leave an extra
+        # map, but the installed module's digest still selects the right one.
+        maps = directory.with_name("wasm-maps")
+        if maps.is_symlink():
+            raise SystemExit("Expected a local linker map directory")
+        maps.mkdir(exist_ok=True)
+        retained = maps / f"{target.name}.{digest}.map"
+        link_map.replace(retained)
     target.replace(artifact)
+    if link_map is not None:
+        print("Linker map", retained)
     print(artifact, digest)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
+    parser.add_argument("--keep-link-map", action="store_true",
+                        help="keep the installed module's linker map under build/wasm-maps by SHA-256")
     reactor = parser.add_mutually_exclusive_group()
     reactor.add_argument("--format2", action="store_true",
                          help="build the HACL* Format 2 verifier (default)")
@@ -441,6 +458,9 @@ def main():
                         help="profile 1–64 synthetic signed ballots with --profile-tally (repeatable)")
     args = parser.parse_args()
     compare = args.hacl_web or args.measure_hacl_pairs
+    benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
+    if args.keep_link_map and (compare or benchmark or args.test_cbor or args.profile_tally):
+        parser.error("--keep-link-map requires an installed draft or Format 2 build")
     if args.measure_hacl_pairs:
         os.environ.setdefault("SV_HACL_PAIRS", "4")
     if compare and os.environ.get("SV_HACL_PAIRS", "1") not in {str(i) for i in range(1, 11)}:
@@ -457,7 +477,6 @@ def main():
     # Parallel make targets share downloads, never partially populated inputs.
     with (DEPS / ".fetch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
         archive = None if args.test_cbor or args.profile_tally else benchmark or hacl_archive(args.fetch)
         lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
         vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
@@ -488,7 +507,8 @@ def main():
             with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
                 build(Path(tmp), lean, vir, sdk, jobs, kind, sysroot=sysroot, hacl=archive,
                       compare=compare, measure_only=args.measure_hacl_pairs, benchmark=bool(benchmark),
-                      profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
+                      profile_tally=args.profile_tally, tally_ballots=args.tally_ballots,
+                      keep_link_map=args.keep_link_map)
 
 
 if __name__ == "__main__":
