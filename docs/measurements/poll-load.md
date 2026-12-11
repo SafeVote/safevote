@@ -308,6 +308,35 @@ memory or task limit event during the run. After eight stalled requests
 disconnected, the first retry succeeded without another signature.
 The two memory readings cover different resources and overlap.
 
+### Upload reader comparison on macOS
+
+On 11 December 2026 UTC, we ran these commands once at `a63d627c` and
+twice with the revised [request reader](../../remote/format2/routes.ts).
+Each run used a fresh two-voter rehearsal on macOS arm64, Node 24.24.0
+and the same prebuilt verifier (SHA-256
+`5c39845f1ce957dce0d4915ba9526729b4649a21a56d40e3a3e13d10b4f16382`).
+
+```sh
+node tests/measure-poll.ts --new 2 --uploads
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 2 --uploads
+```
+
+The reader fills one buffer for a declared body length and avoids
+re-encoding the large final submission string when checking JSON syntax.
+The two simultaneous requests reserved 33,554,430 wire bytes in total.
+Every run verified both receipts, rejected both uploads and recovered the
+original receipt and latest history after disconnects.
+
+| Store | Supervisor peak RSS increase before the change | After, run 1 | After, run 2 |
+| --- | ---: | ---: | ---: |
+| SQLite | 240.2 MiB | 197.4 MiB | 167.6 MiB |
+| PostgreSQL 17.12 | 195.2 MiB | 162.2 MiB | 176.2 MiB |
+
+Each value is the increase in the Node supervisor’s lifetime RSS high-water
+mark across the upload probe. An earlier peak can mask allocations. These
+few samples do not establish a memory bound or predict the change under
+Linux poll limits.
+
 ### Eight sequential voters under Linux limits
 
 The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)

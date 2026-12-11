@@ -121,26 +121,59 @@ export function bodyLimit(req: IncomingMessage, path: string): number | RequestE
   if (length > max) return new RequestError(413, "request-too-large");
   return Number.isSafeInteger(length) && length >= 0 ? length : max;
 }
+function canonical(text: string): Fields {
+  const x: unknown = JSON.parse(text);
+  // Reject duplicate fields, alternate numeric spellings, and escapes.
+  if (!isFields(x) || JSON.stringify(x) !== text) invalid();
+  return x;
+}
+
+// A normal cast ends with one large unescaped string. Parse and round-trip
+// just the surrounding JSON when its contents cannot affect JSON syntax.
+// Other field orders and spellings still take the general path. binary()
+// checks canonical base64 and the decoded limit after the usual pin checks.
+function castFields(text: string): Fields {
+  const key = ',"submission":"';
+  const offset = text.slice(0, 512).indexOf(key);
+  if (offset >= 0 && text.endsWith('"}')) {
+    const start = offset + key.length;
+    const value = text.slice(start, -2);
+    if (!/[^A-Za-z0-9+/=]/.test(value)) {
+      const fields = canonical(text.slice(0, start) + '"}');
+      if (fields["submission"] !== "") invalid();
+      fields["submission"] = value;
+      return fields;
+    }
+  }
+  return canonical(text);
+}
+
 export async function body(req: IncomingMessage, path: string): Promise<Fields> {
   const max = bodyLimit(req, path);
   if (max instanceof RequestError) throw max;
-  let size = 0;
+  // A declared length is already bounded. Fill a single buffer as bytes
+  // arrive instead of retaining every chunk and concatenating a second copy.
+  // Never allocate the route maximum up front for a tiny chunked request.
+  const declared = req.headers["content-length"] !== undefined;
   const chunks: Buffer[] = [];
+  let bytes: Buffer | undefined;
+  let size = 0;
   for await (const chunk of req) {
     const part: unknown = chunk;
     if (!Buffer.isBuffer(part)) invalid();
+    if (size + part.length > max) throw new RequestError(413, "request-too-large");
+    if (!declared) chunks.push(part);
+    else {
+      bytes ??= Buffer.alloc(max);
+      bytes.set(part, size);
+    }
     size += part.length;
-    if (size > max) throw new RequestError(413, "request-too-large");
-    chunks.push(part);
   }
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      Buffer.concat(chunks),
+      bytes?.subarray(0, size) ?? Buffer.concat(chunks, size),
     );
-    const x: unknown = JSON.parse(text);
-    // Reject duplicate fields, alternate numeric spellings, and escapes.
-    if (!isFields(x) || JSON.stringify(x) !== text) invalid();
-    return x;
+    return path === "/api/cast" ? castFields(text) : canonical(text);
   } catch {
     return invalid();
   }

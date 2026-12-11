@@ -197,6 +197,67 @@ try {
   await app.close();
 }
 
+// The large final field can bypass JSON re-encoding only when it could
+// contain no JSON syntax. Keep the full checks and refusal order on both paths.
+const large = Buffer.alloc(2 * block + 1, 0xff);
+const encoded = large.toString("base64");
+const normal = JSON.stringify({ ...pins, head, submission: encoded });
+let delivered = 0;
+const reader = await startVoterServer({
+  pins,
+  voter: {
+    head: voter.head,
+    async cast(expected, submission) {
+      delivered++;
+      assert.deepEqual(expected, head);
+      assert(large.equals(submission));
+      return voter.cast(expected, Buffer.of(1, 2));
+    },
+  },
+});
+try {
+  const endpoint = reader.origin + "/api/cast";
+  const fields = { origin: reader.origin, ...json };
+  const sendRaw = (body: string | Buffer<ArrayBuffer>) =>
+    fetch(endpoint, { method: "POST", headers: fields, body });
+  for (const body of [
+    normal.replace('"size":7', '"size":7.0'),
+    normal.replace('"size":7', '"size":7,"size":7'),
+    normal.replace('"submission":', '"submission":"","submission":'),
+    normal.replace('"submission":', '"submission": '),
+    normal.replace("/", "\\/"),
+    normal.slice(0, -5) + 'x=="}',
+    Buffer.concat([Buffer.of(0xff), Buffer.from(normal)]),
+  ]) {
+    await check(sendRaw(body), 400, { error: "invalid-request" });
+  }
+  await check(
+    sendRaw(JSON.stringify({ ...input, definition: pins.election, submission: "AB==" })),
+    409,
+    {
+      error: "stale-election",
+    },
+  );
+  assert.equal(delivered, 0);
+  await check(sendRaw(normal), 200, { history: "BQ==" });
+  await check(sendRaw(JSON.stringify({ submission: encoded, head, ...pins })), 200, {
+    history: "BQ==",
+  });
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const req = request(endpoint, { method: "POST", headers: fields }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.once("error", reject);
+    req.write(normal.slice(0, 77));
+    req.end(normal.slice(77));
+  });
+  assert.equal(status, 200);
+  assert.equal(delivered, 3);
+} finally {
+  await reader.close();
+}
+
 // Two simultaneous casts exactly fill the byte budget, with spare request slots.
 // Hold one inside the voter port and the other partway through its upload.
 const packet = JSON.stringify(input);
