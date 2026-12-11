@@ -942,6 +942,14 @@ The [paired check](test-hacl-pair.ts) compares each installed module with its po
 
 Run `make wasm-hacl-pairs` to measure four pairs for each operation in each browser. This shorter command runs the arithmetic probes and signed fixtures. Run `make wasm-hacl` separately for the full browser suites. Set `SV_HACL_PAIRS` to an integer from 1 to 10 to adjust either command. Use an even number so each build runs first equally often. Each trial starts a fresh worker on the same offline page. The JSON output records both module digests, execution order, individual times and medians. The [desktop measurements](../docs/shared-core.md#paired-backend-measurements) include an example.
 
+#### Measure on a dedicated Linux runner
+
+Dispatch **Lean browser core** on `main` with `measure_pairs` selected, or run `gh workflow run wasm.yml --ref main -f measure_pairs=true`. This starts one GitHub-hosted Ubuntu VM for the benchmark. It installs the pinned tools and runs `make wasm-hacl-pairs` sequentially. Chromium and WebKit each run four pairs for the draft, the ordinary signed tally and the mixed-style tally. Each backend runs first twice.
+
+Immediately before each pair the harness reads the guest's per-CPU counters over five seconds. It calls a window quiet when the CPUs together spend at least 95% of ticks idle, every CPU spends at least 80% idle and there are zero stolen ticks. A busy window gets up to two further observations. All windows and timings are retained, including busy and unsupported readings. These counters describe the guest before the pair. Physical host occupancy and load during the timed operation remain unmeasured.
+
+The Actions summary compares median direction against the [loaded Mac runs](../docs/shared-core.md#paired-backend-measurements) and the [mixed-style samples](../docs/measurements/tally-mixed-styles.json) for workloads with four quiet pairs. The `wasm-hacl-pairs-RUN-ATTEMPT` artifact retains the build log and JSON report for 30 days, including the exact commit, browser versions, module and evidence hashes, execution order, timings and CPU windows.
+
 #### Mixed styles and replacement ballots
 
 `SV_HACL_PAIRS=4 make wasm-hacl-pairs` also measures the [signed district election](../tests/districts-fixture.ts) in offline Chromium and WebKit. West casts an initial ballot, replaces its credential and casts again. East casts once, and a third registrant abstains. The two selected ballots contribute to city. Only West's replacement contributes to library.

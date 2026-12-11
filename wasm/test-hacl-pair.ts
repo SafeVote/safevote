@@ -1,6 +1,7 @@
 // Offline paired comparison. Each backend gets a fresh worker, the same
 // signed fixture and an independent expected answer. Never install stdin bytes.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -183,23 +184,34 @@ try {
   for (let i = 0; i < pairs; i++) {
     const order = i % 2 === 0 ? (["portable", "hacl"] as const) : (["hacl", "portable"] as const);
     const ms = { portable: 0, hacl: 0 };
+    const host =
+      process.env["SV_HACL_HOST_WINDOWS"] === "1"
+        ? parse(
+            execFileSync("python3", ["-IB", ".github/scripts/wasm-pair-host.py"], {
+              encoding: "utf8",
+            }),
+          )
+        : undefined;
     for (const backend of order) ms[backend] = await measure(backend);
-    samples.push({ order, portableMs: ms.portable, haclMs: ms.hacl });
+    samples.push({ order, host, portableMs: ms.portable, haclMs: ms.hacl });
   }
   assert(!unexpected, "unexpected browser activity");
   console.log(
     JSON.stringify({
       engine: chosenEngine(),
       kind,
-      ...(districts && signed.tally !== undefined
+      fixture: districts ? "districts" : kind === "draft" ? "draft" : "tally",
+      browserVersion: browser.version(),
+      evidenceSha256: hash("sha256", Buffer.from(signed.evidence, "base64")),
+      ...(signed.tally !== undefined
         ? {
-            fixture: "districts",
-            browserVersion: browser.version(),
-            evidenceSha256: hash("sha256", Buffer.from(signed.evidence, "base64")),
             nativeReportSha256: hash("sha256", Buffer.from(signed.tally, "base64")),
             nativeMatch: true,
           }
-        : {}),
+        : {
+            reviewSha256: hash("sha256", Buffer.from(signed.review, "base64")),
+            submissionSha256: hash("sha256", Buffer.from(signed.submission, "base64")),
+          }),
       installed: "hacl",
       disposable: "portable",
       includesWorkerStartup: true,

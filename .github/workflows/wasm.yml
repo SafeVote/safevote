@@ -3,6 +3,11 @@ name: Lean browser core
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      measure_pairs:
+        description: Measure four signed browser pairs per workload on a dedicated Linux VM (main only)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -96,6 +101,7 @@ concurrency:
 
 jobs:
   browser:
+    if: ${{ !inputs.measure_pairs }}
     name: Check Format 2 ballots and results in Chromium and WebKit
     runs-on: ubuntu-26.04
     # Two full runs reached 90 minutes before profiling finished.
@@ -147,3 +153,42 @@ jobs:
           test ! -e build/wasm/safevote.wasm
           test ! -e build/wasm-hacl/safevote.wasm
           test ! -e .lake/build/bin/safevote-reference
+
+  measure-pairs:
+    if: github.event_name == 'workflow_dispatch' && inputs.measure_pairs && github.ref == 'refs/heads/main'
+    name: Measure signed browser workloads on a dedicated Linux VM
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install the pinned Lean release
+        run: |
+          ./scripts/install-lean.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install Chromium and WebKit
+        timeout-minutes: 20
+        run: bash .github/scripts/install-webkit.sh "chromium webkit"
+      - name: Measure portable and HACL* workers
+        env:
+          SV_HACL_PAIRS: "4"
+          SV_HACL_HOST_WINDOWS: "1"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -IB .github/scripts/test-wasm-pairs.py
+          mkdir -p build/pair-measurement
+          make wasm-hacl-pairs 2>&1 | tee build/pair-measurement/benchmark.log
+          python3 -IB .github/scripts/report-wasm-pairs.py build/pair-measurement
+      - name: Retain raw benchmark output and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-hacl-pairs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/pair-measurement/
+          if-no-files-found: warn
+          retention-days: 30
