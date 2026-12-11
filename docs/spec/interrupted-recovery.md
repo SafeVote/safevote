@@ -165,9 +165,10 @@ It cannot call intake again.
 ### When two cases name the same ballot
 
 Suppose the office opens two cases for one disputed revision. The first
-approved key change makes the second review stale. A reviewer could then
-approve the second case again at the new head while the dispute still
-concerns the original ballot.
+recorded key change makes the second review stale. The model also tests
+the recorder against a second approval at the new head for the original
+dispute. The [independent reviewer](#who-can-establish-what) should already
+refuse it because the original ballot is void and its credential has changed.
 
 The [two-case model](../../specs/README.md#two-cases-for-one-voter) tests a
 proposed rule. In the same independent journal operation that reserves
@@ -175,9 +176,31 @@ the change, record the winning case against the election, voter handle
 and disputed revision. Require that case ID as well as the exact
 approved bytes for a private result lookup. A second case cannot reuse
 the result or reserve another change for that revision. A later ballot
-revision can receive its own review. The election authority still needs
-to decide how to handle a further loss of the replacement key before
-the voter submits another ballot.
+revision can receive its own review.
+
+### If the replacement key is lost before the next ballot
+
+Case A voids revision 1. After acknowledgment the voter loses the new
+key. The next ballot still needs revision 2. Looking up A returns the
+verified result, never a private key. In the [two-case model](../../specs/displacement-cases.qnt),
+`sameRevisionTest` shows that neither A nor a new case B can spend another
+approval for revision 1. The journal cannot observe key loss.
+
+The election authority could consider two options. The rehearsal implements neither.
+
+* **Stop remote recovery.** Preserve the appeal evidence. Without another
+  permitted voting channel, the voter may have no ballot counted.
+* **Review a separate key change.** A [roll amendment](05-roll-credentials.md#54-roll-amendments)
+  with reason `lost` and effect `keep-earlier` could rotate the key without
+  [undoing the earlier void](../../SafeVote/Format2/RollHistory.lean)
+  or granting another ballot. A false report could divert the voter’s next
+  ballot. Consider independent identity and key checks, fresh consent,
+  limits on repeated changes and approval tied to the current key and head.
+
+A signed request may still be in flight. Any rotation would need to
+recheck pending work, head, freeze and time under the recording lock.
+If another ballot has arrived, `keep-earlier` leaves it in place. Preserve
+the evidence and review that use separately.
 
 ### Rehearse one reservation
 

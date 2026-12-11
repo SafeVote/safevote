@@ -115,7 +115,12 @@ module displacementCases {
     .then(acknowledge("A")).then(lookup("A",false)).expect(s.event == "return")
   run sameBytesTest = aliasReady.then(lookup("B",false)).expect(s.event == "refused")
     .then(lookup("A",false)).expect(s.event == "return")
-  run sameRevisionTest = reviewedAgain.then(reserve("B",false))
+  // Losing the replacement key is invisible to the journal. A lookup
+  // after restart cannot reopen A or advance the ballot revision for B.
+  run sameRevisionTest = reviewedAgain.then(lookup("A",false))
+    .expect(s.event == "return" and s.a.status == "acknowledged")
+    .then(reserve("A",false)).expect(s.event == "refused")
+    .then(reserve("B",false))
     .expect(s.event == "refused" and s.b.head == s.head and s.revision == 1)
   run nextRevisionTest = complete.then(laterDispute).then(review("B","Y"))
     .then(reserve("B",false)).expect(s.event == "reserve" and s.b.revision == 2)
