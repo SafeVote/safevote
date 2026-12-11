@@ -36,7 +36,9 @@ export function View(props: Props): JSX.Element {
         onClick={() => {
           form?.reset();
           props.send({ type: "reset" });
-          form?.querySelector("input")?.focus();
+          // The result and its Clear button disappear on reset. Move back
+          // to the first code after the form has settled.
+          queueMicrotask(() => follow("pin"));
         }}
       >
         {t("reset")}
@@ -54,9 +56,10 @@ export function View(props: Props): JSX.Element {
       input.focus();
       input.click();
     } else {
-      input.focus();
+      // A code can be above the viewport after the result panel closes.
+      // Use one explicit scroll instead of relying on WebKit's focus scroll.
+      input.focus({ preventScroll: true });
       input.select();
-      // WebKit can leave a selected, nonempty field above the viewport.
       input.scrollIntoView({ block: "center" });
     }
   }
