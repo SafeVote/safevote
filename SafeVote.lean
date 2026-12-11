@@ -43,6 +43,7 @@ import SafeVote.Format2.SubmittedResponse
 import SafeVote.Format2.WitnessedResponse
 import SafeVote.Format2.SubmissionReadback
 import SafeVote.Format2.AdmissionReadback
+import SafeVote.Format2.AdmissionCanonical
 import SafeVote.Format2.AdmissionBounds
 import SafeVote.Format2.DefinitionCanonical
 import SafeVote.Format2.SubmissionExact

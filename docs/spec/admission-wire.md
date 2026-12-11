@@ -49,7 +49,10 @@ See the [fixture writer](../../tests/amended-fixture.ts) and the
 proves that a bounded SVA1 input reads back exactly when the raw rows
 match the nested SVD1 log. It checks both per-ballot and aggregate part
 limits. Indexed replacement bodies return to the original row positions.
-Signature and policy checks follow parsing.
+[The converse](../../SafeVote/Format2/AdmissionCanonical.lean) proves that
+every successful read establishes those bounds and row alignment. Writing
+the result back reproduces every original byte, including the indexed
+attachments. Signature and policy checks follow parsing.
 
 ## Interpretation
 
