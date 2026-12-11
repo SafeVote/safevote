@@ -37,7 +37,10 @@ function checkProfile(raw: unknown, count: number) {
       assert(typeof ms === "number" && Number.isFinite(ms) && ms >= 0);
       if (!calls) assert(ms === 0);
       if (["cast", "other", "intake", "witness"].includes(name)) assert(calls === perHalf);
-      if (name === "propose-recording" || name === "check-recording") assert(calls >= perHalf);
+      // Every fresh ballot in this sequential workload gets independent
+      // service and signer proposals, then one verified confirmation.
+      if (name === "propose-recording") assert.equal(calls, 2 * perHalf);
+      if (name === "check-recording") assert.equal(calls, perHalf);
       if (name === "cast") elapsed = ms;
       else parts += ms;
     }

@@ -119,6 +119,11 @@ Divide by that half’s `cast.calls` for cost per ballot. The second half
 gets the extra ballot for odd counts. Only successful new service calls
 contribute. HTTP transport, separate head requests, client checks and
 probes stay outside these times. An unused CLI operation has zero calls.
+For each half of the sequential Linux profile, the [report checker](../../tests/check-poll-load.ts)
+requires two proposals and one confirmation per fresh ballot. It accepts
+either a repeated prefix check or reuse, so the two paths can be compared.
+Separate [service tests](../../tests/test_poll_recording.ts) check call order
+and the two signing callbacks on each individual cast.
 
 Each asynchronous Lean command runs from process launch through stream
 closure. Each signing callback includes its synchronous `signing-input` call.

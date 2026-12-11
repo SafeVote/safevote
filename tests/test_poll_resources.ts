@@ -152,11 +152,11 @@ function stage(calls: number) {
   return { calls, wallMs: calls * 10 };
 }
 
-function half(casts: number, windowCalls: number) {
+function half(casts: number, replayCalls: number) {
   const parts = {
-    "verify-window": stage(windowCalls),
+    "verify-window": stage(replayCalls),
     "verify-admissions": stage(0),
-    "verify-admission-prefix": stage(casts),
+    "verify-admission-prefix": stage(replayCalls),
     "propose-recording": stage(2 * casts),
     "check-recording": stage(casts),
     "prepare-checkpoint": stage(casts),
@@ -244,6 +244,10 @@ for (const backend of ["sqlite", "postgres"]) {
         { "verify-window": { calls: 0, wallMs: 0.01 } },
         { "verify-admissions": { calls: 0.5, wallMs: 0 } },
         { "verify-admission-prefix": undefined },
+        // Keep durations and total time unchanged to isolate the call-count check.
+        { "propose-recording": { ...secondHalf["propose-recording"], calls: count / 2 } },
+        { "propose-recording": { ...secondHalf["propose-recording"], calls: count + 1 } },
+        { "check-recording": { ...secondHalf["check-recording"], calls: count / 2 + 1 } },
         { "check-recording": { ...secondHalf["check-recording"], payload: "omitted" } },
       ])
         assert.throws(() => check({ firstHalf, secondHalf: { ...secondHalf, ...bad } }));
