@@ -61,6 +61,7 @@ SafeVote.Format2.CeremonyFinal
 SafeVote.Format2.CeremonyKeys
 SafeVote.Format2.CeremonyPairs
 SafeVote.Format2.CeremonyShare
+SafeVote.Format2.CeremonyStream
 SafeVote.Format2.ClockCommand
 SafeVote.Format2.Close
 SafeVote.Format2.CloseCommand

@@ -156,6 +156,20 @@ The guardian who publishes last has some influence over K. A ceremony procedure
 may have every guardian show the id of its commit row before any row is shown;
 that round is procedure and leaves no row.
 
+### Stream the signed ceremony
+
+An auditor with the definition digest can replay the signed commitments, share deliveries and final statements from a pipe. The checker returns the guardian-record digest, the ceremony digest, the joint public key and every guardian’s public share key in roster order.
+
+```sh
+.lake/build/bin/safevote verify-ceremony-stream test DEFINITION_DIGEST < ceremony.bin
+```
+
+`DEFINITION_DIGEST` is the independently obtained SHA-256 digest of the definition, in hex. The stream begins with the four ASCII bytes `SVCS` and the number of ceremony rows as an unsigned big-endian 32-bit integer. A length-prefixed raw definition follows. Each remaining pair contains a length-prefixed raw log entry and its length-prefixed public body. Every length uses the same four-byte encoding. End the stream immediately after the last body.
+
+For `n` guardians the checker expects `n(n + 1)` pairs. It applies the ordinary profile budget of 256 rows and 256 commitment cells. Each transported field is bounded at 16 MiB. The protocol checks the tighter log-entry and body limits on each row. A missing whole pair takes precedence over row errors, as it does in full ceremony replay. A partial frame or trailing data fails transport validation.
+
+While reading, the checker keeps the parsed definition, commitment column products, bounded lists of 32-byte row IDs and the current row. It checks signatures, proofs and share directions with the same Lean functions as the election verifier. Each accepted guardian final binds the derived public keys to the signed exchange. Verifying the election lock, checkpoint witnesses and ballots requires the corresponding election record. [Streaming verifier](../../SafeVote/Format2/CeremonyStream.lean) · [Key equivalence](../../SafeVote/Format2/CeremonyKeys.lean)
+
 ## 9.3 Share transport
 
 One transport serves every suite. Its token is `hpke-mlkem1024-p384`: HPKE

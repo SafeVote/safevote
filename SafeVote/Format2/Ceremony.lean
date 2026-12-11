@@ -59,7 +59,8 @@ inductive ShareTrace (pin : Digest) (a : Authorities.Block) (valid : Authorities
       (rest : ShareTrace pin a valid pairs rows ids) :
       ShareTrace pin a valid ((i,j) :: pairs) ((row,body) :: rows) (entry.id :: ids)
 
-private def within (n : Nat) (k : UInt64) (budget : Budget) : Bool :=
+/-- Common preflight bound for full and streamed signed ceremony replay. -/
+def within (n : Nat) (k : UInt64) (budget : Budget) : Bool :=
   n < 2^64 && n * (n + 1) ≤ budget.maxRows && n * k.toNat ≤ budget.maxCells.toNat
 
 /-- The continuation is a proof only. At runtime the scan is tail-recursive

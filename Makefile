@@ -24,7 +24,7 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test format2-operator-test
+test: proofs native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -135,6 +135,14 @@ indexed-roll-test: test-archives
 		node tests/generate-views.ts --scan-policy "$$policy" > "$$work/history"; \
 		"$$work/IndexedRoll" "$$policy" "$$work/history"; \
 	done
+
+.PHONY: verify-ceremony-stream-test
+verify-ceremony-stream-test: build test-archives
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	"$(LAKE)" env lean -DwarningAsError=true -c "$$work/reference.c" tests/CeremonyStreamReference.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/reference" "$$work/reference.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	node tests/test_ceremony_stream.ts "$$work/reference"
 
 sig-test: build
 	node tests/test_sig.ts $(SIG)
