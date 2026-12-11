@@ -1,11 +1,21 @@
-// Two real IndexedDB connections, a full navigation and synthetic public bytes.
-// The test harness can inspect and damage storage. The bundled module cannot
-// read a signing key, call the network or access ballot choices.
+// The storage harness can inspect and damage synthetic records. A separate
+// poll uses the real voter page, a test signing device and an isolated store.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { build } from "esbuild";
+import { createTestAuthorities } from "../remote/format2/authorities.ts";
+import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
+import { electionService } from "../remote/format2/service.ts";
+import { provisionTestElection } from "../remote/format2/setup.ts";
+import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import type { openRetry, Pending } from "../ui/format2-voter/retry.ts";
-import { chosenEngine, launchBrowser } from "./browser.ts";
+import { privateAssignment } from "../scripts/dev/assignment.ts";
+import { voterAssets } from "../scripts/dev/voter-assets.ts";
+import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { item } from "./helpers.ts";
 
 declare const RetryClient: { openRetry: typeof openRetry };
@@ -183,15 +193,189 @@ async function exercise(afterReload: boolean) {
   await refusal(a.read(), "retry-unavailable");
   await refusal(a.save(winner), "retry-conflict");
   await overwrite(index, raw);
-  await b.clear(winner);
-  need((await a.read()) === undefined);
+
+  // Another connection asks to upgrade. Our inspection handle keeps version 1
+  // open, so the browser must send versionchange and then blocked. Live
+  // retry handles must fail closed even if the upgrade later rolls back.
+  const upgrade = indexedDB.open(db.name, 2);
+  const blocked = Promise.withResolvers<boolean>();
+  const rolledBack = Promise.withResolvers<void>();
+  upgrade.addEventListener("blocked", () => blocked.resolve(true));
+  upgrade.addEventListener("upgradeneeded", () => upgrade.transaction?.abort());
+  upgrade.addEventListener("error", () => {
+    if (upgrade.error?.name === "AbortError") rolledBack.resolve();
+    else rolledBack.reject(upgrade.error);
+  });
+  upgrade.addEventListener("success", () => rolledBack.reject(Error("upgrade committed")));
+  need((await Promise.race([blocked.promise, rolledBack.promise])) === true);
+  await refusal(a.read(), "retry-unavailable");
+  await refusal(b.clear(winner), "retry-unavailable");
+  await refusal(a.save(packet(71)), "retry-unavailable");
+  const unchanged = (await records()).get(index);
+  need(
+    unchanged !== undefined &&
+      unchanged.length === raw.length &&
+      raw.every((v, i) => v === unchanged[i]),
+  );
   db.close();
+  await rolledBack.promise;
+  const recovered = await open(scope, key);
+  // clear compares every authenticated byte with the original packet.
+  await recovered.clear(winner);
+  need((await recovered.read()) === undefined);
+  recovered.close();
   a.close();
   b.close();
   other.close();
   a.close();
   await refusal(a.read(), "retry-unavailable");
   await refusal(a.save(winner), "retry-unavailable");
+}
+
+// A successful IndexedDB request can still be rolled back before commit.
+// Abort the real transaction in that interval. Navigation drops the hook.
+function interrupt(page: Page, operation: "save" | "clear") {
+  return page.evaluateHandle((kind) => {
+    const aborted: string[] = [];
+    function watch<T>(request: IDBRequest<T>) {
+      request.addEventListener("success", () => {
+        const tx = request.transaction;
+        if (tx?.db.name !== "safevote.format2.retry") return;
+        tx.abort();
+        aborted.push(kind);
+      });
+      return request;
+    }
+    if (kind === "save") {
+      // oxlint-disable-next-line typescript/unbound-method -- Preserve the browser receiver with apply.
+      const add = IDBObjectStore.prototype.add;
+      IDBObjectStore.prototype.add = function (...args) {
+        return watch(add.apply(this, args));
+      };
+    } else {
+      // oxlint-disable-next-line typescript/unbound-method -- Preserve the browser receiver with call.
+      const remove = IDBCursor.prototype.delete;
+      IDBCursor.prototype.delete = function () {
+        return watch(remove.call(this));
+      };
+    }
+    return aborted;
+  }, operation);
+}
+
+async function storageFailures(page: Page) {
+  const proposal = freshTestProposal();
+  const authorities = createTestAuthorities();
+  const roll = await openTestRoll(proposal, authorities);
+  const dir = mkdtempSync(join(tmpdir(), "sv-retry-"));
+  try {
+    const { pins, primary, history, operators } = await provisionTestElection(
+      roll.keys,
+      authorities,
+      proposal,
+    );
+    await roll.bind(pins.election);
+    const assignment = privateAssignment(pins, primary.handle, {
+      history,
+      credential: primary.credential,
+    });
+    const store = await openRecordingStore(join(dir, "primary.sqlite"), pins, history);
+    try {
+      let witnessed = 0;
+      const { voter } = electionService(store, async (note) => {
+        witnessed++;
+        return operators.witness(note);
+      });
+      const site = await startVoterServer({ pins, voter, assets: voterAssets() });
+      try {
+        const calls: string[] = [];
+        const casts: string[] = [];
+        page.setDefaultTimeout(60000);
+        page.on("request", (request) => {
+          const path = new URL(request.url()).pathname;
+          if (path.startsWith("/api/")) calls.push(path);
+          if (path === "/api/cast") {
+            const bytes = request.postDataBuffer();
+            if (bytes?.length) casts.push(hash("sha256", bytes));
+          }
+        });
+        const field = (id: string) => page.getByTestId(id);
+        const upload = (id: string, buffer: Buffer) =>
+          field(id).setInputFiles({
+            name: id + ".bin",
+            mimeType: "application/octet-stream",
+            buffer,
+          });
+        async function open() {
+          await field("assignment-code").fill(hash("sha256", assignment));
+          await upload("assignment", assignment);
+        }
+        async function submit() {
+          await open();
+          await field("yes").check();
+          await field("review").click();
+          await field("prepare").click();
+          const downloaded = page.waitForEvent("download");
+          await field("request").click();
+          const request = readFileSync(await (await downloaded).path());
+          await upload("signature", Buffer.from(await roll.primary.sign(request)));
+        }
+        const error = page.locator('main[data-phase="error"]');
+        await page.goto(site.origin);
+        const save = await interrupt(page, "save");
+        await submit();
+        await error.waitFor();
+        assert.deepEqual(await save.jsonValue(), ["save"]);
+        assert.deepEqual(calls, ["/api/head"]);
+        assert.equal(await field("retry").count(), 0);
+        assert.equal(await field("receipt").count(), 0);
+        assert.equal(witnessed, 0);
+
+        // A failed save left no pending row. A new attempt now succeeds at
+        // the service, but a local delete failure must withhold the receipt.
+        await page.reload();
+        const clear = await interrupt(page, "clear");
+        await submit();
+        await field("retry").waitFor();
+        assert.deepEqual(await clear.jsonValue(), ["clear"]);
+        assert.equal(await field("receipt").count(), 0);
+        assert.equal(witnessed, 1);
+        assert.deepEqual(calls, ["/api/head", "/api/head", "/api/cast"]);
+
+        // A storage policy can change between visits. An unreadable retry
+        // must not be mistaken for a blank ballot or contact the service.
+        await page.reload();
+        await page.evaluate(() => {
+          Object.defineProperty(globalThis, "indexedDB", {
+            get() {
+              throw new DOMException("Storage denied", "SecurityError");
+            },
+          });
+        });
+        await open();
+        await error.waitFor();
+        assert.equal(await field("retry").count(), 0);
+        assert.equal(await field("review").count(), 0);
+        assert.equal(calls.length, 3);
+
+        await page.reload();
+        await open();
+        await field("retry").click();
+        await field("receipt").waitFor();
+        assert.deepEqual(calls, ["/api/head", "/api/head", "/api/cast", "/api/cast"]);
+        assert.equal(casts.length, 2);
+        assert.equal(casts[1], casts[0], "retry changed the signed submission or saved head");
+        assert.equal(witnessed, 1);
+      } finally {
+        await site.close();
+      }
+    } finally {
+      store.close();
+    }
+  } finally {
+    await roll.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const bundle = await build({
@@ -224,6 +408,7 @@ try {
     await page.evaluate(exercise, false);
     assert((await page.reload())?.ok());
     await page.evaluate(exercise, true);
+    await storageFailures(page);
   } finally {
     await browser.close();
   }
@@ -232,5 +417,5 @@ try {
 }
 console.log(
   chosenEngine() +
-    ": authenticated retry survived reload, rejected wrong key, competing writes, stale clears and tampering",
+    ": encrypted retry survived reload, blocked upgrade, aborted writes and denied storage",
 );

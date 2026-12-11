@@ -248,8 +248,9 @@ jobs:
           exit 1
       - name: Hosted Format 2 journey in WebKit on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.webkit.outcome == 'success' }}
-        run: SV_ENGINE=webkit make hosted-format2-browser-test
-      - name: Rehearsal journey in WebKit
+        # The next step covers both local voter journeys even if PostgreSQL is unavailable.
+        run: SV_ENGINE=webkit make hosted-postgres-browser-test
+      - name: Local voter, rehearsal and organizer journeys in WebKit
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         run: make engines-test
       - name: Subresource integrity in WebKit

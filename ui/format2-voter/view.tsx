@@ -160,6 +160,7 @@ function BallotIllustration(): JSX.Element {
 function Pick(props: {
   id: "assignment" | "signature" | "compare-history";
   hint: string;
+  invalid?: boolean;
   choose: (file: File) => void;
 }): JSX.Element {
   return (
@@ -170,6 +171,7 @@ function Pick(props: {
         type="file"
         accept={props.id === "compare-history" ? ".sva" : undefined}
         data-testid={props.id}
+        aria-invalid={props.invalid || undefined}
         aria-describedby={props.hint}
         onChange={(event) => {
           const input = event.currentTarget;
@@ -183,18 +185,20 @@ function Pick(props: {
 }
 
 function HistoryPicker(props: { state: State; actions: VoterActions }): JSX.Element {
+  const failed = () => props.state.comparison === "unavailable" || !!props.state.comparisonFailed;
   return (
     <div class="voter-file border-t border-border pt-4">
       <Pick
         id="compare-history"
-        hint="compare-help"
+        hint={failed() ? "compare-error compare-help" : "compare-help"}
+        invalid={failed()}
         choose={(file) => props.actions.compareHistory(file)}
       />
       <p class="voter-note" id="compare-help">
         {t("compareHelp")}
       </p>
-      <Show when={props.state.comparison === "unavailable" || props.state.comparisonFailed}>
-        <p role="alert" data-testid="comparison-unavailable">
+      <Show when={failed()}>
+        <p id="compare-error" role="alert" data-testid="comparison-unavailable">
           {t("compareUnavailable")}
           <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
         </p>
@@ -220,11 +224,20 @@ function Findings(props: { state: State }): JSX.Element {
       <Show keyed when={comparison()}>
         {(result) => (
           <div class={result.relation === "fork" ? "voter-warning grid gap-2" : "voter-answer"}>
-            <strong data-testid={`comparison-${result.relation}`}>
+            <h2
+              id="comparison-result"
+              data-testid={`comparison-${result.relation}`}
+              tabIndex={-1}
+              aria-describedby={
+                result.relation === "fork" && result.firstDifference !== null
+                  ? "comparison-difference"
+                  : undefined
+              }
+            >
               {t(`compared.${result.relation}` as const)}
-            </strong>
+            </h2>
             <Show when={result.relation === "fork" && result.firstDifference !== null}>
-              <span>
+              <span id="comparison-difference">
                 {t("difference")}{" "}
                 <strong data-testid="first-difference">{result.firstDifference}</strong>.{" "}
                 {t("zeroBased")}
@@ -351,12 +364,20 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
     props.state.choice === null
       ? t("blank")
       : props.state.options.find((option) => option.id === props.state.choice)?.label;
-  let heading: HTMLHeadingElement | undefined;
+  let page: HTMLElement | undefined;
   createEffect(
     on(
       phase,
       () => {
-        queueMicrotask(() => heading?.focus());
+        queueMicrotask(() => {
+          // A rejected file leaves any earlier result on screen. Return to
+          // the picker so the next keystroke cannot activate a retry.
+          const target =
+            page?.querySelector<HTMLElement>('#compare-history[aria-invalid="true"]') ??
+            page?.querySelector<HTMLElement>("#comparison-result") ??
+            page?.querySelector("h1");
+          target?.focus();
+        });
       },
       { defer: true },
     ),
@@ -364,7 +385,13 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
   return (
     <>
       <Masthead class="voter-width" name={t("brand")} badge={t("badge")} />
-      <main class="voter-width voter-main" data-phase={phase()}>
+      <main
+        ref={(element) => {
+          page = element;
+        }}
+        class="voter-width voter-main"
+        data-phase={phase()}
+      >
         <Show when={phase() === "start"}>
           <BallotIllustration />
         </Show>
@@ -373,14 +400,7 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
             <bdi>{props.state.title}</bdi>
           </p>
         </Show>
-        <h1
-          ref={(element) => {
-            heading = element;
-          }}
-          tabIndex={-1}
-        >
-          {t(`phase.${phase()}` as const)}
-        </h1>
+        <h1 tabIndex={-1}>{t(`phase.${phase()}` as const)}</h1>
         <Panel class="voter-card">
           <Switch>
             <Match keyed when={props.state.phase === "start" && props.state}>

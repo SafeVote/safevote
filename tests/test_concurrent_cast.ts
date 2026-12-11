@@ -8,13 +8,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll, type TestRoll } from "../remote/format2/enrollment.ts";
-import { checkRecording, propose } from "../remote/format2/recording.ts";
+import {
+  checkRecording,
+  checkReissue,
+  propose,
+  proposeReissue,
+} from "../remote/format2/recording.ts";
 import { electionService, type ElectionService } from "../remote/format2/service.ts";
 import { provisionTestElection, type PublicElection } from "../remote/format2/setup.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
+import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
 
@@ -75,9 +81,15 @@ async function race(
   const opening = await voter.head();
   const browser = await launchBrowser(process.env["CHROMIUM"]);
   try {
-    const first = await browser.newPage();
+    const first = await browser.newPage({ viewport: { width: 320, height: 600 } });
     const second = await browser.newPage();
     const calls: string[] = [];
+    // Keep native chooser interception active for the whole keyboard
+    // journey, including the keydown that opens the very first chooser.
+    let choosers = 0;
+    first.on("filechooser", () => {
+      choosers++;
+    });
     let networkRequests = 0;
     first.context().on("request", (request) => {
       if (/^https?:/.test(request.url())) networkRequests++;
@@ -127,10 +139,41 @@ async function race(
       assert.deepEqual(fieldsOf(parse(body))["head"], { size: opening.size, root: opening.root });
       return body;
     }
+    // WebKit on macOS uses Option+Tab to visit all controls. Press keys
+    // on the page itself so a locator cannot silently repair missing focus.
+    const tab = chosenEngine() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    async function focused(id: string) {
+      const active = await first.evaluate(async () => {
+        await new Promise<number>(requestAnimationFrame);
+        const element = document.activeElement;
+        if (!element) return null;
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return {
+          id: element.getAttribute("data-testid"),
+          // Bounding rectangles have subpixel edges, scrolling uses whole pixels.
+          fits:
+            left >= 0 &&
+            right <= innerWidth &&
+            Math.ceil(top) >= 0 &&
+            Math.floor(bottom) <= innerHeight,
+          reflow: document.documentElement.scrollWidth <= innerWidth,
+        };
+      });
+      assert.deepEqual(active, { id, fits: true, reflow: true });
+    }
+    async function tabTo(id: string) {
+      await first.keyboard.press(tab);
+      await focused(id);
+    }
+    async function checkRecord() {
+      await first.getByTestId("check-recording").waitFor();
+      await tabTo("check-recording");
+      await first.keyboard.press("Enter");
+    }
     async function checkOccupied() {
       const [request] = await Promise.all([
         first.waitForRequest(origin + "/api/head"),
-        first.getByTestId("check-recording").click(),
+        checkRecord(),
       ]);
       assert.equal(request.method(), "POST");
       assert(request.postData() === JSON.stringify(pins), "check must send only the public pins");
@@ -166,7 +209,17 @@ async function race(
     assert.equal(await first.getByTestId("compare-history").count(), 0);
     await checkOccupied();
 
-    async function compareLocal(initial: "pending" | "occupied" | "displaced") {
+    const packet = Buffer.from(textOf(fieldsOf(parse(saved))["submission"]), "base64");
+    async function admitSaved(prior: Buffer) {
+      const proposal = await propose(pins, prior, packet);
+      const note = Buffer.from(await election.operators.witness(proposal.checkpoint));
+      return checkRecording(pins, prior, packet, note);
+    }
+
+    async function compareLocal(
+      initial: "pending" | "occupied" | "displaced" | "changed" | "seen",
+      copy = recorded.history,
+    ) {
       const before = networkRequests;
       await first.context().setOffline(true);
       const writes = await watchRetryWrites(first);
@@ -178,11 +231,26 @@ async function race(
         assert.equal(await download.count(), 0);
       }
       await noExport();
-      const original = initial === "displaced" ? "displaced" : "unresolved";
+      const retry = initial === "pending" || initial === "occupied";
+      const original = retry ? "unresolved" : initial;
+      await checkPage(first, "interrupted ballot " + initial);
+      if (retry) {
+        await tabTo("check-recording");
+        await tabTo("retry");
+      }
+      await tabTo("compare-history");
       const conflict = first.locator('main[data-phase="conflict"]');
       async function choose(buffer: Buffer) {
         assert.equal(await picker.getAttribute("accept"), ".sva");
-        await picker.setInputFiles({
+        await focused("compare-history");
+        const prior = choosers;
+        const [chooser] = await Promise.all([
+          first.waitForEvent("filechooser"),
+          first.keyboard.press("Enter"),
+        ]);
+        assert.equal(choosers, prior + 1);
+        assert.equal(chooser.isMultiple(), false);
+        await chooser.setFiles({
           name: "independent.sva",
           mimeType: "application/octet-stream",
           buffer,
@@ -205,13 +273,15 @@ async function race(
       async function compare(
         bytes: Buffer,
         relation: "same" | "first-shorter" | "second-shorter" | "fork",
-        secondFinding: "exact" | "unresolved" | "displaced",
+        secondFinding: "exact" | "unresolved" | "displaced" | "seen" | "changed",
       ) {
         await choose(bytes);
         await conflict.getByTestId("comparison-" + relation).waitFor();
+        await focused("comparison-" + relation);
+        await checkPage(first, "interrupted ballot comparison " + initial + " " + relation);
         const finding = conflict.getByTestId("conflict-" + original);
         assert(await finding.isVisible());
-        if (initial !== "displaced") {
+        if (retry) {
           assert.match(
             await finding.innerText(),
             initial === "pending" ? /ends just before/ : /A different entry appears/,
@@ -226,9 +296,18 @@ async function race(
           assert.equal(await position.textContent(), String(opening.size));
           assert.equal(await picker.count(), 0);
           assert.equal(await download.isVisible(), false);
-          await disclosure.click();
+          assert.equal(
+            await conflict.getByTestId("comparison-fork").getAttribute("aria-describedby"),
+            "comparison-difference",
+          );
+          await tabTo("fork-options");
+          await first.keyboard.press("Space");
+          await download.waitFor();
+          await checkPage(first, "interrupted ballot evidence export");
+          await tabTo("fork-download");
+          assert.equal(await download.getAttribute("aria-describedby"), "fork-privacy");
           const event = first.waitForEvent("download");
-          await download.click();
+          await first.keyboard.press("Enter");
           const file = await event;
           assert.equal(file.suggestedFilename(), "disputed-history.sva");
           assert.deepEqual(readFileSync(await file.path()), recorded.history);
@@ -238,20 +317,26 @@ async function race(
           await noExport();
           assert.equal(await position.count(), 0);
           assert(await picker.isVisible());
+          assert.equal(await picker.getAttribute("aria-invalid"), null);
+          await tabTo("compare-history");
         }
         assert(await conflict.getByTestId("reset").isVisible());
         await unchanged();
       }
 
+      async function invalid() {
+        await choose(recorded.history.subarray(0, -1));
+        await first.getByTestId("comparison-unavailable").waitFor();
+        await focused("compare-history");
+        assert.equal(await picker.getAttribute("aria-invalid"), "true");
+        assert.equal(await picker.getAttribute("aria-describedby"), "compare-error compare-help");
+        await checkPage(first, "interrupted ballot rejected file " + initial);
+        await noExport();
+        assert.equal(await first.getByTestId("retry").count(), retry ? 1 : 0);
+        if (!retry) assert(await conflict.getByTestId("conflict-" + original).isVisible());
+        await unchanged();
+      }
       if (initial === "displaced") {
-        async function invalid() {
-          await choose(recorded.history.subarray(0, -1));
-          await first.getByTestId("comparison-unavailable").waitFor();
-          await noExport();
-          assert(await conflict.getByTestId("conflict-displaced").isVisible());
-          assert.equal(await first.getByTestId("retry").count(), 0);
-          await unchanged();
-        }
         await invalid();
         await compare(opening.history, "second-shorter", "unresolved");
         await invalid();
@@ -261,20 +346,19 @@ async function race(
 
         // These test signers can witness two branches. Admit the exact saved
         // submission on a fork offline, leaving the live service untouched.
-        const packet = Buffer.from(textOf(fieldsOf(parse(saved))["submission"]), "base64");
-        const proposal = await propose(pins, opening.history, packet);
-        const note = Buffer.from(await election.operators.witness(proposal.checkpoint));
-        const fork = await checkRecording(pins, opening.history, packet, note);
+        const fork = await admitSaved(opening.history);
         assert.equal(fork.position, opening.size);
         assert.notEqual(fork.root, recorded.root);
         await compare(fork.history, "fork", "exact");
       } else {
-        await compare(
-          recorded.history,
-          initial === "pending" ? "first-shorter" : "same",
-          "unresolved",
-        );
+        if (initial === "occupied") await invalid();
+        await compare(copy, initial === "pending" ? "first-shorter" : "same", original);
       }
+      await tabTo("reset");
+      await first.keyboard.press("Enter");
+      await first.locator('main[data-phase="start"]').waitFor();
+      await noExport();
+      await unchanged();
       await writes.dispose();
       await first.context().setOffline(false);
     }
@@ -284,39 +368,55 @@ async function race(
     assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head"]);
     // A new session must recover the encrypted original without starting
     // over at the now-current head. Only the unresolved case can retry.
-    if (winnerDevice === "primary") await first.getByTestId("reset").click();
     await first.reload();
     await delayed.open();
     await first.getByTestId("retry").waitFor();
     await checkOccupied();
     assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head"]);
     if (winnerDevice === "second") {
-      const replay = await stale(() => first.getByTestId("retry").click());
+      await tabTo("check-recording");
+      await tabTo("retry");
+      const replay = await stale(() => first.keyboard.press("Enter"));
       assert(replay === saved, "retry changed the signed submission or expected head");
       assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
       await checkOccupied();
       await compareLocal("occupied");
-      await first.getByTestId("reset").click();
-      await delayed.open();
-      await first.getByTestId("retry").waitFor();
-      // The next check receives a real, older witnessed head. A local file
-      // can extend that view even though neither copy contains this ballot.
-      await first.route(
-        origin + "/api/head",
-        (route) =>
-          route.fulfill({
-            headers: { "cache-control": "no-store" },
-            json: {
-              size: opening.size,
-              root: opening.root,
-              history: opening.history.toString("base64"),
-            },
-          }),
-        { times: 1 },
+      // Supply distinct, genuinely witnessed histories on the next public
+      // check. The underlying service still holds only the other voter's ballot.
+      async function review(
+        kind: "pending" | "seen" | "changed",
+        row: { root: string; history: Buffer },
+        size: number,
+      ) {
+        await delayed.open();
+        await first.route(
+          origin + "/api/head",
+          (route) =>
+            route.fulfill({
+              headers: { "cache-control": "no-store" },
+              json: { size, root: row.root, history: row.history.toString("base64") },
+            }),
+          { times: 1 },
+        );
+        await checkRecord();
+        await first.getByTestId("compare-history").waitFor();
+        if (kind !== "pending") await first.getByTestId("conflict-" + kind).waitFor();
+        await compareLocal(kind, kind === "pending" ? recorded.history : row.history);
+      }
+      await review("pending", opening, opening.size);
+      const later = await admitSaved(recorded.history);
+      await review("seen", later, later.position + 1);
+      const { reissue, replacement, operators } = election;
+      const request = await proposeReissue(pins, opening.history, reissue, replacement.credential);
+      const note = Buffer.from(await operators.witness(request.checkpoint));
+      const changed = await checkReissue(
+        pins,
+        opening.history,
+        reissue,
+        replacement.credential,
+        note,
       );
-      await first.getByTestId("check-recording").click();
-      await first.locator('main[data-phase="retry"] [data-testid="compare-history"]').waitFor();
-      await compareLocal("pending");
+      await review("changed", changed, changed.position + 1);
     }
     assert.deepEqual(await savedDigest(first), encrypted);
     assert(await second.getByTestId("receipt").isVisible());
