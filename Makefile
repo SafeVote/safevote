@@ -43,6 +43,7 @@ test: proofs native archive verify verify-exchange research-test publication-tes
 	node tests/test_checkpoint_signing.ts
 	node tests/test_checkpoint_roster.ts
 	node tests/test_admission_prefix.ts
+	node tests/test_affidavit_commit.ts
 	node tests/test_opening.ts
 	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
@@ -873,6 +874,7 @@ verify-opening: poll-cli
 .PHONY: verify-admissions
 verify-admissions: poll-cli
 	node tests/test_admission_prefix.ts
+	node tests/test_affidavit_commit.ts
 	node tests/test_amended.ts
 
 .PHONY: verify-definition

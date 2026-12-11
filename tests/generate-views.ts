@@ -103,13 +103,14 @@ if (scanPolicy !== undefined)
   assert(options.length === 2 && ["none", "last-counts", "reissue"].includes(scanPolicy));
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
+const affidavit = matrix && options[2] === "--affidavit";
 const twoMarks = matrix && (options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
 const blankColumn =
   matrix &&
   ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
 if (matrix)
   assert(
-    options.length === (twoMarks || blankColumn ? 3 : 2) &&
+    options.length === (twoMarks || blankColumn || affidavit ? 3 : 2) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
 const otherTallyKey = options[0] === "--scale-key";
@@ -2262,6 +2263,48 @@ if (scale) {
     admission.splice(2, 0, { entry: change.entry, blocks: [...pairBytes(change), newKey] });
   }
   const entries = [...ceremony.map((r) => r.entry), lock.entry, ...admission.map((r) => r.entry)];
+  if (affidavit) {
+    const { affidavitFields } = await import("./affidavit-fixture.ts");
+    const owner = item(scaled, 1);
+    const other = item(scaled, 0);
+    const fields = affidavitFields(
+      hk,
+      owner.handle,
+      other.handle,
+      item(votes, 1).signed.id,
+      owner.owner.sign,
+      other.owner.sign,
+      owner.credential,
+      (last) => {
+        const prefix = [...entries, last];
+        return frameAdmissions({
+          rules: {
+            locked: Buffer.from(raw),
+            head: Buffer.from(head),
+            lock: Buffer.from(lock.body),
+            note: Buffer.from(note(prefix)),
+            prior: [],
+            entries: prefix.map((e) => Buffer.from(e)),
+            ceremony: ceremony.map((r) => Buffer.from(r.body)),
+            changes: [],
+          },
+          leaves: scaled.map((a) => [Buffer.from(a.leaf), Buffer.from(a.credential)]),
+          replacements: changes.map(([pos, body, credential]) => [
+            pos,
+            Buffer.from(body),
+            Buffer.from(credential),
+          ]),
+          ballots: votes.map((b) => [
+            Buffer.from(b.signed.body),
+            Buffer.from(b.credential),
+            [b.part],
+          ]),
+        });
+      },
+    );
+    await emitFields([pin, hk, ...fields]);
+    process.exit(0);
+  }
   if (votingRoster) {
     const account = item(scaled, 0);
     const vote = item(votes, 0);

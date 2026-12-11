@@ -25,7 +25,7 @@ The [test results export](results-export-preview.md) verifies a detached version
 
 | Signed type | Authority required by the draft | Missing record check or vector |
 | --- | --- | --- |
-| `affidavit-commit` | Voter credential | A replay that authenticates the commitment signature. The decision vectors authenticate the canvass member's decision. |
+| `affidavit-commit` | The voter credential shared by the referenced ballot and the witnessed position. | [Affidavit replay](05-roll-credentials.md#checking-a-witnessed-affidavit) accepts both hybrid credential types. The [signed controls](../../tests/test_affidavit_commit.ts) include a changed commitment and time, a second enrolled voter’s signature and a ballot signature domain. A cross-key attachment after reissue gives `class.unsupported`. |
 | `mix-row`, `open-row` | Mixing or opening guardian | The [text-slot verifier](../../SafeVote/Format2/OpenRow.lean) authenticates signed opening rows and their factor chunks against a supplied final mix. The [mix attachment reader](../../SafeVote/Format2/MixRow.lean) authenticates the ordered stages and their signed chunk digests. Establishing the shuffle relation and witnessed placement remains open. [Wrong signer, changed signature and proof controls](../../tests/OpenRow.lean) |
 | `ballots-row`, open-path `count-row` | Canvass member for ballots, canvass quorum for counts | An accepted open-path record and signer controls. The [count-path codec](../../SafeVote/Format2/CountPath.lean) covers the body structure. |
 | `export-row`, `check-report` | Canvass quorum for an export, intake for a report | Witnessed placement of an export entry, other export kinds, and authentication of the intake signature on a check report. |

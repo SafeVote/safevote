@@ -481,6 +481,20 @@ is a separate service whose public output is only "this handle is eligible",
 which keeps identifying data out of the voting system (VVSG 10.1-A) and
 erasable under data-protection law.
 
+### Checking a witnessed affidavit
+
+Run `safevote verify-affidavit test DEFINITION_PIN ELECTION_CODE` on a pre-close witnessed prefix ending at the affidavit entry. Standard input has three length-prefixed byte strings in order. Each length is an unsigned four-byte big-endian integer.
+
+1. The SVA1 admission history through the affidavit, including its witnessed checkpoint.
+2. The canonical public affidavit body.
+3. The credential body for the voter who signed the affidavit.
+
+The [Lean checker](../../SafeVote/Format2/Affidavit.lean) locates the entry at the end of the verified prefix and matches its type, version, skippable flag, body digest, row ID and public fields. It locates the admitted ballot by tracker, matches its handle, and checks the enrolled hybrid key against the authenticated election policy. The signature covers the election code, row type and version, handle, tracker, commitment and time.
+
+Success returns the tracker, commitment and signed time. The office keeps the salt and private evidence and decides whether they establish eligibility. A changed commitment or time signed under the old statement, a signature from another voter and a ballot-header signature all yield `row.signature`. An unattached tracker gives `log.inclusion`. Ordinary admission and tally commands can skip this optional row. [Signed cases](../../tests/test_affidavit_commit.ts)
+
+For this checker the credential on the referenced ballot and the credential at the affidavit's position must agree. If a reissue changed the key between them, the command returns `class.unsupported`. This draft leaves the authorization of a cross-key affidavit open.
+
 ## 5.6 Eligibility anyone can check
 
 - A voter gets a Merkle inclusion proof for their own roll leaf.

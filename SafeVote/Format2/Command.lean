@@ -16,6 +16,7 @@ import SafeVote.Format2.AgreementReport
 import SafeVote.Format2.Review
 import SafeVote.Format2.AmendedReceipt
 import SafeVote.Format2.AmendedCanvass
+import SafeVote.Format2.Affidavit
 import SafeVote.Format2.AdmissionPrefix
 import SafeVote.Format2.OpeningReport
 import SafeVote.Format2.DefinitionReport
@@ -44,7 +45,7 @@ private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | results (signed : Bool) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
+  | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -63,6 +64,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .affidavit => Affidavit.maxBytes
     | .results signed _ => ResultsExport.limit signed
     | .setup _ => SetupCommand.maxBytes
     | .approvedRoster => ApprovedRoster.maxBytes
@@ -122,6 +124,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .window => ClockCommand.window definitionPin electionCode evidence
     | .openingStart => OpeningReport.checkStart mode definitionPin electionCode evidence
     | .opening => OpeningReport.check mode definitionPin electionCode evidence
+    | .affidavit => Affidavit.check mode definitionPin electionCode evidence
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
     | .definition => DefinitionReport.check mode definitionPin electionCode evidence
@@ -287,6 +290,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-admission-prefix" :: rest := args then return ← verify input rest .admissionPrefix
   if let "check-opening-start" :: rest := args then return ← verify input rest .openingStart
   if let "verify-opening" :: rest := args then return ← verify input rest .opening
+  if let "verify-affidavit" :: rest := args then return ← verify input rest .affidavit
   if let "verify-admissions" :: rest := args then return ← verify input rest .admissions
   if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot
   if let "verify-definition" :: rest := args then return ← verify input rest .definition
