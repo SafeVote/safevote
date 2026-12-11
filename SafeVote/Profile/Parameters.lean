@@ -158,13 +158,20 @@ def limbBytes (ws : Array UInt32) : Bytes :=
 /-- The number spelled by 32-bit limbs, most significant first. -/
 def limbValue (ws : Array UInt32) : Nat := ws.foldl (fun n w => n * 4294967296 + w.toNat) 0
 
+/- Fold the four bytes before substituting the shifts. Keeping these reductions
+   separate also lets the independent kernel check the proof on a bounded stack. -/
+private theorem num_append_four (bytes : Bytes) (a b c d : UInt8) :
+    num (bytes ++ ⟨#[a, b, c, d]⟩) =
+      (((num bytes * 256 + a.toNat) * 256 + b.toNat) * 256 + c.toNat) * 256 + d.toNat := by
+  simp only [num, ByteArray.data_append, Array.foldl_append, List.foldl_toArray',
+    List.foldl_cons, List.foldl_nil]
+
 private theorem num_append_be32 (bytes : Bytes) (w : UInt32) :
     num (bytes ++ ElectionGuard.be32 w) = num bytes * 4294967296 + w.toNat := by
   have hw := w.toNat_lt
-  simp only [num, ElectionGuard.be32, ByteArray.data_append, Array.foldl_append,
-    List.foldl_toArray', List.foldl_cons, List.foldl_nil, UInt32.toNat_toUInt8,
-    UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow, UInt32.toNat_ofNat, Nat.reducePow,
-    Nat.reduceMod]
+  rw [ElectionGuard.be32, num_append_four]
+  simp only [UInt32.toNat_toUInt8, UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow,
+    UInt32.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   omega
 
 private theorem num_foldl_be32 (ws : List UInt32) (bytes : Bytes) :

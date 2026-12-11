@@ -6,6 +6,8 @@ open Lean LeanExport
 
 private def roots : List Name := [
   `SafeVote.Profile.q_prime,
+  `SafeVote.Profile.g_order,
+  `SafeVote.Format2.Tally.GroupEvidence.honest_total,
   `SafeVote.Format2.AdmissionWindow.reserve_iff,
   `SafeVote.Format2.AdmissionWindow.freeze_iff,
   `SafeVote.Format2.AdmissionWindow.retained_cutoff,
@@ -33,7 +35,26 @@ private def roots : List Name := [
   `SafeVote.Format2.SumAggregate.aggregate_ok,
   `SafeVote.Reconcile.WitnessedSelection.Checked.source,
   `SafeVote.Reconcile.WitnessedSelection.Checked.coverage,
-  `SafeVote.Reconcile.WitnessedSelection.Checked.aggregate
+  `SafeVote.Reconcile.WitnessedSelection.Checked.aggregate,
+  `SafeVote.Format2.AmendedTally.Checked.atGroup,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.honest_total,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.ciphertext,
+  `SafeVote.Format2.AmendedTally.SignedInput.binding,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.unique,
+  `SafeVote.Format2.AmendedTally.Checked.turnout,
+  `SafeVote.Format2.AmendedTally.Checked.once,
+  `SafeVote.Format2.SignedBallot.Checked.both,
+  `SafeVote.Format2.SignedBallot.Checked.pinned,
+  `SafeVote.Format2.ContestProof.verify_sealed,
+  `SafeVote.Format2.ContestProof.Scope.forced,
+  `SafeVote.Format2.SumShares.Scope.forced,
+  `SafeVote.Format2.Readiness.Checked.extract,
+  `SafeVote.Format2.AmendedTally.GroupEvidence.guardian,
+  `SafeVote.Format2.Tally.Checked.group_partition,
+  `SafeVote.Format2.ContestProof.sealPart_accepted_portable,
+  `SafeVote.Format2.CompleteDraft.signed,
+  `SafeVote.Format2.DraftPresentation.Position.interactive,
+  `SafeVote.Format2.GuardianProof.Checked.special_soundness
 ]
 
 def main (args : List String) : IO Unit := do
