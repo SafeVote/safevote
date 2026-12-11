@@ -232,6 +232,36 @@ Start physical phone trials with both HACL* routes enabled alongside the
 portable baseline. These results cover one synthetic ballot on a shared
 Mac. Device signing, memory use and performance on real phones remain open.
 
+## Compile the Lean modules for Android arm64
+
+Run the [offline builder](../scripts/android_draft_object.py) with the
+pinned toolchain, a clean checkout of the [pinned Lean sources](../wasm/build.py)
+and LLVM’s `llvm-nm` on your path. Set `LLVM_NM` to its absolute path if needed.
+
+```sh
+LEAN4_SRC=/path/to/lean4 python3 -IB scripts/android_draft_object.py --jobs 3
+```
+
+The compiler targets `aarch64-linux-android28` using only the freestanding
+compiler and Lean headers. The linker keeps the modules reached from the
+[native bridge](../native/safevote.c). A trial shared link rejects text
+relocations. The helper checks the entry points, lists unresolved symbols
+and writes the relocatable object to `build/android-draft/generated.o`.
+
+Repeated builds on an arm64 Mac from the `8dd24b9d` sources compiled 1,372
+modules and produced the same 19,186,192-byte object. Its SHA-256 was
+`094a428949fbef781581f147b67e5cb112e1910aef78d4f0fc3e88dafdfa3b4a`.
+All 12 initializers and 26 bridge functions resolved. The remaining
+references were 117 Lean runtime names, `malloc` and `__aarch64_ldadd4_relax`.
+The optional `--runtime-reference FILE` found the Lean names in a portable
+iOS simulator build. That comparison covers names alone.
+
+The next step is to compile the matching portable C++ runtime, startup
+code and C bridge with the NDK, resolve the system and compiler imports and
+link `libsafevote.so`. This intermediate uses Lean’s own scalar arithmetic.
+The private HACL* adapter, ABI checks and execution on hardware need
+separate validation. The practice app continues to use Wasm.
+
 ## Prepare the Android JNI cleanup probe
 
 The [standalone runner](../scripts/check-android-jni.py) builds the same

@@ -518,6 +518,7 @@ check: format-check lint typecheck
 	node tests/test_compare_poll_uploads.ts
 	node tests/test_measure_poll.ts
 	python3 -IB tests/test_android_device.py
+	python3 -IB tests/test_android_draft_object.py
 	python3 -IB tests/test_android_gradle.py
 	python3 -IB tests/test_android_jdk.py
 	python3 -IB tests/test_android_maven.py
