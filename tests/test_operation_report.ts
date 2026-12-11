@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { operationReport } from "../remote/format2/recording.ts";
+import { amendedTallyFixture } from "./amended-tally-fixture.ts";
 import { districtsFixture } from "./districts-fixture.ts";
 import { treeHash } from "./reference/log.ts";
 import { tallyFixture } from "./tally-fixture.ts";
@@ -59,6 +60,13 @@ for (const bytes of [d.valid, d.reordered]) {
     /class\.unsupported/,
   );
 }
+// The amended tally verifier accepts this correctly signed reorder. A city
+// Yes/No organizer display for the original question cannot summarize it.
+const a = amendedTallyFixture();
+await assert.rejects(
+  operationReport({ definition: a.pin, election: a.election }, approved, a.valid),
+  { message: "class.unsupported" },
+);
 console.log(
   "Organizer totals require the approved pre-close head and a verified single city measure.",
 );

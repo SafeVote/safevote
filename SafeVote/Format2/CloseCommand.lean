@@ -1,6 +1,8 @@
 import SafeVote.Format2.CloseProducer
 import SafeVote.Format2.RecordCommand
-import SafeVote.Format2.SumProducer
+import SafeVote.Format2.CountSession
+import SafeVote.Format2.AmendedCanvass
+import SafeVote.Format2.Recording
 import SafeVote.Format2.TallyEncode
 
 /-! Native test operator. Validate every signed entry and the entire prefix
@@ -49,6 +51,19 @@ private def matchNote (text note : Bytes) : Check Unit := do
     A partial prefix cannot authorize a checkpoint. -/
 private def countPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog.Row) :
     Check (String × Bytes) := do
+  if SumProducer.isAmended closed then
+    let v ← AmendedCanvass.verify .test pin code (← AmendedCanvass.read closed)
+    let mut state ← CountSession.Amended.start v
+    let mut chunks := #[]
+    let mut size := 0
+    require (!rs.isEmpty) "tally.rows"
+    for r in rs do
+      let (next,raw) ← state.step r
+      size := size + 4 + raw.size
+      require (size ≤ TallyWire.maxBytes) "limits.exceeded"
+      chunks := (chunks.push (fixed 4 raw.size)).push raw
+      state := next
+    return ("statements",join chunks.toList)
   let e ← SumProducer.read pin code closed
   let suffix : TallyLog.Input := ⟨.empty,rs⟩
   let _ ← RollPrefix.project (suffix.fullRows e.base)
@@ -62,8 +77,36 @@ private def countPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog
   require (fields.foldl (fun n b => n + b.size) 0 ≤ TallyWire.maxBytes) "limits.exceeded"
   return ("statements", join fields)
 
+/-- Keep the exact signed SVC1 bytes. Bound the complete envelope before
+    allocating it, including the row length words and witness note. -/
+private def amendedPacket (closed : Bytes) (suffix : TallyLog.Input) : Check Bytes := do
+  let frame := fun (b : Bytes) => [fixed 4 b.size,b]
+  require (TallyLog.fits suffix) "limits.exceeded"
+  let chunks := ["SVX1".toUTF8, fixed 4 suffix.rows.length] ++ frame closed ++ frame suffix.note ++
+    suffix.rows.flatMap (fun r => frame r.raw ++ frame r.body)
+  require (chunks.foldl (fun n b => n + b.size) 0 ≤ TallyWire.maxBytes) "limits.exceeded"
+  return join chunks
+
 private def count (pin code : Digest) (closed : Bytes) (note : Option Bytes)
     (rs : List TallyLog.Row) : Check (String × Bytes) := do
+  if SumProducer.isAmended closed then
+    let base ← AmendedCanvass.read closed
+    let v ← AmendedCanvass.verify .test pin code base
+    let suffix : TallyLog.Input := ⟨note.getD .empty,rs⟩
+    let entries := suffix.entries base.lifecycle
+    let origin := v.audit.timeline.start.checked.election.authorities.trust.origin
+    let some text := Log.printCheckpoint ⟨origin,entries.length,Log.mth entries,[]⟩
+      | throw "log.checkpoint"
+    match note with
+    | none =>
+      let _ ← RollPrefix.project (suffix.fullRows base.lifecycle)
+      let _ ← AmendedTally.candidate v rs
+      let _ ← amendedPacket closed suffix
+      return ("checkpoint",text)
+    | some signed =>
+      matchNote text signed
+      let _ ← AmendedTally.verify v suffix
+      return ("tally", ← amendedPacket closed suffix)
   let e ← SumProducer.read pin code closed
   let suffix : TallyLog.Input := ⟨note.getD .empty,rs⟩
   let entries := suffix.entries e.base
@@ -143,6 +186,25 @@ theorem witnessRoster_ok (t : Log.CheckpointTrust) {raw : Bytes}
     · simp [require, ht, bind, Except.bind] at ok
   next => contradiction
 
+/-- Keep the original SVA1 bytes' attachments and revisions. Both close bodies
+travel in SVC1. Authenticate the actual returned packet under the original pins. -/
+private def amendedClose (pin code : Digest) (sourceSize : Nat) (x : AdmissionWire.Input)
+    (vote canvass : Bytes × Bytes) (note : Bytes) : Check Bytes := do
+  -- Replacing the note leaves its framing word. Two new entries and two
+  -- lifecycle bodies add four more words after the twelve-byte SVC1 header.
+  let size := sourceSize - x.rules.note.size + note.size + 28 +
+    vote.1.size + canvass.1.size + vote.2.size + canvass.2.size
+  require (size ≤ DefinitionWire.maxBytes) "limits.exceeded"
+  let entries := [vote.1, canvass.1]
+  let rules := {x.rules with note, entries := x.rules.entries ++ entries}
+  let extended := {x with rules, rows := x.rows ++ entries.map fun raw => ⟨raw,none⟩}
+  let fields := [Recording.encode extended, vote.2, canvass.2]
+  let raw := join (["SVC1".toUTF8, fixed 4 2] ++ fields.flatMap fun b => [fixed 4 b.size, b])
+  require (raw.size == size) "invalid-wire"
+  let decoded ← AmendedCanvass.read raw
+  let _ ← AmendedCanvass.verify .test pin code decoded
+  return raw
+
 private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) := do
   if let .enrolledVoting := op then return ← enrolled pin code (pure .voting)
   if let .enrolledCanvass := op then return ← enrolled pin code (.canvass <$> pair)
@@ -167,6 +229,8 @@ private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) 
       if let .confirm := op then
         let note ← field Log.maxNoteBytes
         liftM (matchNote text note)
+        unless x.rules.changes.isEmpty do
+          return ("closed", ← liftM (amendedClose pin code input.size x vote canvass note))
         let raw ← liftM (TallyEncode.closed x vote canvass note)
         let _ ← liftM (SumProducer.read pin code raw)
         return ("closed",raw)

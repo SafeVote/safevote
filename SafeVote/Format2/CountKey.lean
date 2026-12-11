@@ -35,7 +35,7 @@ theorem checked_signature {a : Authorities.Block} {expected code : Digest} {vers
 
 def maxBytes := 32 + TallyWire.maxBytes
 
-/-- A 32-byte key digest followed by the closed SVT1 through EOF. -/
+/-- A 32-byte key digest followed by the closed packet through EOF. -/
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   require (input.size ≤ maxBytes) "limits.exceeded"
@@ -43,8 +43,8 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
   let expected ← DefinitionReport.digest (input.extract 0 32)
-  let closed ← SumProducer.read pin code (input.extract 32 input.size)
-  require (enrolled closed.definition.election.authorities expected) "row.signature"
+  let closed ← SumProducer.Source.read pin code (input.extract 32 input.size)
+  require (enrolled closed.authorities expected) "row.signature"
   return "{\"check\":\"enrolled\"}"
 
 end SafeVote.Format2.CountKey

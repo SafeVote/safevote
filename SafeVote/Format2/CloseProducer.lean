@@ -1,7 +1,8 @@
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.Close
+import SafeVote.Format2.ScheduleReview
 
-/-! # Synthetic, automatic closes for the unamended integer profile
+/-! # Synthetic, automatic closes for the unamended integer profile and a cited closing extension
 
 Each stage starts from the same verified, witnessed SVA1 prefix. Signers
 receive canonical statement CBOR. They must use the existing close-row
@@ -17,7 +18,8 @@ private def profile (v : AdmissionReport.Checked .test pin code x)
   let r := x.rules
   let old := v.timeline.checkpoint.checkpoint
   require (v.timeline.start.checked.election.policy.acceptance == .auto &&
-    r.prior.isEmpty && r.changes.isEmpty) "class.unsupported"
+    r.prior.isEmpty) "class.unsupported"
+  unless r.changes.isEmpty do ScheduleReview.singleExtension v
   require old.extensions.isEmpty "log.checkpoint"
   require (r.entries.length + 2 ≤ 256) "limits.exceeded"
   let rows := x.rows ++ suffix.map fun p => RollPrefix.Row.mk p.1 none
@@ -27,7 +29,8 @@ private def profile (v : AdmissionReport.Checked .test pin code x)
   -- cannot account for them in a closed record.
   for raw in r.entries.drop (v.timeline.ceremony.entries.length + 1) do
     let e ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw
-    require (e.rowType.val == "ballot-header" || e.rowType.val == "roll-amend")
+    require (e.rowType.val == "ballot-header" || e.rowType.val == "roll-amend" ||
+      (!r.changes.isEmpty && e.rowType.val == "definition-amend"))
       "class.unsupported"
 
 private def statement (kind : String) (prior : List Bytes) : Bytes :=

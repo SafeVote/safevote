@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { prepareVotingClose } from "../remote/format2/close.ts";
 import { clockDecision } from "../remote/format2/recording.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
@@ -35,6 +36,7 @@ for (const example of ["extension", "shortening", "uncited", "wrong-signer"]) {
     assert.equal(r.stdout.toString(), "refuse " + reason + "\n");
     return undefined;
   };
+  const pins = { definition: pin, election };
   const earlier = item(prefixes, 0);
   const later = item(prefixes, 2);
   const head = (size: number) => ({
@@ -53,6 +55,7 @@ for (const example of ["extension", "shortening", "uncited", "wrong-signer"]) {
   });
   if (example === "wrong-signer") {
     run(later, "review-schedule", "amend.signature");
+    await assert.rejects(prepareVotingClose(pins, later), { message: "amend.signature" });
     continue;
   }
   const ballots = itemsOf(fieldsOf(run(later, "verify-admissions"))["ballots"]).map(fieldsOf);
@@ -109,10 +112,16 @@ for (const example of ["extension", "shortening", "uncited", "wrong-signer"]) {
     } finally {
       rmSync(dir, { force: true, recursive: true });
     }
+    await assert.rejects(prepareVotingClose(pins, item(prefixes, 3)), {
+      message: "class.unsupported",
+    });
     run(item(prefixes, 3), "review-schedule", "class.unsupported"); // a further contest change
     run(later, "review-schedule", "row.body-digest", "00".repeat(32));
-  } else run(later, "review-schedule", "class.unsupported");
+  } else {
+    run(later, "review-schedule", "class.unsupported");
+    await assert.rejects(prepareVotingClose(pins, later), { message: "class.unsupported" });
+  }
 }
 console.log(
-  "Verified the original and extended hours on both sides of the amendment; scheduled intake stays closed to amended histories.",
+  "Verified the original and extended hours. The ordinary window check refuses the amended head, and close preparation accepts only the authorized extension.",
 );

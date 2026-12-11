@@ -74,6 +74,18 @@ function label(value: unknown): value is string {
 function count(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 256;
 }
+/** Choose the download suffix from the verified record returned by the service. */
+export function operationFilename(
+  action: Operation["action"],
+  bytes: Uint8Array,
+): string | undefined {
+  const format = String.fromCharCode(...bytes.subarray(0, 4));
+  if (action === "replace") return format === "SVA1" ? "admissions.sva" : undefined;
+  if (format === "SVT1") return "record.svt";
+  if (format === "SVX1") return "record.svx";
+  return undefined;
+}
+
 export function isOperation(value: unknown): value is Operation {
   if (
     !fields(

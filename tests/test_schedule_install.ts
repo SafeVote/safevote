@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAdmissionSigner, checkAdmissionSigner } from "../remote/format2/admission-signer.ts";
 import type { ActivationPin, CustodyBinding } from "../remote/format2/custody-dispatch.ts";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import {
   activateSQLiteWindow,
@@ -16,11 +17,12 @@ import {
 } from "../remote/format2/store.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
-import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
+import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import {
   frame,
   operatorField,
+  operationReport,
   verifiedWindowHead,
   checkSchedule,
   proposeSchedule,
@@ -30,16 +32,20 @@ import { checkedCheckpointKeys } from "../remote/format2/witness-signer.ts";
 import { readNote, signedMessage } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
-import { item } from "./helpers.ts";
+import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { checkScheduleClock } from "./schedule-clock-recovery.ts";
 
 const fields = parseDefinitionLines(
-  execFileSync(process.execPath, ["tests/generate-views.ts", "--schedule-example", "install"], {
-    encoding: "utf8",
-    maxBuffer: 8 << 20,
-  }),
+  execFileSync(
+    process.execPath,
+    ["tests/generate-views.ts", "--schedule-example", "install-close"],
+    {
+      encoding: "utf8",
+      maxBuffer: 8 << 20,
+    },
+  ),
 );
-const { pin, election, prefixes, view } = amendedFixture(fields);
+const { pin, election, prefixes, view } = amendedFixture(fields.slice(0, 64));
 const pins = { definition: pin, election };
 const before = item(prefixes, 0);
 const after = item(prefixes, 1);
@@ -390,20 +396,107 @@ try {
     poll = await open();
     assert.deepEqual((await poll.store.freeze(latest)).history, latest.history);
     assert.equal((await poll.store.state()).frozen, true);
-    assert(poll.store.bindClose);
-    const ledger = openSqliteCloseCustody(join(folder, "close.sqlite"), pins, poll.authority, true);
-    try {
-      await assert.rejects(poll.store.bindClose(latest, ledger), { message: "class.unsupported" });
-      assert.equal(poll.authority.closeBinding(), null);
-    } finally {
-      ledger.close();
-    }
     assert.deepEqual(calls, [origin, name, origin, name]);
   } finally {
     poll.close();
   }
+
+  const backend = {
+    writer,
+    open: (_pins: typeof pins, history: Buffer, binding: CustodyBinding) =>
+      create(history, binding),
+    reopen: (_pins: typeof pins, binding: CustodyBinding) => create(undefined, binding),
+  };
+  const resume = () =>
+    openPollRecording(
+      folder,
+      pins,
+      before,
+      backend,
+      true,
+      item(fields, 72).toString("hex"),
+      item(fields, 73).toString("hex"),
+      keys,
+    );
+  let hosted = await resume();
+  try {
+    const latest = await hosted.store.state();
+    assert(latest.frozen);
+    assert.deepEqual(latest.history, item(prefixes, 2));
+    const invoked: string[] = [];
+    function signedRow(stage: string, offset: number) {
+      assert(keysEnabled, "unexpected fresh signature on restart");
+      invoked.push(stage);
+      return { entry: item(fields, offset), body: item(fields, offset + 1) };
+    }
+    const ops = {
+      voting: () => signedRow("voting", 64),
+      canvass: () => signedRow("canvass", 66),
+      count() {
+        currentNote = readNote(item(fields, 71));
+        return signedRow("count", 69);
+      },
+    };
+    const verify = (command: string, packet: Buffer) => {
+      const reply = runPublicVerifier(
+        ".lake/build/bin/safevote",
+        [command, "test", pin, election],
+        packet,
+        1 << 20,
+      );
+      if (reply.error) throw reply.error;
+      assert.equal(reply.status, 0, reply.stdout.toString() + reply.stderr.toString());
+      return fieldsOf(parse(reply.stdout.toString()));
+    };
+    keysEnabled = true;
+    currentNote = readNote(item(fields, 68));
+    const result = await hosted.finish(latest, ops);
+    const { closed } = result;
+    assert.equal(closed.toString("ascii", 0, 4), "SVC1");
+    const reviewed = verify("verify-amended-canvass", closed);
+    assert.equal(reviewed["size"], 12);
+    assert.equal(reviewed["votingRoot"], latest.root);
+    assert.deepEqual(
+      itemsOf(reviewed["selected"])
+        .map((value) => {
+          const row = fieldsOf(value);
+          return [row["position"], row["state"], row["parts"]];
+        })
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
+      [
+        [7, 0, ["city"]],
+        [9, 1, ["city"]],
+      ],
+    );
+    assert.equal(result.tally.toString("ascii", 0, 4), "SVX1");
+    assert.deepEqual(await operationReport(pins, latest, result.tally), {
+      counted: 2,
+      totals: [2, 0],
+    });
+    await assert.rejects(operationReport(pins, head, result.tally), { message: "stale-head" });
+    const report = verify("verify-amended-tally", result.tally);
+    assert.equal(report["canvassRoot"], reviewed["canvassRoot"]);
+    assert.equal(report["size"], 13);
+    assert.equal(report["counted"], 2);
+    assert.deepEqual(report["contests"], [
+      {
+        id: "city",
+        unknown: [],
+        groups: [{ cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: [2, 0] }],
+      },
+    ]);
+    assert.deepEqual(invoked, ["voting", "canvass", "count"]);
+    assert.deepEqual(calls, [origin, name, origin, name, origin, name, origin, name]);
+    keysEnabled = false;
+    hosted.close();
+    hosted = await resume();
+    assert.deepEqual(await hosted.finish(latest, ops), result);
+    assert.deepEqual(invoked, ["voting", "canvass", "count"]);
+  } finally {
+    hosted.close();
+  }
   console.log(
-    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and recovered the exact guarded freeze across the retained-marker outage at cutoff.",
+    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and reproduced the signed amended canvass and tally after restarting the frozen poll.",
   );
 } finally {
   await finish();

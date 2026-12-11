@@ -27,18 +27,37 @@ inductive Rows (v : AmendedCanvass.Checked mode pin code base) :
       (tail : Rows v (TallyLog.advance state r) rs outs) :
       Rows v state (r::rs) (Tally.result ok.auth.signed.body ok.auth.unknown :: outs)
 
+def row (v : AmendedCanvass.Checked mode pin code base) (state : Sig.Keccak.Shake256)
+    (r : TallyLog.Row) : Check (Verified v state r) := do
+  let auth ← Tally.authenticate _ v.valid code state r
+  let b := auth.signed.body
+  let grouped ← AmendedSum.verify v b.contestId (b.groups.map CountRow.Group.group)
+  let opened ← Tally.groups (parameters v) grouped.contest.shape 0 b.groups grouped.outputs
+  return ⟨auth,grouped,opened.down⟩
+
 private def walk (v : AmendedCanvass.Checked mode pin code base) (state : Sig.Keccak.Shake256)
     (rows : List TallyLog.Row) : Check { results // Rows v state rows results } :=
   match rows with
   | [] => .ok ⟨[],.nil⟩
   | r :: rs => do
-    let auth ← Tally.authenticate _ v.valid code state r
-    let b := auth.signed.body
-    let grouped ← AmendedSum.verify v b.contestId (b.groups.map CountRow.Group.group)
-    let opened ← Tally.groups (parameters v) grouped.contest.shape 0 b.groups grouped.outputs
+    let ok ← row v state r
     let rest ← walk v (TallyLog.advance state r) rs
-    return ⟨Tally.result b auth.unknown :: rest.val,
-      .cons ⟨auth,grouped,opened.down⟩ rest.property⟩
+    return ⟨Tally.result ok.auth.signed.body ok.auth.unknown :: rest.val,
+      .cons ok rest.property⟩
+
+structure Candidate (v : AmendedCanvass.Checked mode pin code base) (rs : List TallyLog.Row) where
+  results : List Tally.Result
+  checked : Rows v (TallyLog.startWith v.schedule.canvass) rs results
+  covered : TallyLog.Coverage (Tally.declared v.audit.timeline.view.current.checked)
+    (results.map Tally.Result.contest)
+
+def candidate (v : AmendedCanvass.Checked mode pin code base) (rs : List TallyLog.Row) :
+    Check (Candidate v rs) := do
+  let d := v.audit.timeline.view.current.checked
+  require (rs.length == d.election.contests.length) "tally.rows"
+  let outputs ← walk v (TallyLog.startWith v.schedule.canvass) rs
+  let complete ← TallyLog.coverage (Tally.declared d) (outputs.val.map Tally.Result.contest)
+  return ⟨outputs.val,outputs.property,complete.down⟩
 
 structure Checked (v : AmendedCanvass.Checked mode pin code base) (x : TallyLog.Input) where
   anchored : TallyLog.AnchoredWith v.audit.timeline.start.checked.election.authorities.trust
@@ -52,11 +71,8 @@ def verify (v : AmendedCanvass.Checked mode pin code base) (x : TallyLog.Input) 
     Check (Checked v x) := do
   let anchored ← TallyLog.anchorWith v.audit.timeline.start.checked.election.authorities.trust
     base.lifecycle x
-  let d := v.audit.timeline.view.current.checked
-  require (x.rows.length == d.election.contests.length) "tally.rows"
-  let outputs ← walk v (TallyLog.startWith v.schedule.canvass) x.rows
-  let complete ← TallyLog.coverage (Tally.declared d) (outputs.val.map Tally.Result.contest)
-  return ⟨anchored,outputs.val,outputs.property,complete.down⟩
+  let c ← candidate v x.rows
+  return ⟨anchored,c.results,c.checked,c.covered⟩
 
 theorem Checked.extends_prefix {v : AmendedCanvass.Checked mode pin code base} {suffix : TallyLog.Input}
     (a : Checked v suffix) :

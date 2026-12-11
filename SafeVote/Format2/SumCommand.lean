@@ -15,12 +15,12 @@ def limit : Operation → Nat
   | .finish => 4 + 2 * TallyWire.maxBytes
   | _ => TallyWire.maxBytes
 
-private def rehearse {pin code : Digest} (e : Closed pin code) (id : Token) : Check String := do
-  let p ← prepare e id
-  let params := Tally.parameters e.verified
-  let answers ← p.checked.outputs.zipIdx.mapM fun (cs,i) =>
-    TestGuardian.produce code params.canvassRoot p.checked.contest.shape i params.keys cs
-  finish e id p answers
+private def rehearse {pin code : Digest} (e : Source pin code) (id : Token) : Check String := do
+  let p ← e.prepare id
+  let params := e.parameters
+  let answers ← p.val.outputs.zipIdx.mapM fun (cs,i) =>
+    TestGuardian.produce code params.canvassRoot p.val.shape i params.keys cs
+  e.finish id p answers
 
 def check (op : Operation) (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
@@ -28,20 +28,20 @@ def check (op : Operation) (mode : UInt32) (definition election input : Bytes) :
   let code ← DefinitionReport.digest election
   match op with
   | .prepare =>
-    let e ← SumProducer.read pin code input
-    let contests ← (Tally.declared e.definition).mapM (request e)
-    return report e "contests" (toJson contests)
+    let e ← Source.read pin code input
+    let contests ← e.ids.mapM e.request
+    return e.report "contests" (toJson contests)
   | .finish =>
     let (closed,raw) ← TallyReport.pair TallyWire.maxBytes input
     let answers ← responses raw
-    let e ← SumProducer.read pin code closed
-    require (answers.map Prod.fst == Tally.declared e.definition) "tally.rows"
+    let e ← Source.read pin code closed
+    require (answers.map Prod.fst == e.ids) "tally.rows"
     let rows ← answers.mapM fun (id,ss) => do
-      finish e id (← prepare e id) ss
-    return report e "statements" (toJson rows)
+      e.finish id (← e.prepare id) ss
+    return e.report "statements" (toJson rows)
   | .rehearse =>
-    let e ← SumProducer.read pin code input
-    let rows ← (Tally.declared e.definition).mapM (rehearse e)
-    return report e "statements" (toJson rows)
+    let e ← Source.read pin code input
+    let rows ← e.ids.mapM (rehearse e)
+    return e.report "statements" (toJson rows)
 
 end SafeVote.Format2.SumCommand

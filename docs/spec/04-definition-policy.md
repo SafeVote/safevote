@@ -63,8 +63,7 @@ checks. Scheduled setup requires
 bound reserves the rehearsal interval and the upper bound keeps every
 second exact in the host. No civil date or time zone is inferred.
 
-The [test admission window](submission-wire.md#verify-the-admission-window)
-supports scheduled polls only while the locked definition remains unchanged.
+For a scheduled poll the [ordinary window reader](submission-wire.md#verify-the-admission-window) checks the locked definition. A guarded recorder can also install and separately activate one [co-signed closing-time extension](schedule-amendments.md). It then admits ballots until the revised cutoff and can finish an amended canvass and tally under the original election pins.
 A manual poll can include definition amendments only while every version
 keeps the manual interval. A credential reissue does not amend a definition.
 These limits apply to this recording path independently of the proposed

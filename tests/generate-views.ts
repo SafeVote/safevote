@@ -108,7 +108,9 @@ const recordingStages = options.length === 1 && options[0] === "--recording-stag
 const hoursExample = options.length === 2 && options[0] === "--schedule-example";
 if (hoursExample)
   assert(
-    ["extension", "shortening", "uncited", "wrong-signer", "install"].includes(options[1] ?? ""),
+    ["extension", "shortening", "uncited", "wrong-signer", "install", "install-close"].includes(
+      options[1] ?? "",
+    ),
   );
 const amendedAudit =
   hoursExample ||
@@ -699,7 +701,9 @@ function note(entries: Uint8Array[]) {
           (w, i) =>
             makeComposite(
               text,
-              hoursExample && options[1] === "install" ? time : time + i + 1,
+              hoursExample && (options[1] === "install" || options[1] === "install-close")
+                ? time
+                : time + i + 1,
               w.name,
               w.row.sign,
             ).line,
@@ -1694,6 +1698,43 @@ if (amendments) {
       note([...before, west2.entry, change.entry]), // 63 new credential used before reissue
     ];
     assert.equal(fields.length, 64);
+    if (hoursExample && options[1] === "install-close") {
+      const fixture = amendedFixture(fields.map((b) => Buffer.from(b)));
+      const pins = { definition: fixture.pin, election: fixture.election };
+      const frozen = before.slice(0, -1);
+      assert.equal(frozen.at(-1), east1.entry);
+      const voting = close("voting", frozen, []);
+      const canvass = close("canvass", [...frozen, voting.entry], []);
+      const closedEntries = [...frozen, voting.entry, canvass.entry];
+      const signed = note(closedEntries);
+      const closedPacket = await checkClose(
+        pins,
+        item(fixture.prefixes, 2),
+        voting,
+        canvass,
+        signed,
+      );
+      const { statement, counted } = prepareCount(pins, closedPacket);
+      assert.equal(counted, 2);
+      const unsigned = decode(limits, statement);
+      assert(unsigned.ok && isArray(unsigned.value));
+      const count = row(
+        "count-row",
+        [...unsigned.value],
+        unsigned.value.slice(0, 2),
+        authority.record,
+        hk,
+      );
+      fields.push(
+        ...pairBytes(voting),
+        ...pairBytes(canvass),
+        signed,
+        ...pairBytes(count),
+        note([...closedEntries, count.entry]),
+        sha256(witness.record.pk),
+        sha256(authority.record.pk),
+      );
+    }
     if (amendedClose) {
       // §8.1 includes the exact new definition after each amendment,
       // even when that change voids a part hashed earlier in the stream.

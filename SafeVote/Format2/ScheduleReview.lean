@@ -24,6 +24,15 @@ def closingExtension (before after : Cbor.Value) (evidence : Option DefinitionAm
   let some cited := evidence | throw "class.unsupported"
   return (opens, oldClose, newClose, cited)
 
+/-- The hosted close and its organizer report support one authenticated, cited
+    closing-time extension from the originally locked definition. -/
+def singleExtension {pin code : Digest} {x : AdmissionWire.Input} {closed : Bool}
+    (v : AdmissionReport.Checked .test pin code x closed) : Check Unit := do
+  let [(raw, _)] := x.rules.changes | throw "class.unsupported"
+  let [change] := v.timeline.view.changes | throw "class.unsupported"
+  let .ok body := DefinitionAmendment.codec.decode ⟨16, headerLimit⟩ raw | throw "invalid-wire"
+  let _ ← closingExtension change.before change.after body.evidence
+
 private def extension (change : DefinitionTimeline.Change) (raw : Bytes) : Check Json := do
   -- AdmissionReport already authenticated this body in log order under the locked keys.
   let .ok body := DefinitionAmendment.codec.decode ⟨16, headerLimit⟩ raw | throw "invalid-wire"

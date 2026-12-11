@@ -10,6 +10,7 @@ import {
   isOperation,
   isResult,
   operationConflict,
+  operationFilename,
   type Ports,
   type State,
 } from "./logic/operation.ts";
@@ -76,12 +77,14 @@ const submit: Ports["submit"] = async ({
   throw Error("invalid-response");
 };
 function download(action: "finish" | "replace", bytes: Uint8Array) {
+  const filename = operationFilename(action, bytes);
+  if (!filename) return;
   const url = URL.createObjectURL(
     new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = action === "finish" ? "record.svt" : "admissions.sva";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

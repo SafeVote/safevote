@@ -197,9 +197,7 @@ With `--private`, a verified source also contains `firstDifference` (a zero-base
 
 ## Check the organizer’s approved record
 
-Run `.lake/build/bin/safevote verify-operation test PIN CODE < packet.svt`.
-[Lean](../../SafeVote/Format2/Disposition.lean) runs the same complete replay
-as `verify-disposition`. Its compact answer contains the voting close’s
+Run `.lake/build/bin/safevote verify-operation test PIN CODE < record.svt`. For a poll with one cited closing-time extension, supply `record.svx` under the original pins. Lean verifies the ordinary or amended tally from its signed evidence and checks that the amendment changed only the closing time and definition lineage. The compact answer contains the voting close’s
 authenticated pre-close `size` and `root`, the number of `counted` ballots and
 `totals` in canonical Yes, No order. These are the entries that existed at
 the instant the operator approved the freeze. The full tally includes more
@@ -245,11 +243,11 @@ intake and witness times after a successful comparison.
 
 ## Produce integer results locally
 
-These native commands are for synthetic elections. Supply `test PIN CODE` after each name, with independent definition and election digests as lowercase hex. An input close is an SVT1 packet with zero count rows and the exact witnessed canvass note repeated in the final checkpoint field. The reader checks the ceremony, roll, ballots, decisions and both closes under those pins. Any other suffix is refused.
+These native commands are for synthetic elections. Supply `test PIN CODE` after each name, with independent definition and election digests as lowercase hex. An ordinary input close is an SVT1 packet with zero count rows and the exact witnessed canvass note repeated in the final checkpoint field. An amended input close is an SVC1 packet. Lean checks the ceremony, roll, ballots, decisions and both closes under the original pins. For SVC1 it derives surviving contributions and contest order from the authenticated amendments.
 
 1. `prepare-sum` reads the close from standard input. Each contest pools its occupied cells in definition and category order. An empty contest has no groups. Each group reports its ballot count and encrypted columns as pairs of fixed-width hexadecimal coordinates. The response includes the counted ballot count and the root inside the canvass close. Guardians must independently validate the election, root and products.
 2. `finish-sum` takes a four-byte big-endian close length, the complete close, then canonical CBOR through EOF. Both sections have a 16 MiB limit. The CBOR is a list of pairs `[contestId, groups]` in definition order. Each group is the list of guardian shares from the count-row codec. Supply an empty group list for an empty contest. No totals, voter choices, selected positions or ciphertexts are accepted as inputs to this step.
-3. Lean recomputes the products, checks the opening proofs and searches the allowed public totals. The producer limits each group to 524,288 candidate comparisons across all columns. The response contains base64 CBOR `statements` in definition order, each with contest ID, sum path, groups and empty optional fingerprints. Each statement still needs the prescribed record signatures, inclusion in a witnessed suffix and independent `verify-tally` replay.
+3. Lean recomputes the products, checks the opening proofs and searches the allowed public totals. The producer limits each group to 524,288 candidate comparisons across all columns. The response contains base64 CBOR `statements` in definition order, each with contest ID, sum path, groups and empty optional fingerprints. Each statement still needs the prescribed record signatures, inclusion in a witnessed suffix and independent replay with `verify-tally` for SVT1 or `verify-amended-tally` for SVX1.
 
 `rehearse-sum` accepts the same close as `prepare-sum`. It uses the two **public synthetic** guardian shares only for the matching fixture keys. These examples have no ballot secrecy. The separate `finish-sum` command never generates missing answers. Run `make verify-tally` for signed vectors, zero turnout, multiple contests, a bad proof, misplaced responses and inconsistent history.
 
@@ -265,13 +263,13 @@ The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host ad
 | `prepare-enrolled-canvass-close` | Raw SHA-256 digest of the canvass record key, framed SVA1 history, signed voting row | `statement` |
 | `propose-close` | Same history, both signed close rows in order | `checkpoint` |
 | `check-close` | Same history, both signed rows, signed note | `closed` |
-| `check-count-prefix` | Closed SVT1, signed count rows starting at the first declared contest | `statements` |
-| `propose-count` | Closed SVT1, one or more signed count rows | `checkpoint` |
-| `check-count` | Closed SVT1, signed final note, one or more signed count rows | `tally` |
+| `check-count-prefix` | Closed SVT1 or SVC1, signed count rows starting at the first declared contest | `statements` |
+| `propose-count` | Closed SVT1 or SVC1, one or more signed count rows | `checkpoint` |
+| `check-count` | Closed SVT1 or SVC1, signed final note, one or more signed count rows | `tally` |
 
 The [supervised voting signer](../recovery.md#voting-signature-rehearsal) uses `prepare-enrolled-voting-close` before taking a signing grant. Lean verifies the history under both pins. It requires a voting threshold of one and the digest of the record key at index zero of the witness roster. The digest covers the entire public record key. A different key or threshold returns `row.signature`. Success gives exactly the ordinary voting statement. The [canvass signer](../../remote/format2/canvass-signer.ts) uses `prepare-enrolled-canvass-close` with the acknowledged voting row. Lean applies the same threshold and index rule to the canvass roster, verifies the signed voting row and derives the ordinary canvass statement. Both signers check their returned signatures against the frozen history before saving a reply.
 
-The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. This producer supports automatic acceptance, no intervening decisions, no definition changes or older drafts and no optional fingerprints on the two closes. Credential reissues are supported. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each SVA1 and SVT1 is independently limited to 16 MiB.
+The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. The producer requires automatic acceptance, no intervening decisions, no older drafts and empty optional fingerprint lists on both closes. It supports credential reissues. With a single signed and cited extension of the closing time, `check-close` returns SVC1 with the original ballots, amendment evidence and signed close rows. `check-count` then returns SVX1. For unchanged definitions both commands return ordinary SVT1. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each admission, closed and final packet is independently limited to 16 MiB.
 
 `check-count-prefix` authenticates a nonempty run of rows in declaration order, starting the fingerprint stream at the verified close. It checks the entry projection, signatures, group products and openings. The decoded `statements` field is the concatenation of the unsigned canonical CBOR statements, each with its four-byte big-endian length. For N returned rows, compare the entire value with the first N framed statements from `finish-sum` or `rehearse-sum`. Exclude the journal context, stage name and outer length. Preserve the exact signed entries and bodies separately because two signatures can authenticate the same statement. A prefix can omit trailing contests. Only `propose-count` checks the complete batch for a checkpoint.
 
@@ -281,7 +279,7 @@ The operator checks the signatures, products and contest coverage before proposi
 
 `safevote check-count-stream test PIN CODE` keeps one [Lean session](../../SafeVote/Format2/CountSession.lean) for an ordered count. The [native protocol](../../SafeVote/Format2/CountStream.lean) uses binary fields on standard input and one flushed UTF-8 line per reply on standard output. Each input field starts with its four-byte unsigned big-endian length. A single LF terminates each reply.
 
-1. Send the witnessed closed SVT1 as one field. Wait for `ready`. Lean checks the pins and close and records the existing log entry IDs.
+1. Send the witnessed closed SVT1 or SVC1 as one field. Wait for `ready`. Lean checks the pins and close and records the existing log entry IDs.
 2. Send one signed count entry and its body as two fields. Wait for `{"statement":"…"}`. Decode the standard base64 value and compare its bytes with the exact unsigned statement for this contest. The value contains no length word. Repeat in declaration order, including contests with no votes.
 3. Close standard input after the last pair. Require `done`, EOF on standard output and exit status 0. A refusal prints `refuse CODE` and exits with status 1. Discard the session on any failure.
 

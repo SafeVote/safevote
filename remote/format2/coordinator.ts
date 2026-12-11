@@ -488,6 +488,7 @@ function openView(
         retainClock,
         boundary,
         custody.reservationId,
+        installed,
       );
     }
 
@@ -568,7 +569,7 @@ function openView(
     ...(custody &&
       prefix &&
       retainClock &&
-      recorderClose(pins, primary, custody.binding, prefix, retainClock)),
+      recorderClose(pins, primary, custody.binding, prefix, retainClock, installed)),
     ...(custody &&
       custodyRetention((copy, clock, check) => {
         if (retainClock) throw Error("already-retained");

@@ -1,4 +1,4 @@
-import SafeVote.Format2.TallyReport
+import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.DefinitionReport
 
 /-! # Produce public integer tally statements from a verified close
@@ -33,27 +33,84 @@ structure Prepared (e : Closed pin code) (id : Token) where
   groups : List Group
   checked : SumInput.Checked e.verified id groups
 
-def prepare (e : Closed pin code) (id : Token) : Check (Prepared e id) := do
-  let inputs ← SumInput.collect e.verified id
-  let order := ranks e.definition.election.units
+private def pooled (units : List Token) (inputs : List SumInput.Contribution) :=
+  let order := ranks units
   let cells := (inputs.map SumInput.Contribution.cell).eraseDups.mergeSort
     (fun a b => decide (before order a b))
-  let groups := if inputs.isEmpty then [] else [Group.mk cells inputs.length]
+  if inputs.isEmpty then [] else [Group.mk cells inputs.length]
+
+def prepare (e : Closed pin code) (id : Token) : Check (Prepared e id) := do
+  let inputs ← SumInput.collect e.verified id
+  let groups := pooled e.definition.election.units inputs
   let checked ← SumInput.verify e.verified id groups
   return ⟨groups,checked⟩
+
+/-- Both input formats authenticate the original lock before deriving the
+    contribution set. An amended canvass selects surviving signed parts. -/
+inductive Source (pin code : Digest) where
+  | ordinary (closed : Closed pin code)
+  | amended {base : AmendedCanvass.Input} (closed : AmendedCanvass.Checked .test pin code base)
+
+def isAmended (input : Bytes) := input.extract 0 4 == "SVC1".toUTF8
+
+def Source.read (pin code : Digest) (input : Bytes) : Check (Source pin code) := do
+  if isAmended input then
+    return .amended (← AmendedCanvass.verify .test pin code (← AmendedCanvass.read input))
+  return .ordinary (← SumProducer.read pin code input)
+
+def Source.ids : Source pin code → List Token
+  | .ordinary e => Tally.declared e.definition
+  | .amended v => Tally.declared v.audit.timeline.view.current.checked
+
+def Source.authorities : Source pin code → Authorities.Block
+  | .ordinary e => e.definition.election.authorities
+  | .amended v => v.audit.timeline.start.checked.election.authorities
+
+def Source.parameters : Source pin code → Tally.Parameters
+  | .ordinary e => Tally.parameters e.verified
+  | .amended v => AmendedTally.parameters v
+
+def Source.counted : Source pin code → Nat
+  | .ordinary e => e.verified.counted.length
+  | .amended v => v.selected.length
+
+structure Columns where
+  shape : ContestShape
+  groups : List Group
+  outputs : List (List Cipher)
+
+/-- Retain the verified partition and products for the exact election and contest. -/
+def Source.VerifiedColumns (s : Source pin code) (id : Token) (p : Columns) : Prop :=
+  match s with
+  | .ordinary e => ∃ checked : SumInput.Checked e.verified id p.groups,
+      checked.contest.shape = p.shape ∧ checked.outputs = p.outputs
+  | .amended v => ∃ checked : AmendedSum.Checked v id p.groups,
+      checked.contest.shape = p.shape ∧ checked.outputs = p.outputs
+
+def Source.prepare (s : Source pin code) (id : Token) :
+    Check {p : Columns // s.VerifiedColumns id p} :=
+  match s with
+  | .ordinary e => do
+    let p ← SumProducer.prepare e id
+    return ⟨⟨p.checked.contest.shape,p.groups,p.checked.outputs⟩,p.checked,rfl,rfl⟩
+  | .amended v => do
+    let cs ← AmendedSum.collect v id v.selected (fun _ h => h)
+    let groups := pooled (AmendedSum.election v).units cs.inputs
+    let checked ← AmendedSum.verify v id groups
+    return ⟨⟨checked.contest.shape,groups,checked.outputs⟩,checked,rfl,rfl⟩
 
 private def pair (c : Cipher) : Json :=
   toJson [Hash.Sha256.Hex.encode (point c.a),Hash.Sha256.Hex.encode (point c.b)]
 
-def request (e : Closed pin code) (id : Token) : Check Json := do
-  let p ← prepare e id
-  let groups := (p.groups.zip p.checked.outputs).map fun (g,cs) =>
+def Source.request (e : Source pin code) (id : Token) : Check Json := do
+  let p ← e.prepare id
+  let groups := (p.val.groups.zip p.val.outputs).map fun (g,cs) =>
     Json.mkObj [("ballots", toJson g.ballots), ("columns", toJson (cs.map pair))]
   return Json.mkObj [("id",toJson id.val),("groups",toJson groups)]
 
-def report (e : Closed pin code) (name : String) (payload : Json) : String :=
-  (Json.mkObj [("canvassRoot", toJson (Hash.Sha256.Hex.encode e.verified.canvass.body.root.val)),
-    ("counted", toJson e.verified.counted.length), (name,payload)]).compress
+def Source.report (e : Source pin code) (name : String) (payload : Json) : String :=
+  (Json.mkObj [("canvassRoot", toJson (Hash.Sha256.Hex.encode e.parameters.canvassRoot.val)),
+    ("counted", toJson e.counted), (name,payload)]).compress
 
 abbrev Responses := List (Token × List (List CountRow.Share))
 
@@ -115,13 +172,21 @@ def openGroups (p : Tally.Parameters) (shape : ContestShape)
     throw "encoding.shape"
   | _,_,_ => .error "tally.group"
 
-def finish (e : Closed pin code) (id : Token) (p : Prepared e id)
+def Source.finish (e : Source pin code) (id : Token) (p : {p : Columns // e.VerifiedColumns id p})
     (answers : List (List CountRow.Share)) : Check String := do
-  let checked ← openGroups (Tally.parameters e.verified) p.checked.contest.shape 0
-    p.groups p.checked.outputs answers
+  let checked ← openGroups e.parameters p.val.shape 0
+    p.val.groups p.val.outputs answers
   let raw := Cbor.encode (.array (CountRow.unsigned id checked.rows []))
   require (raw.size ≤ TallyWire.maxBytes) "limits.exceeded"
   let some encoded := String.fromUTF8? (Log.base64 raw) | throw "invalid-wire"
   return encoded
+
+def request (e : Closed pin code) := Source.request (.ordinary e)
+
+def report (e : Closed pin code) := Source.report (.ordinary e)
+
+def finish (e : Closed pin code) (id : Token) (p : Prepared e id) :=
+  Source.finish (.ordinary e) id
+    ⟨⟨p.checked.contest.shape,p.groups,p.checked.outputs⟩,p.checked,rfl,rfl⟩
 
 end SafeVote.Format2.SumProducer

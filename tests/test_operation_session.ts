@@ -6,9 +6,16 @@ import {
   isOperation,
   isResult,
   operationConflict,
+  operationFilename,
   type State,
   type Ports,
 } from "../remote/organizer/logic/operation.ts";
+
+assert.equal(operationFilename("replace", Buffer.from("SVA1")), "admissions.sva");
+assert.equal(operationFilename("finish", Buffer.from("SVT1")), "record.svt");
+assert.equal(operationFilename("finish", Buffer.from("SVX1")), "record.svx");
+assert.equal(operationFilename("finish", Buffer.from("SVA1")), undefined);
+assert.equal(operationFilename("finish", Buffer.from("SVX")), undefined);
 
 const replace: Operation = {
   action: "replace",

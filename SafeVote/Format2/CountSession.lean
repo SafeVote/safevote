@@ -105,4 +105,52 @@ theorem State.coverage (s : State pin code) (full : complete s = true) :
   have h := of_decide_eq_true full
   exact (s.orderedPrefix h.1).coverage h.2
 
+/-- An amended stream authenticates each row against the prior fingerprint,
+    in final contest order, while retaining the row IDs of the original log. -/
+structure Amended (pin code : Digest) where
+  private mk ::
+  base : AmendedCanvass.Input
+  closed : AmendedCanvass.Checked .test pin code base
+  remaining : List Cbor.Token
+  stream : Sig.Keccak.Shake256
+  seen : Std.TreeSet Nat
+
+def Amended.start {base : AmendedCanvass.Input} (v : AmendedCanvass.Checked .test pin code base) :
+    Check (Amended pin code) := do
+  let ids := Tally.declared v.audit.timeline.view.current.checked
+  require (!ids.isEmpty && ids.length ≤ 256) "limits.exceeded"
+  let seen ← (entries base.lifecycle []).foldlM remember ∅
+  return ⟨base,v,ids,TallyLog.startWith v.schedule.canvass,seen⟩
+
+def Amended.step (s : Amended pin code) (r : TallyLog.Row) : Check (Amended pin code × Bytes) := do
+  let id :: tail := s.remaining | throw "tally.rows"
+  let seen ← remember s.seen r.raw
+  let ok ← AmendedTally.row s.closed s.stream r
+  require (ok.auth.signed.body.contestId == id) "tally.rows"
+  return ({s with remaining := tail, stream := TallyLog.advance s.stream r, seen},
+    Cbor.encode (.array (CountRow.statement ok.auth.signed.body)))
+
+inductive Session (pin code : Digest) where
+  | ordinary (s : State pin code)
+  | amended (s : Amended pin code)
+
+def Session.start (pin code : Digest) (closed : Bytes) : Check (Session pin code) := do
+  if SumProducer.isAmended closed then
+    let v ← AmendedCanvass.verify .test pin code (← AmendedCanvass.read closed)
+    return .amended (← Amended.start v)
+  return .ordinary (← CountSession.start pin code closed)
+
+def Session.step (s : Session pin code) (r : TallyLog.Row) : Check (Session pin code × Bytes) := do
+  match s with
+  | .ordinary st =>
+    let (next, raw) ← CountSession.step st r
+    return (.ordinary next, raw)
+  | .amended st =>
+    let (next, raw) ← st.step r
+    return (.amended next, raw)
+
+def Session.complete : Session pin code → Bool
+  | .ordinary s => CountSession.complete s
+  | .amended s => s.remaining.isEmpty
+
 end SafeVote.Format2.CountSession

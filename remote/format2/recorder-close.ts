@@ -16,7 +16,13 @@ import { prepareCanvass, prepareClosed, prepareGuardedTally, type Mode } from ".
 import type { Guardians, Operators, Outcome } from "./operator.ts";
 import type { CloseBinding, Persistence, RetainClock, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
-import { verifiedWindowHead, type Head, type Pins } from "./recording.ts";
+import {
+  activeHead,
+  verifiedWindowHead,
+  type ActiveSchedule,
+  type Head,
+  type Pins,
+} from "./recording.ts";
 import { checkWinnerHistory, guardFreeze } from "./reservation-custody.ts";
 
 type RecorderTallyOperators = Omit<Operators, "count"> &
@@ -82,6 +88,7 @@ async function frozenTransactions(
   retain: RetainClock,
   head: Head,
   reservationId: string,
+  installed?: ActiveSchedule,
   ledger?: Pick<Ledger, "id" | "reservationId">,
 ) {
   const { authority, writer } = custody;
@@ -93,7 +100,9 @@ async function frozenTransactions(
   if (!same(saved, head)) throw Error("stale-head");
   const frozen = { ...head, history: Buffer.from(saved.history) };
   const historyDigest = createHash("sha256").update(frozen.history).digest("hex");
-  const checked = await verifiedWindowHead(pins, frozen.history);
+  const checked = installed
+    ? { ...(await activeHead(pins, installed, frozen.history)), window: installed }
+    : await verifiedWindowHead(pins, frozen.history);
   match(same(checked, head));
   function guard() {
     confirm(frozen);
@@ -150,6 +159,7 @@ export async function frozenReader(
   retain: RetainClock,
   head: Head,
   reservationId: string,
+  installed?: ActiveSchedule,
 ): Promise<RecoveryRead> {
   const { locked } = await frozenTransactions(
     pins,
@@ -159,6 +169,7 @@ export async function frozenReader(
     retain,
     head,
     reservationId,
+    installed,
   );
   return (read) => locked(read);
 }
@@ -169,6 +180,7 @@ export function recorderClose(
   custody: CustodyBinding,
   prefix: PrefixStore,
   retain: RetainClock,
+  installed?: ActiveSchedule,
 ): RecorderClose {
   const pins = Object.freeze({ ...trusted });
   const { authority } = custody;
@@ -188,6 +200,7 @@ export function recorderClose(
       retain,
       head,
       reservationId,
+      installed,
       ledger,
     );
     match(ledger.id === id);
@@ -268,11 +281,11 @@ export function recorderClose(
             const { stage, pair } = queued;
             await tx.saveClose(binding, stage, pair);
             await boundary(tx);
-            const installed = (await checkedRows(tx))[stage];
+            const stored = (await checkedRows(tx))[stage];
             match(
-              !!installed &&
-                installed.request.equals(pair.request) &&
-                installed.response.equals(pair.response),
+              !!stored &&
+                stored.request.equals(pair.request) &&
+                stored.response.equals(pair.response),
             );
           }
           match(bindingStatus() === "acknowledged");
