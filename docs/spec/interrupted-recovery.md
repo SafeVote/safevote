@@ -162,6 +162,28 @@ no scheduled cutoff. If an amendment is pending, resolve it first and retry
 freeze at the updated head. A lookup after freeze reads a retained result.
 It cannot call intake again.
 
+### Rehearse one reservation
+
+The [local SQLite rehearsal](../../scripts/rehearse-displacement.ts) takes
+one case on the original writer. Its supervisor supplies authenticated
+registrar and reviewer decisions on the same case digest, a displacement
+finding and a trusted clock. Lean checks that both signed histories are
+prefixes of the retained record and verifies the exact `void-earlier`
+amendment and new credential. Eligibility, consent, the ruling on the
+disputed revision and the independence of the sources remain external.
+
+Under the recorder lock, one transaction spends the approval and saves
+the exact pending request in the independent reservation database. The
+primary commits next. If only the first commit survives, the case stays
+spent and recovery stops. The rehearsal ends before signing. It grants
+no new ballot, handles no successor decision and cannot detect rollback
+of all copies together.
+
+Run `node tests/test_displacement_reservation.ts` after `make poll-cli`.
+The [test](../../tests/test_displacement_reservation.ts) races two callers,
+kills the writer on both sides of the independent commit and checks the
+spent record against a stopped copy after fencing. It uses a manual poll.
+
 ### If the recorder stops during the key change
 
 The [guarded recorder](../recovery.md#guarded-intake-rehearsal) saves the

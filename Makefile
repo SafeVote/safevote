@@ -245,6 +245,7 @@ retention-test: poll-cli
 	node tests/test_custody_identity.ts
 	node tests/test_custody_restart.ts
 	node tests/test_displacement.ts
+	node tests/test_displacement_reservation.ts
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
 	node tests/test_recover_ack.ts

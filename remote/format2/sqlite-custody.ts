@@ -17,6 +17,7 @@ import {
   sameCustody,
   type CustodyAction,
   type CustodyState,
+  type Reservation,
 } from "./reservation-custody.ts";
 
 export interface SQLiteCustody {
@@ -286,6 +287,29 @@ export function readStoppedReservation(db: DatabaseSync, reservationId: string):
   const { state, pin } = decode(stored);
   if (stored.authority_id !== reservationId || pin) throw Error("custody-mismatch");
   return state;
+}
+
+/** For the isolated SQLite rehearsal: spend the reviewed case and reserve
+ * in one transaction on the same attached authority. The caller already
+ * holds the primary lock and must roll back both writes on any error. */
+export function reserveAttached(
+  db: DatabaseSync,
+  id: string,
+  prior: CustodyState,
+  reservation: Reservation,
+): CustodyState {
+  if (!db.isTransaction || !sameCustody(readStoppedReservation(db, id), prior))
+    throw Error("custody-mismatch");
+  const next = advanceCustody(prior, { kind: "reserve", reservation });
+  const saved = db
+    .prepare(
+      `UPDATE reservation.custody SET (${columns})=(${params})
+     WHERE id=1 AND authority_id=? AND checksum=?`,
+    )
+    .run(...values(next, id, null).args, id, values(prior, id, null).checksum);
+  if (saved.changes !== 1 || !sameCustody(readStoppedReservation(db, id), next))
+    throw Error("custody-mismatch");
+  return next;
 }
 
 /** Read the attached reservation under the supervisor's joint transaction. */
