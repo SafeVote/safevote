@@ -238,7 +238,21 @@ async function ordinary() {
     // Neither the mode column nor the schema version alone marks a writable database.
     db.exec("PRAGMA user_version=0");
     await assert.rejects(reopen(file), mismatch);
-    db.exec("PRAGMA user_version=1; ALTER TABLE election DROP COLUMN custody_id");
+    // Restore the pre-custody table. The current table also has a schedule
+    // constraint that refers to custody_id, so it cannot lose that column alone.
+    db.exec(`
+      BEGIN;
+      DROP TABLE close_binding;
+      ALTER TABLE election RENAME TO current_election;
+      CREATE TABLE election (
+        id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
+        high INTEGER NOT NULL CHECK(high >= 0)
+      ) STRICT;
+      INSERT INTO election SELECT id,definition,code,high FROM current_election;
+      DROP TABLE current_election;
+      PRAGMA user_version=1;
+      COMMIT;
+    `);
     await assert.rejects(reopen(file), mismatch);
     db.exec("PRAGMA user_version=0");
     await assert.rejects(reopen(file), mismatch);
