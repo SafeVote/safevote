@@ -140,8 +140,12 @@ def assemble(kit, digest, work):
 def _sandbox():
     if kit_inventory._host()[0] == "Darwin":
         return ["/usr/bin/sandbox-exec", "-p", ANDROID_SANDBOX]
-    if kit_inventory.isolated_linux() and int(Path("/sys/class/net/lo/flags").read_text(), 16) & 1:
-        return []
+    if kit_inventory.isolated_linux():
+        # ip queries this process's network namespace. Mounted sysfs may
+        # still describe the host loopback when only the net namespace changed.
+        active = subprocess.check_output(["ip", "-o", "link", "show", "up", "dev", "lo"])
+        if active.strip():
+            return []
     # A private network namespace starts with loopback down. Gradle needs a
     # local socket for its daemon and file locks, even in offline mode.
     return ["unshare", "--user", "--map-root-user", "--net", "--", "/bin/sh", "-ec",

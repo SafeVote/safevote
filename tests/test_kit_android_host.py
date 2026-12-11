@@ -111,6 +111,20 @@ with socket.socket() as outbound:
         subprocess.run(["/usr/bin/sandbox-exec", "-p", host.ANDROID_SANDBOX,
                         sys.executable, "-Ic", probe], check=True, timeout=10)
 
+    def test_linux_worker_requires_an_active_isolated_loopback(self):
+        with patch.object(host.kit_inventory, "_host", return_value=("Linux", "x86_64")), \
+                patch.object(host.kit_inventory, "isolated_linux") as isolated, \
+                patch.object(subprocess, "check_output") as link:
+            isolated.return_value = False
+            self.assertIn("--net", host._sandbox())
+            link.assert_not_called()
+            isolated.return_value = True
+            link.return_value = b""
+            self.assertIn("--net", host._sandbox())
+            link.return_value = b"1: lo: <LOOPBACK,UP,LOWER_UP>"
+            self.assertEqual(host._sandbox(), [])
+            link.assert_called_with(["ip", "-o", "link", "show", "up", "dev", "lo"])
+
     def test_comparison_runs_after_both_packaging_jobs(self):
         with patch.object(host.subprocess, "run") as run:
             host.run(self.kit, "0" * 64, self.root, True)
