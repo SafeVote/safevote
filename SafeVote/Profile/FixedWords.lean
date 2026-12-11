@@ -120,39 +120,55 @@ theorem power_guards {a e : Nat} (base : a < p) (exponent : e ≤ q) :
   · rw [zero]; decide
   · exact (Nat.log2_lt zero).mpr (Nat.lt_of_le_of_lt exponent q_fits)
 
-/-- Numerical part of the precomputed 4096-bit exponentiation contract
-    with a 256-bit exponent bound. The modulus represents the value in
-    the Montgomery context. Live, separate buffers and a valid context
-    are obligations of the foreign implementation and its caller. -/
-def PowerContract (run : List UInt32 → List UInt32 → List UInt32 → List UInt32) : Prop :=
-  ∀ m a e, m.length = 128 → a.length = 128 → e.length = 8 →
+/-- The modulus represents the value in the Montgomery context. Live,
+    separate buffers and a valid context remain obligations of the foreign
+    implementation and its caller. -/
+private def exponentContract (count : Nat)
+    (run : List UInt32 → List UInt32 → List UInt32 → List UInt32) : Prop :=
+  ∀ m a e, m.length = 128 → a.length = 128 → e.length = count →
     1 < assemble m → assemble m % 2 = 1 → assemble a < assemble m →
-    assemble e < 2 ^ 256 →
+    assemble e < 2 ^ (32 * count) →
     (run m a e).length = 128 ∧ assemble (run m a e) = assemble a ^ assemble e % assemble m
 
+/-- Numerical contract for the scalar path with eight 32-bit exponent words. -/
+def PowerContract (run : List UInt32 → List UInt32 → List UInt32 → List UInt32) : Prop :=
+  exponentContract 8 run
+
+/-- Separate contract for the call with a 4096-bit exponent buffer. The
+    adapter only uses this call for the public readiness cofactor. -/
+def WideExponentContract (run : List UInt32 → List UInt32 → List UInt32 → List UInt32) : Prop :=
+  exponentContract 128 run
+
 set_option exponentiation.threshold 4096 in
+private theorem modulus_fits : p < 2 ^ 4096 := by
+  have h := p_fits
+  rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul] at h
+  exact h
+
+set_option exponentiation.threshold 4096 in
+private theorem power_eq_at {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
+    {count : Nat} (spec : exponentContract count run) {a e : Nat} (base : a < p)
+    (exponent : e < 2 ^ (32 * count)) :
+    run (words p 128) (words a 128) (words e count) = words (power a e) 128 := by
+  have hm := (roundtrip_iff p 128).mpr modulus_fits
+  have ha := (roundtrip_iff a 128).mpr (Nat.lt_trans base modulus_fits)
+  have he := (roundtrip_iff e count).mpr exponent
+  have h := spec (words p 128) (words a 128) (words e count)
+    (length_words ..) (length_words ..) (length_words ..)
+  rw [hm, ha, he] at h
+  obtain ⟨len, eq⟩ := h one_lt_p modulus_bits.2 base exponent
+  have out := words_assemble (run (words p 128) (words a 128) (words e count))
+  rw [eq, len] at out
+  rw [power, Nat.powMod_def]
+  exact out.symm
+
 /-- Any implementation satisfying the numerical contract computes the
     same group power as Lean after these two conversions. This is a
     conditional theorem. It introduces no axiom about a particular library. -/
 theorem power_eq {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
     (spec : PowerContract run) {a e : Nat} (base : a < p) (exponent : e < 2 ^ 256) :
-    run (words p 128) (words a 128) (words e 8) = words (power a e) 128 := by
-  have fits : p < 2 ^ (32 * 128) := by
-    have h := p_fits
-    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul] at h
-    exact h
-  have hm := (roundtrip_iff p 128).mpr fits
-  have ha := (roundtrip_iff a 128).mpr (Nat.lt_trans base fits)
-  have he := (roundtrip_iff e 8).mpr exponent
-  have odd : p % 2 = 1 := modulus_bits.2
-  have h := spec (words p 128) (words a 128) (words e 8)
-    (length_words ..) (length_words ..) (length_words ..)
-  rw [hm, ha, he] at h
-  obtain ⟨len, eq⟩ := h one_lt_p odd base exponent
-  have out := words_assemble (run (words p 128) (words a 128) (words e 8))
-  rw [eq, len] at out
-  rw [power, Nat.powMod_def]
-  exact out.symm
+    run (words p 128) (words a 128) (words e 8) = words (power a e) 128 :=
+  power_eq_at (count := 8) spec base exponent
 
 set_option exponentiation.threshold 4096 in
 /-- Exact reconstruction under the numerical backend contract. This does
@@ -167,6 +183,41 @@ theorem assemble_power {run : List UInt32 → List UInt32 → List UInt32 → Li
     exact Nat.mod_lt _ p_pos
   rw [power_eq spec base (Nat.lt_of_le_of_lt exponent q_fits)]
   exact (roundtrip_iff _ _).mpr (Nat.lt_trans reduced ((roundtrip_iff _ _).mp modulus))
+
+/-! ## Public hash-to-group exponent used by ReadyBase.candidate -/
+
+set_option exponentiation.threshold 4096 in
+theorem cofactor_fits : (p - 1) / q < 2 ^ 4096 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans (Nat.div_le_self _ _) (Nat.sub_le _ _)) modulus_fits
+
+set_option exponentiation.threshold 4096 in
+/-- This exponent takes the wide branch of the adapter. -/
+theorem cofactor_wide : 256 ≤ ((p - 1) / q).log2 := by
+  have lower : 2 ^ 256 ≤ (p - 1) / q := by
+    apply (Nat.le_div_iff_mul_le q_pos).mpr
+    apply Nat.le_sub_one_of_lt
+    calc
+      2 ^ 256 * q ≤ 2 ^ 256 * 2 ^ 256 := Nat.mul_le_mul_left _ (Nat.le_of_lt q_fits)
+      _ = 2 ^ (256 + 256) := (Nat.pow_add ..).symm
+      _ < 2 ^ 4095 := Nat.pow_lt_pow_right (by decide) (by decide)
+      _ ≤ p := modulus_bits.1
+  exact (Nat.le_log2 (Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) lower))).mpr lower
+
+set_option exponentiation.threshold 4096 in
+/-- Only the public cofactor is admitted here, with any reduced base. -/
+theorem cofactor_power_eq {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
+    (spec : WideExponentContract run) {a : Nat} (base : a < p) :
+    run (words p 128) (words a 128) (words ((p - 1) / q) 128) =
+      words (power a ((p - 1) / q)) 128 :=
+  power_eq_at (count := 128) spec base cofactor_fits
+
+set_option exponentiation.threshold 4096 in
+theorem assemble_cofactor_power {run : List UInt32 → List UInt32 → List UInt32 → List UInt32}
+    (spec : WideExponentContract run) {a : Nat} (base : a < p) :
+    assemble (run (words p 128) (words a 128) (words ((p - 1) / q) 128)) =
+      power a ((p - 1) / q) := by
+  rw [cofactor_power_eq spec base, roundtrip_iff, power, Nat.powMod_def]
+  exact Nat.lt_trans (Nat.mod_lt _ p_pos) modulus_fits
 
 end SafeVote.Profile.FixedWords
 

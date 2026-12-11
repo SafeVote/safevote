@@ -324,7 +324,10 @@ specified there, a reduced base and an exponent below the declared bound.
 outside the range and lossless conversion under the adapter's numeric
 guards. Given the numerical contract, `power_eq` proves that all 128
 output words match Lean's group power for any reduced base and any
-exponent below 2²⁵⁶, including zero. Lean checks the modulus is odd.
+exponent below 2²⁵⁶, including zero. For the public guardian cofactor,
+`cofactor_wide` and `cofactor_fits` prove the dispatch and buffer bounds.
+Given the separate wide-exponent contract, `assemble_cofactor_power`
+recovers the exact result from all 128 output words. Lean checks the modulus is odd.
 The theorem takes the arithmetic contract as a hypothesis. It adds no
 axiom and does not import an F* proof into Lean.
 

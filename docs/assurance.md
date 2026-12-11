@@ -147,7 +147,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,009 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 52 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,027 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 60 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -169,9 +169,14 @@ The [joint power calculation](../SafeVote/Profile/Joint.lean) evaluates two publ
 
 [`PublicProof.splitPower_eq`](../SafeVote/Profile/Joint.lean) relates the subgroup computation to the three shifted powers used in a four-way comb. [`Comb.evaluate_eq`](../SafeVote/Profile/Comb.lean) proves that two prepared tables and 64 rounds give the original power product, with a fallback for larger exponents. [`CombLimit.check_eq`](../SafeVote/Format2/CombLimit.lean) preserves the result of the public limit check, including its response guards, challenge and commitment order. [Arithmetic tests](../tests/PublicProof.lean) exercise the compiled calculations.
 
-[FixedWords.power_eq](../SafeVote/Profile/FixedWords.lean) shows that an implementation satisfying the 4096-bit exponentiation contract returns exactly the words of Lean's group power. The model checks the conversion for reduced bases and exponents below 2²⁵⁶. `context_guards` proves that the fixed modulus has bit length 4096 and low bit one. `power_guards` covers exponents from zero through `q`, including the subgroup check. `assemble_power` proves exact reconstruction of the natural number result under that contract. The native 64-bit model `Wide.bridge` proves the same conversion as twice as many 32-bit words, with exact reconstruction under the corresponding numerical contract in `Wide.assemble_power`.
+[FixedWords](../SafeVote/Profile/FixedWords.lean) models how the adapter converts integers to and from little-endian words. `context_guards` proves the fixed modulus is odd and has 4096 bits. The 32-bit adapter has two exponent buffers, each with its own numerical contract.
 
-The installed browser modules use the [32-bit HACL* adapter](shared-core.md#fixed-width-powers) for these powers. `make wasm-test` exercises those modules. `make wasm-hacl` compares them with portable Lean on signed drafts and public records. The theorem assumes the arithmetic contract and leaves the compiled adapter, memory handling and timing outside its scope.
+- **Scalar powers.** For any reduced base and exponent below 2²⁵⁶, `power_eq` and `assemble_power` prove that the eight-word exponent path returns the exact words and value of Lean’s group power under `PowerContract`. `power_guards` covers zero through `q`, including the subgroup check.
+- **Readiness base.** [ReadyBase.candidate](../SafeVote/Format2/ReadyBase.lean) raises a reduced public hash to `(p − 1) / q`. This is the only exponent the adapter accepts on its wider path. `cofactor_wide` and `cofactor_fits` prove that it reaches the wide branch and fits 128 words. Under `WideExponentContract`, `cofactor_power_eq` and `assemble_cofactor_power` prove the exact words and value for every reduced base.
+
+The separate native 64-bit model `Wide.bridge` proves the same conversion as twice as many 32-bit words. `Wide.assemble_power` proves scalar reconstruction under its own numerical contract.
+
+The installed browser modules use the [32-bit HACL* adapter](shared-core.md#fixed-width-powers). `make wasm-test` exercises those modules. `make wasm-hacl` compares them with portable Lean on signed drafts and public records. The proofs assume the arithmetic contracts and leave the compiled adapter, memory handling and timing outside their scope.
 
 The [fixed-base experiment](../SafeVote/Profile/FixedBase.lean) proves `powers_correct` for every natural exponent. The [test](../tests/FixedBase.lean) compares the results with ordinary powers. Timing, compiler behavior and platform arithmetic remain separate obligations.
 
@@ -289,10 +294,25 @@ after sealing and cannot enter this preimage.
 pre-hash bytes fix the seed, ballot digest, contest, purpose and indices
 under the CBOR size bound. The suite is an external parameter. The proof
 does not establish hash collision resistance or uniqueness after reduction.
-`Nonce.prepare_iff` characterizes exactly which derived scalars the local
-preparer accepts. [Vectors](../tests/Format2Nonce.lean) test both suites.
-Seed generation, authentication of the context and side channels remain
-outside these results. This draft code has no voter-facing entry point.
+
+The integer suite reduces each 32-byte SHA-256 nonce digest before decoding
+the scalar. Since `q = 2²⁵⁶ − 189`, adding 189 carries out of the top byte exactly
+when the digest is at least `q`. A second pass expands the carry into a mask to
+select the adjusted or original bytes. [Reduce256.reduce_correct and
+reduce_size](../SafeVote/Profile/Reduce256.lean) prove that the result has
+32 bytes and represents the full big-endian digest modulo `q`. Other input
+widths return an empty result. [Reduction tests](../tests/Reduce256.lean)
+include all 189 overflow values and every carry length.
+
+`Nonce.derive_eq_reference` proves the original full-digest remainder for
+both suites. P-384 still uses SHA-512 and natural-number reduction.
+`Nonce.prepare_eq_reference` also proves that preparation preserves the
+original zero policy. The preparer refuses zero encryption randomness
+and zero honest proof blinders, while simulated responses may be zero.
+`Nonce.prepare_iff` characterizes the accepted scalars.
+[Vectors](../tests/Format2Nonce.lean) test both suites. These results
+leave seed generation, context authentication and side channels outside
+their scope.
 
 [ContestRandomness.prepare](../SafeVote/Format2/ContestRandomness.lean)
 checks the number of columns and scalar derivations against caller budgets.

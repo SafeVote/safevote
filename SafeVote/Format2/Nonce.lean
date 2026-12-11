@@ -1,5 +1,6 @@
 import SafeVote.Format2.BallotHeader
 import SafeVote.Format2.Suite
+import SafeVote.Profile.Reduce256
 import SafeVote.Sig.Ecdsa
 
 /-! # Draft format 2 nonce derivation (§§1.5, 3.1, 3.5)
@@ -154,9 +155,31 @@ def Suite.hash : Suite → ByteArray → ByteArray
 
 abbrev Scalar (s : Suite) := { n : Nat // n < s.order }
 
-/-- Read the entire digest big-endian and reduce once. Zero is a scalar. -/
+/-- Reduce the integer suite's SHA-256 digest at fixed width before decoding
+    the scalar. P-384 still reduces the entire SHA-512 digest as a natural. -/
 def derive (s : Suite) (ctx : Context) (use : Use) : Scalar s :=
-  ⟨Profile.num (s.hash (input ctx use)) % s.order, Nat.mod_lt _ s.order_pos⟩
+  match s with
+  | .int4096 =>
+    let digest := Profile.sha (input ctx use)
+    ⟨Profile.num (Profile.Reduce256.reduce digest), by
+      rw [Profile.Reduce256.reduce_correct digest (Hash.Sha256.sha256 (input ctx use)).size_eq]
+      exact Nat.mod_lt _ Suite.int4096.order_pos⟩
+  | .p384 =>
+    ⟨Profile.num (Suite.p384.hash (input ctx use)) % Suite.p384.order,
+      Nat.mod_lt _ Suite.p384.order_pos⟩
+
+/-- Both implementations give the draft's full big-endian digest modulo
+    the suite order, including when the result is zero. -/
+theorem derive_eq_reference (s : Suite) (ctx : Context) (use : Use) :
+    derive s ctx use =
+      ⟨Profile.num (s.hash (input ctx use)) % s.order, Nat.mod_lt _ s.order_pos⟩ := by
+  cases s with
+  | int4096 =>
+    apply Subtype.ext
+    simp only [derive, Suite.hash, Suite.order]
+    exact Profile.Reduce256.reduce_correct (Profile.sha (input ctx use))
+      (Hash.Sha256.sha256 (input ctx use)).size_eq
+  | p384 => rfl
 
 /-- Local preparation policy, separate from the draft's exact reduction.
     Zero encryption randomness creates an identity alpha. A zero honest
@@ -170,6 +193,16 @@ def check {s : Suite} (use : Use) (n : Scalar s) : Option (Scalar s) :=
 
 def prepare? (s : Suite) (ctx : Context) (use : Use) : Option (Scalar s) :=
   check use (derive s ctx use)
+
+/-- The original reduction and zero policy predict the entire result,
+    including refusal for zero encryption randomness or an honest blinder. -/
+theorem prepare_eq_reference (s : Suite) (ctx : Context) (use : Use) :
+    prepare? s ctx use =
+      let n := Profile.num (s.hash (input ctx use)) % s.order
+      if use.requiresNonzero && n == 0 then none else some ⟨n, Nat.mod_lt _ s.order_pos⟩ := by
+  unfold prepare?
+  rw [derive_eq_reference]
+  rfl
 
 /-- The check never changes a scalar or silently picks another seed. -/
 theorem prepare_iff {s : Suite} {ctx : Context} {use : Use} {n : Scalar s} :
