@@ -16,6 +16,7 @@
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
+// --guarded-scale N takes four public keys for the loopback poll load test.
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
@@ -86,7 +87,8 @@ const amendedAudit =
   (options.length === 1 && options[0] === "--amended-audit");
 const amendments =
   mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
-const scaledRun = options[0] === "--scale" || laterLock;
+const guardedScale = options[0] === "--guarded-scale";
+const scaledRun = options[0] === "--scale" || laterLock || guardedScale;
 const quorums = options.length === 1 && options[0] === "--witness-quorums";
 const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
@@ -96,7 +98,7 @@ const scale = quorums || keyRoster || votingRoster ? 1 : scaledRun ? Number(opti
 if (
   scaledRun &&
   !(
-    (options.length === 2 || options.length === 3) &&
+    (options.length === 2 || (!guardedScale && options.length === 3)) &&
     Number.isInteger(scale) &&
     scale >= 1 &&
     scale <= 64 &&
@@ -288,7 +290,7 @@ definition[10] = [
 ];
 // The caller retains both checkpoint and both record signing capabilities.
 // Only public keys enter this process. Bind them before computing the pin.
-if (externalKeys || guardedRivals) {
+if (externalKeys || guardedRivals || guardedScale) {
   const publicKeys = readFileSync(0);
   assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
   const roles = [...arrayAt(definition, 10)];
@@ -1517,6 +1519,23 @@ if (scale) {
     });
     return { signed: ballot(x.id, 1n, part, x.owner, x), part, credential: x.credential };
   });
+  if (guardedScale) {
+    // No checkpoint here. The supervised poll owns both signing keys.
+    const opening = [...ceremony, lock].map((r) => r.entry);
+    await emitFields([
+      pin,
+      hk,
+      raw,
+      head,
+      lock.body,
+      checkpoint(opening),
+      ...opening,
+      ...ceremony.map((r) => r.body),
+      ...scaled.flatMap((v) => [v.leaf, v.credential]),
+      ...votes.flatMap((v) => [...pairBytes(v.signed), v.part, v.signed.id]),
+    ]);
+    process.exit(0);
+  }
   const entries = [...ceremony, lock, ...votes.map((x) => x.signed)].map((r) => r.entry);
   if (votingRoster) {
     const account = item(scaled, 0);

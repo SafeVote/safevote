@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
 import type { Pins } from "../remote/format2/recording.ts";
@@ -14,6 +15,7 @@ import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
+import { preparedRoll } from "./measure-poll-roll.ts";
 
 export interface LoadFixture {
   pid: number;
@@ -22,13 +24,13 @@ export interface LoadFixture {
   ballots: { submission: Buffer; tracker: Buffer }[];
 }
 
-async function supervise(folder: string, backend: PollBackend) {
+async function originalPair() {
   const proposal = freshTestProposal();
   const authorities = createTestAuthorities();
   const roll = await openTestRoll(proposal, authorities);
   try {
     const election = await provisionTestElection(roll.keys, authorities, proposal);
-    const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest } = election;
+    const { pins, history } = election;
     await roll.bind(pins.election);
     const draft = holderDraft(readFileSync("build/wasm/draft.wasm"));
     const ballots = await Promise.all(
@@ -46,6 +48,19 @@ async function supervise(folder: string, backend: PollBackend) {
       }),
     );
 
+    return { ...election, ballots, close: () => roll.close() };
+  } catch (error) {
+    await roll.close();
+    throw error;
+  }
+}
+
+async function supervise(folder: string, backend: PollBackend, count: number) {
+  const fixture = count
+    ? { ...(await preparedRoll(count)), close: undefined }
+    : await originalPair();
+  try {
+    const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest, ballots } = fixture;
     const calls = { intake: 0, witness: 0 };
     function track(role: keyof typeof calls) {
       const signer = checkpointKeys[role];
@@ -83,12 +98,12 @@ async function supervise(folder: string, backend: PollBackend) {
       } finally {
         await site.close();
       }
-      assert.deepEqual(calls, { intake: 1, witness: 1 });
+      assert.deepEqual(calls, { intake: count || 1, witness: count || 1 });
     } finally {
       poll.close();
     }
   } finally {
-    await roll.close();
+    await fixture.close?.();
   }
 }
 
@@ -100,7 +115,26 @@ try {
       ? await (await import("../deploy/postgres/poll-store.ts")).connectPollStore()
       : undefined;
   try {
-    await supervise(folder, postgres ?? sqlitePollBackend(join(folder, "primary.sqlite")));
+    const count = process.argv.includes("--new") ? Number(process.argv.at(-1)) : 0;
+    const file = join(folder, "primary.sqlite");
+    await supervise(folder, postgres ?? sqlitePollBackend(file), count);
+    if (count && !postgres) {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        const row = db
+          .prepare(`SELECT count(*) AS total, count(*) FILTER (WHERE length(credential)=0 AND length(note)>0) AS witnessed,
+           (SELECT count(*) FROM history) AS histories,
+           (SELECT count(*) FROM election WHERE custody_id <> 'ordinary') AS guarded
+           FROM slots`)
+          .get();
+        assert.deepEqual(
+          { ...row },
+          { total: count, witnessed: count, histories: count + 1, guarded: 1 },
+        );
+      } finally {
+        db.close();
+      }
+    }
   } finally {
     await postgres?.close();
   }

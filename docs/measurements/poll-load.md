@@ -64,6 +64,42 @@ retained history, reservation journal, admission signer and native Lean checks.
    replies. Check that the entire run used one intake and one witness signature
    for admission.
 
+## Distinct ballots and a growing history
+
+To measure a new admission at every step, run either command after the
+setup above. Choose 2–64 voters. This mode uses its own
+test roll and runs separately from the mixed workload.
+
+```sh
+node tests/measure-poll.ts --new 4
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 4
+```
+
+The [generator](../../tests/measure-poll-roll.ts) prepares one signed
+ballot per voter before timing starts. Each cast waits for the previous
+head. The client decodes replies with the voter app’s transport and reads
+the new head after each cast. The timer includes those reads. It ends
+before Wasm checks every receipt and native Lean checks the final tracker
+sequence. After shutdown the driver counts all slots, witnessed ballots
+and history rows in the database.
+
+On 11 December 2026 the four-voter smoke test on a shared Apple silicon
+host with Node 24.24.0 gave the following results.
+
+| Store | Casts and head reads | Verified receipts | Retry and head read after disconnect |
+| --- | ---: | ---: | ---: |
+| SQLite | 10.451 s | 4 of 4 | 1.969 s |
+| PostgreSQL 17.12 | 12.142 s | 4 of 4 | 2.426 s |
+
+Both histories grew from 146,491 to 179,552 bytes. Each poll returned
+the first receipt byte for byte twice, refused one stale head and two
+invalid casts, and returned three busy replies under the overload probes.
+No retry used a fresh signature. CPU time covers the service tree’s
+entire lifetime, including fixture generation. RSS sampling begins after
+generation. These small sequential runs exercise correctness as the history
+grows. Other work was running on the host, so use controlled repeated runs
+to compare stores or estimate capacity.
+
 ## Fixed-rate arrivals
 
 To offer work independently of replies, append `--rate` and the total
@@ -195,7 +231,7 @@ checks and sampler run outside that tree.
 
 Use these runs to study the [voter admission path](../server-arithmetic.md#resource-and-release-checks).
 The measurement excludes organizer login, static web assets, browser traffic,
-closing and counting, and deployment quotas. Neither workload establishes
-sustained new-ballot throughput. Repeat under deployment limits with larger
+closing and counting, and deployment quotas. The mixed and fixed-rate workloads reuse one accepted ballot.
+The distinct-ballot run serializes requests on the latest head. Repeat under deployment limits with larger
 valid histories, many distinct voters and disconnects during committed
 work before sizing a service.

@@ -1,4 +1,7 @@
 // Synthetic loopback measurement only. Never accept a target, record or key.
+// --new N (2..64) supplies N independently signed ballots from the scale
+// fixture. Run after make poll-cli wasm with lake and Node on PATH. The
+// disposable PostgreSQL launcher accepts the same arguments as SQLite.
 // Keep HTTP clients, public checks and the RSS sampler outside the timed tree.
 import assert from "node:assert/strict";
 import { execFile, fork } from "node:child_process";
@@ -10,9 +13,11 @@ import { availableParallelism, release } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { propose, verifyHead, type Head } from "../remote/format2/recording.ts";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { holderVerify } from "../scripts/dev/holder-verify.ts";
 import { confirmedTracker } from "../ui/format2-voter/pending.ts";
-import { fieldsOf, item, parse, textOf } from "./helpers.ts";
+import { voterTransport } from "../ui/format2-voter/transport.ts";
+import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
 const round = (x: number) => Math.round(x * 100) / 100;
@@ -20,7 +25,7 @@ const binaryDigest = () => hash("sha256", readFileSync(".lake/build/bin/safevote
 
 // One snapshot per sample. Summing separate per-child high-water marks
 // would report processes that may never have been resident together.
-async function memory(pid: number, postgres?: number) {
+async function memory(pid: number, postgres: number | undefined, devices: boolean) {
   const { stdout } = await promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,rss="]);
   const children = new Map<number, number[]>();
   const rss = new Map<number, number>();
@@ -41,7 +46,7 @@ async function memory(pid: number, postgres?: number) {
     return { bytes, processes: processes.length };
   }
   const poll = tree(pid);
-  assert(poll.processes >= 4, "Expected supervisor and three idle devices");
+  if (devices) assert(poll.processes >= 4, "Expected supervisor and three idle devices");
   const database = postgres ? tree(postgres) : undefined;
   return { poll, database, combined: poll.bytes + (database ? database.bytes : 0) };
 }
@@ -58,7 +63,12 @@ function post(origin: string, cast: boolean, length?: number) {
       ...(length && { "content-length": length, expect: "100-continue" }),
     },
   });
-  const reply = new Promise<{ status: number; text: string; ms: number }>((resolve, reject) => {
+  const reply = new Promise<{
+    status: number;
+    text: string;
+    ms: number;
+    headers: [string, string][];
+  }>((resolve, reject) => {
     req.once("error", reject);
     req.once("response", (res) => {
       let text = "";
@@ -68,7 +78,11 @@ function post(origin: string, cast: boolean, length?: number) {
       res.once("end", () => {
         if (res.statusCode === 503 && res.headers["retry-after"] !== "1")
           return reject(Error("Missing retry interval"));
-        resolve({ status: res.statusCode ?? 0, text, ms: performance.now() - start });
+        const ms = performance.now() - start;
+        const headers: [string, string][] = [];
+        for (let i = 0; i < res.rawHeaders.length; i += 2)
+          headers.push([item(res.rawHeaders, i), item(res.rawHeaders, i + 1)]);
+        resolve({ status: res.statusCode ?? 0, text, ms, headers });
       });
     });
   });
@@ -76,10 +90,19 @@ function post(origin: string, cast: boolean, length?: number) {
 }
 
 type Reply = Awaited<ReturnType<typeof post>["reply"]>;
-const history = (reply: Reply) => {
-  assert.equal(reply.status, 200);
-  return Buffer.from(textOf(fieldsOf(parse(reply.text))["history"]), "base64");
-};
+// Replay the captured reply through the actual voter decoder. The request has
+// already gone over loopback. No second HTTP call or cryptographic check here.
+function received({ text, status, headers }: Reply) {
+  return voterTransport(() => Promise.resolve(new Response(text, { status, headers })));
+}
+
+async function verifiedOpening(pins: LoadFixture["pins"], reply: Reply) {
+  const { head, history } = await received(reply).current(pins);
+  const initial = Buffer.from(history);
+  assert.deepEqual(head, await verifyHead(pins, initial), "Incorrect opening head");
+  return { initial, head };
+}
+
 function busy(r: Reply) {
   assert(r.status === 503 && r.text === '{"error":"busy"}', "Expected capacity refusal");
   return round(r.ms);
@@ -171,23 +194,48 @@ async function fixedRate(
   };
 }
 
-async function exercise(
-  { origin, pins, ballots }: LoadFixture,
-  concurrency: number,
-  rounds: number,
-  sampling: { mixed: boolean },
-  rate: number | undefined,
-) {
+function loopback({ origin, pins }: LoadFixture) {
   const read = JSON.stringify(pins);
+  const totals = { cast200: 0, refused409: 0, refused422: 0, busy503: 0 };
+  function open(ballot: boolean, length?: number) {
+    const { req, reply } = post(origin, ballot, length);
+    return {
+      req,
+      reply: reply.then((response) => {
+        if (ballot && response.status === 200) totals.cast200++;
+        if (response.status === 409) totals.refused409++;
+        if (response.status === 422) totals.refused422++;
+        if (response.status === 503) totals.busy503++;
+        return response;
+      }),
+    };
+  }
   function send(body = read) {
-    const { req, reply } = post(origin, body !== read);
+    const { req, reply } = open(body !== read);
     req.end(body);
     return reply;
   }
   const cast = (head: Head, submission: Buffer) =>
     JSON.stringify({ ...pins, head, submission: submission.toString("base64") });
-  const initial = history(await send());
-  const head = await verifyHead(pins, initial);
+  return { send, cast, open, totals };
+}
+
+function exact(reply: Reply, expected: Reply) {
+  assert(reply.status === 200 && reply.text === expected.text, "Unexpected history");
+  return round(reply.ms);
+}
+
+async function exercise(
+  fixture: LoadFixture,
+  concurrency: number,
+  rounds: number,
+  sampling: { mixed: boolean },
+  rate: number | undefined,
+) {
+  const { pins, ballots } = fixture;
+  const client = loopback(fixture);
+  const { send, cast } = client;
+  const { initial, head } = await verifiedOpening(pins, await send());
   for (const { submission } of ballots) await propose(pins, initial, submission);
   const race = await Promise.all(ballots.map((b) => send(cast(head, b.submission))));
   const winner = race.findIndex((r) => r.status === 200);
@@ -196,7 +244,7 @@ async function exercise(
   assert(other.status === 409 && /^\{"error":"(recording-pending|stale-head)"\}$/.test(other.text));
   const won = item(race, winner);
   const saved = { head, ...item(ballots, winner) };
-  const evidence = history(won);
+  const evidence = Buffer.from(await received(won).cast(pins, head, saved.submission));
   const checked = await holderVerify(readFileSync("build/wasm/format2.wasm")).checkPending(
     { pin: Buffer.from(pins.definition, "hex"), code: Buffer.from(pins.election, "hex"), evidence },
     saved,
@@ -209,12 +257,9 @@ async function exercise(
   await assert.rejects(propose(pins, evidence, altered), { message: "ballot.part" });
   const invalid = cast(latest, altered);
   const current = await send();
-  assert(history(current).equals(evidence));
-  function exact(reply: Reply, expected: Reply) {
-    assert(reply.status === 200 && reply.text === expected.text, "Unexpected history");
-    return round(reply.ms);
-  }
-
+  const fresh = await received(current).current(pins);
+  assert.deepEqual(fresh.head, latest);
+  assert(evidence.equals(fresh.history));
   // Every three offered requests include a fresh public read,
   // a real replay of the signed winner and a changed contest part.
   const times: Record<"retry" | "refused" | "head", number[]> = {
@@ -224,7 +269,7 @@ async function exercise(
   };
   async function dispatch(index: number): Promise<"completed" | "busy"> {
     const kind = index % 3;
-    const r = await send(kind === 0 ? retry : kind === 1 ? invalid : read);
+    const r = await send(kind === 0 ? retry : kind === 1 ? invalid : undefined);
     if (rate && r.status === 503) {
       busy(r);
       return "busy";
@@ -249,15 +294,44 @@ async function exercise(
   const elapsed = performance.now() - start;
   sampling.mixed = false;
 
+  return {
+    openingBytes: initial.length,
+    committedBytes: evidence.length,
+    race: {
+      acceptedMs: round(won.ms),
+      conflictMs: round(other.ms),
+      conflict: fieldsOf(parse(other.text))["error"],
+    },
+    mixed: {
+      concurrency,
+      elapsedMs: round(elapsed),
+      arrivals,
+      requestsPerSecond: round((1000 * (arrivals?.completed ?? rounds * 3)) / elapsed),
+      retry: summarize(times.retry),
+      refused: summarize(times.refused),
+      head: summarize(times.head),
+    },
+    ...(await pressure(client, latest, current, retry, won)),
+  };
+}
+
+async function pressure(
+  client: ReturnType<typeof loopback>,
+  latest: Head,
+  current: Reply,
+  retry: string,
+  won: Reply,
+) {
+  const { open, send, cast } = client;
   // Hold a maximum decoded upload after the server has accepted its headers.
   // A chunked request reserves the route maximum, exceeding the combined cap.
   const large = cast(latest, Buffer.alloc(16 * 1024 * 1024));
-  const full = post(origin, true, large.length);
+  const full = open(true, large.length);
   const upload = async () => {
     const ready = once(full.req, "continue");
     full.req.flushHeaders();
     await ready;
-    const competing = post(origin, true);
+    const competing = open(true);
     competing.req.write(retry);
     competing.req.end();
     const busyMs = busy(await competing.reply);
@@ -276,7 +350,7 @@ async function exercise(
   const [byteLimit] = await Promise.all([upload(), full.reply]).finally(() => full.req.destroy());
 
   // Fill all eight slots with individually small, incomplete uploads.
-  const held = Array.from({ length: 8 }, () => post(origin, true, retry.length));
+  const held = Array.from({ length: 8 }, () => open(true, retry.length));
   let castBusyMs, headBusyMs;
   try {
     await Promise.all(
@@ -306,26 +380,173 @@ async function exercise(
   const retryMs = exact(recovered, won);
   const headMs = exact(await send(), current);
   return {
-    openingBytes: initial.length,
-    committedBytes: evidence.length,
-    race: {
-      acceptedMs: round(won.ms),
-      conflictMs: round(other.ms),
-      conflict: fieldsOf(parse(other.text))["error"],
-    },
-    mixed: {
-      concurrency,
-      elapsedMs: round(elapsed),
-      arrivals,
-      requestsPerSecond: round((1000 * (arrivals?.completed ?? rounds * 3)) / elapsed),
-      retry: summarize(times.retry),
-      refused: summarize(times.refused),
-      head: summarize(times.head),
-    },
     byteLimit,
     activeLimit: { disconnected: held.length, castBusyMs, headBusyMs },
     recovery: { refused, retryMs, headMs, elapsedMs: round(performance.now() - disconnected) },
   };
+}
+
+// Count verified new entries, never successful HTTP responses. A replay
+// returns 200 with its old history and must not inflate this count.
+export function countNewAdmissions(
+  value: unknown,
+  opening: Head,
+  latest: Head,
+  trackers: readonly string[],
+): number {
+  const report = fieldsOf(value);
+  const count = trackers.length;
+  assert.equal(new Set(trackers).size, count, "Expected distinct new trackers");
+  assert.equal(latest.size, opening.size + count, "Expected one new log entry per ballot");
+  const rows = itemsOf(report["ballots"]);
+  assert(
+    report["registrations"] === count &&
+      report["replacements"] === 0 &&
+      report["size"] === latest.size &&
+      report["root"] === latest.root &&
+      rows.length === count,
+  );
+  for (const [i, row] of rows.entries()) {
+    const r = fieldsOf(row);
+    assert(
+      r["position"] === opening.size + i &&
+        r["revision"] === 1 &&
+        r["tracker"] === item(trackers, i),
+      "Final admission sequence mismatch",
+    );
+  }
+  return rows.length;
+}
+
+// Depend on the previous head, never on a guess about the next log root.
+// Keep local receipt verification outside the sustained request interval.
+async function growing(fixture: LoadFixture, count: number, sampling: { mixed: boolean }) {
+  const { pins, ballots } = fixture;
+  assert.equal(ballots.length, count);
+  const trackers = ballots.map((b) => b.tracker.toString("hex"));
+  assert.equal(new Set(trackers).size, count);
+  const client = loopback(fixture);
+  const { send, cast } = client;
+  const { initial, head: opening } = await verifiedOpening(pins, await send());
+  const altered = Buffer.from(item(ballots, 0).submission);
+  altered[altered.length - 1] = altered.readUInt8(altered.length - 1) ^ 1;
+  await assert.rejects(propose(pins, initial, altered), { message: "ballot.part" });
+  const invalid = await send(cast(opening, altered));
+  rejected(invalid);
+
+  const receipts: { before: Head; after: Head; evidence: Buffer }[] = [];
+  const casts: number[] = [],
+    reads: number[] = [];
+  let latest = opening;
+  let first: Reply | undefined, current: Reply | undefined;
+  sampling.mixed = true;
+  const start = performance.now();
+  for (const ballot of ballots) {
+    const recorded = await send(cast(latest, ballot.submission));
+    const evidence = Buffer.from(await received(recorded).cast(pins, latest, ballot.submission));
+    first ??= recorded;
+    current = await send();
+    const { history, head: after } = await received(current).current(pins);
+    assert(evidence.equals(history), "Head does not contain the accepted history");
+    assert.equal(after.size, latest.size + 1);
+    receipts.push({ before: latest, after, evidence });
+    latest = after;
+    casts.push(recorded.ms);
+    reads.push(current.ms);
+  }
+  const elapsed = performance.now() - start;
+  sampling.mixed = false;
+  assert(first && current);
+  const verifier = holderVerify(readFileSync("build/wasm/format2.wasm"));
+  const pin = Buffer.from(pins.definition, "hex"),
+    code = Buffer.from(pins.election, "hex");
+  for (const [i, { before, after, evidence }] of receipts.entries()) {
+    const saved = { head: before, ...item(ballots, i) };
+    const report = await verifier.checkPending({ pin, code, evidence }, saved);
+    assert(
+      confirmedTracker(saved, 1, report, "cast") === item(trackers, i) &&
+        report.size === after.size &&
+        report.root === after.root,
+      "New ballot receipt mismatch",
+    );
+  }
+  // Independently replay the whole final history, not just a collection of
+  // successful immediate receipts. Every tracker must appear once, in order.
+  const final = item(receipts, count - 1).evidence;
+  const reply = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    ["verify-admissions", "test", pins.definition, pins.election],
+    final,
+    65536,
+  );
+  assert(!reply.error && reply.status === 0, "Final admission verification failed");
+  const accepted = countNewAdmissions(parse(reply.stdout.toString()), opening, latest, trackers);
+  // The same never-admitted bytes now meet a stale head. A previously
+  // accepted packet would instead return its original signed history.
+  const stale = await send(cast(opening, altered));
+  assert(stale.status === 409 && stale.text === '{"error":"stale-head"}');
+  const retry = cast(opening, item(ballots, 0).submission);
+  const duplicateMs = exact(await send(retry), first);
+  const overload = await pressure(client, latest, current, retry, first);
+  const { cast200, ...refusals } = client.totals;
+  // A duplicate before and after disconnect, and two distinct 422 probes.
+  assert.equal(cast200, accepted + 2);
+  assert.deepEqual(refusals, {
+    refused409: 1,
+    refused422: 2,
+    busy503: 3 + overload.recovery.refused,
+  });
+  return {
+    openingBytes: initial.length,
+    committedBytes: final.length,
+    newBallots: {
+      accepted,
+      verifiedReceipts: receipts.length,
+      elapsedMs: round(elapsed),
+      ballotsPerSecond: round((count * 1000) / elapsed),
+      cast: summarize(casts),
+      head: summarize(reads),
+      firstHalfCast: summarize(casts.slice(0, Math.floor(count / 2))),
+      secondHalfCast: summarize(casts.slice(Math.floor(count / 2))),
+    },
+    probes: {
+      exactDuplicates: cast200 - accepted,
+      ...refusals,
+      altered422Ms: round(invalid.ms),
+      stale409Ms: round(stale.ms),
+      historicalDuplicateMs: duplicateMs,
+    },
+    ...overload,
+  };
+}
+
+export function pollWorkload(
+  args: readonly string[],
+): { count: number } | { workers: number; rounds: number; rate: number | undefined } {
+  const [width = "4", batches = "8", flag, frequency, ...extra] = args;
+  const scheduled = flag === "--rate";
+  const upTo100 = /^([1-9]|[1-9][0-9]|100)$/;
+  const fresh = width === "--new";
+  const count = fresh ? Number(batches) : 0;
+  if (
+    fresh
+      ? args.length !== 2 || !upTo100.test(batches) || count < 2 || count > 64
+      : !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
+        (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
+        !upTo100.test(batches) ||
+        (!scheduled && Number(width) > Number(batches) * 3) ||
+        extra.length
+  )
+    throw Error(
+      "Use --new <voters 2..64>, [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+    );
+  return fresh
+    ? { count }
+    : {
+        workers: Number(width),
+        rounds: Number(batches),
+        rate: scheduled ? Number(frequency) : undefined,
+      };
 }
 
 export async function measurePoll(
@@ -333,33 +554,32 @@ export async function measurePoll(
   postgres?: {
     pid: number;
     version: string;
-    checkStored: () => Promise<void>;
+    checkStored: (accepted: number) => Promise<void>;
     env: { SV_POLL_SOCKET: string; SV_POLL_USER: string; SV_POLL_DATABASE: string };
   },
 ): Promise<void> {
-  const [width = "4", batches = "8", flag, frequency, ...extra] = args;
-  const scheduled = flag === "--rate";
-  const upTo100 = /^([1-9]|[1-9][0-9]|100)$/;
-  if (
-    !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
-    (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
-    !upTo100.test(batches) ||
-    (!scheduled && Number(width) > Number(batches) * 3) ||
-    extra.length
-  )
-    throw Error(
-      "Use [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
-    );
+  const workload = pollWorkload(args);
+  const fresh = "count" in workload;
+  const count = fresh ? workload.count : 0;
   const binarySha256 = binaryDigest();
   const child = fork(
     new URL("./measure-poll-service.ts", import.meta.url),
-    postgres ? ["--postgres"] : [],
+    [...(postgres ? ["--postgres"] : []), ...(fresh ? ["--new", String(count)] : [])],
     {
       execPath: "/usr/bin/time",
       execArgv: ["-p", process.execPath],
       silent: true,
       serialization: "advanced",
-      env: { TMPDIR: process.env["TMPDIR"], ...postgres?.env, LC_ALL: "C" },
+      env: {
+        ...(fresh && {
+          PATH: process.env["PATH"],
+          HOME: process.env["HOME"],
+          ELAN_HOME: process.env["ELAN_HOME"],
+        }),
+        TMPDIR: process.env["TMPDIR"],
+        ...postgres?.env,
+        LC_ALL: "C",
+      },
     },
   );
   let usage = "";
@@ -374,7 +594,7 @@ export async function measurePoll(
         throw Error("Poll setup failed");
       }),
     ]);
-    const idle = await memory(fixture.pid, postgres?.pid);
+    const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     const sampling = { mixed: false };
     let mixedPeakBytes = 0;
     let peak = idle.poll,
@@ -384,7 +604,7 @@ export async function measurePoll(
     const sampler = async () => {
       while (!stop.signal.aborted) {
         const inBatch = sampling.mixed;
-        const sample = await memory(fixture.pid, postgres?.pid);
+        const sample = await memory(fixture.pid, postgres?.pid, !fresh);
         if (inBatch && sampling.mixed) mixedPeakBytes = Math.max(mixedPeakBytes, sample.poll.bytes);
         samples++;
         if (sample.poll.bytes > peak.bytes) peak = sample.poll;
@@ -395,12 +615,9 @@ export async function measurePoll(
       }
     };
     const [result] = await Promise.all([
-      exercise(
-        fixture,
-        Number(width),
-        Number(batches),
-        sampling,
-        scheduled ? Number(frequency) : undefined,
+      (fresh
+        ? growing(fixture, count, sampling)
+        : exercise(fixture, workload.workers, workload.rounds, sampling, workload.rate)
       ).finally(() => {
         stop.abort();
       }),
@@ -409,7 +626,7 @@ export async function measurePoll(
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
     assert(status === 0, "Poll or signing count check failed");
-    await postgres?.checkStored();
+    await postgres?.checkStored(count || 1);
     const cpu = /^user ([\d.]+)\s+sys ([\d.]+)/m.exec(usage);
     assert(cpu, "Expected POSIX time output");
     assert(binarySha256 === binaryDigest(), "Verifier changed during measurement");

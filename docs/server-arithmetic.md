@@ -203,6 +203,11 @@ The clients counted each refusal separately and waited for all outstanding
 replies. The shared host and small election limit what these figures can
 tell us about a deployed poll.
 
+The [growing-history run](measurements/poll-load.md#distinct-ballots-and-a-growing-history)
+uses a different signed ballot for every admission. Both databases passed
+four sequential admissions, receipt replay, overload and recovery. Increase
+the roll and record the change in cast latency as more history is checked.
+
 Before increasing load, measure whole-service peak memory, CPU and tail
 latency with sustained arrivals, maximum-size requests, late refusals,
 disconnects and retries. Test overload recovery under the deployment limits.

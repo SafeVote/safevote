@@ -41,7 +41,7 @@ execFileSync(process.execPath, ["deploy/postgres/provision-poll.ts"], {
 
 // After the poll closes, reconnect using only its ordinary login. Check
 // durable outcomes without selecting any packet, signature or voter data.
-async function checkStored() {
+async function checkStored(accepted: number) {
   const writer = new Pool({
     host: socket,
     port: 5432,
@@ -51,11 +51,14 @@ async function checkStored() {
     options: "-c search_path=pg_catalog,pg_temp -c default_transaction_read_only=on",
   });
   try {
-    const result = await writer.query(`
+    const result = await writer.query(
+      `
       SELECT (SELECT count(*) FROM sv_format2.election WHERE custody <> 'ordinary') = 1 AS guarded,
-             (SELECT count(*) FROM sv_format2.history) = 2 AS extended,
-             count(*) = 1 AND bool_and(note IS NOT NULL AND octet_length(credential) = 0) AS witnessed
-        FROM sv_format2.slots`);
+             (SELECT count(*) FROM sv_format2.history) = $1::integer + 1 AS extended,
+             count(*) = $1 AND count(*) FILTER (WHERE octet_length(note) > 0 AND octet_length(credential) = 0) = $1 AS witnessed
+        FROM sv_format2.slots`,
+      [accepted],
+    );
     assert.deepEqual(result.rows, [{ guarded: true, extended: true, witnessed: true }]);
   } finally {
     await writer.end();

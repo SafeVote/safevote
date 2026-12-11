@@ -493,6 +493,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 
 check: format-check lint typecheck
 	node tests/test_poll_resources.ts
+	node tests/test_measure_poll.ts
 	python3 -IB tests/test_android_device.py
 	python3 -IB tests/test_android_gradle.py
 	python3 -IB tests/test_android_jdk.py
