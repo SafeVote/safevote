@@ -1,5 +1,6 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
+// node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -51,6 +52,7 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
 const restored = options.length === 1 && options[0] === "--restored-amended-tally";
 const mixed = restored || (options.length === 1 && options[0] === "--mixed-amended-tally");
@@ -85,8 +87,8 @@ const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
-  options.length === 0 || multi || amendments || scale > 0,
-  "expected --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  options.length === 0 || witnessedOpening || multi || amendments || scale > 0,
+  "expected --witnessed-opening, --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -315,6 +317,45 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
   point(13n),
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
+
+// A complete roll and witnessed lock, then two readiness statements with
+// a canvass report between them. The report covers the first ready guardian.
+if (witnessedOpening) {
+  const { readinessVectors } = await import("./readiness-vectors.ts");
+  const [first, firstBody, second, secondBody] = readinessVectors(
+    hk,
+    [east.row, west.row],
+    (i) => 7n + 3n * i,
+  );
+  assert(first && firstBody && second && secondBody);
+  const locked = [...ceremony, lock].map((r) => r.entry);
+  const prior = [...locked, first];
+  const reportSize = BigInt(prior.length);
+  const statement = [reportSize, treeHash(prior)];
+  const input = preimage("id", [hk, "zero-report", 1n, statement]);
+  const sig = authority.row.sign(input, Buffer.from("sv2/mldsa65-p384/zero-report")).sig;
+  const body = bytes([...statement, [[0n, sig]]]);
+  const report = bytes(["zero-report", 1n, 0n, sha256(input), sha256(body), [reportSize]]);
+  const entries = [...prior, report, second];
+  await emitFields([
+    raw,
+    pin,
+    hk,
+    head,
+    leaf,
+    oldKey,
+    note(entries),
+    lock.body,
+    ...entries,
+    ...ceremony.map((r) => r.body),
+    firstBody,
+    body,
+    secondBody,
+    note(locked),
+    note(prior),
+  ]);
+  process.exit(0);
+}
 
 // The third part either belongs to the other voter or opens a fork at
 // the primary voter's second revision. Lean uses one public seed per ballot.

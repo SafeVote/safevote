@@ -81,7 +81,7 @@ import SafeVote.Format2.ZeroReportLog
 import SafeVote.Format2.ZeroReportSound
 import SafeVote.Format2.ReadinessSound
 import SafeVote.Format2.ReadinessQuorum
-import SafeVote.Format2.OpeningEvidenceSound
+import SafeVote.Format2.WitnessedOpening
 import SafeVote.Format2.Lifecycle
 import SafeVote.Format2.SumInput
 import SafeVote.Format2.SumCollect

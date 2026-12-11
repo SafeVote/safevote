@@ -1,5 +1,5 @@
-// Ephemeral evidence for ReadinessRow.lean. Use only the public test
-// polynomial and the fresh guardian signers from generate-ceremony.ts.
+// Ephemeral evidence for the signed row and witnessed log tests. Both
+// generators supply public test polynomials and fresh guardian signers.
 import assert from "node:assert/strict";
 import { item } from "./helpers.ts";
 import { encode, type Value } from "./reference/cbor.ts";
@@ -39,9 +39,11 @@ export function readinessVectors(
     const body = bytes([...statement, item(signers, signer).sign(input, context).sig]);
     return [bytes(["readiness", 1n, 0n, sha256(input), sha256(body), [i]]), body];
   }
+  const pair = [...row(1n, 31n, 0), ...row(2n, 32n, 1)];
+  if (signers.length === 2) return pair;
+  assert.equal(signers.length, 3);
   return [
-    ...row(1n, 31n, 0),
-    ...row(2n, 32n, 1),
+    ...pair,
     ...row(3n, 33n, 2),
     ...row(1n, 34n, 0), // Different valid proof by the same guardian.
     ...row(1n, 31n, 1), // Same statement signed by guardian two.
