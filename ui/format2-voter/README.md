@@ -113,7 +113,11 @@ Someone who replaces both the file and its code can pass the assignment check. T
 
 Hiding the [page](app.tsx) clears the screen and assignment code. The [voter page’s requests](transport.ts) leave out your assignment file and code, private keys, random seed and plain-text choice.
 
-Before submitting, the browser [saves an encrypted copy](retry.ts) of your signed ballot, tracker and expected record position. A second tab cannot overwrite it. SafeVote removes the saved copy when it confirms the exact ballot through submission or **Check the record**. Comparing a separate file leaves it in place. A compromised page can read an open ballot. Lost or restored browser data can prevent recovery.
+Before submitting, the browser [saves an encrypted copy](retry.ts) of your signed ballot, tracker and expected record position. Two voter tabs using SafeVote cannot overwrite each other’s pending ballot for the same assignment. SafeVote removes the matching copy only after confirming the exact ballot through submission or **Check the record**. Comparing a separate file leaves it in place.
+
+**Trust the site before opening your assignment.** The retry database does not store the decryption key. Scripts from the same origin (scheme, host and port) can see which slots in that browser profile are occupied, their stable identifiers and the lengths of the encrypted ballots. They can also copy, replace or delete those bytes. Once you open the assignment, a compromised page could read the key, the saved packet and your choices on screen.
+
+The [browser storage tests](../../tests/test_voter_retry.ts) show that a wrong key or altered ciphertext stops recovery. An older intact copy for the same assignment can bring the retry prompt back even after confirmation. An empty slot cannot tell you whether the ballot arrived, and the assignment alone cannot recreate the signed packet. If your saved ballot disappears, keep any receipt, contact the organizer and avoid signing again while the outcome is uncertain.
 
 ## Run and test the voter site
 

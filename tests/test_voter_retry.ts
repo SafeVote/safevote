@@ -364,6 +364,45 @@ function interrupt(page: Page, operation: "save" | "clear") {
   }, operation);
 }
 
+// This other tab never receives the assignment. Keep the test poll's one
+// encrypted row in that tab, including across navigation of the voter page.
+async function syntheticCopy(tab: Page) {
+  return tab.evaluateHandle(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("safevote.format2.retry");
+      request.addEventListener("success", () => resolve(request.result));
+      request.addEventListener("error", () => reject(Error("retry storage")));
+    });
+    const table = db.transaction("pending").objectStore("pending");
+    const keys = table.getAllKeys(undefined, 2);
+    const rows = table.getAll(undefined, 2);
+    await new Promise<void>((resolve, reject) => {
+      table.transaction.addEventListener("complete", () => resolve());
+      table.transaction.addEventListener("abort", () => reject(Error("read test row")));
+    });
+    const [index] = keys.result;
+    const raw: unknown = rows.result[0];
+    if (keys.result.length !== 1 || typeof index !== "string" || !(raw instanceof Uint8Array))
+      throw Error("expected one encrypted test ballot");
+    const damaged = raw.slice();
+    damaged[0] = (damaged[0] ?? 0) ^ 1;
+    return (action: "damage" | "delete" | "restore" | "expect-empty") =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("pending", "readwrite");
+        const slot = tx.objectStore("pending");
+        if (action === "expect-empty") {
+          const count = slot.count();
+          count.addEventListener("success", () => {
+            if (count.result !== 0) tx.abort();
+          });
+        } else if (action === "delete") slot.delete(index);
+        else slot.put(action === "damage" ? damaged : raw, index);
+        tx.addEventListener("complete", () => resolve());
+        tx.addEventListener("abort", () => reject(Error("test ballot storage " + action)));
+      });
+  });
+}
+
 async function storageFailures(page: Page) {
   const proposal = freshTestProposal();
   const authorities = createTestAuthorities();
@@ -459,14 +498,64 @@ async function storageFailures(page: Page) {
         assert.equal(await field("review").count(), 0);
         assert.equal(calls.length, 3);
 
-        await page.reload();
-        await open();
-        await field("retry").click();
-        await field("receipt").waitFor();
-        assert.deepEqual(calls, ["/api/head", "/api/head", "/api/cast", "/api/cast"]);
-        assert.equal(casts.length, 2);
-        assert.equal(casts[1], casts[0], "retry changed the signed submission or saved head");
-        assert.equal(witnessed, 1);
+        // The application arbitrates competing saves, but ordinary origin
+        // storage permits edits and deletion without opening the assignment.
+        const peer = await page.context().newPage();
+        try {
+          assert((await peer.goto(site.origin))?.ok());
+          const copy = await syntheticCopy(peer);
+          await page.bringToFront();
+          await copy.evaluate((change) => change("damage"));
+          await page.reload();
+          await open();
+          await error.waitFor();
+          assert.equal(await field("retry").count(), 0);
+          assert.equal(await field("receipt").count(), 0);
+          assert.equal(calls.length, 3);
+
+          // Missing data looks empty. A head read cannot recreate this
+          // recorded submission or produce a receipt for it.
+          await copy.evaluate((change) => change("delete"));
+          await copy.evaluate((change) => change("expect-empty"));
+          await page.reload();
+          await open();
+          await error.waitFor();
+          assert.equal(await field("retry").count(), 0);
+          assert.equal(await field("receipt").count(), 0);
+          assert.deepEqual(calls.slice(3), ["/api/head"]);
+
+          // Restore the intact synthetic copy. Only an explicit retry casts.
+          await copy.evaluate((change) => change("restore"));
+          await page.reload();
+          await open();
+          await field("retry").waitFor();
+          assert.equal(calls.length, 4);
+          await field("retry").click();
+          await field("receipt").waitFor();
+          const tracker = await field("tracker").textContent();
+          assert(tracker);
+          assert.deepEqual(calls.slice(4), ["/api/cast"]);
+          assert.equal(casts.length, 2);
+          assert.equal(casts[1], casts[0], "retry changed the signed submission or saved head");
+          await copy.evaluate((change) => change("expect-empty"));
+
+          // Authentication cannot date an old copy. Restoring it after
+          // confirmation offers recovery again, never an automatic receipt.
+          await copy.evaluate((change) => change("restore"));
+          await page.reload();
+          await open();
+          await field("check-recording").waitFor();
+          assert.equal(await field("receipt").count(), 0);
+          assert.equal(calls.length, 5);
+          await field("check-recording").click();
+          await field("receipt").waitFor();
+          assert((await field("tracker").textContent()) === tracker, "tracker changed");
+          assert.deepEqual(calls.slice(5), ["/api/head"]);
+          assert.equal(witnessed, 1);
+          await copy.evaluate((change) => change("expect-empty"));
+        } finally {
+          await peer.close();
+        }
       } finally {
         await site.close();
       }
@@ -523,6 +612,5 @@ try {
   await app.close();
 }
 console.log(
-  chosenEngine() +
-    ": encrypted retry survived reload, blocked upgrade, aborted writes and denied storage",
+  chosenEngine() + ": checked retry storage, deletion, rollback and exact signed recovery",
 );
