@@ -1,5 +1,6 @@
 // After make poll-cli wasm browser-install, run under Node 24 with two
 // trusted local builds: node tests/measure-pending.ts BEFORE.wasm AFTER.wasm
+// Set SV_ENGINE=webkit for Playwright WebKit. Chromium is the default.
 // Add --scale to exercise a fresh eight-voter election instead of the fixed
 // signed amendment fixture. Compare the same synthetic packets in memory.
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { build } from "esbuild";
 import { signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
 import { checkRecording, frame, propose, verifyHead } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
-import { launchBrowser } from "./browser.ts";
+import { chosenEngine, launchBrowser } from "./browser.ts";
 import { item, parse } from "./helpers.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 import { pendingInput } from "./pending-fixture.ts";
@@ -102,6 +103,7 @@ assert(
   before && after && !rest.length && (scale === undefined || scale === "--scale"),
   "Expected BEFORE.wasm AFTER.wasm [--scale]",
 );
+const engine = chosenEngine();
 const binaries = [before, after].map((path) => readFileSync(path));
 const { pin, election, cases } = scale ? await growing() : amended();
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -176,6 +178,7 @@ try {
   });
   console.log(
     JSON.stringify({
+      engine,
       browser: browser.version(),
       sha256: binaries.map((b) => hash("sha256", b)),
       timings,

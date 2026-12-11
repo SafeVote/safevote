@@ -527,6 +527,8 @@ copies of the two trusted `format2.wasm` builds. From the newer checkout run
 make poll-cli wasm browser-install
 node tests/measure-pending.ts before.wasm after.wasm
 node tests/measure-pending.ts before.wasm after.wasm --scale
+SV_ENGINE=webkit node tests/measure-pending.ts before.wasm after.wasm
+SV_ENGINE=webkit node tests/measure-pending.ts before.wasm after.wasm --scale
 ```
 
 The first run uses the signed amendment fixture. The second prepares eight
@@ -537,26 +539,30 @@ report against the expected position, tracker status, revision and head.
 Timing includes the worker round trip and excludes fixture preparation,
 worker startup and network traffic.
 
-On 11 December 2026, Chromium 158.0.8127.108 in Brave on macOS arm64
-returned identical reports. These are median milliseconds on a shared
-build host. Repeat on idle hosts and phones before setting a latency target.
+On 11 December 2026, Brave (Chromium 158.0.8127.108) and WebKit 27.2
+returned identical reports on macOS arm64. Each pair below shows the
+median milliseconds before and after the change on a shared build host.
 
-| History | Saved position | Before | After |
+| History | Saved position | Chromium | WebKit |
 | --- | ---: | ---: | ---: |
-| 1 ballot, fixed roll | 7 | 1,574.7 | 1,262.3 |
-| 2 ballots, fixed roll | 8 | 2,135.7 | 1,491.7 |
-| 4 ballots, fixed roll | 10 | 3,537.6 | 2,175.3 |
-| 8 ballots, fixed roll | 14 | 6,491.0 | 3,586.3 |
-| Amendment fixture, 8 entries | 7 | 1,841.1 | 1,463.4 |
-| Amendment fixture, 10 entries | 9 | 3,123.2 | 2,138.8 |
-| Amendment fixture, 13 entries | 12 | 3,972.3 | 2,986.7 |
-| Earlier rules, 13 entries | 7 | 3,280.5 | 3,292.2 |
+| 1 ballot, fixed roll | 7 | 1,574.7 → 1,262.3 | 1,054 → 838 |
+| 2 ballots, fixed roll | 8 | 2,135.7 → 1,491.7 | 1,496 → 1,053 |
+| 4 ballots, fixed roll | 10 | 3,537.6 → 2,175.3 | 2,379 → 1,497 |
+| 8 ballots, fixed roll | 14 | 6,491.0 → 3,586.3 | 4,137 → 2,380 |
+| Amendment fixture, 8 entries | 7 | 1,841.1 → 1,463.4 | 1,467 → 1,167 |
+| Amendment fixture, 10 entries | 9 | 3,123.2 → 2,138.8 | 2,092 → 1,525 |
+| Amendment fixture, 13 entries | 12 | 3,972.3 → 2,986.7 | 2,609 → 1,930 |
+| Earlier rules, 13 entries | 7 | 3,280.5 → 3,292.2 | 2,159 → 2,001 |
 
-The last row still requires a second replay. The [fixed fixture](pending-amended.json)
-and [growing history](pending-growing.json) reports include all timings and
-both module digests. This comparison measures the local receipt check. A
-poll can still have a pending reservation while the server obtains and
-confirms the signed checkpoint.
+The last row still requires a second replay. Its 7% variation in WebKit
+gives a sense of the noise in three samples. Repeat on idle hosts and
+phones before setting a latency target. These are local checks. The server
+obtains and confirms a signed checkpoint separately.
+
+Raw observations and both module digests are available for Chromium
+([fixed fixture](pending-amended.json), [growing history](pending-growing.json))
+and WebKit ([fixed fixture](pending-webkit-amended.json),
+[growing history](pending-webkit-growing.json)).
 
 ### Eight sequential voters under Linux limits
 

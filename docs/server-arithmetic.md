@@ -55,15 +55,16 @@ admission journal.
   both factors in fixed-width word buffers and returns only the reduced
   product. The [product theorem](../SafeVote/Profile/ScalarProduct.lean)
   depends on the numerical contracts for all three operations.
-  The native and portable builds still decode exponents
-  for Lean’s `Nat.powMod`. The [integer prover](../SafeVote/Format2/ProofAssembly.lean)
-  computes commitments at every public position and masks in the honest
-  response. Review the compiled selection, group arithmetic and cleanup on
-  each target. A [native test build](shared-core.md#native-drafts-with-fixed-width-scalar-operations)
-  now reads both private exponents at fixed width and keeps the product
-  inside HACL*. The deployed native code still uses ordinary GMP. Keep
-  private operations out of the public verifier and review each private
-  caller separately before using real keys.
+  The [integer prover](../SafeVote/Format2/ProofAssembly.lean) computes
+  commitments at every public position and masks in the honest response.
+  The default native and portable builds decode the private exponents for
+  Lean’s `Nat.powMod`. The [optional desktop library](shared-core.md#try-the-private-arithmetic-in-the-desktop-library)
+  uses 64-bit HACL* for the two private scalar operations and keeps public
+  verification on GMP. The [Linux comparison](https://github.com/SafeVote/safevote/actions/runs/48799092148)
+  checked the linked calls and signed client session on both Ubuntu versions.
+  This candidate leaves the poll CLI and default release library unchanged.
+  Review compiled selection, arithmetic and cleanup on each target before
+  using real keys.
 
 ## Runtime evidence and backend limits
 
@@ -214,10 +215,11 @@ The [24-voter schedule](measurements/poll-load.md#independent-arrivals-on-a-grow
 then offered one ballot every four seconds. Of 24 attempts per store, 18
 on SQLite and 17 on PostgreSQL completed a cast and matching head read
 within the 96-second window. Six per store met a pending request. The
-poll reported no CPU throttling during that measurement. The driver
-spent a further 111 seconds checking the first 18 receipts on each
-store before it retried the six remaining ballots. Keep driver checks
-separate from service latency when planning capacity.
+poll reported no CPU throttling during that measurement. The Node driver
+spent a further 111 seconds per store checking 18 receipts in fresh Wasm
+instances before retrying the remaining six ballots. This run predates
+[receipt evidence reuse](measurements/poll-load.md#reusing-receipt-evidence-in-the-browser).
+Keep driver checks separate from service latency when planning capacity.
 
 In the [two-upload comparison](measurements/poll-load.md#upload-reader-comparison-under-linux-limits),
 the supervisor’s peak resident memory rose by 157.4 MiB on SQLite and
