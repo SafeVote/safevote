@@ -216,6 +216,16 @@ back as zero. This checks one instrumented layout on normal return.
 It does not establish cleanup of every nested frame, register, heap copy
 or interrupted operation.
 
+### Check Swift ownership on the simulator
+
+Use the same signed fixture to inspect the draft handle and reply allocations immediately before release.
+
+```sh
+python3 -IB scripts/benchmark-ios-draft.py --check-swift-cleanup --simulator "$UDID" --standalone
+```
+
+On iOS 27.0 Simulator with SDK 27.2, the [Swift ownership checks](clients.md#inspect-the-swift-and-kotlin-bridges) passed. The retained review outlived the handle, and the native allocations cleared before release. The run included 12 private powers and 60 products. A separate build that cleared only the reply header stopped with the expected exit status 87. The observer cannot account for every Swift-managed copy. Repeat on physical devices.
+
 Start physical phone trials with both HACL* routes enabled alongside the
 portable baseline. These results cover one synthetic ballot on a shared
 Mac. Device signing, memory use and performance on real phones remain open.

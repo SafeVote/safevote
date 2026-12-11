@@ -14,6 +14,12 @@ def stand_in(log, name):
     source = sys.stdin.buffer
     if source.read(len(PACKET)) != PACKET:
         raise SystemExit(1)
+    if name.startswith("swift"):
+        if name != "swift-missing":
+            print("Swift cleanup checked")
+        products = 59 if name == "swift-short" else 60
+        print(f"SafeVote scalar calls: power=12 powerProduct={products}", file=sys.stderr)
+        raise SystemExit(87 if name == "swift-failed" else 0)
     select = {"portable": 1, "mixed64": 2, "full64": 3, "invalid": 0}.get(name, 1)
     for step in range(1, 5):
         if source.read(1) != bytes([step]):
@@ -103,6 +109,18 @@ class SimulatorDriverTests(unittest.TestCase):
                 if full:
                     self.assertEqual(report["full64CallsIncludingControls"],
                                      {**scalars, "groupPowers": GROUP_POWERS})
+
+    def test_swift_cleanup(self):
+        def replay(name):
+            with patch("subprocess.check_output", return_value=PACKET):
+                return self.replay({"swift64": name}, [sys.executable, "-IBS", HERE, "--child", "-"])
+
+        self.assertEqual(replay("swift64"), {
+            "swiftCleanup": True, "callsIncludingControls": {"power": 12, "powerProduct": 60}
+        })
+        for name in ("swift-missing", "swift-short", "swift-failed"):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "Swift cleanup"):
+                replay(name)
 
     def test_cleanup_only(self):
         report, order = self.exercise(cleanup="cleanup64")

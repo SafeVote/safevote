@@ -33,7 +33,9 @@ struct SwiftDraftTest {
         }
         let pin = try next(), code = try next(), handle = try next(), credential = try next()
         let seed = try next(), choices = try next(), evidence = try next(), signature = try next()
-        let review = try next(), submission = try next(), changed = try next()
+        let review = try next(), submission = try next()
+        #if !CHECK_ONLY_RELEASES
+        let changed = try next()
         let presentation = try next(), selection = try next(), staleSelection = try next()
         let quiet = try next(), key = try next(), before = try next(), after = try next()
         let reissuePin = try next(), reissueCode = try next(), voter = try next()
@@ -83,6 +85,7 @@ struct SwiftDraftTest {
         try require(try refresh(Data()) == Data("refuse invalid-wire".utf8))
         try transport(2) { _ = try refresh(Data(count: (16 << 20) + 1)) }
 
+        #endif
         func begin(draw: Data = seed, selection: Data = choices, history: Data = evidence) throws -> Draft.Start {
             try Draft.begin(definitionPin: pin, electionCode: code, handle: handle,
                             credential: credential, seed: draw, choices: selection, evidence: history)
@@ -98,10 +101,6 @@ struct SwiftDraftTest {
                     sig: Data = signature) throws -> Data {
             try draft.finish(definitionPin: definition, electionCode: code,
                              evidence: history, signature: sig)
-        }
-        func select(_ bytes: Data) throws -> Draft.Start {
-            try Draft.select(definitionPin: pin, electionCode: code, handle: handle,
-                             credential: credential, seed: seed, selection: bytes, evidence: evidence)
         }
         #if CHECK_SWIFT_CLEANUP
         // End the handle and Data lifetimes at distinct function returns,
@@ -130,7 +129,15 @@ struct SwiftDraftTest {
         watch_draft(2)
         try transport(4) { _ = try start() }
         check_released(1)
+        #if CHECK_ONLY_RELEASES
+        FileHandle.standardOutput.write(Data("Swift cleanup checked\n".utf8))
         #endif
+        #endif
+        #if !CHECK_ONLY_RELEASES
+        func select(_ bytes: Data) throws -> Draft.Start {
+            try Draft.select(definitionPin: pin, electionCode: code, handle: handle,
+                             credential: credential, seed: seed, selection: bytes, evidence: evidence)
+        }
         guard case .refused(let mismatch) = try select(staleSelection),
               case .ready(let selected) = try select(selection) else {
             throw Failure.mismatch(#line)
@@ -195,6 +202,7 @@ struct SwiftDraftTest {
                       review, submission, changed, presentation, selection, staleSelection] {
             try require(field == next())
         }
+        #endif
     }
 
     static func main() {

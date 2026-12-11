@@ -9,6 +9,7 @@ source checkouts used by wasm/build.py (LEAN4_SRC and LEAN_VIR_SRC):
     python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID
     python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --compare-hacl
     python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --compare-all
+    python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --check-swift-cleanup
 
 Use --standalone with a specific simulator UDID for an unbooted runtime
 where supported. SIMCTL may name an existing matching simctl executable.
@@ -25,7 +26,9 @@ using that same private adapter plus HACL* for Profile.Crypto group powers.
 It rotates the order so each warm process goes first, second and third once.
 Both comparisons use the same signed fixture and check dispatch counts.
 --check-cleanup runs the mixed build alone with the serial scratch probe.
-It reports counts instead of timings and discards the instrumented image.
+--check-swift-cleanup runs the host fixture's four native ownership cases
+on the simulator with the same C observer. Neither diagnostic reports
+timings or keeps the instrumented image.
 No GMP, app installation, voter keys, device signing or physical phone
 measurement.
 """
@@ -71,12 +74,12 @@ def hacl_objects(work, dist, cc, flags, sources, objects, include_public):
     return mixed, [*full, group]
 
 
-def executables(work, jobs, compare, include_public, *, cleanup=False):
+def executables(work, jobs, compare, include_public, *, cleanup=False, swift_cleanup=False):
     lean = core.checkout("lean4", core.LEAN, "LEAN4_SRC", False)
     vir = core.checkout("lean-vir", core.VIR, "LEAN_VIR_SRC", False)
     if core.output("lean", "--githash") != core.LEAN:
         raise SystemExit("Use the pinned Lean compiler")
-    dist = core.hacl_dist(work, core.hacl_archive(False)) if compare or cleanup else None
+    dist = core.hacl_dist(work, core.hacl_archive(False)) if compare or cleanup or swift_cleanup else None
     sdk = core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
     prefix = Path(core.output("lean", "--print-prefix"))
     roots = core.output("lake", "env", "lean", "--run", "scripts/check-format2-imports.lean",
@@ -107,6 +110,10 @@ def executables(work, jobs, compare, include_public, *, cleanup=False):
         obj = work / f"{i}.o"
         cpp = src.suffix == ".cpp"
         extra = ["-std=c++20" if cpp else "-std=c11"]
+        if swift_cleanup and src == ROOT / "native/safevote.c":
+            # Keep the same dependency closure. The observer includes this bridge.
+            src = ROOT / "tests/clients/swift-cleanup.c"
+            extra.extend(["-I", "native"])
         if src.name == "io_stubs.cpp":
             # Init.System.IO already defines this function on Lean 4.36.
             extra.append("-Dlean_io_eprintln=vir_unused_eprintln")
@@ -120,15 +127,23 @@ def executables(work, jobs, compare, include_public, *, cleanup=False):
         objects = list(pool.map(compile_one, enumerate(sources)))
     def link(name, inputs):
         program = work / name
+        driver = ["tests/clients/SwiftDraftBenchmark.swift"]
+        if swift_cleanup:
+            driver = ["-D", "CHECK_SWIFT_CLEANUP", "-D", "CHECK_ONLY_RELEASES",
+                      "-import-objc-header", "tests/clients/swift-cleanup.h",
+                      "tests/clients/SwiftDraftTest.swift"]
         core.run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-O", "-target", TARGET,
                  "-module-name", "DraftBenchmark", "-sdk", sdk, "-I", "native",
                  "clients/swift/SafeVote.swift", "clients/swift/TestDraft.swift",
-                 "tests/clients/SwiftDraftBenchmark.swift", *inputs, "-lc++",
+                 *driver, *inputs, "-lc++",
                  "-Xlinker", "-dead_strip", "-Xlinker", "-map", "-Xlinker", program.with_suffix(".map"),
                  "-o", program)
         core.run("codesign", "--force", "--sign", "-", program)
         return program
 
+    if swift_cleanup:
+        mixed, _ = scalar_objects(work, dist, cc, flags, objects, sources.index(SCALAR))
+        return {"swift64": link("DraftBenchmarkSwiftCleanup", mixed)}
     if cleanup:
         observed, _ = scalar_objects(work, dist, cc, flags, objects, sources.index(SCALAR), cleanup=True)
         return {"cleanup64": link("DraftBenchmarkObserved", observed)}
@@ -159,6 +174,15 @@ def simulator(udid, standalone):
 
 
 def replay(programs, command):
+    if "swift64" in programs:
+        fixture = subprocess.check_output(["node", "tests/clients/draft-packet.ts"], cwd=ROOT)
+        child = subprocess.run([*command, programs["swift64"]], input=fixture, capture_output=True,
+                               cwd=ROOT, timeout=600)
+        # Three owners and one failed reply allocation all prepare the same review.
+        if (child.returncode or child.stdout != b"Swift cleanup checked\n" or
+                child.stderr != b"SafeVote scalar calls: power=12 powerProduct=60\n"):
+            raise SystemExit("Swift cleanup checks or power counts failed")
+        return {"swiftCleanup": True, "callsIncludingControls": {"power": 12, "powerProduct": 60}}
     # Generate once. Each process receives the exact same synthetic bytes
     # by anonymous pipe. A single one-byte command starts each timed trial.
     fixture = subprocess.check_output(["node", "tests/clients/draft-benchmark.ts"], cwd=ROOT)
@@ -238,10 +262,14 @@ def main():
                             help="Also compare 64-bit HACL* for public group powers")
     comparison.add_argument("--check-cleanup", action="store_true",
                             help="Check the private adapter's live buffers and stack clears")
+    comparison.add_argument("--check-swift-cleanup", action="store_true",
+                            help="Observe native reply ownership through the Swift binding")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
     args = parser.parse_args()
     if args.standalone and args.build_only:
         parser.error("--standalone needs --simulator")
+    if args.check_swift_cleanup and args.build_only:
+        parser.error("--check-swift-cleanup needs --simulator")
     if args.check_cleanup and args.build_only:
         parser.error("--check-cleanup needs --simulator")
     if platform.system() != "Darwin" or platform.machine() != "arm64":
@@ -253,9 +281,10 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         compare = args.compare_hacl or args.compare_all
-        programs = executables(work, args.jobs, compare, args.compare_all, cleanup=args.check_cleanup)
-        if args.check_cleanup:
-            image = programs["cleanup64"]
+        programs = executables(work, args.jobs, compare, args.compare_all, cleanup=args.check_cleanup,
+                               swift_cleanup=args.check_swift_cleanup)
+        if args.check_cleanup or args.check_swift_cleanup:
+            image = programs["swift64" if args.check_swift_cleanup else "cleanup64"]
             print(json.dumps({
                 "target": TARGET, "runtime": runtime, "standalone": args.standalone,
                 "sdk": core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
