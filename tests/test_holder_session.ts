@@ -40,6 +40,7 @@ function run(
     | "rollback"
     | "closed"
     | "lost",
+  verdict: { confirmed?: boolean } = { confirmed: true },
 ) {
   const events: string[] = [];
   const screens: State[] = [];
@@ -155,11 +156,13 @@ function run(
         if (second[0] !== 3 && !fixture.evidence.equals(second)) throw Error("invalid-wire");
         return comparison;
       },
-      async checkPending(_input, item) {
+      async checkPending(_input, item, query) {
         events.push("verify");
         assert.deepEqual(item, pending);
-        if (comparison) return comparison.first;
+        assert.deepEqual(query, { source: comparison ? "history" : "cast", revision: 1 });
+        if (comparison) return { ...comparison.first, confirmed: false };
         return {
+          ...verdict,
           root: digest,
           size: item.head.size + 1,
           position: item.head.size,
@@ -231,6 +234,18 @@ function run(
     assert.equal(state()?.phase, "retry");
   }
   return { start, approve, recover, actions, ports, events, gate, state, pending: () => pending };
+}
+
+// An exact match in an inspection report does not authorize a receipt.
+// Keep the signed packet when the verdict is missing or explicitly negative.
+for (const verdict of [{}, { confirmed: false }]) {
+  const test = run(undefined, verdict);
+  await test.start();
+  assert.equal(test.state()?.phase, "retry");
+  assert(test.pending());
+  assert(test.events.includes("verify"));
+  assert(!test.events.includes("receipt"));
+  assert(!test.events.includes("clear"));
 }
 
 const success = [

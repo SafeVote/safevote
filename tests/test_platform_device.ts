@@ -19,6 +19,7 @@ import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { openPlatformTestDevice, type PlatformPrompt } from "../scripts/dev/holder-platform.ts";
 import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
 import { holderVerify } from "../scripts/dev/holder-verify.ts";
+import { confirmedTracker } from "../ui/format2-voter/pending.ts";
 import { launchChromium } from "./browser.ts";
 import { item } from "./helpers.ts";
 
@@ -206,14 +207,14 @@ try {
     const receipt = await verifier.checkPending(
       { ...recovered.input, evidence: recorded.history },
       saved,
+      { source: "history", revision: 1 },
     );
-    assert(
-      receipt.status === "exact" &&
-        receipt.resolution === "seen" &&
-        receipt.revision === 1 &&
-        receipt.position === head.size &&
-        receipt.root === recorded.root,
-    );
+    assert.equal(confirmedTracker(saved, receipt), Buffer.from(packet.tracker).toString("hex"));
+    assert.equal(receipt.status, "exact");
+    assert.equal(receipt.resolution, "seen");
+    assert.equal(receipt.revision, 1);
+    assert.equal(receipt.position, head.size);
+    assert.equal(receipt.root, recorded.root);
     assert.equal(attempts, priorAttempts);
   } finally {
     recovered.retry.close();
