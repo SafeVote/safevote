@@ -23,6 +23,8 @@ DEPS = ROOT / "build" / "wasm-deps"
 IR = ROOT / ".lake" / "build" / "ir"
 LEAN = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
 VIR = "64497b98aaa39378bc581f2f1e87c4412e2d4154"
+SYSROOT_SHA256 = "063bc1b56582b9923e08ac9b89e58789618d851763f01530b3ff20b9e5df0ca3"
+SYSROOT = "wasi-sysroot-33.0+m"
 SDK_DIGESTS = {
     "arm64-linux": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
     "arm64-macos": "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
@@ -57,6 +59,36 @@ def checkout(name, revision, variable, fetch):
     ):
         raise SystemExit(f"Expected clean {name} checkout at {revision}: {path}")
     return path
+
+
+def sysroot_archive(fetch):
+    """Use the same target headers and libraries on every build host.
+
+    The SDK bundled with each host compiler embeds its own build paths in
+    libc++abi. Compiler prefix maps cannot rewrite a precompiled library.
+    """
+    variable = "WASI_SYSROOT_ARCHIVE"
+    path = Path(os.environ.get(variable, DEPS / f"{SYSROOT}.tar.gz")).resolve()
+    if fetch and variable not in os.environ and not path.exists():
+        with tempfile.TemporaryDirectory(dir=DEPS) as tmp:
+            archive = Path(tmp) / "sysroot.tar.gz"
+            run("curl", "--disable", "--fail", "--location", "--proto", "=https", "-o", archive,
+                "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/"
+                "wasi-sysroot-33.0%2Bm.tar.gz")
+            verify_sysroot(archive)
+            archive.replace(path)
+    if not path.is_file():
+        raise SystemExit(f"Set {variable} or use --fetch to obtain the WASI sysroot")
+    return path
+
+
+def verify_sysroot(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != SYSROOT_SHA256:
+        raise SystemExit("WASI sysroot archive failed SHA-256 verification")
 
 
 def sdk_path(fetch):
@@ -162,11 +194,11 @@ def hacl_dist(work, path):
     return dist
 
 
-def test_hacl_alloc(work, dist, sdk=None, wide=False):
+def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
     """Inject failures only in a separate test executable."""
     portable = dist / "portable-gcc-compatible"
     flags = [os.environ.get("CC", "cc")] if not sdk else [
-        sdk / "bin/clang", "--target=wasm32-wasip1", "-D__USE_SYSTEM_ENDIAN_H__"]
+        sdk / "bin/clang", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-D__USE_SYSTEM_ENDIAN_H__"]
     flags += ["-std=c11", "-O2", "-D_DEFAULT_SOURCE", f"-I{portable}",
               f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"]
     if wide:
@@ -205,7 +237,7 @@ def notices(lean, vir, dist):
     }
 
 
-def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure_only=False,
+def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False, measure_only=False,
           benchmark=False, profile_tally=False, tally_ballots=None):
     if (kind not in ("draft", "format2", "cbor") or (measure_only and not compare)
             or (compare and benchmark) or ((compare or benchmark) and not hacl)
@@ -266,13 +298,13 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
     generated_paths = set(generated)
     print(f"Compiling {len(sources) + len(arithmetic)} files with {jobs} workers", flush=True)
     flags = [
-        "--target=wasm32-wasip1", "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
+        "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
         "-DLEAN_DEFAULT_INTERPRETER_PREFER_NATIVE=false",
         f"-I{inc}", f"-I{lean}/src/include", f"-I{lean}/src",
         "-ffunction-sections", "-fdata-sections", "-O2",
         f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={work}=generated",
         f"-ffile-prefix-map={lean}=lean4", f"-ffile-prefix-map={vir}=lean-vir",
-        f"-ffile-prefix-map={sdk}=wasi-sdk",
+        f"-ffile-prefix-map={sdk}=wasi-sdk", f"-ffile-prefix-map={sysroot}=wasi-sysroot",
     ]
 
     def compile_one(item):
@@ -310,7 +342,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
     wrapped = [*objects, "-Wl,--wrap=lean_nat_powmod"]
     linked = wrapped if use_hacl else objects[:len(sources)]
     link_map = work / "reactor.map"
-    run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *linked,
+    run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *linked,
         "-Xlinker", f"-Map={link_map}",
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
@@ -336,11 +368,11 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
     if compare or benchmark:
         # Keep the probes out of both shipped and comparison modules.
         probe = work / "edges.wasm"
-        run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *wrapped,
+        run(sdk / "bin/clang++", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-mexec-model=reactor", *wrapped,
             compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge",
             "-Wl,--max-memory=268435456,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", probe)
         run("node", "wasm/test-hacl.ts", probe)
-        test_hacl_alloc(work, dist, sdk)
+        test_hacl_alloc(work, dist, sdk, sysroot=sysroot)
         binary = target.read_bytes()
         backend = "portable" if compare else "hacl"
         print(f"Disposable {backend} {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
@@ -414,6 +446,7 @@ def main():
         lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
         vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
         sdk = sdk_path(args.fetch)
+        target_archive = sysroot_archive(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
     if compare:
         kinds = ("format2", "draft")
@@ -426,11 +459,20 @@ def main():
         kinds = ("cbor",)
     else:
         kinds = ("format2",)
-    for kind in kinds:
-        with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-            build(Path(tmp), lean, vir, sdk, jobs, kind, hacl=archive, compare=compare,
-                  measure_only=args.measure_hacl_pairs, benchmark=bool(benchmark),
-                  profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
+    with tempfile.TemporaryDirectory(dir=BUILD) as stage:
+        # Verify and unpack a private snapshot, including when replaying a kit.
+        snapshot = Path(stage) / "sysroot.tar.gz"
+        shutil.copyfile(target_archive, snapshot)
+        verify_sysroot(snapshot)
+        run("tar", "-xzf", snapshot, "-C", stage)
+        sysroot = Path(stage) / SYSROOT
+        if not (sysroot / "lib/wasm32-wasip1/noeh/libc++abi.a").is_file():
+            raise SystemExit("Missing WASI target library")
+        for kind in kinds:
+            with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+                build(Path(tmp), lean, vir, sdk, jobs, kind, sysroot=sysroot, hacl=archive,
+                      compare=compare, measure_only=args.measure_hacl_pairs, benchmark=bool(benchmark),
+                      profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
 
 
 if __name__ == "__main__":

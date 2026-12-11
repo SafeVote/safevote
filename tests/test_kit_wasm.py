@@ -61,6 +61,10 @@ class WasmTests(unittest.TestCase):
             member = tarfile.TarInfo("wasi-sdk-33.0-arm64-linux/VERSION")
             member.size = len(data)
             tar.addfile(member, io.BytesIO(data))
+        self.sysroot = self.root / "local WASI sysroot.tar.gz"
+        self.sysroot_bytes = b"pinned universal sysroot fixture"
+        self.sysroot.write_bytes(self.sysroot_bytes)
+        self.retained_sysroot = self.base / "wasi-sysroot-33.0+m.tar.gz"
         self.revision = "c" * 40
         self.hacl = self.root / "local HACL.tar.gz"
         self.hacl_bytes = b"pinned HACL* archive fixture"
@@ -70,7 +74,8 @@ class WasmTests(unittest.TestCase):
         self.pins()
         for context in (
             patch.dict(os.environ, LEAN4_SRC=str(self.lean), LEAN_VIR_SRC=str(self.vir),
-                       WASI_SDK_ARCHIVE=str(self.archive), HACL=str(self.hacl)),
+                       WASI_SDK_ARCHIVE=str(self.archive), HACL=str(self.hacl),
+                       WASI_SYSROOT_ARCHIVE=str(self.sysroot)),
             patch("platform.system", return_value="Linux"),
             patch("platform.machine", return_value="aarch64"),
         ):
@@ -82,6 +87,8 @@ class WasmTests(unittest.TestCase):
         (self.root / "wasm/build.py").write_text(
             f'LEAN = "{self.heads[0]}"\nVIR = "{self.heads[1]}"\n'
             f'SDK_DIGESTS = {{"arm64-linux": "{digest}"}}\n'
+            'SYSROOT = "wasi-sysroot-33.0+m"\n'
+            f'SYSROOT_SHA256 = "{hashlib.sha256(self.sysroot_bytes).hexdigest()}"\n'
             f'HACL = "{self.revision}"\n'
             f'HACL_SHA256 = "{hashlib.sha256(self.hacl_bytes).hexdigest()}"\n'
             'raise RuntimeError("Do not run the build to inspect its pins")\n')
@@ -95,6 +102,13 @@ class WasmTests(unittest.TestCase):
             "url": "https://codeload.github.com/hacl-star/hacl-star/tar.gz/" + self.revision,
             "sha256": hashlib.sha256(self.hacl_bytes).hexdigest(),
         })
+        self.assertEqual(info["sysroot"], {
+            "archive": self.retained_sysroot.name,
+            "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/"
+                   "wasi-sdk-33/wasi-sysroot-33.0%2Bm.tar.gz",
+            "sha256": hashlib.sha256(self.sysroot_bytes).hexdigest(),
+        })
+        self.sysroot.unlink()
         self.hacl.unlink()
         shutil.rmtree(self.lean)
         shutil.rmtree(self.vir)
@@ -112,10 +126,12 @@ class WasmTests(unittest.TestCase):
             self.assertFalse((repo / ".git/objects/info/alternates").exists())
             self.assertEqual((repo / "link").read_bytes(), (repo / "source").read_bytes())
         self.assertTrue((Path(paths["WASI_SDK_PATH"]) / "VERSION").is_file())
+        self.assertEqual(Path(paths["WASI_SYSROOT_ARCHIVE"]), self.retained_sysroot)
+        self.assertEqual(self.retained_sysroot.read_bytes(), self.sysroot_bytes)
         self.assertEqual(Path(paths["HACL"]), self.packed)
         self.assertEqual(self.packed.read_bytes(), self.hacl_bytes)
 
-    def test_fetch_hacl_by_revision(self):
+    def test_fetch_pinned_sysroot_and_hacl(self):
         run = subprocess.run
         downloads = []
 
@@ -123,36 +139,53 @@ class WasmTests(unittest.TestCase):
             if args[0] != "curl":
                 return run(args, **kwargs)
             downloads.append(args[-1])
-            Path(args[args.index("-o") + 1]).write_bytes(self.hacl_bytes)
+            content = self.sysroot_bytes if "wasi-sysroot" in args[-1] else self.hacl_bytes
+            Path(args[args.index("-o") + 1]).write_bytes(content)
 
         with patch.dict(os.environ), patch("subprocess.run", side_effect=collect):
+            del os.environ["WASI_SYSROOT_ARCHIVE"]
             del os.environ["HACL"]
             kit_wasm.acquire(self.root, self.kit)
             kit_wasm.verify(self.root, self.kit)
+        self.assertEqual(self.retained_sysroot.read_bytes(), self.sysroot_bytes)
         self.assertEqual(downloads, [
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/"
+            "wasi-sdk-33/wasi-sysroot-33.0%2Bm.tar.gz",
             "https://codeload.github.com/hacl-star/hacl-star/tar.gz/" + self.revision])
         self.assertEqual(self.packed.read_bytes(), self.hacl_bytes)
 
+    def test_sysroot_must_match_archived_source_pins(self):
+        self.check_archive("sysroot", self.retained_sysroot, self.sysroot)
+
     def test_hacl_must_match_archived_source_pins(self):
+        self.check_archive("hacl", self.packed, self.hacl)
+
+    def check_archive(self, key, packed, source):
         kit_wasm.acquire(self.root, self.kit)
         inventory = self.base / "inventory.json"
         original = inventory.read_bytes()
-        self.packed.write_bytes(b"substitute")
+        packed.write_bytes(b"substitute")
         with self.assertRaisesRegex(ValueError, "SHA-256"), \
                 patch("subprocess.run", side_effect=AssertionError("unverified extraction")):
             kit_wasm.prepare(self.root, self.kit, self.work)
         forged = json.loads(original)
-        forged["hacl"]["sha256"] = hashlib.sha256(self.packed.read_bytes()).hexdigest()
+        forged[key]["sha256"] = hashlib.sha256(packed.read_bytes()).hexdigest()
         inventory.write_bytes(kit_wasm._inventory(forged))
         with self.assertRaisesRegex(ValueError, "inventory"):
             kit_wasm.verify(self.root, self.kit)
         inventory.write_bytes(original)
-        self.packed.unlink()
+        packed.unlink()
         with self.assertRaisesRegex(ValueError, "inventory"):
             kit_wasm.verify(self.root, self.kit)
-        self.packed.symlink_to(self.hacl)
+        packed.symlink_to(source)
         with self.assertRaisesRegex(ValueError, "inventory"):
             kit_wasm.verify(self.root, self.kit)
+
+    def test_changed_sysroot_during_collection(self):
+        self.sysroot.write_bytes(b"wrong archive")
+        with self.assertRaisesRegex(ValueError, "WASI sysroot archive failed SHA-256"):
+            kit_wasm.acquire(self.root, self.kit)
+        self.assertFalse((self.base / "inventory.json").exists())
 
     def test_changed_hacl_during_collection(self):
         self.hacl.write_bytes(b"wrong archive")
@@ -160,13 +193,14 @@ class WasmTests(unittest.TestCase):
             kit_wasm.acquire(self.root, self.kit)
         self.assertFalse((self.base / "inventory.json").exists())
 
-    def test_missing_or_invalid_hacl_pins(self):
+    def test_missing_or_invalid_archive_pins(self):
         path = self.root / "wasm/build.py"
         original = path.read_text()
-        for key in ("HACL", "HACL_SHA256"):
+        for key in ("HACL", "HACL_SHA256", "SYSROOT", "SYSROOT_SHA256"):
+            error = "sysroot" if key.startswith("SYSROOT") else "HACL"
             for change in ("MISSING = ", key + ' = "Z" '):
                 path.write_text(original.replace(key + " = ", change))
-                with self.subTest(key=key, change=change), self.assertRaisesRegex(ValueError, "HACL"):
+                with self.subTest(key=key, change=change), self.assertRaisesRegex(ValueError, error):
                     kit_wasm.acquire(self.root, self.kit)
                 self.assertFalse(self.base.exists())
 
@@ -189,7 +223,7 @@ class WasmTests(unittest.TestCase):
     def test_offline_refusals(self):
         kit_wasm.acquire(self.root, self.kit)
         for name in ("lean4.pack", "lean-vir.pack", "inventory.json", self.packed.name,
-                     "wasi-sdk-33.0-arm64-linux.tar.gz"):
+                     self.retained_sysroot.name, "wasi-sdk-33.0-arm64-linux.tar.gz"):
             with self.subTest(name=name):
                 path = self.base / name
                 data = path.read_bytes()

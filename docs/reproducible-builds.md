@@ -25,6 +25,12 @@ The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux 
 
 The [native build](../scripts/build-native.sh) links the C bridge with the object files for its Lean entry modules and their transitive `SafeVote` imports, the `Hash` archive and the shared Lean runtime. The manifest compares the finished host library and the runtime under `native`. Intermediate object files and static archives are outside the comparison.
 
+### Browser target libraries
+
+At `b99a5d2`, two clean Linux builds matched. The [Full CI comparison](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496450) found different web outputs on macOS and Linux. The raw Wasm hashes also differed. The two host SDKs shipped `libc++abi.a` with different build paths embedded by `__FILE__`. Replacing only `private_typeinfo.cpp.o` in the macOS archive reproduced the Linux hashes for both modules.
+
+Both hosts now use the same [pinned WASI sysroot](../wasm/README.md#pinned-inputs-and-attribution) for target headers and libraries. Each still uses its own host compiler. Relinking the original macOS object files against this shared archive also reproduced both Linux hashes. A fresh comparison of the complete web builds is pending.
+
 ## Historical comparisons
 
 The following runs used earlier sets of files. They do not establish a match for the current native link or manifest.
@@ -129,6 +135,7 @@ Limits:
 | Node | Exact version | [.node-version](../.node-version). CI and `make doctor PINNED=1` read it, and the container image is the one for that version. Development works with a newer Node. |
 | npm packages | Version and hash | The `package-lock.json` files. Every install is `npm ci` with install scripts disabled. |
 | Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
+| WASI compiler and target libraries | Archive SHA-256 | [Host SDK and shared sysroot](../wasm/build.py). Set `WASI_SYSROOT_ARCHIVE` to the compressed target archive for a local build or [kit collection](release-kit.md#browser-arithmetic). |
 | CI runner image | Release | `ubuntu-26.04` and `macos-26` |
 | CI actions | Commit | The workflows |
 | Poll base images, PostgreSQL 17 and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |

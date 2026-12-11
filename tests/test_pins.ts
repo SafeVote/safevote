@@ -59,8 +59,8 @@ for (const name of workflows) {
   );
 }
 
-// Both browser workers use the same pinned HACL* source. Check that the
-// documented revision and digest match the fetched and offline inputs.
+// Both browser workers use the same HACL* source and target sysroot.
+// Keep the published archive pins aligned with the build and offline kit.
 const wasm = read("wasm/build.py");
 for (const name of ["LEAN", "VIR", "HACL"])
   assert.match(wasm, new RegExp("^" + name + ' = "[0-9a-f]{40}"$', "m"));
@@ -68,7 +68,9 @@ for (const arch of ["arm64", "x86_64"])
   for (const os of ["macos", "linux"])
     assert.match(wasm, new RegExp('^    "' + arch + "-" + os + '": "[0-9a-f]{64}",$', "m"));
 const instructions = read("wasm/README.md");
-for (const key of ["HACL", "HACL_SHA256"]) {
+const sysroot = /^SYSROOT = "(wasi-sysroot-\d+\.\d+\+m)"$/m.exec(wasm)?.[1];
+assert(sysroot && instructions.includes(sysroot + ".tar.gz"), "WASI sysroot archive");
+for (const key of ["HACL", "HACL_SHA256", "SYSROOT_SHA256"]) {
   const value = wasm.match(new RegExp("^" + key + ' = "([0-9a-f]+)"$', "m"))?.[1];
   assert(value && value.length === (key === "HACL" ? 40 : 64) && instructions.includes(value), key);
 }

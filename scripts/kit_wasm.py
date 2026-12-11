@@ -13,12 +13,20 @@ import subprocess
 import tempfile
 
 
+_ARCHIVES = (
+    ("sdk", "WASI SDK", "WASI_SDK_ARCHIVE"),
+    ("sysroot", "WASI sysroot", "WASI_SYSROOT_ARCHIVE"),
+    ("hacl", "HACL*", "HACL"),
+)
+
+
 def _pins(root: Path) -> dict:
     # Read the same source pins as the build without running the build script.
     tree = ast.parse((root / "wasm/build.py").read_text())
     pins = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id in ("LEAN", "VIR", "SDK_DIGESTS", "HACL", "HACL_SHA256")}
+            and node.targets[0].id in ("LEAN", "VIR", "SDK_DIGESTS", "SYSROOT",
+                                       "SYSROOT_SHA256", "HACL", "HACL_SHA256")}
     arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
     system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
     target = f"{arch}-{system}"
@@ -26,6 +34,12 @@ def _pins(root: Path) -> dict:
     if not digest or not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError(f"No pinned WASI SDK for {target}")
     archive = f"wasi-sdk-33.0-{target}.tar.gz"
+    if pins.get("SYSROOT") != "wasi-sysroot-33.0+m":
+        raise ValueError("Unexpected WASI sysroot version")
+    sysroot = pins["SYSROOT"] + ".tar.gz"
+    sysroot_sha = pins.get("SYSROOT_SHA256")
+    if not isinstance(sysroot_sha, str) or not re.fullmatch("[0-9a-f]{64}", sysroot_sha):
+        raise ValueError("Invalid WASI sysroot SHA-256 pin")
     sources = {}
     for name, key in (("lean4", "LEAN"), ("lean-vir", "VIR")):
         commit = pins[key]
@@ -42,6 +56,8 @@ def _pins(root: Path) -> dict:
     return {
         "sources": sources,
         "sdk": {"archive": archive, "sha256": digest, "url": url + archive},
+        "sysroot": {"archive": sysroot, "sha256": sysroot_sha,
+                    "url": url + sysroot.replace("+", "%2B")},
         "hacl": {"archive": f"hacl-{revision}.tar.gz", "commit": revision, "sha256": sha,
                  "url": f"https://codeload.github.com/hacl-star/hacl-star/tar.gz/{revision}"},
     }
@@ -151,8 +167,7 @@ def acquire(root: Path, kit: Path) -> None:
     for name, variable in (("lean4", "LEAN4_SRC"), ("lean-vir", "LEAN_VIR_SRC")):
         info = pins["sources"][name]
         _collect(info, variable, base / info["pack"])
-    for key, name, variable in (("sdk", "WASI SDK", "WASI_SDK_ARCHIVE"),
-                                ("hacl", "HACL*", "HACL")):
+    for key, name, variable in _ARCHIVES:
         info = pins[key]
         archive = base / info["archive"]
         if variable in os.environ:
@@ -167,17 +182,16 @@ def acquire(root: Path, kit: Path) -> None:
 def _restore(root, kit, work):
     base = kit / "wasm"
     pins = _pins(root)
-    names = {"inventory.json", pins["sdk"]["archive"], pins["hacl"]["archive"]}
+    names = {"inventory.json"} | {pins[key]["archive"] for key, _, _ in _ARCHIVES}
     names.update(info["pack"] for info in pins["sources"].values())
     if (base.is_symlink() or {p.name for p in base.iterdir()} != names or
             any(p.is_symlink() or not p.is_file() for p in base.iterdir()) or
             (base / "inventory.json").read_bytes() != _inventory(pins)):
         raise ValueError("Unexpected Wasm inventory")
-    archive = _archive(base, pins["sdk"], "WASI SDK")
-    hacl = _archive(base, pins["hacl"], "HACL*")
+    archives = {key: _archive(base, pins[key], name) for key, name, _ in _ARCHIVES}
     for name, info in pins["sources"].items():
         _checkout(base, info, work / name)
-    return archive, hacl
+    return archives
 
 
 def verify(root: Path, kit: Path) -> None:
@@ -188,7 +202,8 @@ def verify(root: Path, kit: Path) -> None:
 def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     work = work.resolve() / "wasm"
     work.mkdir()
-    archive, hacl = _restore(root, kit, work)
+    archives = _restore(root, kit, work)
+    archive = archives["sdk"]
     # Only extract after matching the host archive's independently pinned digest.
     subprocess.run(["tar", "-xzf", archive, "-C", work], check=True)
     sdk = work / archive.name.removesuffix(".tar.gz")
@@ -198,4 +213,5 @@ def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     }.issubset(version):
         raise ValueError("Unexpected WASI SDK version")
     return {"LEAN4_SRC": str(work / "lean4"), "LEAN_VIR_SRC": str(work / "lean-vir"),
-            "WASI_SDK_PATH": str(sdk), "HACL": str(hacl.resolve())}
+            "WASI_SDK_PATH": str(sdk), "HACL": str(archives["hacl"].resolve()),
+            "WASI_SYSROOT_ARCHIVE": str(archives["sysroot"].resolve())}
