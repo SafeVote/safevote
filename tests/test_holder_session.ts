@@ -3,6 +3,7 @@
 // recovery have their own integration tests.
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
+import { readPresentation } from "../ui/draft/session.ts";
 import { voterSession, type State, type HolderPorts } from "../ui/format2-voter/session.ts";
 import { readObserver } from "../ui/format2-voter/observer.ts";
 import type { Pending, PendingPairReport } from "../ui/format2-voter/pending.ts";
@@ -16,12 +17,14 @@ const bundle = Buffer.concat([Buffer.from("SVJ1"), Buffer.from([0, 0, 0, 1, 9]),
 const signedCopy = new File([bundle], "observer.svj");
 const pins = { definition: fixture.pin.toString("hex"), election: fixture.code.toString("hex") };
 const view = fieldsOf(parse(fixture.presentation.toString()));
+// Include both signed amendment positions in each mocked head.
+const initialSize = readPresentation(fixture.presentation).size;
 const roots = ["01".repeat(32), "02".repeat(32)];
 const history = (n: number) => Uint8Array.of(n);
 function head(n: number) {
   const root = roots[n - 1];
   assert(root);
-  return { root, size: n + 4 };
+  return { root, size: initialSize + n - 1 };
 }
 function screen(n: number) {
   return Buffer.from(JSON.stringify({ ...view, revision: "1", ...head(n), title: "Review " + n }));
