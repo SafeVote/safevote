@@ -49,6 +49,7 @@ import SafeVote.Format2.ReviewedTotal
 import SafeVote.Format2.AmendedSavedPart
 import SafeVote.Format2.AmendedDisputeProof
 import SafeVote.Format2.AmendedReviewedTotal
+import SafeVote.Format2.AmendedOption
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete

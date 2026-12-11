@@ -110,7 +110,7 @@ theorem select_ok {mode : Definition.Mode} {view : View mode} {leaf : Roll.Leaf}
       fun _ => mem_retain⟩
   · cases ok
 
-private theorem mandatory {next : Index} {cs : List Contest} {es : Effects}
+theorem mandatory {next : Index} {cs : List Contest} {es : Effects}
     (ok : Covers next cs es) {c : Contest} (inside : c ∈ cs)
     (must : requirement c (next.get? c.id.val) = .mustVoid) :
     ∃ action, (c.id, action) ∈ es ∧ action.val = "void" := by
