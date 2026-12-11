@@ -4,6 +4,11 @@ export const en = {
   pageTitle: "SafeVote · Test ballot",
   brand: "SafeVote",
   badge: "Test only",
+  "invitation.site": "On this computer, open the SafeVote practice ballot at {site}",
+  "invitation.open":
+    "Choose {language}. Get your private assignment file from the organizer and your 64-character code separately through a trusted channel. Paste it into “{code}”, then choose “{assignment}”.",
+  "invitation.sign":
+    "Keep the page visible while you sign. Approve only if the entire SHA-256 digest on the signing device matches the one on the page. Keep your file and code private for retries.",
   "phase.start": "Open your test ballot",
   "phase.busy": "Working on your ballot…",
   "phase.choose": "Mark your ballot",

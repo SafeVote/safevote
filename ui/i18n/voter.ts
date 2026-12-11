@@ -9,3 +9,19 @@ export type VoterMessages = I18n<typeof en>;
 export function voterMessages(locale = "en"): VoterMessages {
   return createI18n(voterCatalogues, { locale, pseudo: false });
 }
+
+// The supervisor prints these instructions before any private assignment.
+// Only the running voter site's public origin is needed.
+export function voterInvitation(locale: keyof typeof voterCatalogues, site: string): string {
+  const { t } = voterMessages(locale);
+  return [
+    t("invitation.site", { site }),
+    t("warning"),
+    t("invitation.open", {
+      language: t("languageName"),
+      code: t("code"),
+      assignment: t("assignment"),
+    }),
+    t("invitation.sign"),
+  ].join("\n");
+}

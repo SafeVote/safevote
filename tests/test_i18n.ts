@@ -14,7 +14,7 @@ import {
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
 import { compareCatalogues, compareMessages } from "../ui/i18n/compare.ts";
-import { voterCatalogues, voterMessages } from "../ui/i18n/voter.ts";
+import { voterCatalogues, voterInvitation, voterMessages } from "../ui/i18n/voter.ts";
 import { receiptCatalogues, receiptMessages } from "../ui/i18n/receipt.ts";
 
 const en = {
@@ -254,6 +254,21 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 try {
+  const site = "http://127.0.0.1:23001";
+  for (const locale of ["en", "es"] as const) {
+    const invitation = voterInvitation(locale, site);
+    const messages = voterCatalogues[locale];
+    assert.equal(invitation.split(site).length, 2);
+    for (const label of [
+      messages.languageName,
+      messages.code,
+      messages.assignment,
+      messages.warning,
+    ])
+      assert(invitation.includes(label), locale + " invitation missing " + label);
+    assert(!invitation.includes("{"));
+    assert(!/[0-9a-f]{64}|\.json|\.sqlite/i.test(invitation));
+  }
   assert.equal(voterMessages().locale, "en");
   assert.equal(voterMessages("es-US").locale, "es");
   assert.equal(voterMessages("en-GB").locale, "en");

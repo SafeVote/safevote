@@ -62,7 +62,9 @@ The **registrar** approves the question and voter list and can replace a voting 
 
 1. Open the printed registration link. Create a passkey account for the registrar or sign in. Paste that account’s private code at the first prompt. At the second prompt, open the link in the other profile and sign in as the operator. Check the account before pasting its code. The terminal hides your input.
 2. In the registrar’s profile, follow [steps 2–6 above](#create-a-format-2-test-election) to approve the question, timing and voter list. Keep the definition pin and election code for the receipt checks.
-3. **Keep the terminal open until you download the result.** It prints the voter site address, the first voter’s private assignment file path and the assignment code just below it.
+3. **Keep the terminal open until you download the result.** It prints the voter site address and instructions in both languages, followed by the first voter’s private assignment file path and code.
+
+**Invite a browser voter.** The terminal prints English and Spanish instructions just below `Voter site`. Copy only the block in the voter’s language. The address opens on this computer. Give the voter their private assignment file and provide its code separately through a trusted channel. Never share the terminal transcript. The invitation gives directions only. It does not enroll a voter or establish eligibility.
 
 **Cast the first ballot**
 

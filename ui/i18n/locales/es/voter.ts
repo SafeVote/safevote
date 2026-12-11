@@ -6,6 +6,11 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   pageTitle: "SafeVote · Votación de prueba",
   brand: "SafeVote",
   badge: "Solo pruebas",
+  "invitation.site": "En este equipo, abre la votación de prueba de SafeVote en {site}",
+  "invitation.open":
+    "Elige {language}. Pide a quien organiza la votación tu archivo privado de asignación y, por separado, el código de 64 caracteres por un canal de confianza. Pégalo en «{code}» y elige «{assignment}».",
+  "invitation.sign":
+    "Mantén la página visible mientras firmas. Aprueba la firma solo si la huella SHA-256 del dispositivo de firma coincide por completo con la de la página. Guarda el archivo y el código en privado por si necesitas volver a intentarlo.",
   "phase.start": "Abre tu papeleta de prueba",
   "phase.busy": "Procesando tu voto…",
   "phase.choose": "Marca tu respuesta",

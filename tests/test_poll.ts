@@ -35,6 +35,7 @@ import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { pollAccess } from "../remote/organizer/management.ts";
 import { copyPollFiles } from "../scripts/package-poll.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
+import { voterCatalogues, voterInvitation } from "../ui/i18n/voter.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
@@ -426,6 +427,14 @@ try {
   }
   const site = await valueAfter("Voter site");
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
+  // Read the exact handoff before the first assignment. No private line
+  // may be mixed into either language block in the packaged terminal.
+  for (const locale of ["en", "es"] as const) {
+    for (const expected of voterInvitation(locale, site).split("\n")) {
+      const line = await lines.next();
+      assert(!line.done && line.value === expected, "Unexpected " + locale + " voter invitation");
+    }
+  }
   const voter = await browser.newPage();
   voter.setDefaultTimeout(90000);
   // Reach the published listeners with the other site's Host or Origin.
@@ -660,8 +669,11 @@ try {
     }
     await voter.bringToFront();
     await voter.goto(site);
-    await voter.getByTestId("assignment-code").fill(assignment.code);
-    await voter.getByTestId("assignment").setInputFiles(assignment.path);
+    // Follow the labels in each invitation. The signed question stays as issued.
+    const messages = role === "replacement" ? voterCatalogues.es : voterCatalogues.en;
+    await voter.getByRole("button", { name: messages.languageName, exact: true }).click();
+    await voter.getByLabel(messages.code, { exact: true }).fill(assignment.code);
+    await voter.getByLabel(messages.assignment, { exact: true }).setInputFiles(assignment.path);
     assert.equal(await voter.getByTestId("question").textContent(), question);
     await voter.getByTestId(role === "primary" ? "yes" : "no").check();
     await voter.getByTestId("review").click();

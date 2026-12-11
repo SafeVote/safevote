@@ -21,6 +21,7 @@ import { assignmentFiles, privateAssignment } from "./assignment.ts";
 import { deviceGate } from "./device-gate.ts";
 import { signFile } from "./file-signer.ts";
 import { voterAssets } from "./voter-assets.ts";
+import { voterInvitation } from "../../ui/i18n/voter.ts";
 
 interface Options {
   openDirectory: () => PollDirectory & { close(): void };
@@ -154,9 +155,8 @@ export async function runPoll(options: Options): Promise<void> {
             else {
               port = Number(new URL(site.origin).port);
               console.log("Voter site " + site.origin);
-              console.log(
-                "Keep assignment files private. Enter the assignment code from this terminal on the voting page. Keep the page visible and compare the signing request digest before approving.",
-              );
+              console.log(voterInvitation("en", site.origin));
+              console.log(voterInvitation("es", site.origin));
               console.log(
                 "Reload the two organizer dashboards to review a key replacement or close voting. Save the final record before quitting.",
               );

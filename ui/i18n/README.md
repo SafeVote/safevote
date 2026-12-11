@@ -4,7 +4,7 @@ Browser messages live in [locales](locales/) or directly in the registry files l
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
-| Format 2 voter site | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [Voter site](../format2-voter/README.md) |
+| Format 2 voter site and [poll invitations](../../docs/organizer.md#run-a-complete-format-2-test-election) | [locales/en/voter.ts](locales/en/voter.ts) | [voter.ts](voter.ts) | [Voter site](../format2-voter/README.md) |
 | Organizer dashboard and account sign-up | [locales/en/organizer.ts](locales/en/organizer.ts) | [organizer.ts](organizer.ts) | [remote/organizer/organizer.tsx](../../remote/organizer/organizer.tsx) |
 | Organizer actions | [operation.tsx](../../remote/organizer/operation.tsx) | In the view | [Action panel](../../remote/organizer/operation-host.tsx) |
 | Offline practice ballot | [draft.ts](draft.ts) | [draft.ts](draft.ts) | [draft/view.tsx](../draft/view.tsx) |
