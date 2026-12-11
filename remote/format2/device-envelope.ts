@@ -54,12 +54,25 @@ function checkDer(ml: Buffer, ec: Buffer): void {
   if (!curve.getPublicKey().equals(ec.subarray(88))) throw Error("device-envelope");
 }
 
+// A checkpointed envelope requires the independently held grant identifier.
+// Omitting the identifier, changing it or moving to an unguarded signer
+// changes the authenticated data, even under the same assignment and key.
+function associatedData(assignment: string, checkpoint?: Buffer) {
+  const fields = [domain, magic, digest(assignment)];
+  if (checkpoint !== undefined) {
+    exact(checkpoint, 32);
+    fields.push(checkpoint);
+  }
+  return Buffer.concat(fields);
+}
+
 export function sealDevice(
   pair: TestKey,
   scope: EnrollmentScope,
   handle: Uint8Array,
   assignment: string,
   unlock: Uint8Array,
+  checkpoint?: Buffer,
 ): Buffer {
   let ml: Buffer | undefined;
   let ec: Buffer | undefined;
@@ -67,7 +80,7 @@ export function sealDevice(
   try {
     exact(unlock, 32);
     exact(handle, 32);
-    const aad = Buffer.concat([domain, magic, digest(assignment)]);
+    const aad = associatedData(assignment, checkpoint);
     const { mlDsa, p384 } = pair;
     const publicKey = testPublicKey({ mlDsa, p384 });
     ml = mlDsa.export({ type: "pkcs8", format: "der" });
@@ -99,6 +112,7 @@ export function unsealDevice(
   data: Uint8Array,
   assignment: string,
   unlock: Uint8Array,
+  checkpoint?: Buffer,
 ): { pair: TestKey; scope: EnrollmentScope; handle: Buffer } {
   let plain: Buffer | undefined;
   try {
@@ -112,7 +126,7 @@ export function unsealDevice(
       packet.subarray(magic.length, payload),
       { authTagLength: tagBytes },
     );
-    decipher.setAAD(Buffer.concat([domain, magic, digest(assignment)]));
+    decipher.setAAD(associatedData(assignment, checkpoint));
     decipher.setAuthTag(packet.subarray(-tagBytes));
     plain = decipher.update(packet.subarray(payload, -tagBytes));
     // No interpretation of provisional plaintext before the tag has verified.

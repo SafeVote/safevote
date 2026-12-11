@@ -13,16 +13,28 @@ export interface TestDevice {
 }
 
 export interface RetainableTestDevice extends TestDevice {
-  retain(folder: string, unlockFolder: string, assignment: string): Promise<void>;
+  retain(
+    folder: string,
+    unlockFolder: string,
+    assignment: string,
+    checkpointFolder?: string,
+  ): Promise<void>;
 }
 
-// A fixed digest followed by two bounded UTF-8 paths separated by NUL.
+// A fixed digest followed by two or three bounded UTF-8 paths separated by NUL.
 // The paths never go on argv. Both storage operations run inside the child.
-const locationLimit = 32 + 4096 + 1 + 4096;
-function location(folder: string, unlockFolder: string, assignment: string) {
+const locationLimit = 32 + 3 * 4096 + 2;
+function location(
+  folder: string,
+  unlockFolder: string,
+  assignment: string,
+  checkpointFolder?: string,
+) {
   if (typeof assignment !== "string" || !/^[a-f0-9]{64}$/.test(assignment))
     throw Error("device-refused");
-  for (const path of [folder, unlockFolder]) {
+  const paths = [folder, unlockFolder];
+  if (checkpointFolder !== undefined) paths.push(checkpointFolder);
+  for (const path of paths) {
     if (
       typeof path !== "string" ||
       !path.length ||
@@ -33,7 +45,7 @@ function location(folder: string, unlockFolder: string, assignment: string) {
     )
       throw Error("device-refused");
   }
-  return Buffer.concat([Buffer.from(assignment, "hex"), Buffer.from(folder + "\0" + unlockFolder)]);
+  return Buffer.concat([Buffer.from(assignment, "hex"), Buffer.from(paths.join("\0"))]);
 }
 
 // Enrollment IPC carries three fixed 32-byte pins followed by the exact
@@ -190,8 +202,13 @@ export async function openRetainableTestDevice(): Promise<RetainableTestDevice> 
   const { device, send } = await enrollmentDevice("retainable");
   return Object.freeze(
     Object.assign(device, {
-      async retain(folder: string, unlockFolder: string, assignment: string) {
-        await send("retain", location(folder, unlockFolder, assignment));
+      async retain(
+        folder: string,
+        unlockFolder: string,
+        assignment: string,
+        checkpointFolder?: string,
+      ) {
+        await send("retain", location(folder, unlockFolder, assignment, checkpointFolder));
       },
     }),
   );
@@ -201,10 +218,11 @@ export async function resumeTestDevice(
   folder: string,
   unlockFolder: string,
   assignment: string,
+  checkpointFolder?: string,
 ): Promise<Pick<TestDevice, "publicKey" | "sign" | "close">> {
   const { publicKey, send, close } = await connect(
     "resume",
-    location(folder, unlockFolder, assignment),
+    location(folder, unlockFolder, assignment, checkpointFolder),
   );
   return Object.freeze({
     get publicKey() {

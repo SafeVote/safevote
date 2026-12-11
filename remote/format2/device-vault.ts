@@ -1,6 +1,7 @@
 // A rehearsal signer needs both independently stored grants. NULL permanently
-// spends a grant. Rolling back or duplicating both folders remains out of scope.
-import { createHash } from "node:crypto";
+// spends a grant. An optional independently kept checkpoint survives
+// restores of both local folders. It must itself be protected from rollback.
+import { createHash, randomBytes } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,13 @@ const grant = {
   length: "= 32",
 } as const;
 
-type Slot = typeof device | typeof grant;
+const checkpoint = {
+  name: "signing-checkpoint.sqlite",
+  application: 0x53564347, // SVCG
+  column: "identifier",
+  length: "= 32",
+} as const;
+type Slot = typeof device | typeof grant | typeof checkpoint;
 
 class VaultError extends Error {}
 
@@ -113,6 +120,22 @@ function consume(slot: Slot, folder: string, data: Buffer) {
   });
 }
 
+// The checkpoint stores one random public identifier before use and NULL
+// afterwards. Neither the ballot nor its key is written to the checkpoint.
+export function createSigningCheckpoint(folder: string): Buffer {
+  const id = randomBytes(32);
+  create(checkpoint, folder, id);
+  return id;
+}
+
+export function readSigningCheckpoint(folder: string): Buffer {
+  return active(checkpoint, folder);
+}
+
+export function spendSigningCheckpoint(folder: string, id: Buffer): void {
+  consume(checkpoint, folder, snapshot(id));
+}
+
 export function createVault(folder: string, envelope: Uint8Array): void {
   create(device, folder, snapshot(envelope));
 }
@@ -139,8 +162,8 @@ export function readDevice(folder: string, unlockFolder: string): Buffer {
 }
 
 // An interrupted first commit may already have spent the unlock grant.
-// Neither store is repaired from its peer. Only two returned FULL commits
-// permit the child to dispatch a signature, including for pre-opened copies.
+// Neither store is repaired from its peer. Both FULL commits must return
+// before the retained child can consume any independent checkpoint.
 export function consumeDevice(folder: string, unlockFolder: string, expected: Uint8Array): void {
   const data = snapshot(expected);
   if (!readVault(folder).equals(data)) throw new VaultError("device-vault-mismatch");

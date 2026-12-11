@@ -57,9 +57,27 @@ async function directories(folder: string, unlockFolder: string, create: boolean
   return { device, vault, source, target };
 }
 
+// Require a separate namespace for the checkpoint, including after
+// resolving ancestor symlinks. Administrative separation remains external.
+export async function checkCheckpointFolder(
+  folder: string,
+  unlockFolder: string,
+  checkpointFolder: string,
+  create: boolean,
+): Promise<void> {
+  await directories(folder, unlockFolder, create);
+  await directories(folder, checkpointFolder, create);
+  await directories(unlockFolder, checkpointFolder, false);
+}
+
 // Advisory only. No key is opened or created in the prompting process.
-export async function checkNewUnlockFolder(folder: string, unlockFolder: string): Promise<void> {
-  await directories(folder, unlockFolder, true);
+export async function checkNewUnlockFolder(
+  folder: string,
+  unlockFolder: string,
+  checkpointFolder?: string,
+): Promise<void> {
+  if (checkpointFolder === undefined) await directories(folder, unlockFolder, true);
+  else await checkCheckpointFolder(folder, unlockFolder, checkpointFolder, true);
 }
 
 async function unlock(folder: string, unlockFolder: string, create: boolean) {

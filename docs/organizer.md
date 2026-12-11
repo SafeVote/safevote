@@ -220,18 +220,26 @@ Choose **one** way to start.
   node scripts/dev/voter-device.ts --keep "$VOTER_DIR"
   ```
 
+  **Optional extra protection against restoring an old key.** If you can keep a third folder outside the backups of the first two, use the following command **instead of** the plain `--keep` command. Create the unlock folder as above and choose a separate, empty, private, writable checkpoint folder. None of the three folders can be inside another.
+
+  ```sh
+  node scripts/dev/voter-device.ts --keep --checkpoint "$VOTER_DIR"
+  ```
+
+  The extra file, `signing-checkpoint.sqlite`, records whether the key can still sign. Keeping this file current prevents reuse even if both other folders revert to their earlier state. Restoring all three together defeats this safeguard. Separate folder names alone cannot prevent that.
+
 Both options start with the same enrollment steps.
 
 1. **Enroll the key.** After signing in both organizer accounts, the organizer supplies the voter’s public key file and the SHA-256 value confirmed with the voter. Do this before creating the election proposal.
 2. **Check the election.** The registrar reviews and approves the proposal. The organizer presses Enter and gives the voter the enrollment request file. The voter checks the definition, voter list digest and election code against the approved proposal, then enters those three values and the separately confirmed enrollment digest. This digest identifies the exact message to sign. The voter types `enroll` and returns the enrollment proof file. The organizer enters its path.
 3. **Connect the assignment.** When voting starts, the organizer enters `second` to issue the assignment. Enter the private file path and the separately confirmed assignment code in the voter terminal. The terminal checks that the voter list assigns this ballot to your key. If it refuses the file, keep the terminal open and ask the organizer for the correct file and code. When prompted, type `bind`.
-4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. If the terminal asks again, keep it open and correct the path. Choose an empty private folder you can write to. Leave any existing files where they are. The voter folder holds the encrypted signing key in `device.sqlite`. The unlock folder holds `safevote-unlock.bin` and a one-use record in `unlock-grant.sqlite`. Keep all three files in their original folders. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
+4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. If you added `--checkpoint`, paste the third path at **Checkpoint folder**. If the terminal asks again, keep it open and correct the path. Choose an empty private folder you can write to. Leave any existing files where they are. The voter folder holds the encrypted signing key in `device.sqlite`. The unlock folder holds `safevote-unlock.bin` and a one-use record in `unlock-grant.sqlite`. Keep every file in its original folder. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
 5. **Vote in the terminal.** At **Voter site**, paste the printed address including the port. Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
 6. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
 
 #### Resume before signing
 
-Use this if you chose `--keep` and paused after **Signing key saved** but before signing. If setup stopped earlier, you may have an unlock file and a one-use record without a saved signing key. Neither can recreate the key. Keep both folders private, leave every file in place and check with the organizer before restarting the rehearsal.
+Use this if you chose `--keep` and paused after **Signing key saved** but before signing. If setup stopped earlier, you may have an unlock file and a one-use record without a saved signing key. Neither can recreate the key. Keep all your folders private, leave every file in place and check with the organizer before restarting the rehearsal.
 
 While the poll is running, open a terminal in the repository root and set `VOTER_DIR` to the **original voter folder path** you saved.
 
@@ -239,13 +247,19 @@ While the poll is running, open a terminal in the repository root and set `VOTER
 node scripts/dev/voter-device.ts --resume "$VOTER_DIR"
 ```
 
-Enter the original **Private assignment file** and **Assignment code**. If the terminal finds a saved ballot, it stops before asking for the unlock folder. Run [`--recover`](#recover-a-saved-terminal-ballot) with the same voter folder and choose `check`. This works even if the key is unavailable.
+If you saved the key with `--checkpoint`, use this command instead. It requires the original checkpoint. You cannot add or remove this option after saving the key.
 
-Otherwise enter the **Unlock folder** path and **Voter site** address when prompted. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
+```sh
+node scripts/dev/voter-device.ts --resume --checkpoint "$VOTER_DIR"
+```
 
-**If you typed `cast` and the terminal stopped**, use [`--recover`](#recover-a-saved-terminal-ballot). The signer marks the unlock record and then the voter record as used before producing the signature. If the terminal stops before saving the signed ballot, the key can be spent even though there’s nothing to resend.
+Enter the original **Private assignment file** and **Assignment code**. If the terminal finds a saved ballot, it stops before asking for the unlock or checkpoint folder. Run [`--recover`](#recover-a-saved-terminal-ballot) with the same voter folder and choose `check`. This works even if the key is unavailable.
 
-**If the key won’t open**, check that you selected both original folders. Keys saved before `unlock-grant.sqlite` was introduced cannot resume. A missing file alone does not identify an older key. Never create a replacement file or restore a backup. Keep both folders private.
+Otherwise enter the **Unlock folder** path, the **Checkpoint folder** path if prompted, then the **Voter site** address. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
+
+**If you typed `cast` and the terminal stopped**, use [`--recover`](#recover-a-saved-terminal-ballot). Before signing, the signer marks the unlock record, the voter record and finally any checkpoint as used. If the terminal stops before saving the signed ballot, the key can be spent even though there’s nothing to resend.
+
+**If the key won’t open**, check that you selected the original folders and used the same checkpoint option as at setup. Keys saved before `unlock-grant.sqlite` was introduced cannot resume. A missing file alone does not identify an older key. Never create a replacement file or restore a backup. Keep all your folders private.
 
 - **You may have typed `cast`.** Check for `receipt.json` and use [`--recover`](#recover-a-saved-terminal-ballot). If you cannot confirm what happened, contact the organizer before doing anything else.
 - **You know you never approved a ballot.** If the key is unavailable, ask the organizer about fresh enrollment for a new rehearsal. A failed unlock does not authorize a replacement or another vote.
@@ -271,7 +285,7 @@ After closing the terminal, set `VOTER_DIR` to the original voter folder path. T
 node scripts/dev/voter-device.ts --recover "$VOTER_DIR"
 ```
 
-Enter the original assignment file, its code and the voter site address. **Recovery never opens a signing key or asks for the unlock folder.** It can check the record or resend the exact saved ballot. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
+Enter the original assignment file, its code and the voter site address. **Recovery never opens a signing key or asks for the unlock or checkpoint folder.** It can check the record or resend the exact saved ballot. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
 
 **If recovery finds no saved ballot to resend**, check the original voter folder. An empty retry slot alone cannot tell you whether the ballot was recorded.
 
@@ -426,7 +440,7 @@ The assignment code checks the exact file. Both come from one computer, so anyon
 
 An organizer passkey signs the account in. A separate voting key signs the encrypted ballot. By default, closing a [signer process](../remote/format2/device-child.ts) loses its temporary key. The assignment file, receipt and approval journal cannot restore it.
 
-The second voter can [keep an encrypted key for one signing attempt](#resume-before-signing). Keep both folders private and separate. Share only the public key and enrollment proof with the organizer. Keep both folders out of shared storage. Once the signer spends both records, restoring either folder alone leaves a used record in the other. Restoring both folders can re-enable signing, even if the restores happen at different times. The rehearsal still relies on a trusted computer and cannot recover a lost unlock file.
+The second voter can [keep an encrypted key for one signing attempt](#resume-before-signing). Keep the folders private, separate and out of shared storage. Share only the public key and enrollment proof with the organizer. Once the signer spends the key, restoring one folder still leaves a used record elsewhere. Restoring both the voter and unlock folders can re-enable signing unless you used `--checkpoint` and kept the third record current. This risk applies even if the restores happen at different times. The rehearsal still relies on a trusted computer and cannot recover a lost unlock file.
 
 A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the supervisor’s devices alive. Closing the supervisor terminal ends them. A [saved terminal ballot](#recover-a-saved-terminal-ballot) can still be checked while the poll runs. If the supervisor loses its own devices during voting, start a new rehearsal. Long-term device custody, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
 

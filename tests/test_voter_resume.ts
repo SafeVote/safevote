@@ -1,7 +1,7 @@
 // Retain a real second-voter key, quit before entering any site, and cast
 // from a new terminal. The organizer sees only the public enrollment files.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import {
   copyFileSync,
@@ -22,7 +22,12 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
-import { consumeDevice, readVault } from "../remote/format2/device-vault.ts";
+import {
+  consumeDevice,
+  createSigningCheckpoint,
+  readSigningCheckpoint,
+  readVault,
+} from "../remote/format2/device-vault.ts";
 import { freshTestProposal } from "../remote/format2/enrollment.ts";
 import { beginEnrollment } from "../remote/format2/enrollment-proof.ts";
 import type { Recording } from "../remote/format2/recording.ts";
@@ -58,6 +63,9 @@ async function exercise(
   const folder = join(root, "holder");
   const unlock = join(root, "unlock");
   const wrong = join(root, "different-unlock");
+  const checkpoint = join(root, "checkpoint");
+  const marker = "signing-checkpoint.sqlite";
+  const folders = [folder, unlock, wrong, checkpoint];
   const assignment = join(root, "original.json");
   const refreshed = join(root, "refreshed.json");
   const unlockName = "safevote-unlock.bin";
@@ -66,7 +74,9 @@ async function exercise(
     "Check the original voter folder, assignment file and assignment code. If you may have typed cast, use --recover. Keep your files private.\n";
 
   const keyError =
-    "Could not open the signing key. Check both original folders. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.\n";
+    "Could not open the signing key. Check both original folders. If you saved with --checkpoint, use --resume --checkpoint. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.\n";
+  const checkpointError =
+    "Could not open the signing key. Check all three original folders. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.\n";
   const savedBallot =
     "A saved ballot needs checking. Run --recover with this voter folder and choose check. You do not need the unlock folder. Do not sign again.\n";
   const empty =
@@ -78,6 +88,7 @@ async function exercise(
     mode: "--keep" | "--resume" | "--recover",
     run: (prompt: Prompt) => Promise<T>,
     expectedError = "",
+    withCheckpoint = lostReply && mode !== "--recover",
   ) {
     // No key process or draft worker may run during keyless recovery.
     const guard =
@@ -92,11 +103,15 @@ async function exercise(
     `),
           ]
         : [];
-    const child = spawn(process.execPath, [...guard, script, mode, folder], {
-      cwd: root,
-      timeout: 120000,
-      killSignal: "SIGKILL",
-    });
+    const child = spawn(
+      process.execPath,
+      [...guard, script, mode, ...(withCheckpoint ? ["--checkpoint"] : []), folder],
+      {
+        cwd: root,
+        timeout: 120000,
+        killSignal: "SIGKILL",
+      },
+    );
     const done = new Promise<number | null>((resolve) => child.once("close", resolve));
     let errors = "";
     child.stderr.setEncoding("utf8").on("data", (part: string) => {
@@ -198,9 +213,23 @@ async function exercise(
       await prompt("Unlock folder", unlock);
       return election;
     }
+    if (lostReply) {
+      const before = snapshot();
+      for (const path of ["", folder, unlock, join(root, "missing")]) {
+        await prompt("Unlock folder", unlock);
+        await prompt("Checkpoint folder", path);
+        await prompt(
+          "Use two different empty, private, writable folders. Keep all three folders separate. Keep this terminal open and try again.",
+        );
+        assert(isDeepStrictEqual(snapshot(), before), "checkpoint correction wrote a file");
+      }
+    }
     await prompt("Unlock folder", unlock);
+    if (lostReply) await prompt("Checkpoint folder", checkpoint);
     await prompt(
-      "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
+      lostReply
+        ? "Signing key saved. Keep all three folders separate. Use --resume --checkpoint before signing or --recover after a submission."
+        : "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
     );
     await prompt("Voter site", "quit");
     return election;
@@ -210,12 +239,13 @@ async function exercise(
     await prompt("Private assignment file", path);
     await prompt("Assignment code", expected);
   }
-  async function resume(prompt: Prompt, directory = unlock) {
+  async function resume(prompt: Prompt, directory = unlock, third = checkpoint) {
     await handoff(prompt);
     await prompt("Unlock folder", directory);
+    if (lostReply) await prompt("Checkpoint folder", third);
   }
   function snapshot() {
-    return [folder, unlock, wrong].map((directory) =>
+    return folders.map((directory) =>
       readdirSync(directory)
         .toSorted()
         .map((name) => {
@@ -242,7 +272,7 @@ async function exercise(
   }
 
   try {
-    for (const directory of [folder, unlock, wrong]) mkdirSync(directory, { mode: 0o700 });
+    for (const directory of folders) mkdirSync(directory, { mode: 0o700 });
     if (scenario === "interrupted-save") {
       await terminal(
         "--keep",
@@ -315,6 +345,28 @@ async function exercise(
       assert(isDeepStrictEqual(snapshot(), before), "cancellation changed retained files");
     }
 
+    const rollback = [join(folder, "device.sqlite"), join(unlock, grant)];
+    if (lostReply) {
+      assert.deepEqual(readdirSync(checkpoint), [marker]);
+      const before = snapshot();
+      await terminal(
+        "--resume",
+        async (p) => {
+          await handoff(p);
+          await p("Unlock folder", unlock);
+        },
+        keyError,
+        false,
+      );
+      assert(isDeepStrictEqual(snapshot(), before), "omitted checkpoint changed retained files");
+      // A valid grant belonging to a different retained key cannot substitute.
+      createSigningCheckpoint(wrong);
+      await refuse((p) => resume(p, unlock, wrong), checkpointError);
+      renameSync(join(checkpoint, marker), join(root, marker));
+      await refuse(resume, checkpointError);
+      renameSync(join(root, marker), join(checkpoint, marker));
+      for (const [i, path] of rollback.entries()) copyFileSync(path, join(root, "unused-" + i));
+    }
     const store = await openRecordingStore(join(root, "record.sqlite"), pins, history);
     const initial = await store.head();
     const { voter } = electionService(store, async (text) => operators.witness(text));
@@ -427,6 +479,8 @@ async function exercise(
         renameSync(offlineKey, current);
         const moved = join(root, "offline");
         renameSync(unlock, moved);
+        const away = join(root, "offline-checkpoint");
+        renameSync(checkpoint, away);
         calls.length = 0;
         await terminal("--recover", async (prompt) => {
           await prompt("Private assignment file", assignment);
@@ -436,9 +490,11 @@ async function exercise(
           await prompt("Receipt " + receipt);
         });
         assert(!existsSync(unlock));
+        assert(!existsSync(checkpoint));
         assert.deepEqual(calls, ["/api/head"]);
         assert.equal(submissions.length, 1);
         renameSync(moved, unlock);
+        renameSync(away, checkpoint);
       }
       assert.equal(recorded.position, initial.size);
       assert.equal(recorded.revision, 1);
@@ -455,7 +511,16 @@ async function exercise(
       // Acknowledgment cleared the retry packet. The spent grant must still
       // stop this same voter before another site prompt.
       assert((await readRetry()) === undefined);
-      await refuse(resume, keyError);
+      await refuse(resume, lostReply ? checkpointError : keyError);
+      if (lostReply) {
+        // Restoring both old grants must not undo an independently kept spend.
+        for (const [i, path] of rollback.entries()) copyFileSync(join(root, "unused-" + i), path);
+        assert(readVault(folder).length > 0);
+        assert.throws(() => readSigningCheckpoint(checkpoint), /device-vault-spent/);
+        const before = calls.length;
+        await refuse(resume, checkpointError);
+        assert.equal(calls.length, before);
+      }
       // Once a receipt is durable, an empty recovery must preserve it too.
       if (lostReply) await recoveryError(empty);
     } finally {
@@ -467,10 +532,22 @@ async function exercise(
   }
 }
 
+for (const flags of [
+  ["--checkpoint"],
+  ["--recover", "--checkpoint"],
+  ["--keep", "--checkpoint", "--checkpoint"],
+]) {
+  const result = spawnSync(process.execPath, [script, ...flags, "private-folder"], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /^Usage: node scripts\/dev\/voter-device\.ts [^\n]+\n$/);
+}
 await exercise("interrupted-save");
 await exercise("spent-before-save");
 await exercise("resume");
 await exercise("lost-reply");
 console.log(
-  "Retained voter resumed, recovered a lost reply without the unlock folder and refused reuse.",
+  "Retained voter resumed, recovered a lost reply without unlock or checkpoint files and refused reuse after rollback.",
 );

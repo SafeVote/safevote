@@ -1,4 +1,4 @@
-// The voter owns both paths. The signer child alone opens the unlock file
+// The voter controls the private folders. The signer child alone opens the unlock file
 // and handles the signing keys. Recovery of a signed packet bypasses this host.
 import { resolve } from "node:path";
 import { resumeTestDevice, type RetainableTestDevice } from "../../remote/format2/device.ts";
@@ -23,10 +23,16 @@ function unlockPath(path: string) {
 }
 
 // Before a retained key becomes available, establish its exact retry slot.
-// A restart can only open that existing slot, even with both unlock inputs.
+// A restart can only open that existing slot, before asking for key material.
 async function beforeSigning(
   location: Location,
-  storage: { create: true; path: string } | { create: false; ask: () => Promise<string> },
+  storage:
+    | { create: true; path: string }
+    | {
+        create: false;
+        ask: () => Promise<string>;
+        askCheckpoint: (() => Promise<string>) | undefined;
+      },
 ) {
   const { folder, file, expected, signal } = location;
   signal.throwIfAborted();
@@ -42,9 +48,15 @@ async function beforeSigning(
     await checkEmpty();
     // On resume route a saved packet to keyless recovery before requesting
     // either key file. Another terminal might save while the prompt is open.
-    const path = storage.create ? storage.path : unlockPath(await storage.ask());
-    if (!storage.create) await checkEmpty();
-    return { pins, input, path };
+    if (storage.create) return { pins, input, path: storage.path, checkpoint: undefined };
+    const path = unlockPath(await storage.ask());
+    await checkEmpty();
+    let checkpoint: string | undefined;
+    if (storage.askCheckpoint) {
+      checkpoint = unlockPath(await storage.askCheckpoint());
+      await checkEmpty();
+    }
+    return { pins, input, path, checkpoint };
   } finally {
     retry.close();
   }
@@ -52,32 +64,41 @@ async function beforeSigning(
 
 export async function retainHolderKey(
   device: RetainableTestDevice,
-  location: Location & { unlockFolder: string },
+  location: Location & { unlockFolder: string; checkpointFolder?: string },
 ): Promise<void> {
   // Only a read-only check may return to the folder prompt. Once storage
   // starts, even an error can mean a grant or key was committed.
   let path: string;
+  let checkpoint: string | undefined;
   try {
     path = unlockPath(location.unlockFolder);
-    await checkNewUnlockFolder(location.folder, path);
+    if (location.checkpointFolder !== undefined) checkpoint = unlockPath(location.checkpointFolder);
+    await checkNewUnlockFolder(location.folder, path, checkpoint);
   } catch {
     location.signal.throwIfAborted();
     throw new UnlockFolderError();
   }
   await beforeSigning(location, { create: true, path });
   location.signal.throwIfAborted();
-  await device.retain(location.folder, path, location.expected);
+  await device.retain(location.folder, path, location.expected, checkpoint);
 }
 
 export async function resumeHolderKey(
   location: Location,
   askUnlock: () => Promise<string>,
+  askCheckpoint?: () => Promise<string>,
 ): ReturnType<typeof resumeTestDevice> {
-  const { pins, input, path } = await beforeSigning(location, { create: false, ask: askUnlock });
-  const device = await resumeTestDevice(location.folder, path, location.expected).catch(() => {
-    location.signal.throwIfAborted();
-    throw new SavedKeyError();
+  const { pins, input, path, checkpoint } = await beforeSigning(location, {
+    create: false,
+    ask: askUnlock,
+    askCheckpoint,
   });
+  const device = await resumeTestDevice(location.folder, path, location.expected, checkpoint).catch(
+    () => {
+      location.signal.throwIfAborted();
+      throw new SavedKeyError();
+    },
+  );
   try {
     location.signal.throwIfAborted();
     await checkDeviceAssignment(

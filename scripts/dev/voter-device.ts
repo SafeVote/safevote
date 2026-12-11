@@ -88,7 +88,13 @@ async function bind(
   }
 }
 
-async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSignal) {
+async function run(
+  folder: string,
+  prompt: Prompt,
+  mode: Mode,
+  checkpoint: boolean,
+  signal: AbortSignal,
+) {
   const initial = await privateFolder(folder);
   if (mode === "--recover" || mode === "--resume") {
     const pending = await lstat(join(folder, "retry.sqlite"));
@@ -130,33 +136,48 @@ async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSign
     } else if (mode === "--resume") {
       assignment = await handoff(prompt);
       await checkFolder();
-      device = await resumeHolderKey({ ...assignment, folder, signal }, async () => {
-        if (!(await lstat(join(folder, "device.sqlite"))).isFile()) throw Error();
-        const path = await prompt("Unlock folder");
-        await checkFolder();
-        return path;
-      });
+      device = await resumeHolderKey(
+        { ...assignment, folder, signal },
+        async () => {
+          if (!(await lstat(join(folder, "device.sqlite"))).isFile()) throw Error();
+          const path = await prompt("Unlock folder");
+          await checkFolder();
+          return path;
+        },
+        checkpoint
+          ? async () => {
+              const path = await prompt("Checkpoint folder");
+              await checkFolder();
+              return path;
+            }
+          : undefined,
+      );
     } else if (mode === "--keep") {
       const fresh = await openRetainableTestDevice();
       device = fresh;
       assignment = await provision(fresh);
       for (;;) {
         const unlockFolder = await prompt("Unlock folder");
+        const extra = checkpoint ? { checkpointFolder: await prompt("Checkpoint folder") } : {};
         await checkFolder();
         try {
-          await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, signal });
+          await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, ...extra, signal });
           break;
         } catch (error) {
           signal.throwIfAborted();
           if (!(error instanceof UnlockFolderError)) throw new SaveInterrupted();
           console.log(
-            "Check the path. Use an empty, private, writable folder separate from your voting files. Keep this terminal open and try again.",
+            checkpoint
+              ? "Use two different empty, private, writable folders. Keep all three folders separate. Keep this terminal open and try again."
+              : "Check the path. Use an empty, private, writable folder separate from your voting files. Keep this terminal open and try again.",
           );
         }
       }
       signal.throwIfAborted();
       console.log(
-        "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
+        checkpoint
+          ? "Signing key saved. Keep all three folders separate. Use --resume --checkpoint before signing or --recover after a submission."
+          : "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
       );
     } else {
       const fresh = await openTestDevice();
@@ -187,7 +208,7 @@ class SaveInterrupted extends Error {}
 const quit = Error("quit");
 
 // A tty with no readline output or history keeps pasted values off the screen.
-async function terminal(folder: string, mode: Mode) {
+async function terminal(folder: string, mode: Mode, checkpoint: boolean) {
   const input = createInterface({
     input: process.stdin,
     terminal: process.stdin.isTTY,
@@ -220,6 +241,7 @@ async function terminal(folder: string, mode: Mode) {
         return line.value;
       },
       mode,
+      checkpoint,
       controller.signal,
     );
   } finally {
@@ -231,25 +253,29 @@ process.umask(0o077);
 const flag = process.argv[2];
 const mode: Mode =
   flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
-const folder = process.argv[mode === "temporary" ? 2 : 3];
+const checkpoint = (mode === "--keep" || mode === "--resume") && process.argv[3] === "--checkpoint";
+const folderIndex = mode === "temporary" ? 2 : checkpoint ? 4 : 3;
+const folder = process.argv[folderIndex];
 if (
-  process.argv.length !== (mode === "temporary" ? 3 : 4) ||
-  (mode === "temporary" && flag?.startsWith("--")) ||
+  process.argv.length !== folderIndex + 1 ||
+  folder?.startsWith("--") ||
   !folder ||
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
   console.error(
-    "Usage: node scripts/dev/voter-device.ts [--keep|--resume|--recover] PRIVATE_FOLDER",
+    "Usage: node scripts/dev/voter-device.ts [--keep [--checkpoint]|--resume [--checkpoint]|--recover] PRIVATE_FOLDER",
   );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), mode);
+    await terminal(resolve(folder), mode, checkpoint);
   } catch (error) {
     if (error !== quit) {
       if (error instanceof SaveInterrupted)
         console.error(
-          "Could not confirm that the key was saved. Keep both folders private. Do not replace any files. Check with the organizer before restarting.",
+          checkpoint
+            ? "Could not confirm that the key was saved. Keep all three folders private. Do not replace any files. Check with the organizer before restarting."
+            : "Could not confirm that the key was saved. Keep both folders private. Do not replace any files. Check with the organizer before restarting.",
         );
       else if (mode === "--recover" && error instanceof EmptyRecoveryError)
         console.error(
@@ -261,7 +287,9 @@ if (
         );
       else if (mode === "--resume" && error instanceof SavedKeyError)
         console.error(
-          "Could not open the signing key. Check both original folders. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.",
+          checkpoint
+            ? "Could not open the signing key. Check all three original folders. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup."
+            : "Could not open the signing key. Check both original folders. If you saved with --checkpoint, use --resume --checkpoint. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.",
         );
       else if (mode === "--resume")
         console.error(

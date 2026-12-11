@@ -25,6 +25,9 @@ import {
   consumeDevice,
   consumeVault,
   createVault,
+  createSigningCheckpoint,
+  readSigningCheckpoint,
+  spendSigningCheckpoint,
   readDevice,
   readVault,
   retainDevice,
@@ -149,6 +152,27 @@ function interruptedGrant(folder: string, unlock: string, point: "before" | "aft
   assert.equal(marker(), "");
 }
 
+function interruptedCheckpoint(folder: string, point: "before" | "after") {
+  const id = createSigningCheckpoint(folder);
+  const another = Buffer.from(id);
+  another[0] = another.readUInt8(0) ^ 1;
+  assert.throws(() => spendSigningCheckpoint(folder, another), /device-vault-mismatch/);
+  const result = spawnSync(process.execPath, [script, point, folder, "checkpoint"], {
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, "SIGKILL", result.stderr);
+  assert.equal(result.stdout, point);
+  if (point === "before") {
+    assert.deepEqual(readSigningCheckpoint(folder), id);
+    spendSigningCheckpoint(folder, id);
+  }
+  assert.throws(() => readSigningCheckpoint(folder), spent);
+  assert.throws(() => spendSigningCheckpoint(folder, id), spent);
+  assert.throws(() => createSigningCheckpoint(folder), invalid);
+}
+
 function boundaries(folder: string) {
   const path = join(folder, "device.sqlite");
   assert.throws(() => readVault(folder), invalid);
@@ -242,15 +266,21 @@ if (action === "race" && directory) {
   process.send?.("ready");
 } else if ((action === "before" || action === "after") && directory) {
   killAtCommit(action, (db) => {
-    if (unlock && db.prepare("PRAGMA application_id").get()?.["application_id"] !== 0x53565547)
+    const checkpoint = unlock === "checkpoint";
+    if (
+      unlock &&
+      db.prepare("PRAGMA application_id").get()?.["application_id"] !==
+        (checkpoint ? 0x53564347 : 0x53565547)
+    )
       return undefined;
-    const column = unlock ? "digest" : "envelope";
+    const column = checkpoint ? "identifier" : unlock ? "digest" : "envelope";
     if (db.prepare(`SELECT ${column} FROM vault WHERE id=1`).get()?.[column] !== null)
       return undefined;
     assert.equal(db.prepare("PRAGMA synchronous").get()?.["synchronous"], 2);
     return action;
   });
-  if (unlock) consumeDevice(directory, unlock, envelope);
+  if (unlock === "checkpoint") spendSigningCheckpoint(directory, readSigningCheckpoint(directory));
+  else if (unlock) consumeDevice(directory, unlock, envelope);
   else consumeVault(directory, envelope);
   assert.fail("missed commit");
 } else {
@@ -261,6 +291,8 @@ if (action === "race" && directory) {
     return path;
   };
   try {
+    interruptedCheckpoint(folder("checkpoint-before"), "before");
+    interruptedCheckpoint(folder("checkpoint-after"), "after");
     boundaries(folder("bounds"));
     filesystem(folder("files"));
     damage(folder("version"), "PRAGMA user_version=2");
