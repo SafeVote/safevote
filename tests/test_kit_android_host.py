@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import kit_android_host as host
+import kit_build
 
 
 class AndroidHostProfileTests(unittest.TestCase):
@@ -65,6 +67,33 @@ class AndroidHostProfileTests(unittest.TestCase):
         path.symlink_to(self.download / "other")
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.acquire()
+
+    def test_packaging_cannot_disappear_between_workers(self):
+        selected = self.kit / host.DIRECTORY
+        selected.mkdir()
+        with patch.object(kit_build.subprocess, "run", side_effect=lambda *a, **k: selected.rmdir()), \
+                patch.object(host, "run") as android:
+            with self.assertRaisesRegex(ValueError, "profile changed"):
+                kit_build.run(self.kit, "0" * 64, self.root / "out", False, False)
+        android.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS Seatbelt profile")
+    def test_gradle_sandbox_allows_loopback_and_denies_external_socket(self):
+        probe = """
+import errno
+import socket
+with socket.socket() as server:
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    with socket.create_connection(server.getsockname(), timeout=2) as client:
+        incoming, _ = server.accept()
+        incoming.close()
+with socket.socket() as outbound:
+    outbound.settimeout(2)
+    assert outbound.connect_ex(("192.0.2.1", 443)) in (errno.EPERM, errno.EACCES)
+"""
+        subprocess.run(["/usr/bin/sandbox-exec", "-p", host.ANDROID_SANDBOX,
+                        sys.executable, "-Ic", probe], check=True, timeout=10)
 
     def test_comparison_runs_after_both_packaging_jobs(self):
         with patch.object(host.subprocess, "run") as run:

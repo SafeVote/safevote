@@ -241,8 +241,11 @@ def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *,
                                     str(kit), digest, str(output), "models" if models else str(int(checks)), str(int(twice))]
     if private_hacl:
         command.append("--private-hacl")
+    with_android = (kit / kit_android_host.DIRECTORY).is_dir()
     subprocess.run(command, cwd="/", env=env, check=True)
-    if (kit / kit_android_host.DIRECTORY).is_dir():
+    if with_android != (kit / kit_android_host.DIRECTORY).is_dir():
+        raise ValueError("Android kit profile changed during core build")
+    if with_android:
         kit_android_host.run(kit, digest, output, twice)
 
 

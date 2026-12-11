@@ -12,6 +12,7 @@ import android_gradle
 import android_jdk
 import android_sdk
 import kit_android
+import kit_archive_tools
 import kit_inventory
 import kit_source
 import kit_toolchain
@@ -85,7 +86,16 @@ def assemble(kit, digest, work):
         gradle = copies / kit_android.GRADLE
         shutil.copyfile(kit_android._regular(kit / "android" / gradle.name), gradle)
         kit_toolchain._check(gradle, kit_android._pins(source)[1])
-        subprocess.run(["tar", "-xzf", copies / JDK, "-C", jdk, "--strip-components", "1"], check=True)
+        archive_env = os.environ.copy()
+        tar = Path("/usr/bin/tar")
+        if (kit / kit_archive_tools.DIRECTORY).is_dir():
+            commands = work / kit_archive_tools.DIRECTORY / "bin"
+            tar = commands / "tar"
+            if not os.access(commands / "gzip", os.X_OK):
+                raise ValueError("Missing bootstrapped gzip")
+            archive_env["PATH"] = str(commands) + os.pathsep + archive_env["PATH"]
+        subprocess.run([tar, "-xzf", copies / JDK, "-C", jdk, "--strip-components", "1"],
+                       env=archive_env, check=True)
         for archive, dest in ((gradle, stage), (copies / PLATFORM, sdk / "platforms"),
                               (copies / BUILD_TOOLS, sdk / "build-tools")):
             subprocess.run(["unzip", "-oq", archive, "-d", dest], check=True)
