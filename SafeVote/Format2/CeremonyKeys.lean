@@ -129,6 +129,9 @@ private theorem exactly_ok {α} {expected : Nat} {xs : List α} :
   simp only [exactly, beq_iff_eq, List.length_take]
   omega
 
+private def validRow (row : List Bytes) : Bool :=
+  row.all (fun b => b.size == 512 && Profile.PublicProof.publicMember (num b))
+
 /-- The cell budget is a caller limit, independent of the definition. All
     dimension arithmetic takes place in Nat, before group operations or
     allocations based on n or k. Aggregation and n evaluations together
@@ -139,7 +142,7 @@ def derive (n k maxCells : UInt64) (matrix : Matrix) :
     if budget : n.toNat * k.toNat ≤ maxCells.toNat then
       if height : exactly n.toNat matrix then
         if width : matrix.all (exactly k.toNat) then
-          if valid : matrix.all (fun row => row.all (fun b => b.size == 512 && Profile.PublicProof.publicMember (num b))) then
+          if valid : matrix.all validRow then
             match ok : ElectionContext.Keys.read n (point (joint matrix))
                 (shares n.toNat k.toNat matrix) with
             | .error reason => throw reason
@@ -147,12 +150,132 @@ def derive (n k maxCells : UInt64) (matrix : Matrix) :
               have bound := read_ok ok
               return ⟨keys, threshold, budget, exactly_ok.mp height,
                 by simpa only [List.all_eq_true, exactly_ok] using width,
-                by simpa [Profile.PublicProof.publicMember] using valid, bound.1, bound.2.1, bound.2.2⟩
+                by simpa [validRow, Profile.PublicProof.publicMember] using valid, bound.1, bound.2.1, bound.2.2⟩
           else throw "suite.element"
         else throw "ceremony.incomplete"
       else throw "ceremony.incomplete"
     else throw "limits.exceeded"
   else throw "definition.invalid"
+
+/-- Only the k column products and the product of the constants survive an
+    authenticated row. A malformed shape takes precedence over a bad cell. -/
+private inductive Columns where
+  | products (constant : Nat) (coeffs : List Nat)
+  | badShape
+  | badElement
+
+structure Accumulator (n k : UInt64) where
+  private mk ::
+  private seen : Nat
+  private columns : Columns
+
+namespace Accumulator
+
+private def initial (n k : UInt64) : Accumulator n k :=
+  ⟨0, .products 1 (List.replicate k.toNat 1)⟩
+
+def start (n k cap : UInt64) : Check (Accumulator n k) :=
+  if 2 ≤ k ∧ k ≤ n then
+    if n.toNat * k.toNat ≤ cap.toNat then .ok (initial n k)
+    else .error "limits.exceeded"
+  else .error "definition.invalid"
+
+private def add (s : Accumulator n k) (row : List Bytes) (width : Bool)
+    (valid : Unit → Bool) : Accumulator n k :=
+  let next := if s.seen < n.toNat && width then
+    match s.columns with
+    | .products constant cs =>
+      if valid () then Columns.products (mul constant (num (row.headD .empty))) (combine cs row)
+      else .badElement
+    | prior => prior
+  else .badShape
+  ⟨s.seen + 1, next⟩
+
+def push (s : Accumulator n k) (row : List Bytes) : Accumulator n k :=
+  add s row (exactly k.toNat row) (fun _ => validRow row)
+
+/-- The commitment verifier supplies both erased proofs; the public group
+    membership test need only run once on its normal path. -/
+def pushChecked (s : Accumulator n k) (row : List Bytes) (_width : row.length = k.toNat)
+    (_valid : ∀ b ∈ row, b.size = 512 ∧ member (num b) = true) : Accumulator n k :=
+  add s row true (fun _ => true)
+
+theorem pushChecked_eq {s : Accumulator n k} {row : List Bytes} (width : row.length = k.toNat)
+    (valid : ∀ b ∈ row, b.size = 512 ∧ member (num b) = true) :
+    s.pushChecked row width valid = s.push row := by
+  have checked : validRow row = true := by
+    simpa only [validRow, List.all_eq_true, Bool.and_eq_true, beq_iff_eq,
+      Profile.PublicProof.publicMember] using valid
+  simp only [pushChecked, push, exactly_ok.mpr width, checked]
+
+def finish (s : Accumulator n k) : Check ElectionContext.Keys :=
+  if s.seen = n.toNat then
+    match s.columns with
+    | .badShape => .error "ceremony.incomplete"
+    | .badElement => .error "suite.element"
+    | .products constant cs =>
+      ElectionContext.Keys.read n (point constant) ((List.range' 1 n.toNat).map fun i => point (evaluate cs i))
+  else .error "ceremony.incomplete"
+
+/-- Whole-matrix specification for a prefix, used only in the equivalence proof. -/
+private def prefixSpec (n k : UInt64) (rows : Matrix) : Accumulator n k :=
+  ⟨rows.length,
+    if rows.length ≤ n.toNat ∧ rows.all (exactly k.toNat) = true then
+      if rows.all validRow then .products (joint rows) (coefficients k.toNat rows)
+      else .badElement
+    else .badShape⟩
+
+private theorem prefix_push (n k : UInt64) (rows : Matrix) (r : List Bytes) :
+    (prefixSpec n k rows).push r = prefixSpec n k (rows ++ [r]) := by
+  by_cases room : rows.length < n.toNat
+  · have small : rows.length ≤ n.toNat := Nat.le_of_lt room
+    have more : rows.length + 1 ≤ n.toNat := room
+    cases ws : rows.all (exactly k.toNat) <;> cases w : exactly k.toNat r <;>
+      cases gs : rows.all validRow <;> cases g : validRow r <;>
+      simp [prefixSpec, push, add, room, small, more, List.all_append, ws, w, gs, g, joint, coefficients]
+  · have tooMany : ¬ rows.length + 1 ≤ n.toNat := room
+    simp [prefixSpec, push, add, room, tooMany]
+
+private theorem fold_prefix (n k : UInt64) (rows earlier : Matrix) :
+    rows.foldl push (prefixSpec n k earlier) = prefixSpec n k (earlier ++ rows) := by
+  induction rows generalizing earlier with
+  | nil => simp
+  | cons r rest ih => rw [List.foldl_cons, prefix_push, ih]; simp
+
+/-- Exact keys and all refusal codes coincide, including a bad cell before
+    a later bad width or missing row. No encoded matrix is retained. -/
+theorem finish_eq_derive (n k cap : UInt64) (rows : Matrix) :
+    (do let s ← start n k cap; (rows.foldl push s).finish) =
+      (derive n k cap rows).map (·.keys) := by
+  by_cases threshold : 2 ≤ k ∧ k ≤ n
+  · by_cases budget : n.toNat * k.toNat ≤ cap.toNat
+    · have zero : initial n k = prefixSpec n k [] := by simp [initial, prefixSpec, joint, coefficients]
+      simp only [start, threshold, budget, ite_true]
+      change (rows.foldl push (initial n k)).finish = _
+      rw [zero, fold_prefix, List.nil_append]
+      by_cases h : rows.length = n.toNat
+      · have sz := exactly_ok.mpr h
+        unfold derive
+        simp only [threshold, budget, sz, ↓reduceDIte]
+        by_cases w : rows.all (exactly k.toNat) = true
+        · by_cases g : rows.all validRow = true
+          · simp only [finish, prefixSpec, h, Nat.le_refl, w, g, and_self, ↓reduceIte, ↓reduceDIte]
+            split <;> assumption
+          · simp only [finish, prefixSpec, h, Nat.le_refl, w, g, and_self, ↓reduceIte, ↓reduceDIte]
+            rfl
+        · simp only [finish, prefixSpec, h, Nat.le_refl, w, ↓reduceIte]
+          rfl
+      · have nope : exactly n.toNat rows = false := by
+          cases e : exactly n.toNat rows <;> first | rfl | exact (h (exactly_ok.mp e)).elim
+        simp only [derive, threshold, budget, nope, Bool.false_eq_true, ↓reduceDIte,
+          finish, prefixSpec, h, ite_false]
+        rfl
+    · simp only [start, derive, threshold, budget, dite_false, ite_false]
+      rfl
+  · simp only [start, derive, threshold, dite_false, ite_false]
+    rfl
+
+end Accumulator
 
 /-- Replay fixes the exact encoded joint key and every ordered share
     key in the representation consumed by the election-code calculation. -/

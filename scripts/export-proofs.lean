@@ -290,6 +290,8 @@ private def required : List Name := [
   `SafeVote.Format2.Tally.GroupEvidence.reviewed_binary,
   `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_binary,
   `SafeVote.Format2.CeremonyKeys.Derived.share_keys,
+  `SafeVote.Format2.CeremonyKeys.Accumulator.pushChecked_eq,
+  `SafeVote.Format2.CeremonyKeys.Accumulator.finish_eq_derive,
   `SafeVote.Format2.Ceremony.replayed_keys,
   `SafeVote.Format2.Tally.GroupEvidence.reviewed_bits,
   `SafeVote.Format2.AmendedTally.GroupEvidence.reviewed_bits,

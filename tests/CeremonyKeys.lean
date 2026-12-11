@@ -7,6 +7,10 @@ open SafeVote.Format2 SafeVote.Format2.CeremonyKeys SafeVote.Profile
 
 private def row (xs : List Nat) : List Bytes := xs.map fun x => point (power g x)
 
+private def streamed (n k cap : UInt64) (rows : Matrix) : Check ElectionContext.Keys := do
+  let acc ← Accumulator.start n k cap
+  (rows.foldl Accumulator.push acc).finish
+
 private def unwrap {α} : Check α → IO α
   | .ok a => pure a
   | .error reason => throw (IO.userError reason)
@@ -20,6 +24,9 @@ def main : IO Unit := do
   let matrix := [[1,2,3], [2,1,2], [4,0,1], [3,4,5]].map row
   let d ← unwrap (derive 4 3 12 matrix)
   let encoded := d.keys.jointBytes :: d.keys.shareBytes
+  let keys ← unwrap (streamed 4 3 12 matrix)
+  unless keys.jointBytes :: keys.shareBytes == encoded do
+    throw (IO.userError "incremental replay changed the joint or ordered share keys")
   unless encoded == row [10,28,68,130,214] &&
       encoded.map (fun b => Hash.Sha256.Hex.encode (sha b)) == [
         "80e5c61385e3c2d50530da541c067f3cfe896300bdb424afdc51fa8f9841277c",
@@ -50,4 +57,11 @@ def main : IO Unit := do
     refused (derive 4 3 12 bad) "ceremony.incomplete"
   for bad in [point 0, point p, point (p-1), zeros 511, zeros 1 ++ point g] do
     refused (derive 4 3 12 (matrix.set 3 [point g,point g,bad])) "suite.element"
+  -- A bad first cell cannot hide a missing, extra or malformed later row.
+  let badFirst := matrix.set 0 [point 0, point g, point g]
+  refused (streamed 4 3 12 badFirst) "suite.element"
+  for malformed in [badFirst.take 3, badFirst ++ [[]], badFirst.set 3 []] do
+    refused (streamed 4 3 12 malformed) "ceremony.incomplete"
+  refused (streamed 4 3 11 []) "limits.exceeded"
+  refused (streamed 4 5 0 []) "definition.invalid"
   IO.println "Ceremony replay matched the joint and ordered share keys, limits and refusals."
