@@ -1,6 +1,7 @@
 """Reconstruct change requests using only disposable repositories and public inputs."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -30,7 +31,8 @@ class ChangeTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(
             ["git", "-C", str(self.repo), "-c", "user.name=Synthetic",
-             "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", *args]
+             "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false",
+             "-c", "tag.gpgSign=false", "-c", "core.hooksPath=/dev/null", *args]
         ).decode().strip()
 
     def commit(self, message):
@@ -56,13 +58,13 @@ class ChangeTests(unittest.TestCase):
         (self.repo / "package-lock.json").write_text("{}")
         self.candidate = self.commit("candidate")
 
-    def cli(self, command="check", *, base=None, candidate=None, record=None, error=None):
+    def cli(self, command="check", *options, base=None, candidate=None, record=None, error=None):
         result = subprocess.run([sys.executable, "-IB", str(SCRIPT), command, base or self.base,
-                                 candidate or self.candidate, self.details, record or self.record],
+                                 candidate or self.candidate, self.details, record or self.record, *options],
                                 cwd=self.repo, capture_output=True, text=True)
         if error is None:
             self.assertEqual(result.returncode, 0, result.stderr)
-            return result.stdout.strip()
+            return result.stdout if command == "statement" else result.stdout.strip()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(error, result.stderr)
         self.assertEqual(result.stdout, "")
@@ -126,6 +128,101 @@ class ChangeTests(unittest.TestCase):
         self.record.write_bytes(raw)
         self.details.write_bytes(canonical(dict(DETAILS, tests=["different result"])))
         self.cli(error="stale")
+
+    def review_fixture(self):
+        self.fixture()
+        self.git("tag", "poll-1")
+        digest = self.cli("create")
+        self.inputs = dict(tag="poll-1", definition="1" * 64, election="2" * 64,
+                           inventory_sha256="3" * 64, manifest_sha256="4" * 64,
+                           configuration_sha256="5" * 64)
+        self.baseline = self.root / "baseline.json"
+        self.baseline.write_bytes(canonical(self.inputs))
+        self.names = ["--baseline", self.baseline, "--authority-identity", "alice",
+                      "--reviewer-identity", "bob"]
+        self.statement = self.cli("statement", *self.names).encode("ascii")
+        self.assertEqual(self.statement, canonical(dict(
+            format="safevote-change-review-v1", baseline=self.inputs, tag_object=self.candidate,
+            base=self.base, candidate=self.candidate, request_sha256=digest,
+            authority="alice", reviewer="bob")))
+        self.options = []
+        for role, name in (("authority", "alice"), ("reviewer", "bob")):
+            key = self.root / name
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key],
+                           env={"PATH": os.environ["PATH"]}, check=True)
+            policy = self.root / (role + ".allowed")
+            policy.write_text(name + " " + key.with_suffix(".pub").read_text())
+            signature = self.root / (role + ".sig")
+            self.sign(role, key, signature)
+            self.options += [f"--{role}-allowed-signers", policy, f"--{role}-signature", signature]
+
+    def sign(self, role, key, output):
+        output.write_bytes(subprocess.check_output(
+            ["ssh-keygen", "-q", "-Y", "sign", "-n", f"safevote-change-{role}-v1", "-f", key],
+            input=self.statement, env={"PATH": os.environ["PATH"]}))
+
+    def verify(self, error=None):
+        return self.cli("verify-reviews", *self.names, *self.options, error=error)
+
+    def test_review_binds_proposal(self):
+        self.review_fixture()
+        self.assertEqual(self.verify(), hashlib.sha256(self.statement).hexdigest())
+        for field in self.inputs.keys() - {"tag"}:
+            with self.subTest(field=field):
+                self.baseline.write_bytes(canonical({**self.inputs, field: "a" * 64}))
+                self.verify("failed to verify")
+        self.baseline.write_bytes(canonical(self.inputs))
+        self.git("tag", "-f", "poll-1", self.base)
+        self.verify("does not identify")
+        # Even a new annotation naming the same candidate changes the proposal.
+        self.git("tag", "-fa", "poll-1", "-m", "different tag")
+        self.verify("failed to verify")
+        self.git("tag", "-f", "poll-1")
+        self.details.write_bytes(canonical(dict(DETAILS, tests=["different tests"])))
+        self.verify("stale")
+        self.record.unlink()
+        self.cli("create")
+        self.verify("failed to verify")
+        (self.repo / "binary").write_bytes(b"new release")
+        self.candidate = self.commit("new diff")
+        self.git("tag", "-f", "poll-1")
+        self.record.unlink()
+        self.cli("create")
+        self.verify("failed to verify")
+
+    def test_review_role_and_key_separation(self):
+        self.review_fixture()
+        sig = self.root / "reviewer.sig"
+        sig.unlink()
+        self.verify("invalid approval file")
+        self.sign("authority", self.root / "bob", sig)
+        self.verify("failed to verify")
+        self.sign("reviewer", self.root / "bob", sig)
+        self.names[-1] = "alice"
+        self.verify("distinct review identities")
+        self.names[-1] = "bob"
+        policy = self.root / "reviewer.allowed"
+        policy.unlink()
+        os.link(self.root / "authority.allowed", policy)
+        self.verify("separate review policies")
+        policy.unlink()
+        policy.write_text("bob " + (self.root / "alice.pub").read_text())
+        self.verify("failed to verify")
+        self.sign("reviewer", self.root / "alice", sig)
+        self.verify("same key")
+
+    def test_review_refuses_untrusted_inputs(self):
+        self.review_fixture()
+        for malformed in (dict(self.inputs, extra="ignored"), dict(self.inputs, definition="A" * 64),
+                          dict(self.inputs, tag="poll-1^{}"), dict(self.inputs, election=None)):
+            self.baseline.write_bytes(canonical(malformed))
+            self.cli("statement", *self.names, error="error:")
+        self.baseline.write_bytes(canonical(self.inputs))
+        policy = self.root / "authority.allowed"
+        other = self.repo / "candidate.policy"
+        policy.rename(other)
+        self.options[1] = other
+        self.verify("outside")
 
     def test_bad_details(self):
         self.fixture()

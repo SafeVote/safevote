@@ -1,10 +1,15 @@
-"""Create or independently reconstruct an unsigned change review request."""
+"""Reconstruct a change request or check two reviews of a fixed proposal."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kit_approval import _external
+from kit_attest import signature_key
 
 MAX_DETAILS = 64 * 1024
 MAX_REQUEST = 8 * 1024 * 1024
@@ -133,13 +138,67 @@ def request(base, candidate, details):
     return data
 
 
+def _review_statement(args, root, data):
+    # Independently supplied commitments, never read from either signature.
+    raw = _read(_external(root, args.baseline), MAX_DETAILS)
+    baseline = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    digests = {"definition", "election", "inventory_sha256", "manifest_sha256",
+               "configuration_sha256"}
+    if (not isinstance(baseline, dict) or set(baseline) != digests | {"tag"} or
+            any(not isinstance(baseline[k], str) or not re.fullmatch("[0-9a-f]{64}", baseline[k])
+                for k in digests)):
+        raise ValueError("expected a release tag, both pins and three SHA-256 digests")
+    tag = baseline["tag"]
+    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", tag):
+        raise ValueError("invalid release tag")
+    ref = "refs/tags/" + tag
+    _git("check-ref-format", ref)
+    # Pin the annotated tag object itself as well as its peeled commit.
+    oid = _git("show-ref", "--verify", "--hash", ref).strip().decode()
+    if _git("rev-parse", "--verify", oid + "^{commit}").strip().decode() != args.candidate:
+        raise ValueError("release tag does not identify the candidate")
+    identities = (args.authority_identity, args.reviewer_identity)
+    if identities[0] == identities[1] or any(
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", name) for name in identities):
+        raise ValueError("expected two distinct review identities")
+    return dict(format="safevote-change-review-v1", baseline=baseline, tag_object=oid,
+                base=args.base, candidate=args.candidate, request_sha256=hashlib.sha256(data).hexdigest(),
+                authority=identities[0], reviewer=identities[1])
+
+
+def _verify_reviews(args, root, message):
+    policies = [_external(root, path) for path in
+                (args.authority_allowed_signers, args.reviewer_allowed_signers)]
+    if policies[0].samefile(policies[1]):
+        raise ValueError("use separate review policies")
+    keys = []
+    for role, identity, policy, file in (
+        ("authority", args.authority_identity, policies[0], args.authority_signature),
+        ("reviewer", args.reviewer_identity, policies[1], args.reviewer_signature),
+    ):
+        signature = _read(_external(root, file), 4096).decode("ascii")
+        keys.append(signature_key(message, signature, policy=policy, identity=identity,
+                                  namespace=f"safevote-change-{role}-v1"))
+    if keys[0] == keys[1]:
+        raise ValueError("the two reviews used the same key")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("create", "check"))
-    parser.add_argument("base", help="full base commit ID")
-    parser.add_argument("candidate", help="full candidate commit ID")
-    parser.add_argument("details", type=Path, help="review details JSON")
-    parser.add_argument("record", type=Path, help="change request JSON")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("create", "check", "statement", "verify-reviews"):
+        cmd = commands.add_parser(name, allow_abbrev=False)
+        cmd.add_argument("base", help="full base commit ID")
+        cmd.add_argument("candidate", help="full candidate commit ID")
+        cmd.add_argument("details", type=Path, help="review details JSON")
+        cmd.add_argument("record", type=Path, help="change request JSON")
+        if name in ("statement", "verify-reviews"):
+            cmd.add_argument("--baseline", type=Path, required=True, help="expected release inputs")
+            for role in ("authority", "reviewer"):
+                cmd.add_argument(f"--{role}-identity", required=True)
+                if name == "verify-reviews":
+                    cmd.add_argument(f"--{role}-allowed-signers", type=Path, required=True)
+                    cmd.add_argument(f"--{role}-signature", type=Path, required=True)
     args = parser.parse_args()
     try:
         data = request(args.base, args.candidate, args.details)
@@ -156,6 +215,13 @@ def main():
                 stream.write(data)
         elif _read(args.record, MAX_REQUEST) != data:
             raise ValueError("stale or mismatched change request")
+        if args.command in ("statement", "verify-reviews"):
+            root = Path(_git("rev-parse", "--show-toplevel").decode().removesuffix("\n"))
+            data = _canonical(_review_statement(args, root, data))
+            if args.command == "statement":
+                sys.stdout.buffer.write(data)
+                return
+            _verify_reviews(args, root, data)
         print(hashlib.sha256(data).hexdigest())
     except (ValueError, OSError, RecursionError) as error:
         parser.error(str(error))

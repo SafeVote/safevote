@@ -2,7 +2,7 @@
 
 Suppose a narrow screen cuts off part of a ballot signing request’s digest. A reviewer wants to see what changed, which build contains the fix and whether voters can still check receipts issued before the change. This guide follows that example from a Git diff to a decision about resuming voting.
 
-Use fictional elections only. The project can record a change request and check build evidence today. The approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
+The project can record a change request, check build evidence and verify two signed reviews of a fixed proposal. The operational approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
 
 ## Record the change
 
@@ -45,6 +45,57 @@ Compare the printed digest with the retained one. The [request tool](../scripts/
 - Match the commit in the [release kit](release-kit.md) to the request. Check the inventory against an independently held digest or a named reviewer’s signature. That signature covers the inventory alone. Retain the reviewed inventory SHA-256 separately even when using a signature. The comparison step requires that digest.
 - [Compare the builders’ signed attestations](release-kit.md#compare-signed-results-from-two-builders) for the same input kit and target. Retain the matching manifest digest separately from the kit digest. Investigate every difference. Keep the evidence of who controls each builder. Two runs on the same machine can detect variation without establishing independent custody.
 - [Check the served files](reproducible-builds.md#check-a-running-service) against a trusted manifest. Save the origin, time, manifest digest and result. A successful check describes the web responses that observer received. Check server binaries, configuration and data migrations separately.
+
+## Verify two reviews of the same proposal
+
+Suppose the narrow-screen fix passes review, but a feature flag changes before installation. The Git diff might be identical. The reviewers also need to agree on the configuration that will actually run.
+
+Prepare `$REVIEW/baseline.json` outside the checkout from independently checked evidence. Use exactly these six fields. Each digest and pin must be 64 lowercase hexadecimal characters. Replace every placeholder before running the commands.
+
+```json
+{
+  "tag": "rehearsal-1",
+  "definition": "<approved definition pin>",
+  "election": "<approved election code>",
+  "inventory_sha256": "<verified kit inventory digest>",
+  "manifest_sha256": "<agreed build manifest digest>",
+  "configuration_sha256": "<digest of the effective configuration record>"
+}
+```
+
+The tag must exist locally and point to the candidate. Include infrastructure, migration versions and effective feature flags in a reproducible configuration record, keeping secrets out of it. Hash its exact bytes and keep the record. Each examiner must obtain the expected identities and policies independently of the candidate. Use a trusted copy of the review tool and a checkout containing both commits and the tag.
+
+Create the unsigned statement for the two roles. Use the election authority’s principal for `AUTHORITY` and the independent reviewer’s principal for `REVIEWER`.
+
+```sh
+python3 -IB scripts/kit_change.py statement "$BASE" "$CANDIDATE" \
+  "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+  --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
+  > "$REVIEW/statement.json"
+```
+
+Both reviewers should reproduce the statement and compare its exact bytes, including the final newline. It binds the request digest, both commits, the release tag object, all six inputs and both identities. Replacing an annotated tag changes the statement even if it still points to the same commit.
+
+For a rehearsal, use disposable keys and keep private keys outside the checkout. The tool only checks detached OpenSSH signatures. Each reviewer supplies a signature over the same statement using the role’s namespace.
+
+| Role | OpenSSH namespace | Signature file |
+| --- | --- | --- |
+| Election authority | `safevote-change-authority-v1` | `authority.sig` |
+| Independent reviewer | `safevote-change-reviewer-v1` | `reviewer.sig` |
+
+Use separate, independently provisioned OpenSSH allowed-signers files for the two roles. Set `POLICY` to their directory outside the checkout. Use OpenSSH with `-O print-pubkey` support. Reconstruct the proposal again from the expected inputs at verification time.
+
+```sh
+python3 -IB scripts/kit_change.py verify-reviews "$BASE" "$CANDIDATE" \
+  "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+  --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
+  --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
+  --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig"
+```
+
+Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, a changed configuration or manifest digest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
+
+This check establishes which proposal those keys reviewed. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
 
 ## Proposed approval and release freeze
 

@@ -56,19 +56,23 @@ def _statement(digest, identity, manifest):
                 manifest=base64.b64encode(manifest).decode("ascii"))
 
 
-def _ssh(operation, message, *options):
+def _ssh(operation, message, *options, namespace=NAMESPACE):
     env = os.environ.copy()
     env.pop("SSH_AUTH_SOCK", None)
     try:
         return subprocess.run(
-            ["ssh-keygen", "-q", "-Y", operation, "-n", NAMESPACE, *options],
+            ["ssh-keygen", "-q", "-Y", operation, "-n", namespace, *options],
             input=message, capture_output=True, check=True, env=env,
         ).stdout
     except subprocess.CalledProcessError as error:
-        raise ValueError(f"build attestation failed to {operation}") from error
+        raise ValueError(f"OpenSSH signature failed to {operation}") from error
 
 
-def _signer(statement, signature, policy=None):
+def signature_key(message, signature, *, namespace, identity, policy):
+    """Verify the supplied bytes and return the actual key. Only a fresh build
+    signature may be self-checked without an external policy."""
+    if policy is None and namespace != NAMESPACE:
+        raise ValueError("missing signer policy")
     # Ask OpenSSH for the actual verified key, independent of policy aliases,
     # file names and comments. Only a plain Ed25519 key has this encoding.
     if len(signature) > 4096 or not re.fullmatch(
@@ -77,16 +81,16 @@ def _signer(statement, signature, policy=None):
     ):
         raise ValueError("invalid OpenSSH signature")
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "build.sig"
+        path = Path(tmp) / "evidence.sig"
         path.write_bytes(signature.encode("ascii"))
         options = ["-s", path, "-O", "print-pubkey"]
         if policy is None:
-            key = _ssh("check-novalidate", _json(statement), *options)
+            key = _ssh("check-novalidate", message, *options, namespace=namespace)
         else:
-            key = _ssh("verify", _json(statement), "-I", statement["identity"],
-                       "-f", policy, *options)
+            key = _ssh("verify", message, "-I", identity, "-f", policy,
+                       *options, namespace=namespace)
     if not re.fullmatch(rb"ssh-ed25519 [A-Za-z0-9+/]{68}\n", key):
-        raise ValueError("expected a plain Ed25519 build signing key")
+        raise ValueError("expected a plain Ed25519 signing key")
     return key
 
 
@@ -105,7 +109,7 @@ def attest(kit: Path, manifest: Path, digest: str, identity: str, key: Path, out
     statement = _statement(digest, identity, data)
     _validate(kit, digest, data, built)
     signature = _ssh("sign", _json(statement), "-f", signing_key).decode("ascii")
-    _signer(statement, signature)
+    signature_key(_json(statement), signature, namespace=NAMESPACE, identity=identity, policy=None)
     with target.open("xb") as stream:
         stream.write(_json(dict(statement, signature=signature)))
 
@@ -126,7 +130,8 @@ def _verified(kit, digest, authority):
     # Exact canonical bytes also reject duplicate fields and alternative encodings.
     if data != _json(dict(statement, signature=signature)):
         raise ValueError("unexpected attestation, kit digest or builder identity")
-    return manifest, _signer(statement, signature, policy)
+    return manifest, signature_key(_json(statement), signature, namespace=NAMESPACE,
+                                   identity=authority.identity, policy=policy)
 
 
 def compare(kit: Path, digest: str, first: Authority, second: Authority) -> str:

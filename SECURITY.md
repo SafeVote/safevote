@@ -2,20 +2,22 @@
 
 ## Status
 
-SafeVote is a research prototype. It runs synthetic elections with fictional voters and has no approval for binding elections. It has not had an independent security review. Known limits and open risks are listed in the [assurance notes](docs/assurance.md), the [readiness review](docs/technical-readiness.md) and the "does not solve" list in [How it works](docs/how-it-works.md#what-this-design-does-not-solve). There are no supported releases. Fixes land on the main branch.
+SafeVote is a research prototype for synthetic elections. The [developer preview](docs/developer-preview.md) is in preparation. There are no supported releases. Fixes land on the main branch.
+
+The Format 2 rehearsal uses public test decryption keys. Anyone with the record can recover individual choices. SafeVote has had no independent security review or approval for binding elections. See the [assurance notes](docs/assurance.md), [readiness review](docs/technical-readiness.md) and [known limits](docs/how-it-works.md#what-this-design-does-not-solve).
 
 ## Reporting a vulnerability
 
-Reports go through GitHub private vulnerability reporting on the repository. Open the **Security** tab and choose **Report a vulnerability**. There is no security email address. Do not open a public issue, pull request or discussion for a suspected vulnerability.
+Keep suspected vulnerabilities private. On the repository’s **Security** tab, use **Report a vulnerability** if available. If the option is missing, ask a maintainer through an existing private channel how to submit a report. If you have no private contact, request a reporting channel without describing the problem. There is no dedicated security email address. Never post details in a public issue, pull request or discussion.
 
-Include:
+Please include the following information.
 
-- the commit you tested and your platform,
-- what an attacker can achieve and which role they need (voter, intake, archive, witness, guardian, registrar or network observer),
-- steps or a synthetic record that reproduces the problem,
-- whether one or both verifiers are affected.
+- The commit you tested, platform and affected component.
+- The effect on voters or election evidence and any role or access needed.
+- Steps or a synthetic record that reproduces the problem.
+- For verification issues, which native or browser builds you tested and what each reported.
 
-Use synthetic data only. Never send a real voting key, passphrase, receipt or voter data.
+Never send real voter data, keys, passphrases, assignments, session links or receipts.
 
 ## In scope
 
@@ -29,7 +31,7 @@ Use synthetic data only. Never send a real voting key, passphrase, receipt or vo
 
 ## Out of scope
 
-- Limits the project already documents, such as a compromised voter device, coercion, two colluding guardians, linkable replacements and key loss after lock. New analysis of these is still welcome as a normal issue.
+- Documented limits such as public test decryption keys, compromised voter devices, coercion and linkable replacements. Report any unexpected exposure or stronger impact privately.
 - The archived third-party code under `third_party/helios-server`, which SafeVote does not run. Report problems in it upstream.
 - Findings that need a real deployment. None exists.
 - Denial of service against the local rehearsal servers.
