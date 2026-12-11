@@ -1161,6 +1161,12 @@ takes that proposal from a signed row and verifies the published result.
 
 The [offline checker](spec/tally-wire.md#compare-a-witnessed-admission-with-a-final-count) authenticates a pre-close admission and an ordinary final tally under independently supplied pins. It compares their original log entries through the size in the signed voting-close body. In [Dispute.lean](../SafeVote/Format2/Dispute.lean), `compareHistory_classified` proves the reported index is the earliest unequal entry in the overlap or the first position beyond close. A matching admission prefix has no differing index. `slotConflict_iff` ties the selected slot check to byte inequality, and `slot_before_divergence` shows a later fork leaves a matching earlier slot intact. The final record supplies the counted or excluded disposition at a matching slot. These theorems concern authenticated input to the comparison. Freshness, voter intent and who caused a divergence require separate evidence.
 
+### Count-key eligibility and receipt of signed rows
+
+The single-signature producer uses the first canvass record key. [CountKey.lean](../SafeVote/Format2/CountKey.lean) reads the roster from the authenticated closed record. `enrolled_iff` ties acceptance to a one-signature quorum and the digest of the key at that index. `checked_signature` connects this key selection to the signature checked by the count quorum. The [enrollment tests](../tests/test_count_key_enrollment.ts) include two different thresholds on signed records. The [failure cases](../tests/test_count_signer_crash.ts) cover signing devices that return corrupt bytes or use a different key.
+
+The [prefix acknowledgment model](../specs/README.md#acknowledging-a-count-prefix) distinguishes two durable signatures from observation of those rows in the recorder’s ledger. Its bounded instance explores appending a row, observing the ordered prefix, compacting the batch, sending the acknowledgment and recovering an interrupted attempt. The model assumes that a custodian protects its own copy from rollback. Physical storage and authorization remain implementation obligations.
+
 ### Witnessed tally suffix
 
 [TallyLog.anchor](../SafeVote/Format2/TallyLog.lean) takes an authenticated

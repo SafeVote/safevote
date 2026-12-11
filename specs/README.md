@@ -31,6 +31,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | Proposed key-holder policy. Fixed election and request, one signing slot, trusted outside checkpoint. |
+| [count-prefix-ack.qnt](count-prefix-ack.qnt) | [Acknowledging a count prefix](#acknowledging-a-count-prefix) after a row append or final compaction | Two ordered rows and a separate durable observation of the recorder’s progress. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -60,6 +61,7 @@ Each file describes its assumptions. The models include the following failures.
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
 | countSignerFence | The writer can lose authority after its request was sent. The signer can lose contact or crash before retaining a result, and a restore can shorten the local prefix at the same serial or roll all local state back together. |
+| countPrefixAck | A recorder can stop between appending, recording an independent observation and replying. A restored copy can keep the same serial or final row while changing earlier progress. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -305,6 +307,20 @@ The model assumes authenticated callers, an honest outside authority that preser
 
 Run `node specs/check.ts count-signer-fence` for nine scenarios and simulation and `node specs/check.ts verify count-signer-fence` for exhaustive checks and counterexamples.
 
+### Acknowledging a count prefix
+
+A recorder has saved two signed contest rows. Can a caller rely on both if the recorder later restores an older copy? Each append uses the same close-ledger serial. A backup can therefore have the expected serial and still lack a row. Checking only the last row can also hide a change to its predecessor.
+
+The [count-prefix model](count-prefix-ack.qnt) follows two ordered rows through append, independent observation, acknowledgment and compaction into a complete batch. The signer retains each winner before returning it. If the recorder loses a row before the independent checkpoint observes it, the signer can return the same winner on retry. Once observed, restoring a shorter recorder prefix stops the next request. A missing acknowledgment can be repeated when the recorder and checkpoint still match. Compaction keeps both row hashes but changes their phase from loose rows to a complete batch.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `observedWinners`, `boundedWinners` | The checkpoint covers only the ordered winners the signer has retained. At most two winners exist, and the volatile reply refers to a retained slot. |
+| `exactOnUse` | Before the signer creates or returns a winner, the recorder’s ordered rows and phase must match the independent checkpoint. |
+| `ackHashes`, `ackPhase` | An acknowledgment covers the same ordered row hashes and compaction phase as the independent checkpoint. |
+
+Run `node specs/check.ts count-prefix-ack` for eleven scenarios and seeded simulation. Run `node specs/check.ts verify count-prefix-ack` for all five step relations and five [counterexamples](#expected-violations). The model fixes one election, writer and request. Symbols stand for exact hashes of valid signed rows, and the outside checkpoint survives every recorder restore. This bounded design check assumes a working signer and durable, non-equivocating checkpoint. It abstracts cryptography, database transactions and network delivery. Signer crashes and writer takeover have a [separate model](#fencing-an-independent-count-signer).
+
 ### Format 2 primary loss
 
 Suppose the last retained history is `H` and voting appears open. The database disappears. Did it reserve the next slot for ballot `A` before it stopped? The [primary loss model](primary-loss.qnt) shows why the retained copy alone cannot answer.
@@ -459,6 +475,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `guardedCanvass` | `step` | 1000 | 30 | 6 |
 | `guardedTally` | `step` | 1000 | 40 | 7 |
 | `countSignerFence` | `step` | 1000 | 40 | 5 |
+| `countPrefixAck` | `step` | 1000 | 40 | 5 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -525,6 +542,11 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `countSignerFence` | `stepTrustLocal` | 468 | All except `currentOnUse` |
 | `countSignerFence` | `stepEarlyFence` | 318 | All except `fenceWaits` |
 | `countSignerFence` | `stepResign` | 382 | All except `atMostOneKeyCall` |
+| `countPrefixAck` | `step` | 105 | All 5 |
+| `countPrefixAck` | `stepScalar` | 123 | All except `exactOnUse` |
+| `countPrefixAck` | `stepLast` | 108 | All except `ackHashes` |
+| `countPrefixAck` | `stepNoPhase` | 107 | All except `ackPhase` |
+| `countPrefixAck` | `stepEarlyAck` | 108 | All except `ackHashes` and `ackPhase` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -595,6 +617,10 @@ These are searched for, and the check fails if one is not found.
 | Compare local state with the outside checkpoint on reopen | `stepTrustLocal` of countSignerFence | `staleReopen` puts an older local copy back in service. Later key operations still require current state. |
 | Drain an outstanding call before acknowledging the fence | `stepEarlyFence` of countSignerFence | `fenceBeforeResolution` acknowledges the fence with a call unresolved. |
 | Retry from the retained signature | `stepResign` of countSignerFence | `repeatedKeyCall` invokes the key twice even though the caller receives the original signature. |
+| Compare the whole prefix before releasing a saved winner | `stepScalar` of countPrefixAck | `staleSlotReturned` returns an already observed winner to a restored recorder with the same serial and fewer rows. |
+| Compare every ordered row | `stepLast` of countPrefixAck | `forkAcknowledged` acknowledges a substituted first row because the final row and stage still match. |
+| Compare the compaction phase | `stepNoPhase` of countPrefixAck | `lostCompaction` acknowledges two loose rows after the checkpoint already observed their compacted batch. |
+| Observe before acknowledging | `stepEarlyAck` of countPrefixAck | `prematureAppend` acknowledges the first row before observation. `prematureCompaction` acknowledges a complete batch while the checkpoint still holds the loose rows. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
@@ -663,7 +689,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 83 exhaustive checks and 68 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 88 exhaustive checks and 73 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 

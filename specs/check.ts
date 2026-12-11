@@ -158,6 +158,13 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const prefixAckSafety = [
+  "observedWinners",
+  "boundedWinners",
+  "exactOnUse",
+  "ackHashes",
+  "ackPhase",
+];
 const signerSafety = [
   "currentOnUse",
   "authorizedDispatch",
@@ -218,6 +225,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "count-prefix-ack",
+    step: "step",
+    holds: prefixAckSafety,
+    simulate: ["countPrefixAck", 1000, 40],
+    enumerate: ["countPrefixAck"],
+  },
+  {
+    file: "count-prefix-ack",
+    step: "stepScalar",
+    holds: without(prefixAckSafety, "exactOnUse"),
+    reaches: ["staleSlotReturned"],
+    enumerate: ["countPrefixAck"],
+  },
+  {
+    file: "count-prefix-ack",
+    step: "stepLast",
+    holds: without(prefixAckSafety, "ackHashes"),
+    reaches: ["forkAcknowledged"],
+    enumerate: ["countPrefixAck"],
+  },
+  {
+    file: "count-prefix-ack",
+    step: "stepNoPhase",
+    holds: without(prefixAckSafety, "ackPhase"),
+    reaches: ["lostCompaction"],
+    enumerate: ["countPrefixAck"],
+  },
+  {
+    file: "count-prefix-ack",
+    step: "stepEarlyAck",
+    holds: without(prefixAckSafety, "ackHashes", "ackPhase"),
+    reaches: ["prematureAppend", "prematureCompaction"],
+    enumerate: ["countPrefixAck"],
+  },
   {
     file: "count-signer-fence",
     step: "step",
@@ -855,6 +897,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["count-prefix-ack", "countPrefixAck"],
   ["count-signer-fence", "countSignerFence"],
   ["guarded-tally", "guardedTally"],
   ["guarded-canvass", "guardedCanvass"],
@@ -881,6 +924,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "count-prefix-ack",
   "count-signer-fence",
   "guarded-tally",
   "guarded-canvass",
