@@ -110,7 +110,7 @@ or `build/libleanshared.dylib` on macOS. Both shared runtimes from the
 We inspected the Linux ELF file on macOS with LLVM 23.1.4. The call sites
 at `0x9a913c3` and `0x9a8bcd5` lead to `__gmpz_powm` at `0x9bec0c0`.
 The [core workflow](../.github/workflows/ci.yml) checks the linked CLI
-and shared runtime on Linux. The [container workflow](../.github/workflows/container.yml)
+and shared runtime on Linux. It also follows the public selector in the CLI. If the compiler changes that path, inspect the two functions printed by the job before updating the expected calls. The [container workflow](../.github/workflows/container.yml)
 copies the packaged CLI from the poll image and checks it separately.
 The [Linux checks at `66330b5`](https://github.com/SafeVote/safevote/actions/runs/48745233462/job/149847227812) passed on the CLI and shared runtime. The [poll image at `68f91ae`](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) reached `__gmpz_powm` at `0x4d62cc0` in the packaged CLI. The trace establishes
 the call target. Timing and the behavior of other primitives need separate evidence.
