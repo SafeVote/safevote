@@ -47,7 +47,50 @@ def native_inputs(prefix: Path) -> kit_manifest.NativeInputs:
     return kit_manifest.NativeInputs(clang.strip().partition("\n")[0], runtime)
 
 
-def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *, models: bool = False):
+def check_private(source: Path, kit: Path) -> dict[str, str]:
+    """Check the opt-in desktop pair without adding it to the release inventory."""
+    target = (platform.system(), platform.machine())
+    if target == ("Linux", "x86_64"):
+        suffix, checker = "so", "scripts/check-linux-draft-routing.py"
+    elif target == ("Darwin", "arm64"):
+        suffix, checker = "dylib", "scripts/check-desktop-draft-routing.py"
+    else:
+        raise ValueError("--private-hacl requires Linux x86-64 or macOS arm64")
+    # kit_wasm.prepare supplied the verified archive. Never fall back to a
+    # developer cache or request a download, even when running an older kit.
+    archive = Path(os.environ.get("HACL", ""))
+    if archive.parent != kit / "wasm" or not archive.is_file() or archive.is_symlink():
+        raise ValueError("missing retained HACL* archive")
+    build = source / "build"
+    folder = build / "native-hacl"
+    if os.path.lexists(folder):
+        raise ValueError("expected a fresh private HACL* build")
+    subprocess.run(["./scripts/build-native.sh", "--private-hacl"], cwd=source, check=True)
+    library, runtime = f"libsafevote.{suffix}", f"libleanshared.{suffix}"
+    notices = ("HACL-LICENSE", "KaRaMeL-NOTICE")
+    names = (library, runtime, *notices)
+
+    def hashes():
+        if folder.is_symlink() or {p.name for p in folder.iterdir()} != set(names):
+            raise ValueError("unexpected private HACL* files")
+        return {name: kit_manifest.hash_file(folder / name) for name in names}
+
+    private = hashes()
+    if private[library] == kit_manifest.hash_file(build / library):
+        raise ValueError("private HACL* library matches the ordinary library")
+    for name in (runtime, *notices):
+        ordinary = build / name if name == runtime else build / "web/licenses" / name
+        if private[name] != kit_manifest.hash_file(ordinary):
+            raise ValueError(f"private HACL* copy differs: {name}")
+    subprocess.run([sys.executable, "-IB", checker, folder / library], cwd=source, check=True)
+    subprocess.run([sys.executable, "-IB", "tests/test_native_selection.py"], cwd=source, check=True)
+    if private != hashes():
+        raise ValueError("private HACL* files changed during checks")
+    return private
+
+
+def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
+          models: bool = False, private_hacl: bool = False):
     output.mkdir(mode=0o700, parents=True)
     home, tmp = output / "home", output / "tmp"
     home.mkdir()
@@ -83,13 +126,20 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *, m
     subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
     if (checks or models) and (kit / "veil").is_dir():
         kit_veil_run.run(source, kit, output, model_env, full=models)
+    manifest = source / "build/manifest.json"
+    private = None
+    if private_hacl:
+        ordinary = manifest.read_bytes()
+        kit_manifest.verify(source, kit, ordinary, commit, built=source, native=native)
+        private = check_private(source, kit)
+        if manifest.read_bytes() != ordinary:
+            raise ValueError("release manifest changed during private HACL* check")
     if kit_source.verify(output, kit, built=source) != commit:
         raise ValueError("source commit changed during build")
-    manifest = source / "build/manifest.json"
     kit_manifest.verify(source, kit, manifest.read_bytes(), commit, built=source, native=native)
     if kit_inventory.verify(kit, digest) != commit:
         raise ValueError("release kit changed during build")
-    return manifest
+    return manifest, private
 
 
 def isolated_command():
@@ -107,19 +157,22 @@ def isolated_linux():
     return {line.split(":", 1)[0].strip() for line in interfaces} == {"lo"}
 
 
-def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *, models: bool = False):
+def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *,
+        models: bool = False, private_hacl: bool = False):
     if output.is_relative_to(kit) or any(p.exists() and p.samefile(kit) for p in output.parents):
         raise ValueError("choose a fresh output directory outside the kit")
     # No inherited npm, compiler, credential, user or Git settings.
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
     command = isolated_command() + [sys.executable, "-IB", str(Path(__file__).resolve()),
                                     str(kit), digest, str(output), "models" if models else str(int(checks)), str(int(twice))]
+    if private_hacl:
+        command.append("--private-hacl")
     subprocess.run(command, cwd="/", env=env, check=True)
 
 
 def main():
-    kit, digest, output, mode, twice = sys.argv[1:]
-    if mode not in ("0", "1", "models") or twice not in ("0", "1"):
+    kit, digest, output, mode, twice, *options = sys.argv[1:]
+    if mode not in ("0", "1", "models") or twice not in ("0", "1") or options not in ([], ["--private-hacl"]):
         raise ValueError("invalid offline worker mode")
     if platform.system() == "Linux" and not isolated_linux():
         raise ValueError("expected an isolated network namespace with loopback only")
@@ -127,16 +180,21 @@ def main():
     folder = Path(output)
     if twice == "1":
         folder.mkdir(mode=0o700, parents=True)
-    first = build(Path(kit), digest, folder / "first" if twice == "1" else folder,
-                  mode != "0", False, models=mode == "models")
+    first, private = build(Path(kit), digest, folder / "first" if twice == "1" else folder,
+                           mode != "0", False, models=mode == "models", private_hacl=bool(options))
     if twice == "0":
         return
     # Each build gets a fresh toolchain, Git object stores and npm cache.
     os.environ.clear()
     os.environ["PATH"] = bootstrap_path
-    second = build(Path(kit), digest, folder / "second/deeper", False, True)
+    second, other = build(Path(kit), digest, folder / "second/deeper", False, True, private_hacl=bool(options))
     subprocess.run(["node", "scripts/manifest.ts", "compare", first, second],
                    cwd=second.parent.parent, check=True)
+    if private is not None:
+        for name, digest in private.items():
+            if digest != other[name]:
+                raise ValueError(f"private HACL* builds differ: {name}")
+        print("Both private HACL* pairs and notices match outside the release manifest.")
     shutil.copyfile(first, folder / "manifest.json")
 
 

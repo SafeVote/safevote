@@ -1,7 +1,9 @@
 """Check the release manifest separately from the Node build that writes it."""
+from contextlib import ExitStack, redirect_stdout
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tarfile
@@ -141,6 +143,79 @@ class ReleaseManifestTests(unittest.TestCase):
                 runtime.symlink_to(built / "build" / name)
                 with self.assertRaisesRegex(ValueError, "regular release artifact"):
                     kit_build.native_inputs(lean)
+
+    def test_private_check_uses_retained_inputs_and_preserves_release(self):
+        for system, arch, suffix, route in (("Linux", "x86_64", "so", "linux"),
+                                            ("Darwin", "arm64", "dylib", "desktop")):
+            with self.subTest(system=system):
+                self.private_build(system, arch, suffix, route)
+        for change, reason in (("manifest", "manifest changed"), ("default", "SHA-256 mismatch"),
+                               ("private", "changed during checks"), ("runtime", "copy differs"),
+                               ("notice", "copy differs"), ("substitute", "ordinary library"),
+                               ("missing", "retained HACL")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                self.private_build("Linux", "x86_64", "so", "linux", change)
+
+    def private_build(self, system, arch, suffix, route, change=None):
+        # Use real manifest verification and on-disk files. Stand in only for
+        # the toolchain, kit extraction and compiler/client processes.
+        with ExitStack() as stack:
+            enter = stack.enter_context
+            root = Path(enter(tempfile.TemporaryDirectory()))
+            kit, source = root / "kit", root / "source"
+            raw = fixture(source, kit, source, self.commit, system, arch)
+            build = source / "build"
+            manifest = build / "manifest.json"
+            manifest.write_bytes(raw)
+            archive = kit / "wasm/hacl.tar.gz"
+            archive.touch()
+            pair = build / "native-hacl"
+            lib, runtime = f"libsafevote.{suffix}", f"libleanshared.{suffix}"
+            tools = kit_manifest.NativeInputs("clang version 23.1.1", kit_manifest.hash_file(build / runtime))
+            enter(patch.dict(os.environ, {}, clear=True))
+            enter(patch.object(os, "umask"))
+            enter(patch.object(tempfile, "tempdir", None))
+            enter(patch("platform.system", return_value=system))
+            enter(patch("platform.machine", return_value=arch))
+            enter(patch.object(kit_build, "check", return_value=(source, self.commit)))
+            enter(patch.object(kit_build, "native_inputs", return_value=tools))
+            for component in (kit_build.kit_android, kit_build.kit_veil, kit_build.kit_veil_downloads,
+                              kit_build.kit_widgets, kit_build.kit_npm):
+                enter(patch.object(component, "prepare", return_value={}))
+            enter(patch.object(kit_build.kit_toolchain, "prepare", return_value={"LAKE": "/kit/lake"}))
+            enter(patch.object(kit_build.kit_wasm, "prepare",
+                               return_value={} if change == "missing" else {"HACL": str(archive)}))
+            for component in (kit_build.kit_source, kit_build.kit_inventory):
+                enter(patch.object(component, "verify", return_value=self.commit))
+
+            def simulate(command, *, cwd, check):
+                self.assertEqual(cwd, source)
+                self.assertTrue(check)
+                if command[0] == "make":
+                    return
+                if command[0] == "./scripts/build-native.sh":
+                    self.assertEqual(command[1:], ["--private-hacl"])
+                    self.assertEqual(os.environ["HACL"], str(archive))
+                    pair.mkdir()
+                    (pair / lib).write_bytes((build / lib).read_bytes() if change == "substitute" else b"candidate")
+                    (pair / runtime).write_bytes(b"wrong" if change == "runtime" else (build / runtime).read_bytes())
+                    for name in ("HACL-LICENSE", "KaRaMeL-NOTICE"):
+                        data = (build / "web/licenses" / name).read_bytes()
+                        (pair / name).write_bytes(b"wrong" if change == "notice" else data)
+                elif command[-1] == "tests/test_native_selection.py":
+                    targets = {"default": build / lib, "manifest": manifest, "private": pair / lib}
+                    if change in targets:
+                        targets[change].write_bytes(b"changed")
+                else:
+                    self.assertEqual(command[2:], [f"scripts/check-{route}-draft-routing.py", pair / lib])
+
+            launch = enter(patch("subprocess.run", side_effect=simulate))
+            enter(redirect_stdout(io.StringIO()))
+            result, hashes = kit_build.build(kit, "0" * 64, root / "out", False, False, private_hacl=True)
+            self.assertEqual(launch.call_count, 4)
+            self.assertEqual(result.read_bytes(), raw)
+            self.assertEqual(hashes[lib], hashlib.sha256(b"candidate").hexdigest())
+            self.assertEqual(set(hashes), {lib, runtime, "HACL-LICENSE", "KaRaMeL-NOTICE"})
 
     def test_canonical_bytes(self):
         duplicate = self.raw.replace(b'{\n', b'{\n  "format": "safevote-build-1",\n', 1)

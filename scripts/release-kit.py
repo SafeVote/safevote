@@ -65,6 +65,8 @@ def arguments(argv):
         if name in ("mirror", "build", "reproduce"):
             cmd.add_argument("--output", type=Path, required=True)
         if name in ("build", "reproduce"):
+            cmd.add_argument("--private-hacl", action="store_true",
+                             help="also check the separate private HACL* desktop candidate in every build")
             cmd.add_argument("--checks", action="store_true",
                              help="also replay Lean proofs, Quint simulations and the clock model when Veil is included")
             cmd.add_argument("--models", action="store_true",
@@ -109,7 +111,7 @@ def main(argv):
         if os.path.lexists(args.output):
             raise ValueError("the output directory must not already exist")
         kit_build.run(kit, digest, args.output.resolve(), args.checks, args.command == "reproduce",
-                      models=args.models)
+                      models=args.models, private_hacl=args.private_hacl)
 
 
 if __name__ == "__main__":

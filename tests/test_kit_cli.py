@@ -176,6 +176,33 @@ class KitCliTests(unittest.TestCase):
                 self.invoke(action, "--digest", self.pin, "--output", self.output, "--models")
                 self.assertEqual(launch.call_args.args[0][-2:], ["models", str(int(action == "reproduce"))])
 
+    def test_private_selection_crosses_sandbox_and_keeps_archive_local(self):
+        for action in ("build", "reproduce"):
+            with self.subTest(command=action), patch.dict(os.environ, {"HACL": "/caller/archive"}), \
+                    patch.object(worker, "isolated_command", return_value=["isolate"]), \
+                    patch.object(subprocess, "run") as launch:
+                self.invoke(action, "--digest", self.pin, "--output", self.output, "--private-hacl", "--checks")
+                args, options = launch.call_args
+                self.assertEqual(args[0][-3:], ["1", str(int(action == "reproduce")), "--private-hacl"])
+                self.assertNotIn("HACL", options["env"])
+
+    def test_private_mismatch_blocks_publication_after_ordinary_match(self):
+        def fixture(kit, digest, folder, checks, second, *, private_hacl, models=False):
+            self.assertTrue(private_hacl)
+            folder.mkdir(parents=True)
+            manifest = folder / "manifest.json"
+            manifest.write_bytes(b"same ordinary manifest")
+            return manifest, {"libsafevote.so": "b" * 64 if second else "a" * 64}
+
+        argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "0", "1", "--private-hacl"]
+        with patch.object(sys, "argv", argv), patch.object(worker, "isolated_linux", return_value=True), \
+                patch.dict(os.environ), patch.object(worker, "build", side_effect=fixture), \
+                patch.object(subprocess, "run") as compare:
+            with self.assertRaisesRegex(ValueError, "builds differ: libsafevote"):
+                worker.main()
+            compare.assert_called_once()
+            self.assertFalse((self.output / "manifest.json").exists())
+
     def test_full_models_reject_core_only_kit_before_bootstrap(self):
         with patch.dict(os.environ), patch.object(tempfile, "tempdir", None), \
                 patch.object(os, "umask"), patch.object(worker, "check", return_value=(self.root, COMMIT)), \
@@ -201,11 +228,11 @@ class KitCliTests(unittest.TestCase):
             self.assertFalse(self.output.exists())
 
     def test_failed_comparison_does_not_publish(self):
-        def fixture(kit, digest, folder, checks, second, *, models=False):
+        def fixture(kit, digest, folder, checks, second, *, models=False, private_hacl=False):
             folder.mkdir(parents=True)
             manifest = folder / "manifest.json"
             manifest.write_text("second" if second else "first")
-            return manifest
+            return manifest, None
 
         argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "0", "1"]
         with patch.object(sys, "argv", argv), patch.object(worker, "isolated_linux", return_value=True), \

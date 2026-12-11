@@ -251,6 +251,19 @@ To compare a separately obtained manifest for the same target with a single buil
   "$HOME/safevote-once/source/build/manifest.json"
 ```
 
+### Check the private desktop library offline
+
+Add `--private-hacl` to `build` or `reproduce` to test the [64-bit HACL* desktop candidate](shared-core.md#try-the-private-arithmetic-in-the-desktop-library). Use Linux x86-64 with GNU binutils or macOS arm64 with the Apple developer tools. The archived source must include the candidate builder and the checks for that platform.
+
+```sh
+python3 -IB scripts/release-kit.py reproduce "$KIT" \
+  --digest "$DIGEST" --output "$HOME/safevote-private-check" --private-hacl
+```
+
+The isolated worker reuses the [retained HACL* archive](#browser-arithmetic) and creates `source/build/native-hacl/` in each build. It checks the linked arithmetic calls, runs a [signed Python ballot session with the relocated pair](../tests/test_native_selection.py) and verifies that the ordinary manifest and its files stayed unchanged. The private library must differ from the default. Its Lean runtime and two notices must match the corresponding release files.
+
+With `reproduce`, both builds run these checks. The worker compares the private library, runtime, `HACL-LICENSE` and `KaRaMeL-NOTICE` by SHA-256 separately before copying the ordinary manifest to the output directory. **Release attestations exclude the candidate.** Keep both private directories and the build log for review. A match does not establish constant-time behavior or authorize deployment.
+
 ### Rehearse the activation check
 
 After comparing the Linux builds, [CI](../.github/workflows/reproduce.yml) uses the reference manifest to select files from the offline build. It copies them to a temporary directory, checks [two reviews and a signed installation observation](change-management.md#recheck-the-accepted-installation-before-activation), then changes the copied offline page. The same accepted observation must now fail the activation check with a file digest mismatch.
