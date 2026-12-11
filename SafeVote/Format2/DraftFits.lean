@@ -79,4 +79,36 @@ theorem finish_exact (m : DraftChoices.Mapped a raw)
       some (.ok (PrivateDraft.submission out)) := by
   rw [finish_success ok, ite_eq_left (finish_fits m made taken ok).1]
 
+/-- Connect the stored review and its token to both modeled worker replies.
+    The signed header recovers the same signing bytes under the reviewed
+    election code. The submission carries the reviewed tracker, parts and
+    credential. The host must deliver intact bytes and perform the token take. -/
+theorem review_finish_exact (m : DraftChoices.Mapped a raw)
+    {start storedAt : Void IO.RealWorld} {review : DraftSession.Review}
+    (made : AuthenticatedDraft.prepare a seed m.marks = .ok d)
+    (stored : DraftSession.StoredReview a d start storedAt review)
+    (taken : DraftSession.TookReview (a := a) review.token w d)
+    (ok : (DraftSession.finishFrom review.token definition election evidence signature w).val = .ok out) :
+    reviewFields ("SVP1".toUTF8 ++ review.tracker.val ++ review.signingInput) =
+      some (out.entry.id.val, BallotHeader.signingInput 1 code out.header) ∧
+    finishRoute (PrivateDraft.finish review.token definition election evidence signature w).val =
+      some (.ok (PrivateDraft.submission out)) ∧
+    out.entry.id = review.tracker ∧
+    BallotHeader.signingInput 1 code out.header = review.signingInput ∧
+    out.body.header = BallotHeader.codec.encode out.header ∧
+    out.body.parts = d.val.parts ∧ out.body.credential = credential ∧
+    out.header.signature.val = signature ∧
+    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
+      review.signingInput signature SignedBallot.context = true := by
+  obtain ⟨tracker, input, header, parts, cred, sig, checked⟩ :=
+    DraftSession.finish_bound taken ok
+  refine ⟨?_, finish_exact m made taken ok, ?_, input.trans stored.1.symm,
+    header, parts, cred, sig, ?_⟩
+  · rw [review_exact made stored, tracker, input]
+    rfl
+  · rw [tracker, stored.2.1, stored.1]
+    rfl
+  · rw [stored.1]
+    exact checked
+
 end SafeVote.Format2.DraftMemory

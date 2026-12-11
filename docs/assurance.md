@@ -149,7 +149,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,137 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 107 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,139 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 109 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -732,6 +732,19 @@ field’s individual limits. As a result, `finish_exact` proves the worker
 model returns the signed bytes unchanged, without assuming they fit.
 This upper bound covers one reply. [Admission](spec/submission-wire.md)
 checks the capacity of the whole election history separately.
+
+[`review_finish_exact`](../SafeVote/Format2/DraftFits.lean) joins the two
+worker replies. Suppose preparation succeeds, Lean stores the review and
+the token returns that same draft at completion. If completion succeeds,
+the signed header reconstructs exactly the bytes offered for signing,
+and the submission has the tracker shown at review. The encrypted parts
+and credential are unchanged. [`finish_bound`](../SafeVote/Format2/DraftSession.lean)
+also establishes that the supplied signature verifies under the original
+credential’s public key. A refreshed witness envelope may differ.
+
+The runtime still has to return the right draft for the token, and the
+host has to deliver the complete bytes. Recording and inclusion require
+separate checks.
 
 `select_order` covers every input to the interactive Lean entry point.
 The first failing stage decides the refusal. Lean checks choice size,

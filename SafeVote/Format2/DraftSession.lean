@@ -300,6 +300,41 @@ theorem begin_refused {seed : Nonce.Seed} {marks : List (List Nat)} {e : String}
   rewrite [refused]
   rfl
 
+private theorem finish_checked {out : Completed}
+    (taken : TookReview (a := a) t w d)
+    (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
+    ∃ (pin' code' : Digest) (y : AdmissionWire.Input)
+      (after : AdmissionReport.Checked .test pin' code' y false)
+      (b : AuthenticatedDraft.Authorized after d.val.header.handle credentialBody)
+      (r : DraftBallot.Reviewed b.snapshot Audit.work)
+      (p : CompleteDraft.Candidate after.final (AuthenticatedDraft.current after)
+        after.timeline.view.ids r credentialBody signature),
+      r.val = d.val ∧ DraftBallot.signingInput r = DraftBallot.signingInput d ∧
+        b.snapshot.election = code ∧ CompleteDraft.finish b r signature = .ok p ∧
+        out = ⟨p.entry, p.header, p.body⟩ := by
+  unfold TookReview at taken
+  rw [finishFrom_step, taken] at ok
+  dsimp only at ok
+  obtain ⟨pin', _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨code', _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨y, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨after, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  unfold complete at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  rename_i unchanged
+  have same := identityOf_eq_iff.mp (Decidable.byContradiction unchanged)
+  obtain ⟨b, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨r, recovered, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, checked, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
+  refine ⟨pin', code', y, after, b, r, p, ?_, eq_of_beq (Profile.Checked.require_ok.mp checked),
+    b.bound.1.trans (Subtype.ext same.2.1.symm), finished, (Profile.Checked.pure_ok.mp ok).symm⟩
+  unfold recover at recovered
+  split at recovered <;> cases recovered
+  rfl
+
 /-- A successful refresh of a taken review returned a candidate for the
     same unsigned draft and credential. The new report may use a different
     witness envelope. No equality of reports is assumed. -/
@@ -314,25 +349,9 @@ theorem finish_candidate {out : Completed}
         after.timeline.view.ids r credentialBody signature),
       r.val = d.val ∧ CompleteDraft.finish b r signature = .ok p ∧
         out = ⟨p.entry, p.header, p.body⟩ := by
-  unfold TookReview at taken
-  rw [finishFrom_step, taken] at ok
-  dsimp only at ok
-  obtain ⟨pin', _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨code', _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨y, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨after, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  unfold complete at ok
-  dsimp only at ok
-  split at ok
-  · cases ok
-  obtain ⟨b, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨r, recovered, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
-  refine ⟨pin', code', y, after, b, r, p, ?_, finished, (Profile.Checked.pure_ok.mp ok).symm⟩
-  unfold recover at recovered
-  split at recovered <;> cases recovered
-  rfl
+  obtain ⟨pin', code', y, after, b, r, p, same, _, _, finished, result⟩ :=
+    finish_checked taken ok
+  exact ⟨pin', code', y, after, b, r, p, same, finished, result⟩
 
 theorem replay_changed {pin' code' : Digest} {y : AdmissionWire.Input}
     {after : AdmissionReport.Checked .test pin' code' y false}
@@ -438,13 +457,37 @@ variable {pin code pin' code' handle : Digest} {x y : AdmissionWire.Input}
 
 /-- The same credential body produced both authorizations. The public
     key agrees without any assumption about collisions or policy equality. -/
-private theorem credential_same (a : AuthenticatedDraft.Authorized before handle credential)
-    (b : AuthenticatedDraft.Authorized after handle credential) : a.credential = b.credential := by
+private theorem credential_same {other : Digest}
+    (a : AuthenticatedDraft.Authorized before handle credential)
+    (b : AuthenticatedDraft.Authorized after other credential) : a.credential = b.credential := by
   have id : a.old.current.id = b.old.current.id :=
     Subtype.ext ((Credential.read_ok a.read).1.symm.trans (Credential.read_ok b.read).1)
   have read := a.read
   rewrite [id] at read
   exact (Credential.read_unique read b.read).resolve_right fun h => h.1 rfl
+
+/-- The actual refresh check preserves the original signing bytes, tracker
+    and public credential even when the refreshed report differs. -/
+theorem finish_bound {t : Token} {w : Void IO.RealWorld}
+    {definition election evidence signature : Bytes}
+    {d : DraftBallot.Reviewed a.snapshot Audit.work} {out : Completed}
+    (taken : TookReview (a := a) t w d)
+    (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
+    out.entry.id = DraftBallot.tracker d ∧
+    BallotHeader.signingInput 1 code out.header = DraftBallot.signingInput d ∧
+    out.body.header = BallotHeader.codec.encode out.header ∧
+    out.body.parts = d.val.parts ∧ out.body.credential = credential ∧
+    out.header.signature.val = signature ∧
+    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
+      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+  obtain ⟨_, _, _, _, b, r, p, same, input, pinned, _, rfl⟩ := finish_checked taken ok
+  obtain ⟨parts, cred, tracker, sig, statement⟩ := p.bound
+  have checked := CompleteDraft.signed b p
+  rw [input, ← credential_same a b] at checked
+  refine ⟨tracker.trans (congrArg ContestProof.digest input), ?_, rfl,
+    parts.trans (congrArg DraftBallot.Unsigned.parts same), cred, sig, checked⟩
+  rw [pinned] at statement
+  exact statement.trans input
 
 /-- A second verified packet may carry a different witness envelope.
     Reauthorization for the same handle and credential and an unchanged
