@@ -456,7 +456,7 @@ export function Voter(
             <Match keyed when={props.state.notice}>
               {(notice) => (
                 <>
-                  <div class="voter-answer">
+                  <div id="notice-details" class="voter-answer">
                     <span>{t("noticeIdentity")}</span>
                     <strong data-testid="notice-identity" dir="ltr" translate="no">
                       {notice.identity}
@@ -478,7 +478,7 @@ export function Voter(
                         <Pick
                           messages={props.messages}
                           id="compare-observer"
-                          hint="notice-privacy"
+                          hint="notice-details notice-privacy"
                           choose={(file) => props.actions.compareWithNotice(file)}
                         />
                       </>
@@ -489,7 +489,7 @@ export function Voter(
                     </p>
                     <Button
                       data-testid="approve-notice"
-                      aria-describedby="notice-trust"
+                      aria-describedby="notice-details notice-trust"
                       onClick={() => props.actions.approveNotice()}
                     >
                       {t("noticeApprove")}

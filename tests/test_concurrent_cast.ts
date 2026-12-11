@@ -244,6 +244,28 @@ async function race(
       await first.keyboard.press(tab);
       await focused(id);
     }
+    async function choose(buffer: Buffer, ext: ".sva" | ".svj" | ".json" = ".sva") {
+      const control =
+        ext === ".json"
+          ? "observer-notice"
+          : ext === ".sva"
+            ? "compare-history"
+            : "compare-observer";
+      assert.equal(await first.getByTestId(control).getAttribute("accept"), ext);
+      await focused(control);
+      const prior = choosers;
+      const [chooser] = await Promise.all([
+        first.waitForEvent("filechooser"),
+        first.keyboard.press("Enter"),
+      ]);
+      assert.equal(choosers, prior + 1);
+      assert.equal(chooser.isMultiple(), false);
+      await chooser.setFiles({
+        name: "independent" + ext,
+        mimeType: "application/octet-stream",
+        buffer,
+      });
+    }
     async function checkRecord() {
       await first.getByTestId("check-recording").waitFor();
       await tabTo("check-recording");
@@ -323,23 +345,6 @@ async function race(
       }
       await tabTo("compare-history");
       const conflict = first.locator('main[data-phase="conflict"]');
-      async function choose(buffer: Buffer, ext: ".sva" | ".svj" = ".sva") {
-        const control = ext === ".sva" ? "compare-history" : "compare-observer";
-        assert.equal(await first.getByTestId(control).getAttribute("accept"), ext);
-        await focused(control);
-        const prior = choosers;
-        const [chooser] = await Promise.all([
-          first.waitForEvent("filechooser"),
-          first.keyboard.press("Enter"),
-        ]);
-        assert.equal(choosers, prior + 1);
-        assert.equal(chooser.isMultiple(), false);
-        await chooser.setFiles({
-          name: "independent" + ext,
-          mimeType: "application/octet-stream",
-          buffer,
-        });
-      }
       async function unchanged() {
         assert.deepEqual(await savedDigest(first), encrypted);
         assert.deepEqual(await writes.jsonValue(), []);
@@ -676,43 +681,129 @@ async function race(
       const before = networkRequests;
       const writes = await watchRetryWrites(first);
       assert.equal(await first.getByTestId("compare-history").count(), 0);
-      await first.getByTestId("observer-options").click();
+      await tabTo("check-recording");
+      await tabTo("retry");
+      await tabTo("observer-options");
+      await first.keyboard.press("Enter");
+      await tabTo("observer-code");
       const code = first.getByTestId("observer-code");
-      await code.fill("0".repeat(64));
-      await upload(first, "compare-observer", observer.bundle);
+      await first.keyboard.insertText("0".repeat(64));
+      await tabTo("compare-observer");
+      await choose(observer.bundle, ".svj");
       await first.getByTestId("observer-unavailable").waitFor();
       await focused("observer-code");
       assert.equal(await code.inputValue(), "");
       assert(await first.getByTestId("check-recording").isVisible());
-      // An election-office notice arrives independently. A valid signature
-      // under a different key for the same observer still needs a fresh decision.
+      // The first tab stop after the heading must identify the actual
+      // observer and key even when navigating directly between controls.
       const next = observerFixture(pins, independent.history, observer.collectedAt);
-      async function reviewNotice(key: typeof observer) {
-        await upload(first, "observer-notice", observerNotice(pins, key.publicKey));
-        await first.getByTestId("approve-notice").waitFor();
-        assert.equal(await first.getByTestId("notice-identity").innerText(), key.identity);
-        assert.equal(await first.getByTestId("notice-source").innerText(), key.source);
-        assert.equal(await first.getByTestId("notice-code").innerText(), key.code);
-        assert.equal(await first.getByTestId("compare-observer").count(), 0);
+      type Locale = keyof typeof voterCatalogues;
+      async function noticeScreen(
+        key: typeof observer,
+        locale: Locale,
+        phase: "notice" | "observer-file",
+      ) {
+        const messages = voterCatalogues[locale];
+        const approving = phase === "notice";
+        const action = first.getByTestId(approving ? "approve-notice" : "compare-observer");
+        await action.waitFor();
+        assert.equal(await first.locator("html").getAttribute("lang"), locale);
+        assert.equal(await first.locator("h1").innerText(), messages[`phase.${phase}`]);
+        assert.equal(
+          await action.getAttribute("aria-describedby"),
+          "notice-details " + (approving ? "notice-trust" : "notice-privacy"),
+        );
+        assert.deepEqual(await first.locator("#notice-details > *").allInnerTexts(), [
+          messages.noticeIdentity,
+          key.identity,
+          messages.noticeSource,
+          key.source,
+          messages.observerCode,
+          key.code,
+        ]);
+        assert.equal(
+          await first.locator(approving ? "#notice-trust" : "#notice-privacy").innerText(),
+          approving ? messages.noticeTrust : messages.observerPrivacy,
+        );
+        assert(
+          await first.getByRole("button", { name: messages.noticeCancel, exact: true }).isVisible(),
+        );
+        if (approving) {
+          assert(
+            await first
+              .getByRole("button", { name: messages.noticeApprove, exact: true })
+              .isVisible(),
+          );
+          assert.equal(await first.getByTestId("compare-observer").count(), 0);
+        } else {
+          assert(await first.getByLabel(messages["compare-observer"], { exact: true }).isVisible());
+          assert.equal(await first.getByTestId("approve-notice").count(), 0);
+        }
         assert.equal(await first.getByTestId("retry").count(), 0);
       }
-      await reviewNotice(observer);
+      async function reviewNotice(key: typeof observer, locale: Locale) {
+        await tabTo("compare-observer");
+        await tabTo("observer-notice");
+        const messages = voterCatalogues[locale];
+        assert(await first.getByLabel(messages["observer-notice"], { exact: true }).isVisible());
+        assert.equal(
+          await first.getByTestId("observer-notice").getAttribute("aria-describedby"),
+          "notice-help",
+        );
+        assert.equal(await first.locator("#notice-help").innerText(), messages.noticeHelp);
+        await choose(observerNotice(pins, key.publicKey), ".json");
+        await noticeScreen(key, locale, "notice");
+        assert(await first.locator("h1:focus").isVisible());
+      }
+      async function approveNotice(key: typeof observer, locale: Locale) {
+        const prior = choosers;
+        await tabTo("approve-notice");
+        await first.keyboard.press("Enter");
+        await noticeScreen(key, locale, "observer-file");
+        assert(await first.locator("h1:focus").isVisible());
+        assert.equal(choosers, prior);
+      }
+      async function cancelNotice() {
+        await tabTo("cancel-notice");
+        await first.keyboard.press("Enter");
+        await focused("observer-code");
+        assert.equal(await code.inputValue(), "");
+        assert.equal(await first.getByTestId("notice-code").count(), 0);
+      }
+      await reviewNotice(observer, "en");
       await checkPage(first, "review observer notice");
-      await first.getByTestId("cancel-notice").click();
-      await focused("observer-code");
-      assert.equal(await code.inputValue(), "");
-      await reviewNotice(observer);
-      await first.getByTestId("approve-notice").click();
-      await upload(first, "compare-observer", next.bundle);
+      await tabTo("approve-notice");
+      await cancelNotice();
+      await reviewNotice(observer, "en");
+      await approveNotice(observer, "en");
+      await tabTo("compare-observer");
+      await choose(next.bundle, ".svj");
       await first.getByTestId("observer-unavailable").waitFor();
       await focused("observer-code");
       assert.equal(await first.getByTestId("notice-code").count(), 0);
-      await reviewNotice(next);
-      await switchLanguage(first, "es", "notice");
-      await first.getByTestId("approve-notice").click();
-      await checkPage(first, "one-use observer file selection");
-      await switchLanguage(first, "en", "observer-file");
-      await upload(first, "compare-observer", next.bundle);
+      await reviewNotice(next, "en");
+      // Navigate backwards from the review heading to the language switch.
+      const back = "Shift+" + tab;
+      await first.keyboard.press(back);
+      assert(await first.locator("#language-es:focus").isVisible());
+      await first.keyboard.press("Enter");
+      await noticeScreen(next, "es", "notice");
+      await checkPage(first, "Spanish review of a changed observer key");
+      await approveNotice(next, "es");
+      await checkPage(first, "Spanish one-use observer file selection");
+      await tabTo("compare-observer");
+      await cancelNotice();
+      await reviewNotice(next, "es");
+      await approveNotice(next, "es");
+      await first.keyboard.press(back);
+      await first.keyboard.press(back);
+      assert(await first.locator("#language-en:focus").isVisible());
+      await first.keyboard.press("Enter");
+      await noticeScreen(next, "en", "observer-file");
+      await first.keyboard.press(tab);
+      assert(await first.locator("#language-es:focus").isVisible());
+      await tabTo("compare-observer");
+      await choose(next.bundle, ".svj");
       await first.getByTestId("observer-only-exact").waitFor();
       await focused("observer-only");
       assert(await first.getByTestId("observer-outside-window").isVisible());
