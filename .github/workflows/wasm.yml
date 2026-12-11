@@ -96,7 +96,9 @@ jobs:
   browser:
     name: Check Format 2 ballots and results in Chromium and WebKit
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    # Two full runs reached 90 minutes before profiling finished.
+    # Keep the two-engine comparisons and the profile in the same checkout.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
