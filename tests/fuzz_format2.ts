@@ -105,10 +105,15 @@ function check(verifier: Format2, t: Trial) {
   const line = native.toString();
   if (values.case !== undefined) console.log(t.label, t.bytes.length, "bytes\n" + line);
   assert(native.equals(wasm), "native " + line + "\nWasm " + Buffer.from(wasm).toString());
-  if (typeof t.expected === "string") {
+  if (!Array.isArray(t.expected)) {
     assert.equal(result.status, 1, line);
     assert.match(line, /^refuse [a-z][a-z0-9.-]{0,127}$/);
-    if (t.expected) assert.equal(line, "refuse " + t.expected);
+    if (typeof t.expected !== "string") {
+      assert(
+        t.expected.oneOf.includes(line.slice("refuse ".length)),
+        line + " does not match any demonstrated fault: " + t.expected.oneOf.join(", "),
+      );
+    } else if (t.expected) assert.equal(line, "refuse " + t.expected);
     return line;
   }
   assert.equal(result.status, 0, line);
@@ -122,7 +127,7 @@ function check(verifier: Format2, t: Trial) {
 
 interface Outcome {
   answer: string;
-  basis: "accepted" | "predicted" | "profile" | "unpredicted";
+  basis: "accepted" | "predicted" | "profile" | "alternatives" | "unpredicted";
 }
 
 async function run(lane: number, lanes: number, report: (result: Outcome) => void) {
@@ -132,9 +137,10 @@ async function run(lane: number, lanes: number, report: (result: Outcome) => voi
       const t = trial(seed, i);
       try {
         const answer = check(verifier, t);
-        const basis =
-          typeof t.expected !== "string"
-            ? "accepted"
+        const basis = Array.isArray(t.expected)
+          ? "accepted"
+          : typeof t.expected !== "string"
+            ? "alternatives"
             : !t.expected
               ? "unpredicted"
               : t.profilePriority
@@ -157,7 +163,7 @@ if (parentPort) {
   await run(lane, lanes, (answer) => channel.postMessage(answer, []));
 } else {
   const tally = new Map<string, number>();
-  const coverage = { accepted: 0, predicted: 0, profile: 0, unpredicted: 0 };
+  const coverage = { accepted: 0, predicted: 0, profile: 0, alternatives: 0, unpredicted: 0 };
   const record = ({ answer, basis }: Outcome) => {
     coverage[basis]++;
     tally.set(answer, (tally.get(answer) ?? 0) + 1);
@@ -197,6 +203,8 @@ if (parentPort) {
     "predicted,",
     coverage.profile,
     "profile priority,",
+    coverage.alternatives,
+    "multiple faults,",
     coverage.unpredicted,
     "agreement only",
   );

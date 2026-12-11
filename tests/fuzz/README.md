@@ -21,13 +21,18 @@ For a copied entry the test [decodes the edited prefix](../fuzz-format2/corpus.t
 
 The campaign reports two kinds of **profile priority** checks separately. The [guardian roster](../../docs/spec/09-guardians.md) fixes the sequence of commits, shares and finals. A critical entry of a different kind in one of those slots gives `row.unknown-critical` in the local [commit](../CeremonyCommit.lean), [share](../CeremonyShare.lean) and [final](../CeremonyFinal.lean) checks. A ceremony entry after the lock gives `lock.order` in the [lock check](../RollAmendment.lean). Try seed 1, cases 124 and 90 respectively. These expectations test the current reader’s order of checks. The draft does not settle the priority of all the faults caused by those edits.
 
-| Seed, 300 cases each | Complete accepted reports | Predicted refusal codes | Additional profile priority checks | Refusal agreement only |
-| --- | ---: | ---: | ---: | ---: |
-| 1 | 21 | 268 | 8 | 3 |
-| 2 | 21 | 269 | 8 | 2 |
-| 3 | 21 | 269 | 7 | 3 |
+| Seed, 300 cases each | Complete accepted reports | Predicted refusal codes | Profile priority checks | Multiple faults | Agreement only |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 21 | 268 | 8 | 3 | 0 |
+| 2 | 21 | 269 | 8 | 2 | 0 |
+| 3 | 21 | 269 | 7 | 3 | 0 |
 
-Every agreement-only edit in these runs moves or overwrites a credential replacement. Its attachment still names the original log position. For example, seed 2, case 141 copies the replacement to an earlier slot without a matching attachment and repeats its ID. Both builds must refuse with the same code. They share the same Lean rules, so their agreement cannot decide which error should come first.
+**Multiple faults.** Eight edits repeat an ID and disturb a credential replacement. The test decodes the edited entries, finds the repeated ID and compares the amendment positions with the [attachment position](../../docs/spec/tally-wire.md#byte-layout). It requires both builds to return exactly the same refusal and checks that the code describes one of the faults found.
+
+- Five edits copy an amendment. Its body hashes to both entries’ digests, but the attachment still names only the original position. Seed 2, case 141 permits only `row.duplicate` or `row.missing`. Four copies also land in a ceremony slot before the [lock](../../docs/spec/07-log.md#71-entries-and-the-merkle-tree), adding `lock.order` and the profile’s `row.unknown-critical` to the alternatives.
+- Three edits overwrite the amendment. No remaining entry names the attachment’s digest. The test allows `row.duplicate` or the local [projection check](../RollAmendment.lean)’s `encoding.shape` for an attachment on another kind of entry. All three edits also put a ceremony entry after the lock, so `lock.order` applies too. Try seed 1, case 175.
+
+[Chapter 12](../../docs/spec/12-verification.md#122-verification-steps-and-the-claim-each-establishes) puts missing bodies and duplicate IDs in the same step. It leaves their relative priority open. The SVT1 layout specifies errors for duplicate, decreasing or out-of-range positions, but leaves the code for an attachment on a different entry type open. Other seeds can still generate agreement-only cases, for example a bit flip outside a classified frame payload.
 
 The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
 

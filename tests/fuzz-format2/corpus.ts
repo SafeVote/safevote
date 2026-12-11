@@ -19,12 +19,17 @@ interface Ballot {
   tracker: string;
   counted: boolean;
 }
+// More than one demonstrated fault can apply at the same verification step.
+// Keep these separate from predictions of a single first diagnostic.
+interface Alternatives {
+  oneOf: readonly string[];
+}
 export interface Trial extends Pins {
   bytes: Buffer;
   label: string;
   scenario?: string;
   // A refusal without a preselected reason must still match byte for byte.
-  expected: Ballot[] | string;
+  expected: Ballot[] | string | Alternatives;
   // A local ordering rule tested separately from draft conformance.
   profilePriority?: true;
 }
@@ -363,7 +368,7 @@ function bitRefusal(original: Buffer, edited: Buffer, offset: number): string {
 // These fixtures have a complete ceremony, a lock and one credential change.
 // A replacement attachment points to an absolute position, unlike ballot
 // and close bodies. Losing that binding can compete with a duplicate ID.
-function copiedEntry(packet: Buffer, to: number): { expected: string; profilePriority?: true } {
+function copiedEntry(packet: Buffer, to: number): Pick<Trial, "expected" | "profilePriority"> {
   const { opening, prefix, ceremony, changes } = layout(packet);
   const rows = prefix.map((offset) => {
     const decoded = decode({ depth: 16, size: 65535 }, payload(packet, offset));
@@ -379,7 +384,41 @@ function copiedEntry(packet: Buffer, to: number): { expected: string; profilePri
   const row = item(rows, to);
   const lock = ceremony.length;
   if (to === lock || (to > lock && row.kind === "lock")) return { expected: "lock.order" };
-  if (changes.some((c) => c.position === to) || row.kind === "roll-amend") return { expected: "" };
+
+  // Compare the *edited* entry types with the independently framed sparse
+  // attachment section. An in-range position is not enough: it must still
+  // name the amendment, and every amendment needs its own position.
+  assert.equal(changes.length, 1);
+  const change = item(changes, 0);
+  const mismatches = rows.flatMap(({ kind }, i) =>
+    (kind === "roll-amend") !== (i === change.position) ? [i] : [],
+  );
+  if (mismatches.length) {
+    assert.deepEqual(mismatches, [to]);
+    assert.equal(rows.filter((r) => r.id === row.id).length, 2);
+    const oneOf = ["row.duplicate"];
+    const digest = sha256(payload(packet, change.body));
+    if (row.kind === "roll-amend") {
+      // A second entry shares the original digest and ID. The only body
+      // still belongs to the other occurrence, leaving this one missing.
+      const original = item(rows, change.position);
+      assert.equal(original.id, row.id);
+      assert(Buffer.from(original.digest).equals(digest) && Buffer.from(row.digest).equals(digest));
+      oneOf.push("row.missing");
+      // An amendment before the lock also displaces a critical ceremony
+      // slot (§7.1, §9.2 and the local wrong-kind checks below).
+      if (to < lock) oneOf.push("lock.order", "row.unknown-critical");
+    } else {
+      // The attachment is now on a non-amendment. The isolated projection
+      // control in RollAmendment.lean classifies that shape, without a
+      // competing duplicate. A late ceremony also breaks the lock order.
+      assert.equal(to, change.position);
+      assert(!rows.some((r) => Buffer.from(r.digest).equals(digest)));
+      oneOf.push("encoding.shape");
+      if (row.kind.startsWith("ceremony-")) oneOf.push("lock.order");
+    }
+    return { expected: { oneOf } };
+  }
 
   if (to < lock) {
     // §9.2 fixes the slot type from the signed guardian roster, independent
