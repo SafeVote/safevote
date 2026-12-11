@@ -246,6 +246,23 @@ survives. It abstracts the signing operations themselves. The
 do not establish recovery if all copies roll back together. This proposal
 has no live approval or handoff endpoint.
 
+### Check a stopped copy after reservation
+
+The [offline rehearsal](../../scripts/check-displacement.ts) starts after
+two reviewers have approved a case and the writer has spent that approval.
+It takes the reviewed digest, timely use, original writer and any recorded
+successor as independent inputs. The [test](../../tests/test_displacement.ts)
+uses a signed replacement that voids earlier ballots.
+
+The check compares a stopped SQLite recorder with the original reservation
+journal and retained history. A backup can have the right root and clock
+and still lack the pending slot. Lean rechecks the exact amendment and
+replacement credential. The original writer must be fenced or the recorded
+successor must match the journal. A signer checkpoint or saved witness
+reply blocks this transfer path. The check changes no state and grants no
+authority. It cannot recover a missing review, prove timely use or detect
+rollback of all independent evidence.
+
 ### Deadline and failure cases
 
 For a scheduled poll the amendment and fresh ballot each need their **own**

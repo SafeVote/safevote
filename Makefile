@@ -184,6 +184,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node tests/test_revision_rival.ts
 	node tests/test_revision_rival_crash.ts
 	node specs/mbt/reservation-journal.ts
+	node specs/mbt/displacement-handoff.ts
 	node specs/mbt/append-ack.ts
 	node specs/mbt/guarded-freeze.ts
 	node specs/mbt/voter-signing.ts
@@ -236,6 +237,7 @@ retention-test: poll-cli
 	node tests/test_close_binding_crash.ts
 	node tests/test_custody_identity.ts
 	node tests/test_custody_restart.ts
+	node tests/test_displacement.ts
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
 	node tests/test_recover_ack.ts

@@ -279,6 +279,15 @@ function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
   return { row, checkVersion };
 }
 
+/** Inspect a stopped, pre-close reservation copy attached read-only. */
+export function readStoppedReservation(db: DatabaseSync, reservationId: string): CustodyState {
+  const stored = custodyReader(db, "reservation").row.get();
+  if (!stored) throw Error("invalid-custody");
+  const { state, pin } = decode(stored);
+  if (stored.authority_id !== reservationId || pin) throw Error("custody-mismatch");
+  return state;
+}
+
 /** Read the attached reservation under the supervisor's joint transaction. */
 export function frozenReservationRow(
   db: DatabaseSync,
