@@ -100,8 +100,8 @@ jobs:
       - name: Build safevote-poll:local and verify the poll and receipts
         id: poll_image
         run: make poll-image-test
-      - name: Run the Format 2 poll with Docker Compose and Chromium
-        run: make stack-test
+      # Inspect the standalone image before the Compose rehearsal removes
+      # local images in its exit trap. Keep both checks independent.
       - name: Check the poll image CLI call path to ordinary GMP
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
         run: |
@@ -115,3 +115,6 @@ jobs:
           container=$(docker create --pull=never safevote-poll:local)
           docker cp "${container}:/app/.lake/build/bin/safevote" "$binary"
           python3 -IB scripts/check-native-arithmetic.py "$binary"
+      - name: Run the Format 2 poll with Docker Compose and Chromium
+        if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
+        run: make stack-test
