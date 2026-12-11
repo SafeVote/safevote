@@ -42,6 +42,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_count_stream.ts
 	node tests/test_count_stream_host.ts
 	node tests/test_count_session.ts
+	node tests/benchmark_count_scale.ts --smoke
 	node tests/test_definition.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
@@ -638,6 +639,7 @@ verify-tally: poll-cli
 	node tests/test_count_stream.ts
 	node tests/test_count_stream_host.ts
 	node tests/test_count_session.ts
+	node tests/benchmark_count_scale.ts --smoke
 
 .PHONY: verify-recorded
 verify-recorded: poll-cli

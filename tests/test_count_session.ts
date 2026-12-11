@@ -90,6 +90,15 @@ assert.deepEqual(
   await checkCountPrefix(t.pins, single, [t.row(103)]),
 );
 await refusal(t.pins, single, [t.row(106)], "tally.combine");
+// Once every contest has been accepted, Lean reads just one extra byte to
+// refuse trailing input. The refusal must survive a pipe closing mid-write.
+await assert.rejects(
+  stream(t.pins, single, [
+    t.row(103),
+    { entry: t.row(103).entry, body: Buffer.alloc(1024 * 1024) },
+  ]),
+  { message: "invalid-wire" },
+);
 console.log(
   "Count sessions matched one-shot statements and refusals across restart and both public vectors.",
 );

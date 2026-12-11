@@ -17,17 +17,33 @@ import { freshCheckpoints } from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
 
-export async function twoContestFixture(): Promise<{
+interface EmptyElection {
   pins: Pins;
   history: Buffer;
   operators: Operators;
   guardians: Guardians;
-}> {
+}
+
+export function twoContestFixture(): Promise<EmptyElection> {
+  return emptyContestFixture();
+}
+
+export async function emptyContestFixture(count?: number): Promise<EmptyElection> {
+  if (count !== undefined)
+    assert(
+      Number.isInteger(count) && count >= 1 && count <= 256,
+      "expected 1 through 256 contests",
+    );
+  const ids =
+    count === undefined
+      ? ["city", "library"]
+      : Array.from({ length: count }, (_, i) => `measure-${i + 1}`);
+  const args = count === undefined ? ["--two-contest"] : ["--many-contest", String(count)];
   const log = freshCheckpoints("log.example/lock", "witness.example/review");
   const voting = createTestSigner("record");
   const canvass = createTestSigner("record");
   const fields = parseDefinitionLines(
-    execFileSync(process.execPath, ["tests/generate-views.ts", "--two-contest"], {
+    execFileSync(process.execPath, ["tests/generate-views.ts", ...args], {
       input: Buffer.concat([log.intakeKey, log.witnessKey, voting.publicKey, canvass.publicKey]),
       encoding: "utf8",
     }),
@@ -81,14 +97,14 @@ export async function twoContestFixture(): Promise<{
     },
     guardians(request) {
       assert.equal(request.counted, 0);
-      assert.deepEqual(request.contests, [
-        { id: "city", groups: [] },
-        { id: "library", groups: [] },
-      ]);
-      const packet = encode({ depth: 16, size: 1024 }, [
-        ["city", []],
-        ["library", []],
-      ]);
+      assert.deepEqual(
+        request.contests,
+        ids.map((id) => ({ id, groups: [] })),
+      );
+      const packet = encode(
+        { depth: 16, size: 1 << 20 },
+        ids.map((id) => [id, []]),
+      );
       assert(packet.ok);
       return Buffer.from(packet.bytes);
     },

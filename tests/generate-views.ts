@@ -5,7 +5,7 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
-// --two-contest is called by two-contest-fixture.ts with four public keys on stdin.
+// --two-contest and --many-contest N receive four public keys on stdin.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
@@ -84,13 +84,25 @@ if (
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
 const twoContest = options.length === 1 && options[0] === "--two-contest";
+const manyCount = options[0] === "--many-contest" ? Number(options[1]) : 0;
+if (options[0] === "--many-contest")
+  assert(
+    options.length === 2 &&
+      Number.isInteger(manyCount) &&
+      manyCount >= 1 &&
+      manyCount <= 256 &&
+      String(manyCount) === options[1],
+    "expected 1 through 256 contests",
+  );
+const externalKeys = twoContest || manyCount > 0;
 const districts = twoContest || (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
-const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
+const closed =
+  externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 || witnessedOpening || multi || amendments || scale > 0,
-  "expected --witnessed-opening, --multi, --closed, --tally, --districts, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -192,6 +204,26 @@ if (districts) {
   ];
   definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 4n, 3n, 0n]);
 }
+if (manyCount) {
+  const city = arrayAt(definition, 8, 0);
+  const ids = Array.from({ length: manyCount }, (_, i) => `measure-${i + 1}`);
+  definition[8] = ids.map((id, i) => city.with(0, id).with(2, [["en", `Measure ${i + 1}`]]));
+  definition[9] = ["west", "east"].map((style) => [
+    style,
+    ["ward"],
+    [],
+    ["en"],
+    ids.map((id) => [id, ["yes", "no"]]),
+    [],
+  ]);
+  definition[11] = arrayAt(definition, 11).with(11, [
+    BigInt(manyCount),
+    2n,
+    BigInt(manyCount * 2),
+    3n,
+    0n,
+  ]);
+}
 // Bind the same ephemeral log keys used for all subsequent recording attempts.
 const freshLog = freshRecording ? freshCheckpoints(origin, witnessName) : undefined;
 definition[10] = [
@@ -215,7 +247,7 @@ definition[10] = [
 ];
 // The caller retains both checkpoint and both record signing capabilities.
 // Only public keys enter this process. Bind them before computing the pin.
-if (twoContest) {
+if (externalKeys) {
   const publicKeys = readFileSync(0);
   assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
   const roles = [...arrayAt(definition, 10)];
@@ -340,7 +372,7 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
 
-if (twoContest) {
+if (externalKeys) {
   assert(extra);
   const entries = [...ceremony, lock].map((r) => r.entry);
   await emitFields([
