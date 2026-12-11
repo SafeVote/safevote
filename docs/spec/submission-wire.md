@@ -24,9 +24,24 @@ The host samples a fresh 32-byte challenge. The four public keys, each 2,049 byt
 
 Before releasing the four messages to devices, the supervised organizer [claims the challenge](../../remote/organizer/approval-store.ts) in its private approval journal. A single SQLite transaction requires an exact approved proposal, registrar and scope. It refuses an already used challenge, a second claim for the election code even under a different proposal ID, or an election already bound to a poll. The approval can be read again. The claim cannot be undone after an interrupted signing round. A journal from before version 4 has no evidence that an existing approval is unused, so its existing rows cannot authorize enrollment. New elections can still be staged. The unsupervised developer demo explicitly uses only an in-process guard.
 
-In the optional [signed roster rehearsal](../organizer.md#sign-the-voter-list-and-election-together), the organizer pins the registrar key, external election reference, roster digest and revision before review. Lean prepares the statement with the approved definition, roll and election code and checks the detached signature. Version 5 of the journal saves the statement and signature with the challenge. At claim time, the approval must be less than 900 seconds old, already issued and newer than every consumed revision for that issuer and reference. This is a local enrollment policy. The public election record stays unchanged.
-
 The host retains the scope, challenge and ordered keys through verification. The first completion call ends the attempt even on failure. A successful result yields a process-local receipt for one setup under that exact scope. Trying a different scope consumes the receipt and fails. Replaying the same public bytes through the stateless verifier still gives the same verdict. Callers must independently authenticate the expected scope. The exchange alone cannot establish organizer approval or device identity.
+
+### Registrar approval before enrollment
+
+Only the [signed roster rehearsal](../organizer.md#sign-the-voter-list-and-election-together) requires a detached signature. The organizer independently pins the registrar public key, external election reference, roster file digest and current revision before review. The dashboard approval supplies the definition pin, roll head digest and election code. The generated roster and digest-only `--roster` modes still require dashboard approval and a one-use enrollment claim.
+
+These two [Lean commands](../../SafeVote/Format2/RosterApproval.lean) read fixed-width bytes from standard input **without length prefixes**. All integers are unsigned 64-bit big-endian values. Times are Unix seconds.
+
+| Native command | Exact input in order |
+| --- | --- |
+| `prepare-roster-approval test` | 208 bytes. Six raw 32-byte fields (Ed25519 public key, election reference, roster SHA-256, definition pin, roll head digest, election code), then revision and issue time. |
+| `verify-roster-approval test` | 280 bytes. The same 208 bytes, then the verifier’s current time and the raw 64-byte Ed25519 signature. |
+
+On success, both commands return a JSON object with numeric `expires` and base64 `statement`. Sign the decoded statement exactly, including the final LF. Its first line is `safevote-test-roster-approval-v1`. Each following line contains a field name, one ASCII space, its value and LF. The order is `issuer`, `reference`, `revision`, `roster`, `definition`, `roll`, `election`, `issued`, `expires`. Encode each 32-byte field as 64 lowercase hexadecimal digits and each integer as decimal without leading zeros. [Independent test vectors](../../tests/test_roster_approval_cli.ts) construct these bytes directly.
+
+Revision must be positive. Both revision and `expires = issued + 900` must fit in 53 bits. The CLI prints `refuse invalid-wire` for a wrong length or an out-of-range revision or issue time. Verification requires `issued ≤ now < expires` (`refuse roster.time`) and a valid signature (`refuse roster.signature`).
+
+The verifier is stateless. The organizer checks the time again under the SQLite writer lock before claiming enrollment. Version 5 of the journal commits the signed statement, signature and challenge together. The revision must exceed every consumed revision for that issuer and reference in the journal, even across different rolls. The 900-second window applies to the registrar approval at claim time. It neither expires the device challenge nor reopens a consumed claim. This local policy leaves the public election record unchanged.
 
 ## Review and sign a test election
 
