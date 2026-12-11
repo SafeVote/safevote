@@ -48,7 +48,23 @@ private def scan (a b : Key) : (n : Nat) → n ≤ 65 → UInt8 → UInt8
   | n+1, h, acc =>
     scan a b n (Nat.le_of_succ_le h) (acc ||| (get a n h ^^^ get b n h))
 
-def equal (a b : Key) : Bool := scan a b 65 (by decide) 0 == 0
+-- A block folds positions i+n-1 down to i. Inlining the six doublings
+-- exposes the constant byte offsets to the native compiler.
+private abbrev Block (n : Nat) := (i : Nat) → i + n ≤ 65 → UInt8 → UInt8
+
+@[inline] private def twice {n : Nat} (f : Block n) : Block (n + n) :=
+  fun i h acc => f i (by omega) (f (i + n) (by omega) acc)
+
+def equal (a b : Key) : Bool :=
+  let one : Block 1 := fun i h acc => acc ||| (get a i h ^^^ get b i h)
+  let eight := twice (twice (twice one))
+  let sixtyFour := twice (twice (twice eight))
+  sixtyFour 0 (by decide) (one 64 (by decide) 0) == 0
+
+-- Definitional equality unfolds all 65 steps of the reference scan.
+set_option maxRecDepth 2048 in
+private theorem equal_eq_scan (a b : Key) :
+    equal a b = (scan a b 65 (by decide) 0 == 0) := rfl
 
 private theorem scan_zero (a b : Key) (n : Nat) (h : n ≤ 65) (acc : UInt8) :
     scan a b n h acc = 0 ↔ acc = 0 ∧
@@ -67,7 +83,7 @@ private theorem scan_zero (a b : Key) (n : Nat) (h : n ≤ 65) (acc : UInt8) :
       exact ⟨⟨zero, all n (by omega)⟩, fun i hi => all i (by omega)⟩
 
 private theorem equal_iff (a b : Key) : equal a b = true ↔ a.bytes = b.bytes := by
-  rw [equal, beq_iff_eq, scan_zero]
+  rw [equal_eq_scan, beq_iff_eq, scan_zero]
   constructor
   · intro h
     apply ByteArray.ext_getElem (a.size.trans b.size.symm)

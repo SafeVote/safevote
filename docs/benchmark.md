@@ -122,3 +122,32 @@ These runs used the encoding in `a743da5` on the same shared Mac. The earlier en
 | 256 | 1,303,399,976 | 5,117,234 | 232 | 7,939 | 2,289 | 206,931 |
 
 The change reduces bytes sent between processes. The signer still reads saved rows and verifies new signatures. The [reconnect test](../tests/test_count_signer_pipe.ts) checks the full first observation after a lost reply and the return to short messages. `make retention-test` runs the one-contest benchmark with an exact byte check and no timing threshold.
+
+## Mapping named choices
+
+Run `make signed-ballot-test drivers=BenchmarkChoiceNames` for the native
+[Lean benchmark](../tests/BenchmarkChoiceNames.lean). Each call constructs
+the marks and checks the full result. Input generation, decoding, duplicate
+and unknown-name validation, signing and encryption are outside the timer.
+The two orders take the first options in ascending order or the last in
+descending order. At full approval they give the same marks.
+
+On 11 December 2026 an Apple silicon Mac gave these median times per call
+in **microseconds**, first order / last order. Each median uses five
+samples after warmup. These are synthetic mapping workloads. Large rows
+stress the loop in isolation and need not fit a complete ballot.
+
+| Options × selections | Identifier bytes | String comparison at `8c67dcb` | Fixed-width loop at `9673cdd` | Unrolled comparison |
+| --- | ---: | ---: | ---: | ---: |
+| 12 × 3 | 12 | 0.25 / 0.25 | 3.33 / 3.34 | 1.90 / 1.88 |
+| 64 × 8 | 12 | 2.18 / 2.12 | 30.85 / 30.91 | 9.65 / 9.66 |
+| 1,024 × 1 | 64 | 14.72 / 14.66 | 105.74 / 103.32 | 68.94 / 68.82 |
+| 1,024 × 512 | 64 | 1,853 / 1,856 | 23,330 / 23,367 | 1,043 / 1,043 |
+| 1,024 × 1,024 | 64 | 3,962 / 3,750 | 52,814 / 48,451 | 2,357 / 2,363 |
+
+Preparing padded keys still costs time on sparse inputs. On dense inputs,
+unrolling lets the compiler combine fixed-offset loads. Lean checks that
+the unrolled code computes the same result as the 65-step loop. The
+[compiled Wasm inspection](measurements/named-choices.md) records the
+instructions separately. These native measurements cannot establish
+browser performance or constant-time execution.
