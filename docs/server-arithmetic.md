@@ -85,6 +85,17 @@ executable. A Linux `@plt` result identifies an import and leaves its runtime
 provider unchecked. [Parser tests](../tests/test_native_arithmetic.py) cover
 both formats.
 
+To start at the [public subgroup selector](../SafeVote/Profile/PublicProof.lean)
+in the CLI, run `python3 -IB scripts/check-native-arithmetic.py --public-member`.
+This also checks the branch into [`Profile.member`](../SafeVote/Profile/Crypto.lean)
+and its call to `lean_nat_powmod` against the callee entry addresses.
+On macOS arm64, CLI SHA-256
+`f37e9c633b2898eed5579e21c3fe0d45826925b0f1dc32cbb57ccc2a9f73ae00`
+branches at `0x100052498` and calls the runtime at `0x10000c3c8`.
+The same selector contains the portable path. Static inspection shows
+the native path is present. It cannot tell which branch ran for a given
+input or establish timing safety.
+
 The [native client library](../scripts/build-native.sh) ships with Lean’s
 shared runtime. Run the same check on `build/libleanshared.so` on Linux
 or `build/libleanshared.dylib` on macOS. Both shared runtimes from the

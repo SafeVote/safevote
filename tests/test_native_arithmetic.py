@@ -44,7 +44,46 @@ Disassembly of section .text:
 DIRECT = GNU.split("  401037:")[0] + "  401037:  addr32 call 403000 <__gmpz_powm@plt>\n"
 
 
+# Both the portable and the native branches survive in the selector.
+APPLE_MEMBER = APPLE + """
+0000000100052434 <_lp_safevote_SafeVote_Profile_PublicProof_selectedMember>:
+100052434:     adrp x8, 0x1047ae000
+100052454:     b    0x100052340 <_lp_safevote_SafeVote_Profile_PublicProof_chainMember>
+100052498:     b    0x10000c38c <_lp_safevote_SafeVote_Profile_member>
+000000010000c38c <_lp_safevote_SafeVote_Profile_member>:
+10000c38c:     stp x20, x19, [sp, #-0x20]!
+10000c3c8:     bl   0x1041d50b8 <_lean_nat_powmod>
+"""
+GNU_MEMBER = GNU + """
+0000000000404000 <lp_safevote_SafeVote_Profile_PublicProof_selectedMember>:
+  404000:  jmp    405000 <lp_safevote_SafeVote_Profile_member>
+0000000000405000 <lp_safevote_SafeVote_Profile_member>:
+  405000:  call   401000 <lean_nat_powmod>
+"""
+
+
 class NativeArithmeticTests(unittest.TestCase):
+    def test_public_membership_path(self):
+        for host, text in ((MAC, APPLE_MEMBER), (LINUX, GNU_MEMBER)):
+            result = trace(host, lambda _: text, public_member=True)
+            self.assertTrue(result.startswith("PublicProof.selectedMember transfer at "))
+            self.assertIn(" -> Profile.member call at ", result)
+            self.assertTrue(result.endswith(trace(host, lambda _: text)))
+
+    def test_runtime_alone_or_wrong_caller_is_insufficient(self):
+        for bad in (
+            GNU,
+            GNU_MEMBER.replace("jmp    ", "je     "),
+            GNU_MEMBER.replace("jmp    ", "b      "),
+            GNU_MEMBER.replace("405000 <", "405010 <", 1),
+            GNU_MEMBER.replace("call   401000", "call   401010"),
+            GNU_MEMBER.replace("call   401000", "jmp    401000"),
+            GNU_MEMBER.replace("405000 <lp", "405000 <other_lp", 1),
+            GNU_MEMBER.replace("  405000:", "  405000:  nop\n405004 <other>:\n  405004:"),
+        ):
+            with self.subTest(disassembly=bad), self.assertRaises(ValueError):
+                trace(LINUX, lambda _: bad, public_member=True)
+
     def test_mac_image(self):
         self.assertEqual(trace(MAC, lambda _: APPLE),
                          "lean_nat_powmod call at 0x1041d5160 -> lean::mpz::powm call at "

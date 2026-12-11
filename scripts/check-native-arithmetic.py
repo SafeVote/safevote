@@ -17,15 +17,18 @@ import sys
 
 MAC = ("Darwin", "arm64")
 LINUX = ("Linux", "x86_64")
+SELECTOR = "lp_safevote_SafeVote_Profile_PublicProof_selectedMember"
+MEMBER = "lp_safevote_SafeVote_Profile_member"
 NAT = "lean_nat_powmod"
 MPZ = "_ZNK4lean3mpz4powmERKS0_S2_"
 GMP = "__gmpz_powm"
 LABEL = re.compile(r"^([0-9a-f]+) <([^>]+)>:$")
+TAIL = re.compile(r"^([0-9a-f]+):\s+(b|jmpq?)\s+(?:0x)?([0-9a-f]+) <([^>]+)>$")
 CALL = re.compile(r"^([0-9a-f]+):\s+(bl|(?:addr32\s+)?callq?)\s+(?:0x)?([0-9a-f]+) <([^>]+)>$")
 
 
-def function(text, host, name):
-    """Read direct calls only inside the exact function, with raw bytes disabled."""
+def function(text, host, name, *, tail=False):
+    """Read direct calls and, for the public selector, unconditional tail branches."""
     expected = "mach-o arm64" if host == MAC else "elf64-x86-64"
     if re.findall(r"^.*:\s+file format (.+)$", text, re.MULTILINE) != [expected]:
         raise ValueError(f"expected one {expected} image")
@@ -48,48 +51,57 @@ def function(text, host, name):
             instruction = re.match(r"^([0-9a-f]+):\s+\S", line)
             if instruction and int(instruction[1], 16) == start:
                 has_entry = True
-            call = CALL.fullmatch(line)
-            if call and (call[2] == "bl") == (host == MAC):
+            call = CALL.fullmatch(line) or (tail and TAIL.fullmatch(line))
+            if call and (call[2] in ("b", "bl")) == (host == MAC):
                 calls.append((int(call[1], 16), int(call[3], 16), call[4]))
     if start is None or not has_entry:
         raise ValueError(f"missing {name} in disassembly (need an unstripped image)")
     return start, calls
 
 
-def trace(host, disassemble):
+def trace(host, disassemble, *, public_member=False):
     if host not in (MAC, LINUX):
         raise ValueError(f"unsupported target {' '.join(host)}")
     prefix = "_" if host == MAC else ""
     gmp = prefix + GMP
     wrapper = prefix + MPZ
-    caller = prefix + NAT
+    selector = prefix + SELECTOR
+    member = prefix + MEMBER
+    caller = selector if public_member else prefix + NAT
     entry = None
     path = []
     while True:
-        start, calls = function(disassemble(caller), host, caller)
+        start, calls = function(disassemble(caller), host, caller, tail=caller == selector)
         if entry is not None and start != entry:
             raise ValueError(f"call target does not match {caller}")
         if caller == gmp:
             return " -> ".join([*path, f"{GMP} at {start:#x} (defined in image)"])
-        targets = {gmp}
-        if caller == prefix + NAT:
-            targets.add(wrapper)
-        if host == LINUX:
+        # Both branches can survive compilation. Follow the native arm through
+        # exact entries, without inferring the result of the platform test.
+        if caller == selector:
+            label, targets = "PublicProof.selectedMember", {member}
+        elif caller == member:
+            label, targets = "Profile.member", {prefix + NAT}
+        elif caller == prefix + NAT:
+            label, targets = NAT, {wrapper, gmp}
+        else:
+            label, targets = "lean::mpz::powm", {gmp}
+        if host == LINUX and gmp in targets:
             targets.add(gmp + "@plt")
         matches = [(site, address, name) for site, address, name in calls if name in targets]
         if any(name.startswith(gmp + "_sec") for _, _, name in calls):
             raise ValueError(f"unexpected secure power call in {caller}")
         if len({(address, name) for _, address, name in matches}) != 1:
-            raise ValueError(f"missing or ambiguous ordinary power call in {caller}")
+            raise ValueError(f"missing or ambiguous power path in {caller}")
         site, entry, callee = matches[0]
-        label = NAT if caller == prefix + NAT else "lean::mpz::powm"
-        path.append(f"{label} call at {site:#x}")
+        operation = "transfer" if caller == selector else "call"
+        path.append(f"{label} {operation} at {site:#x}")
         if callee.endswith("@plt"):
             return " -> ".join([*path, f"{callee} at {entry:#x} (import, provider unchecked)"])
         caller = callee
 
 
-def inspect(binary):
+def inspect(binary, *, public_member=False):
     host = platform.system(), platform.machine()
     path = binary.resolve(strict=True)
     before = path.stat()
@@ -106,7 +118,7 @@ def inspect(binary):
             text=True, timeout=60,
         )
 
-    evidence = trace(host, disassemble)
+    evidence = trace(host, disassemble, public_member=public_member)
     after = path.stat()
     if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
         raise ValueError("binary changed during inspection")
@@ -117,7 +129,10 @@ def inspect(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, nargs="?", default=Path(".lake/build/bin/safevote"))
+    parser.add_argument("--public-member", action="store_true",
+                        help="start at the compiled public subgroup selector in the SafeVote CLI")
+    args = parser.parse_args()
     try:
-        inspect(parser.parse_args().binary)
+        inspect(args.binary, public_member=args.public_member)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(f"Native arithmetic check failed: {error}")
