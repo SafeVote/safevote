@@ -63,6 +63,14 @@ def fixture(root: Path, kit: Path, built: Path, commit: str,
             artifact.parent.mkdir(parents=True, exist_ok=True)
             artifact.write_bytes(path.encode())
             files[part][path] = hashlib.sha256(path.encode()).hexdigest()
+    for source, alias in kit_manifest.WEB_FONTS.items():
+        path = root / "ui/web/fonts" / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = ("fixture:" + source).encode()
+        path.write_bytes(content)
+        for output in ("build/web/ui/web/fonts/" + source, "build/organizer-review/" + alias):
+            (built / output).write_bytes(content)
+            files["web"][output] = hashlib.sha256(content).hexdigest()
     return encode(dict(format="safevote-build-1", commit=commit, platform=target,
                        tools=dict(sorted(tools.items())), files=files))
 
@@ -100,6 +108,17 @@ class ReleaseManifestTests(unittest.TestCase):
 
     def check(self, raw, built=None):
         kit_manifest.verify(self.source, self.kit, raw, self.commit, built)
+
+    def test_fonts_and_notices_must_match_source_even_when_both_bundles_agree(self):
+        for source, alias in kit_manifest.WEB_FONTS.items():
+            copies = ("build/web/ui/web/fonts/" + source, "build/organizer-review/" + alias)
+            for changed in ((copies[0],), (copies[1],), copies):
+                with self.subTest(changed=changed):
+                    report = json.loads(self.raw)
+                    for output in changed:
+                        report["files"]["web"][output] = hashlib.sha256(b"substitute").hexdigest()
+                    with self.assertRaisesRegex(ValueError, "differs from the approved source"):
+                        self.check(encode(report))
 
     def test_complete_profiles(self):
         for system in ("Linux", "Darwin"):

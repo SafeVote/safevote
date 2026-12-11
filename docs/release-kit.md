@@ -345,6 +345,8 @@ On macOS arm64, two separate local builds of `3a5da748` produced the same 44-fil
 
 ## Compare signed results from two builders
 
+For both web bundles, the manifest checker compares each released font and its notice against the actual file in the independently restored source. It checks the organizer’s short CSS aliases as well as the original names in the voter demonstration. The comparison runs before signing and again when reviewing the manifest offline. [Font origins and upstream notices](../third_party/README.md#fonts-shipped-with-the-web-applications)
+
 Each builder’s v3 attestation binds the native `.lake/build/bin/safevote` SHA-256 to the kit’s source and host Lean toolchain archives. It records the SHA-256 of each linked project module, including vendored SHA-256 sources, and the build and manifest recipes. The pinned Lean archive supplies Lean, Lake, the C compiler and runtime. The signer checks Lake’s linker response file in the original built source tree against the [reviewed module list](../scripts/kit_verifier_modules.txt). After a deliberate change to the executable’s imports, build it and inspect the new list before approving a kit.
 
 ```sh

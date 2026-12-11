@@ -17,6 +17,14 @@ INSTALL_POLICY = "safevote-posix-1"
 PACKAGES = ("@tailwindcss/cli", "esbuild", "esbuild-plugin-solid", "solid-js")
 DESK = "build/SafeVote Desk.app"
 WEB = ("build/web", "build/format2-voter", "build/organizer-review")
+# The desktop web and organizer bundles copy these four tracked files verbatim.
+# The organizer uses short aliases for the WOFF2s in its stylesheet.
+WEB_FONTS = {
+    "source-sans-3.woff2": "sans.woff2",
+    "stix-two-text.woff2": "serif.woff2",
+    "source-sans-3-LICENSE.txt": "source-sans-3-LICENSE.txt",
+    "stix-two-text-LICENSE.txt": "stix-two-text-LICENSE.txt",
+}
 
 
 def _files(mac: bool) -> dict[str, set[str]]:
@@ -25,17 +33,16 @@ def _files(mac: bool) -> dict[str, set[str]]:
     # a local build cannot silently omit an interface, font or license.
     licenses = ("HACL-LICENSE", "KaRaMeL-NOTICE", "Lean-LICENSE", "Lean-LICENSES",
                 "SafeVote-LICENSE", "VIR-LICENSE", "VIR-NOTICE", "lean4-hash-LICENSE")
-    fonts = ("source-sans-3-LICENSE.txt", "stix-two-text-LICENSE.txt")
     web = set()
     for folder, names in (
         ("web/licenses", licenses),
         ("web/remote", ("offline.html",)),
         ("web/scripts/dev", ("index.html", "app.js", "style.css")),
         ("web/ui/web", ("shadcn-solid-LICENSE.md",)),
-        ("web/ui/web/fonts", (*fonts, "source-sans-3.woff2", "stix-two-text.woff2")),
+        ("web/ui/web/fonts", WEB_FONTS.keys()),
         ("format2-voter", (*licenses, "app.js", "index.html", "style.css", "shadcn-solid-LICENSE.md")),
-        ("organizer-review", (*fonts, "index.html", "organizer.js", "organizer.css",
-                              "sans.woff2", "serif.woff2", "shadcn-solid-LICENSE.md")),
+        ("organizer-review", (*WEB_FONTS.values(), "index.html", "organizer.js", "organizer.css",
+                              "shadcn-solid-LICENSE.md")),
     ):
         web.update(f"build/{folder}/{name}" for name in names)
     suffix = "dylib" if mac else "so"
@@ -220,6 +227,11 @@ def verify(root: Path, kit: Path, manifest: bytes, commit: str,
                     any(not isinstance(v, str) or not re.fullmatch(r"[a-f0-9]{64}", v)
                         for v in entries.values())):
                 raise ValueError(f"Invalid {part} release files")
+        for name, alias in WEB_FONTS.items():
+            digest = hash_file(root / "ui/web/fonts" / name)
+            for copy in (f"build/web/ui/web/fonts/{name}", f"build/organizer-review/{alias}"):
+                if files["web"][copy] != digest:
+                    raise ValueError(f"Font or notice differs from the approved source: {copy}")
         _tools(root, kit, target, tools)
         # Only the isolated builder has a freshly extracted, authenticated
         # toolchain. Attestation review must never execute a supplied compiler.

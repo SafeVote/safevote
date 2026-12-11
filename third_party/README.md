@@ -143,3 +143,15 @@ The Zipperposition license alone covers only that project.
 The pinned lean-auto build selects Zipperposition by OS. Both release
 executables are x86-64, even when the host is arm64. Extracting the file
 does not establish that it can run on the host.
+
+
+## Fonts shipped with the web applications
+
+The voter demonstration and organizer ship local Latin variable WOFF2 files. The copies in the approved source match the two pinned Fontsource packages below byte for byte. Each package URL and digest identifies a reproducible source for those bytes. The original import did not record its download URL.
+
+| Family | Package and archive SHA-256 | WOFF2 source and SHA-256 |
+| --- | --- | --- |
+| Source Sans 3 | [Fontsource 5.3.2](https://registry.npmjs.org/@fontsource-variable/source-sans-3/-/source-sans-3-5.3.2.tgz) · `da1a5c9149222b5b58abdaf30866bcb4ef821bacf8d4302037b6e088f3300a19` | [Google Fonts v20](https://fonts.gstatic.com/s/sourcesans3/v20/nwpStKy2OAdR1K-IwhWudF-R3w8aZQ.woff2) · `19143dca075972bc84e3fd9eab7416dd40cc565dccb2435a044bdfabe060c7d5` |
+| STIX Two Text | [Fontsource 5.3.1](https://registry.npmjs.org/@fontsource-variable/stix-two-text/-/stix-two-text-5.3.1.tgz) · `e2921b2ba798c391845e249d0dee0c262b96d53b7f1ce599517bcbdb2cbc8228` | [Google Fonts v18](https://fonts.gstatic.com/s/stixtwotext/v18/YA9Vr02F12Xkf5whdwKf11l0p76Miw.woff2) · `204888e44da6eecf702a33dc8324b367fb7548f1f6750a64d5860ea859715f83` |
+
+For each family, compare `package/files/<family>-latin-wght-normal.woff2` from the pinned archive with the corresponding [vendored font](../ui/web/fonts). Each distributed notice contains the upstream SIL Open Font License and the package’s own `package/LICENSE`. The upstream Source Sans notice identifies Adobe and the reserved font name “Source”. [Source Sans upstream notice](https://raw.githubusercontent.com/google/fonts/4013637d2e1a67ceb8b0a50957bbbff41a27d0f6/ofl/sourcesans3/OFL.txt) · [STIX upstream notice](https://raw.githubusercontent.com/google/fonts/d6423c1d9417ba5b703f475d9425ab4e52bd7ff9/ofl/stixtwotext/OFL.txt)
