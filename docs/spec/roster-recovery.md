@@ -82,6 +82,19 @@ a device exists only in the handle that made the claim and expires on restart.
 The [test](../../specs/mbt/roster-recovery.ts) stops at that decision.
 The live enrollment service still uses its own journal.
 
+The [SQLite custodian](../../remote/organizer/roster-authority.ts) stores
+the current checkpoint in a private file. Create it once using
+`openRosterAuthority(path, original, reviews, "create")`. Save the returned
+`id` and the latest snapshot independently. To reopen, pass `{ id, prior }`
+as the last argument. The ID detects substitution of a new file. Only the
+retained history can distinguish an older backup of the same file.
+
+Run `node tests/test_roster_authority.ts` with the poll CLI built. The
+[test](../../tests/test_roster_authority.ts) kills the claiming process on
+both sides of the SQLite commit, races two claimants and withdraws the key
+before dispatch. The local file and its checksum stand in for a separately
+protected service. Losing both copies still defeats rollback detection.
+
 The [bounded model](../../specs/README.md#proposed-registrar-rotation-and-journal-recovery)
 covers one successor, two revisions and at most two claims. Restoring both
 copies can revive a withdrawn key or spend a challenge twice. Who authorizes
