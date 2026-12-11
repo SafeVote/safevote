@@ -248,7 +248,9 @@ them. A key alone cannot show how it was derived. The reader returns
 `class.unsupported` for an allowed `webauthn-es256` credential. The
 [test election](submission-wire.md#enroll-test-public-keys) uses only
 `voter-hybrid` keys held by separate signing processes. Organizer passkeys
-authenticate organizer accounts and never sign ballots.
+authenticate organizer accounts and never sign ballots. The [isolated ES256 ballot
+preview](webauthn-ballot-preview.md) specifies assertion bytes, the trusted
+RP binding and the checks required before enabling the class.
 
 A `credential` body binds a public key of a registered type:
 

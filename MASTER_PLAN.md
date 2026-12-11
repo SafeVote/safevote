@@ -82,7 +82,7 @@ Work in this order when goals compete.
 
 **Connected signing and receipts.** [SHARED-09](docs/open-work.md#shared-09) enforces the [office freshness policy](docs/open-work.md#voter-05) in the opt-in browser and terminal rehearsal. Its [native receipt checker](ui/receipt/README.md#compare-two-witnessed-voting-histories-in-a-terminal) reports each source’s tracker evidence independently. The operator confirms the office fingerprint through a separate channel and supplies a trusted clock.
 
-**Signed rows.** The [signature coverage table](docs/spec/signed-row-coverage.md) records authentic, altered and wrong-signer cases for the 12 supported row types. [SIG-02](docs/open-work.md#sig-02) remains open for the other signed rows and platform ES256 assertions. The table also identifies off-log receipts separately.
+**Signed rows.** The [signature coverage table](docs/spec/signed-row-coverage.md) records authentic, altered and wrong-signer cases for the 12 supported row types. [SIG-02](docs/open-work.md#sig-02) remains open for the other signed rows and platform ES256 assertions. The isolated [WebAuthn preview](docs/spec/webauthn-ballot-preview.md) checks ES256 assertions captured from two virtual browser authenticators. Activation still requires election-authenticated RP policy, approved enrollment and witnessed ballot replay.
 
 **Signature encoding.** [SIG-03](docs/open-work.md#sig-03) checks uncompressed and hybrid EC keys, small-order Ed25519 keys and signature points, and the identity of two valid ECDSA signatures for one statement. The native clients and both browser engines use the same acceptance cases.
 
