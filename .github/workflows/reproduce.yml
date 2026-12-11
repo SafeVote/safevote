@@ -44,9 +44,11 @@ jobs:
           if-no-files-found: error
 
   offline-linux:
-    name: Rebuild the Linux manifest from an offline kit
+    name: Rebuild the Linux manifest offline on Ubuntu 24.04
     needs: reproduce
-    runs-on: ubuntu-26.04
+    # Keep this different from the online builder. A runner update once
+    # changed libsafevote.so without changing either same-host rebuild.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,20 +72,33 @@ jobs:
           mirror="$RUNNER_TEMP/mirror"
           mkdir -m 700 "$RUNNER_TEMP/offline-home"
           # Only creating the network namespace needs root.
-          run_kit_offline() {
+          run_offline() {
             sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
               --clear-groups --no-new-privs -- env -i \
               HOME="$RUNNER_TEMP/offline-home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
-              python3 -IB scripts/release-kit.py "$@"
+              "$@"
           }
           du -sh "$kit"
           df -h "$RUNNER_TEMP"
-          run_kit_offline mirror "$kit" --output "$mirror" --digest "$DIGEST"
+          run_offline python3 -IB scripts/release-kit.py mirror "$kit" --output "$mirror" --digest "$DIGEST"
           # Discard the acquisition copy before expanding any build inputs.
           rm -rf -- "$kit"
           test ! -e "$kit"
           df -h "$RUNNER_TEMP"
-          run_kit_offline build "$mirror" --digest "$DIGEST" --output "$RUNNER_TEMP/offline"
+          offline="$RUNNER_TEMP/offline"
+          run_offline python3 -IB scripts/release-kit.py build "$mirror" --digest "$DIGEST" --output "$offline"
+          # The test uses the extracted compiler to check for embedded paths.
+          # Its fresh Python child sees only the relocated pair and OS tools.
+          cd "$offline/source"
+          run_offline env PATH="$offline/toolchain/lean/bin:/usr/bin:/bin" \
+            python3 -IB tests/test_core.py CoreTests.test_relocated_library
+      - name: Retain the offline manifest even when the comparison fails
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-linux-manifest
+          path: ${{ runner.temp }}/offline/source/build/manifest.json
+          if-no-files-found: error
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
