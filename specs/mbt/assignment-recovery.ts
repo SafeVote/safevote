@@ -1,19 +1,27 @@
 // Replay assignmentRecovery's role changes against SQLite.
 // An older approval journal stands in for a lagging host. Replaying its missing writes
-// models copyCurrent, not a recovery procedure. The checkpoint stays available.
-// Missing signers, independent custody and cold restoration are out of scope.
+// models copyCurrent, not a recovery procedure. restartTest also closes the
+// original binding and withholds each of two required files in turn.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createTestAuthorities } from "../../remote/format2/authorities.ts";
+import { freshTestProposal, openTestRoll } from "../../remote/format2/enrollment.ts";
+import { electionService } from "../../remote/format2/service.ts";
+import { provisionTestElection } from "../../remote/format2/setup.ts";
 import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore, type PollBinding } from "../../remote/organizer/approval-store.ts";
 import { assignedManagement } from "../../remote/organizer/assignments.ts";
+import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
+import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
 import { management, pollAccess } from "../../remote/organizer/management.ts";
 import { bindPollAccess } from "../../remote/organizer/poll-access.ts";
 import type { Role, Succession } from "../../remote/organizer/succession.ts";
+import { openPollRecording } from "../../scripts/dev/poll-recording.ts";
+import { sqlitePollBackend } from "../../scripts/dev/sqlite-poll.ts";
 import { fieldsOf, item, itemsOf, parse } from "../../tests/helpers.ts";
 
 function trace(dir: string, scenario: string) {
@@ -45,14 +53,26 @@ const accounts = ["A", "B", "C", "D"] as const;
 type Account = (typeof accounts)[number];
 const reference = (account: Account) =>
   Buffer.alloc(32, account.charCodeAt(0)).toString("base64url");
+const proposal = freshTestProposal();
+async function provision() {
+  const authorities = createTestAuthorities();
+  const roll = await openTestRoll(proposal, authorities);
+  try {
+    const election = await provisionTestElection(roll.keys, authorities, proposal);
+    return { election, scope: roll.keys.scope };
+  } finally {
+    await roll.close();
+  }
+}
+const { election, scope } = await provision();
 const poll: PollBinding = {
   id: "assignment-recovery",
   issuer: "https://organizer.example",
-  scope: { definition: "01".repeat(32), roll: "02".repeat(32), code: "03".repeat(32) },
+  scope,
   registrar: reference("A"),
   operator: reference("B"),
-  body: Buffer.of(4),
-  credential: Buffer.of(5),
+  body: election.reissue,
+  credential: election.replacement.credential,
 };
 function journal(path: string, backup?: string) {
   const db = openApprovalStore(path);
@@ -90,12 +110,74 @@ async function forbidden(): Promise<never> {
   assert.fail("a stale grant reached the election");
 }
 
+function unavailable(): never {
+  throw Error("unexpected new signature or timestamp");
+}
+
+// Interrupt the original supervisor after both replies were saved but before
+// the recorder received the note. Reopening must find that signer's file.
+async function interrupted(folder: string) {
+  const { pins, history, votingKeyDigest, canvassKeyDigest, checkpointKeys } = election;
+  function open(restart: boolean) {
+    const keys = restart
+      ? {
+          ...checkpointKeys,
+          now: unavailable,
+          intake: { publicKey: checkpointKeys.intake.publicKey, sign: unavailable },
+          witness: { publicKey: checkpointKeys.witness.publicKey, sign: unavailable },
+        }
+      : checkpointKeys;
+    return openPollRecording(
+      folder,
+      pins,
+      history,
+      sqlitePollBackend(join(folder, "primary.sqlite")),
+      restart,
+      votingKeyDigest,
+      canvassKeyDigest,
+      keys,
+    );
+  }
+  const original = await open(false);
+  try {
+    const head = await original.store.head();
+    let note: Uint8Array | undefined;
+    await assert.rejects(
+      original.store.reissue(head, poll.body, poll.credential, async (text) => {
+        note = await original.witness(text);
+        throw Error("reply-lost");
+      }),
+      /reply-lost/,
+    );
+    assert(note);
+    return {
+      signer: join(folder, "admission-" + head.size + "-signer.sqlite"),
+      reopen: () => open(true),
+      head,
+      note,
+    };
+  } finally {
+    original.close();
+  }
+}
+
+// Move only stopped files. The host must not initialize a new copy on failure.
+async function withhold(path: string, attempt: () => Promise<unknown>, message: RegExp) {
+  renameSync(path, path + ".held");
+  try {
+    await assert.rejects(attempt(), message);
+    assert(!existsSync(path));
+  } finally {
+    renameSync(path + ".held", path);
+  }
+}
+
 async function replay(dir: string, scenario: string) {
   const states = trace(dir, scenario);
   const path = join(dir, scenario);
   let disk = journal(path + ".disk", path + ".backup");
   const writer = journal(path + ".journal");
-  const checkpoint = openAccessCheckpoint(path + ".access", true);
+  let checkpoint = openAccessCheckpoint(path + ".access", true);
   checkpoint.initialize(poll);
   const initial = disk.snapshot(poll);
   const updates = pollAccess(checkpoint);
@@ -110,6 +192,9 @@ async function replay(dir: string, scenario: string) {
       registrar: { reference: live.registrar, port: { replace: forbidden } },
       operator: { reference: live.operator, port: { finish: forbidden } },
     });
+    return protect(live, authorize);
+  }
+  function protect(live: ReturnType<typeof bindPollAccess>, authorize: ManageFormat2) {
     const result = management(
       authorize,
       (role) => live.active(role),
@@ -178,7 +263,7 @@ async function replay(dir: string, scenario: string) {
     if (!binding) {
       assert.throws(bind, /role-rollback/);
       check();
-      return;
+      return undefined;
     }
     const grant = await binding.grant(
       { issuer: poll.issuer, subject: account },
@@ -193,6 +278,7 @@ async function replay(dir: string, scenario: string) {
         grant.role === "registrar" ? () => grant.port.replace(head) : () => grant.port.finish(head);
     }
     check(false, !!grant);
+    return grant;
   }
   function revoke(role: Role) {
     const prior = writer.snapshot(poll);
@@ -209,6 +295,101 @@ async function replay(dir: string, scenario: string) {
       writes.push({ prior, role, next: reference(account) });
     }
     check();
+  }
+  async function restart() {
+    assert(binding);
+    const grant = await issue("registrar", "A");
+    assert(grant?.role === "registrar");
+    // A retained registrar grant cannot invoke the operator's method.
+    assert(!("finish" in grant.port));
+    check();
+    const saved = await interrupted(mkdtempSync(join(dir, "poll-")));
+    await binding.drain();
+    binding = undefined;
+    host++;
+    disk.close();
+    disk = openApprovalStore(path + ".disk", false);
+    check();
+
+    // Reconnect in supervisor order: access, recording, recovery, lifecycle.
+    // An unavailable checkpoint must stop even with unchanged assignments.
+    const accessPath = path + ".access";
+    async function reconnect() {
+      const held = openAccessCheckpoint(accessPath, false);
+      let recording: Awaited<ReturnType<typeof saved.reopen>> | undefined;
+      try {
+        const live = bindPollAccess(pollAccess(held), disk, poll);
+        recording = await saved.reopen();
+        const { store, witness } = recording;
+        let replayed = 0;
+        const recovered = await store.recoverPoll(
+          election.history,
+          poll.body,
+          poll.credential,
+          async (text) => {
+            replayed++;
+            const note = await witness(text);
+            assert.deepEqual(note, saved.note);
+            return note;
+          },
+        );
+        assert.equal(replayed, 1);
+        assert(recovered.replacement);
+        assert.deepEqual(recovered.replacement.before, saved.head);
+        const service = electionService(store, witness);
+        const authorize = await bindLifecycle({
+          issuer: poll.issuer,
+          pins: election.pins,
+          title: proposal.title,
+          question: proposal.question,
+          head: service.voter.head,
+          registrar: {
+            reference: live.registrar,
+            body: poll.body,
+            credential: poll.credential,
+            completed: recovered.replacement,
+            replace: service.registrar.replace,
+          },
+          operator: { reference: live.operator, finish: forbidden },
+        });
+        return {
+          held,
+          recording,
+          ready: protect(live, authorize),
+          expected: recovered.replacement.result,
+        };
+      } catch (error) {
+        recording?.close();
+        held.close();
+        throw error;
+      }
+    }
+    checkpoint.close();
+    try {
+      await withhold(accessPath, reconnect, /ENOENT/);
+    } finally {
+      checkpoint = openAccessCheckpoint(accessPath, false);
+    }
+    check();
+    await withhold(saved.signer, reconnect, /witness-signer-mismatch/);
+    check();
+    const resumed = await reconnect();
+    try {
+      checkpoint.close();
+      checkpoint = resumed.held;
+      binding = resumed.ready;
+      check(true);
+      const before = { size: saved.head.size, root: saved.head.root };
+      await assert.rejects(grant.port.replace(before), /stale-head/);
+      check();
+      const fresh = await issue("registrar", "A");
+      assert(fresh?.role === "registrar" && fresh.review);
+      assert.deepEqual(await fresh.review.head(), before);
+      assert.deepEqual(await fresh.port.replace(before), resumed.expected);
+    } finally {
+      await resumed.ready.drain();
+      resumed.recording.close();
+    }
   }
   try {
     binding = bind();
@@ -227,6 +408,8 @@ async function replay(dir: string, scenario: string) {
       check();
       await issue("registrar", "A");
       await issue("registrar", "C");
+    } else if (scenario === "restartTest") {
+      await restart();
     } else if (scenario === "retirementTest") {
       revoke("registrar");
       assign("registrar", "C");
@@ -287,6 +470,7 @@ try {
   for (const scenario of [
     "successionTest",
     "competingUpdatesTest",
+    "restartTest",
     "rollbackTest",
     "retirementTest",
   ])
