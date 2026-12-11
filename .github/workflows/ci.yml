@@ -29,6 +29,7 @@ jobs:
         with:
           node-version-file: .node-version
       - run: bash .github/scripts/test-full-ci.sh
+      - run: bash .github/scripts/test-install-webkit.sh
       - run: make check
 
   spec:
@@ -277,24 +278,14 @@ jobs:
         id: webkit
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
         timeout-minutes: 20
-        run: |
-          # The package mirror sometimes slows to a crawl. Start over instead of waiting it out.
-          for attempt in 1 2 3; do
-            if timeout --kill-after=15 360 make browser-engines ENGINE_FLAGS=--with-deps; then exit 0; fi
-            echo "::warning::Browser install attempt $attempt did not finish."
-            # The package installer runs as root and outlives the timeout. Stop it and repair its state.
-            sudo pkill -x apt-get || true
-            sleep 5
-            sudo dpkg --configure -a || true
-          done
-          exit 1
+        run: bash .github/scripts/install-webkit.sh webkit
       - name: Hosted Format 2 journey in WebKit on disposable PostgreSQL
         if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.postgres.outcome == 'success' && steps.webkit.outcome == 'success' }}
         # The next step covers both local voter journeys even if PostgreSQL is unavailable.
         run: SV_ENGINE=webkit make hosted-postgres-browser-test
       - name: Local voter, rehearsal and organizer journeys in WebKit
-        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.webkit.outcome == 'success' }}
         run: make engines-test
       - name: Subresource integrity in WebKit
-        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'browsers' && steps.webkit.outcome == 'success' }}
         run: SV_ENGINE=webkit make integrity-browser-test

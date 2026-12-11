@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/wasm.yml
+      - .github/scripts/install-webkit.sh
       - .node-version
       - package*.json
       - tsconfig.json
@@ -112,7 +113,8 @@ jobs:
           ./scripts/install-lean.sh
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Install the browser engines
-        run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
+        timeout-minutes: 20
+        run: bash .github/scripts/install-webkit.sh "chromium webkit"
       - name: Check the Format 2 sites and installed HACL* workers in both engines
         run: make wasm-test
       - name: Compare installed HACL* and temporary portable workers in both orders
