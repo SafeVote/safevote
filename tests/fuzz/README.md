@@ -13,7 +13,13 @@ The default seed is 1. The second campaign runs 300 cases **per seed**. Case num
 
 The [corpus](../fuzz-format2/corpus.ts) starts each seed with known outcomes, including the library vote, an election with no counted ballots, district results and signed records that must fail. Later cases change pins, substitute entries, flip bits or damage the framing. The test checks the native exit status and compares the complete ballot report or refusal byte for byte after removing the CLI’s final newline. For accepted records it checks the complete report, including each ballot, expected totals for each group and both log roots. It hashes the original entries independently to obtain the expected roots.
 
-Both targets run the same Lean rules, so a shared mistake can escape comparison. Keep independent expected answers. The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
+### Which refusals have an independent answer?
+
+Cases 45–62 remove complete attachments, damage a ballot entry inside a well-framed packet, repeat an entry or move a genuine signature to the other checkpoint. Their expected codes come from the [wire layout](../../docs/spec/tally-wire.md#byte-layout), [log rules](../../docs/spec/07-log.md) and [refusal registry](../../docs/spec/12-verification.md). The [test CBOR decoder](../reference/cbor.ts) also checks the seven malformed entries. For random edits the corpus uses the original frame boundaries to identify a changed digest-bound body. The [test log reader](../reference/log.ts) distinguishes a malformed checkpoint (`log.checkpoint`, a local reader code) from a changed signature under the same key (`log.signature`).
+
+With seed 1 and 300 cases, the test checks 21 complete accepted reports and predicts the exact reason for 267 of 279 refusals. The other 12 edits copy an entry into a slot for a different kind of row. One copy can repeat an ID, break the ceremony order and leave a body attached to the wrong entry. For these cases the test requires refusal and identical replies. The two targets run the same Lean rules, so agreement alone cannot establish which error should take priority.
+
+The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
 
 ## Other campaigns
 

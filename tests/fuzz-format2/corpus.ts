@@ -1,12 +1,12 @@
 // The signed controls have known outcomes independent of either verifier.
-// Traverse only trusted fixtures. Mutated packets go straight to both verifiers.
+// Only trusted fixtures supply frame offsets and signed expectations.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { districtsFixture } from "../districts-fixture.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import { fieldsOf, item, parse, textOf } from "../helpers.ts";
 import { decode } from "../reference/cbor.ts";
-import { printNote, readCheckpoint, readNote } from "../reference/log.ts";
+import { LogError, printNote, readCheckpoint, readNote } from "../reference/log.ts";
 import { tallyFixture } from "../tally-fixture.ts";
 
 interface Pins {
@@ -311,13 +311,37 @@ add(tally, "empty input", Buffer.alloc(0), "invalid-wire");
   }
 }
 
-// For a random bit flip, classify the ORIGINAL byte by its containing
-// frame. A signed digest binds these opaque bytes before their contents
-// are interpreted. Framing words and other payloads still require parity.
-function bitRefusal(original: Buffer, offset: number): string {
+// The independent C2SP reader distinguishes a broken note from a changed
+// signature. A changed key name or ID can change which lines count, so
+// don't predict a signature failure unless the signer is unchanged.
+function noteRefusal(original: Buffer, edited: Buffer): string {
+  const signed = readNote(original);
+  try {
+    const note = readNote(edited);
+    readCheckpoint(note.text);
+    if (!Buffer.from(note.text).equals(signed.text) || note.lines.length !== signed.lines.length)
+      return "";
+    for (const [i, line] of note.lines.entries()) {
+      const prior = item(signed.lines, i);
+      if (line.name !== prior.name || !Buffer.from(line.id).equals(prior.id)) return "";
+      if (!Buffer.from(line.signature).equals(prior.signature)) return "log.signature";
+    }
+    return "";
+  } catch (error) {
+    if (error instanceof LogError && error.code === "log.checkpoint") return error.code;
+    throw error;
+  }
+}
+
+// For a random bit flip, classify the original byte by its containing
+// frame. A signed digest binds opaque bodies before their contents are
+// interpreted. Framing words and unclassified edits still require parity.
+function bitRefusal(original: Buffer, edited: Buffer, offset: number): string {
   const { opening, ceremony, roll, changes, ballots, lifecycle, counts } = layout(original);
   const inside = (start: number) =>
     start + 4 <= offset && offset < start + 4 + original.readUInt32BE(start);
+  const note = [item(opening, 1), item(opening, 4)].find(inside);
+  if (note !== undefined) return noteRefusal(payload(original, note), payload(edited, note));
   if (ballots.some((b) => b.parts.some(inside))) return "ballot.part";
   if (changes.some((c) => inside(c.key))) return "amend.credential";
   const bound = [
@@ -368,7 +392,7 @@ export function trial(seed: number, index: number): Trial {
     case 5: {
       const offset = rng.between(32, bytes.length - 1);
       flip(bytes, offset);
-      return edit("payload bit at " + offset, bytes, bitRefusal(base.bytes, offset));
+      return edit("payload bit at " + offset, bytes, bitRefusal(base.bytes, bytes, offset));
     }
     case 6: {
       const field = rng.pick(["pin", "election"] as const);
@@ -388,7 +412,7 @@ export function trial(seed: number, index: number): Trial {
         "invalid-wire",
       );
   }
-  const { opening, prefix, roll, changes, ballots, lifecycle, counts } = layout(bytes);
+  const { opening, prefix, ceremony, roll, changes, ballots, lifecycle, counts } = layout(bytes);
   const offsets = [...opening, ...prefix];
   const frame = rng.below(offsets.length);
   const start = item(offsets, frame);
@@ -405,15 +429,30 @@ export function trial(seed: number, index: number): Trial {
     case 10: {
       const from = rng.below(prefix.length);
       const to = (from + rng.between(1, prefix.length - 1)) % prefix.length;
-      // A copy between two known ballot positions preserves both entry
-      // kinds and all attachments, but repeats an ID in the signed prefix.
-      const known = base.expected;
-      assert(typeof known !== "string");
-      const duplicate = [from, to].every((p) => known.some((b) => b.position === p));
+      // The lock must occur exactly once, immediately after the ceremony
+      // (§7.1). Replacing it removes it. Copying it later adds a second.
+      const lock = ceremony.length;
+      let reason = "";
+      if (to === lock || (from === lock && to > lock)) reason = "lock.order";
+      else {
+        const kind = (i: number) => {
+          const row = decode({ depth: 16, size: 65535 }, payload(bytes, item(prefix, i)));
+          assert(row.ok && Array.isArray(row.value));
+          return textOf(row.value[0]);
+        };
+        const role = kind(to);
+        if (role === kind(from)) {
+          // A same-kind ceremony substitution still has the original
+          // guardian body at this position. Later ballots and closes are
+          // indexed by ID in the witnessed prefix before their body audit.
+          if (role.startsWith("ceremony-")) reason = "row.body-digest";
+          else if (role === "ballot-header" || role === "close-row") reason = "row.duplicate";
+        }
+      }
       return edit(
         "replace entry " + to + " with " + from,
         substitute(bytes, item(prefix, to), payload(bytes, item(prefix, from))),
-        duplicate ? "row.duplicate" : "",
+        reason,
       );
     }
     case 11: {
