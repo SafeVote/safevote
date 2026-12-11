@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       new_ballots:
-        description: Distinct ballots per store under poll limits (sequential, three-way race or sequential stage profile)
+        description: Distinct ballots per store under poll limits (sequential, three-way race or stage and memory profile)
         type: choice
         options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile"]
         default: "off"
@@ -139,32 +139,39 @@ jobs:
         env:
           COUNT: ${{ inputs.new_ballots }}
         run: |
+          memory=0
           case "$COUNT" in
             8|16) workload=(--new "$COUNT") ;;
             8-race|16-race) workload=(--new "${COUNT%-race}" --race 3) ;;
-            8-profile|16-profile) workload=(--new "${COUNT%-profile}" --profile) ;;
+            8-profile|16-profile) workload=(--new "${COUNT%-profile}" --profile); memory=1 ;;
             *) exit 2 ;;
           esac
           test "$(id -u)" -ne 0
           reports="$RUNNER_TEMP/poll-load"
           mkdir "$reports"
+          # Keep the other store's report if one run or its validation fails.
+          failed=0
           for backend in sqlite postgres; do
             command=("$(command -v node)" tests/measure-poll.ts)
             if [ "$backend" = postgres ]; then
               command=(/bin/sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts)
             fi
-            sudo -n systemd-run --quiet --wait --collect --pipe \
+            if sudo -n systemd-run --quiet --wait --collect --pipe \
               --unit="safevote-load-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$backend" \
               --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
               -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver \
-              -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 \
+              -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 --setenv="SV_LOAD_MEMORY=$memory" \
               --setenv="PATH=$PATH" --setenv="PG_BINDIR=$PG_BINDIR" \
-              "${command[@]}" "${workload[@]}" > "$reports/$backend.tmp"
-            # Publish only the completed aggregate JSON, never stderr or partial output.
-            node tests/check-poll-load.ts "$backend" "$COUNT" < "$reports/$backend.tmp"
-            mv "$reports/$backend.tmp" "$reports/$backend.json"
-            cat "$reports/$backend.json"
+              "${command[@]}" "${workload[@]}" > "$reports/$backend.tmp" &&
+              node tests/check-poll-load.ts "$backend" "$COUNT" < "$reports/$backend.tmp" &&
+              mv "$reports/$backend.tmp" "$reports/$backend.json"; then
+              cat "$reports/$backend.json"
+            else
+              echo "::error::Missing or invalid $backend poll measurement"
+              failed=1
+            fi
           done
+          exit "$failed"
       - name: Retain completed poll measurements
         if: ${{ !cancelled() && (steps.load.outcome == 'success' || steps.load.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

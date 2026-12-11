@@ -46,6 +46,21 @@ function checkProfile(raw: unknown, count: number) {
   }
 }
 
+// The Node process reports cumulative maxRSS in KiB converted to bytes.
+// Its high-water mark may stay flat even during a large upload.
+function checkSupervisorMemory(raw: unknown) {
+  const readings = fieldsOf(raw);
+  const phases = ["ready", "beforeBatch", "afterBatch", "beforeUpload", "afterUpload", "recovered"];
+  assert.equal(Object.keys(readings).length, phases.length);
+  let previous = 0;
+  for (const phase of phases) {
+    const bytes = readings[phase];
+    assert(typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes > 0);
+    assert(bytes % 1024 === 0 && bytes >= previous);
+    previous = bytes;
+  }
+}
+
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
   assert.match(backend, /^(sqlite|postgres)$/);
   assert.match(workload, /^(8|16)(-(race|profile))?$/);
@@ -57,8 +72,13 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
   else assert.equal(result["race"], undefined);
-  if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
-  else assert(!("admissionProfile" in report));
+  if (mode === "profile") {
+    checkProfile(report["admissionProfile"], Number(count));
+    checkSupervisorMemory(report["supervisorMaxRssBytes"]);
+  } else {
+    assert(!("admissionProfile" in report));
+    assert(!("supervisorMaxRssBytes" in report));
+  }
   const lifetime = fieldsOf(report["pollCgroupBeforeShutdown"]);
   const timed = fieldsOf(result["pollCgroup"]);
   const peak = lifetime["peakMemoryBytes"];

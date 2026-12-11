@@ -183,14 +183,44 @@ for (const backend of ["sqlite", "postgres"]) {
     const base = { backend, newBallots: result, pollCgroupBeforeShutdown: usage };
     const firstHalf = half(count / 2, count / 2);
     const secondHalf = half(count / 2, 0);
-    const profiled = { ...base, admissionProfile: { firstHalf, secondHalf } };
+    const supervisorMaxRssBytes = {
+      ready: 1024,
+      beforeBatch: 2048,
+      afterBatch: 2048,
+      beforeUpload: 3072,
+      afterUpload: 4096,
+      recovered: 4096,
+    };
+    const profiled = {
+      ...base,
+      admissionProfile: { firstHalf, secondHalf },
+      supervisorMaxRssBytes,
+    };
     const profileMode = workload.endsWith("-profile");
     const report = profileMode ? profiled : base;
     checkPollLoad(report, backend, workload);
     assert.throws(() => checkPollLoad(profileMode ? base : profiled, backend, workload));
+    // A stage profile and the supervisor readings always travel together.
+    assert.throws(() => checkPollLoad({ ...base, supervisorMaxRssBytes }, backend, workload));
+    assert.throws(() =>
+      checkPollLoad({ ...base, admissionProfile: profiled.admissionProfile }, backend, workload),
+    );
     if (profileMode) {
+      const checkMemory = (value: unknown) =>
+        checkPollLoad({ ...profiled, supervisorMaxRssBytes: value }, backend, workload);
+      checkMemory({ ...supervisorMaxRssBytes, afterUpload: 3072, recovered: 3072 });
+      for (const bad of [null, [], { ...supervisorMaxRssBytes, extra: "omitted" }])
+        assert.throws(() => checkMemory(bad));
+      for (const phase of Object.keys(supervisorMaxRssBytes)) {
+        const missing = { ...supervisorMaxRssBytes };
+        Reflect.deleteProperty(missing, phase);
+        assert.throws(() => checkMemory(missing));
+      }
+      for (const bad of [0, -1024, 1024, 2049, 2048.5, 2 ** 53, Infinity, "2048"])
+        assert.throws(() => checkMemory({ ...supervisorMaxRssBytes, afterBatch: bad }));
+      assert.throws(() => checkMemory({ ...supervisorMaxRssBytes, ready: 0 }));
       const check = (admissionProfile: unknown) =>
-        checkPollLoad({ ...base, admissionProfile }, backend, workload);
+        checkPollLoad({ ...profiled, admissionProfile }, backend, workload);
       check({ firstHalf: secondHalf, secondHalf });
       check({
         firstHalf: {

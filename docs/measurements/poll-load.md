@@ -192,7 +192,8 @@ In [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/
 choose **Run workflow** and select 8 or 16 distinct ballots. Plain counts
 run sequentially. The `-race` choices use three lanes. Choose `8-profile`
 or `16-profile` for a separate sequential run with [admission stage
-timings](#where-admission-time-goes). The default is off.
+timings](#where-admission-time-goes) and [supervisor memory readings](#resource-boundaries).
+The default is off.
 
 After the image tests, the runner starts one local supervisor
 per database under the same CPU, memory and task limits as the poll.
@@ -207,12 +208,17 @@ driver, sampler, independent receipt checks and PostgreSQL server run
 outside that subgroup. Each sample checks membership and all four limits.
 
 Download the `poll-load-<workload>-<attempt>` artifact within 14 days for one aggregate JSON
-report per completed store. `newBallots.pollCgroup` gives CPU, throttling
+report per completed store. The runner tries both stores and keeps each
+validated report even if the other store fails. Either failure fails the job.
+
+`newBallots.pollCgroup` gives CPU, throttling
 and limit-event deltas bracketing the timed casts and head reads. Race
 mode includes the waits for receipt checks, which run outside the poll
 group. `pollCgroupBeforeShutdown` includes setup and the overload and
-recovery probes as well. Only that cumulative sample reports peak memory.
-The two measurements overlap, so do not add them.
+recovery probes as well. Its peak covers the whole poll cgroup.
+In profile mode, compare `supervisorMaxRssBytes.beforeUpload` and
+`afterUpload` to see if the 16 MiB probe set a new peak in the Node
+supervisor alone. The measurements overlap, so do not add them.
 
 ### Eight sequential voters under Linux limits
 
@@ -233,6 +239,26 @@ memory-limit, out-of-memory and task-limit events. Neither peak includes
 the external PostgreSQL server. Cast times increased in both second
 halves. Profile admission replay as the history grows and repeat the
 workload before drawing a capacity estimate.
+
+### Eight voters competing under Linux limits
+
+In the [three-lane run](https://github.com/SafeVote/safevote/actions/runs/48775375876/job/149949792645)
+at `6d4e348`, each store accepted all eight ballots in 21 attempts.
+Each of the 13 conflicts was a pending reservation. Every winning receipt
+verified before the next round. The signed history grew from 155,267 to
+221,388 bytes in the observed order. The host and verifier version matched
+the eight-voter sequential run above.
+
+| Store | Elapsed | Receipt checks within elapsed | Median winning cast | CPU periods throttled during admission | Poll peak, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48775375876/sqlite.json) | 62.957 s | 28.746 s | 4.271 s | 66 of 362 | 270,749,696 |
+| [PostgreSQL 18.7](poll-48775375876/postgres.json) | 63.861 s | 29.049 s | 4.296 s | 72 of 365 | 266,305,536 |
+
+Peak memory covers the full poll lifetime. No poll reached its memory
+or task limit. The receipt checks ran outside the poll's resource group.
+They account for about 45% of elapsed time in this workload, which waits
+for each winner before continuing. The sequential workload times its
+receipt checks separately.
 
 ## Fixed-rate arrivals
 
