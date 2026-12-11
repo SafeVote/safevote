@@ -28,6 +28,8 @@ test: proofs native archive verify research-test publication-test engine-test si
 	"$(LAKE)" env lean --run tests/FixedBase.lean
 	python3 tests/test_core.py CoreTests
 	python3 tests/test_native_draft.py
+	python3 -IB tests/test_native_clear.py
+	python3 -B clients/python/test_draft_cleanup.py
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
 	node tests/test_recording.ts
@@ -659,6 +661,8 @@ wasm-draft-device-test: wasm-draft-device browser-install
 .PHONY: draft-native-test
 draft-native-test: native node_modules/.safevote-stamp
 	python3 tests/test_native_draft.py
+	python3 -IB tests/test_native_clear.py
+	python3 -B clients/python/test_draft_cleanup.py
 
 .PHONY: verify-agreement-report
 verify-agreement-report: poll-cli

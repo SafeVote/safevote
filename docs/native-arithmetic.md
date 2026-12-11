@@ -88,10 +88,15 @@ native libraries and a voting bridge. Neither runs the phone bindings.
 Start on a host with the [client toolchains](clients.md#host-clients).
 
 ```sh
-make poll-cli native
+make poll-cli draft-native-test
 ./scripts/check-clients.sh swift kotlin
 ./scripts/check-draft-clients.sh swift kotlin
 ```
+
+The [native cleanup checks](clients.md#what-gets-cleared) inspect selected
+C buffers before release on the host. The signed Swift and Kotlin tests
+also check that caller-owned inputs and retained reviews survive session
+cleanup. They do not measure residue on a phone.
 
 Then use the [native HACL* experiment](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds)
 as a reference for paired builds. It substitutes group powers in disposable
@@ -121,12 +126,22 @@ Before using real keys, review the compiled private path independently of
 speed. Follow [nonce derivation](../SafeVote/Format2/Nonce.lean) through
 fixed-width integer reduction, [encryption](../SafeVote/Format2/ContestProof.lean)
 of zero and nonzero marks, and [proof construction](../SafeVote/Format2/ProofAssembly.lean).
-The integer prover visits every branch twice. Native [group powers](../SafeVote/Profile/ScalarPower.lean)
+The integer prover makes two [masked passes](../SafeVote/Format2/SimulationScan.lean)
+over the full branch list. Native [group powers](../SafeVote/Profile/ScalarPower.lean)
 still decode secret exponents into Lean natural numbers. In Wasm the
 adapter receives the fixed-width bytes directly.
-Check secret-dependent branches, indexing, allocation, scalar arithmetic
-and cleanup across Swift or JNI copies, Lean and the
-[power adapter](../wasm/benchmark-hacl.c), including errors and cancellation.
+Check secret-dependent branches, indexing, allocation and scalar arithmetic
+in Lean and the [power adapter](../wasm/benchmark-hacl.c).
+
+On each target, trace [buffer ownership](clients.md#private-session-bindings)
+through success, refusal, allocation failure and cancellation. In Swift,
+retain a review beyond the draft’s lifetime, then release the last `Data`
+owner. On Android, throw from the review callback and check that the
+session closes while the caller’s array remains intact. Check the JNI
+input copies separately. Instrument native buffers immediately before
+release, never after free. Record only whether expected bytes were cleared
+or preserved. Shared Lean values and caller copies can outlive the call.
+
 Require fixed-width secret processing and target-specific evidence.
 Matching bytes and stable timings alone cannot establish constant-time
 execution or erasure.

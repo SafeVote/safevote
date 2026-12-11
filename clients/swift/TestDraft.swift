@@ -5,6 +5,8 @@ import Foundation
 extension SafeVote {
     /// Synthetic, offline Format 2 elections only. Never log a seed, choice,
     /// review, or signature. This interface makes no memory erasure guarantee.
+    /// Inputs and any retained Data values belong to the caller. The draft
+    /// keeps the review for its lifetime, including after finish or cancel.
     /// Copies of the Swift reference share one native session. The C API allows
     /// concurrent finish/cancel calls and consumes the session exactly once.
     public final class TestDraft: @unchecked Sendable {
@@ -151,10 +153,17 @@ extension SafeVote {
                 }
             }
             let status = borrow(0)
-            defer { if let output { safevote_free_v1(output) } }
-            guard status == 0 else { throw SafeVoteError.transport(status) }
-            guard let output, count > 0 else { throw Failure.invalidReply }
-            return Data(bytes: output, count: count)
+            guard status == 0, let output, count > 0 else {
+                if let output { safevote_free_v1(output) }
+                if status != 0 { throw SafeVoteError.transport(status) }
+                throw Failure.invalidReply
+            }
+            // Transfer the allocation instead of copying the review into a
+            // second buffer. The native release clears it when the last owner
+            // lets go, including when validation of an SVP1 reply throws.
+            return Data(bytesNoCopy: output, count: count, deallocator: .custom { bytes, _ in
+                safevote_free_v1(bytes.assumingMemoryBound(to: UInt8.self))
+            })
         }
     }
 }

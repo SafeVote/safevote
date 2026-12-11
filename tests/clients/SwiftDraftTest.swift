@@ -143,13 +143,30 @@ struct SwiftDraftTest {
         try transport(2) { _ = try finish(oversize, sig: Data(count: 3406)) }
         try require(try finish(oversize) == consumed)
 
+        // A caller may keep the review and its field values past ARC cleanup
+        // of the session, and may mutate a returned Data independently.
         weak var dropped: Draft?
+        var retained: Data
+        let signing: Data
         do {
             let active = try start()
             dropped = active
+            retained = active.review
+            signing = active.signingInput
             try require(dropped != nil)
         }
         try require(dropped == nil)
+        try require(retained == review && signing == review.dropFirst(36))
+        retained.append(0)
+        try require(retained.dropLast() == review && signing == review.dropFirst(36))
+
+        // Compare the borrowed inputs with the independent frames after
+        // successful, refused and throwing calls.
+        pos = 0
+        for field in [pin, code, handle, credential, seed, choices, evidence, signature,
+                      review, submission, changed, presentation, selection, staleSelection] {
+            try require(field == next())
+        }
     }
 
     static func main() {

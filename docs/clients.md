@@ -353,7 +353,11 @@ responses.
 
 ## Native ownership and execution
 
-Choose the function in [safevote.h](../native/safevote.h) that matches the evidence type. Pass each byte buffer with its length and supply both output pointers. Check the operation’s size bounds before copying the input. Status 0 means a reply is available. A reply can still be a refusal. Consume exactly the returned length and call `safevote_free_v1` once. There is no trailing NUL. With valid output slots, a transport error clears both slots. Status 1 indicates an invalid argument and status 2 an oversized input.
+Choose the function in [safevote.h](../native/safevote.h) that matches the evidence type. Pass each byte buffer with its length and supply both output pointers. Check the operation’s size bounds before copying the input. Status 0 means a reply is available. A reply can still be a refusal. Consume exactly the returned length. There is no trailing NUL.
+
+**Return the original reply pointer to `safevote_free_v1` in the same library exactly once.** The [C bridge](../native/safevote.c) uses a private length header to clear the allocation before freeing it, including on logical refusal. Never pass an interior pointer or use the system allocator to release a reply. Inputs remain yours.
+
+With valid output slots, a transport error clears both slots. Status 1 indicates an invalid argument and status 2 an oversized input.
 
 The bridge initializes Lean once per process and attaches calling POSIX threads. Concurrent calls have independent requests and responses. Keep the library loaded for the process lifetime, including until its calling threads have exited. The host build assumes SafeVote controls Lean runtime initialization. Embedding beside another independent Lean runtime owner requires a coordinated initializer. The core performs no file, device, clock or network I/O.
 
@@ -390,7 +394,7 @@ elections only. This interface has no live mode. It is never exposed
 through the public verification CLI. The [Format 2 voter site](../ui/format2-voter/)
 uses the [private Wasm worker](../wasm/README.md#private-format-2-review)
 for the same Lean draft operations. The [Node binding](../clients/typescript/safevote.ts)
-is a client for public evidence only.
+has no draft session API.
 
 To display the ballot, call `safevote_draft_present_v1` with the two pins,
 handle, current credential and pre-close SVA1 evidence. Swift, Kotlin,
@@ -458,9 +462,34 @@ To prepare from canonical CBOR and sign a synthetic ballot, proceed as follows.
 
 Frame lengths and the count are unsigned 32-bit big-endian. No trailing
 NUL or newline. A candidate carries no delivery, inclusion or counting
-guarantee. No constant-time execution or secure erasure guarantee is
-provided. `make draft-native-test` exercises the signed reissue fixture,
-bad inputs, memory ownership and concurrent consumption.
+guarantee.
+
+### What gets cleared
+
+The native bridge borrows your input buffers for the call. Each pin, voter
+handle and fresh seed is 32 bytes. Allow at most 1 MiB per credential,
+160 KiB for the choices or selection envelope, 16 MiB per history and
+3,405 bytes for a signature. These are transport limits. Lean still checks
+the contents.
+
+The bridge keeps a reference to its Lean copies of the voter handle,
+credentials, seed, choices or selection envelope, and signature. At release
+it overwrites these copies and the Lean draft replies **only when it owns
+them exclusively**. It leaves shared values unchanged. The C draft handle and
+the [separately allocated reply](#native-ownership-and-execution) have
+independent lifetimes. Each is cleared by its own release function.
+
+Keep caller-owned inputs and returned values private, even after a refusal
+or exception. Clear mutable buffers when finished and avoid retaining extra
+copies. Neither the bindings nor the bridge can guarantee complete erasure
+of shared values, runtime copies or intermediate computations. These
+checks provide no constant-time guarantee.
+
+Run `make draft-native-test` for the signed reissue, refusal and concurrent
+consumption tests. The [C cleanup test](../tests/test_native_clear.c)
+inspects storage before release and checks that shared bytes survive.
+The [Python lifetime tests](../clients/python/test_draft_cleanup.py)
+use a simulated library to check cleanup on errors and interruptions.
 
 ## Private session bindings
 
@@ -471,11 +500,36 @@ tests run on the host OS. They do not exercise iOS or Android hardware.
 
 | Host | Start from CBOR or display order | Lifetime |
 | --- | --- | --- |
-| [Swift](../clients/swift/TestDraft.swift) | `SafeVote.TestDraft.begin` or `SafeVote.TestDraft.select` | A ready object owns the review. Copies share one handle. ARC releases it. |
+| [Swift](../clients/swift/TestDraft.swift) | `SafeVote.TestDraft.begin` or `SafeVote.TestDraft.select` | References share one handle. The draft keeps its review after finish or cancel. ARC releases the handle when the draft is deallocated. |
 | [Kotlin](../clients/kotlin/SyntheticDraft.kt) | `SyntheticDraft.withReview` or `SyntheticDraft.withSelection` | Complete or cancel inside the callback. Returning or throwing releases the handle, even if a reference escaped. |
-| [Python](../clients/python/safevote_draft.py) | `SyntheticDrafts(library).begin` or `SyntheticDrafts(library).select` | Use the returned draft as a context manager. Refusals are bytes. Close an abandoned draft. |
-| [Rust](../clients/rust/safevote_draft.rs) | `safevote::draft::begin` or `safevote::draft::select` | Ship both Rust files. Finish and cancel consume ownership. Dropping an unused draft releases it. |
+| [Python](../clients/python/safevote_draft.py) | `SyntheticDrafts(library).begin` or `SyntheticDrafts(library).select` | Check for a refusal returned as `bytes`. Use a ready draft as a context manager, or call `close()` if abandoned. |
+| [Rust](../clients/rust/safevote_draft.rs) | `safevote::draft::begin` or `safevote::draft::select` | Ship both Rust files. `finish` and `cancel` consume the draft. Dropping it also releases the handle and review. |
 | [Browser](../wasm/README.md#private-format-2-review) | `beginDraft` or `beginSelection` | One dedicated worker per review. Abort the worker if the user leaves. |
+
+**Python.** Read `draft.tracker` and `draft.signing_input` before calling
+`finish()`, `cancel()` or `close()`. Each read copies just that field from
+the native review under a lock. Finish, cancel and close release both
+the native review and the handle. This includes a finish that fails local
+field validation. Once consumed or closed, both
+properties raise `ValueError`. A later finish or cancel returns
+`b"refuse session.consumed"`. Repeated close is harmless. Previously
+returned immutable `bytes` remain with the caller.
+
+**Rust.** The draft owns the native review. `tracker()` and `signing_input()`
+borrow slices from it. Copy only what you need beyond the draft’s lifetime.
+You own the input slices’ backing storage and any returned `Vec<u8>`.
+
+**Swift.** The binding borrows the input buffers and hands each native
+reply to Foundation `Data` with a custom deallocator. The original allocation
+is cleared when Foundation releases it. A retained review can outlive the
+draft. The caller controls copies such as `tracker` and `signingInput`.
+
+**Kotlin.** The [JNI bridge](../clients/kotlin/safevote_draft_jni.c)
+clears its bounded input copies, including those made before a later field
+fails validation. It installs the session handle before copying the review
+into a JVM array and releases the native reply even if the copy fails.
+Your input arrays, the callback’s review array and any returned arrays
+remain yours. Clear them after their last use, including on exceptions.
 
 The [fixture](../tests/draft-fixture.ts) contains only synthetic data.
 Each host must reproduce the expected signing input, tracker and complete

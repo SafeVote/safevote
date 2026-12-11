@@ -59,6 +59,28 @@ impl Drop for Token {
     }
 }
 
+// Borrow the SVP1 bytes directly from the owned native reply. The caller
+// keeps ownership of all input slices, including the seed and selections.
+struct Review(NonNull<[u8]>);
+
+// SAFETY: the reply is an independent allocation with exclusive ownership.
+// It may be read and released on the thread to which the draft moves.
+unsafe impl Send for Review {}
+
+impl Review {
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: the v1 response stays allocated until this object's Drop.
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl Drop for Review {
+    fn drop(&mut self) {
+        // SAFETY: the original v1 response pointer is released exactly once.
+        unsafe { super::safevote_free_v1(self.0.as_ptr().cast()) }
+    }
+}
+
 pub enum Begin {
     Ready(Draft),
     Refused(Vec<u8>),
@@ -67,7 +89,7 @@ pub enum Begin {
 /// A review consumed by finish or cancel. Dropping it discards the session.
 pub struct Draft {
     token: Token,
-    review: Vec<u8>,
+    review: Review,
 }
 
 /// Verify the available test ballot without creating a session. Returns
@@ -178,24 +200,28 @@ fn start(
         )
     };
     let token = NonNull::new(raw).map(Token);
-    // SAFETY: the binary reply follows the same v1 copy-and-free contract.
-    let review = unsafe { super::response(status, output, len)? };
+    if status != 0 {
+        return Err(status);
+    }
+    // A successful v1 call transfers the entire reply, including on refusal.
+    let review = Review(NonNull::slice_from_raw_parts(NonNull::new(output).ok_or(3)?, len));
+    let bytes = review.bytes();
     match token {
-        Some(token) if review.starts_with(b"SVP1") && review.len() > 36 =>
+        Some(token) if bytes.starts_with(b"SVP1") && bytes.len() > 36 =>
             Ok(Begin::Ready(Draft { token, review })),
-        None if review.starts_with(b"refuse ") => Ok(Begin::Refused(review)),
+        None if bytes.starts_with(b"refuse ") => Ok(Begin::Refused(bytes.to_vec())),
         _ => Err(3), // SAFEVOTE_RUNTIME: inconsistent reply and handle
     }
 }
 
 impl Draft {
     pub fn tracker(&self) -> &[u8; 32] {
-        self.review[4..36].try_into().expect("validated SVP1 tracker")
+        self.review.bytes()[4..36].try_into().expect("validated SVP1 tracker")
     }
 
     /// Exact bytes for the platform to authorize after review.
     pub fn signing_input(&self) -> &[u8] {
-        &self.review[36..]
+        &self.review.bytes()[36..]
     }
 
     /// Recheck the current prefix and signature. Returns an SVB1 candidate

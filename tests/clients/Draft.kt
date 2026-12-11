@@ -31,6 +31,8 @@ fun main() {
     val presentation = input.frame(packet)
     val selection = input.frame(160 shl 10)
     val staleSelection = input.frame(160 shl 10)
+    val borrowed = listOf(seed, choices, selection, staleSelection, signature)
+    val originals = borrowed.map { it.copyOf() }
     val quiet = input.frame(32)
     val key = input.frame(1 shl 20)
     val before = input.frame(packet)
@@ -120,12 +122,28 @@ fun main() {
     }
     check(refused.decodeToString().startsWith("refuse "))
 
+    // Only the session expires. Callback bytes still belong to the caller,
+    // even when a callback returns them directly or retains them and throws.
+    val returned = SyntheticDraft.withSelection(pin, code, handle, credential, seed, selection, evidence) {
+        raw, _ -> raw
+    }
+    check(returned.contentEquals(review))
     lateinit var escaped: SyntheticDraft
+    lateinit var retained: ByteArray
     class InterruptedReview : Exception()
     expectFailure<InterruptedReview> {
-        begin { draft -> escaped = draft; throw InterruptedReview() }
+        SyntheticDraft.withReview(pin, code, handle, credential, seed, choices, evidence) { raw, draft ->
+            escaped = draft
+            retained = raw
+            throw InterruptedReview()
+        }
     }
     escaped.closed()
+    check(retained.contentEquals(review))
+    returned.fill(0)
+    check(retained.contentEquals(review))
+    retained.fill(0)
+    check(borrowed.indices.all { borrowed[it].contentEquals(originals[it]) })
 
     // Do not predict which operation wins. Both workers must return and only
     // the winner may enter the native client with a live session.

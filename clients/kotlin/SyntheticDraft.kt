@@ -3,6 +3,8 @@ package org.safevote
 /**
  * Offline synthetic elections only. No live mode, key storage or transport.
  * Supply authenticated pins and fresh seed bytes. Never log inputs or replies.
+ * Callers own their input arrays, the review passed to the callback and
+ * returned bytes. Clear them when no longer needed, even on callback failure.
  * Neither constant-time operation nor memory erasure is guaranteed.
  */
 class SyntheticDraft private constructor() {

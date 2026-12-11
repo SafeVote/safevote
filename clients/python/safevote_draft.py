@@ -17,15 +17,31 @@ def _fields(*values):
     return [arg for value in values for arg in (value, len(value))]
 
 
+def _discard(lib, handle, review):
+    try:
+        if review.value:
+            lib.safevote_free_v1(review)
+    finally:
+        lib.safevote_draft_free_v1(handle)
+
+
 class Draft:
-    """A single review. Use as a context manager or close when abandoned."""
+    """A single review. Use as a context manager or close when abandoned.
+
+    Read tracker and signing_input before finish, cancel or close. Once the
+    review is consumed, either property raises ValueError. The caller owns
+    the immutable bytes already returned and all inputs to this binding.
+    """
 
     def __init__(self, client):
         self._client = client
-        self._review = b""
+        # Keep the native reply itself until consumption. Only copy the
+        # specific bytes requested by the caller while holding the lock.
+        self._review = c.c_void_p()
+        self._size = c.c_size_t()
         self._handle = c.c_void_p()
         self._lock = threading.Lock()
-        self._release = weakref.finalize(self, client._lib.safevote_draft_free_v1, self._handle)
+        self._release = weakref.finalize(self, _discard, client._lib, self._handle, self._review)
         # Never release a token out from under a running daemon thread at exit.
         self._release.atexit = False
 
@@ -35,14 +51,20 @@ class Draft:
     def __reduce__(self):
         raise TypeError("a draft cannot be serialized")
 
+    def _read(self, offset, size):
+        with self._lock:
+            if not self._release.alive or not self._review.value:
+                raise ValueError("draft review is closed")
+            return c.string_at(self._review.value + offset, size)
+
     @property
     def tracker(self) -> bytes:
-        return self._review[4:36]
+        return self._read(4, 32)
 
     @property
     def signing_input(self) -> bytes:
         """The exact bytes to authorize after reviewing this test ballot."""
-        return self._review[36:]
+        return self._read(36, self._size.value - 36)
 
     def _consume(self, operation, *fields) -> bytes:
         # ctypes releases the GIL. Keep exclusive ownership through native
@@ -150,13 +172,19 @@ class SyntheticDrafts:
         args = _fields(*fields)
         draft = Draft(self._client)
         try:
-            reply = self._client._call(operation, *args, c.byref(draft._handle))
-            if not draft._handle.value and reply.startswith(b"refuse "):
+            status = operation(*args, c.byref(draft._handle), c.byref(draft._review),
+                               c.byref(draft._size))
+            if status:
+                raise ValueError(f"SafeVote ABI status {status}")
+            size = draft._size.value
+            if (not draft._handle.value and draft._review.value and size >= 7
+                    and c.string_at(draft._review, 7) == b"refuse "):
+                reply = c.string_at(draft._review, size)
                 draft.close()
                 return reply
-            if not draft._handle.value or len(reply) <= 36 or not reply.startswith(b"SVP1"):
+            if (not draft._handle.value or not draft._review.value or size <= 36
+                    or c.string_at(draft._review, 4) != b"SVP1"):
                 raise RuntimeError("malformed draft review response")
-            draft._review = reply
             return draft
         except BaseException:
             draft.close()

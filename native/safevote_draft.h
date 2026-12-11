@@ -8,7 +8,10 @@ extern "C" {
 
 /* Synthetic, offline Format 2 elections only. Never log the seed or choices.
    The caller supplies fresh randomness and is responsible for its own buffers.
-   No guarantee of constant-time execution or memory erasure. */
+   The bridge clears its private input copies and draft replies when it has
+   exclusive ownership at release. It cannot clear shared Lean values, other
+   runtime copies or caller buffers. No guarantee of constant-time execution
+   or complete memory erasure. */
 typedef struct safevote_draft_v1 safevote_draft_v1;
 
 #define SAFEVOTE_DRAFT_SEED_BYTES_V1 32
@@ -19,7 +22,9 @@ typedef struct safevote_draft_v1 safevote_draft_v1;
 /* All inputs are borrowed for the call. Use two independently authenticated
    32-byte pins, a 32-byte voter handle and one pre-close SVA1 packet (16 MiB
    maximum). On SAFEVOTE_RESPONSE inspect the binary reply, including logical
-   refusals, then release it with safevote_free_v1. No NUL terminator.
+   refusals, then pass the original pointer to safevote_free_v1 in the same
+   library exactly once. That call clears the reply before freeing it.
+   No NUL terminator.
    Logical refusals for all calls are UTF-8 "refuse <code>".
 
    Present verifies the account and returns the available ballot as UTF-8

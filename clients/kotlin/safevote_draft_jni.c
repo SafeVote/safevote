@@ -136,15 +136,20 @@ static jbyteArray start(JNIEnv *env, int selection,
         INPUT(0), INPUT(1), INPUT(2), INPUT(3),
         INPUT(4), INPUT(5), INPUT(6), &draft, &out, &len);
     clear(fields, 7);
-    jbyteArray result = reply(env, status, out, len);
     if (draft) {
-        if (result && !(*env)->ExceptionCheck(env)) {
-            jlong address = (jlong)(intptr_t)draft;
-            (*env)->SetLongArrayRegion(env, slot, 0, 1, &address);
+        /* Publish the handle before copying a private review into the JVM.
+           If publication fails, there is no unclaimed Java review to clear.
+           Once installed, withDraft's finally releases the handle even if
+           allocating the callback array or running the callback throws. */
+        jlong address = (jlong)(intptr_t)draft;
+        (*env)->SetLongArrayRegion(env, slot, 0, 1, &address);
+        if ((*env)->ExceptionCheck(env)) {
+            safevote_draft_free_v1(draft);
+            safevote_free_v1(out);
+            return NULL;
         }
-        if (!result || (*env)->ExceptionCheck(env)) safevote_draft_free_v1(draft);
     }
-    return result;
+    return reply(env, status, out, len);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SyntheticDraft_beginNative(

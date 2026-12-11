@@ -216,10 +216,14 @@ class SafeVote:
     def _call(self, operation, *args) -> bytes:
         output = c.c_void_p()
         size = c.c_size_t()
-        status = operation(*args, c.byref(output), c.byref(size))
-        if status:
-            raise ValueError(f"SafeVote ABI status {status}")
+        # ctypes can raise (for example, on Ctrl-C) after the native call
+        # fills the initially null output slot but before returning its status.
+        status = None
         try:
+            status = operation(*args, c.byref(output), c.byref(size))
+            if status:
+                raise ValueError(f"SafeVote ABI status {status}")
             return c.string_at(output, size.value)
         finally:
-            self._lib.safevote_free_v1(output)
+            if not status and output.value:
+                self._lib.safevote_free_v1(output)

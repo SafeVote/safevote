@@ -126,9 +126,36 @@ static int attach(void) {
     return SAFEVOTE_RESPONSE;
 }
 
+static void clear_bytes(void *data, size_t length) {
+    volatile uint8_t *bytes = data;
+    for (size_t i = 0; i < length; ++i) bytes[i] = 0;
+}
+
+/* One owned reference. A returned value may still share storage with a
+   session, another thread or a constant. Never change that storage. */
+static void release_private_bytes(lean_obj_arg bytes) {
+    if (lean_is_exclusive(bytes)) clear_bytes(lean_sarray_cptr(bytes), lean_sarray_size(bytes));
+    lean_dec_ref(bytes);
+}
+
+/* Both response paths use the same length-free public deallocator. Keep
+   the size private and preserve malloc alignment for the returned bytes. */
+union reply_header {
+    size_t length;
+    max_align_t alignment;
+};
+
+static uint8_t *allocate_reply(size_t len) {
+    if (len > SIZE_MAX - sizeof(union reply_header)) return NULL;
+    union reply_header *header = malloc(sizeof *header + len);
+    if (!header) return NULL;
+    header->length = len;
+    return (uint8_t *)(header + 1);
+}
+
 static int copy_reply(lean_obj_arg text, uint8_t **response, size_t *response_len) {
     size_t len = lean_string_size(text) - 1;
-    uint8_t *copy = malloc(len);
+    uint8_t *copy = allocate_reply(len);
     if (!copy) {
         lean_dec_ref(text);
         return SAFEVOTE_ALLOCATION;
@@ -231,9 +258,7 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         lean_object *reply = operation == CHECK_PENDING_PAIR
             ? safevote_lean_pending_pair_v1(mode, bytes)
             : safevote_lean_pending_v1(mode, bytes);
-        volatile uint8_t *private_bytes = lean_sarray_cptr(bytes);
-        for (size_t i = 0; i < length; ++i) private_bytes[i] = 0;
-        lean_dec(bytes);
+        release_private_bytes(bytes);
         if (operation == CHECK_PENDING_PAIR)
             return copy_bounded_reply(reply, SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1,
                                       response, response_len);
@@ -489,6 +514,23 @@ static lean_obj_res draft_bytes(const uint8_t *data, size_t len) {
     return bytes;
 }
 
+/* The exported Lean operation consumes one reference. Retain the other
+   until it returns so we can clear the input copy if it is ours alone. */
+static lean_obj_res private_input(const uint8_t *data, size_t len) {
+    lean_object *bytes = draft_bytes(data, len);
+    lean_inc_ref(bytes);
+    return bytes;
+}
+
+/* The review bytes are borrowed from the pair. Take a separate reference
+   and release the pair before checking for exclusive ownership. */
+static void release_review(lean_obj_arg pair) {
+    lean_object *bytes = lean_ctor_get(pair, 0);
+    lean_inc_ref(bytes);
+    lean_dec_ref(pair);
+    release_private_bytes(bytes);
+}
+
 static int draft_outputs(uint8_t **response, size_t *response_len) {
     if (response) *response = NULL;
     if (response_len) *response_len = 0;
@@ -497,7 +539,7 @@ static int draft_outputs(uint8_t **response, size_t *response_len) {
 
 static int draft_reply(b_lean_obj_arg bytes, uint8_t **response, size_t *response_len) {
     size_t len = lean_sarray_size(bytes);
-    uint8_t *copy = malloc(len);
+    uint8_t *copy = allocate_reply(len);
     if (!copy) return SAFEVOTE_ALLOCATION;
     memcpy(copy, lean_sarray_cptr(bytes), len);
     *response = copy;
@@ -531,12 +573,15 @@ int safevote_draft_present_v1(const uint8_t *definition_pin, size_t definition_p
     if (status != SAFEVOTE_RESPONSE) return status;
     status = attach();
     if (status != SAFEVOTE_RESPONSE) return status;
+    lean_object *voter = private_input(handle, handle_len);
+    lean_object *current = private_input(credential, credential_len);
     lean_object *reply = safevote_lean_draft_present_v1(
         draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
-        draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
-        draft_bytes(evidence, evidence_len));
+        voter, current, draft_bytes(evidence, evidence_len));
+    release_private_bytes(voter);
+    release_private_bytes(current);
     status = draft_reply(reply, response, response_len);
-    lean_dec_ref(reply);
+    release_private_bytes(reply);
     return status;
 }
 
@@ -562,16 +607,19 @@ static int draft_replay(int reissue,
     if (status != SAFEVOTE_RESPONSE) return status;
     lean_object *pin = draft_bytes(definition_pin, definition_pin_len);
     lean_object *code = draft_bytes(election_code, election_code_len);
-    lean_object *voter = draft_bytes(handle, handle_len);
-    lean_object *current = draft_bytes(credential, credential_len);
+    lean_object *voter = private_input(handle, handle_len);
+    lean_object *current = private_input(credential, credential_len);
+    lean_object *next = reissue ? private_input(replacement, replacement_len) : NULL;
     lean_object *before = draft_bytes(evidence, evidence_len);
     lean_object *after = draft_bytes(next_evidence, next_evidence_len);
     lean_object *reply = reissue
-        ? safevote_lean_draft_reissue_v1(pin, code, voter, current, before, after,
-                                         draft_bytes(replacement, replacement_len))
+        ? safevote_lean_draft_reissue_v1(pin, code, voter, current, before, after, next)
         : safevote_lean_draft_refresh_v1(pin, code, voter, current, before, after);
+    release_private_bytes(voter);
+    release_private_bytes(current);
+    if (next) release_private_bytes(next);
     status = draft_reply(reply, response, response_len);
-    lean_dec_ref(reply);
+    release_private_bytes(reply);
     return status;
 }
 
@@ -621,16 +669,23 @@ static int draft_prepare(draft_prepare_fn *prepare,
     if (choices_len > SAFEVOTE_DRAFT_MAX_CHOICES_BYTES_V1) return SAFEVOTE_TOO_LARGE;
     status = attach();
     if (status != SAFEVOTE_RESPONSE) return status;
+    lean_object *voter = private_input(handle, handle_len);
+    lean_object *current = private_input(credential, credential_len);
+    lean_object *entropy = private_input(seed, seed_len);
+    lean_object *marks = private_input(choices, choices_len);
     lean_object *pair = prepare(
         draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
-        draft_bytes(handle, handle_len), draft_bytes(credential, credential_len),
-        draft_bytes(seed, seed_len), draft_bytes(choices, choices_len), draft_bytes(evidence, evidence_len));
+        voter, current, entropy, marks, draft_bytes(evidence, evidence_len));
+    release_private_bytes(voter);
+    release_private_bytes(current);
+    release_private_bytes(entropy);
+    release_private_bytes(marks);
     lean_object *option = lean_ctor_get(pair, 1);
     safevote_draft_v1 *owned = NULL;
     if (!lean_is_scalar(option)) {
         owned = malloc(sizeof *owned);
         if (!owned) {
-            lean_dec_ref(pair);
+            release_review(pair);
             return SAFEVOTE_ALLOCATION;
         }
     }
@@ -640,10 +695,11 @@ static int draft_prepare(draft_prepare_fn *prepare,
         lean_inc(owned->token);
         lean_mark_mt(owned->token);
         *draft = owned;
-    } else {
+    } else if (owned) {
+        clear_bytes(owned, sizeof *owned);
         free(owned);
     }
-    lean_dec_ref(pair);
+    release_review(pair);
     return status;
 }
 
@@ -687,7 +743,7 @@ static int draft_cancel(safevote_draft_v1 *draft, int status,
     lean_inc(draft->token);
     lean_object *reply = safevote_lean_draft_cancel_v1(draft->token);
     if (status == SAFEVOTE_RESPONSE) status = draft_reply(reply, response, response_len);
-    lean_dec_ref(reply);
+    release_private_bytes(reply);
     if (temporary) lean_finalize_thread();
     return status;
 }
@@ -717,12 +773,14 @@ int safevote_draft_finish_v1(safevote_draft_v1 *draft,
     int status = attach();
     if (status != SAFEVOTE_RESPONSE) return draft_cancel(draft, status, response, response_len);
 
+    lean_object *proof = private_input(signature, signature_len);
     lean_inc(draft->token);
     lean_object *reply = safevote_lean_draft_finish_v1(draft->token,
         draft_bytes(definition_pin, definition_pin_len), draft_bytes(election_code, election_code_len),
-        draft_bytes(evidence, evidence_len), draft_bytes(signature, signature_len));
+        draft_bytes(evidence, evidence_len), proof);
+    release_private_bytes(proof);
     status = draft_reply(reply, response, response_len);
-    lean_dec_ref(reply);
+    release_private_bytes(reply);
     return status;
 }
 
@@ -732,9 +790,13 @@ void safevote_draft_free_v1(safevote_draft_v1 *draft) {
     if (temporary) lean_initialize_thread();
     lean_dec(draft->token);
     if (temporary) lean_finalize_thread();
+    clear_bytes(draft, sizeof *draft);
     free(draft);
 }
 
 void safevote_free_v1(uint8_t *response) {
-    free(response);
+    if (!response) return;
+    union reply_header *header = (union reply_header *)response - 1;
+    clear_bytes(header, sizeof *header + header->length);
+    free(header);
 }
