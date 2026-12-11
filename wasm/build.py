@@ -334,28 +334,30 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
                 raise SystemExit(f"Installed browser notice mismatch: {name}")
     source_dir = "wasm"
     if kind == "choices":
-        run("lake", "build", "SafeVote.Format2.DraftChoices")
         module, driver, source_dir = "BenchmarkChoiceNames", "benchmark-choices.c", "tests"
         target, exports = work / "choices.wasm", []
     elif kind == "draft":
-        run("lake", "build", "SafeVote.Format2.PrivateDraft")
         module, driver = "BrowserDraft", "draft.c"
         target, exports = work / "draft.wasm", ["draft_present", "draft_refresh", "draft_reissue", "draft_begin", "draft_select", "draft_finish", "draft_cancel", "draft_size"]
     elif kind == "format2":
-        run("lake", "build", "SafeVote.Format2.Recorded", "SafeVote.Format2.TallyReport", "SafeVote.Format2.Disposition", "SafeVote.Format2.DefinitionReport", "SafeVote.Format2.AdmissionReport", "SafeVote.Format2.OpeningReport", "SafeVote.Format2.ObserverHistory", "SafeVote.Format2.Pending", "SafeVote.Format2.AmendedCanvass", "SafeVote.Format2.AmendedTally", "SafeVote.Format2.AmendedAgreement", "SafeVote.Format2.AgreementReport", "SafeVote.Format2.Review")
         module, driver = "BrowserFormat2", "format2.c"
         target, exports = work / "format2.wasm", ["check_cbor", "verify_proof", "verify_checkpoint", "verify_receipt", "verify_recorded", "verify_extension", "verify_tally", "verify_disposition", "verify_agreement", "verify_definition", "verify_amended_ballot", "verify_admissions", "verify_opening", "verify_observer_history", "verify_observer_approval", "assess_observer_history", "check_pending", "check_pending_pair", "verify_amended_canvass", "verify_amended_tally", "verify_amended_agreement", "verify_agreement_report", "verify_amended_agreement_report", "verify_review"]
     else:
         module, driver = "BrowserCbor", "cbor.c"
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]
-        run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote-diagnostics")
+        run("lake", "build", "safevote-diagnostics")
     # The verifier parity suite also checks the CBOR and log batch corpora.
     if kind == "format2" and (compare or benchmark) and not measure_only:
         run("lake", "build", "safevote", "safevote-diagnostics")
     elif profile_tally:
         run("lake", "build", "safevote")
     adapter = work / (module + ".c")
-    run("lake", "env", "lean", "-R", source_dir, "-c", adapter, Path(source_dir) / f"{module}.lean")
+    # Lake builds the adapter’s actual imports, including on an empty checkout.
+    entry = Path(source_dir) / f"{module}.lean"
+    output("lake", "lean", entry, "--", "--deps")
+    # The C driver links initialize_BrowserFormat2 (or the corresponding entry).
+    # Compile with an explicit module root so its initializer has that exact name.
+    run("lake", "env", "lean", "-R", source_dir, "-c", adapter, entry)
 
     inc = work / "include"
     (inc / "lean").mkdir(parents=True)
