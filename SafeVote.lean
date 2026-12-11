@@ -94,6 +94,7 @@ import SafeVote.Format2.PrivateDraft
 import SafeVote.Format2.DraftMemory
 import SafeVote.Format2.DraftFits
 import SafeVote.Format2.DraftSelectionBinding
+import SafeVote.Format2.DraftConsumption
 import SafeVote.Format2.PresentedMarks
 import SafeVote.Format2.ChoiceBounds
 import SafeVote.Format2.ChoiceWork

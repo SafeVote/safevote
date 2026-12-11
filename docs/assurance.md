@@ -149,7 +149,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,141 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 111 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,142 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 112 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -752,8 +752,15 @@ and completion succeeds, the same binding holds through the worker reply.
 from a successful modeled finish route. The digest check cannot establish
 what appeared on the voter’s screen.
 
-The runtime still has to return the right draft for the token, and the
-host has to deliver the complete bytes. The [browser test](../wasm/test-draft.ts)
+[`StoredReview.swap_exact`](../SafeVote/Format2/DraftConsumption.lean)
+identifies the cell allocated for this review. Taking the review means
+that swapping in an empty value returned the original draft. Both finish
+and cancel leave the state produced by that swap, even if completion
+fails. If the next swap sees an empty cell, either operation on the same
+token returns `refuse session.consumed`.
+
+The runtime must implement the atomic swap and serialize aliases. The
+host must deliver the complete bytes. The [browser test](../wasm/test-draft.ts)
 opens two different choices at once, transfers the first review’s buffers
 and submits the same signature to both workers. With the witness signatures
 reordered, the first returns the expected signed ballot byte for byte.
