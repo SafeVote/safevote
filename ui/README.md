@@ -82,7 +82,21 @@ arm64 Mac. Both used Temurin 17, Gradle 8.10.2, SDK 35 and build-tools
 (SHA-256 `3d9f32f434d27f245f920324e86c58604e19c696a9f3d4c8b911d72a1672e201`).
 The 15-entry APKs matched byte for byte (4,116,467 bytes, SHA-256
 `27cb9dc020ceaf1af7fe2dcde215b80fd3a299362c259769f40277348b5bdd55`).
-Building the web page independently on two machines remains open.
+
+**Regenerating the page.** Two more clean runs used the unmodified
+`make android-unsigned-apk` target at `ac520a8` with the release patch
+and at `a743da5`. Both ran all 46 tasks, including web page generation
+and release lint. They used separate source directories, offline npm
+installs, Maven repositories and Gradle homes on the same Mac. Both
+used the same prebuilt Wasm modules.
+
+| Artifact | Bytes | SHA-256 for both runs |
+| --- | ---: | --- |
+| Practice page | 7,019,991 | `15fcdbdca6a999dff9e0bf4924faf7c0af8327f1dc73111a8ce8261b304502b1` |
+| Unsigned APK | 4,125,023 | `4631c47e1cd8b057d52db0bdb4c67e4319b7a7b6d852e30fb33a4eef45113efa` |
+
+Repeat from one pinned commit on two independent machines, rebuilding
+the Wasm modules from source on each.
 
 ## Check opening evidence
 
