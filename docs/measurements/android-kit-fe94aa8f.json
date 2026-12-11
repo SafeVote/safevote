@@ -1,0 +1,33 @@
+{
+  "sourceCommit": "fe94aa8f97679689158c230b9b01e491a11d9b1adf9a5042f029b6edd8d46d14",
+  "packagingWorkerCommit": "7e20c2f47fd4ad05fe5843bf0835a59e3fe8a39e3d539772b3a2c17c44f43be6",
+  "platform": "macOS 27.2.1 arm64",
+  "kitInventorySha256": "7addef13f6fa82c9c2a94b3e9a5081712cf028b7cfe125f0bd605ddc656f64b0",
+  "command": "python3 -IB scripts/release-kit.py reproduce KIT --digest DIGEST --output BUILD",
+  "builds": [
+    {
+      "directory": "first",
+      "manifestSha256": "cfe7514aa7bb5ceb5bc3e509784439fd7bc6174aef898378ecfde8a886830816",
+      "manifestFileCount": 44,
+      "gradleTasksExecuted": 46,
+      "gradleBuildDuration": "1m 38s",
+      "unsignedApkBytes": 4152015,
+      "unsignedApkSha256": "699a5a4a412650ab6aa0dcaae1c0986570c3de3fbd8eae6d63b21e0495d518bd",
+      "apkEntries": 15,
+      "embeddedPageBytes": 7120722,
+      "embeddedPageSha256": "c19c160b1810400423b481555ee250d9d15c80a9d4bc79b3ffaf7abafd9186c3"
+    },
+    {
+      "directory": "second/deeper",
+      "manifestSha256": "cfe7514aa7bb5ceb5bc3e509784439fd7bc6174aef898378ecfde8a886830816",
+      "manifestFileCount": 44,
+      "gradleTasksExecuted": 46,
+      "gradleBuildDuration": "1m 6s",
+      "unsignedApkBytes": 4152015,
+      "unsignedApkSha256": "699a5a4a412650ab6aa0dcaae1c0986570c3de3fbd8eae6d63b21e0495d518bd",
+      "apkEntries": 15,
+      "embeddedPageBytes": 7120722,
+      "embeddedPageSha256": "c19c160b1810400423b481555ee250d9d15c80a9d4bc79b3ffaf7abafd9186c3"
+    }
+  ]
+}

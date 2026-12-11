@@ -94,7 +94,7 @@ At revision `e975d20c`, the macOS arm64 replay restored GNU gzip 1.15 and GNU ta
 | GNU gzip 1.15 | `95608e29108fcd17b2c1a1ae7066ef79b8797d6207230d436ff7254e8296382a` |
 | GNU tar 1.35 | `9b4091e88784781156446fca687e09514d4462ac64ba94c574e2a08d417cf78c` |
 
-A fresh kit without the archive-tool profile also passed the normal offline `release-kit.py build` on that revision. It verified both receipts and produced a 44-file release manifest with SHA-256 `237c852f408b34f9ff6f0d4f8f6a3c787a4c7317e1ee2d8c143769d86be1884f`.
+Two fresh kits on that revision passed the normal offline `release-kit.py build`, one with the archive-tool profile and one without it. Both verified the two receipts and produced the same 44-file release manifest with SHA-256 `237c852f408b34f9ff6f0d4f8f6a3c787a4c7317e1ee2d8c143769d86be1884f`.
 
 ### Veil bootstrap
 
@@ -155,6 +155,8 @@ python3 -IB scripts/release-kit.py create "$KIT"
 ```
 
 After reviewing and transferring the kit, run `release-kit.py build` or `reproduce` as below. Core compilation uses its ordinary network-denied worker. Each Android assembly gets a clean home, Gradle cache, SDK and JDK. The [packaging worker](../scripts/kit_android_host.py) permits loopback sockets for Gradle and denies other network traffic. It verifies the Gradle distribution against the retained ZIP, builds the unsigned release with lint and inspects its embedded ballot page. A two-build rehearsal compares the complete unsigned APKs in `first/source/ui/kotlin/build/outputs/apk/release/` and `second/deeper/source/ui/kotlin/build/outputs/apk/release/`. The profile uses the host operating system, Python, Make and unzip. It uses the shared [archive bootstrap](#bootstrap-tar-and-gzip) when selected and the host tar otherwise. Keep the retained SDK archives and their license records under the organization’s distribution controls.
+
+The [macOS arm64 rehearsal](measurements/android-kit-fe94aa8f.json) used one collected kit and two clean output directories. Each build compiled the native verifier and both Wasm modules from source. Each then ran all 46 Gradle release tasks, including lint, with a fresh SDK, JDK and cache. The 44-file core and web manifests matched. The two unsigned APKs matched byte for byte at 4,152,015 bytes and SHA-256 `699a5a4a412650ab6aa0dcaae1c0986570c3de3fbd8eae6d63b21e0495d518bd`. Both contained the regenerated ballot page. Signing and installation on a device have separate checks.
 
 ### Android inputs
 

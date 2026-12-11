@@ -41,7 +41,7 @@ xcrun simctl launch booted org.safevote.practice
 
 On first use, `make android-deps` downloads about 315 MB into `build/android-maven/`. Both APK targets call it for you. [The inventory](kotlin/maven.sha256) pins every plugin, library and metadata file. For Maven Central artifacts the [collector](../scripts/android_maven.py) tries [Google’s mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror) first. A digest mismatch stops collection. Gradle verifies the complete directory before loading plugins and resolves dependencies offline. A changed inventory needs a fresh directory. Move the old one aside before collecting again.
 
-To build from a separately retained Maven copy, run `python3 -IB scripts/android_maven.py stage /path/to/maven build/android-maven` before the first build. The SDK, JDK, Gradle and inputs for `make wasm-practice` must also be available. The [Android workflow](../.github/workflows/android.yml) prepares the page before launching Gradle with an empty home.
+To build from a separately retained Maven copy, run `python3 -IB scripts/android_maven.py stage /path/to/maven build/android-maven` before the first build. The [Apple silicon release kit](../docs/release-kit.md#assemble-android-from-the-kit-on-apple-silicon) can restore the JDK, SDK, Gradle, Maven and Wasm build inputs for two offline APK builds. The [Android workflow](../.github/workflows/android.yml) prepares the page before launching Gradle with an empty home.
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge. For this offline walkthrough, keep SwiftUI and the Android activity as thin shells. The page already shares the controls, accessibility labels and session transitions. Another cross-platform widget toolkit would duplicate that surface and would still need platform-specific navigation and background handling.
 
@@ -203,8 +203,7 @@ Without it, they use the local SDK without comparing its inventory. The
 `platforms/android-35` and `build-tools/35.0.0`, including package metadata,
 file hashes and executable flags. It ignores installation paths and timestamps.
 Compare the JSON files to locate changes. This checks agreement with a
-reviewed installation. It does not authenticate the original download,
-retain SDK files in the release kit or cover the JDK and other host tools.
+reviewed SDK installation. The [release-kit profile](../docs/release-kit.md#assemble-android-from-the-kit-on-apple-silicon) retains the original SDK and JDK archives for offline assembly.
 
 ### Check the Android JDK inputs
 
