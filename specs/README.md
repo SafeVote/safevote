@@ -1490,12 +1490,15 @@ The other three writer transfer scenarios run in Quint only. Separate PostgreSQL
 
 ## Generated files
 
-[tla/witness.tla](tla/witness.tla) is the generated TLA+ module for the `witness` instance. It uses Apalache’s `Variants` and `Apalache` modules and type annotations. To regenerate it with Java 17 or later, run
+[tla/witness.tla](tla/witness.tla) is the generated TLA+ module for the `witness` instance. It uses Apalache’s `Variants` and `Apalache` modules and type annotations. The export job verifies the Apalache 0.62.4 and Temurin 21 runtime archives against their SHA-256 pins. It runs locked Quint in a fresh Linux network namespace with only private loopback available, compares the exact module bytes, and saves the generated file as the `tla` artifact. The three Veil jobs run separately. [Exhaustive workflow](../.github/workflows/models.yml)
+
+On macOS arm64, Quint 0.35.0 with Apalache 0.62.4, Temurin 21.0.13.1+2 and Node 24.24.0 reproduced all 18,343 bytes of the checked-in module. Its SHA-256 was `73b741db330a10abf3c0510052c822080c6bc72bf322ba477825789a7e73fa43`. That run used a macOS sandbox restricted to loopback.
+
+To repeat the comparison on macOS arm64, run from the repository root with the pinned Node on your path. This local command uses the host’s loopback interface.
 
 ```sh
-cd specs
-npx quint compile --target tlaplus witness.qnt --main witness | awk '/^-+ MODULE /{on=1} on' > tla/witness.tla
-rm -rf _apalache-out
+make specs/node_modules/.safevote-stamp
+trial=$(mktemp -d)
+python3 -IB .github/scripts/model-export.py fetch "$trial/tools"
+python3 -IB .github/scripts/model-export.py compare "$trial/tools" "$trial/witness.tla" "$(command -v node)"
 ```
-
-The [exhaustive workflow](../.github/workflows/models.yml) regenerates the module, compares it with the committed copy and saves it as the `tla` artifact.
