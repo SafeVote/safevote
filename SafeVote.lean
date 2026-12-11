@@ -42,6 +42,7 @@ import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse
 import SafeVote.Format2.WitnessedResponse
 import SafeVote.Format2.SubmissionReadback
+import SafeVote.Format2.AdmissionReadback
 import SafeVote.Format2.SubmissionExact
 import SafeVote.Format2.AdmissionExact
 import SafeVote.Format2.AmendedCanvassExact

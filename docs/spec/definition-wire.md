@@ -70,6 +70,11 @@ arrays from the root, starting at zero. An insertion or deletion can move
 many slots. An extra subtree contributes one path. The reader caps reports
 at 8,192 paths across the packet and 16 MiB of UTF-8.
 
+The [recorder’s SVD1 round trip](../../SafeVote/Format2/DefinitionReadback.lean)
+requires the total byte bound and at most 64 prior drafts, 4,096 log
+entries, 256 ceremony items and 64 changes. Under those bounds the reader
+returns the exact input, including every framed byte string.
+
 ## Recording packet
 
 Start with one length-prefixed field containing the entire SVD1 packet.

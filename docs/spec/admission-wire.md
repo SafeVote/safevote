@@ -45,6 +45,12 @@ and `refuse limits.exceeded` above it.
 See the [fixture writer](../../tests/amended-fixture.ts) and the
 [bounded Lean reader](../../SafeVote/Format2/AdmissionWire.lean).
 
+[`Recording.read_encode`](../../SafeVote/Format2/AdmissionReadback.lean)
+proves that a bounded SVA1 input reads back exactly when the raw rows
+match the nested SVD1 log. It checks both per-ballot and aggregate part
+limits. Indexed replacement bodies return to the original row positions.
+Signature and policy checks follow parsing.
+
 ## Interpretation
 
 The verifier checks the checkpoint, ceremony, lock, complete roll, original

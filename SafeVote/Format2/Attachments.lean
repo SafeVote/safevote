@@ -78,4 +78,56 @@ theorem attach_ok {entries : List Bytes} {changes : List Change} {rows : List Ro
   simp only [List.reverse_nil, List.nil_append] at eq
   exact eq.symm ▸ And.intro raw payloads
 
+theorem extract_length (rows : List Row) : (extract rows).length ≤ rows.length := by
+  unfold extract
+  exact Nat.le_trans (List.length_filterMap_le _ _) (by simp)
+
+private theorem extract_cons (a : Row) (rows : List Row) (i : Nat) :
+    extract (a :: rows) i = put i a.replacement (extract rows (i + 1)) := by
+  cases h : a.replacement <;> simp [extract, put, h]
+
+theorem extract_position {rows : List Row} {i : Nat} {c : Change} (h : c ∈ extract rows i) :
+    i ≤ c.1 ∧ c.1 < i + rows.length := by
+  induction rows generalizing i with
+  | nil => simp [extract] at h
+  | cons a rows ih =>
+    rw [extract_cons] at h
+    simp only [List.length_cons]
+    cases e : a.replacement with
+    | none =>
+      rw [e] at h
+      have := ih (i := i + 1) h
+      omega
+    | some p =>
+      rw [e, put, List.mem_cons] at h
+      rcases h with rfl | h
+      · simp
+      · have := ih h
+        omega
+
+private theorem scan_extract (rows : List Row) (i : Nat) (acc : List Row) :
+    scan i acc (rows.map Row.raw) (extract rows i) = .ok (acc.reverse ++ rows) := by
+  induction rows generalizing i acc with
+  | nil => simp [scan, extract]
+  | cons a rows ih =>
+    have next (payload : Option (Bytes × Bytes)) (cs : List Change)
+        (later : ∀ c ∈ cs, i < c.1) :
+        takeAt i (put i payload cs) = some ⟨(payload, cs), rfl⟩ := by
+      cases payload with
+      | some p => simp [put, takeAt]
+      | none =>
+        cases cs with
+        | nil => rfl
+        | cons c cs =>
+          have lt := later c (by simp)
+          simp [put, takeAt, show ¬c.1 < i by omega, show c.1 ≠ i by omega]
+    rw [List.map_cons, scan, extract_cons, next _ _ (fun _ h => (extract_position h).1)]
+    simpa using ih (i + 1) (a :: acc)
+
+/-- Extracting the indexed bodies and merging them with the original raw log
+    recovers every row, including rows with no attachment. -/
+theorem attach_extract (rows : List Row) :
+    attach (rows.map Row.raw) (extract rows) = .ok rows := by
+  simpa [attach] using scan_extract rows 0 []
+
 end SafeVote.Format2.Attachments

@@ -32,7 +32,7 @@ private def put (out field : Bytes) : Bytes := out ++ fixed 4 field.size ++ fiel
 private def pair (out : Bytes) (fields : Bytes × Bytes) : Bytes :=
   put (put out fields.1) fields.2
 
-private def encodeRules (x : DefinitionWire.Input) : Bytes :=
+def encodeRules (x : DefinitionWire.Input) : Bytes :=
   let counts := [x.prior.length, x.entries.length, x.ceremony.length, x.changes.length]
   let head := counts.foldl (fun out n => out ++ fixed 4 n) "SVD1".toUTF8
   let fields := [x.locked, x.head, x.lock, x.note] ++ x.prior ++ x.entries ++ x.ceremony
