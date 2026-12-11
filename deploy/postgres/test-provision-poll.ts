@@ -209,7 +209,7 @@ try {
     /custody-unsupported/,
   );
   assert.equal((await app.query("SELECT FROM sv_format2.journal")).rowCount, 0);
-  // These deliberately tiny bytes exercise the SQL contract in isolation.
+  // These synthetic bytes exercise the SQL contract in isolation.
   // SQL cannot authenticate a vote or the independent ledger's choice.
   await assert.rejects(app.query(save, [...key, ...first]), /custody-mismatch/);
   await assert.rejects(app.query("UPDATE sv_format2.frozen SET close_id=NULL"), { code: "42501" });
@@ -281,19 +281,50 @@ try {
   );
   await app.query(save, [...key, ...first]);
   await assert.rejects(app.query(bind, [...key, digest]), /custody-mismatch/);
-  for (const bad of [
-    first,
-    ["tally", ack, ack],
-    ["voting", ack, Buffer.alloc(0)],
-    ["voting", Buffer.alloc(1049601), ack],
-    ["voting", ack, Buffer.alloc(1114120)],
-  ])
-    await assert.rejects(app.query(save, [...key, ...bad]), /custody-mismatch/);
-  await app.query(save, [...key, ...second]);
-  await assert.rejects(app.query(save, [...key, ...second]), /custody-mismatch/);
+  const third = ["canvass", Buffer.alloc(1049600, 5), Buffer.alloc(1114119, 6)];
+  const fourth = ["close-witness", Buffer.alloc(1342, 7), Buffer.alloc(1048576, 8)];
+  const refuse = async (...args: unknown[]) => {
+    await assert.rejects(app.query(save, [...key, ...args]), /custody-mismatch/);
+  };
+  await refuse(...first);
+  await refuse("tally", ack, ack);
+  await refuse("canvass", ack, ack);
+  await refuse("close-witness", ack, ack);
+  for (const [stage, requestBytes, responseBytes, entry] of [
+    ["voting", 1049600, 1114119, second],
+    ["canvass", 1049600, 1114119, third],
+    ["close-witness", 1342, 1048576, fourth],
+  ] as const) {
+    await refuse(stage, Buffer.alloc(0), ack);
+    await refuse(stage, ack, Buffer.alloc(0));
+    await refuse(stage, Buffer.alloc(requestBytes + 1), ack);
+    await refuse(stage, ack, Buffer.alloc(responseBytes + 1));
+    if (stage === "canvass") {
+      await refuse("close-witness", ack, ack);
+      // A restored journal with the right number of rows can still have
+      // a gap, a substituted stage or a malformed earlier response.
+      await admin.query("UPDATE sv_format2.journal SET stage='counts' WHERE stage='voting'");
+      await refuse(stage, ack, ack);
+      await admin.query("UPDATE sv_format2.journal SET stage='voting' WHERE stage='counts'");
+      await admin.query(
+        "UPDATE sv_format2.journal SET response=decode('00','hex') WHERE stage='freeze'",
+      );
+      await refuse(stage, ack, ack);
+      await admin.query(
+        "UPDATE sv_format2.journal SET response=decode('01','hex') WHERE stage='freeze'",
+      );
+    }
+    await app.query(save, [...key, ...entry]);
+    await refuse(stage, ack, ack);
+  }
+  await refuse("guardians", ack, ack);
   assert.deepEqual(
     (await app.query("SELECT stage,request,response FROM sv_format2.journal ORDER BY stage")).rows,
-    [first, second].map(([stage, request, response]) => ({ stage, request, response })),
+    [third, fourth, first, second].map(([stage, request, response]) => ({
+      stage,
+      request,
+      response,
+    })),
   );
   await assert.rejects(app.query("UPDATE sv_format2.election SET custody='ordinary'"), {
     code: "42501",

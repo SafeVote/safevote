@@ -158,6 +158,14 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const canvassSafety = [
+  "exactRequest",
+  "beforeWinner",
+  "validChain",
+  "currentRows",
+  "revalidated",
+  "completeClose",
+];
 const bindingSafety = [
   "immutableChoice",
   "intentBeforeCommit",
@@ -194,6 +202,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "guarded-canvass",
+    step: "step",
+    holds: canvassSafety,
+    simulate: ["guardedCanvass", 1000, 30],
+    enumerate: ["guardedCanvass"],
+  },
+  {
+    file: "guarded-canvass",
+    step: "stepRival",
+    holds: without(canvassSafety, "exactRequest"),
+    reaches: ["wrongVotingRow", "wrongCanvassRow"],
+    enumerate: ["guardedCanvass"],
+  },
+  {
+    file: "guarded-canvass",
+    step: "stepCached",
+    holds: without(canvassSafety, "revalidated"),
+    reaches: ["lostRace", "uncheckedRetry"],
+    enumerate: ["guardedCanvass"],
+  },
+  {
+    file: "guarded-canvass",
+    step: "stepSkip",
+    holds: without(canvassSafety, "currentRows"),
+    reaches: ["absentCanvass"],
+    enumerate: ["guardedCanvass"],
+  },
+  {
+    file: "guarded-canvass",
+    step: "stepEarly",
+    holds: without(canvassSafety, "completeClose"),
+    reaches: ["prematureClose"],
+    enumerate: ["guardedCanvass"],
+  },
   {
     file: "close-binding",
     step: "step",
@@ -719,6 +762,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["guarded-canvass", "guardedCanvass"],
   ["close-binding", "closeBinding"],
   ["guarded-close", "guardedClose"],
   ["guarded-freeze", "guardedFreeze"],
@@ -742,6 +786,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "guarded-canvass",
   "close-binding",
   "guarded-close",
   "guarded-freeze",

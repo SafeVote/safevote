@@ -22,22 +22,27 @@ export interface Journal<S extends string = string> {
   readonly save: (stage: S, request: Buffer, response: Buffer) => Promise<Uint8Array>;
 }
 
-export type VotingStage = "freeze" | "voting";
+export type SigningStage = "voting" | "canvass" | "close-witness";
+export type VotingStage = "freeze" | SigningStage;
 export type Mode = "rehearsal" | "external";
 
 /** read must reserve an absent request before returning undefined. The
- * signing guards receive that same framed voting request. validated sees
+ * signing guards receive the same framed request and stage. validated sees
  * only a checked winner, including one returned by read, and must confirm
- * both durable copies before the next stage or unsigned statement escapes. */
+ * both durable copies before the next stage or return to the caller. */
 export interface VotingJournal extends Journal<VotingStage> {
-  beforeSigning(request: Buffer): Promise<void>;
-  afterSigning(request: Buffer): Promise<void>;
+  beforeSigning(request: Buffer, stage: SigningStage): Promise<void>;
+  afterSigning(request: Buffer, stage: SigningStage): Promise<void>;
   validated(stage: VotingStage, request: Buffer, response: Buffer): Promise<void>;
 }
 
 const packet = 16 * 1024 * 1024;
 const header = 1024 * 1024;
-type Stage = VotingStage | "canvass" | "close-witness" | "guardians" | "counts" | "count-witness";
+type Stage = VotingStage | "guardians" | "counts" | "count-witness";
+
+function guardedSigner(stage: Stage): stage is SigningStage {
+  return stage === "voting" || stage === "canvass" || stage === "close-witness";
+}
 
 function copy(data: Uint8Array, max = packet): Buffer {
   if (!(data instanceof Uint8Array) || !data.length || data.length > max)
@@ -63,16 +68,16 @@ function steps<S extends Stage>(journal: Journal<S>, context: Buffer, hooks?: Vo
       winner = copy(stored);
       checked = await validate(winner);
     } else {
-      if (hooks && stage === "voting") await hooks.beforeSigning(key());
+      if (hooks && guardedSigner(stage)) await hooks.beforeSigning(key(), stage);
       const candidate = copy(await issue());
-      if (hooks && stage === "voting") await hooks.afterSigning(key());
+      if (hooks && guardedSigner(stage)) await hooks.afterSigning(key(), stage);
       // No candidate may be chosen before validation. A concurrent winner
       // determines the next statement, even when our own reply was valid.
       checked = await validate(candidate);
       winner = copy(await journal.save(stage, key(), copy(candidate)));
       if (!winner.equals(candidate)) checked = await validate(winner);
     }
-    if (hooks && (stage === "freeze" || stage === "voting"))
+    if (hooks && (stage === "freeze" || guardedSigner(stage)))
       await hooks.validated(stage, key(), copy(winner));
     return checked;
   };
@@ -191,32 +196,24 @@ export async function prepareCanvass(
   return (await votingStages(pins, frozen, mode, voting, journal, journal)).second;
 }
 
-/** Resume from the first missing response. The literal rehearsal option
- * uses only the public test exponents, never as fallback for an external
- * guardian failure. An already complete journal requires no signing keys. */
-export async function finalize(
+async function closeStages(
   pins: Pins,
   frozen: Head & { history: Uint8Array },
-  ops: Operators,
-  journal: Journal,
-  guardians: Guardians | "rehearsal",
-): Promise<Outcome> {
-  // A two-stage journal requires its signing and acknowledgement hooks.
-  // Refuse untyped callers before the first read can reserve a request.
-  if ("beforeSigning" in journal || "afterSigning" in journal || "validated" in journal)
-    throw Error("custody-unsupported");
-  const { voting, canvass, count, witness } = ops;
-  if (guardians !== "rehearsal" && typeof guardians !== "function")
-    throw Error("invalid-guardians");
-  const mode = guardians === "rehearsal" ? "rehearsal" : "external";
+  mode: Mode,
+  ops: Pick<Operators, "voting" | "canvass" | "witness">,
+  journal: Journal<VotingStage>,
+  hooks?: VotingJournal,
+) {
+  const { voting, canvass, witness } = ops;
   const { trusted, history, context, vote, second } = await votingStages(
     pins,
     frozen,
     mode,
     voting,
     journal,
+    hooks,
   );
-  const step = steps(journal, context);
+  const step = steps(journal, context, hooks);
   const { end, closeText } = await step(
     "canvass",
     second,
@@ -233,6 +230,47 @@ export async function finalize(
     () => witness(copy(closeText)),
     (note) => checkClose(trusted, history, vote, end, note),
   );
+  return { trusted, context, closed };
+}
+
+/** Stop at the Lean-checked SVT1 after acknowledging the winning close
+ * checkpoint. No guardian or count operation is available through this port. */
+export async function prepareClosed(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  mode: Mode,
+  ops: Pick<Operators, "voting" | "canvass" | "witness">,
+  journal: VotingJournal,
+): Promise<Buffer> {
+  return (await closeStages(pins, frozen, mode, ops, journal, journal)).closed;
+}
+
+/** Resume from the first missing response. The literal rehearsal option
+ * uses only the public test exponents, never as fallback for an external
+ * guardian failure. An already complete journal requires no signing keys. */
+export async function finalize(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  ops: Operators,
+  journal: Journal,
+  guardians: Guardians | "rehearsal",
+): Promise<Outcome> {
+  // A guarded journal requires its signing and acknowledgement hooks.
+  // Refuse untyped callers before the first read can reserve a request.
+  if ("beforeSigning" in journal || "afterSigning" in journal || "validated" in journal)
+    throw Error("custody-unsupported");
+  const { voting, canvass, count, witness } = ops;
+  if (guardians !== "rehearsal" && typeof guardians !== "function")
+    throw Error("invalid-guardians");
+  const mode = guardians === "rehearsal" ? "rehearsal" : "external";
+  const { trusted, context, closed } = await closeStages(
+    pins,
+    frozen,
+    mode,
+    { voting, canvass, witness },
+    journal,
+  );
+  const step = steps(journal, context);
 
   // The guardian request is derived from exactly this verified SVT1, including
   // the chosen checkpoint note. The rehearsal has deterministic public proofs.

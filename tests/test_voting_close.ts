@@ -1,8 +1,10 @@
-// Exercise the first two finalization steps with real Lean checks and a
-// controllable journal. No canvass signer or later stage is available.
+// Exercise both guarded stopping points with real Lean checks, randomized
+// signatures and a controllable journal. No count or guardian port is needed.
 import assert from "node:assert/strict";
 import {
+  checkClose,
   prepareCanvassClose,
+  proposeClose,
   prepareVotingClose,
   type SignedRow,
 } from "../remote/format2/close.ts";
@@ -10,6 +12,7 @@ import {
   closeContext,
   finalize,
   prepareCanvass,
+  prepareClosed,
   type VotingJournal,
   type VotingStage,
 } from "../remote/format2/finalize.ts";
@@ -40,17 +43,13 @@ const context = frame(
 assert.deepEqual(closeContext(pins, frozen, "external"), context);
 assert.notDeepEqual(closeContext(pins, frozen, "rehearsal"), context);
 function request(stage: VotingStage) {
-  return Buffer.concat([
-    context,
-    frame(Buffer.from(stage)),
-    frame(stage === "freeze" ? history : statement),
-  ]);
+  return Buffer.concat([context, frame(Buffer.from(stage)), frame(inputs[stage])]);
 }
 function response(row: SignedRow) {
   return Buffer.concat([frame(row.entry), frame(row.body)]);
 }
 
-// A journal with only the first two stages must never enter the ordinary
+// A guarded close journal must never enter the ordinary
 // seven-stage workflow, even if freeze already has a committed response.
 function unexpected(): never {
   throw Error("unexpected-call");
@@ -69,7 +68,7 @@ const disabled = {
   witness: unexpected,
 };
 await assert.rejects(
-  // @ts-expect-error A voting journal cannot serve later finalization stages.
+  // @ts-expect-error A close journal cannot serve counting stages.
   finalize(pins, frozen, disabled, guarded, "rehearsal"),
   { message: "custody-unsupported" },
 );
@@ -91,13 +90,38 @@ const rival = await operators.voting(statement);
 const next = await prepareCanvassClose(pins, history, rival);
 assert.notDeepEqual(next, await prepareCanvassClose(pins, history, candidate));
 
+// Each retained winner can differ from our own valid randomized reply.
+// In particular the witness must see the checkpoint for the winning canvass.
+const end = await operators.canvass(next);
+const competing = await operators.canvass(next);
+const checkpoint = await proposeClose(pins, history, rival, end);
+assert.notDeepEqual(checkpoint, await proposeClose(pins, history, rival, competing));
+const note = Buffer.from(await operators.witness(checkpoint));
+const otherNote = Buffer.from(await operators.witness(checkpoint));
+const closed = await checkClose(pins, history, rival, end, note);
+assert.notDeepEqual(closed, await checkClose(pins, history, rival, end, otherNote));
+const inputs = { freeze: history, voting: statement, canvass: next, "close-witness": checkpoint };
+const replies = {
+  freeze: Buffer.of(1),
+  voting: response(candidate),
+  canvass: response(competing),
+  "close-witness": otherNote,
+};
 const saved = new Map<VotingStage, Buffer>();
 const events: string[] = [];
 function check(stage: VotingStage, key: Buffer) {
   assert.deepEqual(key, request(stage));
   key.fill(0); // No hook may change a later comparison or signer input.
 }
-function run(options: { stop?: string; sign?: SignedRow; winner?: Buffer } = {}) {
+function run(
+  options: {
+    stop?: string;
+    sign?: SignedRow;
+    winner?: Buffer;
+    finish?: boolean;
+    badWitness?: boolean;
+  } = {},
+) {
   events.length = 0;
   function visit(name: string) {
     events.push(name);
@@ -109,19 +133,25 @@ function run(options: { stop?: string; sign?: SignedRow; winner?: Buffer } = {})
       visit("read-" + stage);
       return saved.get(stage);
     },
-    async beforeSigning(key) {
-      check("voting", key);
-      visit("before");
+    async beforeSigning(key, stage) {
+      check(stage, key);
+      visit("before-" + stage);
     },
-    async afterSigning(key) {
-      check("voting", key);
-      visit("after");
+    async afterSigning(key, stage) {
+      check(stage, key);
+      visit("after-" + stage);
     },
     async save(stage, key, bytes) {
       check(stage, key);
       visit("save-" + stage);
-      assert.deepEqual(bytes, stage === "freeze" ? Buffer.of(1) : response(candidate));
-      const winner = stage === "voting" && options.winner ? options.winner : Buffer.from(bytes);
+      assert.deepEqual(bytes, replies[stage]);
+      const overrides = {
+        freeze: undefined,
+        voting: options.winner,
+        canvass: response(end),
+        "close-witness": note,
+      };
+      const winner = Buffer.from(overrides[stage] ?? bytes);
       saved.set(stage, winner);
       bytes.fill(0);
       return winner;
@@ -133,15 +163,31 @@ function run(options: { stop?: string; sign?: SignedRow; winner?: Buffer } = {})
       bytes.fill(0);
     },
   };
-  return prepareCanvass(
+  function voting(message: Buffer) {
+    assert.deepEqual(message, statement);
+    visit("sign-voting");
+    message.fill(0);
+    return options.sign ?? candidate;
+  }
+  if (!options.finish) return prepareCanvass(pins, frozen, "external", voting, journal);
+  return prepareClosed(
     pins,
     frozen,
     "external",
-    (message) => {
-      assert.deepEqual(message, statement);
-      visit("sign");
-      message.fill(0);
-      return options.sign ?? candidate;
+    {
+      voting,
+      canvass(message) {
+        assert.deepEqual(message, next);
+        visit("sign-canvass");
+        message.fill(0);
+        return competing;
+      },
+      witness(message) {
+        assert.deepEqual(message, checkpoint);
+        visit("sign-close-witness");
+        message.fill(0);
+        return options.badWitness ? Buffer.of(0) : otherNote;
+      },
     },
     journal,
   );
@@ -150,10 +196,10 @@ function run(options: { stop?: string; sign?: SignedRow; winner?: Buffer } = {})
 await assert.rejects(run({ stop: "validated-freeze" }), /stopped-validated-freeze/);
 assert.deepEqual(events, ["read-freeze", "save-freeze", "validated-freeze"]);
 const reads = ["read-freeze", "validated-freeze", "read-voting"];
-await assert.rejects(run({ stop: "before" }), /stopped-before/);
-assert.deepEqual(events, [...reads, "before"]);
-const signed = [...reads, "before", "sign", "after"];
-await assert.rejects(run({ stop: "after" }), /stopped-after/);
+await assert.rejects(run({ stop: "before-voting" }), /stopped-before/);
+assert.deepEqual(events, [...reads, "before-voting"]);
+const signed = [...reads, "before-voting", "sign-voting", "after-voting"];
+await assert.rejects(run({ stop: "after-voting" }), /stopped-after/);
 assert.deepEqual(events, signed);
 await assert.rejects(run({ sign: invalid }), /close.quorum/);
 assert.deepEqual(events, signed);
@@ -173,7 +219,38 @@ await assert.rejects(run({ stop: "validated-voting" }), /stopped-validated-votin
 assert.deepEqual(events, [...reads, "validated-voting"]);
 assert.deepEqual(await run(), next);
 assert.deepEqual(events, [...reads, "validated-voting"]);
+// Start at the saved voting row. Every read hit is checked and acknowledged
+// again, and any interruption at a signing guard prevents a later save.
+const finish = (stop?: string) => run(stop ? { finish: true, stop } : { finish: true });
+const acknowledged = [...reads, "validated-voting"];
+for (const stage of ["canvass", "close-witness"] as const) {
+  const prefix = [...acknowledged, "read-" + stage, "before-" + stage];
+  await assert.rejects(finish("before-" + stage), { message: "stopped-before-" + stage });
+  assert.deepEqual(events, prefix);
+  const attempted = [...prefix, "sign-" + stage, "after-" + stage];
+  await assert.rejects(finish("after-" + stage), { message: "stopped-after-" + stage });
+  assert.deepEqual(events, attempted);
+  if (stage === "close-witness") {
+    await assert.rejects(run({ finish: true, badWitness: true }), /log.checkpoint/);
+    assert.deepEqual(events, attempted);
+  }
+  assert(!saved.has(stage));
+  await assert.rejects(finish("validated-" + stage), { message: "stopped-validated-" + stage });
+  assert.deepEqual(events, [...attempted, "save-" + stage, "validated-" + stage]);
+  assert.deepEqual(saved.get(stage), stage === "canvass" ? response(end) : note);
+  acknowledged.push("read-" + stage, "validated-" + stage);
+}
+assert.deepEqual(await finish(), closed);
+assert.deepEqual(events, acknowledged);
+saved.set("close-witness", Buffer.of(0));
+await assert.rejects(finish(), /log.checkpoint/);
+assert.deepEqual(events, acknowledged.slice(0, -1));
+saved.set("canvass", Buffer.of(0));
+await assert.rejects(finish(), /journal-corrupt/);
+assert.deepEqual(events, acknowledged.slice(0, -3));
 saved.set("freeze", Buffer.of(0));
 await assert.rejects(run(), /journal-corrupt/);
 assert.deepEqual(events, ["read-freeze"]);
-console.log("Voting close guarded signer calls and revalidated the winning row before canvass.");
+console.log(
+  "Guarded close rechecked winning signatures through the witnessed SVT1 before release.",
+);

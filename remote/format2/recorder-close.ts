@@ -4,13 +4,14 @@
 import { createHash } from "node:crypto";
 import {
   checkClosePrimary,
+  emptyClosePrimary,
   type ClosePair,
   type ClosePrimary,
   type CloseStage,
 } from "./close-custody.ts";
 import { guardedVotingJournal, type ClosePrimaryStore, type Ledger } from "./close-dispatch.ts";
 import type { CustodyBinding } from "./custody-dispatch.ts";
-import { prepareCanvass, type Mode } from "./finalize.ts";
+import { prepareCanvass, prepareClosed, type Mode } from "./finalize.ts";
 import type { Operators } from "./operator.ts";
 import type { CloseBinding, Persistence, RetainClock, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
@@ -19,6 +20,12 @@ import { guardFreeze } from "./reservation-custody.ts";
 
 export interface RecorderClose {
   bindClose(expected: Head, ledger: Ledger): Promise<void>;
+  prepareClosed(
+    expected: Head,
+    ledger: Ledger,
+    mode: Mode,
+    ops: Pick<Operators, "voting" | "canvass" | "witness">,
+  ): Promise<Buffer>;
   prepareCanvass(
     expected: Head,
     ledger: Ledger,
@@ -133,7 +140,7 @@ export function recorderClose(
           if (!tx.bindClose) throw Error("custody-unsupported");
           const initial = ledger.snapshot();
           match(initial.serial === 0);
-          checkClosePrimary(initial, authority.snapshot(), { freeze: null, voting: null });
+          checkClosePrimary(initial, authority.snapshot(), emptyClosePrimary());
           pin(binding, false);
           match(bindingStatus() === "intent");
           await tx.bindClose(binding);
@@ -199,6 +206,12 @@ export function recorderClose(
   return {
     async bindClose(expected, ledger) {
       await (await session(expected, ledger)).bind();
+    },
+    async prepareClosed(expected, ledger, mode, ops) {
+      const { voting, canvass, witness } = ops;
+      const { primary, frozen } = await session(expected, ledger);
+      const journal = guardedVotingJournal(primary, authority, ledger);
+      return prepareClosed(pins, frozen, mode, { voting, canvass, witness }, journal);
     },
     async prepareCanvass(expected, ledger, mode, voting) {
       const { primary, frozen } = await session(expected, ledger);

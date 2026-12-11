@@ -11,9 +11,10 @@ import {
   type CustodyBinding,
 } from "./custody-dispatch.ts";
 import {
-  freezeRequestLimit,
-  votingRequestLimit,
-  votingResponseLimit,
+  closeStages,
+  emptyClosePrimary,
+  requestLimit,
+  responseLimit,
   type ClosePair,
   type CloseStage,
   type ClosePrimary,
@@ -186,30 +187,32 @@ function closeAccess(
     };
   }
 
-  // Filter in SQLite before transferring bytes, then account for every row.
-  // Even a well-formed later close stage is outside this two-stage rehearsal.
+  // Filter in SQLite before transferring bytes. Account for every row and
+  // require the append-only journal to be a prefix of the shared stage order.
   const count = statement<{ n: number }>(db, "SELECT count(*) AS n FROM journal");
+  const bounds = closeStages.flatMap((stage) => [stage, requestLimit(stage), responseLimit(stage)]);
+  const allowed = closeStages
+    .map(() => "(stage=? AND length(request) BETWEEN 1 AND ? AND length(response) BETWEEN 1 AND ?)")
+    .join(" OR ");
   const rows = statement<{ stage: CloseStage; request: Uint8Array; response: Uint8Array }>(
     db,
     `SELECT stage,request,response FROM journal
-       WHERE election=1 AND typeof(request)='blob' AND typeof(response)='blob' AND (
-         (stage='freeze' AND length(request) BETWEEN 1 AND ${freezeRequestLimit} AND response=x'01')
-         OR (stage='voting' AND length(request) BETWEEN 1 AND ${votingRequestLimit}
-           AND length(response) BETWEEN 1 AND ${votingResponseLimit}))`,
+       WHERE election=1 AND typeof(request)='blob' AND typeof(response)='blob'
+         AND (stage<>'freeze' OR response=x'01') AND (${allowed})
+       ORDER BY rowid`,
   );
   function read(b: CloseBinding, writing = false): ClosePrimary {
     const { fields, acknowledged } = boundary(b);
     match((!writing || acknowledged) && !!pinned.get(...fields));
     const n = count.get()?.n;
-    match(n !== undefined && n <= 2);
-    const found = rows.all();
+    match(n !== undefined && n <= closeStages.length);
+    const found = rows.all(...bounds);
     match(found.length === n);
-    const result: ClosePrimary = { freeze: null, voting: null };
-    for (const { stage, request, response } of found) {
-      match(!result[stage]);
+    const result = emptyClosePrimary();
+    for (const [i, { stage, request, response }] of found.entries()) {
+      match(stage === closeStages[i]);
       result[stage] = { request: Buffer.from(request), response: Buffer.from(response) };
     }
-    match(!result.voting || !!result.freeze);
     return result;
   }
   return {
@@ -225,26 +228,20 @@ function closeAccess(
     },
     async saveClose(binding, stage, pair) {
       const expected = read(binding, true);
-      match((stage === "freeze" || stage === "voting") && !expected[stage]);
-      match(stage === "freeze" || !!expected.freeze);
+      const nextStage = closeStages.find((name) => !expected[name]);
+      match(nextStage !== undefined && stage === nextStage);
       const { request, response } = pair;
       match(Buffer.isBuffer(request) && Buffer.isBuffer(response));
-      match(
-        request.length > 0 &&
-          request.length <= (stage === "freeze" ? freezeRequestLimit : votingRequestLimit),
-      );
-      match(
-        stage === "freeze"
-          ? response.length === 1 && response[0] === 1
-          : response.length > 0 && response.length <= votingResponseLimit,
-      );
+      match(request.length > 0 && request.length <= requestLimit(stage));
+      match(response.length > 0 && response.length <= responseLimit(stage));
+      match(stage !== "freeze" || response[0] === 1);
       match(
         db.prepare("INSERT INTO journal VALUES(1,?,?,?)").run(stage, request, response).changes ===
           1,
       );
       expected[stage] = pair;
       const saved = read(binding, true);
-      match(same(expected.freeze, saved.freeze) && same(expected.voting, saved.voting));
+      match(closeStages.every((name) => same(expected[name], saved[name])));
     },
   };
 }

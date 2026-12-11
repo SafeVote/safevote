@@ -1,31 +1,37 @@
-// Experimental custody of the freeze sentinel and first voting signature.
+// Experimental custody from the freeze sentinel through the close witness.
 // The controller authenticates the frozen history and exact stage requests
 // in Lean. It supplies only verified responses, including on every retry.
 // Persist each transition atomically against the entire prior state.
 import type { Head, Pins } from "./recording.ts";
 import { guardFreeze, initialCustody, type CustodyState } from "./reservation-custody.ts";
 
-export type CloseStage = "freeze" | "voting";
+export const closeStages: readonly ["freeze", "voting", "canvass", "close-witness"] = Object.freeze(
+  ["freeze", "voting", "canvass", "close-witness"],
+);
+export type CloseStage = (typeof closeStages)[number];
 export interface CloseSlot {
   request: Buffer;
   response: Buffer | null;
   acknowledged: boolean;
 }
-export interface CloseState {
+export interface CloseState extends Record<CloseStage, CloseSlot | null> {
   pins: Pins;
   writer: string;
   head: Head;
   serial: number;
-  freeze: CloseSlot | null;
-  voting: CloseSlot | null;
 }
 export interface ClosePair {
   request: Buffer;
   response: Buffer;
 }
-export interface ClosePrimary {
-  freeze: ClosePair | null;
-  voting: ClosePair | null;
+export type ClosePrimary = Record<CloseStage, ClosePair | null>;
+
+function emptySlots(): Record<CloseStage, null> {
+  return { freeze: null, voting: null, canvass: null, "close-witness": null };
+}
+
+export function emptyClosePrimary(): ClosePrimary {
+  return emptySlots();
 }
 export type CloseAction =
   | { kind: "begin"; stage: CloseStage; request: Buffer }
@@ -43,14 +49,24 @@ function valid(ok: boolean): asserts ok {
 function match(ok: boolean): asserts ok {
   if (!ok) throw Error("custody-mismatch");
 }
+export function requestLimit(stage: CloseStage): number {
+  valid(closeStages.includes(stage));
+  if (stage === "freeze") return freezeRequestLimit;
+  return stage === "close-witness" ? 318 + 1024 : votingRequestLimit;
+}
+export function responseLimit(stage: CloseStage): number {
+  valid(closeStages.includes(stage));
+  if (stage === "freeze") return 1;
+  return stage === "close-witness" ? 1024 * 1024 : votingResponseLimit;
+}
 function request(stage: CloseStage, bytes: Buffer): Buffer {
-  const limit = stage === "freeze" ? freezeRequestLimit : votingRequestLimit;
+  const limit = requestLimit(stage);
   valid(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= limit);
   return Buffer.from(bytes);
 }
 function response(stage: CloseStage, bytes: Buffer): Buffer {
-  valid(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= votingResponseLimit);
-  if (stage === "freeze") valid(bytes.length === 1 && bytes[0] === 1);
+  valid(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= responseLimit(stage));
+  if (stage === "freeze") valid(bytes[0] === 1);
   return Buffer.from(bytes);
 }
 function slot(stage: CloseStage, value: CloseSlot | null): CloseSlot | null {
@@ -71,19 +87,23 @@ function phase(value: CloseSlot | null) {
 export function copyClose(state: CloseState): CloseState {
   valid(!!state);
   const { pins, writer, head } = initialCustody(state.pins, state.writer, state.head);
-  const freeze = slot("freeze", state.freeze);
-  const voting = slot("voting", state.voting);
-  valid(!voting || freeze?.acknowledged === true);
-  const serial = phase(freeze) + phase(voting);
-  valid(state.serial === serial);
-  return { pins, writer, head, serial, freeze, voting };
+  const copy: CloseState = { pins, writer, head, serial: 0, ...emptySlots() };
+  for (const [index, stage] of closeStages.entries()) {
+    const saved = slot(stage, state[stage]);
+    // Each predecessor needs all three transitions before a successor begins.
+    valid(!saved || copy.serial === 3 * index);
+    copy[stage] = saved;
+    copy.serial += phase(saved);
+  }
+  valid(state.serial === copy.serial);
+  return copy;
 }
 
 export function initialClose(custody: CustodyState): CloseState {
   valid(!!custody);
   const { pins, writer, head } = custody;
   guardFreeze(custody, pins, writer, head, "frozen");
-  return copyClose({ pins, writer, head, serial: 0, freeze: null, voting: null });
+  return copyClose({ pins, writer, head, serial: 0, ...emptySlots() });
 }
 
 function sameSlot(a: CloseSlot | null, b: CloseSlot | null) {
@@ -105,8 +125,7 @@ export function sameClose(a: CloseState, b: CloseState): boolean {
     x.head.size === y.head.size &&
     x.head.root === y.head.root &&
     x.serial === y.serial &&
-    sameSlot(x.freeze, y.freeze) &&
-    sameSlot(x.voting, y.voting)
+    closeStages.every((stage) => sameSlot(x[stage], y[stage]))
   );
 }
 
@@ -116,7 +135,34 @@ function active(state: CloseState, custody: CustodyState) {
   return current;
 }
 
-/** Check both primary slots under the writer lock. Only a retained,
+function primaryShape(primary: ClosePrimary) {
+  valid(
+    !!primary &&
+      Object.keys(primary).length === closeStages.length &&
+      closeStages.every((stage) => Object.hasOwn(primary, stage)),
+  );
+}
+
+/** A primary can only hold a prefix of the ordered close stages. */
+export function copyClosePrimary(primary: ClosePrimary): ClosePrimary {
+  primaryShape(primary);
+  const copy = emptyClosePrimary();
+  let gap = false;
+  for (const stage of closeStages) {
+    const row = primary[stage];
+    if (row === null) gap = true;
+    else {
+      valid(!gap && !!row);
+      copy[stage] = {
+        request: request(stage, row.request),
+        response: response(stage, row.response),
+      };
+    }
+  }
+  return copy;
+}
+
+/** Check all primary slots under the writer lock. Only a retained,
  * unacknowledged winner may still be absent from the primary. */
 export function checkClosePrimary(
   state: CloseState,
@@ -124,13 +170,8 @@ export function checkClosePrimary(
   primary: ClosePrimary,
 ): void {
   const current = active(state, custody);
-  valid(
-    !!primary &&
-      Object.keys(primary).length === 2 &&
-      Object.hasOwn(primary, "freeze") &&
-      Object.hasOwn(primary, "voting"),
-  );
-  for (const stage of ["freeze", "voting"] as const) {
+  primaryShape(primary);
+  for (const stage of closeStages) {
     const saved = current[stage];
     const row = primary[stage];
     if (row === null) {
@@ -146,20 +187,36 @@ export function checkClosePrimary(
   }
 }
 
-function votingIntent(state: CloseState, custody: CustodyState, bytes: Buffer): CloseSlot {
-  const { voting } = active(state, custody);
-  match(!!voting && voting.request.equals(request("voting", bytes)));
-  return voting;
+function signingIntent(
+  state: CloseState,
+  custody: CustodyState,
+  bytes: Buffer,
+  stage: CloseStage,
+): CloseSlot {
+  valid(closeStages.includes(stage) && stage !== "freeze");
+  const saved = active(state, custody)[stage];
+  match(!!saved && saved.request.equals(request(stage, bytes)));
+  return saved;
 }
 
-/** Recheck immediately before asking for a new voting signature. */
-export function guardCloseSigning(state: CloseState, custody: CustodyState, bytes: Buffer): void {
-  match(votingIntent(state, custody, bytes).response === null);
+/** Recheck immediately before requesting a new signature. */
+export function guardCloseSigning(
+  state: CloseState,
+  custody: CustodyState,
+  bytes: Buffer,
+  stage: CloseStage = "voting",
+): void {
+  match(signingIntent(state, custody, bytes, stage).response === null);
 }
 
 /** An in-flight signer can finish after another reply has already won. */
-export function guardCloseCandidate(state: CloseState, custody: CustodyState, bytes: Buffer): void {
-  votingIntent(state, custody, bytes);
+export function guardCloseCandidate(
+  state: CloseState,
+  custody: CustodyState,
+  bytes: Buffer,
+  stage: CloseStage = "voting",
+): void {
+  signingIntent(state, custody, bytes, stage);
 }
 
 /** Begin before signing. Retain a verified response before primary insertion.
@@ -173,14 +230,14 @@ export function advanceClose(
   const next = active(state, custody);
   valid(!!action);
   const { kind, stage } = action;
-  valid(stage === "freeze" || stage === "voting");
+  valid(closeStages.includes(stage));
   valid(kind === "begin" || kind === "retain" || kind === "acknowledge");
   const bytes = request(stage, action.request);
-  match(stage === "freeze" || next.freeze?.acknowledged === true);
   const saved = next[stage];
   if (saved) match(saved.request.equals(bytes));
   if (kind === "begin") {
     if (saved) return next;
+    match(next.serial === 3 * closeStages.indexOf(stage));
     next[stage] = { request: bytes, response: null, acknowledged: false };
   } else {
     match(!!saved);

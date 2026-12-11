@@ -11,11 +11,11 @@ import {
   type CustodyBinding,
 } from "../../remote/format2/custody-dispatch.ts";
 import {
-  freezeRequestLimit,
-  votingRequestLimit,
-  votingResponseLimit,
+  closeStages,
+  emptyClosePrimary,
+  requestLimit,
+  responseLimit,
   type ClosePair,
-  type ClosePrimary,
   type CloseStage,
 } from "../../remote/format2/close-custody.ts";
 import type {
@@ -284,38 +284,39 @@ function operations(
       },
       async closeRows(binding: CloseBinding) {
         await boundKey(binding);
-        // Never filter away an unexpected stage. A third row is enough to
-        // reject the journal. Bound both blobs before transferring them.
+        // Preserve unknown stages and bound both blobs before transfer.
+        // Reading one additional row detects an overlong journal.
         const { rows } = await client.query<Row>(
           `SELECT stage,
-             CASE WHEN octet_length(request) BETWEEN 1 AND
-               CASE stage WHEN 'freeze' THEN $3::integer WHEN 'voting' THEN $4::integer END
-               THEN request END AS request,
-             CASE WHEN (stage='freeze' AND response=decode('01','hex'))
-                    OR (stage='voting' AND octet_length(response) BETWEEN 1 AND $5)
-               THEN response END AS response
-           FROM sv_format2.journal WHERE ${scope} LIMIT 3`,
+             CASE WHEN octet_length(request) BETWEEN 1 AND max_request THEN request END AS request,
+             CASE WHEN octet_length(response) BETWEEN 1 AND max_response
+                    AND (stage<>'freeze' OR response=decode('01','hex')) THEN response END AS response
+           FROM sv_format2.journal
+           LEFT JOIN unnest($3::text[], $4::integer[], $5::integer[]) WITH ORDINALITY
+             AS limits(stage,max_request,max_response,position) USING (stage)
+           WHERE ${scope} ORDER BY position LIMIT $6`,
           [
             pins.definition,
             pins.election,
-            freezeRequestLimit,
-            votingRequestLimit,
-            votingResponseLimit,
+            closeStages,
+            closeStages.map(requestLimit),
+            closeStages.map(responseLimit),
+            closeStages.length + 1,
           ],
         );
-        const result: ClosePrimary = { freeze: null, voting: null };
-        for (const row of rows) {
-          const { stage, request, response } = row;
+        const result = emptyClosePrimary();
+        for (const [index, row] of rows.entries()) {
+          const stage = closeStages[index];
+          const { request, response } = row;
           if (
-            (stage !== "freeze" && stage !== "voting") ||
-            result[stage] ||
+            !stage ||
+            row["stage"] !== stage ||
             !Buffer.isBuffer(request) ||
             !Buffer.isBuffer(response)
           )
             throw Error("custody-mismatch");
           result[stage] = { request, response };
         }
-        if (result.voting && !result.freeze) throw Error("custody-mismatch");
         return result;
       },
       async saveClose(binding: CloseBinding, stage: CloseStage, pair: ClosePair) {
@@ -372,7 +373,8 @@ async function checkCloseSupport(client: PoolClient) {
   // Direct guarded pools bypass connectPollStore. Check the close capability
   // before the caller can write independent binding intent on an old schema.
   const result = await client.query<{ supported: boolean | null }>(
-    `SELECT has_function_privilege(to_regprocedure('sv_format2.bind_guarded(text,text,integer,text,text,text,text)'), 'EXECUTE')
+    `SELECT to_regprocedure('sv_format2.guarded_close_stages()') IS NOT NULL
+       AND has_function_privilege(to_regprocedure('sv_format2.bind_guarded(text,text,integer,text,text,text,text)'), 'EXECUTE')
        AND has_function_privilege(to_regprocedure('sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea)'), 'EXECUTE')
        AND (SELECT count(*)=2 FROM pg_catalog.pg_attribute
             WHERE attrelid='sv_format2.frozen'::regclass AND attname IN ('close_id','history_digest')

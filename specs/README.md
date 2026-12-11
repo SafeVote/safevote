@@ -28,6 +28,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-freeze.qnt](guarded-freeze.qnt) | [Extending custody through freeze](#extending-custody-through-freeze) to the first permitted close-signing request | One writer, one freeze target and at most one new ballot. The independent journal and retained copy survive a primary restore. |
 | [close-binding.qnt](close-binding.qnt) | [Binding one close ledger](#binding-one-close-ledger) to a frozen recorder before signing | One writer and two competing ledger identities at the same frozen head. The independent authority survives primary rollback. |
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
+| [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -54,6 +55,7 @@ Each file describes its assumptions. The models include the following failures.
 | guardedFreeze | A reservation can win the race to freeze. Either independent store can become unavailable. The writer can be fenced or lose its transaction, and an older primary can return at the same head. |
 | closeBinding | A rival ledger can be offered, a writer can lose its transaction or be fenced, and a same-head backup can lack the binding before or after acknowledgment. |
 | guardedClose | A writer can stop after a request, a signature or a write. The primary can lose a row or hold a different valid response. An outage, a fence or a missing freeze can interrupt the signer. |
+| guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -249,6 +251,20 @@ The model starts after an acknowledged freeze. The first journal stage, `freeze`
 
 Run `node specs/check.ts guarded-close` for thirteen scenarios and simulation, then `node specs/check.ts verify guarded-close` for four relations and five [expected violations](#expected-violations). The model assumes serialized authority writes, an effective fence and an independent check of response validity. The two valid signatures and an invalid reply stand in for actual cryptography. It ends before canvass signing and makes no claim about key custody, progress or rollback of the authority itself.
 
+### Releasing a verified close
+
+Suppose a canvass signer returns row `A`, but another caller has already saved a valid row `B`. The witness must see the checkpoint built with `B`. The [canvass model](guarded-canvass.qnt) checks this handoff in [finalization](../remote/format2/finalize.ts) through the return of the verified close.
+
+The independent authority has already chosen voting row `X` or `Y`. With `X`, the canvass request is `CX`. If `B` wins, the next request is `WXB`. These labels stand for the exact framed requests derived from the frozen history and winning rows. The [close verifier](../remote/format2/close.ts) checks the witness note against that same history and both rows.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `exactRequest`, `beforeWinner` | Release only the saved request for this chain. Once a response wins, retry with those bytes without signing again. |
+| `validChain`, `revalidated` | Check the chosen response before installing it. A different winner or a restart requires a fresh check. |
+| `currentRows`, `completeClose` | Missing acknowledged predecessors stop work. Release the verified close only after the exact witness note is present in both stores and acknowledged. |
+
+Run `node specs/check.ts guarded-canvass` for twelve scenarios and simulation, then `node specs/check.ts verify guarded-canvass` for five relations and six [expected violations](#expected-violations). The model holds the writer, freeze, binding and guardian mode fixed. It assumes the authority survives primary loss and treats matching bytes and successful verification as exact. It ends before guardian requests and tallying.
+
 ### Format 2 primary loss
 
 Suppose the last retained history is `H` and voting appears open. The database disappears. Did it reserve the next slot for ballot `A` before it stopped? The [primary loss model](primary-loss.qnt) shows why the retained copy alone cannot answer.
@@ -380,7 +396,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All twenty-two files typecheck. The 168 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All twenty-three files typecheck. The 180 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 12 for guarded canvass, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -400,6 +416,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `guardedFreeze` | `step` | 1000 | 30 | 8 |
 | `closeBinding` | `step` | 1000 | 30 | 6 |
 | `guardedClose` | `step` | 1000 | 30 | 7 |
+| `guardedCanvass` | `step` | 1000 | 30 | 6 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -412,7 +429,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, guarded canvass, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -450,6 +467,11 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `guardedClose` | `stepNoIntent` | 419 | All except `exactIntent` |
 | `guardedClose` | `stepTrustReply` | 430 | All except `verifiedWinner` |
 | `guardedClose` | `stepHeadOnly` | 378 | All except `linkedCanvass` |
+| `guardedCanvass` | `step` | 829 | All 6 |
+| `guardedCanvass` | `stepRival` | 839 | All except `exactRequest` |
+| `guardedCanvass` | `stepCached` | 889 | All except `revalidated` |
+| `guardedCanvass` | `stepSkip` | 839 | All except `currentRows` |
+| `guardedCanvass` | `stepEarly` | 837 | All except `completeClose` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -507,6 +529,10 @@ These are searched for, and the check fails if one is not found.
 | Signers require the exact durable request | `stepNoIntent` of guardedClose | `missingIntent` releases a request before it is saved. `rivalRelease` releases a different request despite an existing intent. |
 | The authority validates a reply before retaining it | `stepTrustReply` of guardedClose | `badWinner` stores an invalid voting response. The subsequent independent check still blocks installation. |
 | Advancement compares the full acknowledged response | `stepHeadOnly` of guardedClose | `lostWinner` advances after primary rollback. `substitutedWinner` advances with a different valid signature in the primary. |
+| Bind downstream requests to the winning rows | `stepRival` of guardedCanvass | `wrongVotingRow` asks for a canvass signature on the losing voting row. `wrongCanvassRow` asks the witness to cover the losing canvass row. |
+| Recheck the exact winner | `stepCached` of guardedCanvass | `lostRace` installs a different winner using the local candidate’s check. `uncheckedRetry` installs a response after restart without checking it again. |
+| Confirm every acknowledged predecessor | `stepSkip` of guardedCanvass | `absentCanvass` sends a witness request after the primary loses its acknowledged canvass row. |
+| Wait for witness acknowledgment | `stepEarly` of guardedCanvass | `prematureClose` releases the verified close after the primary write but before the independent acknowledgment. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
@@ -574,7 +600,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 67 exhaustive checks and 52 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 72 exhaustive checks and 58 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 
@@ -622,6 +648,8 @@ The [guarded freeze replay](mbt/guarded-freeze.ts) compares 53 states across eig
 The [close binding replay](mbt/close-binding.ts) compares 56 states from eight traces through the [recorder](../remote/format2/recorder-close.ts). Lean verifies the history. SQLite holds the frozen prefix and reservation authority. The primary and two close ledgers are symbolic. The recorder rejects rebinding after rollback, acknowledgment from a stale read, ledger substitution and use by a fenced writer. The interruption trace stops at the second restart because the recorder has no separate acknowledgment call. The successful retry reaches the first close-ledger write and stops before signing. Run `node specs/mbt/close-binding.ts` to repeat the comparison.
 
 The [guarded close replay](mbt/guarded-close.ts) compares 125 states across eleven traces with the SQLite close ledger. It reopens the ledger after lost replies, restores the chosen bytes only before acknowledgment and checks a delayed reply after fencing. The guards reject four unsafe steps, including release without the exact intent and advancement with a lost or substituted primary winner. The primary, frozen authority and response verification are symbolic. The outage and unchecked-response controls remain in Quint.
+
+The [canvass replay](mbt/guarded-canvass.ts) compares 43 states across three traces with `prepareClosed`, Lean, a SQLite close ledger and fresh test signatures. In the successful trace, a competing caller wins both rows and the witness note. After a lost witness reply, the replay reopens the ledger and checks the exact verified close against the winning rows and note. Losing an acknowledged canvass row stops a retry. Dropping the final acknowledgment blocks the early release allowed by the weaker model. The primary and frozen reservation are simulated, and callbacks control the races. Run `node specs/mbt/guarded-canvass.ts` to repeat it.
 
 The [PostgreSQL writer transfer replay](../deploy/postgres/test-transfer-traces.ts) checks the ten states of `pendingSignerTest`. The first writer reserves a ballot and waits for a witness. After transfer the successor refuses a competing credential change and resumes the reserved ballot. The former writer’s witness reply arrives first but cannot commit. Two valid orderings of the signatures distinguish the writers’ replies. The test checks the successor’s commit, retention and exact retry separately.
 

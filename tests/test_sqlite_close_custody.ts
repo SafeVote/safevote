@@ -7,6 +7,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -17,6 +18,8 @@ import { DatabaseSync } from "node:sqlite";
 import { parentPort, Worker } from "node:worker_threads";
 import {
   initialClose,
+  requestLimit,
+  responseLimit,
   type CloseAction,
   type CloseState,
 } from "../remote/format2/close-custody.ts";
@@ -94,6 +97,12 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   const id = first.id;
   const initial = initialClose(frozen);
   try {
+    const schema = new DatabaseSync(path, { readOnly: true });
+    try {
+      assert.equal(schema.prepare("PRAGMA user_version").get()?.["user_version"], 2);
+    } finally {
+      schema.close();
+    }
     assert.match(id, /^[0-9a-f]{64}$/);
     assert.equal(first.reservationId, authority.id);
     assert.equal(statSync(path).mode & 0o077, 0);
@@ -125,17 +134,36 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   assert.throws(() => first.snapshot(), /custody-closed/);
 
   // Drop every handle after each successful compare-and-swap.
-  function step(prior: CloseState, action: CloseAction) {
+  function step(prior: CloseState, action: CloseAction, observed = prior) {
     const db = open(path, pins, authority);
     try {
       assert.equal(db.id, id);
       assert.equal(db.reservationId, authority.id);
-      assert.deepEqual(db.snapshot(), prior);
+      assert.deepEqual(db.snapshot(), observed);
       return db.change(prior, action);
     } finally {
       db.close();
     }
   }
+  // A two-stage (v1) file cannot establish that the two later stages are
+  // empty. Reopen must leave it intact, even when re-provisioning is tried.
+  const legacy = join(dir, "legacy.sqlite");
+  copyFileSync(path, legacy);
+  edit(
+    legacy,
+    `PRAGMA user_version=1;
+    ALTER TABLE close_custody DROP COLUMN canvass_ack;
+    ALTER TABLE close_custody DROP COLUMN close_witness_ack;
+    ALTER TABLE close_custody DROP COLUMN canvass_request;
+    ALTER TABLE close_custody DROP COLUMN canvass_response;
+    ALTER TABLE close_custody DROP COLUMN close_witness_request;
+    ALTER TABLE close_custody DROP COLUMN close_witness_response;`,
+  );
+  const old = readFileSync(legacy);
+  assert.throws(() => open(legacy, pins, authority), invalid);
+  assert.throws(() => open(legacy, pins, authority, true), { code: "EEXIST" });
+  assert.deepEqual(readFileSync(legacy), old);
+
   const bytes = Buffer.from(freeze.request);
   const begun = step(initial, { kind: "begin", ...freeze, request: bytes });
   bytes.fill(255);
@@ -200,6 +228,8 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   for (const sql of [
     "DELETE FROM close_custody",
     "PRAGMA user_version=0",
+    "PRAGMA user_version=1",
+    "PRAGMA user_version=3",
     "UPDATE close_custody SET authority_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET reservation_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET writer='sv_other'",
@@ -248,15 +278,73 @@ async function exercise(dir: string, authority: SQLiteCustody) {
       live.close();
     }
   }
+  let current = step(
+    {
+      ...pending,
+      serial: 6,
+      voting: { request: voting.request, response: winner, acknowledged: true },
+    },
+    finish,
+  );
+  const later = [
+    { stage: "canvass", request: Buffer.of(5, 0, 6), response: Buffer.of(7, 8) },
+    { stage: "close-witness", request: Buffer.of(9, 10), response: Buffer.of(0, 11, 12) },
+  ] as const;
+  assert.throws(
+    () => step(current, { kind: "begin", stage: "close-witness", request: later[1].request }),
+    mismatch,
+  );
+  for (const { stage, request, response } of later) {
+    const serial = current.serial;
+    const begin = { kind: "begin", stage, request } as const;
+    const retained = { kind: "retain", stage, request, response } as const;
+    const acknowledged = { kind: "acknowledge", stage, request, response } as const;
+    const started = step(current, begin);
+    assert.deepEqual(started, {
+      ...current,
+      serial: serial + 1,
+      [stage]: { request, response: null, acknowledged: false },
+    });
+    assert.throws(() => step(current, retained, started), mismatch);
+    assert.throws(() => step(started, acknowledged), mismatch);
+    const kept = step(started, retained);
+    assert.deepEqual(kept, {
+      ...started,
+      serial: serial + 2,
+      [stage]: { request, response, acknowledged: false },
+    });
+    const other = Buffer.of(255);
+    assert.deepEqual(step(kept, { ...retained, response: other }), kept);
+    assert.throws(() => step(kept, { ...acknowledged, response: other }), mismatch);
+    current = step(kept, acknowledged);
+    assert.deepEqual(current, {
+      ...kept,
+      serial: serial + 3,
+      [stage]: { request, response, acknowledged: true },
+    });
+    assert.deepEqual(step(current, acknowledged), current);
+  }
+
+  for (const stage of ["canvass", "close-witness"] as const) {
+    const name = stage.replace("-", "_");
+    for (const assignment of [
+      `${name}_ack=0`,
+      `${name}_request=x'01'`,
+      `${name}_response=x'02'`,
+      `${name}_request=zeroblob(${requestLimit(stage) + 1})`,
+      `${name}_response=zeroblob(${responseLimit(stage) + 1})`,
+    ]) {
+      const damaged = join(dir, "damaged.sqlite");
+      copyFileSync(path, damaged);
+      edit(damaged, `UPDATE close_custody SET ${assignment}`);
+      assert.throws(() => open(damaged, pins, authority), invalid, assignment);
+    }
+  }
   const final = open(path, pins, authority);
   try {
     const done = final.snapshot();
-    assert.equal(done.serial, 6);
-    assert.deepEqual(done.voting, {
-      request: voting.request,
-      response: winner,
-      acknowledged: true,
-    });
+    assert.equal(done.serial, 12);
+    assert.deepEqual(done, current);
     assert.deepEqual(final.change(done, finish), done);
     chmodSync(path, 0o644);
     assert.throws(() => final.snapshot(), invalid);
@@ -306,7 +394,7 @@ if (channel) {
       authority.close();
     }
     console.log(
-      "SQLite close custody checked restarts, competing winners, wrong bindings and corruption.",
+      "SQLite close custody checked four stages, restarts, competing winners, bindings and corruption.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

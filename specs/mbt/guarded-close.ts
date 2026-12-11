@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   checkClosePrimary,
+  emptyClosePrimary,
   guardCloseCandidate,
   guardCloseSigning,
   type ClosePrimary,
@@ -37,7 +38,7 @@ function replay(name: string, actions: string[], weak = false) {
   let db = openSqliteCloseCustody(path, pins, authority, true);
   const id = db.id;
   let state = db.snapshot();
-  const primary: ClosePrimary = { freeze: null, voting: null };
+  const primary: ClosePrimary = emptyClosePrimary();
   let waiting = "";
   let canvass = "";
 

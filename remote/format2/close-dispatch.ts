@@ -1,4 +1,4 @@
-// Rehearsal port for the two stages shared with finalize. The host must
+// Rehearsal port for the four stages shared with finalize. The host must
 // serialize work against the exact frozen history and its retained marker.
 // No signer or Lean call runs inside a primary transaction.
 import { createHash } from "node:crypto";
@@ -93,7 +93,7 @@ export function guardedVotingJournal(
         const matches = (mode: "rehearsal" | "external") => {
           const context = closeContext(state.pins, state.head, mode);
           if (
-            stage === "voting" &&
+            stage !== "freeze" &&
             !state.freeze?.request.subarray(0, context.length).equals(context)
           )
             return false;
@@ -115,11 +115,11 @@ export function guardedVotingJournal(
         return winner ? Buffer.from(winner) : undefined;
       });
     },
-    beforeSigning(request) {
-      return locked((state, custody) => guardCloseSigning(state, custody, request));
+    beforeSigning(request, stage) {
+      return locked((state, custody) => guardCloseSigning(state, custody, request, stage));
     },
-    afterSigning(request) {
-      return locked((state, custody) => guardCloseCandidate(state, custody, request));
+    afterSigning(request, stage) {
+      return locked((state, custody) => guardCloseCandidate(state, custody, request, stage));
     },
     save(stage, request, response) {
       return locked((state) => {
@@ -151,6 +151,11 @@ export function guardedVotingJournal(
           request: saved.request,
           response: saved.response,
         });
+        // The final witness has no successor to catch a dropped write.
+        // Read the ledger itself before releasing any derived result.
+        const confirmed = ledger.snapshot();
+        checkClosePrimary(confirmed, authority.snapshot(), rows);
+        requireMatch(confirmed[stage]?.acknowledged === true);
       });
     },
   };

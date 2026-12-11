@@ -9,11 +9,12 @@ import { statement } from "../sqlite.ts";
 import {
   advanceClose,
   copyClose,
-  freezeRequestLimit,
+  closeStages,
   initialClose,
   sameClose,
-  votingRequestLimit,
-  votingResponseLimit,
+  requestLimit,
+  responseLimit,
+  type CloseStage,
   type CloseAction,
   type CloseState,
 } from "./close-custody.ts";
@@ -30,38 +31,44 @@ export interface SQLiteCloseCustody {
 }
 
 const application = 0x53564343; // SVCC
+const prefix = {
+  freeze: "freeze",
+  voting: "voting",
+  canvass: "canvass",
+  "close-witness": "close_witness",
+} as const satisfies Record<CloseStage, string>;
+type Prefix = (typeof prefix)[CloseStage];
+const stages = closeStages.map((stage) => prefix[stage]);
 const schema = `
   CREATE TABLE close_custody (
     id INTEGER PRIMARY KEY CHECK(id=1),
     authority_id TEXT NOT NULL, reservation_id TEXT NOT NULL,
     definition TEXT NOT NULL, code TEXT NOT NULL, writer TEXT NOT NULL,
     size INTEGER NOT NULL, root TEXT NOT NULL, serial INTEGER NOT NULL,
-    freeze_ack INTEGER NOT NULL, voting_ack INTEGER NOT NULL,
-    freeze_request BLOB, freeze_response BLOB, voting_request BLOB, voting_response BLOB,
+    ${stages.map((name) => `${name}_ack INTEGER NOT NULL`).join(",")},
+    ${stages.map((name) => `${name}_request BLOB,${name}_response BLOB`).join(",")},
     checksum TEXT NOT NULL
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=1`;
+  PRAGMA user_version=2`;
 
-interface Row extends Head {
+type Row = Head & {
   authority_id: string;
   reservation_id: string;
   definition: string;
   code: string;
   writer: string;
   serial: number;
-  freeze_ack: number;
-  voting_ack: number;
-  freeze_request: Uint8Array | null;
-  freeze_response: Uint8Array | null;
-  voting_request: Uint8Array | null;
-  voting_response: Uint8Array | null;
   checksum: string;
-}
+} & Record<`${Prefix}_ack`, number> &
+  Record<`${Prefix}_${"request" | "response"}`, Uint8Array | null>;
 
-const columns =
-  "definition,code,writer,size,root,serial,freeze_ack,voting_ack," +
-  "freeze_request,freeze_response,voting_request,voting_response,checksum";
+const columns = [
+  "definition,code,writer,size,root,serial",
+  ...stages.map((name) => `${name}_ack`),
+  ...stages.map((name) => `${name}_request,${name}_response`),
+  "checksum",
+].join(",");
 const params = columns
   .split(",")
   .map(() => "?")
@@ -74,25 +81,26 @@ function encode(state: CloseState, id: string, reservation: string) {
     state.head.size,
     state.head.root,
     state.serial,
-    Number(state.freeze?.acknowledged ?? false),
-    Number(state.voting?.acknowledged ?? false),
+    ...closeStages.map((stage) => Number(state[stage]?.acknowledged ?? false)),
   ];
-  const bodies = [
-    state.freeze?.request ?? null,
-    state.freeze?.response ?? null,
-    state.voting?.request ?? null,
-    state.voting?.response ?? null,
-  ];
+  const bodies = closeStages.flatMap((stage) => [
+    state[stage]?.request ?? null,
+    state[stage]?.response ?? null,
+  ]);
   // Include the boundary of every byte string and distinguish NULL from empty.
   const hash = createHash("sha256")
-    .update("SVCC1\0")
+    .update("SVCC2\0")
     .update(JSON.stringify([id, reservation, header, bodies.map((b) => b?.length ?? null)]));
   for (const body of bodies) if (body) hash.update(body);
   const checksum = hash.digest("hex");
   return { args: [...header, ...bodies, checksum], checksum };
 }
 
-function slot(request: Uint8Array | null, response: Uint8Array | null, ack: number) {
+function slot(row: Row, stage: CloseStage) {
+  const name = prefix[stage];
+  const request = row[`${name}_request`];
+  const response = row[`${name}_response`];
+  const ack = row[`${name}_ack`];
   if (request === null && response === null && ack === 0) return null;
   if (
     !(request instanceof Uint8Array) ||
@@ -113,8 +121,10 @@ function decode(row: Row): CloseState {
     writer: row.writer,
     head: { size: row.size, root: row.root },
     serial: row.serial,
-    freeze: slot(row.freeze_request, row.freeze_response, row.freeze_ack),
-    voting: slot(row.voting_request, row.voting_response, row.voting_ack),
+    freeze: slot(row, "freeze"),
+    voting: slot(row, "voting"),
+    canvass: slot(row, "canvass"),
+    "close-witness": slot(row, "close-witness"),
   });
   if (encode(state, row.authority_id, row.reservation_id).checksum !== row.checksum)
     throw Error("invalid-custody");
@@ -199,7 +209,7 @@ export function openSqliteCloseCustody(
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 1)
+      if (app.get()?.application_id !== application || version.get()?.user_version !== 2)
         throw Error("invalid-custody");
     }
     checkVersion();
@@ -209,6 +219,12 @@ export function openSqliteCloseCustody(
       .get()?.["names"];
     if (names !== "id,authority_id,reservation_id," + columns) throw Error("invalid-custody");
     // Reject malformed sizes before bringing potentially large blobs into JS.
+    const limits = closeStages.map((stage) => {
+      const name = prefix[stage];
+      return `AND ${name}_ack IN (0,1)
+        AND (${name}_request IS NULL OR length(${name}_request) BETWEEN 1 AND ${requestLimit(stage)})
+        AND (${name}_response IS NULL OR length(${name}_response) BETWEEN 1 AND ${responseLimit(stage)})`;
+    });
     const read = statement<Row>(
       db,
       `
@@ -218,12 +234,8 @@ export function openSqliteCloseCustody(
       AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
       AND length(CAST(writer AS BLOB)) BETWEEN 1 AND 63 AND instr(writer,char(0))=0
       AND length(CAST(root AS BLOB))=64 AND length(CAST(checksum AS BLOB))=64
-      AND size BETWEEN 1 AND 256 AND serial BETWEEN 0 AND 6
-      AND freeze_ack IN (0,1) AND voting_ack IN (0,1)
-      AND (freeze_request IS NULL OR length(freeze_request) BETWEEN 1 AND ${freezeRequestLimit})
-      AND (freeze_response IS NULL OR length(freeze_response)=1)
-      AND (voting_request IS NULL OR length(voting_request) BETWEEN 1 AND ${votingRequestLimit})
-      AND (voting_response IS NULL OR length(voting_response) BETWEEN 1 AND ${votingResponseLimit})`,
+      AND size BETWEEN 1 AND 256 AND serial BETWEEN 0 AND ${3 * closeStages.length}
+      ${limits.join("\n")}`,
     );
     const write = db.prepare(`UPDATE close_custody SET (${columns})=(${params})
       WHERE id=1 AND authority_id=? AND reservation_id=? AND serial=?`);

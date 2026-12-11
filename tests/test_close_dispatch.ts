@@ -5,7 +5,19 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareCanvassClose, prepareVotingClose } from "../remote/format2/close.ts";
+import {
+  checkClose,
+  prepareCanvassClose,
+  prepareVotingClose,
+  proposeClose,
+  type SignedRow,
+} from "../remote/format2/close.ts";
+import {
+  advanceClose,
+  closeStages,
+  copyClosePrimary,
+  emptyClosePrimary,
+} from "../remote/format2/close-custody.ts";
 import {
   guardedVotingJournal,
   type ClosePair,
@@ -13,7 +25,12 @@ import {
   type ClosePrimaryStore,
   type CloseStage,
 } from "../remote/format2/close-dispatch.ts";
-import { closeContext, prepareCanvass, type VotingJournal } from "../remote/format2/finalize.ts";
+import {
+  closeContext,
+  prepareCanvass,
+  prepareClosed,
+  type VotingJournal,
+} from "../remote/format2/finalize.ts";
 import { frame, verifyHead } from "../remote/format2/recording.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
@@ -35,8 +52,9 @@ class Primary implements ClosePrimaryStore {
     this.reservationId = reservationId;
   }
 
-  rows: ClosePrimary = { freeze: null, voting: null };
+  rows: ClosePrimary = emptyClosePrimary();
   locked = false;
+  omit?: CloseStage;
   beforeCommit?: (stage: CloseStage, pair: ClosePair) => void;
 
   async atomic<T>(
@@ -45,16 +63,12 @@ class Primary implements ClosePrimaryStore {
     assert(!this.locked);
     this.locked = true;
     try {
-      const { freeze, voting } = this.rows;
       const next = { ...this.rows };
-      const result = work(
-        { freeze: freeze && copy(freeze), voting: voting && copy(voting) },
-        (stage, pair) => {
-          assert.equal(next[stage], null);
-          next[stage] = copy(pair);
-        },
-      );
-      for (const stage of ["freeze", "voting"] as const) {
+      const result = work(copyClosePrimary(this.rows), (stage, pair) => {
+        assert.equal(next[stage], null);
+        if (stage !== this.omit) next[stage] = copy(pair);
+      });
+      for (const stage of closeStages) {
         const row = next[stage];
         if (row && !this.rows[stage]) this.beforeCommit?.(stage, copy(row));
       }
@@ -118,7 +132,7 @@ try {
       corrupt(changed);
       const wrong = guardedVotingJournal(changed, authority, ledger);
       await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", unexpected, wrong), mismatch);
-      assert.deepEqual(changed.rows, { freeze: null, voting: null });
+      assert.deepEqual(changed.rows, emptyClosePrimary());
       assert.equal(ledger.snapshot().serial, 0);
     }
     const journal = guardedVotingJournal(primary, authority, ledger);
@@ -138,29 +152,66 @@ try {
       assert.deepEqual(intent.freeze, { ...primary.rows.freeze, acknowledged: true });
       return operators.voting(bytes);
     }
-    // Probe the journal directly between the freeze acknowledgement and
-    // the first voting intent. Neither refusal may occupy the empty slot.
-    const probe: VotingJournal = {
-      ...journal,
-      async read(stage, request) {
-        if (stage === "voting") {
-          const before = ledger.snapshot();
-          assert.equal(before.serial, 3);
-          assert.equal(before.voting, null);
-          const tag = frame(Buffer.from("voting"));
-          for (const bad of [
-            Buffer.concat([closeContext(pins, head, "external"), tag, frame(statement)]),
-            Buffer.concat([closeContext(pins, head, "rehearsal"), tag, Buffer.alloc(4)]),
-          ]) {
-            await assert.rejects(journal.read("voting", bad), mismatch);
-            assert.deepEqual(ledger.snapshot(), before);
-            assert.equal(primary.rows.voting, null);
+    // Probe each empty signer slot before its first intent. A mismatched
+    // request or a missing acknowledged predecessor must leave it unused.
+    const probed: CloseStage[] = [];
+    function probe(port: VotingJournal): VotingJournal {
+      return {
+        ...port,
+        async validated(stage, request, response) {
+          if (stage === "canvass" || stage === "close-witness") {
+            // An apparently successful insert is insufficient. The winner
+            // must actually be present in the next primary transaction.
+            const chosen = ledger.snapshot();
+            assert.deepEqual(chosen[stage], { request, response, acknowledged: false });
+            primary.omit = stage;
+            await assert.rejects(port.validated(stage, request, response), mismatch);
+            delete primary.omit;
+            assert.equal(primary.rows[stage], null);
+            assert.deepEqual(ledger.snapshot(), chosen);
           }
-        }
-        return journal.read(stage, request);
-      },
-    };
-    await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", sign, probe), {
+          await port.validated(stage, request, response);
+        },
+        async read(stage, request) {
+          const before = ledger.snapshot();
+          if (stage === "freeze" || before[stage]) return port.read(stage, request);
+          probed.push(stage);
+          const index = closeStages.indexOf(stage);
+          const previous = closeStages[index - 1];
+          assert(previous && primary.rows[previous]);
+          assert.equal(before.serial, index * 3);
+          const tag = frame(Buffer.from(stage));
+          const context = closeContext(pins, head, "rehearsal");
+          const payload = request.subarray(context.length + tag.length);
+          const wrong = stage === "voting" ? "canvass" : "voting";
+          for (const bad of [
+            Buffer.concat([closeContext(pins, head, "external"), tag, payload]),
+            Buffer.concat([context, frame(Buffer.from(wrong)), payload]),
+            Buffer.concat([context, tag, Buffer.alloc(4)]),
+          ]) {
+            await assert.rejects(port.read(stage, bad), mismatch);
+            assert.deepEqual(ledger.snapshot(), before);
+          }
+          const intact = primary.rows;
+          primary.rows = { ...intact, [previous]: null };
+          await assert.rejects(port.read(stage, request), mismatch);
+          primary.rows = intact;
+          assert.deepEqual(ledger.snapshot(), before);
+
+          const result = await port.read(stage, request);
+          assert.equal(result, undefined);
+          const pending = ledger.snapshot();
+          assert.equal(pending.serial, before.serial + 1);
+          await assert.rejects(port.beforeSigning(request, wrong), mismatch);
+          await assert.rejects(port.afterSigning(request, wrong), mismatch);
+          await assert.rejects(port.validated(stage, request, Buffer.of(1)), mismatch);
+          assert.deepEqual(ledger.snapshot(), pending);
+          assert.equal(primary.rows[stage], null);
+          return result;
+        },
+      };
+    }
+    await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", sign, probe(journal)), {
       message: "primary-interrupted",
     });
     assert.equal(calls, 1);
@@ -206,11 +257,92 @@ try {
     assert.deepEqual(primary.rows, incomplete);
     assert.deepEqual(ledger.snapshot(), complete);
     primary.rows = committed;
+    // Complete the two remaining stages with real signers. Derive the
+    // checkpoint independently from the exact primary voting and canvass rows.
+    const vote = { entry, body };
+    const signed: string[] = [];
+    let end: SignedRow | undefined;
+    let expected: Buffer | undefined;
+    const closeOps = {
+      voting: unexpected,
+      count: unexpected,
+      guardians: unexpected,
+      async canvass(bytes: Buffer) {
+        assert(!primary.locked);
+        assert.equal(ledger.snapshot().serial, 7);
+        assert.deepEqual(bytes, canvass);
+        signed.push("canvass");
+        end = await operators.canvass(bytes);
+        return end;
+      },
+      async witness(bytes: Buffer) {
+        assert(!primary.locked);
+        const current = ledger.snapshot();
+        assert.equal(current.serial, 10);
+        assert(end && current.canvass?.acknowledged);
+        assert.deepEqual(
+          current.canvass.response,
+          Buffer.concat([frame(end.entry), frame(end.body)]),
+        );
+        assert.deepEqual(bytes, await proposeClose(pins, history, vote, end));
+        signed.push("close-witness");
+        const note = await operators.witness(bytes);
+        expected = await checkClose(pins, history, vote, end, note);
+        return note;
+      },
+    };
+    // Losing the last acknowledgement must withhold SVT1 even if the
+    // ledger returns the predicted result without persisting that result.
+    const disabled = { voting: unexpected, canvass: unexpected, witness: unexpected };
+    for (const reply of ["stale", "predicted"] as const) {
+      let dropped = 0;
+      const faulty = guardedVotingJournal(primary, authority, {
+        ...ledger,
+        change(prior, action) {
+          if (action.kind !== "acknowledge" || action.stage !== "close-witness")
+            return ledger.change(prior, action);
+          dropped++;
+          assert.equal(prior.serial, 11);
+          return reply === "stale" ? prior : advanceClose(prior, authority.snapshot(), action);
+        },
+      });
+      await assert.rejects(
+        reply === "stale"
+          ? prepareClosed(pins, frozen, "rehearsal", closeOps, probe(faulty))
+          : prepareClosed(pins, frozen, "rehearsal", disabled, faulty),
+        mismatch,
+      );
+      assert.equal(dropped, 1);
+      const pending = ledger.snapshot();
+      assert.equal(pending.serial, 11);
+      assert(primary.rows["close-witness"]);
+      assert.deepEqual(pending["close-witness"], {
+        ...primary.rows["close-witness"],
+        acknowledged: false,
+      });
+    }
+    const replay = () => prepareClosed(pins, frozen, "rehearsal", disabled, resumed);
+    const closed = await replay();
+    assert.deepEqual(closed, expected);
+    assert.equal(closed.subarray(0, 4).toString("ascii"), "SVT1");
+    assert.deepEqual(probed, ["voting", "canvass", "close-witness"]);
+    assert.deepEqual(signed, ["canvass", "close-witness"]);
+    const all = ledger.snapshot();
+    assert.equal(all.serial, 12);
+    const saved = primary.rows;
+    for (const stage of ["canvass", "close-witness"] as const) {
+      assert.deepEqual(all[stage], { ...saved[stage], acknowledged: true });
+      primary.rows = { ...saved, "close-witness": null, [stage]: null };
+      await assert.rejects(replay(), mismatch);
+      assert.deepEqual(ledger.snapshot(), all);
+    }
+    primary.rows = saved;
+    assert.deepEqual(await replay(), closed);
+    assert.deepEqual(ledger.snapshot(), all);
     authority.change(authority.snapshot(), { kind: "fence" });
     await assert.rejects(retry(), mismatch);
 
     // Fence the second writer while a genuine signature is in flight.
-
     const second = openSqliteCloseCustody(join(dir, "second.sqlite"), pins, other, true);
     try {
       const delayed = new Primary(second.id, other.id);
@@ -246,5 +378,5 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 console.log(
-  "Guarded voting close retained the signed winner across interruption and refused rollback and fencing.",
+  "Guarded close checked all four stages, recovered the signed winner and refused rollback and fencing.",
 );

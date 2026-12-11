@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initialClose } from "../../remote/format2/close-custody.ts";
+import { initialClose, emptyClosePrimary } from "../../remote/format2/close-custody.ts";
 import type { CloseBinding, Persistence } from "../../remote/format2/persistence.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
 import { recorderClose } from "../../remote/format2/recorder-close.ts";
@@ -123,7 +123,7 @@ async function replay(name: string) {
         async closeRows(binding) {
           if (!pending || pending.id !== binding.id) throw Error("custody-mismatch");
           assert.deepEqual(binding, pending);
-          return { freeze: null, voting: null };
+          return emptyClosePrimary();
         },
       });
       if (wrote) {
