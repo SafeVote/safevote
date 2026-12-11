@@ -14,15 +14,12 @@ private def manual (epoch : DefinitionTimeline.Epoch .test) : Check Bool := do
 
 /-- Historical rehearsals have a manual clock. An amendment cannot switch
     into or out of this profile, even for an intermediate definition. -/
-def window (definitionPin electionCode input : Bytes) : Check String := do
-  let pin ← DefinitionReport.digest definitionPin
-  let code ← DefinitionReport.digest electionCode
-  let x ← AdmissionWire.read input
-  let v ← AdmissionReport.verify .test pin code x
+def report {pin code : Digest} {x : AdmissionWire.Input}
+    (v : AdmissionReport.Checked .test pin code x false) : Check Json := do
   let checkpoint := v.timeline.checkpoint.checkpoint
   let reply := fun (schedule : Json) => (Json.mkObj [
     ("root", toJson (Hash.Sha256.Hex.encode checkpoint.root)),
-    ("size", toJson checkpoint.size), ("window", schedule)]).compress
+    ("size", toJson checkpoint.size), ("window", schedule)])
   if ← manual v.timeline.start then
     for epoch in v.timeline.view.successors do
       require (← manual epoch) "class.unsupported"
@@ -30,6 +27,17 @@ def window (definitionPin electionCode input : Bytes) : Check String := do
   let w ← AdmissionWindow.fromChecked v
   require (w.closes.toNat ≤ Log.maxNumber) "limits.exceeded"
   return reply (Json.mkObj [("opens", toJson w.opens.toNat), ("closes", toJson w.closes.toNat)])
+
+/-- Authenticate the whole history before interpreting its schedule. -/
+def readHead (pin code : Digest) (input : Bytes) : Check Json := do
+  let x ← AdmissionWire.read input
+  let v ← AdmissionReport.verify .test pin code x
+  report v
+
+def window (definitionPin electionCode input : Bytes) : Check String := do
+  let pin ← DefinitionReport.digest definitionPin
+  let code ← DefinitionReport.digest electionCode
+  return (← readHead pin code input).compress
 
 /-- One tag followed by four big-endian second counts (opens, closes, high, now). -/
 def limit : Nat := 33

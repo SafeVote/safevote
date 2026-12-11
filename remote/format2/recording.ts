@@ -194,7 +194,11 @@ export async function verifiedWindowHead(
   history: Buffer,
 ): Promise<Head & { window: { opens: number; closes: number } | null }> {
   if (history.length > limit) throw Error("limits.exceeded");
-  const result = await run(pins, "verify-window", Buffer.from(history));
+  return readWindowHead(await run(pins, "verify-window", Buffer.from(history)));
+}
+
+function readWindowHead(result: unknown) {
+  if (!isFields(result)) throw Error("verifier-failure");
   const { size, root } = result;
   if (Object.keys(result).length !== 3 || !count(size) || !digest(root))
     throw Error("verifier-failure");
@@ -209,6 +213,16 @@ export async function verifiedWindowHead(
   )
     throw Error("verifier-failure");
   return { size, root, window: { opens: w["opens"], closes: w["closes"] } };
+}
+
+// Both confirmation commands include the same report verify-window would
+// produce for the returned bytes. A null report is an unsupported schedule.
+// A manual election has a complete report with a null window inside it.
+function confirmedHead(report: Fields, candidate: { position: number; root: string }) {
+  if (report["windowHead"] === null) throw Error("class.unsupported");
+  const head = readWindowHead(report["windowHead"]);
+  if (head.size !== candidate.position + 1 || head.root !== candidate.root)
+    throw Error("verifier-failure");
 }
 
 /** A null result identifies the authenticated manual rehearsal profile. */
@@ -332,7 +346,9 @@ export async function checkRecording(
     "check-recording",
     Buffer.concat([frame(history), frame(ballot), note]),
   );
-  return { ...slot(r, "recorded"), history: operatorBytes(r["history"], limit) };
+  const result = slot(r, "recorded");
+  confirmedHead(r, result);
+  return { ...result, history: operatorBytes(r["history"], limit) };
 }
 
 interface Change {
@@ -390,7 +406,9 @@ export async function checkReissue(
     "check-reissue",
     Buffer.concat([reissueInput(history, body, credential), note]),
   );
-  return { ...change(r, "reissued"), history: operatorBytes(r["history"], limit) };
+  const result = change(r, "reissued");
+  confirmedHead(r, result);
+  return { ...result, history: operatorBytes(r["history"], limit) };
 }
 
 export function setupReport(

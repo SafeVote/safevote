@@ -225,6 +225,12 @@ The reply limit is 640 UTF-8 bytes excluding the CLI newline. If either check fa
 
 `Candidate.transition` proves that the rotation preserves the number of ballots already submitted and leaves other accounts unchanged. `preserved` proves that decoding the witnessed result recovers the original ballot bodies and roll, plus the appended change. Under the reissue policy, only `void-earlier` frees an occupied slot. A replacement vote advances the revision even when the earlier vote is void. The earlier receipt remains evidence of recording.
 
+### Reuse a confirmation report
+
+Both `check-recording` and `check-reissue` include `windowHead` in the local JSON reply. [Witnessed.readHead_eq](../../SafeVote/Format2/Recording.lean) proves that a fresh `verify-window` with the same pins on the returned history computes the same result. A supported history yields the size, root and window described below. A manual poll has `window: null`. An unsupported schedule yields `windowHead: null` and the hosted coordinator refuses it.
+
+The [coordinator](../../remote/format2/coordinator.ts) checks the new size and root before committing. Only the winning commit can populate its private copy. Each use reads the database again and compares the complete history and head. A different history needs fresh verification, even when its stored size and root match. Time checks still run for each reservation. The signer and the archive verify their inputs independently.
+
 ## Verify the admission window
 
 Use the [native window reader](../../SafeVote/Format2/ClockCommand.lean) to obtain the schedule. Run the clock decision only for scheduled polls. Each success prints one LF-terminated JSON object and exits with status 0. A refusal prints `refuse REASON` and LF and exits with status 1. Both require the literal mode `test`. Wrong arguments or malformed pins give `invalid-arguments`.

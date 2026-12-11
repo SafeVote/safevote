@@ -43,7 +43,7 @@ const common = {
 function run(
   command: "propose-reissue" | "check-reissue",
   bytes: Buffer,
-  expected: string | Record<string, string | number>,
+  expected: string | Record<string, unknown>,
   args = ["test", pin, election],
 ): void {
   const result = runPublicVerifier(".lake/build/bin/safevote", [command, ...args], bytes, 1 << 20);
@@ -68,6 +68,7 @@ run("check-reissue", request, {
   ...common,
   check: "reissued",
   root: root(position + 1),
+  windowHead: { size: position + 1, root: root(position + 1), window: null },
   history: next.toString("base64"),
 });
 

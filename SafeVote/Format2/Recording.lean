@@ -1,4 +1,5 @@
 import SafeVote.Format2.Submission
+import SafeVote.Format2.ClockCommand
 
 /-! # One witnessed append in a synthetic election
 
@@ -86,10 +87,27 @@ structure Witnessed (v : AdmissionReport.Checked .test pin code x false)
   history : Bytes
   exactBytes : AdmissionWire.read history = .ok next
   replay : AdmissionReport.Checked .test pin code next false
+  verified : AdmissionReport.verify .test pin code next = .ok replay
   signed : Log.Note
   parsed : Log.readNote next.rules.note = some signed
   proposed : Submission.proposalFor x entry v.timeline.checkpoint.checkpoint = .ok signed.text
   origin : replay.timeline.checkpoint.checkpoint.origin = v.timeline.checkpoint.checkpoint.origin
+
+/-- The clock report computed during confirmation is the one a fresh
+    verify-window request would obtain from the exact returned bytes. -/
+theorem Witnessed.readHead_eq {v : AdmissionReport.Checked .test pin code x false}
+    {entry next} (r : Witnessed v entry next) :
+    ClockCommand.readHead pin code r.history = ClockCommand.report r.replay := by
+  rw [ClockCommand.readHead, r.exactBytes]
+  simp only [Bind.bind, Except.bind, r.verified]
+
+/-- A signed append remains independently checkable even if its schedule
+    cannot be used by the rehearsal server. Only a full report can be reused. -/
+def Witnessed.windowHead {v : AdmissionReport.Checked .test pin code x false}
+    {entry next} (r : Witnessed v entry next) : Json :=
+  match ClockCommand.report r.replay with
+  | .ok result => result
+  | .error _ => .null
 
 structure Recorded (v : AdmissionReport.Checked .test pin code x false)
     (s : SubmissionWire.Input) (note : Bytes)
@@ -139,17 +157,19 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
   | .error e => throw e
   | .ok recovered =>
     if eq : recovered = next then
-      let replay ← AdmissionReport.verify .test pin code next
-      let old := v.timeline.checkpoint.checkpoint
-      if origin : replay.timeline.checkpoint.checkpoint.origin = old.origin then
-        match read : Log.readNote next.rules.note, proposed : Submission.proposalFor x entry old with
-        | some signed, .ok text =>
-          if exactText : text = signed.text then
-            return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay, signed, read,
-              proposed.trans (congrArg Except.ok exactText), origin⟩
-          else throw "log.checkpoint"
-        | _, _ => throw "log.checkpoint"
-      else throw "log.origin"
+      match verified : AdmissionReport.verify .test pin code next with
+      | .error e => throw e
+      | .ok replay =>
+        let old := v.timeline.checkpoint.checkpoint
+        if origin : replay.timeline.checkpoint.checkpoint.origin = old.origin then
+          match read : Log.readNote next.rules.note, proposed : Submission.proposalFor x entry old with
+          | some signed, .ok text =>
+            if exactText : text = signed.text then
+              return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay, verified, signed, read,
+                proposed.trans (congrArg Except.ok exactText), origin⟩
+            else throw "log.checkpoint"
+          | _, _ => throw "log.checkpoint"
+        else throw "log.origin"
     else throw "invalid-wire"
 
 def record (v : AdmissionReport.Checked .test pin code x false)
@@ -178,6 +198,6 @@ def check (mode : UInt32) (definition election input : Bytes) : Check String := 
     ("tracker", toJson (hex ballot.decoded.id.val)),
     ("root", toJson (hex r.replay.timeline.checkpoint.checkpoint.root)),
     ("revision", toJson r.candidate.header.revision.toNat),
-    ("history", toJson history)]).compress
+    ("history", toJson history), ("windowHead", r.toWitnessed.windowHead)]).compress
 
 end SafeVote.Format2.Recording

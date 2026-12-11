@@ -149,6 +149,15 @@ the prefix and recording checks each grew by about 235 ms. The small
 samples help locate repeated work. They do not establish capacity or
 isolate the cost of storage.
 
+After [reusing the confirmed clock report](../spec/submission-wire.md#reuse-a-confirmation-report),
+the same commands verified all eight receipts on each store with native verifier
+SHA-256 `5c39845f1ce957dce0d4915ba9526729b4649a21a56d40e3a3e13d10b4f16382`.
+In each half, all four casts together made zero separate `verify-window` calls,
+eight proposals, four recording checks and four retained-prefix checks.
+These counts cover the timed casts. Startup, head reads outside the cast and
+recovery can still require fresh verification. Host load varied between runs,
+so the evidence here is the eliminated replay.
+
 ### Competing for one head
 
 Add `--race W` to send up to W different ballots against the same

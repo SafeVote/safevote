@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { spawnSync } from "node:child_process";
+import { ChildProcess, spawnSync } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { fileURLToPath } from "node:url";
 import { printNote, readNote } from "./reference/log.ts";
 import { openRecordingStore, type Witness } from "../remote/format2/store.ts";
+import { checkRecording } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
@@ -165,7 +167,48 @@ try {
   ]);
   await assert.rejects(b.freeze(prior), /recording-pending/);
   assert.deepEqual(await b.state(), { ...prior, frozen: false });
+  // Only the winner can reuse Lean's report. Test a mutated return value
+  // and a different stored packet under the same head metadata separately.
+  const windows: string[] = [];
+  function watch(event: unknown) {
+    if (
+      event &&
+      typeof event === "object" &&
+      "process" in event &&
+      event.process instanceof ChildProcess &&
+      event.process.spawnargs[1] === "verify-window"
+    )
+      windows.push("checked");
+  }
+  const channel = "tracing:child_process.spawn:start";
+  subscribe(channel, watch);
   const fast = await b.record(prior, submission, witness);
+  const original = Buffer.from(fast.history);
+  fast.history.fill(0);
+  try {
+    assert.deepEqual((await b.head()).history, changedEvidence);
+    assert.deepEqual(windows, []);
+    const external = new DatabaseSync(race);
+    try {
+      const edit = external.prepare("UPDATE history SET history=? WHERE size=?");
+      edit.run(fast.history, prior.size + 1);
+      await assert.rejects(b.head(), /invalid-wire/);
+      assert.deepEqual(windows, ["checked"]);
+      const alternate = await checkRecording(pins, evidence, submission, renewed);
+      assert.equal(alternate.root, fast.root);
+      assert(!alternate.history.equals(original));
+      edit.run(alternate.history, prior.size + 1);
+      assert.deepEqual((await b.head()).history, alternate.history);
+      assert.deepEqual(windows, ["checked", "checked"]);
+      edit.run(original, prior.size + 1);
+      assert.deepEqual((await b.head()).history, original);
+    } finally {
+      external.close();
+    }
+  } finally {
+    unsubscribe(channel, watch);
+    original.copy(fast.history);
+  }
   await assert.rejects(b.freeze(prior), /stale-head/);
   const final = await b.head();
   assert.deepEqual(await b.freeze(final), final);

@@ -151,6 +151,36 @@ module recording {
     .then(commit(1)).then(commit(2)).then(deliver(2)).then(deliver(1))
     .expect(s.released == Set(receipt) and s.checked.size() == 2)
 
+  /// Only the worker that just installed a verified response can seed a
+  /// schedule check from it. Model a single transition, without persisting
+  /// any cache. A candidate fixes the head. A receipt also fixes the note.
+  pure def mayReuse(before: State, after: State, w: int, row: Receipt): bool =
+    match before.workers.get(w) {
+      | Verified(r) => and {
+          after.committed.exclude(before.committed).contains(r),
+          after.workers.get(w) == Sending(r),
+          r == row,
+        }
+      | _ => false
+    }
+
+  pure val otherNote = { candidate: first, signature: 2 }
+  // Capture the pre-state by argument. All three paths return the winner.
+  action checkReuse(before: State, w: int, hit: bool): bool = {
+    (if (before.workers.get(w) == Idle) receive(w,"A") else commit(w)).expect(and {
+      s.db.saved.get("A") == receipt,
+      s.workers.get(w) == Sending(receipt),
+      mayReuse(before, s, w, s.db.saved.get("A")) == hit,
+      not(mayReuse(before, s, w, otherNote)),
+    })
+  }
+
+  run exactNoteReuseTest = init.then(receive(1,"A")).then(receive(2,"A"))
+    .then(reserve(1)).then(reserve(2)).then(witness(1,"matching")).then(witness(2,"matching"))
+    .expect(s.checked == Set(receipt, otherNote))
+    .then(checkReuse(s,1,true)).then(checkReuse(s,2,false))
+    .then(restart).then(checkReuse(s,1,false))
+
   run invalidTest = init.then(receive(1,"Bad")).expect(s.workers == idle)
     .then(submit(1,"A",false)).expect(s.workers == idle)
     .then(receive(1,"A")).then(reserve(1)).then(witness(1,"bad-signature"))

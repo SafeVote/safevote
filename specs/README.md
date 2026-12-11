@@ -307,6 +307,8 @@ The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the conten
 | `verifiedBeforeRelease`, `witnessedPrefix` | Every delivered result is checked and committed. The saved results correspond to the ordered prefix, one per packet. |
 | `stableRetry` | An exact retry gets the originally committed result, even with an old expected head. |
 
+The `exactNoteReuseTest` scenario lets two workers obtain different valid notes for the same proposal. Only the worker that commits the exact note can reuse its confirmation report. A retry after restart reads the saved result.
+
 Run `node specs/check.ts verify recording step` after installing Veil. Run `make check-submission` to exercise [the SQLite implementation](../tests/test_recording_store.ts) with actual signed evidence. There is no timeout that silently abandons a reservation. A missing witness can stall recording. Safety and progress are separate questions.
 
 ### Retaining witnessed histories
@@ -674,7 +676,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 32 files define 367 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 32 files define 368 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 

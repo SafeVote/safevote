@@ -302,6 +302,13 @@ function openView(
           result.oldCredential === proposal.oldCredential &&
           result.newCredential === proposal.newCredential;
     if (result.position !== before.size || !matches) throw Error("verifier-failure");
+    // Lean has already authenticated the schedule of these exact next bytes.
+    // Keep the copy private before handing any buffers to persistence or callers.
+    const confirmed = {
+      size: before.size + 1,
+      root: result.root,
+      history: Buffer.from(result.history),
+    };
     const winner = await db.atomic(async (tx) => {
       const row = await tx.existing(payload, credential);
       if (!row || row.position !== before.size) throw Error("damaged-history");
@@ -315,7 +322,11 @@ function openView(
       });
       return undefined;
     });
-    return winner ? replay(winner) : result;
+    if (winner) return replay(winner);
+    // Never seed the cache from a proposal, a lost race or a failed commit.
+    // checkedHistory still reads the store and compares every byte on each use.
+    verified = confirmed;
+    return result;
   }
   async function recoverPoll(
     initial: Uint8Array,

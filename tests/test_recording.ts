@@ -53,13 +53,14 @@ function checkStep(
     ...common,
     check: "recorded",
     root: root(position + 1),
+    windowHead: { size: position + 1, root: root(position + 1), window: null },
     history: history.toString("base64"),
   });
 }
 
 function run(
   input: Buffer,
-  want: Record<string, string | number> | string,
+  want: Record<string, unknown> | string,
   parameters = args,
   command = "check-recording",
 ): void {

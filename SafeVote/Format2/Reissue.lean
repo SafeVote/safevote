@@ -108,19 +108,20 @@ def check (mode : UInt32) (definition election input : Bytes) (propose : Bool) :
   require (prior.size - x.rules.note.size + note.size + 16 + entry.size + raw.size +
     credential.size ≤ DefinitionWire.maxBytes) "limits.exceeded"
   let checkpoint := verified.timeline.checkpoint.checkpoint
-  let (root, bytes) ← if propose then do
+  let (root, bytes, extra) ← if propose then do
       let text ← Submission.proposalFor x entry checkpoint
-      pure (checkpoint.root, text)
+      pure (checkpoint.root, text, [])
     else do
       let recorded ← Recording.confirm verified entry (extend c note) rfl
-      pure (recorded.replay.timeline.checkpoint.checkpoint.root, recorded.history)
+      pure (recorded.replay.timeline.checkpoint.checkpoint.root, recorded.history,
+        [("windowHead", recorded.windowHead)])
   let some encoded := String.fromUTF8? (Log.base64 bytes) | throw "invalid-wire"
   let hex := Hash.Sha256.Hex.encode
   let b := c.signed.body
-  return (Json.mkObj [("check", toJson (if propose then "reissue-candidate" else "reissued")),
+  return (Json.mkObj (extra ++ [("check", toJson (if propose then "reissue-candidate" else "reissued")),
     ("position", toJson checkpoint.size), ("root", toJson (hex root)),
     ("handle", toJson (hex b.handle.val)), ("oldCredential", toJson (hex b.oldId.val)),
     ("newCredential", toJson (hex b.newId.val)), ("effect", toJson (RollAmendment.effectName b.effect)),
-    (if propose then "checkpoint" else "history", toJson encoded)]).compress
+    (if propose then "checkpoint" else "history", toJson encoded)])).compress
 
 end SafeVote.Format2.Reissue
