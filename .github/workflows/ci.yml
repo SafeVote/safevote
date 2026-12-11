@@ -170,9 +170,11 @@ jobs:
           test ! -e .lake/build/lib/libsafevote_SafeVote.a
           test ! -e .lake/build/lib/lean/SafeVote.olean
           test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
-      - name: Check the native CLI call path to ordinary GMP
+      - name: Check the CLI and shared Lean runtime call paths to ordinary GMP
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
-        run: python3 -IB scripts/check-native-arithmetic.py
+        run: |
+          python3 -IB scripts/check-native-arithmetic.py
+          python3 -IB scripts/check-native-arithmetic.py build/libleanshared.so
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test

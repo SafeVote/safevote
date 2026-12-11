@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trace ordinary modular exponentiation in an unstripped native SafeVote CLI.
+"""Trace ordinary modular exponentiation in an unstripped native CLI or Lean runtime.
 
 Inspect named functions, not just the library list. Static GMP can be absent
 from that list. A PLT call identifies an imported symbol, not its provider.
@@ -52,7 +52,7 @@ def function(text, host, name):
             if call and (call[2] == "bl") == (host == MAC):
                 calls.append((int(call[1], 16), int(call[3], 16), call[4]))
     if start is None or not has_entry:
-        raise ValueError(f"missing {name} in disassembly (need an unstripped CLI)")
+        raise ValueError(f"missing {name} in disassembly (need an unstripped image)")
     return start, calls
 
 

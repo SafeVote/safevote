@@ -79,12 +79,24 @@ executable. A Linux `@plt` result identifies an import and leaves its runtime
 provider unchecked. [Parser tests](../tests/test_native_arithmetic.py) cover
 both formats.
 
-The [core workflow](../.github/workflows/ci.yml) checks the runner’s CLI.
-The [container workflow](../.github/workflows/container.yml) copies the
-packaged CLI from the poll image and checks it separately. Confirmation on
-Linux is pending. Each [native library](../scripts/build-native.sh) still
-needs its own review. The trace cannot establish timing or the behavior
-of other primitives.
+The [native client library](../scripts/build-native.sh) ships with Lean’s
+shared runtime. Run the same check on `build/libleanshared.so` on Linux
+or `build/libleanshared.dylib` on macOS. Both shared runtimes from the
+[pinned release](../lean-toolchain.sha256) contain direct calls through
+`lean::mpz::powm` to ordinary GMP. These are the inspected files.
+
+| Lean 4.36.0 target | SHA-256 of the shared runtime |
+| --- | --- |
+| Linux x86-64 | `e2c403b411497bbc325d0a26bf57ba0132271750bf6d84e32cd61a9db4777252` |
+| macOS arm64 | `9fa4e429820684b59ff37740ca77744a2cd6de70e6e963ef0904760c6921aed5` |
+
+We inspected the Linux ELF file on macOS with LLVM 23.1.4. The call sites
+at `0x9a913c3` and `0x9a8bcd5` lead to `__gmpz_powm` at `0x9bec0c0`.
+The [core workflow](../.github/workflows/ci.yml) checks the linked CLI
+and shared runtime on Linux. The [container workflow](../.github/workflows/container.yml)
+copies the packaged CLI from the poll image and checks it separately.
+Confirm the final CLI and image traces on Linux. The trace establishes
+the call target. Timing and the behavior of other primitives need separate evidence.
 
 ## Which primitives fit
 

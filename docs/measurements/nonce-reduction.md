@@ -9,8 +9,10 @@ that the scalar and zero policy agree with the original modulo calculation.
 
 ## Inspection on 11 December 2026
 
-Lean 4.36.0, macOS 27.2.1 arm64, Homebrew LLVM 23.1.4. From the repository
-root, inspect the existing [draft build](../../wasm/build.py) and Lake objects.
+Commit `ed4b109` used the shared `wasi-sysroot-33.0+m` target libraries.
+The inspection used macOS 27.2.1 arm64, Lean 4.36.0 and Homebrew LLVM
+23.1.4. Run these commands from the repository root against the existing
+[draft build](../../wasm/build.py) and Lake objects.
 Addresses below are specific to this sample. Check hashes before using them.
 
 ```sh
@@ -29,7 +31,7 @@ done
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `draft.wasm` | `bfd4c2f35a4e7d8e7bcf14d6d163023482fe75b7486369c836e3d30d61b894fe` |
+| `draft.wasm` | `754a33f78fec80f153d96d836879c6ef2e1e562b4449f181226610b3c2661486` |
 | `Reduce256.c.o.export` | `67faa8c34a797f61f2953fd22bd527a0c0b791bce5a71a0239d65be224e401d4` |
 
 **Draft Wasm (`-O2`).** The installed module strips names. The command
@@ -40,8 +42,9 @@ The 32-byte gate in 1855 leads through 1854 to recursive 1852. The initial
 carry is tagged 379 (`2 × 189 + 1`), packed in the upper half of the
 `i64.const` at `0x11f6b8`. The byte step uses `i32.add`, masks the low
 byte and shifts the sum by seven before setting the tag bit. The selector
-in 1853 (table slot 767) combines two masks using `i32.sub`, addition of −1,
-`i32.and` and `i32.or`. No branch chooses between the two byte values.
+in 1853 (table slot 767) combines two masks at `0x11fa0d`–`0x11fa1c`
+using addition of −1, `i32.sub`, `i32.and` and `i32.or`. No branch chooses
+between the two byte values.
 
 **Native arm64 (`-O3`).** The CLI symbol check finds only the two reducer
 initializers. The native evidence here is the compiled object code.
