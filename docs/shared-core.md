@@ -461,6 +461,20 @@ the private HACL* routines. [Portable tests](../tests/test_desktop_draft_routing
 exercise the instruction checks without Xcode. They cannot establish
 runtime binding, timing or memory erasure.
 
+On Linux x86-64, use GNU binutils to inspect both files together.
+
+```sh
+python3 -IB scripts/check-linux-draft-routing.py build/native-hacl/libsafevote.so
+```
+
+The [Linux check](../scripts/check-linux-draft-routing.py) compares direct
+calls and tail jumps with the expected private and public routes. It follows
+the ordinary power import through its relocation slot and separately checks
+the GMP path inside the sibling Lean runtime. The cross-linked x86-64 library
+passed with GNU binutils 2.47. The ordinary library, a redirected proof
+product and a shifted import slot failed. Use the [signed session test](../tests/test_native_selection.py)
+on Linux to check the loaded files as well.
+
 ### Native drafts with fixed-width scalar operations
 
 The [mixed build](../wasm/test-native-hacl.py) keeps ordinary Lean and GMP
