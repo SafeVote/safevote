@@ -146,7 +146,11 @@ Limits:
 
 ## Moving the host library
 
-On Linux the default compiler and linker come from the pinned Lean release and use system C headers. An explicit `CC` overrides the compiler. The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
+The Linux bridge compiles against system C headers, including `pthread.h`. The default link uses the compiler, linker, startup objects and glibc link inputs in the [pinned Lean distribution](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/script/prepare-llvm-linux.sh#L42-L82). An explicit `CC` selects the caller’s toolchain for both steps. The host still provides its C headers and runtime.
+
+The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496441) differed only in `libsafevote.so`. Both clean builds ran on Ubuntu image `20261207.23.1`. The offline build ran on `20261129.15.1` and matched the library from a [previous build on that image](https://github.com/SafeVote/safevote/actions/runs/48739204369). The manifests identify the changed file. They lack the ELF sections needed to attribute that difference to a particular input. A local cross-link of the C bridge, 169 Lean modules and nine hash modules for Linux x86-64 produced identical bytes under two installation paths. Repeat the full comparison across Linux runner images and run the library there.
+
+The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
 
 ## Not yet reproducible
 

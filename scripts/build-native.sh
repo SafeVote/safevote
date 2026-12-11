@@ -70,19 +70,26 @@ case $(uname -s) in
   Linux)
     lib=libsafevote.so
     runtime=libleanshared.so
-    # The pinned runtime has no other Lean dependencies. Use the pinned
-    # compiler and linker with the system's C headers unless CC is explicit.
+    # The bridge needs system headers (including pthread.h) that Lean omits.
     if [ -n "${CC:-}" ]; then
       set -- "$CC"
     else
-      set -- "$prefix/bin/clang" -isystem "$prefix/include/clang" -fuse-ld=lld
+      set -- "$prefix/bin/clang" -isystem "$prefix/include/clang"
     fi
-    "$@" -std=c11 -O2 -fPIC -pthread -shared "-Wl,-soname,$lib" \
+    "$@" -std=c11 -O2 -fPIC -pthread -c native/safevote.c -o "$work/safevote.o" \
       "-ffile-prefix-map=$prefix=lean" "-ffile-prefix-map=$PWD=." \
-      -I"$prefix/include" native/safevote.c \
+      -I"$prefix/include"
+    # Use the pinned startup objects and glibc link inputs, as in Lean's
+    # script/prepare-llvm-linux.sh. Otherwise a runner update can change
+    # the shared object even when the compiler and linker stay the same.
+    set -- "${CC:-$prefix/bin/clang}" -pthread -shared "-Wl,-soname,$lib" "$work/safevote.o" \
       @"$work/objects.rsp" .lake/build/lib/libsafevote_Hash.a \
-      -L"$prefix/lib/lean" -lleanshared \
-      '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
+      -L"$prefix/lib/lean" -lleanshared
+    if [ -z "${CC:-}" ]; then
+      set -- "$@" -fuse-ld=lld --sysroot "$prefix" -L "$prefix/lib" -L "$prefix/lib/glibc" \
+        -lc -lc_nonshared -Wl,--as-needed -l:ld.so -Wl,--no-as-needed -lpthread_nonshared
+    fi
+    "$@" '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
     cp "$prefix/lib/lean/$runtime" "$work/$runtime"
     ;;
   *)
