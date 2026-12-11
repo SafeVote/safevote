@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import type { CustodyBinding } from "../remote/format2/custody-dispatch.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { verifyHead } from "../remote/format2/recording.ts";
+import type { CustodyState } from "../remote/format2/reservation-custody.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
@@ -97,17 +98,37 @@ async function interrupt() {
         store.record(head, submission, async (text) => {
           ++signatures;
           assert.deepEqual(text, readNote(view.rules.note).text);
+          // The signed fixture uses two different signing times. Simulate only
+          // the signer anchors, using the real CAS and no local signer file.
+          let state = authority.snapshot();
+          const reservation = state.pending;
+          assert(reservation);
+          assert.equal(state.signer, null);
+          const identity = hash("sha256", text);
+          for (let revision = 0; revision <= 5; revision++) {
+            const digest = hash("sha256", Buffer.concat([Buffer.of(revision), view.rules.note]));
+            state = authority.change(state, {
+              kind: "checkpoint",
+              reservation,
+              next: { identity, revision, digest },
+            });
+          }
           return view.rules.note;
         }),
         /interrupt-after-primary/,
       );
       assert.equal(signatures, 1);
-      assert.deepEqual(authority.snapshot().pending?.payload, submission);
+      const interrupted = authority.snapshot();
+      assert.deepEqual(interrupted.pending?.payload, submission);
+      assert.equal(interrupted.serial, 1);
+      assert.equal(interrupted.signer?.revision, 5);
+      assert.deepEqual(interrupted.winner?.note, view.rules.note);
       assert.deepEqual((await prefix.read()).history, evidence);
     } finally {
       store.close();
     }
     await assert.rejects(open({ writer, authority }), /custody-mismatch/);
+    return authority.snapshot();
   } finally {
     prefix.close();
     authority.close();
@@ -154,13 +175,19 @@ function run(status: number, argv = args) {
   if (status !== 0) assert.deepEqual(copies(), before);
 }
 
-async function resume() {
+async function resume(interrupted: CustodyState) {
   const authority = openSqliteCustody(authorityPath, pins);
   const prefix = await openPrefix(prefixPath, pins);
   try {
     const prior = authority.snapshot();
-    assert.equal(prior.pending, null);
-    assert.equal(prior.serial, 2);
+    assert(interrupted.winner);
+    assert.deepEqual(prior, {
+      ...interrupted,
+      head: interrupted.winner.head,
+      serial: 2,
+      pending: null,
+      signer: null,
+    });
     assert.deepEqual((await prefix.read()).history, changedEvidence);
     const store = withRetention(await open({ writer, authority }), pins, prefix);
     try {
@@ -187,7 +214,7 @@ try {
     await owner.query("CREATE ROLE sv_poll LOGIN");
     await (await import("../deploy/postgres/format2.ts")).grantFormat2(owner, writer, "guarded");
   }
-  await interrupt();
+  const interrupted = await interrupt();
   const before = await primaryState();
   run(2, args.slice(0, 3));
   run(1, ["0".repeat(64), election, prefixPath, "--confirm"]);
@@ -210,12 +237,14 @@ try {
   run(1);
   unlinkSync(authorityPath);
   renameSync(saved, authorityPath);
+  const files = readdirSync(folder).toSorted();
   run(0);
+  assert.deepEqual(readdirSync(folder).toSorted(), files);
   // The CLI may only acknowledge an outstanding request. A settled journal
   // is checked by ordinary restart and exact receipt replay.
   run(1);
   assert.deepEqual(await primaryState(), before);
-  await resume();
+  await resume(interrupted);
   console.log(
     (pg ? "PostgreSQL" : "SQLite") +
       " operator recovered the exact committed ballot without another signature.",

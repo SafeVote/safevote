@@ -123,6 +123,7 @@ for (const name of [
   "voting-signer.ts",
   "canvass-signer.ts",
   "close-signer.ts",
+  "admission-signer.ts",
   "witness-signer.ts",
   "witness-store.ts",
   "recorder-close.ts",
@@ -486,10 +487,18 @@ try {
         retired: [],
         pending: null,
         winner: expectedWinner,
+        signer: null,
         fenced: false,
         freeze: frozen ? "frozen" : "open",
         serial: 2 * (size - openingSize + Number(frozen)),
       });
+      // Every admitted entry used one private signing round. A completed
+      // reservation retires its checkpoint before another position starts.
+      for (let position = openingSize; position < size; ++position) {
+        const file = lstatSync(join(folder, `admission-${position}-signer.sqlite`));
+        assert(file.isFile() && file.size > 0 && !(file.mode & 0o077));
+      }
+      assert(!existsSync(join(folder, `admission-${size}-signer.sqlite`)));
       if (!frozen) {
         assert.equal(authority.closeBinding(), null);
         assert(!existsSync(closePath));

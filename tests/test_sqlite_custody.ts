@@ -120,7 +120,8 @@ async function exercise(dir: string) {
     "PRAGMA user_version=2",
     "PRAGMA user_version=3",
     "PRAGMA user_version=4",
-    "PRAGMA user_version=6",
+    "PRAGMA user_version=5",
+    "PRAGMA user_version=7",
     "ALTER TABLE custody DROP COLUMN freeze",
     "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze='unknown'",
     "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze=freeze||char(0)||'intent'",
@@ -196,6 +197,99 @@ function restoreRow(path: string, backup: string) {
     );
   } finally {
     restore.close();
+  }
+}
+
+// The signer runs through several revisions without moving the reservation
+// serial. A second handle can follow them but cannot overwrite a newer grant.
+function signerCheckpoints(dir: string) {
+  const path = join(dir, "signer.sqlite");
+  const unbound = join(dir, "unbound.sqlite");
+  const started = join(dir, "started.sqlite");
+  const active = join(dir, "active.sqlite");
+  const reservation = { position: head.size, payload: Buffer.of(3), credential: Buffer.alloc(0) };
+  const identity = "ab".repeat(32);
+  function checkpoint(revision: number, id = identity, digest = String(revision).repeat(64)) {
+    return { kind: "checkpoint", reservation, next: { identity: id, revision, digest } } as const;
+  }
+  const authority = openSqliteCustody(path, pins, seed);
+  const reader = openSqliteCustody(path, pins);
+  try {
+    const reserved = authority.change(initial, { kind: "reserve", reservation });
+    assert.equal(reserved.signer, null);
+    copyFileSync(path, unbound);
+    edit(
+      path,
+      "CREATE TRIGGER rewrite AFTER UPDATE ON custody BEGIN UPDATE custody SET signer_revision=1; END",
+    );
+    assert.throws(() => authority.change(reserved, checkpoint(0)), invalid);
+    edit(path, "DROP TRIGGER rewrite");
+    assert.deepEqual(authority.snapshot(), reserved);
+    const bound = authority.change(reserved, checkpoint(0));
+    assert.deepEqual(reader.snapshot(), bound);
+    copyFileSync(path, started);
+    const current = authority.change(bound, checkpoint(1));
+    assert.equal(current.serial, reserved.serial);
+    assert.throws(() => reader.change(bound, checkpoint(1)), mismatch);
+    assert.deepEqual(reader.snapshot(), current);
+    copyFileSync(path, active);
+
+    // Restore internally consistent rows, including a different signer and
+    // a different digest at the same identity, revision and reservation.
+    const fork = join(dir, "signer-fork.sqlite");
+    for (const id of [identity, "ac".repeat(32)]) {
+      copyFileSync(unbound, fork);
+      const peer = openSqliteCustody(fork, pins);
+      try {
+        const start = peer.change(reserved, checkpoint(0, id));
+        peer.change(start, checkpoint(1, id, id === identity ? "cc".repeat(32) : undefined));
+      } finally {
+        peer.close();
+      }
+      restoreRow(path, fork);
+      assert.throws(() => reader.snapshot(), mismatch);
+    }
+    for (const earlier of [unbound, started]) {
+      restoreRow(path, earlier);
+      assert.throws(() => reader.snapshot(), mismatch);
+    }
+    restoreRow(path, active);
+    assert.deepEqual(reader.snapshot(), current);
+    const stopped = authority.change(current, { kind: "fence" });
+    assert.deepEqual(stopped.signer, current.signer);
+    assert.deepEqual(reader.snapshot(), stopped);
+    assert.throws(() => authority.change(stopped, checkpoint(2)), mismatch);
+    // Even a newer grant from a parallel copy cannot advance a fence
+    // this handle has already observed.
+    copyFileSync(active, fork);
+    const peer = openSqliteCustody(fork, pins);
+    try {
+      const later = peer.change(current, checkpoint(2));
+      peer.change(later, { kind: "fence" });
+    } finally {
+      peer.close();
+    }
+    restoreRow(path, fork);
+    assert.throws(() => reader.snapshot(), mismatch);
+  } finally {
+    authority.close();
+    reader.close();
+  }
+  for (const sql of [
+    "UPDATE custody SET signer_id=NULL",
+    "UPDATE custody SET signer_revision=NULL",
+    "UPDATE custody SET signer_digest=NULL",
+    "UPDATE custody SET signer_id=signer_digest",
+    "UPDATE custody SET signer_revision=2",
+    "UPDATE custody SET signer_digest=signer_id",
+    "UPDATE custody SET signer_revision=6",
+    "UPDATE custody SET signer_digest=signer_digest||char(0)",
+    "UPDATE custody SET signer_id=NULL,signer_revision=NULL,signer_digest=NULL",
+  ]) {
+    const damaged = join(dir, "damaged-signer.sqlite");
+    copyFileSync(active, damaged);
+    edit(damaged, sql);
+    assert.throws(() => openSqliteCustody(damaged, pins), invalid, sql);
   }
 }
 
@@ -386,6 +480,7 @@ if (channel) {
   const dir = mkdtempSync(join(tmpdir(), "sv-custody-"));
   try {
     await exercise(dir);
+    signerCheckpoints(dir);
     retainAcrossRestart(dir);
     freezeAcrossRestart(dir);
     console.log(

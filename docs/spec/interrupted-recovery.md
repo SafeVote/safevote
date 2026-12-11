@@ -171,14 +171,14 @@ proposed additions.
 
 | What survived | What the proposal permits |
 | --- | --- |
-| Both stores show the same pending reservation and prior head, with no saved note | With the matching record of approval use, finish only that reservation. A witness may have signed before the interruption. |
+| Both stores show the same pending reservation and prior head, before signer setup | With the matching record of approval use, finish only that reservation. |
+| A [supervised signer checkpoint](../recovery.md#resume-an-admission-signature) exists but the journal has no complete note | The active writer can reuse verified signatures at the original time. Stop on missing or inconsistent signer state or a grant with no verified reply. |
 | Both stores still show that reservation and the journal has saved a note | The original active writer can recheck and reuse only that note. No promotion or new witness call. |
 | The primary committed the extension but the journal still shows the reservation | Withhold the result. Block another ballot, freeze and promotion. Ordinary startup stops here, even if the caller has the exact request. |
 | The journal acknowledged the verified extension but the reply was lost | Check the active writer and matching case, then return the retained result without signing or reserving again. |
 
 **If the primary committed without acknowledgment**, keep intake stopped
-after restart. The
-[guarded append recovery helper](../../remote/format2/recover-ack.ts)
+after restart. The [guarded append recovery helper](../../remote/format2/recover-ack.ts)
 requires the original snapshot of the pending reservation, the same active
 writer, journal identity and election pins. Scheduled clock records must
 agree. A freeze, later entry, unfinished primary slot or close journal row
@@ -188,10 +188,11 @@ Lean must verify exactly one witnessed extension of the prior head for
 the reserved position, payload and credential. The committed note, next
 head and digests of both complete SVA1 packets must match the saved
 journal evidence. The retained history must match the exact prior history
-or, after an interrupted reconciliation, the exact committed extension. Before acknowledging the unchanged
-reservation, the helper ensures that the independent store holds both
-consecutive histories, including their exact witness notes. Repeating it
-after a lost reply requires the original pending snapshot. The
+or, after an interrupted reconciliation, the exact committed extension.
+Before acknowledging the unchanged reservation, the helper ensures that
+the independent store holds both consecutive histories, including their
+exact witness notes. A retry after a lost reply requires the original
+pending snapshot. The
 [stopped-poll command](../../scripts/acknowledge-recording.ts) reads a
 still-pending snapshot for the original writer. It cannot recreate one
 after acknowledgment.
@@ -206,8 +207,9 @@ If the writer has been fenced or the copies disagree, keep the case paused.
 Before reservation, a change of writer requires fresh review. Once the
 recorder reserves the amendment, the approval is spent. Only the pending
 request can pass to a successor, and only **before the reservation journal
-saves a witness note**. A retained note blocks promotion even if the
-primary transaction rolled back. The handoff grants no extra voting time.
+records a signer checkpoint or a witness note**. Either blocks promotion
+even if the primary transaction rolled back. The handoff grants no extra
+voting time.
 
 1. **Stop the outgoing writer.** Record the fence durably with the
    independent authority. Until it confirms a successor, neither writer can
@@ -232,7 +234,8 @@ revision and one writer change while the amendment is pending. It assumes
 authenticated participants, independently durable evidence and an effective
 fence. It takes the finding and both review decisions as inputs, treats
 freeze as one step and ends the fresh ballot path at reservation. It
-distinguishes primary commit from independent acknowledgment. The
+distinguishes primary commit from independent acknowledgment but does
+not model the earlier per-key signing steps. The
 [model checks](../../specs/README.md#proposed-approval-after-displacement)
 do not establish recovery if all copies roll back together. This proposal
 has no live approval or handoff endpoint.

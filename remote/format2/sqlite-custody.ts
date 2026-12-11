@@ -38,13 +38,14 @@ const schema = `
     freeze TEXT NOT NULL CHECK(freeze IN ('open','intent','frozen')),
     size INTEGER NOT NULL, root TEXT NOT NULL, retired TEXT NOT NULL,
     position INTEGER, payload BLOB, credential BLOB,
+    signer_id TEXT, signer_revision INTEGER, signer_digest TEXT,
     winner_before TEXT, winner_note BLOB, winner_root TEXT, winner_history TEXT,
     close_id TEXT, close_history TEXT, close_ack INTEGER CHECK(close_ack IN (0,1)),
     checksum TEXT NOT NULL,
     CHECK ((position IS NULL) = (payload IS NULL) AND (position IS NULL) = (credential IS NULL))
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=5`;
+  PRAGMA user_version=6`;
 
 interface Row extends Head {
   authority_id: string;
@@ -58,6 +59,9 @@ interface Row extends Head {
   position: number | null;
   payload: Uint8Array | null;
   credential: Uint8Array | null;
+  signer_id: string | null;
+  signer_revision: number | null;
+  signer_digest: string | null;
   winner_before: string | null;
   winner_note: Uint8Array | null;
   winner_root: string | null;
@@ -92,7 +96,7 @@ function values(s: CustodyState, id: string, pin: ClosePin | null) {
     JSON.stringify(s.retired),
     s.pending?.position ?? null,
   ];
-  const hash = createHash("sha256").update("SVRC5\0").update(id).update(JSON.stringify(fields));
+  const hash = createHash("sha256").update("SVRC6\0").update(id).update(JSON.stringify(fields));
   if (s.pending) {
     const { payload, credential } = s.pending;
     hash
@@ -117,18 +121,20 @@ function values(s: CustodyState, id: string, pin: ClosePin | null) {
         .update(winner.note)
         .digest("hex")
     : null;
+  const signer = [s.signer?.identity ?? null, s.signer?.revision ?? null, s.signer?.digest ?? null];
   const close = [
     pin?.id ?? null,
     pin?.historyDigest ?? null,
     pin ? Number(pin.acknowledged) : null,
   ];
   const base = hash.copy().digest("hex");
-  const checksum = hash.update(JSON.stringify([winnerDigest, ...close])).digest("hex");
+  const checksum = hash.update(JSON.stringify([...signer, winnerDigest, ...close])).digest("hex");
   return {
     args: [
       ...fields,
       s.pending?.payload ?? null,
       s.pending?.credential ?? null,
+      ...signer,
       winner?.beforeDigest ?? null,
       winner?.note ?? null,
       winner?.head.root ?? null,
@@ -165,6 +171,12 @@ function decode(row: Row) {
       credential: Buffer.from(row.credential),
     };
   } else if (row.payload !== null || row.credential !== null) throw Error("invalid-custody");
+  let signer = null;
+  if (row.signer_id !== null || row.signer_revision !== null || row.signer_digest !== null) {
+    if (!digest(row.signer_id) || row.signer_revision === null || !digest(row.signer_digest))
+      throw Error("invalid-custody");
+    signer = { identity: row.signer_id, revision: row.signer_revision, digest: row.signer_digest };
+  }
   let winner = null;
   if (row.winner_note !== null) {
     if (
@@ -191,6 +203,7 @@ function decode(row: Row) {
     retired,
     head: { size: row.size, root: row.root },
     pending,
+    signer,
     winner,
   });
   let pin: ClosePin | null = null;
@@ -211,7 +224,7 @@ function decode(row: Row) {
 }
 
 const columns =
-  "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,winner_before,winner_note,winner_root,winner_history,close_id,close_history,close_ack,checksum";
+  "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,signer_id,signer_revision,signer_digest,winner_before,winner_note,winner_root,winner_history,close_id,close_history,close_ack,checksum";
 const params = columns
   .split(",")
   .map(() => "?")
@@ -220,19 +233,19 @@ const params = columns
 function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
   const app = statement<{ application_id: number }>(db, `PRAGMA ${schemaName}.application_id`);
   const version = statement<{ user_version: number }>(db, `PRAGMA ${schemaName}.user_version`);
-  // Earlier schemas cannot establish whether a witnessed reply was already chosen.
+  // Earlier schemas cannot establish whether a signer grant was already issued.
   const layout = statement<{ names: string }>(
     db,
     `SELECT group_concat(name, ',' ORDER BY cid) AS names FROM pragma_table_info('custody','${schemaName}')
     WHERE (name <> 'freeze' OR (type='TEXT' AND "notnull"=1))
-      AND (name NOT IN ('winner_before','winner_root','winner_history','close_id','close_history') OR type='TEXT')
+      AND (name NOT IN ('signer_id','signer_digest','winner_before','winner_root','winner_history','close_id','close_history') OR type='TEXT')
       AND (name <> 'winner_note' OR type='BLOB')
-      AND (name <> 'close_ack' OR type='INTEGER')`,
+      AND (name NOT IN ('signer_revision','close_ack') OR type='INTEGER')`,
   );
   function checkVersion() {
     if (
       app.get()?.application_id !== application ||
-      version.get()?.user_version !== 5 ||
+      version.get()?.user_version !== 6 ||
       layout.get()?.names !== "id,authority_id," + columns
     )
       throw Error("invalid-custody");
@@ -243,6 +256,9 @@ function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
     `SELECT authority_id,${columns}
     FROM ${schemaName}.custody WHERE id=1 AND (SELECT count(*) FROM ${schemaName}.custody)=1
     AND length(CAST(authority_id AS BLOB))=64
+    AND (signer_id IS NULL OR length(CAST(signer_id AS BLOB))=64)
+    AND (signer_revision IS NULL OR signer_revision BETWEEN 0 AND 5)
+    AND (signer_digest IS NULL OR length(CAST(signer_digest AS BLOB))=64)
     AND (winner_before IS NULL OR length(CAST(winner_before AS BLOB))=64)
     AND (winner_note IS NULL OR length(winner_note) BETWEEN 1 AND 1048576)
     AND (winner_root IS NULL OR length(CAST(winner_root AS BLOB))=64)
@@ -347,18 +363,20 @@ export function openSqliteCustody(
     // before returning an acknowledgement to the controller.
     const matches = db.prepare(`SELECT 1 FROM custody WHERE id=1 AND (${columns}) IS (${params})
       AND authority_id=? AND (SELECT count(*) FROM custody)=1`);
-    // Both choosing a winner and pinning the close ledger leave the serial
-    // unchanged. A winner remains fixed through acknowledgment, fencing and
-    // freeze. Only reserving the next position can retire it.
+    // The signer advances within one reservation serial until acknowledgment.
+    // The winner remains fixed through acknowledgment, fencing and freeze.
+    // Only reserving the next position can retire it.
     function observation(
       state: CustodyState,
       pin: ClosePin | null,
-      data: { base: string; winnerDigest: string | null },
+      data: { base: string; winnerDigest: string | null; checksum: string },
     ) {
       return {
         serial: state.serial,
         writer: state.writer,
         base: data.base,
+        signer: state.signer && { ...state.signer },
+        stopped: state.signer && state.fenced ? data.checksum : null,
         pin,
         size: state.head.size + Number(state.pending !== null),
         winner: data.winnerDigest,
@@ -384,6 +402,17 @@ export function openSqliteCustody(
         (seen &&
           (next.size < seen.size ||
             (seen.winner && next.size === seen.size && next.winner !== seen.winner))) ||
+        (seen?.stopped && seen.stopped !== current.checksum) ||
+        (seen?.signer &&
+          next.size === seen.size &&
+          (state.pending
+            ? !next.signer ||
+              next.writer !== seen.writer ||
+              next.signer.identity !== seen.signer.identity ||
+              next.signer.revision < seen.signer.revision ||
+              (next.signer.revision === seen.signer.revision &&
+                next.signer.digest !== seen.signer.digest)
+            : !next.winner)) ||
         (seen?.pin &&
           (pin?.id !== seen.pin.id ||
             pin.historyDigest !== seen.pin.historyDigest ||

@@ -1,7 +1,11 @@
 // The supervised rehearsal has two keys for each note. Keep their operations
 // separate so a saved intake signature survives loss of the witness reply.
 import { hash } from "node:crypto";
-import { prepareCheckpointPorts, type CheckpointSigner } from "./checkpoint-ports.ts";
+import {
+  prepareCheckpointPorts,
+  type CheckpointSigner,
+  type PreparedCheckpointPorts,
+} from "./checkpoint-ports.ts";
 import { checkClose, proposeClose, proposeCount, type SignedRow } from "./close.ts";
 import {
   closeStages,
@@ -21,7 +25,7 @@ import {
   sameCustody,
 } from "./reservation-custody.ts";
 import type { CheckpointKeys } from "./setup.ts";
-import { openWitnessStore } from "./witness-store.ts";
+import { openWitnessStore, type WitnessStore } from "./witness-store.ts";
 
 export type WitnessStage = "close-witness" | "count-witness";
 export interface WitnessSigner {
@@ -40,7 +44,7 @@ function capture(key: CheckpointSigner): CheckpointSigner {
   return { publicKey: frame(key.publicKey, 2049).subarray(4), sign: key.sign.bind(key) };
 }
 
-function captureCheckpointKeys(keys: CheckpointKeys): CheckpointKeys {
+export function captureCheckpointKeys(keys: CheckpointKeys): CheckpointKeys {
   const { origin, name, intake, witness } = keys;
   match(
     typeof origin === "string" &&
@@ -86,6 +90,49 @@ export async function checkedCheckpointKeys(
   const captured = captureCheckpointKeys(keys);
   await checkRoster(pins, frame(history), captured);
   return captured;
+}
+
+/** Sign one intake and witness pair. The caller binds the prepared messages
+ * to this request and reuses the stored time on restart. A durable grant
+ * without a verified reply must never dispatch the key again. */
+export async function signWitnessRound(
+  store: WitnessStore,
+  plan: PreparedCheckpointPorts,
+  requestDigest: string,
+  signedAt: number,
+  authorize: () => void,
+): Promise<Buffer> {
+  match(plan.length === 2);
+  match(authorize() === undefined);
+  const round = store.begin(requestDigest, signedAt);
+  match(round.requestDigest === requestDigest && round.signedAt === signedAt);
+  if (round.pending) throw Error("witness-signer-unresolved");
+  const signatures = [...round.signatures];
+  for (const [index, signature] of signatures.entries()) await plan.verify(index, signature);
+  for (let index = signatures.length; index < plan.length; index++) {
+    // The store calls authorize synchronously before committing the grant
+    // and again after reading it back, immediately before key dispatch.
+    store.grant(index, authorize);
+    const signature = await plan.sign(index);
+    await plan.verify(index, signature);
+    // A fence blocks release. The separate close journal can still save
+    // the verified reply. Admission needs the writer's authorization to
+    // advance its checkpoint, so the grant can remain unresolved.
+    store.retain(index, signature);
+    signatures.push(signature);
+  }
+  const note = await plan.finish(signatures);
+  const retained = store.snapshot();
+  match(
+    retained &&
+      !retained.pending &&
+      retained.requestDigest === requestDigest &&
+      retained.signedAt === signedAt &&
+      retained.signatures.length === plan.length &&
+      signatures.every((s, i) => retained.signatures[i]?.equals(s)),
+  );
+  match(authorize() === undefined);
+  return note;
 }
 
 // Reconstruct the exact preceding signed rows, then ask Lean for the only
@@ -237,33 +284,7 @@ export async function openWitnessSigner(
           match(sameClose(active, state));
           guardCloseSigning(active, generation, request, stage);
         }
-        authorize();
-        const round = store.begin(requestDigest, signedAt);
-        match(round.signedAt === signedAt);
-        if (round.pending) throw Error("witness-signer-unresolved");
-        const signatures = [...round.signatures];
-        for (const [index, signature] of signatures.entries()) await plan.verify(index, signature);
-        for (let index = signatures.length; index < plan.length; index++) {
-          store.grant(index, authorize);
-          const signature = await plan.sign(index);
-          await plan.verify(index, signature);
-          // A fence during a call blocks release. Keep a verified reply so
-          // a later investigation can still account for the key operation.
-          store.retain(index, signature);
-          signatures.push(signature);
-        }
-        const note = await plan.finish(signatures);
-        const retained = store.snapshot();
-        match(
-          retained &&
-            !retained.pending &&
-            retained.requestDigest === requestDigest &&
-            retained.signedAt === signedAt &&
-            retained.signatures.length === plan.length &&
-            signatures.every((s, i) => retained.signatures[i]?.equals(s)),
-        );
-        authorize();
-        return note;
+        return signWitnessRound(store, plan, requestDigest, signedAt, authorize);
       },
       close: () => store.close(),
     };

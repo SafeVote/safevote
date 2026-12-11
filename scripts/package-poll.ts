@@ -48,6 +48,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "voting-signer",
       "canvass-signer",
       "close-signer",
+      "admission-signer",
       "witness-signer",
       "witness-store",
       "custody-dispatch",
@@ -222,9 +223,11 @@ Keep the code and original file for retries. Do not derive the expected
 code from a file you are trying to check.
 
 Keep the original writer, database and journals. This package requires
-version 5 of reservation.sqlite. If PostgreSQL and the journal still show
-the same pending request, an exact retry rechecks and reuses any saved
-witness note. A stop before the note was saved may require another signature.
+version 6 of reservation.sqlite. Keep the admission-<position>-signer.sqlite
+files with the poll. When PostgreSQL and the journal show the same pending
+request, an exact retry can reuse verified signatures and the original time.
+If a key operation has no saved reply or the copies disagree, leave voting
+stopped and preserve the files for review. Never create a replacement file.
 
 If PostgreSQL committed the entry but the journal still shows it as
 pending, keep voting stopped. Stop the supervisor and all other writers.

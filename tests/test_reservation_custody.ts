@@ -40,6 +40,7 @@ const initial = initialCustody(pins, writer, head);
 assert.equal(initial.serial, 0);
 assert.equal(initial.pending, null);
 assert.equal(initial.winner, null);
+assert.equal(initial.signer, null);
 checkCustody(initial, pins, writer, head, null);
 for (const position of [head.size - 1, head.size + 1])
   assert.throws(
@@ -98,6 +99,7 @@ for (const missing of [
   null,
   {},
   { ...initial, pending: undefined },
+  { ...reserved, signer: undefined },
   { ...initial, winner: undefined },
 ]) {
   // @ts-expect-error Simulate a malformed response from an untyped adapter.
@@ -291,6 +293,74 @@ assert.throws(
   mismatch,
 );
 assert.deepEqual(advanceCustody(acknowledged, { kind: "reserve", reservation: ballot }), second);
-console.log(
-  "Reservation custody preserves the exact pending request through retry and fenced handoff.",
-);
+
+// The signer belongs to a single pending request. Each transition changes
+// the full CAS snapshot, even though every revision shares the same serial.
+function checkpoint(revision: number) {
+  return {
+    kind: "checkpoint",
+    reservation: slot,
+    next: {
+      identity: "de".repeat(32),
+      revision,
+      digest: "ab".repeat(31) + revision.toString(16).padStart(2, "0"),
+    },
+  } as const;
+}
+const start = checkpoint(0);
+for (const state of [initial, fenced, retained, acknowledged, frozen])
+  assert.throws(() => advanceCustody(state, start), mismatch);
+for (const reservation of [...rivals, { ...slot, position: slot.position + 1 }])
+  assert.throws(() => advanceCustody(reserved, { ...start, reservation }), mismatch);
+assert.throws(() => advanceCustody(reserved, checkpoint(1)), mismatch);
+for (const bad of [
+  { ...start.next, identity: start.next.identity.toUpperCase() },
+  { ...start.next, digest: start.next.digest.slice(1) },
+  ...[-1, 0.5, 6, NaN].map((revision) => ({
+    identity: start.next.identity,
+    digest: start.next.digest,
+    revision,
+  })),
+]) {
+  assert.throws(() => copyCustody({ ...reserved, signer: bad }), invalid);
+  assert.throws(() => advanceCustody(reserved, { ...start, next: bad }), invalid);
+}
+assert.throws(() => copyCustody({ ...initial, signer: start.next }), invalid);
+const anchored = advanceCustody(reserved, start);
+assert.notEqual(anchored.signer, start.next);
+assert.notEqual(copyCustody(anchored).signer, anchored.signer);
+assert(sameCustody(anchored, copyCustody(anchored)));
+assert(!sameCustody(anchored, reserved));
+for (const signer of [
+  { ...start.next, identity: head.root },
+  { ...start.next, digest: head.root },
+  { ...start.next, revision: 1 },
+])
+  assert(!sameCustody(anchored, { ...anchored, signer }));
+const changed = { ...checkpoint(1).next, identity: head.root };
+assert.throws(() => advanceCustody(anchored, { ...start, next: changed }), mismatch);
+assert.throws(() => advanceCustody(anchored, checkpoint(2)), mismatch);
+let current = anchored;
+for (let i = 0; i <= 5; i++) {
+  assert.deepEqual(current.signer, checkpoint(i).next);
+  assert.equal(current.serial, reserved.serial);
+  guardSigning(copyCustody(current), pins, writer, head, slot);
+  assert.throws(() => advanceCustody(current, checkpoint(i)), mismatch);
+  if (i > 0) assert.throws(() => advanceCustody(current, checkpoint(i - 1)), mismatch);
+  assert.throws(() => advanceCustody(current, ack), mismatch);
+  const stoppedSigner = advanceCustody(current, { kind: "fence" });
+  assert.deepEqual(stoppedSigner.signer, current.signer);
+  assert.throws(() => guardSigning(stoppedSigner, pins, writer, head, slot), mismatch);
+  assert.throws(() => advanceCustody(stoppedSigner, promote), mismatch);
+  if (i === 5) break;
+  assert.throws(() => advanceCustody(stoppedSigner, checkpoint(i + 1)), mismatch);
+  assert.throws(() => advanceCustody(current, retain), mismatch);
+  assert.throws(() => copyCustody({ ...current, winner }), invalid);
+  current = advanceCustody(current, checkpoint(i + 1));
+}
+const signed = advanceCustody(current, retain);
+assert.deepEqual(signed.signer, current.signer);
+assert.throws(() => guardSigning(signed, pins, writer, head, slot), mismatch);
+assert.throws(() => advanceCustody(signed, { ...ack, head: otherHead }), mismatch);
+assert.deepEqual(advanceCustody(signed, ack), acknowledged);
+console.log("Reservation custody checked signer progress, witness retention and fenced handoff.");

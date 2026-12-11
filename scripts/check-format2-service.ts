@@ -325,6 +325,7 @@ const allowed = new Map<string, readonly string[]>([
       "remote/format2/voting-signer.ts",
       "remote/format2/canvass-signer.ts",
       "remote/format2/witness-signer.ts",
+      "remote/format2/admission-signer.ts",
       reservation,
       ledger,
     ],
@@ -332,6 +333,21 @@ const allowed = new Map<string, readonly string[]>([
   [
     "remote/format2/count-signer-checkpoint.ts",
     ["node:fs", "node:sqlite", "node:url", "remote/sqlite.ts"],
+  ],
+  [
+    "remote/format2/admission-signer.ts",
+    [
+      "node:crypto",
+      "node:fs",
+      "node:path",
+      "remote/format2/checkpoint-ports.ts",
+      "remote/format2/count-signer-checkpoint.ts",
+      "remote/format2/custody-dispatch.ts",
+      recording,
+      "remote/format2/reservation-custody.ts",
+      "remote/format2/witness-signer.ts",
+      "remote/format2/witness-store.ts",
+    ],
   ],
   [
     "remote/format2/witness-signer.ts",

@@ -18,6 +18,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
+| [admission-signer.qnt](admission-signer.qnt) | [Signing a supervised admission](#signing-a-supervised-admission) with one signer file bound to the pending reservation | One writer generation, one exact request and two keys. Authentication, verification and the freshness of custody are assumptions. |
 | [append-winner.qnt](append-winner.qnt) | [Saving the first verified witness reply](#saving-the-first-verified-witness-reply) in [reservation custody](../remote/format2/reservation-custody.ts) before primary commit | One original writer, one reservation, two outstanding calls and one possible handoff. Verification and authentication are inputs. |
 | [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
@@ -52,6 +53,7 @@ Each file describes its assumptions. The models include the following failures.
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
+| admissionSigner | Two callers can compete to open a signer or claim the same key. The signer can stop during a call, lose a local commit or lose the complete reply before the recorder saves it. A fence can arrive while the key is in use. |
 | appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
 | appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
@@ -121,9 +123,25 @@ Suppose two recovery terminals have already read the packet. The first finds the
 
 The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring an older vault can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
 
+### Signing a supervised admission
+
+A voter retries after losing a reply. Can the supervisor finish the note without calling either key twice? The [admission model](admission-signer.qnt) follows one ballot or credential change from its pending reservation to acknowledgment. The [supervised signer](../remote/format2/admission-signer.ts) uses the [reservation journal](../remote/format2/reservation-custody.ts) to keep an independent record of the signer file’s identity, revision and digest. Changes to this record leave the reservation serial unchanged. A competing opener must compare the full record.
+
+| Revision | What the journal confirms | After a restart with matching copies |
+| --- | --- | --- |
+| 0 | The reservation owns one fresh signer file. | Begin the exact request. |
+| 1 | The signer saved the request and its first timestamp. | Reuse both to grant intake. |
+| 2 or 4 | Intake or the witness has a grant with no saved reply. | Stop. The grant alone cannot show whether the key ran. |
+| 3 | The signer verified and saved the intake signature. | Check it and call only the witness, using the original time. |
+| 5 | Both verified signatures are saved in order. | Reconstruct the same note without either key. |
+
+The model imports the [checkpoint signer’s](#recovering-checkpoint-signatures) nine invariants and its key operations. Admission adds five checks. `boundSigner` keeps the original file identity. `activeOnly` requires current writer authority even to retain a late key reply. `exactPending` confines key operations to the bound pending request. `completeWinner` requires both verified parts before the recorder can keep a note. `retiredAfterCommit` keeps the signer reference until acknowledgment after primary commit. The journal then clears that reference and keeps the winning note.
+
+Supervised restart stops if the signer file and journal disagree. After the recorder saves the winning note, the model’s split-copy check represents a supervised restart. A running recorder can commit the retained note without keeping the signer file open. After primary commit, [explicit acknowledgment](#recovering-a-committed-recording) instead checks the original committed evidence and the journal winner. The model assumes authenticated current custody, effective fencing, exact verification and a fixed prior history. It supplies no way to clear an unresolved grant, restore a primary or establish the freshness of matching backups.
+
 ### Saving the first verified witness reply
 
-Two calls to a witness can return different valid notes for the same checkpoint. The [model](append-winner.qnt) starts with one exact reservation in the original primary and the independent journal. If the recorder loses the reply before saving it, it can call again. Once the journal saves a verified note, a retry checks and installs those exact bytes. The reservation serial stays the same during that save, so another caller must check the saved bytes even when its serial still matches.
+The generic recorder also accepts witness callbacks without the supervised signer. Two calls can return different valid notes for the same checkpoint. The [model](append-winner.qnt) starts with one exact reservation in the original primary and the independent journal. If the recorder loses the reply before saving it, it can call again. Once the journal saves a verified note, a retry checks and installs those exact bytes. The reservation serial stays the same during that save, so another caller must check the saved bytes even when its serial still matches.
 
 | Invariant | Requirement |
 | --- | --- |
@@ -176,7 +194,7 @@ An amendment reserved in time can finish after approval expiry. If manual intake
 
 After freeze, `return` is a proposed read-only lookup of previously verified evidence in a private case journal. It cannot resubmit the amendment or call intake. The [guarded recorder](../remote/format2/custody-dispatch.ts) refuses even exact intake retries from freeze intent onward. Its separate [dashboard recovery check](../tests/test_custody_window.ts) requires a confirmed freeze to reconstruct a frozen poll.
 
-If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply. This model leaves out the [first saved witness reply](#saving-the-first-verified-witness-reply). Once the guarded recorder saves that reply, its pending reservation blocks promotion.
+If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply. This model leaves out the [first saved witness reply](#saving-the-first-verified-witness-reply). Once the guarded recorder saves that reply, its pending reservation blocks promotion. In [supervised mode](#signing-a-supervised-admission), promotion stops earlier, as soon as revision 0 binds a signer file to the reservation.
 
 The model separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
 
@@ -282,7 +300,7 @@ Can a backup show the right ballots and voting clock but still lose a vote in pr
 
 The [model](reservation-journal.qnt) gives the [reservation journal](../remote/format2/reservation-custody.ts) its own copy of the reservation. The [guarded recorder tests](../docs/recovery.md#guarded-intake-rehearsal) exercise this sequence. Both supervised poll backends require it on creation and restart. Guarded intake saves the exact packet in the journal before the primary commits the reservation. If the process stops between those writes, the discrepancy prevents signing. The journal never fills in a missing primary row. After a verified append, the journal must acknowledge that packet and the new signed head before a receipt can leave the service.
 
-A fence removes the old writer’s permission to act. A successor can start only if the head and the pending packet agree exactly, including when both copies say the slot is empty. A witness reply already in flight can still arrive. Its former writer cannot commit it. The successor can retry the original packet in this model. The [additional journal check](#saving-the-first-verified-witness-reply) blocks transfer of a pending packet with a saved witness reply.
+A fence removes the old writer’s permission to act. A successor can start only if the head and the pending packet agree exactly, including when both copies say the slot is empty. A witness reply already in flight can still arrive. Its former writer cannot commit it. The successor can retry the original packet in this model. The [additional journal check](#saving-the-first-verified-witness-reply) blocks transfer of a pending packet with a saved witness reply. The [supervised signer](#signing-a-supervised-admission) blocks promotion from revision 0, before the first key call, until the journal acknowledges the committed packet.
 
 | Invariant | What the check requires |
 | --- | --- |
@@ -585,7 +603,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 29 files define 307 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 30 files define 323 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -595,6 +613,7 @@ Random walks from a fixed seed. None violated an invariant.
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
 | `voterSigning` | `step` | 1000 | 40 | 8 |
+| `admissionSigner` | `stepAdmission` | 1000 | 40 | 14 |
 | `appendWinner` | `step` | 1000 | 30 | 6 |
 | `appendAck` | `step` | 1000 | 30 | 5 |
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
@@ -636,6 +655,11 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
 | `voterSigning` | `stepRestore` | 247 | `spentFirst`, `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
 | `voterSigning` | `stepSend` | 96 | All except `savedBeforeSend` |
+| `admissionSigner` | `stepAdmission` | 439 | All 14 |
+| `admissionSigner` | `stepSerial` | 489 | All except `boundSigner` and `matchingCheckpoint` |
+| `admissionSigner` | `stepGrant` | 1,756 | All except `noDoubleIssue` and `unresolvedStops` |
+| `admissionSigner` | `stepFence` | 442 | All except `currentWriter` and `activeOnly` |
+| `admissionSigner` | `stepEarly` | 503 | All except `retiredAfterCommit` |
 | `appendWinner` | `step` | 173 | All 6 |
 | `appendWinner` | `stepSerial` | 263 | All except `immutableWinner` |
 | `appendWinner` | `stepRepeat` | 237 | All except `noRedispatch` |
@@ -755,6 +779,10 @@ These are searched for, and the check fails if one is not found.
 | Compare and spend in one transaction | `stepSplit` of voterSigning | In `doubleUse`, both openers rely on their earlier view of the unused slot and sign. |
 | Preserve the spent marker | `stepRestore` of voterSigning | In `doubleUse`, restoring an unused vault after a crash permits another signature. |
 | Save the retry packet before sending | `stepSend` of voterSigning | In `lostPacket`, the recorder has the ballot but a restart leaves the voter without a copy. |
+| Compare the full signer record | `stepSerial` of admissionSigner | `replacedFile` substitutes a second signer at the same serial. `splitResume` resumes from disagreeing copies. |
+| Stop at an unresolved admission grant | `stepGrant` of admissionSigner | `repeatedWitness` calls the witness key twice. |
+| Recheck the writer at dispatch and save | `stepFence` of admissionSigner | `fencedUse` invokes a key after withdrawal. `staleSave` advances the signer record after withdrawal. |
+| Confirm the primary commit before retiring the signer reference | `stepEarly` of admissionSigner | `earlyRetirement` acknowledges the journal winner while the primary is still pending. |
 | Compare the saved winner as well as the reservation serial | `stepSerial` of appendWinner | `overwritten` lets a late reply replace the first valid note. |
 | Reuse the saved note | `stepRepeat` of appendWinner | `calledAgain` dispatches a fresh call after selection. |
 | Verify before saving | `stepUnchecked` of appendWinner | `unverified` retains an invalid reply. |
@@ -841,6 +869,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
+node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
 make poll-cli                  # Format 2 verifier for retention and writer transfer
@@ -857,6 +886,7 @@ node specs/check.ts verify                  # every state at the bounds, expecte
 node specs/check.ts verify --group=1        # repeat one of the three CI jobs (1, 2 or 3)
 node specs/check.ts verify release # proposed change controls
 node specs/check.ts verify voter-signing # one-use key and keyless retry
+node specs/check.ts verify admission-signer # supervised grants through acknowledgment
 node specs/check.ts verify append-winner # save a verified note before primary commit
 node specs/check.ts verify append-ack    # explicit acknowledgment after interruption
 node specs/check.ts verify displacement-approval # proposed one-time approval
@@ -866,7 +896,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 100 exhaustive checks and 102 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 111 exhaustive checks and 115 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -890,6 +920,8 @@ PATH="$HOME/.elan/bin:$PATH" npx quint verify witness.qnt --backend veil --main 
 Put the model file before `--invariants`. Pass `--backend typescript` to `run` and `test`: the default backend downloads a separate evaluator.
 
 ## How the models are tied to the code
+
+The [admission signer replay](mbt/admission-signer.ts) compares 91 states across eight traces. It uses a fresh test-election credential change, the SQLite primary, the reservation journal and the signer file. The `Complete`, `Concurrent`, `LostGrant`, `LostReply`, `Resume` and `Fence` traces follow the two verified key operations, including interruption before and after a signature is saved. The `Serial` and `Early` controls compare the first unsafe model step with the real refusal to replace a signer or acknowledge too early. The [supervised signer tests](../tests/test_admission_signer.ts) also exercise concurrent callers and missing or replaced files.
 
 The [append replay](mbt/append-ack.ts) compares 20 states in two traces with SQLite, native Lean and a pre-signed credential change. It interrupts both recovery writes, checks refusal on startup, changes a credential and retries the exact recorded result after reopening. Five further states match a weakened model before the real journal refuses a fenced writer. The witness callback runs once.
 

@@ -156,6 +156,14 @@ const checkpointSafety = [
   "noDoubleIssue",
   "unresolvedStops",
 ];
+const admissionSignerSafety = [
+  ...checkpointSafety,
+  "boundSigner",
+  "activeOnly",
+  "exactPending",
+  "completeWinner",
+  "retiredAfterCommit",
+];
 const closeSignerSafety = [
   "currentWriter",
   "exactStage",
@@ -252,6 +260,46 @@ const relations: Relation[] = [
     holds: without(provisioningSafety, "activeWriter"),
     reaches: ["revokedPublication", "revokedUse"],
     enumerate: ["signerProvisioning"],
+  },
+  {
+    file: "admission-signer",
+    init: "initAdmission",
+    step: "stepAdmission",
+    holds: admissionSignerSafety,
+    simulate: ["admissionSigner", 1000, 40],
+    enumerate: ["admissionSigner"],
+  },
+  {
+    file: "admission-signer",
+    init: "initAdmission",
+    step: "stepSerial",
+    holds: without(admissionSignerSafety, "boundSigner", "matchingCheckpoint"),
+    reaches: ["replacedFile", "splitResume"],
+    enumerate: ["admissionSigner"],
+  },
+  {
+    file: "admission-signer",
+    init: "initAdmission",
+    step: "stepGrant",
+    holds: without(admissionSignerSafety, "noDoubleIssue", "unresolvedStops"),
+    reaches: ["repeatedWitness"],
+    enumerate: ["admissionSigner"],
+  },
+  {
+    file: "admission-signer",
+    init: "initAdmission",
+    step: "stepFence",
+    holds: without(admissionSignerSafety, "currentWriter", "activeOnly"),
+    reaches: ["fencedUse", "staleSave"],
+    enumerate: ["admissionSigner"],
+  },
+  {
+    file: "admission-signer",
+    init: "initAdmission",
+    step: "stepEarly",
+    holds: without(admissionSignerSafety, "retiredAfterCommit"),
+    reaches: ["earlyRetirement"],
+    enumerate: ["admissionSigner"],
   },
   {
     file: "checkpoint-signer",
@@ -1050,6 +1098,7 @@ const tests = [
   ["guarded-close", "guardedClose"],
   ["voting-signer", "votingSigner"],
   ["voting-signer", "canvassSigner"],
+  ["admission-signer", "admissionSigner"],
   ["checkpoint-signer", "checkpointSigner"],
   ["signer-provisioning", "signerProvisioning"],
   ["guarded-freeze", "guardedFreeze"],
@@ -1102,6 +1151,7 @@ const groups: [string[], string[], string[]] = [
   ],
   [
     "witness",
+    "admission-signer",
     "append-ack",
     "guarded-canvass",
     "voting-signer",
@@ -1177,6 +1227,7 @@ for (const [file, main] of relation === undefined ? tests : [])
       "--main",
       main,
       // Run only the new scenarios in modules that also import existing tests.
+      ...(main === "admissionSigner" ? ["--match", "^admission.*Test$"] : []),
       ...(main === "canvassSigner" ? ["--match", "^canvass.*Test$"] : []),
       ...(file === "freeze" ? ["--match", "^freeze.*Test$"] : []),
       ...(file === "reissue"

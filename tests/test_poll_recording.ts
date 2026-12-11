@@ -5,11 +5,13 @@ import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { electionService } from "../remote/format2/service.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { scheduledElection } from "./recording-window.ts";
+import { contestFixture } from "./two-contest-fixture.ts";
 
 const {
   pins,
@@ -45,6 +47,12 @@ function unexpected(): never {
   assert.fail("unexpected signature request");
 }
 const blocked = { voting: unexpected, canvass: unexpected, count: unexpected };
+const disabled = {
+  ...checkpointKeys,
+  now: unexpected,
+  intake: { publicKey: checkpointKeys.intake.publicKey, sign: unexpected },
+  witness: { publicKey: checkpointKeys.witness.publicKey, sign: unexpected },
+};
 
 // A fresh, valid journal for the same election and writer cannot take the
 // place of a missing one. The failed restart must not create a replacement.
@@ -95,11 +103,14 @@ async function recoverReplacement() {
   });
   for (const path of [primary, reservation]) copyFileSync(path, path + ".earlier");
   let interrupted: Buffer | undefined;
+  let signed: Uint8Array | undefined;
   const pending = await open();
   try {
     await assert.rejects(
       pending.store.reissue(initial, reissue, key, async (note) => {
         interrupted = Buffer.from(note);
+        // Lose the complete reply before the recorder can retain its winner.
+        signed = await pending.witness(note);
         throw Error("witness-offline");
       }),
       /witness-offline/,
@@ -113,14 +124,21 @@ async function recoverReplacement() {
   assert.deepEqual(boundary(primary + ".earlier"), { high: now, pending: 0 });
   await refuseRollback(primary);
   await refuseRollback(reservation);
+  const signer = join(folder, `admission-${initial.size}-signer.sqlite`);
+  renameSync(signer, signer + ".saved");
+  await assert.rejects(open(true, disabled), { message: "witness-signer-mismatch" });
+  assert(!existsSync(signer));
+  renameSync(signer + ".saved", signer);
 
   let replies = 0;
-  const resumed = await open();
+  const resumed = await open(true, disabled);
   try {
     const recovered = await resumed.store.recoverPoll(history, reissue, key, async (note) => {
       replies++;
       assert.deepEqual(note, interrupted);
-      return operators.witness(note);
+      const replayed = await resumed.witness(note);
+      assert.deepEqual(replayed, signed);
+      return replayed;
     });
     assert.equal(replies, 1);
     assert.equal(recovered.frozen, false);
@@ -134,6 +152,83 @@ async function recoverReplacement() {
   } finally {
     resumed.close();
   }
+}
+
+// A real ballot followed by the registrar's amendment must start two distinct
+// signing rounds. Neither an exact retry nor startup may grant either key again.
+async function successivePositions() {
+  const dir = mkdtempSync(join(folder, "positions-"));
+  const election = await contestFixture("districts", undefined, {
+    intakeKey: checkpointKeys.intake.publicKey,
+    witnessKey: checkpointKeys.witness.publicKey,
+    witness: async (text) => operators.witness(text),
+  });
+  const { submissions } = election;
+  assert(submissions);
+  const { original, amendment, credential } = submissions;
+  const db = sqlitePollBackend(join(dir, "primary.sqlite"));
+  const calls: string[] = [];
+  let loseWitnessReply = false;
+  const track = (role: "intake" | "witness") => ({
+    publicKey: checkpointKeys[role].publicKey,
+    async sign(message: Uint8Array) {
+      calls.push(role);
+      const signature = await checkpointKeys[role].sign(message);
+      if (role === "witness" && loseWitnessReply) throw Error("lost-witness-reply");
+      return signature;
+    },
+  });
+  const keys = { ...checkpointKeys, intake: track("intake"), witness: track("witness") };
+  const start = (restart: boolean) =>
+    openPollRecording(
+      dir,
+      election.pins,
+      election.history,
+      db,
+      restart,
+      election.votingKeyDigest,
+      election.canvassKeyDigest,
+      keys,
+    );
+  const fresh = await start(false);
+  try {
+    const { voter } = electionService(fresh.store, fresh.witness);
+    const initial = await voter.head();
+    const result = await voter.cast(initial, original);
+    assert.equal(result.position, initial.size);
+    assert.deepEqual(await voter.cast(initial, original), result);
+    assert.deepEqual(calls, ["intake", "witness"]);
+  } finally {
+    fresh.close();
+  }
+  const next = await start(true);
+  try {
+    const { voter, registrar } = electionService(next.store, next.witness);
+    const state = await next.store.recoverPoll(
+      election.history,
+      amendment,
+      credential,
+      next.witness,
+    );
+    assert.equal(state.head.size, 8);
+    assert.deepEqual(calls, ["intake", "witness"]);
+    const changed = await registrar.replace(state.head, amendment, credential);
+    assert.equal(changed.position, state.head.size);
+    assert.deepEqual(await registrar.replace(state.head, amendment, credential), changed);
+    assert.deepEqual(calls, ["intake", "witness", "intake", "witness"]);
+    for (const position of [state.head.size - 1, state.head.size])
+      assert(existsSync(join(dir, `admission-${position}-signer.sqlite`)));
+
+    // This time the key acted, but the signer could not save its reply.
+    // Startup must stop before offering the service another signing attempt.
+    loseWitnessReply = true;
+    await assert.rejects(voter.cast(await voter.head(), submissions.east), /lost-witness-reply/);
+  } finally {
+    next.close();
+  }
+  loseWitnessReply = false;
+  await assert.rejects(start(true), { message: "witness-signer-unresolved" });
+  assert.deepEqual(calls, ["intake", "witness", "intake", "witness", "intake", "witness"]);
 }
 
 try {
@@ -219,12 +314,6 @@ try {
   // either alone would lose already acknowledged close stages.
   await refuseRollback(primary);
   await refuseRollback(ledger);
-  const disabled = {
-    ...checkpointKeys,
-    now: unexpected,
-    intake: { publicKey: checkpointKeys.intake.publicKey, sign: unexpected },
-    witness: { publicKey: checkpointKeys.witness.publicKey, sign: unexpected },
-  };
   for (const changed of [
     { ...disabled, origin: "log.example/other" },
     { ...disabled, name: "witness.example/other" },
@@ -237,8 +326,9 @@ try {
   } finally {
     replay.close();
   }
+  await successivePositions();
   console.log(
-    "Supervised SQLite poll recovered its reserved replacement and interrupted close, refusing stale or substituted stores.",
+    "Supervised SQLite poll recovered a signed admission and interrupted close, refusing stale stores and unresolved signing grants.",
   );
 } finally {
   rmSync(folder, { recursive: true, force: true });

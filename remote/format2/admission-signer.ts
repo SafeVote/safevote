@@ -1,0 +1,239 @@
+// Supervised admission only. The supervisor has already matched the two
+// public keys and names to the authenticated opening with checkedCheckpointKeys.
+import { hash } from "node:crypto";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import { prepareCheckpointPorts } from "./checkpoint-ports.ts";
+import type { Witness } from "./coordinator.ts";
+import { sameAnchor, type CountSignerCheckpoint } from "./count-signer-checkpoint.ts";
+import { checkCustodyId, witnessWinner } from "./custody-dispatch.ts";
+import type { PrefixStore } from "./prefix.ts";
+import {
+  checkRecording,
+  checkReissue,
+  frame,
+  propose,
+  proposeReissue,
+  type Pins,
+} from "./recording.ts";
+import {
+  advanceCustody,
+  checkWinnerHistory,
+  copyCustody,
+  guardCandidate,
+  guardSigning,
+  sameCustody,
+  sameWinner,
+} from "./reservation-custody.ts";
+import type { CheckpointKeys } from "./setup.ts";
+import type { SQLiteCustody } from "./sqlite-custody.ts";
+import { captureCheckpointKeys, signWitnessRound } from "./witness-signer.ts";
+import { openWitnessStore } from "./witness-store.ts";
+
+function match(ok: unknown): asserts ok {
+  if (!ok) throw Error("witness-signer-mismatch");
+}
+
+function digest(bytes: Uint8Array | string) {
+  return hash("sha256", bytes);
+}
+
+function admission(
+  folder: string,
+  trusted: Pins,
+  writer: string,
+  authority: SQLiteCustody,
+  prefix: PrefixStore,
+  keys: CheckpointKeys,
+) {
+  const pins = { ...trusted };
+  const captured = captureCheckpointKeys(keys);
+  const { origin, name, intake, witness } = captured;
+  const id = authority.id;
+  const binding = { writer, authority };
+  function snapshot() {
+    checkCustodyId(id, binding);
+    const state = copyCustody(authority.snapshot());
+    checkCustodyId(id, binding);
+    return state;
+  }
+
+  // No input means a startup inspection. Never create a file, sample
+  // the clock or grant a key during that inspection.
+  return async (input?: Buffer) => {
+    let expected = snapshot();
+    const reservation = expected.pending;
+    if (!reservation && !input) return undefined;
+    match(reservation);
+    const { position, payload, credential } = reservation;
+    const { head } = expected;
+    guardCandidate(expected, pins, writer, head, reservation);
+    if (input) guardSigning(expected, pins, writer, head, reservation);
+    const path = join(folder, "admission-" + position + "-signer.sqlite");
+    const confirm = prefix.confirmOpen?.bind(prefix);
+    const before = await prefix.state();
+    match(confirm && !before.frozen && before.size === head.size && before.root === head.root);
+    const history = frame(before.history).subarray(4);
+    const beforeDigest = digest(history);
+    checkWinnerHistory(expected, beforeDigest);
+    // Compare the entire state, including the current signer checkpoint.
+    // Only our own independently committed CAS may advance this attempt.
+    const current = () => {
+      confirm({ ...head, history });
+      const state = snapshot();
+      if (!sameCustody(expected, state)) throw Error("custody-mismatch");
+      return state;
+    };
+    // A second writer can advance the clock on a refused freeze while a
+    // key or verifier is in flight. Refresh the authenticated SQLite view
+    // outside the signer transaction. Every CAS still confirms the original
+    // open history and exact authority synchronously on both sides.
+    async function refreshed<T>(operation: Promise<T>) {
+      const value = await operation;
+      await prefix.state();
+      current();
+      return value;
+    }
+
+    const authorize = () => guardSigning(current(), pins, writer, head, reservation);
+    const checkpoint: CountSignerCheckpoint = {
+      snapshot: () => current().signer,
+      change(prior, next) {
+        const state = current();
+        match(sameAnchor(state.signer, prior));
+        const action = { kind: "checkpoint", reservation, next } as const;
+        const after = advanceCustody(state, action);
+        match(sameCustody(authority.change(state, action), after));
+        expected = after;
+        current();
+      },
+    };
+
+    const proposal = credential.length
+      ? await refreshed(proposeReissue(pins, history, payload, credential))
+      : await refreshed(propose(pins, history, payload));
+    const text = proposal.checkpoint;
+    match(proposal.position === position && proposal.root === head.root);
+    if (input) match(input.equals(text));
+
+    const scope = digest(
+      JSON.stringify([
+        "SafeVote/admission-signer/v1",
+        id,
+        writer,
+        expected.serial,
+        expected.retired,
+        pins.definition,
+        pins.election,
+        head.size,
+        head.root,
+        beforeDigest,
+        position,
+        digest(payload),
+        digest(credential),
+        digest(text),
+        origin,
+        digest(intake.publicKey),
+        name,
+        digest(witness.publicKey),
+      ]),
+    );
+    const create = current().signer === null;
+    match(!!lstatSync(path, { throwIfNoEntry: false }) === !create);
+    if (create) {
+      match(!expected.winner);
+      if (!input) return undefined;
+    }
+    const store = openWitnessStore(path, checkpoint, scope, create);
+    try {
+      const saved = store.snapshot();
+      if (!input && !saved) {
+        match(!expected.winner);
+        return undefined;
+      }
+      const signedAt = saved?.signedAt ?? captured.now();
+      const plan = await refreshed(
+        prepareCheckpointPorts({
+          mode: "test",
+          origin,
+          text,
+          intake: { signer: intake, signedAt },
+          witnesses: [{ signer: witness, name, signedAt }],
+        }),
+      );
+      const requestDigest = digest(JSON.stringify([scope, plan.digest]));
+      if (input) {
+        return await signWitnessRound(
+          store,
+          {
+            ...plan,
+            verify: (index, signature) => refreshed(plan.verify(index, signature)),
+            finish: (signatures) => refreshed(plan.finish(signatures)),
+          },
+          requestDigest,
+          signedAt,
+          authorize,
+        );
+      }
+
+      match(saved && saved.requestDigest === requestDigest);
+      if (saved.signatures.length === plan.length) {
+        const note = await plan.finish(saved.signatures);
+        if (expected.winner) {
+          match(expected.winner.note.equals(note));
+          const result = credential.length
+            ? await checkReissue(pins, history, payload, credential, note)
+            : await checkRecording(pins, history, payload, note);
+          match(
+            result.position === position &&
+              sameWinner(
+                expected.winner,
+                witnessWinner({ ...head, history }, note, {
+                  size: position + 1,
+                  root: result.root,
+                  history: result.history,
+                }),
+              ),
+          );
+        }
+      } else {
+        match(!expected.winner);
+        for (const [index, signature] of saved.signatures.entries())
+          await plan.verify(index, signature);
+      }
+      await prefix.state();
+      store.snapshot();
+      if (saved.pending) throw Error("witness-signer-unresolved");
+      return undefined;
+    } finally {
+      store.close();
+    }
+  };
+}
+
+export function createAdmissionSigner(
+  folder: string,
+  pins: Pins,
+  writer: string,
+  authority: SQLiteCustody,
+  prefix: PrefixStore,
+  keys: CheckpointKeys,
+): Witness {
+  const sign = admission(folder, pins, writer, authority, prefix, keys);
+  return async (text) => {
+    const note = await sign(frame(text, 318).subarray(4));
+    match(note);
+    return note;
+  };
+}
+
+export async function checkAdmissionSigner(
+  folder: string,
+  pins: Pins,
+  writer: string,
+  authority: SQLiteCustody,
+  prefix: PrefixStore,
+  keys: CheckpointKeys,
+): Promise<void> {
+  await admission(folder, pins, writer, authority, prefix, keys)();
+}

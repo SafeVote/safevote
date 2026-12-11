@@ -89,13 +89,28 @@ try {
     copyFileSync(path, previous);
     edit(previous, "ALTER TABLE custody DROP COLUMN freeze; PRAGMA user_version=2");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
-    edit(previous, "PRAGMA user_version=5");
+    edit(previous, "PRAGMA user_version=6");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
+
+    // Version five could hold the note, but not track the signer grants
+    // needed to obtain it. A missing checkpoint is not a fresh round.
+    const noSigner = join(dir, "pre-signer.sqlite");
+    copyFileSync(path, noSigner);
+    edit(
+      noSigner,
+      `ALTER TABLE custody DROP COLUMN signer_id;
+      ALTER TABLE custody DROP COLUMN signer_revision;
+      ALTER TABLE custody DROP COLUMN signer_digest;
+      PRAGMA user_version=5`,
+    );
+    assert.throws(() => openSqliteCustody(noSigner, pins), invalid);
+    edit(noSigner, "PRAGMA user_version=6");
+    assert.throws(() => openSqliteCustody(noSigner, pins), invalid);
 
     // Version four had no independent copy of a chosen witness reply.
     // Changing only the advertised version cannot make it safe to reopen.
     const unguarded = join(dir, "pre-winner.sqlite");
-    copyFileSync(path, unguarded);
+    copyFileSync(noSigner, unguarded);
     edit(
       unguarded,
       `ALTER TABLE custody DROP COLUMN winner_before;
@@ -105,7 +120,7 @@ try {
       PRAGMA user_version=4`,
     );
     assert.throws(() => openSqliteCustody(unguarded, pins), invalid);
-    edit(unguarded, "PRAGMA user_version=5");
+    edit(unguarded, "PRAGMA user_version=6");
     assert.throws(() => openSqliteCustody(unguarded, pins), invalid);
 
     const opening = first.snapshot();
@@ -141,11 +156,27 @@ try {
       head,
       pending: reservation,
     });
-    const chosen = first.change(promoted, { kind: "retain", reservation, winner });
+    let currentRound = promoted;
+    for (let revision = 0; revision <= 5; revision++) {
+      const next = { identity: "08".repeat(32), revision, digest: String(revision).repeat(64) };
+      currentRound = first.change(currentRound, { kind: "checkpoint", reservation, next });
+      assert.deepEqual(currentRound.signer, next);
+    }
+    const chosen = first.change(currentRound, { kind: "retain", reservation, winner });
+    assert.deepEqual(chosen.signer, currentRound.signer);
     assert.equal(chosen.serial, promoted.serial);
     const next = winner.head;
-    const done = first.change(chosen, { kind: "acknowledge", reservation, head: next });
+    const peer = openSqliteCustody(path, pins);
+    let done;
+    try {
+      assert.deepEqual(peer.snapshot(), chosen);
+      done = first.change(chosen, { kind: "acknowledge", reservation, head: next });
+      assert.deepEqual(peer.snapshot(), done);
+    } finally {
+      peer.close();
+    }
     assert.deepEqual(done.winner, winner);
+    assert.equal(done.signer, null);
     // Matching active writer, head and empty pending cannot erase prior use.
     assert.throws(
       () => initialCustodyId(pins, next, { writer: "sv_next", authority: first }),

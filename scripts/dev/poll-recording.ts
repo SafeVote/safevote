@@ -2,6 +2,10 @@
 // Reopening a stopped poll never reconstructs one copy from another.
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
+import {
+  checkAdmissionSigner,
+  createAdmissionSigner,
+} from "../../remote/format2/admission-signer.ts";
 import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
 import { openCanvassSigner } from "../../remote/format2/canvass-signer.ts";
 import { openVotingSigner } from "../../remote/format2/voting-signer.ts";
@@ -11,7 +15,7 @@ import {
   type WitnessStage,
 } from "../../remote/format2/witness-signer.ts";
 import type { CheckpointKeys } from "../../remote/format2/setup.ts";
-import type { RecordingStore } from "../../remote/format2/coordinator.ts";
+import type { RecordingStore, Witness } from "../../remote/format2/coordinator.ts";
 import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
 import type { Operators, Outcome } from "../../remote/format2/operator.ts";
 import { openPrefix } from "../../remote/format2/prefix.ts";
@@ -55,6 +59,7 @@ function handles() {
 
 interface PollRecording {
   store: RecordingStore;
+  witness: Witness;
   finish(head: Head, operators: Omit<Operators, "witness">): Promise<Outcome>;
   close(): void;
 }
@@ -179,8 +184,12 @@ export async function openPollRecording(
       }
     }
 
+    // A pending reservation can outlive this process. Check its signer
+    // evidence before either recovery or the voting service can use it.
+    await checkAdmissionSigner(folder, trusted, writer, authority, prefix, keys);
     return {
       store,
+      witness: createAdmissionSigner(folder, trusted, writer, authority, prefix, keys),
       async finish(head, operators) {
         const target = { size: head.size, root: head.root };
         const { voting, canvass, count } = operators;

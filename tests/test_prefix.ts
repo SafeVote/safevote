@@ -179,21 +179,29 @@ async function retainedPair() {
 
   const reader = await openPrefix(path, pins);
   const confirm = reader.confirmPrevious?.bind(reader);
-  assert(confirm);
+  const open = reader.confirmOpen?.bind(reader);
+  assert(confirm && open);
   try {
     confirm(prior, latest);
+    open(latest);
+    assert.throws(() => open(prior), /stale-prefix/);
+    assert.throws(() => open({ ...latest, history: renewed }), /stale-prefix/);
+    assert.throws(() => open({ ...latest, root: prior.root }), /stale-prefix/);
     assert.throws(() => confirm({ ...prior, history: renewed }, latest), /stale-prefix/);
     assert.throws(() => confirm({ ...prior, root: latest.root }, latest), /stale-prefix/);
     assert.throws(() => confirm(prior, { ...latest, history: middle }), /stale-prefix/);
     assert.throws(() => confirm(prior, { ...latest, size: 14 }), /stale-prefix/);
     edit(path, "PRAGMA user_version=0; PRAGMA user_version=1");
     assert.throws(() => confirm(prior, latest), /stale-prefix/);
+    assert.throws(() => open(latest), /stale-prefix/);
     await reader.state();
+    open(latest);
     confirm(prior, latest);
   } finally {
     reader.close();
   }
   assert.throws(() => confirm(prior, latest), /prefix-closed/);
+  assert.throws(() => open(latest), /prefix-closed/);
 }
 
 async function storageVersions() {
@@ -263,6 +271,7 @@ async function freezing() {
     ]);
     assert.deepEqual(await writer.state(), { ...expected, frozen: true });
     assert.equal(confirm(expected), undefined);
+    assert.throws(() => supervisor.confirmOpen?.(expected), /stale-prefix/);
     assert.throws(() => confirm({ ...expected, size: 12 }), /stale-prefix/);
     assert.throws(() => confirm({ ...expected, root: head(12).root }), /stale-prefix/);
     const detached = await supervisor.state();

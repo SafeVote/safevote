@@ -32,10 +32,26 @@ const winner = {
   historyDigest: "06".repeat(32),
 };
 const retain = { kind: "retain", reservation, winner } as const;
+// Synthetic checkpoints for provisioning, timestamp, intake grant/result
+// and witness grant/result. The signer owns the state behind each digest.
+const checkpoints = Array.from(
+  { length: 6 },
+  (_, revision) =>
+    ({
+      kind: "checkpoint",
+      reservation,
+      next: {
+        identity: "07".repeat(32),
+        revision,
+        digest: String(revision).repeat(64),
+      },
+    }) as const,
+);
 const actions: CustodyAction[] = [
   { kind: "reserve", reservation },
   { kind: "fence" },
   { kind: "promote", writer: "sv_next", head, pending: reservation },
+  ...checkpoints,
   retain,
   { kind: "acknowledge", reservation, head: closeHead },
   { kind: "begin-freeze", head: closeHead },
@@ -59,8 +75,13 @@ function interrupt(path: string, phase: string, step: number) {
     }
     assert.equal(sql, "COMMIT");
     assert(this.isTransaction);
-    const staged = this.prepare("SELECT serial, freeze, winner_note FROM custody").get();
+    const staged = this.prepare(
+      "SELECT serial, freeze, signer_id, signer_revision, signer_digest, winner_note FROM custody",
+    ).get();
     assert.equal(staged?.["serial"], expected.serial);
+    assert.equal(staged?.["signer_id"], expected.signer?.identity ?? null);
+    assert.equal(staged?.["signer_revision"], expected.signer?.revision ?? null);
+    assert.equal(staged?.["signer_digest"], expected.signer?.digest ?? null);
     assert.deepEqual(
       staged?.["winner_note"],
       expected.winner ? new Uint8Array(expected.winner.note) : null,
@@ -109,9 +130,15 @@ function reopened(
     assert.deepEqual(authority.snapshot(), expected);
     if (stale) {
       // The action is legal against the new state. Only the stale prior
-      // prevents it from replacing the unacknowledged winner.
+      // prevents it from advancing past an unseen checkpoint or winner.
       advanceCustody(expected, action);
       assert.throws(() => authority.change(stale, action), /custody-mismatch/);
+      if (expected.signer && !expected.winner) {
+        // A lost acknowledgment of a grant must not let the same revision
+        // be issued again, even with the current reservation serial.
+        const repeated = { kind: "checkpoint", reservation, next: expected.signer } as const;
+        assert.throws(() => authority.change(expected, repeated), /custody-mismatch/);
+      }
       if (expected.pending && expected.winner) {
         // The process died before returning the saved reply. A second note
         // for the same position and root cannot replace that reply.
@@ -142,10 +169,25 @@ if (path && phase) {
     const id = journal.id;
     journal.close();
     let prior = initialCustody(pins, writer, head);
-    // Choosing a winner leaves the reservation serial unchanged.
+    // Signing and choosing a winner leave the reservation serial unchanged.
     for (const [step, action] of actions.entries()) {
       const next = advanceCustody(prior, action);
-      assert.equal(next.serial, prior.serial + Number(action.kind !== "retain"));
+      const sameSerial = action.kind === "checkpoint" || action.kind === "retain";
+      assert.equal(next.serial, prior.serial + Number(!sameSerial));
+      if (action.kind === "checkpoint") {
+        assert.deepEqual(next.signer, action.next);
+        assert.deepEqual(next.pending, reservation);
+        assert.equal(next.winner, null);
+      }
+      if (action.kind === "retain") {
+        assert.equal(prior.signer?.revision, 5);
+        assert.deepEqual(next.signer, prior.signer);
+      }
+      if (action.kind === "acknowledge") {
+        assert.equal(next.signer, null);
+        assert.equal(next.pending, null);
+        assert.deepEqual(next.winner, winner);
+      }
       if (action.kind === "begin-freeze") assert.equal(next.freeze, "intent");
       if (action.kind === "acknowledge-freeze") assert.equal(next.freeze, "frozen");
       crash(file, "before", step);
@@ -155,7 +197,7 @@ if (path && phase) {
       prior = next;
     }
     console.log(
-      "SQLite custody survived process loss on both sides of each commit, including witness retention and both freeze stages.",
+      "SQLite custody survived process loss on both sides of each commit, including all six signer checkpoints, witness retention, acknowledgment and both freeze stages.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

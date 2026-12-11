@@ -2,6 +2,7 @@
 // authenticates writers, serializes changes against the entire prior state,
 // and supplies Lean-verified opening and extension heads under these pins.
 // A root alone cannot establish that a particular request was included.
+import type { SignerAnchor } from "./count-signer-checkpoint.ts";
 import type { Head, Pins } from "./recording.ts";
 
 export interface Reservation {
@@ -29,11 +30,13 @@ export interface CustodyState {
   freeze: FreezePhase;
   head: Head;
   pending: Reservation | null;
+  signer: SignerAnchor | null;
   winner: WitnessWinner | null;
 }
 
 export type CustodyAction =
   | { kind: "reserve"; reservation: Reservation }
+  | { kind: "checkpoint"; reservation: Reservation; next: SignerAnchor }
   | { kind: "retain"; reservation: Reservation; winner: WitnessWinner }
   | { kind: "acknowledge"; reservation: Reservation; head: Head }
   | { kind: "begin-freeze"; head: Head }
@@ -93,6 +96,17 @@ function sameHead(a: Head, b: Head): boolean {
   return a.size === b.size && a.root === b.root;
 }
 
+// Provision, fix the timestamp, then grant and retain each of two signatures.
+const signedRevision = 5;
+
+function copySigner(value: SignerAnchor): SignerAnchor {
+  valid(!!value);
+  const { identity, revision, digest: hash } = value;
+  valid(digest(identity) && digest(hash));
+  valid(Number.isSafeInteger(revision) && revision >= 0 && revision <= signedRevision);
+  return { identity, revision, digest: hash };
+}
+
 function copyWinner(value: WitnessWinner): WitnessWinner {
   valid(!!value);
   const { beforeDigest, note, head, historyDigest } = value;
@@ -126,7 +140,7 @@ export function completed(state: CustodyState): number {
 
 export function copyCustody(state: CustodyState): CustodyState {
   valid(!!state);
-  const { pins, writer, serial, fenced, freeze, pending, winner } = state;
+  const { pins, writer, serial, fenced, freeze, pending, signer, winner } = state;
   valid(freeze === "open" || freeze === "intent" || freeze === "frozen");
   valid(freeze === "open" || pending === null);
   valid(!!pins && digest(pins.definition) && digest(pins.election));
@@ -144,11 +158,15 @@ export function copyCustody(state: CustodyState): CustodyState {
     freeze,
     head,
     pending: pending === null ? null : copyReservation(pending),
+    signer: signer === null ? null : copySigner(signer),
     winner: winner === null ? null : copyWinner(winner),
   };
   const count = completed(copy);
   valid(Number.isInteger(count) && count >= 0 && count < head.size);
   valid(copy.pending === null || copy.pending.position === head.size);
+  if (copy.signer) {
+    valid(copy.pending !== null && (!copy.winner || copy.signer.revision === signedRevision));
+  }
   if (copy.winner) {
     const after = copy.winner.head;
     valid(
@@ -171,6 +189,7 @@ export function initialCustody(pins: Pins, writer: string, head: Head): CustodyS
     fenced: false,
     freeze: "open",
     pending: null,
+    signer: null,
     winner: null,
   });
 }
@@ -189,6 +208,9 @@ export function sameCustody(a: CustodyState, b: CustodyState): boolean {
     x.retired.every((writer, i) => writer === y.retired[i]) &&
     sameHead(x.head, y.head) &&
     samePending(x.pending, y.pending) &&
+    x.signer?.identity === y.signer?.identity &&
+    x.signer?.revision === y.signer?.revision &&
+    x.signer?.digest === y.signer?.digest &&
     (x.winner === null || y.winner === null
       ? x.winner === y.winner
       : sameWinner(x.winner, y.winner))
@@ -333,6 +355,23 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
       next.winner = null;
       break;
     }
+    case "checkpoint": {
+      const reservation = copyReservation(action.reservation);
+      const signer = copySigner(action.next);
+      requireMatch(
+        next.freeze === "open" &&
+          !next.fenced &&
+          !next.winner &&
+          samePending(next.pending, reservation) &&
+          (next.signer
+            ? signer.identity === next.signer.identity &&
+              signer.revision === next.signer.revision + 1
+            : signer.revision === 0),
+      );
+      // Like the winner, this advances only inside the exact pending slot.
+      next.signer = signer;
+      return next;
+    }
     case "retain": {
       const reservation = copyReservation(action.reservation);
       const winner = copyWinner(action.winner);
@@ -340,6 +379,7 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
         next.freeze === "open" &&
           !next.fenced &&
           samePending(next.pending, reservation) &&
+          (!next.signer || next.signer.revision === signedRevision) &&
           winner.head.size === next.head.size + 1 &&
           winner.head.root !== next.head.root &&
           (!next.winner || sameWinner(next.winner, winner)),
@@ -358,12 +398,14 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
         next.freeze === "open" &&
           !next.fenced &&
           samePending(next.pending, reservation) &&
+          (!next.signer || next.winner !== null) &&
           head.size === next.head.size + 1 &&
           head.root !== next.head.root &&
           (!next.winner || sameHead(next.winner.head, head)),
       );
       next.head = head;
       next.pending = null;
+      next.signer = null;
       break;
     }
     case "begin-freeze":
@@ -384,6 +426,7 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
       requireMatch(
         next.freeze === "open" &&
           next.fenced &&
+          !next.signer &&
           !(next.pending && next.winner) &&
           next.writer !== writer &&
           next.retired.length < 256 &&

@@ -16,6 +16,8 @@ type Tip = Stored & { frozen: boolean; previous: Stored | undefined };
 export interface PrefixStore {
   read(): Promise<Prefix>;
   state(): Promise<Prefix & { frozen: boolean }>;
+  /** Recheck the verified open predecessor synchronously before a signer grant. */
+  confirmOpen?(expected: Prefix): void;
   /** Under a primary lock, confirm a frozen tip already verified by state().
    * An external commit requires another state() outside the lock. */
   confirmFrozen?(expected: Prefix): void;
@@ -391,6 +393,10 @@ async function connect(
       async state() {
         const { size, root, history, frozen } = await tip();
         return { size, root, history: Buffer.from(history), frozen };
+      },
+      confirmOpen(expected) {
+        if (!cached || cached.frozen || !exact(cached, expected) || revision() !== verifiedVersion)
+          throw Error("stale-prefix");
       },
       confirmFrozen(expected) {
         if (!cached?.frozen || !exact(cached, expected) || revision() !== verifiedVersion)

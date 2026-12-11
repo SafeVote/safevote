@@ -260,8 +260,15 @@ packet, before and after the append. The active writer, pins, prior head,
 position, payload and credential must still match. Saving the note leaves
 the reservation serial unchanged, so a serial comparison alone is insufficient.
 An exact retry after transaction rollback verifies and reuses the saved
-note. [Concurrent calls](../../specs/append-winner.qnt) can start signing
-before a note is saved, but a delayed reply cannot replace it.
+note. The [recorder model](../../specs/append-winner.qnt) allows concurrent
+witness calls before selection. A delayed reply cannot replace a saved note.
+
+The [supervised poll](../recovery.md#resume-an-admission-signature) also
+checks each signature before assembling the note. Its reservation journal
+tracks the signer’s identity, revision and state digest at the same
+reservation serial. The checkpoint survives note selection and clears
+only on acknowledgment. Ordinary recorder callbacks and the opening
+checkpoint do not use this per-position signer.
 
 For a scheduled poll the coordinator checks time at dispatch and again under the reservation lock after proposal verification. Both ballots and credential reissues must pass the second check. A time denial gives `outside-window` when no other refusal takes precedence. Stale heads and competing pending requests still record the observation. Exact pending retries can finish after cutoff, and committed retries can return their original evidence without making a new reservation.
 
@@ -330,6 +337,14 @@ The following operations take `test` as their only argument after the name.
    per signer in the original order. Lean constructs the note and checks it
    against the intake and every requested witness. A successful response
    contains the base64 `note`. All operations reject trailing bytes.
+
+For a supervised admission, the [signer](../../remote/format2/admission-signer.ts)
+reconstructs the proposed text from the reserved request and the retained
+predecessor. It saves one timestamp for the round. For intake and then
+the witness, it records a grant before calling the key and saves the
+signature only after `verify-checkpoint-part` succeeds. On restart it
+rechecks each saved part. A grant without a verified reply blocks another
+key call.
 
 The caller must independently bind the proposed history and signer roster
 to the election. The check cannot establish clock accuracy, independent

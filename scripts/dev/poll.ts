@@ -107,8 +107,7 @@ export async function runPoll(options: Options): Promise<void> {
           election.checkpointKeys,
         );
         try {
-          const { store } = recording;
-          const witness = async (note: Buffer) => operators.witness(note);
+          const { store, witness } = recording;
           const recovered = port
             ? await store.recoverPoll(history, roles.body, roles.credential, witness, retained)
             : undefined;

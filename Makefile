@@ -184,6 +184,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/guarded-close.ts
 	node specs/mbt/voting-signer.ts
 	node specs/mbt/checkpoint-signer.ts
+	node specs/mbt/admission-signer.ts
 	node specs/mbt/guarded-canvass.ts
 	node specs/mbt/guarded-tally.ts
 	node specs/mbt/management.ts
@@ -239,6 +240,8 @@ retention-test: poll-cli
 	node tests/test_canvass_signer.ts
 	node tests/test_witness_store.ts
 	node tests/test_witness_signer.ts
+	node tests/test_admission_signer.ts
+	node tests/test_admission_restart.ts
 	node tests/test_poll_witness.ts
 	node tests/test_close_dispatch.ts
 	node tests/test_recorder_signature_crash.ts

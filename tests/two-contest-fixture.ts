@@ -2,6 +2,7 @@
 // three-person roll has no votes. The handoff case adds signed requests.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import type { AuthoritySigner } from "../remote/format2/authorities.ts";
 import type { Guardians, Operators } from "../remote/format2/operator.ts";
 import {
@@ -19,6 +20,8 @@ import { item } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
 
 interface TestElection {
+  votingKeyDigest: string;
+  canvassKeyDigest: string;
   submissions?: {
     original: Buffer;
     amendment: Buffer;
@@ -39,6 +42,10 @@ export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<TestEle
 export async function contestFixture(
   count: number | "districts" | undefined,
   canvassKey?: AuthoritySigner,
+  log: ReturnType<typeof freshCheckpoints> = freshCheckpoints(
+    "log.example/lock",
+    "witness.example/review",
+  ),
 ): Promise<TestElection> {
   if (typeof count === "number")
     assert(
@@ -55,7 +62,6 @@ export async function contestFixture(
     : count === undefined
       ? ["--two-contest"]
       : ["--many-contest", String(count)];
-  const log = freshCheckpoints("log.example/lock", "witness.example/review");
   const voting = createTestSigner("record");
   const canvass = canvassKey ?? createTestSigner("record");
   const fields = parseDefinitionLines(
@@ -130,6 +136,8 @@ export async function contestFixture(
       : {}),
     pins,
     history,
+    votingKeyDigest: hash("sha256", voting.publicKey),
+    canvassKeyDigest: hash("sha256", canvass.publicKey),
     operators: {
       voting: signer("voting"),
       canvass: signer("canvass"),
