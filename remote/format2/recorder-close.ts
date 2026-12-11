@@ -232,14 +232,20 @@ export function recorderClose(
       if ("countSigner" in ops) match(!!countSigner && !("count" in ops));
       else match(typeof count === "function");
       const { primary, frozen, binding } = await session(expected, ledger);
-      const journal = guardedVotingJournal(primary, authority, ledger);
+      const signer = countSigner ? bindCountSigner(binding, countSigner) : count;
+      const journal = guardedVotingJournal(
+        primary,
+        authority,
+        ledger,
+        typeof signer === "function" ? undefined : signer.keyDigest,
+      );
       return prepareGuardedTally(
         pins,
         frozen,
         {
           voting,
           canvass,
-          count: countSigner ? bindCountSigner(binding, countSigner) : count,
+          count: signer,
           witness,
         },
         journal,

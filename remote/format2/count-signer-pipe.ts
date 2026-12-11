@@ -4,18 +4,20 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Readable, Writable } from "node:stream";
 import { requestLimit, responseLimit } from "./close-custody.ts";
 import type { SignedRow } from "./close.ts";
-import type { CountSignerClient } from "./count-signer-adapter.ts";
+import type { CountSignerClient } from "./count-signer-client.ts";
 import {
   copyCountSignerBinding,
   type CountSignerBinding,
+  type CountObservation,
   type CountSignRequest,
 } from "./count-signer.ts";
 
 const batchLimit = requestLimit("counts");
 const rowLimit = responseLimit("counts");
 const entryLimit = 65535;
-// nonce, binding commitment, index, batch, up to 255 framed prior pairs, statement
-const commandLimit = 16 + 32 + 4 + 4 + batchLimit + 255 * 4 + rowLimit + 4 + rowLimit;
+// nonce, binding commitment, operation, count, framed batch, framed pairs,
+// then either a framed statement for signing or a single compaction flag.
+const commandLimit = 16 + 32 + 1 + 4 + 4 + batchLimit + 255 * 4 + rowLimit + 4 + rowLimit;
 const fault = () => Error("count-signer-pipe");
 function requireWire(ok: unknown): asserts ok {
   if (!ok) throw fault();
@@ -32,7 +34,7 @@ function field(b: Uint8Array, cap: number) {
 function commitment(binding: CountSignerBinding) {
   const b = copyCountSignerBinding(binding);
   const hash = createHash("sha256")
-    .update("SafeVote/test-count-signer-pipe/1\0")
+    .update("SafeVote/test-count-signer-pipe/2\0")
     .update(word(b.head.size));
   for (const hex of [
     b.pins.definition,
@@ -72,45 +74,72 @@ function decodePair(bytes: Buffer): SignedRow {
   p.end();
   return { entry, body };
 }
-function encode(r: CountSignRequest, keyDigest: string) {
-  const binding = commitment(r.binding);
-  requireWire(
-    r.binding.keyDigest === keyDigest && Number.isInteger(r.index) && r.index >= 0 && r.index < 256,
-  );
-  requireWire(Array.isArray(r.prior) && r.prior.length === r.index);
-  const fields = [randomBytes(16), binding, word(r.index), field(r.request, batchLimit)];
+type Operation =
+  | { kind: "sign"; data: CountSignRequest }
+  | { kind: "observe"; data: CountObservation };
+type Handler = Pick<CountSignerClient, "sign" | "observe">;
+
+function encode(op: Operation, keyDigest: string) {
+  const binding = commitment(op.data.binding);
+  requireWire(op.data.binding.keyDigest === keyDigest);
+  const pairs: readonly Buffer[] = op.kind === "sign" ? op.data.prior : op.data.pairs;
+  requireWire(Array.isArray(pairs) && pairs.length <= 256);
+  if (op.kind === "sign") requireWire(op.data.index === pairs.length && pairs.length < 256);
+  else
+    requireWire(typeof op.data.compacted === "boolean" && (!op.data.compacted || pairs.length > 0));
+  const fields = [
+    randomBytes(16),
+    binding,
+    Buffer.of(op.kind === "sign" ? 0 : 1),
+    word(pairs.length),
+    field(op.data.request, batchLimit),
+  ];
   let remaining = rowLimit;
-  const prior: readonly Buffer[] = r.prior;
-  for (const pair of prior) {
+  for (const pair of pairs) {
     requireWire(Buffer.isBuffer(pair));
-    const framed = field(pair, remaining);
+    fields.push(field(pair, remaining));
     decodePair(pair);
-    fields.push(framed);
     remaining -= pair.length;
   }
-  fields.push(field(r.statement, rowLimit));
+  if (op.kind === "sign") fields.push(field(op.data.statement, rowLimit));
+  else fields.push(Buffer.of(op.data.compacted ? 1 : 0));
   return { bytes: Buffer.concat(fields), remaining };
 }
-function decode(bytes: Buffer, binding: CountSignerBinding, expected: Buffer) {
+function decode(
+  bytes: Buffer,
+  binding: CountSignerBinding,
+  expected: Buffer,
+): { op: Operation; remaining: number } {
   const c = cursor(bytes);
   c.take(16);
   requireWire(c.take(32).equals(expected));
-  const index = c.number();
-  requireWire(index < 256);
+  const kind = c.take(1)[0];
+  requireWire(kind === 0 || kind === 1);
+  const count = c.number();
+  requireWire(count <= (kind === 0 ? 255 : 256));
   const request = c.next(batchLimit);
-  const prior = [];
+  const pairs: Buffer[] = [];
   let remaining = rowLimit;
-  for (let i = 0; i < index; i++) {
+  for (let i = 0; i < count; i++) {
     const pair = c.next(remaining);
     decodePair(pair);
-    prior.push(pair);
+    pairs.push(pair);
     remaining -= pair.length;
   }
-  const statement = c.next(rowLimit);
+  let op: Operation;
+  if (kind === 0) {
+    op = {
+      kind: "sign",
+      data: { binding, request, index: count, prior: pairs, statement: c.next(rowLimit) },
+    };
+  } else {
+    const flag = c.take(1)[0];
+    requireWire(flag === 0 || (flag === 1 && count > 0));
+    op = { kind: "observe", data: { binding, request, pairs, compacted: flag === 1 } };
+  }
   c.end();
-  return { command: { binding, request, prior, index, statement }, remaining };
+  return { op, remaining };
 }
-
 // Pull exact lengths without accumulating chunks while the signer is busy.
 // Any transport error or partial EOF invalidates both halves of the session.
 function channel(input: Readable, output: Writable) {
@@ -204,37 +233,43 @@ export function countSignerPipeClient(
   requireWire(typeof keyDigest === "string" && /^[a-f0-9]{64}$/.test(keyDigest));
   const io = channel(fromHost, toHost);
   let busy = false;
+  async function exchange<T>(op: Operation, decodeResult: (reply: Buffer) => T): Promise<T> {
+    if (busy) throw Error("count-signer-busy");
+    io.check();
+    const { bytes, remaining } = encode(op, keyDigest);
+    const id = createHash("sha256").update(bytes).digest();
+    busy = true;
+    try {
+      await io.wait(io.send(bytes));
+      const reply = await io.wait(io.receive(33 + (op.kind === "sign" ? remaining : 0)));
+      requireWire(reply && reply.length >= 33 && reply.subarray(1, 33).equals(id));
+      if (reply[0] === 0) requireWire(reply.length === 33);
+      else {
+        requireWire(reply[0] === (op.kind === "sign" ? 1 : 2));
+        return decodeResult(reply.subarray(33));
+      }
+    } catch {
+      io.stop();
+      throw fault();
+    } finally {
+      busy = false;
+    }
+    throw Error("count-signer-refused");
+  }
   return Object.freeze({
     keyDigest,
-    async sign(command: CountSignRequest): Promise<SignedRow> {
-      if (busy) throw Error("count-signer-busy");
-      io.check();
-      const { bytes, remaining } = encode(command, keyDigest);
-      const id = createHash("sha256").update(bytes).digest();
-      busy = true;
-      try {
-        await io.wait(io.send(bytes));
-        const reply = await io.wait(io.receive(33 + remaining));
-        requireWire(reply && reply.length >= 33 && reply.subarray(1, 33).equals(id));
-        if (reply[0] === 0) requireWire(reply.length === 33);
-        else {
-          requireWire(reply[0] === 1 && reply.length - 33 <= remaining);
-          return decodePair(reply.subarray(33));
-        }
-      } catch {
-        io.stop();
-        throw fault();
-      } finally {
-        busy = false;
-      }
-      throw Error("count-signer-refused");
+    sign(data: CountSignRequest) {
+      return exchange({ kind: "sign", data }, decodePair);
+    },
+    observe(data: CountObservation) {
+      return exchange({ kind: "observe", data }, (reply) => requireWire(reply.length === 0));
     },
   });
 }
 
 export async function serveCountSignerPipe(
   binding: CountSignerBinding,
-  sign: (r: CountSignRequest) => Promise<SignedRow>,
+  handler: Handler,
   fromWriter: Readable,
   toWriter: Writable,
 ): Promise<void> {
@@ -245,22 +280,25 @@ export async function serveCountSignerPipe(
     for (;;) {
       const bytes = await io.wait(io.receive(commandLimit));
       if (!bytes) break;
-      const { command, remaining } = decode(bytes, trusted, expected);
+      const { op, remaining } = decode(bytes, trusted, expected);
       const id = createHash("sha256").update(bytes).digest();
-      const row = await io.wait(
+      const result = await io.wait(
         Promise.resolve()
-          .then(() => {
+          .then(async () => {
             io.check();
-            return sign(command);
+            if (op.kind === "sign") return handler.sign(op.data);
+            requireWire((await handler.observe(op.data)) === undefined);
+            return undefined;
           })
           .catch(() => null),
       );
       let reply: Buffer;
-      if (row === null) {
-        reply = Buffer.concat([Buffer.of(0), id]);
-      } else {
-        const entry = field(row.entry, entryLimit);
-        const body = field(row.body, remaining - entry.length - 4);
+      if (result === null) reply = Buffer.concat([Buffer.of(0), id]);
+      else if (op.kind === "observe") reply = Buffer.concat([Buffer.of(2), id]);
+      else {
+        requireWire(result);
+        const entry = field(result.entry, entryLimit);
+        const body = field(result.body, remaining - entry.length - 4);
         reply = Buffer.concat([Buffer.of(1), id, entry, body]);
       }
       await io.wait(io.send(reply));

@@ -36,6 +36,10 @@ export function startTestCountSignerEndpoint(
         if (closing) throw Error("count-endpoint-closed");
         return pipe.sign(request);
       },
+      async observe(observation) {
+        if (closing) throw Error("count-endpoint-closed");
+        return pipe.observe(observation);
+      },
     },
     async close() {
       if (!closing) {

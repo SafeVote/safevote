@@ -52,3 +52,19 @@ One run on a shared Apple M5 Max workstation with Node 24.24.0 produced the foll
 | 8 | 1 | 176,968 | 8,526 | 908 | 894 |
 
 Increasing the number of contests keeps turnout fixed at one. The table has one sample per size and covers local verification through the proposal. A service capacity measurement would also need higher turnout, concurrent work, durable writes and witness latency.
+
+### Independent count signer
+
+Run `make poll-cli && node tests/benchmark_count_signer.ts` for one and eight contests. Pass `1`, `8` or `28` to time one size. Each sample starts with a fresh test election, a retained SQLite recorder and a separately provisioned count key. All contests have two options and zero ballots. The guardian adapter supplies the empty groups for each contest in definition order. [Benchmark runner](../tests/benchmark_count_signer.ts)
+
+Setup ends after the recorder freezes the election, binds the close ledger and provisions an empty signer store and checkpoint. The tally timer starts when the supervisor launches the local signer process. It includes both closing signatures, guardian processing, durable writes, count signing and final witness confirmation. The two columns of round-trip times are **included in the tally time**. They sum the time the recorder spends waiting for each type of request over the child process pipes.
+
+The signer first checks the empty prefix and independently verifies the close, key enrollment and expected statements. It then acknowledges each saved row and finally the complete batch. This gives N signing requests and N + 2 observations for N contests. Each signature check replays the signed prefix through the new row. After timing, the benchmark reopens the signer store, matches its N saved rows byte for byte against the recorder’s batch and checks the final acknowledgement. Native Lean verifies the signed SVT1 record, contest order and empty results.
+
+One sample per size on a shared Apple M5 Max workstation with Node 24.24.0 gave these wall-clock times in milliseconds. The samples cover a single local tally without retries, network traffic or concurrent writers.
+
+| Contests | Setup | Tally | Signing round trips | Observation round trips |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,856 | 8,975 | 979 | 2,391 |
+| 8 | 4,313 | 17,641 | 8,534 | 2,507 |
+| 28 | 3,594 | 43,183 | 33,231 | 2,126 |

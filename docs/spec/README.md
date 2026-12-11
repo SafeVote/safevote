@@ -25,6 +25,7 @@ See the [cutover plan](../open-work.md#replace-format-1).
 | [Definition](../assurance.md#pinned-definition-and-rules) | The first integer profile checks a pinned definition, authority separation, ordered rules and ballot styles. The [SVD1 audit](definition-wire.md) follows signed changes through a first recording. [SVA1](admission-wire.md) checks the complete roll and all admissions across revisions and reissues. [SVC1](amended-canvass-wire.md) covers decisions and both closes. [SVX1](amended-tally-wire.md) checks the resulting signed integer totals. |
 | [Lock and recording](../assurance.md#signed-lock-and-recording) | Both record signatures, an independent election code, revision history and the exact ballot entry in a later witnessed view. The [integrated reader](../assurance.md#signed-ceremony-replay) derives the roster and keys from a pinned definition and the ordered signed ceremony. Private share transport remains open. |
 | [Integer sum path](../assurance.md#signed-integer-tallies) | Reconstructs the encrypted products and checks the partition, signed count rows, guardian share proofs and totals against an extended witnessed log. The [local evidence packet](tally-wire.md) covers the unamended integer profile. |
+| [Local count signer](#local-count-signer) | Guarded SQLite and PostgreSQL recorders can ask a separate test process to sign each contest row. It retains the verified signature for retry and confirms each append and the final compaction against the close ledger. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) and the [integer recount](../../wasm/README.md#recount-a-signed-integer-election) derive those keys from the pinned definition. |
 
 The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
@@ -389,4 +390,27 @@ format is declared stable.
 A reader new to the system should read the plain-language
 [How it works](../how-it-works.md) first, then chapters 1, 2, 4 and 6.
 
-The [count signer fencing proposal](count-signer-fencing.md) describes the proposed custody checks at an independent signing key. It leaves the authorization wire format open.
+## Local count signer
+
+In the [opt-in rehearsal](../recovery.md#run-the-local-count-signer), a
+supervisor binds a [local pipe](../../remote/format2/count-signer-pipe.ts) to
+one writer and generation. Each request carries a fresh nonce. The reply
+carries the request’s SHA-256 digest. The signer reconstructs the count
+request from the approved close and guardian evidence. Before granting a signing
+slot, Lean checks the SHA-256 digest of the canvass record key at index
+zero against the configured digest and requires a canvass threshold of one.
+[Key enrollment](../../SafeVote/Format2/CountKey.lean)
+
+If a reply is lost, an authorized retry can recover the exact retained
+row. A grant with an unknown signing outcome blocks another key call and
+completion of the fence. The signer checks the ordered rows and whether
+the recorder has combined them into a single batch. Its acknowledgment
+covers the close ledger. The recorder checks the primary database.
+[Signing, fencing and recovery](count-signer-fencing.md)
+
+The rehearsal shares an operating-system account and relies on the
+supervisor to preserve the signer instance and its current checkpoint.
+A network authorization protocol still needs a wire format that
+authenticates the writer and its generation. Deployment also requires
+isolated key custody, independent checkpoint protection and a way to
+transfer authority over a frozen recorder.

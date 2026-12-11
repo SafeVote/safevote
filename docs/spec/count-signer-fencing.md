@@ -2,13 +2,15 @@
 
 SafeVote has an opt-in, local test key holder for count rows. Both guarded recorders can send it a contest statement and the preceding signed rows. Before using its key, the holder reconstructs the approved count request from the acknowledged close and guardian evidence. The frozen election, writer and signer state must still agree when it releases a reply. The [recovery guide](../recovery.md#run-the-local-count-signer) gives the provisioning steps and runnable checks.
 
-Before the signer grants a slot, Lean reads the closed SVT1 under the independent pins. It accepts the key digest only for the canvass record key at the producer’s signer index, zero, when a single signature satisfies the quorum. `CountKey.checked_signature` ties that selection to the key used by the verified count row. A misplaced or unenrolled key leaves the signer slot available. A provisioned key device that returns a corrupt signature still leaves an unresolved intent. [Enrollment check](../../SafeVote/Format2/CountKey.lean) · [Signed threshold and role tests](../../tests/test_count_key_enrollment.ts)
+Before the signer grants a slot, Lean reads the closed SVT1 under the independent pins. It accepts the key digest only for the canvass record key at the producer’s signer index, zero, when a single signature satisfies the quorum. `CountKey.checked_signature` ties that selection to the key used by the verified count row. A misplaced or unenrolled key receives no signing grant. The recorder may already have saved a request bound to that digest. A provisioned key device that returns a corrupt signature still leaves an unresolved intent. [Enrollment check](../../SafeVote/Format2/CountKey.lean) · [Signed threshold and role tests](../../tests/test_count_key_enrollment.ts)
 
 ## Where is the fence today?
 
-The supervisor binds a private stdin/stdout pipe to one writer and generation when it starts the key holder. The child reads operator-selected files and accepts count requests on this pipe. Its local store records grants, retained results and fence state in durable order. Fence and promotion require a separate administrative capability. A recorder configured with an ordinary count callback still depends on the checks around that callback. [Supervisor](../../remote/format2/test-count-endpoint.ts) · [Signer](../../remote/format2/count-signer.ts) · [Guarded recorder](../../remote/format2/recorder-close.ts)
+The supervisor binds a private stdin/stdout pipe to one writer and generation when it starts the key holder. The child reads operator-selected files and accepts signing requests and observations of recorder progress on this pipe. Each reply carries a hash of the exact request, which includes a fresh nonce. [Pipe protocol](../../remote/format2/count-signer-pipe.ts)
 
-## What should the key holder authorize?
+The local signer store records grants, retained results and fence state in durable order. Fence and promotion require a separate administrative capability. A recorder configured with an ordinary count callback still depends on the checks around that callback. [Supervisor](../../remote/format2/test-count-endpoint.ts) · [Signer](../../remote/format2/count-signer.ts) · [Guarded recorder](../../remote/format2/recorder-close.ts)
+
+## What does the key holder authorize?
 
 The configured signing key must match the approved public-key digest. The holder checks the following fields against its provisioned binding and independently read custody state.
 
@@ -16,7 +18,19 @@ The configured signing key must match the approved public-key digest. The holder
 - The configured writer and generation, the authority’s active frozen writer, the acknowledged predecessors of the count and the pending count request for the same guardian mode.
 - The next contest index, the canonical statement at that index and the exact ordered bytes of all earlier signed rows. A commitment to those rows also enters the signing slot’s identifier.
 
-The count prefix grows at close ledger serial 16. Checking only this serial would miss a shorter restored prefix. The holder independently rebuilds the acknowledged closed record and guardian-derived count statements with Lean. The holder replays each new or saved row with its full signed prefix in Lean before release. The recorder performs its own row checks. The cost of key-side prefix replay for a large tally remains unmeasured. [Authorization](../../remote/format2/count-signer-adapter.ts) · [Row checks](../../remote/format2/finalize.ts)
+For an independent signer, the `counts` request adds `"count-signer-1"` and the lowercase public-key digest to its context. The recorder saves this request before dispatch. Retries must match every byte, including the ordered statements, signer policy and guardian mode. The other stages keep their original contexts. An older unmarked request retains ordinary callback semantics. It cannot establish an independent signer’s prior observations. [Request construction](../../remote/format2/finalize.ts)
+
+The holder independently rebuilds the acknowledged closed record and guardian-derived statements with Lean. It replays each new or saved signature with its full signed prefix before release. The recorder performs its own row checks. [Authorization](../../remote/format2/count-signer-adapter.ts)
+
+## Which recorder changes does the signer remember?
+
+During the count, the close ledger stays at serial 16 as verified rows accumulate. The signer tracks the SHA-256 of the complete `counts` request, the number of rows it has confirmed and whether the ledger has combined them into one batch. The signer keeps the exact signed entry and body for each slot.
+
+1. Before requesting a missing signature, the recorder reports the current ordered prefix, including an empty one. The signer checks the active writer and independently reads the reservation authority and close ledger. Every reported pair must match both the ledger and its own retained winner.
+2. After appending and rereading each verified pair, the recorder reports the enlarged prefix. The signer can advance by one row or confirm the same observation again. It checkpoints the change and rechecks the committed state and the recorder’s evidence before replying. Signing and replay of a saved signature require the exact confirmed predecessor list.
+3. At serial 17, the ledger replaces the complete prefix with the same bytes in a single batch. The recorder commits and rereads that batch in the primary, acknowledges it in the ledger and sends a separate compaction observation. The signer requires the ledger acknowledgment at serial 18 or later and prior confirmation of every row in order. Once it confirms compaction it refuses a return to separate rows, even with identical bytes. The recorder repeats this check before the final witness stage on every attempt, including a cached tally.
+
+The signer reads the authority and close ledger directly. The recorder checks the primary database. An observation confirms the ledger’s row bytes and phase, without independently attesting to a primary commit, final witness signature or tally delivery. [Recorder checks](../../remote/format2/close-dispatch.ts) · [Signer transitions](../../remote/format2/count-signer.ts)
 
 ## What happens when signing races with a fence?
 
@@ -28,10 +42,16 @@ A crash after grant and before durable retention leaves an unresolved slot, incl
 
 The signer checkpoint binds an instance identity, revision and digest of its state. Each signer update advances the separate checkpoint by compare-and-swap before the local transaction commits. Every open and use compares the two. If the process stops between those commits, or the signer store returns to an older snapshot, a mismatch stops work. Evidence for the latest checkpoint must survive independently. [Signer storage](../../remote/format2/count-signer-store.ts) · [Checkpoint](../../remote/format2/count-signer-checkpoint.ts)
 
-The checkpoint covers the requests the signer observed. Once it grants the second contest, shortening the close ledger to omit the first signed row is detectable. If the signer retained the first row and never saw the next request, a recorder restore that loses the first append looks like a lost reply. The exact first row can be returned again without another key invocation. Independently checkpointing each recorder acknowledgment and the completed batch remains open.
+A recorder crash can interrupt delivery of an observation or its reply. If the row survived, the recorder can report it again. If an unobserved append vanished, the signer can still return its exact saved winner. Once the signer has checkpointed the append, even a lost acknowledgment or a crash before the next contest cannot authorize a shorter prefix.
+
+An empty legacy signer store can establish a fresh observation. A nonempty legacy store has unknown recorder progress. It remains inspectable and can be fenced, but refuses signing, saved-result release, observation and promotion. A pending grant still blocks completion of a fence.
 
 ## Evidence and limits
 
-The [SQLite](../../tests/test_count_signer_recorder.ts) and [PostgreSQL](../../deploy/postgres/test-count-signer.ts) recorder rehearsals check a two-contest tally, lost replies and a shorter count prefix. The SQLite exercise uses rehearsal guardian responses and PostgreSQL uses the external guardian callback. The [process test](../../tests/test_count_signer_crash.ts) kills a signer after grant, after key use and after retention. The [finite design model](../../specs/README.md#fencing-an-independent-count-signer) covers both orders of the fence race and assumes an honest, current outside authority.
+The [SQLite](../../tests/test_count_signer_recorder.ts) and [PostgreSQL](../../deploy/postgres/test-count-signer.ts) recorder rehearsals check a two-contest tally, lost replies and a shorter count prefix. The SQLite exercise uses rehearsal guardian responses and PostgreSQL uses the external guardian callback. Their [shared recovery cases](../../tests/count-signer-ack.ts) interrupt compaction before primary commit and on both sides of signer confirmation. They restore the same row bytes at the earlier phase and check that the signer refuses them.
 
-The local experiment shares an OS account. Its owner can read the unencrypted test key or restore the checkpoint together with the signer and recorder. A deployment would need an authenticated, independently protected checkpoint, separate key custody, authenticated remote writer channels, and a handoff policy for the frozen recorder. The same test election key also authorizes canvass close. Scope the local capability used for that operation to close rows.
+The [process test](../../tests/test_count_signer_crash.ts) kills a signer after grant, after key use and after retention. The [fence model](../../specs/README.md#fencing-an-independent-count-signer) covers both orders of the fence race. The [prefix model](../../specs/README.md#acknowledging-a-count-prefix) covers two appends and compaction. Both assume the outside checkpoint remains current.
+
+The local experiment shares an OS account and an unencrypted test key between canvass close and count signing. Separate capabilities restrict the two operations in the harness. A digest identifies the public key alone. It cannot distinguish another signer with the same key and separate state. The trusted supervisor must preserve the original signer instance and checkpoint. A rollback to before the first policy binding can erase the choice of signer, and a coherent restore of all copies including the checkpoint can conceal prior signatures.
+
+Network deployment would require isolated key custody, authenticated writer channels, an independently protected current checkpoint and a handoff policy for the frozen recorder.

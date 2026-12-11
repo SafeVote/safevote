@@ -87,6 +87,7 @@ function steps(journal: Journal<VotingStage>, context: Buffer, hooks?: VotingJou
     raw: Buffer,
     issue: (dispatch: Dispatch, key: () => Buffer) => Promise<Uint8Array> | Uint8Array,
     validate: (bytes: Buffer) => Promise<T> | T,
+    afterValidation?: (request: Buffer, checked: T) => Promise<void>,
   ): Promise<T> {
     const request = Buffer.concat([context, frame(Buffer.from(stage)), frame(raw)]);
     const key = () => copy(request, packet + 1024);
@@ -118,6 +119,7 @@ function steps(journal: Journal<VotingStage>, context: Buffer, hooks?: VotingJou
       }
     }
     if (hooks) await hooks.validated(stage, key(), copy(winner));
+    if (afterValidation) await afterValidation(key(), checked);
     return checked;
   };
 }
@@ -190,6 +192,16 @@ async function rows(
   return result;
 }
 
+async function observeCounts(
+  signer: BoundCountSigner,
+  request: Buffer,
+  pairs: readonly Buffer[],
+  compacted: boolean,
+): Promise<void> {
+  if ((await signer.observe(request, pairs, compacted)) !== undefined)
+    throw Error("custody-mismatch");
+}
+
 // Replay the retained rows into one verifier before asking for any new
 // signature. It checks each fingerprint against the preceding signed rows.
 async function guardedCounts(
@@ -212,6 +224,9 @@ async function guardedCounts(
     remaining -= bytes.length;
   }
 
+  // A saved prefix may reflect a committed append whose observation was lost,
+  // or a restoration behind the key holder. Resolve this before any new grant.
+  if (typeof count !== "function") await observeCounts(count, key(), copyPairs(pairs), false);
   return withCountStream(pins, closed, async (accept, assertActive) => {
     for (const [index, message] of sum.statements.entries()) {
       const retained = pairs[index];
@@ -234,19 +249,24 @@ async function guardedCounts(
       await hooks.appendCount(key(), copyPairs(pairs), Buffer.from(pair));
       pairs.push(pair);
       remaining -= pair.length;
+      if (typeof count !== "function") await observeCounts(count, key(), copyPairs(pairs), false);
     }
     return Buffer.concat(pairs);
   });
 }
 
 /** The first frame of every stage request. */
-export function closeContext(pins: Pins, head: Head, mode: Mode): Buffer {
+export function closeContext(pins: Pins, head: Head, mode: Mode, countKeyDigest?: string): Buffer {
   if (mode !== "rehearsal" && mode !== "external") throw Error("invalid-guardians");
-  return frame(
-    Buffer.from(
-      JSON.stringify(["finalize-1", pins.definition, pins.election, head.size, head.root, mode]),
-    ),
-  );
+  const context = ["finalize-1", pins.definition, pins.election, head.size, head.root, mode];
+  // Only independently signed counts carry this discriminator. An exact
+  // journal retry cannot replace that policy with a plain callback.
+  if (countKeyDigest !== undefined) {
+    if (typeof countKeyDigest !== "string" || !/^[a-f0-9]{64}$/.test(countKeyDigest))
+      throw Error("custody-mismatch");
+    context.push("count-signer-1", countKeyDigest);
+  }
+  return frame(Buffer.from(JSON.stringify(context)));
 }
 
 async function votingStages(
@@ -284,7 +304,7 @@ async function votingStages(
       return { vote: row, second: await prepareCanvassClose(trusted, history, row) };
     },
   );
-  return { trusted, history, context, vote, second };
+  return { trusted, history, context, head, vote, second };
 }
 
 /** Stop after checking the winning voting close. No canvass signature
@@ -309,7 +329,7 @@ async function closeStages(
   hooks?: VotingJournal,
 ) {
   const { voting, canvass, witness } = ops;
-  const { trusted, history, context, vote, second } = await votingStages(
+  const { trusted, history, context, head, vote, second } = await votingStages(
     pins,
     frozen,
     mode,
@@ -334,7 +354,7 @@ async function closeStages(
     (dispatch) => dispatch(() => witness(copy(closeText))),
     (note) => checkClose(trusted, history, vote, end, note),
   );
-  return { trusted, context, closed };
+  return { trusted, context, head, closed };
 }
 
 /** Stop at the Lean-checked SVT1 after acknowledging the winning close
@@ -404,7 +424,7 @@ async function tallyStages(
   if (guardians !== "rehearsal" && typeof guardians !== "function")
     throw Error("invalid-guardians");
   const mode = guardians === "rehearsal" ? "rehearsal" : "external";
-  const { trusted, context, closed } = await closeStages(
+  const { trusted, context, head, closed } = await closeStages(
     pins,
     frozen,
     mode,
@@ -449,7 +469,12 @@ async function tallyStages(
       },
     );
   }
-  const { counts, countText } = await step(
+  const endpoint = hooks && typeof count !== "function" ? count : undefined;
+  if (endpoint && typeof endpoint.keyDigest !== "string") throw Error("custody-mismatch");
+  const countStep = endpoint
+    ? steps(journal, closeContext(trusted, head, mode, endpoint.keyDigest), hooks)
+    : step;
+  const { counts, countText } = await countStep(
     "counts",
     statements(sum),
     (dispatch, key) => {
@@ -461,6 +486,16 @@ async function tallyStages(
       const batch = await rows(trusted, bytes, sum.statements, packet);
       return { counts: batch, countText: await proposeCount(trusted, closed, batch) };
     },
+    // Also runs on a cached batch, after the primary and ledger agree on the
+    // committed counts. A failed observation stops the final witness and release.
+    endpoint &&
+      ((request, checked) =>
+        observeCounts(
+          endpoint,
+          request,
+          checked.counts.map(({ entry, body }) => Buffer.concat([frame(entry), frame(body)])),
+          true,
+        )),
   );
   const tally = await step(
     "count-witness",

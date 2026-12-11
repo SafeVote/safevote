@@ -2,7 +2,7 @@
 // capability. The key holder reads its own handles to the two custody files.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuthoritySigner } from "../remote/format2/authorities.ts";
 import type { SQLiteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
@@ -12,6 +12,7 @@ import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import {
   makeTestCountSigner,
   type CountSignRequest,
+  type CountSignerBinding,
   type TestCountSigner,
 } from "../remote/format2/count-signer.ts";
 import { authorizeCount, type CountSignerClient } from "../remote/format2/count-signer-adapter.ts";
@@ -28,7 +29,8 @@ import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.t
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { startTestCountSignerEndpoint } from "../remote/format2/test-count-endpoint.ts";
 import { openTestCountKey, provisionTestCountKey } from "../remote/format2/test-count-key.ts";
-import { twoContestFixture } from "./two-contest-fixture.ts";
+import { recoverCounts, type CountsBackend } from "./count-signer-ack.ts";
+import { emptyContestFixture } from "./two-contest-fixture.ts";
 
 export const writer = "sv_keyside";
 export type Primary = (
@@ -41,26 +43,29 @@ function unreachable(): never {
   throw Error("unexpected signing call");
 }
 
-interface Session {
+export interface Session {
+  binding: CountSignerBinding;
   ledger: SQLiteCloseCustody;
-  tally(client: CountSignerClient): Promise<Outcome>;
+  tally(client: CountSignerClient, live?: SQLiteCloseCustody): Promise<Outcome>;
+  rawTally(): Promise<Outcome>;
   close(): void;
 }
-interface Fixture {
+interface RecorderFixture {
   keyDigest: string;
   pins: Pins;
-  first: CountSignRequest;
   session: (create?: boolean) => Promise<Session>;
 }
-export async function signerFixture(
+export async function prepareSignerRecorder(
   dir: string,
   primary: Primary,
-  mode: Mode = "rehearsal",
-): Promise<Fixture> {
+  mode: Mode,
+  contests?: number,
+): Promise<RecorderFixture> {
   const path = join(dir, "count-key");
   const publicKey = provisionTestCountKey(path);
   const keyDigest = createHash("sha256").update(publicKey).digest("hex");
-  const { pins, history, operators, guardians } = await twoContestFixture(
+  const { pins, history, operators, guardians } = await emptyContestFixture(
+    contests,
     openTestCountKey(path, "close-row"),
   );
   const head = await verifyHead(pins, history);
@@ -78,10 +83,26 @@ export async function signerFixture(
     const ledger = openSqliteCloseCustody(join(dir, "ledger"), pins, authority, create);
     if (create) await store.bindClose(head, ledger);
     const prepare = store.prepareTally;
+    const bound = authority.closeBinding();
+    assert(bound?.acknowledged);
     return {
+      binding: {
+        pins,
+        head,
+        keyDigest,
+        closeId: bound.binding.id,
+        historyDigest: bound.binding.historyDigest,
+        reservationId: bound.binding.reservationId,
+      },
       ledger,
-      tally(client: CountSignerClient) {
+      rawTally() {
         return prepare(head, ledger, mode === "external" ? guardians : "rehearsal", {
+          ...operators,
+          count: unreachable,
+        });
+      },
+      tally(client: CountSignerClient, live = ledger) {
+        return prepare(head, live, mode === "external" ? guardians : "rehearsal", {
           voting: operators.voting,
           canvass: operators.canvass,
           witness: operators.witness,
@@ -96,12 +117,25 @@ export async function signerFixture(
       },
     };
   }
+  return { keyDigest, pins, session };
+}
+
+export async function signerFixture(
+  dir: string,
+  primary: Primary,
+  mode: Mode = "rehearsal",
+): Promise<RecorderFixture & { first: CountSignRequest }> {
+  const { keyDigest, pins, session } = await prepareSignerRecorder(dir, primary, mode);
   let first: CountSignRequest | undefined;
   const started = await session(true);
   try {
     await assert.rejects(
       started.tally({
         keyDigest,
+        async observe(observation) {
+          assert.deepEqual(observation.pairs, []);
+          assert(!observation.compacted);
+        },
         async sign(request) {
           first = request;
           throw Error("recorder-paused");
@@ -159,7 +193,7 @@ export function signerSession(
 // Earlier authenticated close stages still establish the original contest order.
 async function wrongOrder(dir: string, first: CountSignRequest, key: AuthoritySigner, mode: Mode) {
   const { binding } = first;
-  const context = closeContext(binding.pins, binding.head, mode);
+  const context = closeContext(binding.pins, binding.head, mode, binding.keyDigest);
   const prefix = Buffer.concat([context, frame(Buffer.from("counts"))]);
   const remaining = first.request.subarray(prefix.length + 4 + frame(first.statement).length);
   assert.equal(remaining.length, 4 + remaining.readUInt32BE(0));
@@ -199,10 +233,10 @@ async function wrongOrder(dir: string, first: CountSignRequest, key: AuthoritySi
 
 // Simulate a supervisor who consistently provisioned the wrong private key,
 // public digest, and signer binding. Only the signed election can distinguish it.
-async function misprovisioned(dir: string, first: CountSignRequest, recorder: Session) {
+async function misprovisioned(dir: string, recorder: Session) {
   const keyPath = join(dir, "unenrolled-key");
   const keyDigest = createHash("sha256").update(provisionTestCountKey(keyPath)).digest("hex");
-  const binding = { ...first.binding, keyDigest };
+  const binding = { ...recorder.binding, keyDigest };
   const key = openTestCountKey(keyPath);
   const storePath = join(dir, "unenrolled-signer"),
     checkpointPath = join(dir, "unenrolled-checkpoint");
@@ -242,9 +276,16 @@ async function misprovisioned(dir: string, first: CountSignRequest, recorder: Se
       },
       authorizeCount(authority, ledger),
     );
-    await assert.rejects(recorder.tally({ keyDigest, sign: signer.writer(writer, 0) }), {
-      message: "row.signature",
-    });
+    await assert.rejects(
+      recorder.tally({
+        keyDigest,
+        sign: signer.writer(writer, 0),
+        observe: signer.observer(writer, 0),
+      }),
+      {
+        message: "row.signature",
+      },
+    );
     await assert.rejects(recorder.tally(endpoint.client), { message: "count-signer-refused" });
     assert.equal(invocations, 0);
     assert.deepEqual(checkpoint.snapshot(), anchor);
@@ -262,19 +303,41 @@ async function misprovisioned(dir: string, first: CountSignRequest, recorder: Se
   }
 }
 
+export function writeSignerConfig(dir: string, binding: CountSignerBinding): string {
+  const config = join(dir, "endpoint.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      keyPath: join(dir, "count-key"),
+      storePath: join(dir, "signer"),
+      checkpointPath: join(dir, "checkpoint"),
+      authorityPath: join(dir, "authority"),
+      closePath: join(dir, "ledger"),
+      binding,
+      writer,
+      generation: 0,
+    }),
+    { flag: "wx", mode: 0o600 },
+  );
+  return config;
+}
+
 export async function countSignerRecorder(
   dir: string,
-  primary: Primary,
+  primary: (directory: string) => Primary,
   mode: Mode,
   extraCopies: readonly string[],
+  backend: CountsBackend,
 ): Promise<void> {
-  const { first, keyDigest, pins, session } = await signerFixture(dir, primary, mode);
-  const before = await session();
+  const isolated = mkdtempSync(join(dir, "bad-"));
+  const setupBad = await prepareSignerRecorder(isolated, primary(isolated), mode);
+  const before = await setupBad.session(true);
   try {
-    await misprovisioned(dir, first, before);
+    await misprovisioned(isolated, before);
   } finally {
     before.close();
   }
+  const { first, keyDigest, pins, session } = await signerFixture(dir, primary(dir), mode);
   const local = openTestCountKey(join(dir, "count-key"));
   let calls = 0;
   const counted: AuthoritySigner = {
@@ -315,21 +378,7 @@ export async function countSignerRecorder(
   });
   await assert.rejects(keys.dispatch({ ...first, index: 1 }), { message: "invalid-count-signer" });
   assert.equal(calls, 0);
-  const config = join(dir, "endpoint.json");
-  writeFileSync(
-    config,
-    JSON.stringify({
-      keyPath: join(dir, "count-key"),
-      storePath: join(dir, "signer"),
-      checkpointPath: join(dir, "checkpoint"),
-      authorityPath: join(dir, "authority"),
-      closePath: join(dir, "ledger"),
-      binding: first.binding,
-      writer,
-      generation: 0,
-    }),
-    { flag: "wx", mode: 0o600 },
-  );
+  const config = writeSignerConfig(dir, first.binding);
   const endpoint = startTestCountSignerEndpoint(config, keyDigest);
   const stageA = await session();
   let winnerA: SignedRow | undefined;
@@ -337,14 +386,18 @@ export async function countSignerRecorder(
     await assert.rejects(
       stageA.tally({
         keyDigest,
+        async observe(update) {
+          if (update.pairs.length === 1) throw Error("lost-append-notification");
+          await endpoint.client.observe(update);
+        },
         async sign(command) {
-          if (command.index === 1) throw Error("before-next-grant");
+          assert.equal(command.index, 0);
           assert.deepEqual(command, first);
           winnerA = await endpoint.client.sign(command);
           return winnerA;
         },
       }),
-      { message: "before-next-grant" },
+      { message: "lost-append-notification" },
     );
     assert(winnerA);
     assert.equal(stageA.ledger.snapshot().countPrefix.length, 1);
@@ -353,8 +406,8 @@ export async function countSignerRecorder(
     await endpoint.close();
     keys.close();
   }
-  // Before the key holder sees B, restoring [] looks exactly like a lost
-  // reply to A. Only the previously retained bytes may be returned.
+  // The recorder committed A but never notified the signer. Restoring []
+  // can still recover the exact retained winner without invoking the key.
   const afterA = readFileSync(join(dir, "ledger"));
   copyFileSync(join(dir, "ledger.before"), join(dir, "ledger"));
   const lostAppend = signerSession(dir, first, { publicKey: local.publicKey, sign: unreachable });
@@ -362,6 +415,40 @@ export async function countSignerRecorder(
     assert.deepEqual(await lostAppend.dispatch(first), winnerA);
   } finally {
     lostAppend.close();
+    writeFileSync(join(dir, "ledger"), afterA);
+  }
+
+  const observing = startTestCountSignerEndpoint(config, keyDigest);
+  const postAppend = await session();
+  try {
+    await assert.rejects(
+      postAppend.tally({
+        keyDigest,
+        sign: unreachable,
+        async observe(update) {
+          assert.equal(update.pairs.length, 1);
+          await observing.client.observe(update);
+          throw Error("lost-append-ack");
+        },
+      }),
+      { message: "lost-append-ack" },
+    );
+  } finally {
+    postAppend.close();
+    await observing.close();
+  }
+  // The same restored [] is now stale, even before B has reached the signer.
+  copyFileSync(join(dir, "ledger.before"), join(dir, "ledger"));
+  const refused = await session();
+  const restarted = startTestCountSignerEndpoint(config, keyDigest);
+  try {
+    await assert.rejects(refused.tally({ ...restarted.client, sign: unreachable }), {
+      message: "count-signer-refused",
+    });
+    await assert.rejects(restarted.client.sign(first), { message: "count-signer-refused" });
+  } finally {
+    refused.close();
+    await restarted.close();
     writeFileSync(join(dir, "ledger"), afterA);
   }
 
@@ -374,6 +461,7 @@ export async function countSignerRecorder(
     await assert.rejects(
       recording.tally({
         keyDigest,
+        observe: next.signer.observer(writer, 0),
         async sign(command) {
           if (command.index === 1) {
             const predecessor = command.prior[0];
@@ -447,32 +535,7 @@ export async function countSignerRecorder(
     }
   }
   assert.deepEqual(await retry.dispatch(second), retained);
-  const freshEndpoint = startTestCountSignerEndpoint(config, keyDigest);
-  const resumed = await session();
-  try {
-    let retries = 0;
-    const result = await resumed.tally({
-      keyDigest,
-      async sign(command) {
-        assert.deepEqual(command, second);
-        retries++;
-        const row = await freshEndpoint.client.sign(command);
-        assert.deepEqual(row, retained);
-        return row;
-      },
-    });
-    assert.equal(retries, 1);
-    assert(result.tally.subarray(0, 4).equals(Buffer.from("SVT1")));
-    assert.equal(resumed.ledger.snapshot().serial, 21);
-    assert(
-      resumed.ledger
-        .snapshot()
-        .counts?.response?.includes(Buffer.concat([frame(retained.entry), frame(retained.body)])),
-    );
-    assert.equal(calls, 1);
-  } finally {
-    resumed.close();
-    retry.close();
-    await freshEndpoint.close();
-  }
+  retry.close();
+  await recoverCounts({ dir, config, session, first, second, retained, backend });
+  assert.equal(calls, 1);
 }

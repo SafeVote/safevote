@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SignedRow } from "../remote/format2/close.ts";
+import type { CountSignRequest } from "../remote/format2/count-signer.ts";
+import type { CountSignerClient } from "../remote/format2/count-signer-client.ts";
+import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
+import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
+import { openTestCountKey } from "../remote/format2/test-count-key.ts";
+import { openCountSignerCheckpoint } from "../remote/format2/count-signer-store.ts";
+import { frame, operatorBytes, setupReport, type Pins } from "../remote/format2/recording.ts";
+import { startTestCountSignerEndpoint } from "../remote/format2/test-count-endpoint.ts";
+import type { Session } from "./count-signer-recorder.ts";
+
+export interface CountsBackend {
+  read(pins: Pins): Promise<Buffer | undefined>;
+  rollback(pins: Pins): Promise<() => Promise<void>>;
+}
+interface Recovery {
+  dir: string;
+  config: string;
+  session: () => Promise<Session>;
+  first: CountSignRequest;
+  second: CountSignRequest;
+  retained: SignedRow;
+  backend: CountsBackend;
+}
+function forbidden(): never {
+  throw Error("unexpected signer call");
+}
+// Construct a second genuine signature outside the guarded path as a fork
+// fixture. Install X,B in a stopped copy of the real ledger, so the client
+// and the ledger agree even though the signer retained A,B.
+async function forkControl(dir: string, config: string, first: CountSignRequest, pairs: Buffer[]) {
+  const { binding, request, statement } = first;
+  const { pins, keyDigest } = binding;
+  const key = openTestCountKey(join(dir, "count-key"));
+  const input = frame(statement);
+  const prepared = await setupReport(pins, "prepare-record", input);
+  const signature = await key.sign(
+    "count-row",
+    operatorBytes(prepared["message"], 1 << 20),
+    pins.election,
+  );
+  const row = await setupReport(pins, "attach-record", Buffer.concat([input, frame(signature)]));
+  const alternate = Buffer.concat([
+    frame(operatorBytes(row["entry"], 65535)),
+    frame(operatorBytes(row["body"], 1 << 20)),
+  ]);
+  assert(pairs[0] && !alternate.equals(pairs[0]));
+  const forked = pairs.with(0, alternate);
+  const file = join(dir, "ledger");
+  const fork = join(dir, "fork-ledger");
+  copyFileSync(file + ".before", fork);
+  const authority = openSqliteCustody(join(dir, "authority"), pins);
+  const ledger = openSqliteCloseCustody(fork, pins, authority);
+  const images: Buffer[] = [];
+  try {
+    let state = ledger.snapshot();
+    for (const [index, response] of forked.entries())
+      state = ledger.change(state, { kind: "append", stage: "counts", request, index, response });
+    assert.equal(state.serial, 16);
+    images.push(readFileSync(fork));
+    const response = Buffer.concat(forked);
+    state = ledger.change(state, { kind: "retain", stage: "counts", request, response });
+    state = ledger.change(state, { kind: "acknowledge", stage: "counts", request, response });
+    assert.equal(state.serial, 18);
+    images.push(readFileSync(fork));
+  } finally {
+    ledger.close();
+    authority.close();
+  }
+  return async (compacted: boolean) => {
+    const saved = readFileSync(file);
+    const old = images[Number(compacted)];
+    assert(old);
+    writeFileSync(file, old);
+    const checkpoint = openCountSignerCheckpoint(join(dir, "checkpoint"));
+    const before = checkpoint.snapshot();
+    const child = startTestCountSignerEndpoint(config, keyDigest);
+    try {
+      await assert.rejects(child.client.observe({ binding, request, pairs: forked, compacted }), {
+        message: "count-signer-refused",
+      });
+      assert.deepEqual(checkpoint.snapshot(), before);
+    } finally {
+      await child.close();
+      checkpoint.close();
+      writeFileSync(file, saved);
+    }
+  };
+}
+
+export async function recoverCounts({
+  dir,
+  config,
+  session,
+  first,
+  second,
+  retained,
+  backend,
+}: Recovery): Promise<void> {
+  const { keyDigest, pins } = second.binding;
+  const pairs = [...second.prior, Buffer.concat([frame(retained.entry), frame(retained.body)])];
+  const batch = Buffer.concat(pairs);
+  async function run(work: (current: Session, client: CountSignerClient) => Promise<void>) {
+    const current = await session();
+    const endpoint = startTestCountSignerEndpoint(config, keyDigest);
+    try {
+      await work(current, endpoint.client);
+    } finally {
+      current.close();
+      await endpoint.close();
+    }
+  }
+  let requests = 0;
+  await run(async (current, client) => {
+    await assert.rejects(
+      current.tally({
+        keyDigest,
+        async sign(command) {
+          assert.deepEqual(command, second);
+          requests++;
+          const row = await client.sign(command);
+          assert.deepEqual(row, retained);
+          return row;
+        },
+        async observe(update) {
+          await client.observe(update);
+          if (update.pairs.length === 2) {
+            assert(!update.compacted);
+            assert.deepEqual(update.pairs, pairs);
+            throw Error("lost-second-ack");
+          }
+        },
+      }),
+      { message: "lost-second-ack" },
+    );
+    assert.equal(requests, 1);
+    assert.deepEqual(current.ledger.snapshot().countPrefix, pairs);
+  });
+  const ledger = join(dir, "ledger");
+  const loose = readFileSync(ledger);
+  const refuseFork = await forkControl(dir, config, first, pairs);
+  await refuseFork(false);
+  assert.equal(await backend.read(pins), undefined);
+  const packed = { binding: second.binding, request: second.request, pairs, compacted: true };
+
+  // Pause immediately after the ledger compacts the batch. This image has
+  // no primary count row or acknowledgment, so direct observation must fail.
+  await run(async (current, client) => {
+    const interrupted: Session["ledger"] = {
+      ...current.ledger,
+      change(prior, action) {
+        const next = current.ledger.change(prior, action);
+        if (next.serial === 17) throw Error("before-primary");
+        return next;
+      },
+    };
+    await assert.rejects(current.tally({ ...client, sign: forbidden }, interrupted), {
+      message: "before-primary",
+    });
+    assert.equal(current.ledger.snapshot().serial, 17);
+    assert.equal(await backend.read(pins), undefined);
+    await assert.rejects(client.observe(packed), { message: "count-signer-refused" });
+  });
+  // Restore the last acknowledged loose prefix after the interrupted write.
+  writeFileSync(ledger, loose);
+  // The new compacted winner and a cached replay must both notify the key
+  // holder. Stop before delivery, then after the signer durably records it.
+  for (const deliver of [false, true]) {
+    await run(async (current, client) => {
+      let resumedLoose = 0;
+      await assert.rejects(
+        current.tally({
+          keyDigest,
+          sign: forbidden,
+          async observe(update) {
+            if (!update.compacted) {
+              resumedLoose++;
+              assert.deepEqual(update.pairs, pairs);
+              return client.observe(update);
+            }
+            assert.deepEqual(update, packed);
+            const state = current.ledger.snapshot();
+            assert(state.counts?.acknowledged);
+            assert.deepEqual(state.counts.response, batch);
+            assert.deepEqual(await backend.read(pins), batch);
+            if (deliver) await client.observe(update);
+            throw Error("interrupted-compaction");
+          },
+        }),
+        { message: "interrupted-compaction" },
+      );
+      assert.equal(resumedLoose, Number(!deliver));
+      assert.equal(current.ledger.snapshot()["count-witness"], null);
+    });
+  }
+  // Same ordered pairs, earlier durable phase. Restore a matching stopped
+  // primary and ledger so the key holder independently sees this rollback.
+  await refuseFork(true);
+  const complete = readFileSync(ledger);
+  const restore = await backend.rollback(pins);
+  writeFileSync(ledger, loose);
+  try {
+    await run(async (current, client) => {
+      let checks = 0;
+      await assert.rejects(
+        current.tally({
+          keyDigest,
+          sign: forbidden,
+          async observe(update) {
+            checks++;
+            assert.deepEqual(update, { ...packed, compacted: false });
+            await client.observe(update);
+          },
+        }),
+        { message: "count-signer-refused" },
+      );
+      assert.equal(checks, 1);
+      assert.equal(current.ledger.snapshot().serial, 16);
+    });
+  } finally {
+    await restore();
+    writeFileSync(ledger, complete);
+  }
+  await run(async (current, client) => {
+    let observed = 0;
+    const result = await current.tally({
+      keyDigest,
+      sign: forbidden,
+      async observe(update) {
+        observed++;
+        assert.deepEqual(update, packed);
+        await client.observe(update);
+      },
+    });
+    assert.equal(observed, 1);
+    assert(result.tally.subarray(0, 4).equals(Buffer.from("SVT1")));
+    assert.equal(current.ledger.snapshot().serial, 21);
+    await assert.rejects(current.rawTally(), { message: "custody-mismatch" });
+    await assert.rejects(
+      current.tally({ keyDigest: "ff".repeat(32), sign: forbidden, observe: forbidden }),
+      { message: "custody-mismatch" },
+    );
+    const malformed = { ...client, sign: forbidden };
+    Object.defineProperty(malformed, "observe", { value: async () => false });
+    await assert.rejects(current.tally(malformed), {
+      message: "custody-mismatch",
+    });
+  });
+}

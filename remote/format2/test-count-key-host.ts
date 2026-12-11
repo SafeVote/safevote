@@ -1,5 +1,5 @@
 // Operator-selected configuration travels separately from the writer pipe.
-// The pipe accepts count requests only. Administration uses the custody store.
+// The pipe accepts count requests and prefix observations. Administration uses the custody store.
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { isFields, type Fields } from "../fields.ts";
 import { isAbsolute } from "node:path";
@@ -120,7 +120,10 @@ async function serve(): Promise<void> {
     const signer = makeTestCountSigner(store, key, authorizeCount(reservation, ledger));
     await serveCountSignerPipe(
       store.binding,
-      signer.writer(config.writer, config.generation),
+      {
+        sign: signer.writer(config.writer, config.generation),
+        observe: signer.observer(config.writer, config.generation),
+      },
       process.stdin,
       process.stdout,
     );

@@ -55,6 +55,7 @@ export function guardedVotingJournal(
   primary: ClosePrimaryStore,
   authority: { readonly id: string; snapshot(): CustodyState },
   ledger: Ledger,
+  countKeyDigest?: string,
 ): VotingJournal {
   const id = ledger.id;
   const reservationId = ledger.reservationId;
@@ -109,7 +110,11 @@ export function guardedVotingJournal(
             !state.freeze?.request.subarray(0, context.length).equals(context)
           )
             return false;
-          const prefix = Buffer.concat([context, frame(Buffer.from(stage))]);
+          const scope =
+            stage === "counts" && countKeyDigest !== undefined
+              ? closeContext(state.pins, state.head, mode, countKeyDigest)
+              : context;
+          const prefix = Buffer.concat([scope, frame(Buffer.from(stage))]);
           if (
             !request.subarray(0, prefix.length).equals(prefix) ||
             request.length <= prefix.length + 4

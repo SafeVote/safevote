@@ -134,7 +134,11 @@ async function fences(dir: string, first: CountSignRequest) {
       assert.equal(caller, promoted ? successor : writer);
       assert.equal(generation, Number(promoted));
     },
-    { approve: evidence.approve.bind(evidence), verifyPair: evidence.verifyPair.bind(evidence) },
+    {
+      observe: evidence.observe.bind(evidence),
+      approve: evidence.approve.bind(evidence),
+      verifyPair: evidence.verifyPair.bind(evidence),
+    },
   );
   const core = makeTestCountSigner(store, probe(dir), authorized, {
     async afterGrant() {

@@ -22,7 +22,20 @@ export interface CountSignRequest {
   prior: readonly Buffer[];
   statement: Buffer;
 }
+export interface CountObservation {
+  binding: CountSignerBinding;
+  request: Buffer;
+  pairs: readonly Buffer[];
+  compacted: boolean;
+}
+export interface CountAcknowledgment {
+  request: string;
+  count: number;
+  compacted: boolean;
+}
 export interface CountSignerState {
+  // A nonempty v1 store cannot establish the last acknowledged recorder image.
+  ack: CountAcknowledgment | null | "unknown";
   writer: string;
   generation: number;
   gate: "active" | "draining" | "fenced";
@@ -40,7 +53,13 @@ export interface CountAuthorization {
     request: CountSignRequest,
   ): void;
   /** Re-derive the candidate from the trusted close before taking a signer lock. */
-  approve(command: CountSignRequest): Promise<void>;
+  approve(command: CountSignRequest | CountObservation): Promise<void>;
+  observe(
+    binding: CountSignerBinding,
+    writer: string,
+    generation: number,
+    observation: CountObservation,
+  ): void;
   /** Authenticate the entire signed prefix against the election’s verified close. */
   verifyPair(command: CountSignRequest, row: SignedRow): Promise<void>;
 }
@@ -58,6 +77,7 @@ export interface CountSignerHooks {
 }
 export interface TestCountSigner {
   writer(name: string, generation: number): (request: CountSignRequest) => Promise<SignedRow>;
+  observer(name: string, generation: number): (observation: CountObservation) => Promise<void>;
   fence(writer: string, generation: number): void;
   acknowledgeFence(writer: string, generation: number): void;
   promote(writer: string, generation: number, nextWriter: string): void;
@@ -130,30 +150,21 @@ export function unpackCountPair(bytes: Buffer): SignedRow {
   valid(8 + entry.length + body.length === bytes.length);
   return { entry: Buffer.from(entry), body: Buffer.from(body) };
 }
-function inspect(input: CountSignRequest, binding: CountSignerBinding) {
-  valid(input && typeof input === "object");
-  match(sameBinding(copyCountSignerBinding(input.binding), binding));
-  const { index } = input;
-  valid(
-    Number.isInteger(index) &&
-      index >= 0 &&
-      index < 256 &&
-      Array.isArray(input.prior) &&
-      input.prior.length === index,
-  );
-  const request = bounded(input.request, requestLimit("counts"));
-  const statement = bounded(input.statement, limit);
+function inspectBatch(binding: CountSignerBinding, bytes: Buffer, supplied: readonly Buffer[]) {
+  valid(Array.isArray(supplied) && supplied.length <= 256);
+  const request = bounded(bytes, requestLimit("counts"));
   let remaining = limit;
-  const supplied: readonly Buffer[] = input.prior;
-  const prior = supplied.map((r) => {
-    const bytes = bounded(r, remaining);
-    remaining -= bytes.length;
-    return bytes;
+  const prior = supplied.map((pair: Buffer) => {
+    const data = bounded(pair, remaining);
+    remaining -= data.length;
+    return data;
   });
   const context = field(request, 0, 1024);
   match(
     (["rehearsal", "external"] as const).some((m) =>
-      closeContext(binding.pins, binding.head, m).equals(request.subarray(0, 4 + context.length)),
+      closeContext(binding.pins, binding.head, m, binding.keyDigest).equals(
+        request.subarray(0, 4 + context.length),
+      ),
     ),
   );
   const stage = field(request, 4 + context.length, 32);
@@ -165,13 +176,14 @@ function inspect(input: CountSignRequest, binding: CountSignerBinding) {
   const batch = digest(request);
   const prefix = createHash("sha256");
   const ids: string[] = [];
+  const statements: Buffer[] = [];
   let offset = 0;
   let n = 0;
   while (offset < raw.length) {
     valid(n < 256);
     const message = field(raw, offset, limit);
-    if (n <= index) {
-      if (n === index) match(message.equals(statement));
+    statements.push(message);
+    if (n <= prior.length) {
       const ordinal = Buffer.alloc(4);
       ordinal.writeUInt32BE(n);
       ids.push(
@@ -183,7 +195,7 @@ function inspect(input: CountSignRequest, binding: CountSignerBinding) {
           .update(digest(message))
           .digest("hex"),
       );
-      if (n < index) {
+      if (n < prior.length) {
         const pair = prior[n];
         valid(pair);
         prefix.update(pair);
@@ -192,12 +204,37 @@ function inspect(input: CountSignRequest, binding: CountSignerBinding) {
     offset += 4 + message.length;
     n++;
   }
-  match(index < n);
-  return {
-    evidence: { binding: copyCountSignerBinding(binding), request, index, prior, statement },
-    ids,
-    remaining,
-  };
+  match(n > 0 && prior.length <= n);
+  return { request, prior, ids, statements, remaining, requestId: batch.toString("hex") };
+}
+function inspect(input: CountSignRequest, binding: CountSignerBinding) {
+  valid(input && typeof input === "object");
+  match(sameBinding(copyCountSignerBinding(input.binding), binding));
+  const { index } = input;
+  valid(
+    Number.isInteger(index) &&
+      index >= 0 &&
+      index < 256 &&
+      Array.isArray(input.prior) &&
+      input.prior.length === index,
+  );
+  const { request, prior, ids, statements, remaining, requestId } = inspectBatch(
+    binding,
+    input.request,
+    input.prior,
+  );
+  const statement = bounded(input.statement, limit);
+  match(statements[index]?.equals(statement));
+  return { evidence: { binding, request, index, prior, statement }, ids, remaining, requestId };
+}
+function requireAcknowledged(s: CountSignerState, request: string, index: number) {
+  const ack = s.ack;
+  match(
+    ack !== "unknown" &&
+      (ack === null
+        ? index === 0
+        : ack.request === request && !ack.compacted && ack.count === index),
+  );
 }
 function requireIdentity(s: CountSignerState, writer: string, generation: number) {
   match(s.writer === writer && s.generation === generation);
@@ -228,6 +265,7 @@ export function makeTestCountSigner(
       publicKey.length === 2097 &&
       typeof authorize === "function" &&
       typeof authorize.approve === "function" &&
+      typeof authorize.observe === "function" &&
       typeof authorize.verifyPair === "function",
   );
   match(digest(publicKey).toString("hex") === binding.keyDigest);
@@ -243,7 +281,7 @@ export function makeTestCountSigner(
     generation: number,
     input: CountSignRequest,
   ): Promise<SignedRow> {
-    const { evidence, ids, remaining } = inspect(input, binding);
+    const { evidence, ids, remaining, requestId } = inspect(input, binding);
     const { index, statement } = evidence;
     const last = ids[index];
     valid(last);
@@ -255,6 +293,7 @@ export function makeTestCountSigner(
     function authorizeCaller(s: CountSignerState) {
       requireIdentity(s, writer, generation);
       match(s.gate === "active");
+      requireAcknowledged(s, requestId, index);
       match(authorize(binding, writer, generation, evidence) === undefined);
       return requirePrior(s, evidence, ids);
     }
@@ -264,7 +303,11 @@ export function makeTestCountSigner(
         if (!slot.pair) throw Error("count-signer-unresolved");
         return Buffer.from(slot.pair);
       }
-      save({ ...s, slots: [...s.slots, { id: last, pair: null }] });
+      save({
+        ...s,
+        ack: s.ack ?? { request: requestId, count: 0, compacted: false },
+        slots: [...s.slots, { id: last, pair: null }],
+      });
       return null;
     });
     function release(pair: Buffer) {
@@ -283,6 +326,7 @@ export function makeTestCountSigner(
     // completes this admitted operation, including when a fence is draining.
     atomic((s) => {
       requireIdentity(s, writer, generation);
+      requireAcknowledged(s, requestId, index);
       match(s.gate !== "fenced" && requirePrior(s, evidence, ids)?.pair === null);
       match(authorize(binding, writer, generation, evidence) === undefined);
     });
@@ -302,20 +346,71 @@ export function makeTestCountSigner(
     match((await authorize.verifyPair(evidence, unpackCountPair(pair))) === undefined);
     atomic((s, save) => {
       requireIdentity(s, writer, generation);
+      requireAcknowledged(s, requestId, index);
       match(s.gate !== "fenced" && requirePrior(s, evidence, ids)?.pair === null);
       save({ ...s, slots: s.slots.with(index, { id: last, pair }) });
     });
     await hooks.afterRetain?.();
     return release(pair);
   }
+  async function observe(writer: string, generation: number, input: CountObservation) {
+    valid(input && typeof input === "object" && typeof input.compacted === "boolean");
+    match(sameBinding(copyCountSignerBinding(input.binding), binding));
+    const { compacted } = input;
+    const {
+      request,
+      prior: pairs,
+      ids,
+      statements,
+      requestId,
+    } = inspectBatch(binding, input.request, input.pairs);
+    const count = pairs.length;
+    match(!compacted || count === statements.length);
+    const evidence = { binding, request, pairs, compacted };
+    match((await authorize.approve(evidence)) === undefined);
+    function current(s: CountSignerState) {
+      requireIdentity(s, writer, generation);
+      match(s.gate === "active" && s.ack !== "unknown");
+      match(authorize.observe(binding, writer, generation, evidence) === undefined);
+      for (const [i, pair] of pairs.entries()) {
+        const winner = s.slots[i];
+        match(winner && winner.id === ids[i] && winner.pair?.equals(pair));
+      }
+      if (s.ack) match(s.ack.request === requestId);
+      return s.ack;
+    }
+    atomic((s, save) => {
+      const prior = current(s);
+      if (prior?.count === count && prior.compacted === compacted) return;
+      const before = prior?.count ?? 0;
+      match(
+        !prior?.compacted &&
+          (compacted ? count === before : count === before + 1 || (!prior && count === 0)),
+      );
+      save({ ...s, ack: { request: requestId, count, compacted } });
+    });
+    // A lost reply may replay the same observation. A successful acknowledgment
+    // requires both the committed checkpoint and a fresh matching recorder read.
+    atomic((s) => {
+      const saved = current(s);
+      match(saved && saved.count === count && saved.compacted === compacted);
+    });
+  }
+  function identity(name: string, generation: number) {
+    valid(
+      typeof name === "string" &&
+        /^[a-z_][a-z0-9_]{0,62}$/.test(name) &&
+        (generation === 0 || generation === 1),
+    );
+  }
   return {
     writer(name, generation) {
-      valid(
-        typeof name === "string" &&
-          /^[a-z_][a-z0-9_]{0,62}$/.test(name) &&
-          (generation === 0 || generation === 1),
-      );
+      identity(name, generation);
       return (request) => signRequest(name, generation, request);
+    },
+    observer(name, generation) {
+      identity(name, generation);
+      return (observation) => observe(name, generation, observation);
     },
     fence(writer, generation) {
       atomic((s, save) => {
@@ -336,6 +431,7 @@ export function makeTestCountSigner(
         requireIdentity(s, writer, generation);
         match(
           s.gate === "fenced" &&
+            s.ack !== "unknown" &&
             s.generation === 0 &&
             nextWriter !== writer &&
             typeof nextWriter === "string" &&

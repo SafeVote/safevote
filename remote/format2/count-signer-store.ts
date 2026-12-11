@@ -52,7 +52,10 @@ function checkHeader(s: CountSignerState) {
     invalid();
 }
 
-function fields(s: CountSignerState) {
+// v1 had no observation field. Only an empty store can establish an empty
+// floor. Keep nonempty v1 state inspectable and fenceable, never implicitly
+// upgrade an ambiguous checkpoint or relabel an old request with a new key.
+function fields(s: CountSignerState, legacy = false) {
   checkHeader(s);
   let total = 0;
   const pairs: Buffer[] = [];
@@ -77,8 +80,26 @@ function fields(s: CountSignerState) {
     pairs.push(pair);
     return [id, pair.length];
   });
+  const ack = s.ack;
+  if (ack === null) {
+    if (s.slots.length) invalid();
+  } else if (ack === "unknown") {
+    if (!s.slots.length) invalid();
+  } else if (
+    !ack ||
+    !digest(ack.request) ||
+    !Number.isInteger(ack.count) ||
+    ack.count < 0 ||
+    ack.count > pairs.length ||
+    ack.count < s.slots.length - 1 ||
+    typeof ack.compacted !== "boolean" ||
+    (ack.compacted && (!ack.count || ack.count !== s.slots.length))
+  )
+    invalid();
+  const metadata: unknown[] = [s.writer, s.generation, s.gate, slots];
+  if (!legacy && ack !== "unknown") metadata.push(ack && [ack.request, ack.count, ack.compacted]);
   return {
-    metadata: JSON.stringify([s.writer, s.generation, s.gate, slots]),
+    metadata: JSON.stringify(metadata),
     pairs,
     total,
   };
@@ -100,7 +121,7 @@ function decode(row: Row): CountSignerState {
   } catch {
     return invalid();
   }
-  if (!list(meta) || meta.length !== 4) invalid();
+  if (!list(meta) || (meta.length !== 4 && meta.length !== 5)) invalid();
   const [name, generation, gate, slots]: unknown[] = meta;
   if (
     !writer(name) ||
@@ -111,8 +132,20 @@ function decode(row: Row): CountSignerState {
     !(row.pairs instanceof Uint8Array)
   )
     invalid();
+  const legacy = meta.length === 4;
+  const progress = meta[4];
+  let ack: CountSignerState["ack"] = null;
+  if (legacy) {
+    if (slots.length) ack = "unknown";
+  } else if (progress !== null) {
+    if (!list(progress) || progress.length !== 3) invalid();
+    const [request, count, compacted] = progress;
+    if (!digest(request) || typeof count !== "number" || typeof compacted !== "boolean") invalid();
+    ack = { request, count, compacted };
+  }
   let offset = 0;
   const state: CountSignerState = {
+    ack,
     writer: name,
     generation,
     gate,
@@ -133,7 +166,7 @@ function decode(row: Row): CountSignerState {
       return { id, pair };
     }),
   };
-  if (offset !== row.pairs.length || fields(state).metadata !== row.metadata) invalid();
+  if (offset !== row.pairs.length || fields(state, legacy).metadata !== row.metadata) invalid();
   return state;
 }
 
@@ -150,6 +183,31 @@ function anchor(row: Row): SignerAnchor {
 // Results are immutable even across a writer handoff. The signer policy
 // authenticates each transition before asking storage to commit it.
 function preserve(prior: CountSignerState, next: CountSignerState) {
+  const before = prior.ack;
+  const after = next.ack;
+  if (before === "unknown" || after === "unknown") {
+    if (
+      before !== after ||
+      prior.generation !== next.generation ||
+      prior.slots.length !== next.slots.length ||
+      prior.slots.some((slot, i) => (slot.pair === null) !== (next.slots[i]?.pair === null)) ||
+      !(
+        (prior.gate === "active" && next.gate === "draining") ||
+        (prior.gate === "draining" && next.gate === "fenced")
+      )
+    )
+      mismatch();
+  } else if (before) {
+    if (
+      !after ||
+      after.request !== before.request ||
+      after.count < before.count ||
+      after.count > before.count + 1 ||
+      (before.compacted && !after.compacted) ||
+      (after.compacted && after.count !== before.count)
+    )
+      mismatch();
+  } else if (after && (after.count !== 0 || after.compacted)) mismatch();
   if (
     next.slots.length < prior.slots.length ||
     next.slots.length > prior.slots.length + 1 ||
@@ -205,7 +263,7 @@ export function openCountSignerStore(
           identity: randomBytes(32).toString("hex"),
           binding: context,
           revision: 0,
-          ...encode({ writer: initialWriter, generation: 0, gate: "active", slots: [] }),
+          ...encode({ writer: initialWriter, generation: 0, gate: "active", slots: [], ack: null }),
         });
       } else {
         const current = read();

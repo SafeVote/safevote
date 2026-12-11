@@ -1,11 +1,17 @@
 // The signer's policy separately reads the reservation authority and close ledger.
 import { createHash } from "node:crypto";
 import { checkCountPrefix, type SignedRow } from "./close.ts";
-import { copyClose, guardCloseSigning, type CloseState } from "./close-custody.ts";
+import {
+  copyClose,
+  guardCloseCandidate,
+  guardCloseSigning,
+  type CloseState,
+} from "./close-custody.ts";
 import type { Ledger } from "./close-dispatch.ts";
 import {
   unpackCountPair,
   type CountAuthorization,
+  type CountObservation,
   type CountSignRequest,
   type CountSignerBinding,
 } from "./count-signer.ts";
@@ -103,7 +109,11 @@ async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseS
   match(
     !!state.counts &&
       state.counts.request.equals(
-        Buffer.concat([context, frame(Buffer.from("counts")), frame(statements)]),
+        Buffer.concat([
+          closeContext(binding.pins, binding.head, mode, binding.keyDigest),
+          frame(Buffer.from("counts")),
+          frame(statements),
+        ]),
       ),
   );
   return { closed, statements: sum.statements, keyDigest: binding.keyDigest };
@@ -118,7 +128,11 @@ export function authorizeCount(
   let approved:
     | (Awaited<ReturnType<typeof checkAuthorityEvidence>> & { state: CloseState })
     | undefined;
-  function current(binding: CountSignerBinding, command: CountSignRequest, writer?: string) {
+  function current(
+    binding: CountSignerBinding,
+    command: CountSignRequest | CountObservation,
+    writer?: string,
+  ) {
     const pin = authority.closeBinding();
     match(!!pin?.acknowledged);
     const bindingPin = pin.binding;
@@ -137,13 +151,27 @@ export function authorizeCount(
     const custody = authority.snapshot();
     guardFreeze(custody, bindingPin.pins, writer ?? custody.writer, bindingPin.head, "frozen");
     const state = ledger.snapshot();
-    guardCloseSigning(state, custody, command.request, "counts");
+    if ("compacted" in command) {
+      guardCloseCandidate(state, custody, command.request, "counts");
+      if (command.compacted) {
+        match(
+          state.serial >= 18 &&
+            state.counts?.acknowledged === true &&
+            state.countPrefix.length === 0 &&
+            state.counts?.response?.equals(Buffer.concat(command.pairs)) === true,
+        );
+        return state;
+      }
+    } else {
+      guardCloseSigning(state, custody, command.request, "counts");
+      match(state.countPrefix.length === command.index);
+    }
+    const expected = "pairs" in command ? command.pairs : command.prior;
     match(
       state.serial === 16 &&
-        state.countPrefix.length === command.index &&
-        state.countPrefix.length === command.prior.length &&
+        state.countPrefix.length === expected.length &&
         state.countPrefix.every((pair, i) => {
-          const previous = command.prior[i];
+          const previous = expected[i];
           return !!previous && pair.equals(previous);
         }),
     );
@@ -153,7 +181,7 @@ export function authorizeCount(
     binding: CountSignerBinding,
     writer: string,
     _generation: number,
-    command: CountSignRequest,
+    command: CountSignRequest | CountObservation,
   ) {
     match(
       approved?.keyDigest === binding.keyDigest &&
@@ -161,7 +189,8 @@ export function authorizeCount(
     );
   }
   return Object.assign(authorize, {
-    async approve(command: CountSignRequest) {
+    observe: authorize,
+    async approve(command: CountSignRequest | CountObservation) {
       const state = current(command.binding, command);
       if (approved?.keyDigest === command.binding.keyDigest && sameApproval(approved.state, state))
         return;
