@@ -75,6 +75,96 @@ theorem project_ok {rows : List Row} {es : List RollAmendment.Evidence}
     simp only [h, Except.map, Except.ok.injEq] at ok
     exact ok ▸ result.property
 
+/-- Index one row using the decoder and ID comparison used by the projection. -/
+def remember (seen : Std.TreeSet Nat) (raw : Bytes) : Check (Std.TreeSet Nat) := do
+  let entry ← LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ raw
+  let id := num entry.id.val
+  if seen.contains id then throw "row.duplicate"
+  return seen.insert id
+
+private theorem index_cons {row : Row} {entry : LogEntry} {rest : List Row}
+    {seen final : Std.TreeSet Nat}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry)
+    (indexed : ((row :: rest).map Row.raw).foldlM remember seen = .ok final) :
+    LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry ∧
+      seen.contains (num entry.id.val) = false ∧
+      (rest.map Row.raw).foldlM remember (seen.insert (num entry.id.val)) = .ok final := by
+  cases h : LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ row.raw with
+  | error reason => simp [remember, h, List.foldlM_cons, Except.bind, Bind.bind] at indexed
+  | ok e =>
+    have eq := Except.ok.inj (decoded.symm.trans (LogEntry.decodeRow_ok h).1)
+    subst e
+    cases mem : seen.contains (num entry.id.val) <;>
+      simp [remember, h, List.foldlM_cons, mem, Except.bind, Bind.bind] at indexed
+    exact ⟨rfl, rfl, indexed⟩
+
+private theorem scan_of_projection {i : Nat} {rows : List Row} {es : List RollAmendment.Evidence}
+    (p : Projection i rows es) (all : List Row) (acc : List RollAmendment.Evidence)
+    (extend : ∀ tail, Projection i rows tail → Projection 0 all (acc.reverse ++ tail))
+    {seen final : Std.TreeSet Nat}
+    (indexed : (rows.map Row.raw).foldlM remember seen = .ok final) :
+    (scan all i seen acc rows extend).map Subtype.val = .ok (acc.reverse ++ es) := by
+  induction p generalizing acc seen with
+  | nil => simp [scan, Except.map]
+  | amend decoded kind attached fits _ ih =>
+    obtain ⟨read, fresh, tail⟩ := index_cons decoded indexed
+    unfold scan
+    split
+    next _ h => simp_all
+    next _ h =>
+      obtain rfl := Except.ok.inj (read.symm.trans h)
+      simp only [fresh, Bool.false_eq_true, ite_false, dite_eq_left kind]
+      split
+      next h => simp_all
+      next _ _ h =>
+        obtain ⟨rfl, rfl⟩ := Option.some.inj (attached.symm.trans h)
+        simp only [dite_eq_left fits]
+        rw [ih _ _ tail, List.reverse_cons, List.append_assoc, List.singleton_append]
+  | other decoded kind empty _ ih =>
+    obtain ⟨read, fresh, tail⟩ := index_cons decoded indexed
+    unfold scan
+    split
+    next _ h => simp_all
+    next _ h =>
+      obtain rfl := Except.ok.inj (read.symm.trans h)
+      simp only [fresh, Bool.false_eq_true, ite_false, dite_eq_right kind, dite_eq_left empty]
+      exact ih _ _ tail
+
+/-- The executable projection returns the specified evidence when every raw
+    entry passed the row decoder and the single log-wide duplicate-ID check. -/
+theorem project_of_indexed {rows : List Row} {es : List RollAmendment.Evidence}
+    {seen : Std.TreeSet Nat} (p : Projection 0 rows es)
+    (indexed : (rows.map Row.raw).foldlM remember ∅ = .ok seen) :
+    project rows = .ok es := by
+  exact scan_of_projection p rows [] (fun _ h => h) indexed
+
+/-- A trailing entry of another type carries no amendment evidence. -/
+theorem Projection.append_other {i : Nat} {rows : List Row} {es : List RollAmendment.Evidence}
+    (p : Projection i rows es) {raw : Bytes} {entry : LogEntry}
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (kind : entry.rowType.val ≠ "roll-amend") :
+    Projection i (rows ++ [⟨raw, none⟩]) es := by
+  induction p with
+  | nil => exact .other decoded kind rfl .nil
+  | amend d k a f _ ih => exact .amend d k a f ih
+  | other d k a _ ih => exact .other d k a ih
+
+/-- Appending a fresh, unattached row of another type preserves exactly
+    the evidence returned by the executable projection. -/
+theorem project_append_other {rows : List Row} {es : List RollAmendment.Evidence}
+    {raw : Bytes} {entry : LogEntry} {seen final : Std.TreeSet Nat}
+    (prior : project rows = .ok es)
+    (indexed : (rows.map Row.raw).foldlM remember ∅ = .ok seen)
+    (added : remember seen raw = .ok final)
+    (decoded : LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok entry)
+    (kind : entry.rowType.val ≠ "roll-amend") :
+    project (rows ++ [⟨raw, none⟩]) = .ok es := by
+  apply project_of_indexed ((project_ok prior).append_other decoded kind) (seen := final)
+  simp only [List.map_append, List.map_cons, List.map_nil, List.foldlM_append, indexed]
+  change (remember seen raw >>= fun acc => pure acc) = _
+  rw [added]
+  rfl
+
 /-- An independent specification on the raw entries alone, without any
     attachments, submitted positions or filters on a voter handle. -/
 def amendmentPositions (raw : List Bytes) (start : Nat := 0) : List Nat :=

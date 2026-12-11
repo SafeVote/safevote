@@ -9,14 +9,14 @@ its rows against the close. Even a complete session needs a witnessed checkpoint
 namespace SafeVote.Format2.CountSession
 open Profile
 
-private def remember (seen : Std.TreeSet Nat) (raw : Bytes) : Check (Std.TreeSet Nat) := do
-  let entry ← LogEntry.decodeRow ⟨16, Log.maxEntryBytes⟩ raw
-  let id := num entry.id.val
-  if seen.contains id then throw "row.duplicate"
-  return seen.insert id
+open RollPrefix (remember)
 
 private def entries (base : Lifecycle.Input) (rows : List TallyLog.Row) :=
   base.snapshot.rows.map RollPrefix.Row.raw ++ rows.map TallyLog.Row.raw
+
+private theorem raw_fullRows (base : Lifecycle.Input) (rows : List TallyLog.Row) :
+    ((TallyLog.Input.mk .empty rows).fullRows base).map RollPrefix.Row.raw = entries base rows := by
+  simp [TallyLog.Input.fullRows, entries, Function.comp_def]
 
 structure State (pin code : Digest) where
   private mk ::
@@ -26,6 +26,9 @@ structure State (pin code : Digest) where
   private stream : Sig.Keccak.Shake256
   private seen : Std.TreeSet Nat
   private indexed : (entries closed.base rows).foldlM remember ∅ = .ok seen
+  /-- Replaying the full log returns exactly the witnessed close’s amendment evidence. -/
+  projected : RollPrefix.project ((TallyLog.Input.mk .empty rows).fullRows closed.base) =
+    .ok closed.verified.admitted.view.witnessed.evidence
   private absorbed : rows.foldl TallyLog.advance (TallyLog.start closed.verified) = stream
   checked : Tally.Rows closed.verified (TallyLog.start closed.verified) rows results
   bounded : rows.length ≤ (Tally.declared closed.definition).length
@@ -38,7 +41,8 @@ def start (pin code : Digest) (closed : Bytes) : Check (State pin code) := do
   require (0 < n && n ≤ 256) "limits.exceeded"
   match indexed : (entries e.base []).foldlM remember ∅ with
   | .error reason => throw reason
-  | .ok seen => return ⟨e, [], [], TallyLog.start e.verified, seen, indexed, rfl,
+  | .ok seen => return ⟨e, [], [], TallyLog.start e.verified, seen, indexed,
+      by simpa [TallyLog.Input.fullRows] using e.verified.admitted.view.witnessed.projected, rfl,
       .nil, Nat.zero_le _, rfl, .nil⟩
 
 variable {pin code : Digest}
@@ -66,6 +70,11 @@ def step (s : State pin code) (r : TallyLog.Row) : Check (State pin code × Byte
             change (remember s.seen r.raw >>= fun acc => pure acc) = _
             rw [added]
             rfl
+          projected := by
+            have kind := (CountRow.bind_ok ok.signed.bound).2.1
+            have preserved := RollPrefix.project_append_other s.projected
+              (raw_fullRows .. ▸ s.indexed) added ok.decoded (by simp [kind])
+            simpa [TallyLog.Input.fullRows] using preserved
           absorbed := by rw [List.foldl_append, s.absorbed]; rfl
           checked := s.checked.append (by rw [s.absorbed]; exact .cons ok .nil)
           bounded := by rw [List.length_append, List.length_singleton]; exact bound
