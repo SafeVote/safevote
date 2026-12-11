@@ -348,6 +348,27 @@ neither freshness nor final counting. The [offline test](test-pending.ts)
 compares direct and worker replies for the same [24 cases](../tests/pending-fixture.ts)
 as the native clients, including 17 signed reports and seven refusals.
 
+### Authenticate an observer’s copy
+
+Before comparing a second history, call
+`await verifier.verifyObserverHistory("test", pin, code, input)` on the worker.
+The direct client returns the same owned UTF-8 bytes synchronously. This
+check supports test elections only.
+
+Supply the definition pin and election code as separate 32-byte arrays.
+For `input`, prepend the **32 raw bytes of the independently trusted observer
+code** to the complete [SVJ1 bundle](../docs/spec/observer-history.md).
+The bundle holds a signed statement of up to 8,192 bytes and a witnessed
+SVA1 history of up to 16 MiB. Keep the saved ballot and tracker out of
+this request.
+
+Only `{"check":"authenticated"}` confirms the observer’s signature and
+the election evidence. Use the exact enclosed SVA1 from that same snapshot
+for the local comparison below. On `refuse <code>` or a worker error,
+keep the saved ballot and the first finding. The signature authenticates
+the observer’s claim about where and when the history was collected.
+Freshness and independent custody still need separate checks.
+
 ### Compare two witnessed histories
 
 Use a dedicated worker and call

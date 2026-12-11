@@ -14,6 +14,8 @@ private def roots : List Name := [
   `SafeVote.Format2.CloseCommand.witnessRoster_ok,
   `SafeVote.Format2.CloseCommand.enrolledClose_ok,
   `SafeVote.Format2.DeviceAssignment.check_ok,
+  `SafeVote.Format2.ObserverSignature.verify_ok,
+  `SafeVote.Format2.ObserverHistory.check_ok,
   `SafeVote.Format2.Pending.checkPair_ok,
   `SafeVote.Format2.Pending.relation_classified,
   `SafeVote.Format2.Pending.Checked.exact_receipt,

@@ -136,24 +136,34 @@ Keep a record of where and when you obtained this copy. You can authenticate its
 
 ### Authenticate an observer’s copy
 
-A voter investigating an interrupted submission can ask an observer for a copy of the voting history. The observer signs a statement identifying the exact file. A reviewer can then check the sender and verify the election signatures offline before opening the file in the voter page.
+A voter investigating an interrupted submission can [compare another record](../ui/format2-voter/README.md#compare-another-record) on their device. Give them a [signed observer bundle](spec/observer-history.md) privately and an **observer code through a separate trusted channel**. The observer needs no tracker, voter identity or saved ballot.
 
-Both parties need a trusted checkout, `make poll-cli`, Python 3.9 or later and [OpenSSH signing support](release-kit.md). Agree on the definition pin, election code, observer identity and source label independently of the incoming files. For example, use `OBSERVER=observer@example.test` and `SOURCE=west-archive`. The source names the collection point. Use a dedicated Ed25519 key for this observer. Each party’s `POLICY` must point to a trusted OpenSSH allowed-signers file. Provision that file separately using the approved public key in place of the placeholder.
+**Set up trust before collecting files.** The people running the [commands](../scripts/observer_history.py) need a trusted checkout, `make poll-cli`, Python 3.9 or later and [OpenSSH signing support](release-kit.md). Agree on the definition pin, election code, observer identity and source label independently of the files. The source names the collection point. Use a dedicated Ed25519 key. Set `PUBLIC_KEY` to a separately authenticated OpenSSH public key file and `POLICY` to your own allowed-signers file. In this example policy entry, replace `PUBLIC_KEY_BASE64` with the base64 field from that public key.
 
 ```text
 observer@example.test namespaces="safevote-observer-history-v1" ssh-ed25519 PUBLIC_KEY_BASE64
 ```
 
-**Observer.** After [exporting the history](#export-a-retained-voting-history), set `COLLECTED_AT` to the UTC time you obtained that copy, for example `2026-04-03T08:09:10Z`. Set `KEY` to the observer’s private key file. Keep the key with the observer.
+```sh
+OBSERVER=observer@example.test
+SOURCE=west-archive
+python3 -IB scripts/observer_history.py code "$OBSERVER" "$SOURCE" "$PUBLIC_KEY"
+```
+
+The 64 lowercase hex digits identify that observer, source and public key. Give voters the code in advance, for example on a printed sheet distributed at approval. A person who can replace both the bundle and its code could substitute another signing key. Confirm a changed key or source through the trusted channel before using a new code.
+
+**Sign and bundle the history.** After [exporting the history](#export-a-retained-voting-history), the observer sets `COLLECTED_AT` to the UTC time they obtained that copy, for example `2026-04-03T08:09:10Z`. Only the observer needs the private key file `KEY`.
 
 ```sh
 python3 -IB scripts/observer_history.py sign "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
   "$POLICY" "$OUT/history.sva" "$COLLECTED_AT" "$KEY" "$OUT/observer.json"
+python3 -IB scripts/observer_history.py bundle "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
+  "$POLICY" "$OUT/history.sva" "$OUT/observer.json" "$OUT/observer.svj"
 ```
 
-Send only `history.sva` and `observer.json` to the recipient over a private channel. This exchange requires no tracker, voter identity or saved ballot.
+The bundle command checks the witnessed history in Lean and the observer signature against the local policy. It packages the exact signed statement and history together. Send only `observer.svj` to the voter. When comparison is available, choose **Compare an observer’s signed record** on the voter page or `observer` in the voter terminal. Enter the separately obtained code, then select the bundle. If verification fails, keep the saved ballot and confirm the code and file with the observer.
 
-**Recipient.** Set `IN` to the directory containing both files. Use the identity, source, pins and local policy you confirmed separately.
+**Verify a separate pair of files.** A reviewer who receives `history.sva` and `observer.json` in `IN` can check them against their own pins, identity, source and policy. Use `verify` to extract just the checked history for a raw-file comparison. Keep the statement with the original history as evidence of its source.
 
 ```sh
 CHECKED=$(mktemp -d)
@@ -161,9 +171,7 @@ python3 -IB scripts/observer_history.py verify "$DEFINITION" "$ELECTION" "$OBSER
   "$POLICY" "$IN/history.sva" "$IN/observer.json" "$CHECKED/history.sva"
 ```
 
-On success, [compare the verified copy](../ui/format2-voter/README.md#compare-another-record) from `$CHECKED` on the voter’s device. Keep the two original files together. If verification fails, request a new copy and preserve the saved ballot.
-
-The [command](../scripts/observer_history.py) checks the witnessed voting history in Lean and verifies the observer signature against the supplied policy. It binds the observer and source, both election identifiers, test mode, claimed collection time, checkpoint size and root, byte count and SHA-256 of the complete file. Both commands require a new output name in a private directory. The time is the observer’s statement. The exchange cannot establish how current the record is, who controls the archive, whether voting has closed or which ballots counted.
+Each file-writing command requires a new output name in a private directory. The signature binds the observer and source, both election identifiers, test mode, claimed collection time, checkpoint size and root, byte count and SHA-256 of the complete file. The time is the observer’s statement. The exchange cannot establish how current the record is, who controls the archive, whether voting has closed or which ballots counted.
 
 ### Compare stopped copies
 

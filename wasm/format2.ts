@@ -29,6 +29,9 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  observerInput,
+  observerReplyLimit,
+  observerResponse,
   pendingInput,
   pendingPairInput,
   pendingPairResponse,
@@ -117,6 +120,13 @@ export type Format2 = {
   ): Uint8Array;
   /** Compare two witnessed views of one private saved submission. */
   checkPendingPair(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    input: Uint8Array,
+  ): Uint8Array;
+  /** Authenticate an SVJ1 history under the supplied observer code. Test mode only. */
+  verifyObserverHistory(
     mode: "test" | "live",
     definitionPin: Uint8Array,
     electionCode: Uint8Array,
@@ -268,6 +278,7 @@ type Reactor = {
   verify_definition(this: void, mode: number, address: number, length: number): number;
   check_pending(this: void, mode: number, address: number, length: number): number;
   check_pending_pair(this: void, mode: number, address: number, length: number): number;
+  verify_observer_history(this: void, mode: number, address: number, length: number): number;
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
@@ -324,6 +335,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_definition",
     "check_pending",
     "check_pending_pair",
+    "verify_observer_history",
     "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
@@ -429,6 +441,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_definition,
     check_pending,
     check_pending_pair,
+    verify_observer_history,
     verify_opening,
     verify_admissions,
     verify_amended_canvass,
@@ -600,6 +613,13 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         MAX_PENDING_PAIR_RESPONSE_BYTES,
         (reply) => pendingPairResponse(reply, shape),
       );
+    },
+    verifyObserverHistory(mode, definitionPin, electionCode, input) {
+      const { bytes, shape } = observerInput(mode, definitionPin, electionCode, input);
+      return withInput(bytes, (address, length) => {
+        const result = verify_observer_history(mode === "test" ? 0 : 1, address, length);
+        return observerResponse(replyView(result, observerReplyLimit + 1), shape);
+      });
     },
     verifyOpening(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

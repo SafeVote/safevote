@@ -90,6 +90,16 @@ const char *verify_extension(uint32_t mode, const uint8_t *raw, size_t length) {
     return lean_string_cstr(answer);
 }
 
+extern lean_object *sv_format2_observer_history(uint32_t, lean_object *);
+
+/* Two pins, observer code and SVJ1 framing. Lean checks both nested lengths. */
+const char *verify_observer_history(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (mode > 1 || length > 64 + 32 + 8 + 8192 + 16 * 1024 * 1024) return NULL;
+    if (answer) lean_dec(answer);
+    answer = sv_format2_observer_history(mode, copy(raw, length));
+    return lean_string_cstr(answer);
+}
+
 extern lean_object *sv_format2_tally(uint32_t, lean_object *);
 extern lean_object *safevote_lean_disposition_v1(uint32_t, lean_object *);
 

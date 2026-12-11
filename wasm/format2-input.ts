@@ -16,6 +16,11 @@ import {
   pendingShape,
   pendingResponse as checkedPending,
 } from "../clients/typescript/pending-response.ts";
+import {
+  observerCodeBytes,
+  observerHistoryOffset,
+  observerLimit,
+} from "../clients/typescript/observer-input.ts";
 import { definitionShape } from "../clients/typescript/definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
@@ -238,17 +243,17 @@ export function packetInput(
 
 // Keep only the public head and expected sizes in the response validator.
 // The transferable copy owns just the submitted byte range.
-type PendingInput<S> = (
+type FramedInput<S> = (
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
   input: Uint8Array,
 ) => { bytes: Uint8Array<ArrayBuffer>; shape: S | undefined };
 
-function privateInput<S>(
+function framedInput<S>(
   limit: number,
   describe: (mode: "test" | "live", input: Uint8Array) => S | undefined,
-): PendingInput<S> {
+): FramedInput<S> {
   return (mode, definitionPin, electionCode, input) => {
     const length = evidenceLength(input, limit);
     const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
@@ -257,8 +262,8 @@ function privateInput<S>(
   };
 }
 
-type PendingResponse<S> = (value: unknown, shape: S | undefined) => Uint8Array;
-function privateResponse<S>(limit: number, validate: PendingResponse<S>): PendingResponse<S> {
+type FramedResponse<S> = (value: unknown, shape: S | undefined) => Uint8Array;
+function framedResponse<S>(limit: number, validate: FramedResponse<S>): FramedResponse<S> {
   return (value, shape) => {
     try {
       if (value instanceof Uint8Array) return validate(snapshot(value, limit), shape);
@@ -269,21 +274,40 @@ function privateResponse<S>(limit: number, validate: PendingResponse<S>): Pendin
   };
 }
 
-export const pendingInput: PendingInput<PendingShape> = privateInput(
-  MAX_PENDING_BYTES,
-  pendingShape,
-);
-export const pendingPairInput: PendingInput<PendingPairShape> = privateInput(
+export const pendingInput: FramedInput<PendingShape> = framedInput(MAX_PENDING_BYTES, pendingShape);
+export const pendingPairInput: FramedInput<PendingPairShape> = framedInput(
   MAX_PENDING_PAIR_BYTES,
   pendingPairShape,
 );
-export const pendingResponse: PendingResponse<PendingShape> = privateResponse(
+export const pendingResponse: FramedResponse<PendingShape> = framedResponse(
   MAX_PENDING_RESPONSE_BYTES,
   checkedPending,
 );
-export const pendingPairResponse: PendingResponse<PendingPairShape> = privateResponse(
+export const pendingPairResponse: FramedResponse<PendingPairShape> = framedResponse(
   MAX_PENDING_PAIR_RESPONSE_BYTES,
   checkedPendingPair,
+);
+
+// Reject a success for the wrong mode or framing at either boundary. Lean
+// alone authenticates the observer statement and the enclosed voting history.
+export const observerInput: FramedInput<boolean> = framedInput(
+  observerCodeBytes + observerLimit,
+  (mode, bytes) => mode === "test" && observerHistoryOffset(bytes) !== undefined,
+);
+export const observerReplyLimit: number = 7 + 128;
+export const observerResponse: FramedResponse<boolean> = framedResponse(
+  observerReplyLimit,
+  (value, shape) => {
+    if (value instanceof Uint8Array) {
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
+      if (
+        /^refuse [a-z][a-z0-9.-]{0,127}$/.test(text) ||
+        (shape && text === '{"check":"authenticated"}')
+      )
+        return value;
+    }
+    throw Error("wasm-reply");
+  },
 );
 
 export function recordedInput(

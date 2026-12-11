@@ -1,0 +1,123 @@
+# Authenticating an observer’s voting history with SVJ1
+
+A voter investigating an interrupted submission can check which key signed
+a copy of the voting history before comparing it with the service’s copy. The
+observer needs no voter identifier, tracker, saved ballot or retry key.
+This profile supports test elections only.
+
+## Independent trust inputs
+
+Obtain the **definition pin** and **election code** from a trusted election
+notice. Obtain the **observer code** separately from the bundle. An attacker
+who supplies both the file and its expected code can substitute their own
+signing key. Protect the observer’s journal and key independently of the
+service if the two copies are meant to be independent.
+
+The [handoff tool](../../scripts/observer_history.py) checks an OpenSSH
+allowed-signers policy when signing, verifying or bundling a copy. Its
+`code IDENTITY SOURCE PUBLIC_KEY` operation uses one independently trusted
+plain Ed25519 public key. It prints 64 lowercase hex digits for this digest,
+where `00` denotes one zero byte and `||` denotes concatenation.
+
+```text
+N = ASCII("safevote-observer-history-v1")
+observerCode = SHA256(N || 00 || ASCII(identity) || 00 || ASCII(source) || 00 || rawKey32)
+```
+
+The [Lean verifier](../../SafeVote/Format2/ObserverHistory.lean) checks that
+digest against the key that verified the signature. The OpenSSH public-key
+file, its comment and the local allowed-signers policy are outside this
+calculation. Distribute a fresh trusted code when any of the three inputs
+changes. See [operator instructions](../hosting.md#authenticate-an-observers-copy).
+
+## Bundle and verifier input
+
+All lengths count bytes. `u32` is an unsigned four-byte big-endian integer.
+
+```text
+bundle (.svj) = ASCII("SVJ1") || u32(length(envelope)) || envelope || history
+request       = observerCode32 || bundle
+```
+
+The envelope occupies 1–8,192 bytes. The remaining 1–16,777,216 bytes must
+be exactly one [SVA1 history](admission-wire.md) through EOF. The request
+limit is 16,785,448 bytes. The separate observer code is **32 raw bytes**
+in the request and is absent from the file.
+
+Run `safevote verify-observer-history test PIN CODE` with the request on
+stdin. The two arguments are the hexadecimal definition pin and election
+code. Success prints `{"check":"authenticated"}` and exits 0. Failure prints
+`refuse REASON` and exits 1. Both lines end with LF. The
+[Wasm API](../../wasm/format2.ts) takes the two pins and request as separate
+byte arrays in `verifyObserverHistory("test", pin, code, request)`.
+
+## Canonical statement and envelope
+
+The signed statement is one compact ASCII JSON object followed by exactly
+one LF. Use the following keys in order, with double-quoted strings, decimal
+integers without leading zeros and no whitespace between tokens.
+
+| Key | Value |
+| --- | --- |
+| `bytes` | Byte length of the exact SVA1 file |
+| `collectedAt` | UTC `YYYY-MM-DDTHH:MM:SSZ`, valid Gregorian date, years 0001–9999, hours 00–23, minutes and seconds 00–59 |
+| `definition`, `election` | Definition pin and election code |
+| `format` | `safevote-observer-history-v1` |
+| `identity` | Full match of `[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}` |
+| `mode` | `test` |
+| `root` | Witnessed log root from the authenticated history |
+| `sha256` | SHA-256 of the exact SVA1 bytes, including the checkpoint note |
+| `size` | Number of log entries at that checkpoint |
+| `source` | Full match of `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
+
+All four digests use 64 lowercase hex digits. The envelope inserts one
+`signature` string between `sha256` and `size`. Escape each LF in the armor
+as the two JSON characters `\n`. Retain the envelope’s own final LF. Lean
+reconstructs the entire envelope and compares bytes, excluding duplicate
+keys, extra fields, other key orders and alternative escapes.
+
+## SSH signature profile
+
+The [signature adapter](../../SafeVote/Format2/ObserverSignature.lean)
+implements a fixed subset of [OpenSSH’s SSHSIG format](https://raw.githubusercontent.com/openssh/openssh-portable/master/PROTOCOL.sshsig).
+Let `S(x) = u32(length(x)) || x`, and let quoted literals below denote ASCII.
+
+```text
+context    = S(N) || S(empty) || S("sha512")
+signedData = "SSHSIG" || context || S(SHA512(statement))
+publicKey  = S("ssh-ed25519") || S(rawKey32)
+signature  = S("ssh-ed25519") || S(Ed25519_signature64)
+blob       = "SSHSIG" || u32(1) || S(publicKey) || context || S(signature)
+```
+
+Verify the Ed25519 signature over `signedData`. The 198-byte blob uses
+canonical standard base64. Match `ssh-keygen -Y sign` output exactly,
+with a `-----BEGIN SSH SIGNATURE-----` line, four base64 lines of lengths
+70, 70, 70 and 54, then a `-----END SSH SIGNATURE-----` line. Each line
+ends with LF. The resulting armor occupies 326 bytes before JSON escaping.
+
+## Verification and refusal order
+
+1. Reject unsupported modes and malformed pin arguments (`invalid-arguments`).
+   Check the request cap, then the 40-byte minimum and magic, then both
+   field caps and finally the presence of both complete fields. Overruns
+   of a cap give `limits.exceeded`. Bad framing gives `invalid-wire`.
+2. Extract the metadata and validate names and time
+   (`observer.attestation`). Parse and verify the complete SVA1 under the
+   two supplied pins, propagating the admission reader’s refusal.
+3. Rebuild the envelope from those pins, the verified checkpoint, the
+   exact history and the metadata. Refuse a mismatch with
+   `observer.attestation`.
+4. Check the canonical armor and signature (`observer.signature`), then
+   compare the derived observer code with the independent input
+   (`observer.identity`).
+
+The [native cases](../../tests/test_observer_native.ts) exercise these
+checks with OpenSSH signatures over witnessed test histories.
+
+A valid signature authenticates the observer’s **claim** about the source
+and collection time. It cannot establish freshness, independent custody
+or which ballot counted. The [voter session](../../ui/format2-voter/session.ts)
+uses the authenticated history in a separate [local comparison](submission-wire.md#compare-two-histories-after-an-interrupted-submission).
+Keep the saved packet private. A comparison alone cannot clear it, issue a
+receipt, authorize another vote or resolve a fork.

@@ -147,6 +147,30 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
           await expect(echo[method]("test", digest, digest, input), "wasm-reply");
           await expect(echo.check("item", limits, input), "wasm-closed");
         }
+        // An observer acknowledgement is a single exact line without a
+        // terminator. Neither live mode nor a truncated packet can succeed.
+        const observer = new Uint8Array(46);
+        observer.set(new TextEncoder().encode("SVJ1"), 32);
+        new DataView(observer.buffer).setUint32(36, 2);
+        observer.set(new TextEncoder().encode("{}SVA1"), 40);
+        const authenticated = '{"check":"authenticated"}';
+        for (const [mode, packet, reply] of [
+          ["test", observer.subarray(0, 42), authenticated],
+          ["live", observer, authenticated],
+          ["test", observer, '{"check":"authenticated","extra":true}'],
+          ["test", observer, authenticated + "\n"],
+        ] as const) {
+          const badObserver = await open(
+            binary,
+            `onmessage = ({data}) => postMessage({id:data.id,
+          value:data.job.kind === 'init' ? 'ready' : new TextEncoder().encode(${JSON.stringify(reply)})})`,
+          );
+          await expect(
+            badObserver.verifyObserverHistory(mode, digest, digest, packet),
+            "wasm-reply",
+          );
+          await expect(badObserver.check("item", limits, input), "wasm-closed");
+        }
         const badOpening = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:data.id,

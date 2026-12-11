@@ -4,6 +4,7 @@ import SafeVote.Format2.Disposition
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.AdmissionReport
 import SafeVote.Format2.OpeningReport
+import SafeVote.Format2.ObserverHistory
 import SafeVote.Format2.Pending
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AmendedTally
@@ -133,5 +134,16 @@ def extension (mode : UInt32) (input : ByteArray) : String :=
 @[export sv_format2_tally]
 def tally (mode : UInt32) (input : ByteArray) : String :=
   Format2.TallyReport.reply mode input
+
+/-- Two public pins precede the independently supplied observer code and SVJ1. -/
+@[export sv_format2_observer_history]
+def observerHistory (mode : UInt32) (input : ByteArray) : String :=
+  if input.size < 64 then "refuse invalid-wire"
+  else if input.size > 64 + Format2.ObserverHistory.maxBytes then "refuse limits.exceeded"
+  else
+    match Format2.ObserverHistory.check mode (input.extract 0 32) (input.extract 32 64)
+        (input.extract 64 input.size) with
+    | .ok report => report
+    | .error reason => "refuse " ++ reason
 
 end SafeVote.BrowserFormat2

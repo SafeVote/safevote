@@ -549,6 +549,7 @@ wasm-draft-test: wasm-draft browser-install
 .PHONY: format2-operator-test
 format2-operator-test: poll-cli
 	"$(LAKE)" build safevote-sig
+	node tests/test_observer_native.ts
 	node tests/test_signing_inputs.ts
 	node tests/test_device_signing_input.ts
 	node tests/test_signing.ts
@@ -832,6 +833,7 @@ wasm-test: wasm build integrity-test browser-install
 	@set -e; for engine in chromium webkit; do \
 	  SV_ENGINE=$$engine node wasm/test-cross-abi.ts; \
 	  SV_ENGINE=$$engine node wasm/test-format2.ts; \
+	  SV_ENGINE=$$engine node wasm/test-observer.ts; \
 	  SV_ENGINE=$$engine node wasm/test-draft.ts; \
 	  SV_ENGINE=$$engine node ui/receipt/test-browser.ts; \
 	  SV_ENGINE=$$engine node tests/test_dev.ts; \

@@ -42,6 +42,7 @@ const output = "verified copy.sva";
 const scope = [definition, election, identity, source, policy, history];
 const sign = ["sign", ...scope, collectedAt, key, attestation];
 const verify = ["verify", ...scope, attestation, output];
+const bundle = ["bundle", ...scope, attestation, "observer.svj"];
 const cwd = mkdtempSync(join(tmpdir(), "sv-observer-"));
 const file = (name: string) => join(cwd, name);
 const save = (name: string, bytes: Buffer | string) =>
@@ -72,7 +73,7 @@ function run(args: string[], success?: string) {
   assert.equal(reply.status, success ? 0 : 1);
   assert.equal(reply.stdout, success ?? "");
   assert.equal(reply.stderr, success ? "" : "Could not authenticate observer history.\n");
-  const created = success ? args.at(-1) : undefined;
+  const created = success && args[0] !== "code" ? args.at(-1) : undefined;
   assert.deepEqual(
     inventory().filter((entry) => entry.name !== created),
     before,
@@ -80,10 +81,67 @@ function run(args: string[], success?: string) {
   if (created) assert.equal(lstatSync(file(created)).mode & 0o777, 0o600);
 }
 
+// Neither output form may bypass policy, statement or history checks.
+function rejectBoth(args: string[]) {
+  run(args);
+  run(args.with(0, "bundle"));
+}
+
 function generate(name: string) {
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", name], { cwd });
   const pub = readFileSync(file(name + ".pub"), "utf8");
   return [identity, alias].map((id) => id + ' namespaces="' + format + '" ' + pub).join("");
+}
+
+function expectedCode(principal: string, label: string, bytes: Buffer) {
+  // Only the raw 32-byte key enters the hash, never the SSH length words.
+  return (
+    createHash("sha256")
+      .update(format + "\0" + principal + "\0" + label + "\0", "ascii")
+      .update(bytes.subarray(-32))
+      .digest("hex") + "\n"
+  );
+}
+
+function checkCodes() {
+  const pub = key + ".pub";
+  const code = ["code", identity, source, pub];
+  const keyFile = readFileSync(file(pub), "utf8");
+  const blob = Buffer.from(item(keyFile.split(" "), 1), "base64");
+  const other = Buffer.from(
+    item(readFileSync(file("unapproved.pub"), "utf8").split(" "), 1),
+    "base64",
+  );
+  const trusted = expectedCode(identity, source, blob);
+  run(code, trusted);
+  save("comment.pub", keyFile.replace(" test\n", " another comment\n"));
+  run(code.with(3, "comment.pub"), trusted);
+  run(code.with(1, alias), expectedCode(alias, source, blob));
+  run(code.with(2, "observer-east"), expectedCode(identity, "observer-east", blob));
+  const replacement = expectedCode(identity, source, other);
+  assert.notEqual(replacement, trusted);
+  run(code.with(3, "unapproved.pub"), replacement);
+  run(code.with(1, "*"));
+  run(code.with(2, "observer\nwest"));
+  run(code.with(3, key)); // A private key file must not be accepted.
+  run(code.with(3, policy));
+  symlinkSync(pub, file("linked.pub"));
+  run(code.with(3, "linked.pub"));
+  const wrongAlgorithm = Buffer.from(blob);
+  wrongAlgorithm[4] = 0;
+  const wrongLength = Buffer.from(blob);
+  wrongLength.writeUInt32BE(31, 15);
+  for (const [name, value] of Object.entries({
+    multiple: keyFile + keyFile,
+    type: keyFile.replace("ssh-ed25519", "ssh-rsa"),
+    algorithm: "ssh-ed25519 " + wrongAlgorithm.toString("base64"),
+    length: "ssh-ed25519 " + wrongLength.toString("base64"),
+    truncated: "ssh-ed25519 " + blob.subarray(0, -1).toString("base64"),
+    oversized: keyFile.trimEnd() + "x".repeat(8192),
+  })) {
+    save(name + ".pub", value);
+    run(code.with(3, name + ".pub"));
+  }
 }
 
 function checkSignature(path: string, statement: Record<string, unknown>, signature: string) {
@@ -98,6 +156,7 @@ function checkSignature(path: string, statement: Record<string, unknown>, signat
 try {
   save(policy, generate(key));
   save("other policy", generate("unapproved"));
+  checkCodes();
   const draft = draftFixture();
   const opening = item(prefixes, 0);
   save("opening.sva", opening);
@@ -137,6 +196,14 @@ try {
 
   run(verify, "Verified observer history collected at " + collectedAt + ".\n");
   run(verify);
+  run(bundle, "Bundled observer history collected at " + collectedAt + ".\n");
+  run(bundle); // Also refuse replacing a prior bundle.
+  const packed = readFileSync(file("observer.svj"));
+  assert(packed.subarray(0, 4).equals(Buffer.from("SVJ1")));
+  const length = packed.readUInt32BE(4);
+  assert.equal(length, Buffer.byteLength(encoded));
+  assert(packed.subarray(8, 8 + length).equals(readFileSync(file(attestation))));
+  assert(packed.subarray(8 + length).equals(valid));
   const exported = readFileSync(file(output));
   assert(exported.equals(valid));
   rmSync(file(output));
@@ -162,18 +229,25 @@ try {
   });
 
   // Both principals are authorized for the same actual key. Only one was named.
-  run(verify.with(3, alias));
-  run(verify.with(4, "observer-east"));
-  run(verify.with(5, "other policy"));
-  run(verify.with(1, election));
-  run(verify.with(2, definition));
+  rejectBoth(verify.with(3, alias));
+  rejectBoth(verify.with(4, "observer-east"));
+  rejectBoth(verify.with(5, "other policy"));
+  // Same signed statement and identity, but a different, independently
+  // authorized key. The sender cannot replace the recipient's policy.
+  run(
+    sign.with(5, "other policy").with(8, "unapproved").with(9, "substitute.json"),
+    "Signed observer history.\n",
+  );
+  rejectBoth(verify.with(7, "substitute.json"));
+  rejectBoth(verify.with(1, election));
+  rejectBoth(verify.with(2, definition));
   run(sign.with(8, "unapproved").with(9, "bad signature.json"));
   run(sign.with(7, "2026-02-30T12:00:00Z").with(9, "bad time.json"));
   save("altered.json", canonical({ ...statement, collectedAt: "2026-04-03T08:09:11Z", signature }));
-  run(verify.with(7, "altered.json"));
+  rejectBoth(verify.with(7, "altered.json"));
   // An ordinary JSON parser would keep the last value and hide the duplicate.
   save("duplicate.json", '{"source":"observer-east",' + encoded.slice(1));
-  run(verify.with(7, "duplicate.json"));
+  rejectBoth(verify.with(7, "duplicate.json"));
 
   // A second genuine note over exactly the same entries is still a different file.
   const note = readNote(view.rules.note);
@@ -183,7 +257,7 @@ try {
   assert.equal(alternate.length, valid.length);
   assert.deepEqual(await verifyHead(pins, alternate), head);
   save("same tip.sva", alternate);
-  run(verify.with(6, "same tip.sva"));
+  rejectBoth(verify.with(6, "same tip.sva"));
 
   // A fully authorized observer signature cannot replace the original witness.
   const damaged = badWitness(valid);
@@ -198,22 +272,22 @@ try {
   });
   checkSignature("damaged.sig", altered, signed);
   save("wrong signature.json", canonical({ ...statement, signature: signed }));
-  run(verify.with(7, "wrong signature.json"));
+  rejectBoth(verify.with(7, "wrong signature.json"));
   save("damaged.json", canonical({ ...altered, signature: signed }));
-  run(verify.with(6, "damaged.sva").with(7, "damaged.json"));
+  rejectBoth(verify.with(6, "damaged.sva").with(7, "damaged.json"));
 
   linkSync(file(attestation), file("second link"));
-  run(verify);
+  rejectBoth(verify);
   rmSync(file("second link"));
   symlinkSync(history, file("linked history"));
-  run(verify.with(6, "linked history"));
+  rejectBoth(verify.with(6, "linked history"));
   symlinkSync("missing", file("linked output"));
-  run(verify.with(8, "linked output"));
+  rejectBoth(verify.with(8, "linked output"));
   mkdirSync(file("shared"));
   chmodSync(file("shared"), 0o755);
-  run(verify.with(8, "shared/copy.sva"));
+  rejectBoth(verify.with(8, "shared/copy.sva"));
   console.log(
-    "Authenticated an observer copy for local pending comparison and refused substituted or invalid evidence.",
+    "Checked the observer trust code, raw history and signed bundle. Refused substituted evidence.",
   );
 } finally {
   rmSync(cwd, { recursive: true, force: true });
