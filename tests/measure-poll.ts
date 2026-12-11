@@ -19,7 +19,7 @@ import { holderVerify } from "../scripts/dev/holder-verify.ts";
 import { confirmedTracker } from "../ui/format2-voter/pending.ts";
 import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
-import { prepareLoadGroup } from "./poll-container.ts";
+import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
 const round = (x: number) => Math.round(x * 100) / 100;
@@ -451,6 +451,7 @@ async function growing(
   count: number,
   sampling: { mixed: boolean },
   width = 1,
+  sample?: () => Record<string, number>,
 ) {
   const { pins, ballots } = fixture;
   assert.equal(ballots.length, count);
@@ -495,6 +496,7 @@ async function growing(
     staleHead = 0;
   let latest = opening;
   let first: Reply | undefined, current: Reply | undefined;
+  const finishInterval = sample && pollInterval(sample);
   sampling.mixed = true;
   const start = performance.now();
   while (remaining.length) {
@@ -532,6 +534,7 @@ async function growing(
   }
   const elapsed = performance.now() - start;
   sampling.mixed = false;
+  const pollCgroup = finishInterval?.();
   assert(first && current);
   if (width === 1) for (const receipt of receipts) await check(receipt);
   const order = receipts.map(({ ballot }) => ballot.tracker.toString("hex"));
@@ -571,6 +574,7 @@ async function growing(
     newBallots: {
       accepted,
       verifiedReceipts: receipts.length,
+      pollCgroup,
       ...(width > 1 && {
         race: {
           width,
@@ -684,7 +688,8 @@ export async function measurePoll(
         throw Error("Poll setup failed");
       }),
     ]);
-    group?.sample(fixture.pid);
+    const samplePoll = group && (() => group.sample(fixture.pid));
+    samplePoll?.();
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     const sampling = { mixed: false };
     let mixedPeakBytes = 0;
@@ -707,14 +712,14 @@ export async function measurePoll(
     };
     const [result] = await Promise.all([
       (fresh
-        ? growing(fixture, count, sampling, workload.race)
+        ? growing(fixture, count, sampling, workload.race, samplePoll)
         : exercise(fixture, workload.workers, workload.rounds, sampling, workload.rate)
       ).finally(() => {
         stop.abort();
       }),
       sampler(),
     ]);
-    const pollCgroupBeforeShutdown = group?.sample(fixture.pid);
+    const pollCgroupBeforeShutdown = samplePoll?.();
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
     assert(status === 0, "Poll or signing count check failed");

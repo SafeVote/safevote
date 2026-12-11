@@ -1,6 +1,7 @@
 // Synthetic Linux host files. No Docker daemon, privileges or poll required.
+import { checkPollLoad } from "./check-poll-load.ts";
 import assert from "node:assert/strict";
-import { pollUsage, prepareLoadGroup } from "./poll-container.ts";
+import { pollInterval, pollUsage, prepareLoadGroup } from "./poll-container.ts";
 
 const id = "a9".repeat(32);
 const pid = 431;
@@ -105,6 +106,30 @@ for (const backend of ["sqlite", "postgres"]) {
   assert.equal(limited.launcher.at(-1), root + "/poll");
   assert.equal(host.read(root + "/cgroup.subtree_control"), "+cpu +memory +pids");
   assert.deepEqual(limited.sample(pid), sample(group));
+  const finish = pollInterval(() => limited.sample(pid));
+  files.set(
+    root + "/poll/cpu.stat",
+    "usage_usec 2301323\nnr_periods 22\nnr_throttled 7\nthrottled_usec 11000\n",
+  );
+  files.set(root + "/poll/memory.events", "max 34\noom 2\noom_kill 1\n");
+  files.set(root + "/poll/memory.peak", "8388608");
+  files.set(root + "/poll/pids.events", "max 4\n");
+  assert.deepEqual(finish(), {
+    cpuUsec: 1200,
+    periods: 5,
+    throttledPeriods: 3,
+    throttledUsec: 200,
+    memoryMaxEvents: 2,
+    oomEvents: 0,
+    oomKills: 0,
+    taskMaxEvents: 1,
+  });
+  // The later overload probes must not enter the timed result. A reset
+  // counter cannot be interpreted as a negative number of events.
+  const reset = pollInterval(() => limited.sample(pid));
+  files.set(root + "/poll/pids.events", "max 3\n");
+  assert.throws(reset, /taskMaxEvents/);
+  assert.equal(limited.sample(pid)["peakMemoryBytes"], 8388608);
   files.set(proc, "0::" + parent + "/driver\n");
   assert.throws(() => limited.sample(pid));
   files.set(proc, "0::" + parent + "/poll\n");
@@ -123,3 +148,37 @@ for (const backend of ["sqlite", "postgres"]) {
 }
 
 console.log("Poll cgroup membership, peak, CPU throttling and resource events checked.");
+
+for (const backend of ["sqlite", "postgres"]) {
+  for (const workload of ["8", "16", "8-race", "16-race"]) {
+    const count = Number(workload.split("-")[0]);
+    const usage = sample(group);
+    const result = {
+      accepted: count,
+      verifiedReceipts: count,
+      pollCgroup: pollInterval(() => usage)(),
+      ...(workload.endsWith("-race") && { race: { width: 3 } }),
+    };
+    const report = { backend, newBallots: result, pollCgroupBeforeShutdown: usage };
+    checkPollLoad(report, backend, workload);
+    assert.throws(() =>
+      checkPollLoad(
+        report,
+        backend,
+        workload.endsWith("-race") ? String(count) : workload + "-race",
+      ),
+    );
+    for (const change of [
+      { verifiedReceipts: count - 1 },
+      { accepted: count - 1 },
+      { pollCgroup: {} },
+      { pollCgroup: { ...result.pollCgroup, cpuUsec: Number.MAX_SAFE_INTEGER } },
+    ])
+      assert.throws(() =>
+        checkPollLoad({ ...report, newBallots: { ...result, ...change } }, backend, workload),
+      );
+    assert.throws(() =>
+      checkPollLoad({ ...report, pollCgroupBeforeShutdown: undefined }, backend, workload),
+    );
+  }
+}

@@ -126,6 +126,33 @@ export function prepareLoadGroup(
   };
 }
 
+// Take both readings through the same membership and quota checks. Only
+// cumulative counters have meaningful differences. memory.peak may have
+// been set before this interval and belongs in the lifetime sample only.
+export function pollInterval(sample: () => Record<string, number>): () => Record<string, number> {
+  const before = sample();
+  return () => {
+    const after = sample();
+    const delta: Record<string, number> = {};
+    for (const key of [
+      "cpuUsec",
+      "periods",
+      "throttledPeriods",
+      "throttledUsec",
+      "memoryMaxEvents",
+      "oomEvents",
+      "oomKills",
+      "taskMaxEvents",
+    ]) {
+      const start = before[key],
+        end = after[key];
+      assert(start !== undefined && end !== undefined && end >= start, key);
+      delta[key] = end - start;
+    }
+    return delta;
+  };
+}
+
 function integer(raw: string) {
   assert(/^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)));
   return Number(raw);

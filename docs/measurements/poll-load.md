@@ -145,10 +145,15 @@ the driver and poll occupy separate cgroup v2 subgroups. The poll gets
 two CPUs’ worth of time, 2 GiB of memory, no swap and 512 tasks. Its
 children share the limits from fixture generation onward. The HTTP
 driver, sampler, independent receipt checks and PostgreSQL server run
-outside that subgroup. The driver checks membership and all four
-settings twice. `pollCgroupBeforeShutdown` includes fixture setup, casts
-and recovery probes through the last sample before shutdown. Inspect
-peak memory, throttling and limit events alongside the application times.
+outside that subgroup. Each sample checks membership and all four limits.
+
+Download the `poll-load-<workload>-<attempt>` artifact within 14 days for one aggregate JSON
+report per completed store. `newBallots.pollCgroup` gives CPU, throttling
+and limit-event deltas bracketing the timed casts and head reads. Race
+mode includes the waits for receipt checks, which run outside the poll
+group. `pollCgroupBeforeShutdown` includes setup and the overload and
+recovery probes as well. Only that cumulative sample reports peak memory.
+The two measurements overlap, so do not add them.
 
 ## Fixed-rate arrivals
 
