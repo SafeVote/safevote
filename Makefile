@@ -895,7 +895,7 @@ WASM_BASE := wasm/build.py wasm/host.cpp wasm/lean-layout.h lean-toolchain lakef
 	lake-manifest.json LICENSE third_party/lean4-hash/LICENSE \
 	$(shell find third_party/lean4-hash -name '*.lean')
 WASM_LEAN := $(shell find SafeVote -name '*.lean')
-WASM_CURRENT := $(WASM_BASE) $(WASM_LEAN) wasm/benchmark-hacl.c wasm/hacl-words.h wasm/hacl-alloc.h
+WASM_CURRENT := $(WASM_BASE) $(WASM_LEAN) wasm/benchmark-hacl.c wasm/hacl-words.h wasm/hacl-alloc.h wasm/hacl-scratch.h
 
 .PHONY: receipt receipt-test
 receipt: node_modules/.safevote-stamp build/wasm/format2.wasm

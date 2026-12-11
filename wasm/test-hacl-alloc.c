@@ -36,3 +36,24 @@ int main(int argc, char **argv) {
     return probe((unsigned)atoi(argv[1]));
 }
 #endif
+
+#ifdef __wasm__
+#include "hacl-scratch.h"
+
+/* Public fixture only. Keep inputs out of the range the JS probe observes.
+   Call each primitive without cleanup as a positive control for stack writes. */
+void scratch(unsigned op) {
+    static limb m[BASE_WORDS] = {17}, a[BASE_WORDS] = {3}, e[EXP_WORDS] = {5};
+    static limb out[BASE_WORDS], wide[2 * BASE_WORDS];
+    static mont_context *context;
+    switch (op) {
+    case 0: context = init_context(m); break;
+    case 1: group_power(context, a, 256, e, out); break;
+    case 2: group_mul(out, out, wide); break;
+    case 3: group_reduce(context, wide, out); break;
+    case 4: clear_hacl_stack(); break;
+    case 5: free_context(context); break;
+    default: __builtin_trap();
+    }
+}
+#endif

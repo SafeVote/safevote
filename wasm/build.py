@@ -211,7 +211,8 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
     command = [*flags, obj, SRC / "test-hacl-alloc.c", portable / "Hacl_Bignum.c"]
     if sdk:
         module = work / "alloc.wasm"
-        run(*command, "-mexec-model=reactor", "-Wl,--export=probe,--export=allocations", "-o", module)
+        run(*command, "-mexec-model=reactor", "-Wl,--export=probe,--export=allocations",
+            "-Wl,--export=scratch,--export=__stack_pointer", "-o", module)
         run("node", "wasm/test-hacl-alloc.ts", module)
     else:
         probe = work / "alloc"

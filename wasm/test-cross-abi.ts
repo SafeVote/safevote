@@ -1,5 +1,6 @@
 // Both reactors are valid Wasm with the same host imports. Neither worker
 // may accept the other reactor, even with well-formed transport inputs.
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
@@ -22,6 +23,25 @@ async function bundle(file: string, globalName?: string) {
     write: false,
   });
   return item(result.outputFiles, 0).text;
+}
+
+// Neither installed reactor may expose a mutable stack pointer or the
+// disposable arithmetic and scratch probes, even if both ABIs agree.
+function installed(name: "draft" | "format2"): string {
+  const bytes = readFileSync("build/wasm/" + name + ".wasm");
+  const probes = new Set([
+    "scratch",
+    "clear_hacl_stack",
+    "probe",
+    "allocations",
+    "hacl_edge",
+    "hacl_bytes_edge",
+    "scalar_schedule",
+  ]);
+  for (const entry of WebAssembly.Module.exports(new WebAssembly.Module(new Uint8Array(bytes)))) {
+    assert(entry.kind !== "global" && !probes.has(entry.name), name + " exports " + entry.name);
+  }
+  return bytes.toString("base64");
 }
 
 const browser = await launchBrowser(process.env["CHROMIUM"]);
@@ -55,8 +75,8 @@ try {
     },
     {
       engine: chosenEngine(),
-      draft: readFileSync("build/wasm/draft.wasm").toString("base64"),
-      verifier: readFileSync("build/wasm/format2.wasm").toString("base64"),
+      draft: installed("draft"),
+      verifier: installed("format2"),
       publicThread: await bundle("format2-thread"),
       privateThread: await bundle("draft-thread"),
     },

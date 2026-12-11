@@ -269,10 +269,10 @@ draft. The public verifier must omit both pairs.
 
 Before installing an HACL* draft, the [routing check](check-draft-routing.py)
 matches all body ranges to the fresh linker map. It disassembles the
-stripped module with the pinned SDK and checks the direct calls in 38
+stripped module with the pinned SDK and checks the direct calls in 39
 functions. These cover column and aggregate ciphertexts, both commitment
 products, the two masked scans, scalar multiplication and HACL*’s
-256-bit exponent argument. The check rejects indirect calls in all 38
+256-bit exponent argument. The check rejects indirect calls in all 39
 bodies. It compares the set of direct targets in the exponent loop and
 two recursive multiplication helpers, and the ordered calls elsewhere.
 Only generated Lean callers can omit listed runtime calls from this
@@ -291,6 +291,24 @@ after multiplication and the 1,024-byte product after reduction, and the
 base and result loops in `take_result`. A different compiler layout requires
 review. This check covers specific instruction sequences, without proving
 that all paths reach them or that a trap runs cleanup.
+
+After each private power, multiplication and reduction, the Wasm adapter
+[clears a fresh 16 KiB frame](hacl-scratch.h) immediately below its stack
+pointer. It checks the linker’s stack bounds before writing. The audit
+matches the complete helper, including the bounds checks, `memory.fill`
+and stack restoration. It also checks the pinned arithmetic frame sizes
+and stack accesses. The largest fixed frame is 14,336 bytes for the power,
+with another 512 bytes during reduction. Karatsuba recurses without moving
+the linear stack pointer. Its square leaf also has a variable-size temporary.
+
+The [disposable probe](test-hacl-alloc.ts) fills a test stack twice with
+different bytes. Before cleanup it observes writes reaching 14,848 bytes
+for a power, 2,048 for a multiplication and 5,120 for a reduction. After
+cleanup it checks the entire 16 KiB and unchanged guard regions on both
+sides. A short stack must trap. Only that probe exports the stack pointer.
+These checks cover the pinned layout and exercised paths. They do not
+establish erasure on interruption, in Lean or heap copies, or in browser
+registers, spills and JIT-generated code.
 
 Both draft builds use the same [proof assembly](../docs/assurance.md#integer-contest-proofs).
 They derive a candidate pair at every public branch and scan all pairs
@@ -816,9 +834,9 @@ Run `make native-hacl-test` to compare native Lean with both HACL* word sizes. T
 A separate native probe for each limb width rereads the adapter’s live
 buffers immediately after clearing them on the 43 power and eight product
 vectors. A control that clears only half of the wide product must fail.
-The probe observes an instrumented build. Neither it nor the linked Wasm
-check covers HACL*’s internal scratch space, registers, spills, Lean copies
-or memory left by an interrupted operation.
+This native probe observes an instrumented build. The Wasm stack clear
+does not apply to native HACL* scratch space. Registers, spills, Lean
+copies and memory left by an interrupted operation remain outside the check.
 
 The mixed draft redirects only `Scalar256.power` and `Scalar256.powerProduct`. It passes each 32-byte exponent directly to the adapter and keeps public verification on Lean and GMP. A [two-option contest](../tests/NativeContest.lean) checks the exact encrypted bytes and call counts for a blank ballot and each valid selection. Marking both options must fail before either callback runs. The second comparison redirects group powers across the draft, tally and signed rehearsal. It checks both receipt dispositions and requires the same refusal after changing the count body. Each run checks dispatch counts, output and exit status against ordinary Lean. Timings include startup and fixture validation.
 

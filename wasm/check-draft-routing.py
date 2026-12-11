@@ -90,6 +90,7 @@ PROVE = "lp_safevote_SafeVote_Format2_ContestProof_proveFixed"
 SCAN = "lp_safevote_SafeVote_Format2_SimulationScan_"
 HACL = "Hacl_Bignum4096_32_"
 EXP = HACL + "mod_exp_consttime_precomp"
+WIPE = "clear_hacl_stack"
 SETUP = ["lean_nat_log2", "lean_uint32_of_big_nat", "words", HACL + "mont_ctx_init"]
 
 
@@ -151,8 +152,9 @@ ROUTES = {
     POWER: ["safevote_power_bytes"],
     "safevote_power_bytes": ["lean_nat_big_lt", *SETUP, "power_words", "take_result"],
     PRODUCT: ["lean_nat_big_lt", "lean_nat_big_lt", *SETUP, "power_words", "power_words",
-              HACL + "mul", HACL + "mod_precomp", "take_result"],
-    "power_words": ["words", EXP],
+              HACL + "mul", WIPE, HACL + "mod_precomp", WIPE, "take_result"],
+    "power_words": ["words", EXP, WIPE],
+    WIPE: [],
     EXP: ["exp_consttime_precomp"],
     HACL + "mul": [KMUL],
     HACL + "mod_precomp": ["areduction", KMUL, "reduction"],
@@ -183,14 +185,56 @@ def clear_loop(address, size, counter, pointer):
             f"local.tee {counter}", "br_if 0", "end"]
 
 
+# Pinned wasm32 layout, measured in bytes below the caller's stack pointer.
+# The 14,336-byte exponent frame calls reduction (+512) or Karatsuba
+# (+0 at each recursion) with a 16-word square leaf (+16 + 2*16*4).
+# Review changes to these frames even if the direct-call graph is unchanged.
+FRAMES = {
+    EXP: 0, EQ: 0, KMUL: 0, KSQR: 0, SQUARE: 16, "exp_consttime_precomp": 14336,
+    "reduction": 512, "areduction": 512, HACL + "mul": 2048, HACL + "mod_precomp": 4608,
+}
+
+
+def check_frame(name, ops):
+    if name not in FRAMES:
+        return
+    size = FRAMES[name]
+    globals_used = [op for op in ops if op.startswith("global.")]
+    expected = ["global.get 0", "global.set 0", "global.set 0"] if size else []
+    if name == SQUARE:
+        # The leaf also allocates an aligned variable-length array. These
+        # instructions check its shape, not the number of words passed in.
+        expected.append("global.set 0")
+        extent = ["local.get 3", "local.get 9", "i32.const 2", "i32.shl", "i32.const 15",
+                  "i32.add", "i32.const -16", "i32.and", "i32.sub", "local.tee 11", "global.set 0"]
+        require(any(ops[i:i + len(extent)] == extent for i in range(len(ops))),
+                "Changed compiled square scratch")
+    require(globals_used == expected and
+            (not size or ops[:3] == ["global.get 0", f"i32.const {size}", "i32.sub"]),
+            f"Changed compiled stack frame in {name}")
+
+
 def check_cleanup(name, ops):
     """Check contiguous instruction suffixes including the calls that own the buffers.
 
     These are deliberately specific to the pinned SDK's frame layout. Counting
     stores alone would miss a repeated offset or a wipe of the wrong factor.
     """
+    if name == WIPE:
+        # Stack-first Wasm link. Reject the whole helper on any change,
+        # including a skip, a different interval or a missing bounds guard.
+        expected = [
+            "global.get 0", "i32.const 16384", "i32.sub", "local.tee 0", "global.set 0",
+            "block", "block", "local.get 0", "i32.const 0", "i32.le_u", "br_if 0",
+            "local.get 0", "local.tee 1", "i32.const 8388608", "i32.const -16384",
+            "i32.add", "i32.le_u", "br_if 1", "end", "unreachable", "end",
+            "local.get 1", "i32.const 0", "i32.const 16384", "memory.fill 0",
+            "local.get 0", "i32.const 16384", "i32.add", "global.set 0", "end",
+        ]
+        require(ops == expected, "Changed compiled HACL* scratch cleanup")
+        return
     if name == "power_words":
-        expected = ["i32.const 256", "local.get 4", "local.get 3", f"call {EXP}"]
+        expected = ["i32.const 256", "local.get 4", "local.get 3", f"call {EXP}", f"call {WIPE}"]
         for offset in range(0, 32, 4):
             expected.extend(["local.get 4", "i32.const 0", f"i32.store {offset}"])
         expected.extend(["local.get 4", "i32.const 32", "i32.add", "global.set 0", "end"])
@@ -210,9 +254,10 @@ def check_cleanup(name, ops):
             ops = ["i32.load" if re.fullmatch(r"i32\.load [0-9]+", op) else op for op in ops]
             expected.extend([*left, "call power_words", "local.get 2", "local.get 3",
                              *base, *right, "call power_words", *left, *right, *wide,
-                             f"call {HACL}mul", *clear_loop(left, 512, 3, 1),
+                             f"call {HACL}mul", f"call {WIPE}", *clear_loop(left, 512, 3, 1),
                              *clear_loop(right, 512, 3, 1), "i32.const 0", "i32.load",
-                             *wide, *frame, f"call {HACL}mod_precomp", *clear_loop(wide, 1024, 3, 1)])
+                             *wide, *frame, f"call {HACL}mod_precomp", f"call {WIPE}",
+                             *clear_loop(wide, 1024, 3, 1)])
         else:
             expected.extend([*frame, "call power_words"])
         expected.extend([*base, *frame, "call take_result", "local.set 1", *frame,
@@ -265,6 +310,7 @@ def check(module, link_map, disassembly):
         if name in ROUTES:
             end = labels[i + 1].start() if i + 1 < len(labels) else len(disassembly)
             ops = check_body(name, disassembly[label.end():end], names)
+            check_frame(name, ops)
             check_cleanup(name, ops)
 
 

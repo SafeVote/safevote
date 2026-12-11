@@ -109,14 +109,45 @@ class DraftRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected linked calls"):
             inspect(HACL + "mont_ctx_init", *setup[:-1])
 
+    def test_scratch_frames(self):
+        check = audit["check_frame"]
+        frame = ["global.get 0", "i32.const 14336", "i32.sub", "global.set 0", "global.set 0"]
+        check("exp_consttime_precomp", frame)
+        check(audit["KMUL"], [])
+        with self.assertRaisesRegex(ValueError, "stack frame"):
+            check(audit["KMUL"], frame)
+        with self.assertRaisesRegex(ValueError, "stack frame"):
+            check("exp_consttime_precomp", [frame[0], "i32.const 18432", *frame[2:]])
+        with self.assertRaisesRegex(ValueError, "square scratch"):
+            check(audit["SQUARE"], frame)
+
+    def test_scratch_cleanup(self):
+        check = audit["check_cleanup"]
+        sequence = [
+            "global.get 0", "i32.const 16384", "i32.sub", "local.tee 0", "global.set 0",
+            "block", "block", "local.get 0", "i32.const 0", "i32.le_u", "br_if 0",
+            "local.get 0", "local.tee 1", "i32.const 8388608", "i32.const -16384",
+            "i32.add", "i32.le_u", "br_if 1", "end", "unreachable", "end",
+            "local.get 1", "i32.const 0", "i32.const 16384", "memory.fill 0",
+            "local.get 0", "i32.const 16384", "i32.add", "global.set 0", "end",
+        ]
+        check(audit["WIPE"], sequence)
+        for i, op in [(2, "i32.add"), (13, "i32.const 16777216"), (19, "nop"),
+                      (23, "i32.const 8192"), (24, "nop"), (26, "i32.const 16380")]:
+            with self.assertRaisesRegex(ValueError, "scratch cleanup"):
+                check(audit["WIPE"], [*sequence[:i], op, *sequence[i + 1:]])
+
     def test_compiled_exponent_cleanup(self):
         check = audit["check_cleanup"]
-        before = ["i32.const 256", "local.get 4", "local.get 3", "call " + audit["EXP"]]
+        before = ["i32.const 256", "local.get 4", "local.get 3", "call " + audit["EXP"],
+                  "call clear_hacl_stack"]
         clear = []
         for offset in range(0, 32, 4):
             clear.extend(["local.get 4", "i32.const 0", f"i32.store {offset}"])
         after = ["local.get 4", "i32.const 32", "i32.add", "global.set 0", "end"]
         check("power_words", before + clear + after)
+        with self.assertRaisesRegex(ValueError, "buffer cleanup"):
+            check("power_words", before[:-1] + clear + after)
         for wrong in [clear[:-3], clear[:-3] + clear[:3], ["local.get 3", *clear[1:]],
                       [clear[0], "i32.const 1", *clear[2:]], ["return", *clear]]:
             with self.assertRaisesRegex(ValueError, "buffer cleanup"):
@@ -144,8 +175,9 @@ class DraftRoutingTests(unittest.TestCase):
         base, left, right, wide = map(at, (2560, 2048, 1536, 512))
         mul = ["local.get 0", "local.get 1", *base, *left, "call power_words",
                "local.get 2", "local.get 3", *base, *right, "call power_words",
-               *left, *right, *wide, "call " + HACL + "mul"]
-        reduce = ["i32.const 0", "i32.load 1234", *wide, "local.get 4", "call " + HACL + "mod_precomp"]
+               *left, *right, *wide, "call " + HACL + "mul", "call clear_hacl_stack"]
+        reduce = ["i32.const 0", "i32.load 1234", *wide, "local.get 4", "call " + HACL + "mod_precomp",
+                  "call clear_hacl_stack"]
         result = [*base, "local.get 4", "call take_result", "local.set 1", "local.get 4",
                   "i32.const 3072", "i32.add", "global.set 0", "local.get 1", "return",
                   "end", "unreachable", "end"]
@@ -160,8 +192,8 @@ class DraftRoutingTests(unittest.TestCase):
                 check(PRODUCT, mul + wrong + result)
 
     def test_exponent_width(self):
-        names = ["words", HACL + "mod_exp_consttime_precomp"]
-        body = "  1: call 0\n  3: i32.const 256\n  6: local.get 4\n  8: local.get 3\n  a: call 1\n"
+        names = ["words", HACL + "mod_exp_consttime_precomp", "clear_hacl_stack"]
+        body = "  1: call 0\n  3: i32.const 256\n  6: local.get 4\n  8: local.get 3\n  a: call 1\n  c: call 2\n"
         check = audit["check_body"]
         check("power_words", body, names)
         for changed in ("i32.const 255", "local.get 0", "i32.const 256\n  5: i32.const 257"):

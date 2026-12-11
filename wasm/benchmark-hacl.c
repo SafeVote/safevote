@@ -3,6 +3,7 @@
    the compiler or the Wasm engine. Never accept real ballot inputs here. */
 #include <lean/lean.h>
 #include "hacl-words.h"
+#include "hacl-scratch.h"
 
 #if defined(SV_HACL_SCALARS_ONLY) && (!defined(SAFEVOTE_NATIVE_HACL) || defined(__wasm__))
 #error "Scalar-only linking is for disposable native benchmarks"
@@ -153,6 +154,7 @@ static void power_words(lean_object *a, lean_object *bytes, limb *base, limb *re
 #endif
     }
     group_power(ctx, base, 256, exponent, result);
+    clear_hacl_stack();
     clear_words(exponent, EXP_WORDS);
     check_cleared(exponent, EXP_WORDS);
 }
@@ -193,11 +195,13 @@ lean_object *SCALAR_PRODUCT(
     power_words(a, x, base, left);
     power_words(b, y, base, right);
     group_mul(left, right, wide);
+    clear_hacl_stack();
     clear_words(left, BASE_WORDS);
     clear_words(right, BASE_WORDS);
     check_cleared(left, BASE_WORDS);
     check_cleared(right, BASE_WORDS);
     group_reduce(ctx, wide, result);
+    clear_hacl_stack();
     clear_words(wide, 2 * BASE_WORDS);
     check_cleared(wide, 2 * BASE_WORDS);
     return take_result(base, result);

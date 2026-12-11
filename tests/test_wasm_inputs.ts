@@ -34,7 +34,10 @@ for (const scope of ["draft", "format2", "both"] as const) {
   for (const path of [
     "wasm/hacl-alloc.h",
     "wasm/hacl-words.h",
+    "wasm/hacl-scratch.h",
     "wasm/benchmark-hacl.c",
+    "wasm/test-hacl-alloc.c",
+    "wasm/test-hacl-alloc.ts",
     "wasm/test-hacl-pair.ts",
     "wasm/test-binary.ts",
     "wasm/client.ts",
