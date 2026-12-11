@@ -5,12 +5,6 @@ import { es } from "./locales/es/rules.ts";
 import type { RuleList } from "../draft/rules.ts";
 
 export const ruleCatalogues: { en: typeof en; es: Record<keyof typeof en, string> } = { en, es };
-function date(seconds: string | undefined): string {
-  if (seconds === undefined) throw Error("presentation");
-  // Date's range is narrower than uint64. Preserve larger signed times exactly.
-  const n = Number(seconds);
-  return n <= 8640000000000 ? new Date(n * 1000).toISOString() : seconds + " s (Unix)";
-}
 export function describeRules(
   rules: RuleList,
   locale: string,
@@ -22,6 +16,24 @@ export function describeRules(
   amendments: string[];
 } {
   const messages = createI18n<Catalogue>(ruleCatalogues, { locale, pseudo: false });
+  const clock = new Intl.DateTimeFormat(messages.formatLocale, {
+    timeZone: "UTC",
+    timeZoneName: "short",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const date = (seconds: string | undefined): string => {
+    if (seconds === undefined) throw Error("presentation");
+    // Date's range is narrower than uint64. Keep larger signed values exact.
+    const n = Number(seconds);
+    return n <= 8640000000000
+      ? clock.format(new Date(n * 1000))
+      : messages.t("unixSeconds", { seconds });
+  };
   const lines = rules.lines.map(({ key, args }) => {
     const fields = [...args];
     if (key === "voting" || key === "retention") {
@@ -50,7 +62,7 @@ export function describeRules(
   }
   return {
     amendmentTitle: messages.t("amendTitle", {}),
-    amendments: describeAmendments(rules.review, messages),
+    amendments: describeAmendments(rules.review, messages, date),
     heading: messages.t("heading", {}),
     evidence: messages.t("evidence", {}),
     lines,

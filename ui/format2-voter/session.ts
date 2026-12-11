@@ -203,7 +203,7 @@ export function voterSession(
         bytes: Uint8Array;
         resolve: (bytes: Uint8Array) => void;
         reject: (error?: unknown) => void;
-        authorize?: () => Promise<void>;
+        authorize: () => Promise<void>;
       }
     | undefined;
   function set(next: State) {
@@ -721,14 +721,14 @@ export function voterSession(
               }
               const requestDigest = await ports.digest(bytes.slice());
               check(epoch === generation);
-              if (policy) await authorize();
+              await authorize();
               check(epoch === generation);
               return new Promise<Uint8Array>((resolve, reject) => {
                 handoff = {
                   bytes,
                   resolve,
                   reject: (error) => reject(error ?? Error("cancelled")),
-                  ...(policy && { authorize }),
+                  authorize,
                 };
                 set({ ...initial, phase: "sign", requestDigest });
               });
@@ -759,10 +759,6 @@ export function voterSession(
       if (ports.holder) return;
       if (state.phase !== "sign" || !handoff) return;
       const current = handoff;
-      if (!current.authorize) {
-        ports.download(current.bytes.slice(), "safevote-test-request.bin");
-        return;
-      }
       const previous = state;
       set({ ...initial, phase: "busy" });
       void current
@@ -787,7 +783,7 @@ export function voterSession(
       void ports
         .signature(file)
         .then(async (signature) => {
-          await current.authorize?.();
+          await current.authorize();
           if (current === handoff) return current.resolve(signature);
           return;
         })

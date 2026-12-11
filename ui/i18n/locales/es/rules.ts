@@ -73,5 +73,7 @@ export const es = {
   amendContest: "Campo de la contienda",
   amendStyle: "Modelo de papeleta",
   amendPolicy: "Política de la elección",
+  amendDeadline: "Cierre anterior de la votación: {before}. Nuevo cierre: {after}.",
+  unixSeconds: "{seconds} segundos Unix",
   amendCloses: "Cierre de la votación (segundos Unix)",
 } as const;

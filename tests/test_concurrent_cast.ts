@@ -175,6 +175,18 @@ async function race(
     // still finish, with the same receipt and witnessed evidence available.
     const release = Promise.withResolvers<void>();
     const cast = origin + "/api/cast";
+    // The primary request leaves the device after its final head check.
+    // Delay only its delivery, so a second valid request can win that slot.
+    const resume = Promise.withResolvers<void>();
+    await first.route(
+      cast,
+      async (route) => {
+        await resume.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await Promise.all([first.waitForRequest(cast), delayed.submit()]);
     let submissions = 0;
     second.on("request", (request) => {
       if (request.url() === cast) submissions++;
@@ -303,7 +315,7 @@ async function race(
       }
     }
 
-    const saved = await stale(delayed.submit);
+    const saved = await stale(async () => resume.resolve());
     const encrypted = await savedDigest(first);
     await switchLanguage(first, "es", "retry");
     assert.deepEqual(await savedDigest(first), encrypted);
@@ -616,7 +628,8 @@ async function race(
 
     if (winnerDevice === "primary") await compareLocal("displaced");
     assert.deepEqual(await savedDigest(first), encrypted);
-    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head"]);
+    const signingHeads = Array<string>(4).fill("/api/head");
+    assert.deepEqual(calls, [...signingHeads, "/api/cast", "/api/head"]);
     // A new session must recover the encrypted original without starting
     // over at the now-current head. Only the unresolved case can retry.
     await first.reload();
@@ -624,13 +637,19 @@ async function race(
     await delayed.open();
     await first.getByTestId("retry").waitFor();
     await checkOccupied();
-    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head"]);
+    assert.deepEqual(calls, [...signingHeads, "/api/cast", "/api/head", "/api/head"]);
     if (winnerDevice === "second") {
       await tabTo("check-recording");
       await tabTo("retry");
       const replay = await stale(() => first.keyboard.press("Enter"));
       assert(replay === saved, "retry changed the signed submission or expected head");
-      assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+      assert.deepEqual(calls, [
+        ...signingHeads,
+        "/api/cast",
+        "/api/head",
+        "/api/head",
+        "/api/cast",
+      ]);
       await checkOccupied();
       await compareLocal("occupied");
       // Supply distinct, genuinely witnessed histories on the next public

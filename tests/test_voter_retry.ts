@@ -487,10 +487,11 @@ async function storageFailures(page: Page) {
         const error = page.locator('main[data-phase="error"]');
         await page.goto(site.origin);
         const save = await interrupt(page, "save");
+        const signingHeads = Array<string>(4).fill("/api/head");
         await submit();
         await error.waitFor();
         assert.deepEqual(await save.jsonValue(), ["save"]);
-        assert.deepEqual(calls, ["/api/head"]);
+        assert.deepEqual(calls, signingHeads);
         assert.equal(await field("retry").count(), 0);
         assert.equal(await field("receipt").count(), 0);
         assert.equal(witnessed, 0);
@@ -504,7 +505,8 @@ async function storageFailures(page: Page) {
         assert.deepEqual(await clear.jsonValue(), ["clear"]);
         assert.equal(await field("receipt").count(), 0);
         assert.equal(witnessed, 1);
-        assert.deepEqual(calls, ["/api/head", "/api/head", "/api/cast"]);
+        const afterCast = [...signingHeads, ...signingHeads, "/api/cast"];
+        assert.deepEqual(calls, afterCast);
 
         // A storage policy can change between visits. An unreadable retry
         // must not be mistaken for a blank ballot or contact the service.
@@ -520,7 +522,7 @@ async function storageFailures(page: Page) {
         await error.waitFor();
         assert.equal(await field("retry").count(), 0);
         assert.equal(await field("review").count(), 0);
-        assert.equal(calls.length, 3);
+        assert.equal(calls.length, afterCast.length);
 
         // The application arbitrates competing saves, but ordinary origin
         // storage permits edits and deletion without opening the assignment.
@@ -535,7 +537,7 @@ async function storageFailures(page: Page) {
           await error.waitFor();
           assert.equal(await field("retry").count(), 0);
           assert.equal(await field("receipt").count(), 0);
-          assert.equal(calls.length, 3);
+          assert.equal(calls.length, afterCast.length);
 
           // Missing data looks empty. A head read cannot recreate this
           // recorded submission or produce a receipt for it.
@@ -546,19 +548,19 @@ async function storageFailures(page: Page) {
           await error.waitFor();
           assert.equal(await field("retry").count(), 0);
           assert.equal(await field("receipt").count(), 0);
-          assert.deepEqual(calls.slice(3), ["/api/head"]);
+          assert.deepEqual(calls.slice(afterCast.length), ["/api/head"]);
 
           // Restore the intact synthetic copy. Only an explicit retry casts.
           await copy.evaluate((change) => change("restore"));
           await page.reload();
           await open();
           await field("retry").waitFor();
-          assert.equal(calls.length, 4);
+          assert.equal(calls.length, afterCast.length + 1);
           await field("retry").click();
           await field("receipt").waitFor();
           const tracker = await field("tracker").textContent();
           assert(tracker);
-          assert.deepEqual(calls.slice(4), ["/api/cast"]);
+          assert.deepEqual(calls.slice(afterCast.length + 1), ["/api/cast"]);
           assert.equal(casts.length, 2);
           assert.equal(casts[1], casts[0], "retry changed the signed submission or saved head");
           await copy.evaluate((change) => change("expect-empty"));
@@ -570,11 +572,11 @@ async function storageFailures(page: Page) {
           await open();
           await field("check-recording").waitFor();
           assert.equal(await field("receipt").count(), 0);
-          assert.equal(calls.length, 5);
+          assert.equal(calls.length, afterCast.length + 2);
           await field("check-recording").click();
           await field("receipt").waitFor();
           assert((await field("tracker").textContent()) === tracker, "tracker changed");
-          assert.deepEqual(calls.slice(5), ["/api/head"]);
+          assert.deepEqual(calls.slice(afterCast.length + 2), ["/api/head"]);
           assert.equal(witnessed, 1);
           await copy.evaluate((change) => change("expect-empty"));
         } finally {

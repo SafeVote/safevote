@@ -38,6 +38,7 @@ function display(v: Cell | null, m: I18n<Catalogue>): string {
 export function describeAmendments(
   review: AmendmentReview | undefined,
   m: I18n<Catalogue>,
+  date: (seconds: string) => string,
 ): string[] {
   if (!review?.amendments.length) return [];
   const lines = [m.t("amendIntro", { locked: review.lockedVersion })];
@@ -58,6 +59,21 @@ export function describeAmendments(
     for (const [i, path] of change.changed.entries()) {
       const pair = change.values[i];
       if (!pair) throw Error("invalid-definition-response");
+      const [before, after] = pair;
+      if (
+        path.length === 2 &&
+        path[0] === 4 &&
+        path[1] === 5 &&
+        before &&
+        typeof before === "object" &&
+        "uint" in before &&
+        after &&
+        typeof after === "object" &&
+        "uint" in after
+      ) {
+        lines.push(m.t("amendDeadline", { before: date(before.uint), after: date(after.uint) }));
+        continue;
+      }
       lines.push(
         m.t("amendDelta", {
           field: m.t(label(path), {}),
@@ -71,7 +87,19 @@ export function describeAmendments(
       lines.push(m.t(effect === "count" ? "amendCount" : "amendVoid", { contest }));
     if (!change.effects.length) lines.push(m.t("amendNoEffect", {}));
   }
-  for (const c of review.ruleChanges)
+  for (const c of review.ruleChanges) {
+    // The dedicated amendment line gives each previous deadline. The current
+    // ordered voting rule below also shows the effective opening and closing.
+    if (
+      c.before?.length === 3 &&
+      c.after?.length === 3 &&
+      c.before[0] === "voting" &&
+      c.after[0] === "voting" &&
+      c.before[1] === c.after[1] &&
+      typeof c.before[2] === "string" &&
+      typeof c.after[2] === "string"
+    )
+      continue;
     lines.push(
       m.t("amendRule", {
         position: c.index + 1,
@@ -79,5 +107,6 @@ export function describeAmendments(
         after: display(c.after, m),
       }),
     );
+  }
   return lines;
 }

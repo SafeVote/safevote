@@ -383,7 +383,7 @@ hosted-format2-browser-test: hosted-voter-browser-test hosted-postgres-browser-t
 hosted-voter-browser-test hosted-postgres-browser-test: organizer-session-test voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 
 # The same local voter journeys also run in each engine selected by engines-test.
-HOSTED_VOTER_JOURNEYS := test_voter_retry test_concurrent_cast test_voter_office_check
+HOSTED_VOTER_JOURNEYS := test_voter_retry test_concurrent_cast test_voter_office_check test_voter_hours
 hosted-voter-browser-test:
 	for journey in $(HOSTED_VOTER_JOURNEYS); do SV_A11Y=1 node tests/$$journey.ts || exit 1; done
 

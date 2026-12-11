@@ -153,6 +153,8 @@ export async function voteWithReplacement(
         await mismatch(assignment, "");
         await mismatch(assignment, digest(wrongElection));
       }
+      // Opening, preparing the handoff, downloading the request and importing the signature.
+      const signingHeads = Array<string>(4).fill("/api/head");
       const start = apiRequests.length;
       await openAssignment(assignment);
       await phase("choose");
@@ -199,7 +201,7 @@ export async function voteWithReplacement(
         "admission-position",
       ])
         assert.equal(await field(id).count(), 0);
-      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast"]);
+      assert.deepEqual(apiRequests.slice(start), [...signingHeads, "/api/cast"]);
       const recoveryPath = revision === 1 ? "/api/head" : "/api/cast";
       if (revision === 1) {
         const [headRequest] = await Promise.all([
@@ -216,7 +218,7 @@ export async function voteWithReplacement(
         await field("retry").click();
       }
       await phase("recorded");
-      assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast", recoveryPath]);
+      assert.deepEqual(apiRequests.slice(start), [...signingHeads, "/api/cast", recoveryPath]);
       const tracker = await field("tracker").textContent();
       assert(tracker && /^[0-9a-f]{64}$/.test(tracker));
       assert.deepEqual(await voter.head(), committed);
@@ -254,7 +256,7 @@ export async function voteWithReplacement(
       await openAssignment(assignment);
       await phase("error");
       assert.deepEqual(apiRequests.slice(start), [
-        "/api/head",
+        ...signingHeads,
         "/api/cast",
         recoveryPath,
         "/api/head",

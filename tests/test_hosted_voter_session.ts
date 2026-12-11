@@ -50,7 +50,7 @@ function released({ tracker: id, submission }: Pick<Pending, "submission" | "tra
 }
 const reopening = ["open", "read", "reissue"] as const;
 const opening = [...reopening, "current", "present"] as const;
-const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
+const sealing = ["prepare", "digest", "current", "signature", "current", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
 type Step =
@@ -386,6 +386,29 @@ for (const operation of ["request", "signature", "prepare"] as const) {
   }
 }
 
+// With only the service head, a change while a signature is outstanding still
+// retires the old draft. Downloading and returning a signature are distinct gates.
+for (const operation of ["request", "signature"] as const) {
+  const run = harness();
+  run.host.sameHistory = true;
+  await run.begin(file, "yes");
+  assert.equal(run.current().phase, "sign");
+  if (operation === "signature") {
+    run.actions.request();
+    await setImmediate();
+    assert.equal(run.downloads.length, 1);
+  }
+  run.host.sameHistory = false;
+  if (operation === "request") run.actions.request();
+  else run.actions.sign(file);
+  await setImmediate();
+  assert.equal(run.current().phase, "choose");
+  assert.equal(run.current().choice, "unset");
+  assert.equal(run.downloads.length, operation === "request" ? 0 : 1);
+  assert.equal(run.saved.size, 0);
+  assert.equal(run.casts.length, 0);
+}
+
 // Reset must remount even an unopened form to clear a partially typed digest.
 {
   const run = harness();
@@ -522,9 +545,22 @@ for (const phase of ["mismatch", "error"] as const) {
   assert.equal(current().requestDigest, hash("sha256", sample.review));
   assert.equal(current().choice, "unset");
   actions.request();
+  await setImmediate();
   assert.deepEqual(downloads.pop(), { name: "safevote-test-request.bin", bytes: sample.review });
   await submit();
-  assert.deepEqual(events, [...steps, "close:test"]);
+  assert.deepEqual(events, [
+    ...opening,
+    "prepare",
+    "digest",
+    "current",
+    "current",
+    "signature",
+    "current",
+    "finish",
+    "save",
+    ...sending,
+    "close:test",
+  ]);
   assert.deepEqual(choices, [null]);
   assert.equal(current().phase, "recorded");
   assert.equal(current().tracker, receipt.tracker);
@@ -584,7 +620,7 @@ for (const targetReturns of [false, true]) {
 
 // A late success or refusal must leave a newly opened signing request intact.
 // An assignment that arrives after reset still owns a store that must close.
-for (const stage of steps) {
+for (const stage of new Set(steps)) {
   for (const reject of [false, true]) {
     const run = harness(stage);
     await run.begin(file, "yes");
@@ -623,7 +659,7 @@ for (const stage of steps) {
   }
 }
 
-for (const stage of [...opening, ...sealing]) {
+for (const stage of new Set([...opening, ...sealing])) {
   const run = harness();
   run.host.failure = stage;
   await run.begin();
@@ -1806,7 +1842,7 @@ for (const [which, change] of [
     comparison: { relation: "same", firstDifference: null, second: "unresolved" },
   });
   assert.equal(run.casts.length, 1);
-  assert.equal(run.events.filter((event) => event === "current").length, 2);
+  assert.equal(run.events.filter((event) => event === "current").length, 4);
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
 }
 

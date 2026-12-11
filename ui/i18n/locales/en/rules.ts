@@ -65,5 +65,7 @@ export const en = {
   amendContest: "Contest field",
   amendStyle: "Ballot style",
   amendPolicy: "Election policy",
+  amendDeadline: "Previous voting deadline: {before}. Revised deadline: {after}.",
+  unixSeconds: "{seconds} Unix seconds",
   amendCloses: "Voting deadline (Unix seconds)",
 } as const;
