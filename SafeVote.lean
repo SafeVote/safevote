@@ -17,6 +17,7 @@ import SafeVote.Reconcile.Selection
 import SafeVote.Reconcile.WitnessedSelection
 import SafeVote.Cbor
 import SafeVote.Cbor.Theorems
+import SafeVote.Cbor.Refusal
 import SafeVote.Cbor.Codec
 import SafeVote.Cbor.Examples
 import SafeVote.Cbor.Tool
