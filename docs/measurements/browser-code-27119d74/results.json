@@ -1,0 +1,896 @@
+{
+  "draftSha256": "1bac5bf0e8452650b1d4e4070aa226c003d47fbec38be536ad88d8a7310ec113",
+  "mapSha256": "3e4c0f98ebe51d1022901a5ba65cc9e397e58cfd07ba9c579b32e700c10fa2f5",
+  "platform": "Darwin",
+  "architecture": "arm64",
+  "browser": "Google Chrome for Testing 159.0.8154.6",
+  "browserSha256": "605805a90bbf1ed37d35929c086a829a7b4e67d4324032e813853de61d0b7170",
+  "playwrightVersion": "1.65.2",
+  "playwrightRevision": "1255",
+  "routedFunctions": 41,
+  "kernelRoots": [
+    "Hacl_Bignum4096_32_mod_exp_consttime_precomp",
+    "Hacl_Bignum4096_32_mul",
+    "Hacl_Bignum4096_32_mod_precomp"
+  ],
+  "kernelIndices": [
+    9794,
+    9795,
+    9796,
+    9799,
+    9800,
+    9801,
+    9802,
+    9803,
+    9805,
+    9806,
+    10318,
+    10320,
+    10322,
+    10326,
+    10328,
+    10340,
+    10342,
+    10343,
+    10351,
+    10358,
+    10374,
+    10375,
+    10378,
+    10383,
+    10384,
+    10390,
+    10392,
+    10407,
+    10410,
+    10412,
+    10413,
+    10421,
+    10422,
+    10423,
+    10424,
+    10425,
+    10426,
+    10427
+  ],
+  "kernelReachableImports": {
+    "10": "wasi_snapshot_preview1.proc_exit"
+  },
+  "kernelUnresolvedCallSitesByIndex": {
+    "10326": 1,
+    "10374": 8,
+    "10383": 2,
+    "10384": 2,
+    "10423": 1
+  },
+  "functions": [
+    {
+      "function": "lp_safevote___private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_liftedDraw___redArg",
+      "index": 1028,
+      "Liftoff": {
+        "instructionBytes": 556,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 732,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_proveLifted",
+      "index": 1030,
+      "Liftoff": {
+        "instructionBytes": 996,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1824,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_mapTR_loop___at___00__private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_buildPart_spec__0___redArg",
+      "index": 1031,
+      "Liftoff": {
+        "instructionBytes": 1076,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1928,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_mapTR_loop___at___00__private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_buildPart_spec__1",
+      "index": 1032,
+      "Liftoff": {
+        "instructionBytes": 1396,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2440,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_mapM_loop___at___00__private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_buildPart_spec__2",
+      "index": 1033,
+      "Liftoff": {
+        "instructionBytes": 3504,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 6412,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Format2_ContestProof_0__SafeVote_Format2_ContestProof_buildPart",
+      "index": 1034,
+      "Liftoff": {
+        "instructionBytes": 5872,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 10332,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Format2_ProofAssembly_0__SafeVote_Format2_ContestProof_encodeBranch",
+      "index": 1459,
+      "Liftoff": {
+        "instructionBytes": 776,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 840,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Format2_ProofAssembly_0__SafeVote_Format2_ContestProof_emit",
+      "index": 1460,
+      "Liftoff": {
+        "instructionBytes": 1492,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2392,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_foldl___at___00__private_SafeVote_Format2_ProofAssembly_0__SafeVote_Format2_ContestProof_sumC_spec__0",
+      "index": 1461,
+      "Liftoff": {
+        "instructionBytes": 1176,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2000,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_mapTR_loop___at___00SafeVote_Format2_ContestProof_proveFixed_spec__0",
+      "index": 1462,
+      "Liftoff": {
+        "instructionBytes": 916,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1524,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Format2_ContestProof_proveFixed",
+      "index": 1463,
+      "Liftoff": {
+        "instructionBytes": 1524,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2200,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Format2_SimulationScan_selectPair",
+      "index": 1575,
+      "Liftoff": {
+        "instructionBytes": 1224,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2272,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_List_mapTR_loop___at___00SafeVote_Format2_SimulationScan_scan_spec__0",
+      "index": 1578,
+      "Liftoff": {
+        "instructionBytes": 2000,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 3136,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Format2_SimulationScan_scan",
+      "index": 1579,
+      "Liftoff": {
+        "instructionBytes": 188,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 124,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Profile_Scalar256_0__SafeVote_Profile_Scalar256_selected___lam__0___boxed",
+      "index": 1897,
+      "Liftoff": {
+        "instructionBytes": 148,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 64,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Profile_Scalar256_0__SafeVote_Profile_Scalar256_selected",
+      "index": 1898,
+      "Liftoff": {
+        "instructionBytes": 444,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 428,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Profile_Scalar256_ofMark___redArg",
+      "index": 1909,
+      "Liftoff": {
+        "instructionBytes": 192,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 156,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote___private_SafeVote_Profile_ScalarMul_0__SafeVote_Profile_Scalar256_rounds",
+      "index": 1911,
+      "Liftoff": {
+        "instructionBytes": 1020,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1524,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Profile_Scalar256_mul",
+      "index": 1912,
+      "Liftoff": {
+        "instructionBytes": 1036,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2024,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "lp_safevote_SafeVote_Profile_Scalar256_selectEq",
+      "index": 1915,
+      "Liftoff": {
+        "instructionBytes": 152,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 124,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "safevote_power_bytes",
+      "index": 9786,
+      "Liftoff": {
+        "instructionBytes": 856,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1360,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "words",
+      "index": 9787,
+      "Liftoff": {
+        "instructionBytes": 900,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 792,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "power_words",
+      "index": 9788,
+      "Liftoff": {
+        "instructionBytes": 1520,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1120,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "take_result",
+      "index": 9789,
+      "Liftoff": {
+        "instructionBytes": 1236,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2552,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "clear_hacl_stack",
+      "index": 9790,
+      "Liftoff": {
+        "instructionBytes": 256,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 208,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__wrap_lp_safevote_SafeVote_Profile_Scalar256_power",
+      "index": 9791,
+      "Liftoff": {
+        "instructionBytes": 116,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 92,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__wrap_lp_safevote_SafeVote_Profile_Scalar256_powerProduct",
+      "index": 9792,
+      "Liftoff": {
+        "instructionBytes": 1876,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 4024,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__wrap_lean_nat_powmod",
+      "index": 9793,
+      "Liftoff": {
+        "instructionBytes": 2624,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 3264,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32",
+      "index": 9794,
+      "Liftoff": {
+        "instructionBytes": 7680,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 17872,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32",
+      "index": 9795,
+      "Liftoff": {
+        "instructionBytes": 4188,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 10608,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum_Multiplication_bn_sqr_u32",
+      "index": 9796,
+      "Liftoff": {
+        "instructionBytes": 3608,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 6136,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum_ModInvLimb_mod_inv_uint32",
+      "index": 9797,
+      "Liftoff": {
+        "instructionBytes": 300,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 416,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum4096_32_add_mod",
+      "index": 9798,
+      "Liftoff": {
+        "instructionBytes": 992,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1136,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum4096_32_mul",
+      "index": 9799,
+      "Liftoff": {
+        "instructionBytes": 304,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 240,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "FStar_UInt32_eq_mask",
+      "index": 9800,
+      "Liftoff": {
+        "instructionBytes": 112,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 48,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "areduction",
+      "index": 9801,
+      "Liftoff": {
+        "instructionBytes": 1336,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1464,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "reduction",
+      "index": 9802,
+      "Liftoff": {
+        "instructionBytes": 1320,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1448,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "exp_consttime_precomp",
+      "index": 9803,
+      "Liftoff": {
+        "instructionBytes": 19376,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 39616,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum4096_32_mont_ctx_init",
+      "index": 9804,
+      "Liftoff": {
+        "instructionBytes": 832,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1192,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum4096_32_mod_precomp",
+      "index": 9805,
+      "Liftoff": {
+        "instructionBytes": 704,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 600,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "Hacl_Bignum4096_32_mod_exp_consttime_precomp",
+      "index": 9806,
+      "Liftoff": {
+        "instructionBytes": 212,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 172,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__wasi_proc_exit",
+      "index": 10318,
+      "Liftoff": {
+        "instructionBytes": 168,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 168,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "abort",
+      "index": 10320,
+      "Liftoff": {
+        "instructionBytes": 64,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 28,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "_Exit",
+      "index": 10322,
+      "Liftoff": {
+        "instructionBytes": 100,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 168,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__funcs_on_exit",
+      "index": 10326,
+      "Liftoff": {
+        "instructionBytes": 632,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 536,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "exit",
+      "index": 10328,
+      "Liftoff": {
+        "instructionBytes": 152,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 184,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__lctrans",
+      "index": 10340,
+      "Liftoff": {
+        "instructionBytes": 116,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 144,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__mo_lookup",
+      "index": 10342,
+      "Liftoff": {
+        "instructionBytes": 2584,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1116,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__lctrans_impl",
+      "index": 10343,
+      "Liftoff": {
+        "instructionBytes": 200,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 144,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "frexp",
+      "index": 10351,
+      "Liftoff": {
+        "instructionBytes": 284,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 356,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "wcrtomb",
+      "index": 10358,
+      "Liftoff": {
+        "instructionBytes": 520,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 384,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__stdio_exit",
+      "index": 10374,
+      "Liftoff": {
+        "instructionBytes": 2424,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1888,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__towrite",
+      "index": 10375,
+      "Liftoff": {
+        "instructionBytes": 200,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 116,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "wctomb",
+      "index": 10378,
+      "Liftoff": {
+        "instructionBytes": 140,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 108,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__fwritex",
+      "index": 10383,
+      "Liftoff": {
+        "instructionBytes": 1280,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1096,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "fwrite",
+      "index": 10384,
+      "Liftoff": {
+        "instructionBytes": 1432,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1304,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "__ofl_lock",
+      "index": 10390,
+      "Liftoff": {
+        "instructionBytes": 76,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 40,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "printf",
+      "index": 10392,
+      "Liftoff": {
+        "instructionBytes": 200,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 168,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "memchr",
+      "index": 10407,
+      "Liftoff": {
+        "instructionBytes": 964,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 876,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "strcmp",
+      "index": 10410,
+      "Liftoff": {
+        "instructionBytes": 300,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 328,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "strerror",
+      "index": 10412,
+      "Liftoff": {
+        "instructionBytes": 240,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 216,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "strlen",
+      "index": 10413,
+      "Liftoff": {
+        "instructionBytes": 524,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 544,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "strnlen",
+      "index": 10421,
+      "Liftoff": {
+        "instructionBytes": 148,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 124,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "fputs",
+      "index": 10422,
+      "Liftoff": {
+        "instructionBytes": 208,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 136,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "vfprintf",
+      "index": 10423,
+      "Liftoff": {
+        "instructionBytes": 1032,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 792,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "printf_core",
+      "index": 10424,
+      "Liftoff": {
+        "instructionBytes": 30952,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 41664,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "pop_arg",
+      "index": 10425,
+      "Liftoff": {
+        "instructionBytes": 876,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 2296,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "pad",
+      "index": 10426,
+      "Liftoff": {
+        "instructionBytes": 672,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 1352,
+        "disassemblyRows": 0
+      }
+    },
+    {
+      "function": "long_double_not_supported",
+      "index": 10427,
+      "Liftoff": {
+        "instructionBytes": 128,
+        "disassemblyRows": 0
+      },
+      "TurboFan": {
+        "instructionBytes": 104,
+        "disassemblyRows": 0
+      }
+    }
+  ]
+}

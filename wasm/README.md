@@ -334,6 +334,8 @@ every proof branch. For each call, the linker map must show only the wrapper
 in the installed draft and only the Lean definition in the portable
 draft. The public verifier must omit both pairs.
 
+The [Chromium compiler measurement](../docs/measurements/browser-code-27119d74/README.md) follows these HACL* entry points through their direct Wasm calls and records the native code sizes reported by Liftoff and TurboFan.
+
 Before installing an HACL* draft, the [routing check](check-draft-routing.py)
 matches all body ranges to the fresh linker map. It disassembles the
 stripped module with the pinned SDK and checks the direct calls in 41
