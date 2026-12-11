@@ -186,6 +186,9 @@ def main(argv):
     for command in (initialize, advance, pause, check_register, distribute):
         command.add_argument("--register", required=True)
         command.add_argument("--reviewer", required=True)
+        command.add_argument("--pause-store", required=True)
+        if command is not initialize:
+            command.add_argument("--pause-id", required=True, help="independently retained pause ID")
     advance.add_argument("--next-digest", required=True, help="independently reviewed successor SHA-256")
     for command in (approve, distribute):
         command.add_argument("--output", required=True)
@@ -193,22 +196,24 @@ def main(argv):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             number, output = checked(args, Path(tmp))
+        if args.operation in ("advance", "pause", "check-register", "distribute"):
+            registers = args.register, args.reviewer, args.pause_store, args.pause_id
         if args.operation in ("compare", "pause"):
             if args.operation == "pause":
-                observer_register.pause(args.register, args.reviewer, json.loads(output))
+                observer_register.pause(*registers, json.loads(output))
             sys.stdout.buffer.write(output)
             return 0
         if args.operation == "initialize":
-            observer_register.initialize(args.register, args.reviewer, number, args.current_digest)
+            pause_id = observer_register.initialize(args.register, args.reviewer, args.pause_store,
+                                                    number, args.current_digest)
         elif args.operation == "check-register":
-            observer_register.check_current(args.register, args.reviewer, number, args.current_digest)
+            observer_register.check_current(*registers, number, args.current_digest)
         elif args.operation == "advance":
             if hashlib.sha256(output).hexdigest() != args.next_digest:
                 raise ValueError("unexpected successor")
-            observer_register.advance(args.register, args.reviewer, number,
-                                      args.prior_digest, args.next_digest)
+            observer_register.advance(*registers, number, args.prior_digest, args.next_digest)
         elif args.operation == "distribute":
-            observer_register.distribute(args.register, args.reviewer, number, args.output, output)
+            observer_register.distribute(*registers, number, args.output, output)
         elif args.operation == "approve":
             publish(args.output, output)
     except (OSError, ValueError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
@@ -220,6 +225,8 @@ def main(argv):
                   "check-register": "Register matches",
                   "check-copy": "Verified approval at"}[args.operation]
         print(f"{action} revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
+        if args.operation == "initialize":
+            print(f"Pause ID {pause_id}.")
     else:
         print(f"Checked distribution copy for revision {number}.")
     return 0

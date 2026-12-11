@@ -2,8 +2,9 @@
 
 An election office can check that its browser notice works with a signed
 record from the approved observer. To issue a handout through this tool,
-the office signs an approval and the reviewer and distributor keep
-[paired registers](#keep-a-local-review-register). The steps run offline.
+the office signs an approval. The reviewer and distributor keep
+[paired registers and a separate pause record](#keep-a-local-review-register).
+The steps run offline.
 Only the person approving the notice needs an office signing key. No step
 requires a voter assignment, saved ballot or receipt.
 
@@ -143,8 +144,8 @@ before continuing. An invalid file stops the comparison without a report.
 ## Check a signed copy without issuing it
 
 Use `check-copy` to verify an approval against independently obtained
-values. This read-only command cannot tell whether the registers agree
-or a reviewer has paused distribution. It accepts no output path.
+values. This read-only command checks neither the registers nor the
+pause record. It accepts no output path.
 
 The distributor obtains `CURRENT` and `DIGEST` directly from the trusted
 current register for this election and observer. Never take either from
@@ -170,27 +171,38 @@ observer keys signing the same witnessed history.
 
 ## Keep a local review register
 
-Use this rehearsal when a reviewer can keep a separate record of the
-office’s decisions. A reviewer’s pause then survives a restore of the
-distribution register, even when the approval digest stays the same.
+A recorded pause must survive a restore of **both** approval registers,
+even at the same revision and digest. For this rehearsal, set three new
+SQLite file paths in different private directories on one machine with
+SQLite 3.37 or later.
 
-Set `REGISTER` and `REVIEWER` to new SQLite files in **different private
-directories** on one machine with SQLite 3.37 or later. The reviewer
-must control the second file independently. Keep it out of distribution
-backups. Agree on both paths separately from the submitted files. The
-command runs as the owner of both directories. It cannot enforce separate
-custody or make either file immune to rollback.
+- `REGISTER` holds the distributor’s approval history.
+- `REVIEWER` holds the reviewer’s copy of that history.
+- `PAUSE_STORE` records an irreversible stop for that pair and the signed
+  first approval. Protect it independently of both register backups.
+
+Agree on all three paths independently of the submitted files. The
+command runs as the owner of all three directories. Separate directories
+let you rehearse different recovery procedures. They do not enforce
+separate custody or protect against someone controlling that account.
 
 For a new sequence only, authenticate the first signed approval and its
-digest independently. Initialize the pair once and keep both original
-files. Older single registers cannot be upgraded through this command.
+digest independently. Initialize all three files once. The command refuses
+existing files and cannot upgrade a register from an earlier rehearsal.
 
 ```sh
 python3 -IB scripts/observer_authorization.py initialize \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision 1 --current-digest "$ROOT_DIGEST" \
-  --authorization "$ROOT_FILE" --register "$REGISTER" --reviewer "$REVIEWER"
+  --authorization "$ROOT_FILE" --register "$REGISTER" --reviewer "$REVIEWER" \
+  --pause-store "$PAUSE_STORE"
 ```
+
+Save the 64 lowercase hexadecimal digits printed after `Pause ID` as
+`PAUSE_ID`. Keep this value in the reviewer’s trusted records outside both
+backups. Use the same ID across revisions, including observer key changes.
+It identifies the original pause record. It is separate from the approval
+fingerprint voters use.
 
 After reviewing a successor, set `REVIEWED_DIGEST` to the digest of the
 exact signed approval you chose. Use the prior you reviewed against.
@@ -200,26 +212,30 @@ python3 -IB scripts/observer_authorization.py advance \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" \
   --prior-digest "$PRIOR_DIGEST" --authorization "$PROPOSED" \
-  --next-digest "$REVIEWED_DIGEST" --register "$REGISTER" --reviewer "$REVIEWER"
+  --next-digest "$REVIEWED_DIGEST" --register "$REGISTER" --reviewer "$REVIEWER" \
+  --pause-store "$PAUSE_STORE" --pause-id "$PAUSE_ID"
 ```
 
 Only one update can succeed from a given prior. The two files record
 their roles, a shared random identifier and up to 4,096 approval digests
-in order. Keep the signed approvals and independently trusted pins too.
+in order. The command holds a live read lock on the original pause record
+until both updates commit. Keep the signed approvals and independently
+trusted pins too.
 
 ## Make a checked distribution copy
 
-Every `distribute` call requires **both** files, the independently
-confirmed current revision and digest, and a fresh output path. The command
-compares the complete approval histories and holds both read locks until
-it has written the exact signed approval.
+Every `distribute` call requires all three files, the original pause ID,
+the independently confirmed current revision and digest, and a fresh
+output path. The command compares the complete approval histories and
+checks the pause record again. It holds all three read locks until it has
+written the exact signed approval.
 
 ```sh
 python3 -IB scripts/observer_authorization.py distribute \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
   --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER" \
-  --output "$OUT/handout.json"
+  --pause-store "$PAUSE_STORE" --pause-id "$PAUSE_ID" --output "$OUT/handout.json"
 ```
 
 `handout.json` is a byte-for-byte copy of the verified `APPROVAL` file,
@@ -233,32 +249,50 @@ notice changes the fingerprint.
 
 ## Pause distribution and check recovery
 
-For a suspected conflict, stop handouts immediately. Run the `compare`
-example with `pause` in place of `compare` and add
-`--register "$REGISTER" --reviewer "$REVIEWER"`. A verified
-`signed-disagreement` or `same-statement` from any recorded prior
-permanently blocks advances and handouts from this pair. Preserve both
-originals. Identical approvals and invalid inputs leave both files unchanged.
+For a suspected conflict, stop handouts immediately. Use the same inputs
+as for `compare`, including the independently retained prior. Preserve
+both original approvals.
 
-Advances and pauses commit to the reviewer file first. Interruption
-between commits leaves distribution blocked. A missing reply can also
-follow two successful commits. To check agreement without issuing a
-handout, use the latest signed approval, revision and digest retained
-independently by the reviewer.
+```sh
+python3 -IB scripts/observer_authorization.py pause \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$OFFICE_PUBLIC" \
+  --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" --prior-digest "$PRIOR_DIGEST" \
+  --first "$KEY_A" "$NOTICE_A" "$BUNDLE_A" "$APPROVAL_A" \
+  --second "$KEY_B" "$NOTICE_B" "$BUNDLE_B" "$APPROVAL_B" \
+  --register "$REGISTER" --reviewer "$REVIEWER" \
+  --pause-store "$PAUSE_STORE" --pause-id "$PAUSE_ID"
+```
+
+A verified `signed-disagreement` or `same-statement` from a recorded
+prior permanently blocks advances and handouts from this pair. The stop
+commits first to the pause record, then to the reviewer’s register, then
+to the distributor’s. Identical approvals or invalid inputs leave all
+three files unchanged.
+
+If interrupted before the first commit, the stop may be lost. Keep
+distribution suspended even if a subsequent check succeeds. After the
+first commit the stop holds even if neither register changed. If only
+one register advanced, the mismatched histories also block distribution.
+A lost reply cannot tell you which commits succeeded.
+
+To check the three files without issuing a handout, supply the latest
+signed approval, revision and digest retained independently by the reviewer.
 
 ```sh
 python3 -IB scripts/observer_authorization.py check-register \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
   "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
-  --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER"
+  --authorization "$APPROVAL" --register "$REGISTER" --reviewer "$REVIEWER" \
+  --pause-store "$PAUSE_STORE" --pause-id "$PAUSE_ID"
 ```
 
 A match applies only at the time of the check. A missing, damaged,
 mismatched or paused file stops distribution. On any uncertainty
-keep distribution stopped. Never recreate a pair or restore the reviewer
-file to clear a pause. Losing the reviewer’s only committed pause or
-restoring both files together can hide a conflict.
-No local check can detect a withheld approval or recall an earlier handout.
+keep distribution stopped. Never recreate the files or restore the pause
+record to clear a stop. The pause ID cannot detect a rollback to the
+original unpaused record if the registers also lose the stop. The pause
+record does not track the latest approval revision. No local check can
+detect a withheld approval or recall an earlier handout.
 
 ## Keep delivery separate
 

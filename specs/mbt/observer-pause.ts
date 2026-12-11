@@ -1,0 +1,205 @@
+// Compare the three real durable commits with the observable part of observerPause.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { hash } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fieldsOf, item, parse } from "../../tests/helpers.ts";
+import { trace } from "./trace.ts";
+
+type Run = (args: string[], output?: string, message?: string) => string;
+
+export function replayPause(cwd: string, old: string[], current: string[], run: Run): void {
+  const read = (name: string) => readFileSync(join(cwd, name));
+  const digest = (name: string) => hash("sha256", read(name));
+  const root = digest("first");
+  const first = [
+    ...old,
+    "--current-revision",
+    "1",
+    "--authorization",
+    "first",
+    "--current-digest",
+    root,
+  ];
+  const prior = ["--prior-revision", "1", "--prior-authorization", "first", "--prior-digest", root];
+  const decision = {
+    firstSha256: digest("second"),
+    previousSha256: root,
+    result: "signed-disagreement",
+    revision: 2,
+    secondSha256: digest("fork"),
+  };
+  function initialize(file: string) {
+    const paths = [
+      "--register",
+      file,
+      "--reviewer",
+      join("independent", file),
+      "--pause-store",
+      join("authority", file),
+    ];
+    const reply = run(
+      ["initialize", ...first, ...paths],
+      file,
+      `Initialized register at revision 1 with SHA-256 ${root}.`,
+    );
+    const match = /Pause ID ([0-9a-f]{64})/.exec(reply);
+    assert(match);
+    return [...paths, "--pause-id", item(match, 1)];
+  }
+  const desk = "pause.sqlite";
+  const reviewer = join("independent", desk);
+  const authority = join("authority", desk);
+  const registers = initialize(desk);
+  initialize("foreign.sqlite"); // Same signed root, different register pair and authority.
+  const handout = ["distribute", ...first, ...registers];
+  const advance = [
+    "advance",
+    ...current,
+    ...prior,
+    "--authorization",
+    "second",
+    "--next-digest",
+    decision.firstSha256,
+    ...registers,
+  ];
+  const pause = [
+    "pause",
+    ...current.slice(0, 4),
+    item(current, 7),
+    ...prior,
+    "--first",
+    ...current.slice(4, 7),
+    "second",
+    "--second",
+    ...old.slice(4, 7),
+    "fork",
+    ...registers,
+  ];
+  const backup = [desk, reviewer, authority].map((name) => ({ name, bytes: read(name) }));
+
+  function stopped(name: string) {
+    const db = new DatabaseSync(join(cwd, name), { readOnly: true });
+    try {
+      const table = name === authority ? "observer_pause" : "observer_register";
+      const row = db.prepare("SELECT body,checksum FROM " + table + " WHERE id=1").get();
+      assert(row && row["body"] instanceof Uint8Array && row["checksum"] instanceof Uint8Array);
+      const body = Buffer.from(row["body"]);
+      assert.equal(hash("sha256", body), Buffer.from(row["checksum"]).toString("hex"));
+      const fields = fieldsOf(parse(body.toString()));
+      if (name === authority) assert.equal(fields["root"], root);
+      else assert.deepEqual(fields["history"], [root]);
+      const evidence = fields["pause"];
+      if (evidence === null) return false;
+      assert.deepEqual(evidence, decision);
+      return true;
+    } finally {
+      db.close();
+    }
+  }
+  const observe = (phase = "idle", event = "", evidence = "") => ({
+    phase,
+    event,
+    evidence,
+    authority: stopped(authority),
+    reviewer: stopped(reviewer),
+    desk: stopped(desk),
+  });
+  function restore(all = false) {
+    // Restore a whole stopped test copy, including the absence of a
+    // rollback journal. Leave the independent store untouched by default.
+    for (const { name, bytes } of backup) {
+      if (!all && name === authority) continue;
+      rmSync(join(cwd, name + "-journal"), { force: true });
+      writeFileSync(join(cwd, name), bytes);
+    }
+    return observe();
+  }
+  function interrupt(phase: "verified" | "filed" | "copied", status: number) {
+    const driver = join(import.meta.dirname, "..", "..", "tests", "observer-pause-crash.py");
+    const result = spawnSync("python3", ["-IB", driver, phase, ...pause], {
+      cwd,
+      encoding: "utf8",
+      timeout: 120000,
+      maxBuffer: 2048,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, status, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "");
+    return observe(phase);
+  }
+  const refuse = (args: string[]) => {
+    run(args);
+    return observe("idle", "refused");
+  };
+  const publish = (output: string) => {
+    run(handout, output, "Checked distribution copy for revision 1.");
+    return observe("idle", "handout", "current");
+  };
+
+  // Equal prefixes share measurements. The phases name the forced exits.
+  // Ghost history and a publisher's remembered answer are not stored fields.
+  function compare(name: string, actual: ReturnType<typeof observe>[]) {
+    const expected = trace(cwd, "observer-pause", "observerPause", name + "Test").map((state) => ({
+      phase: state["phase"],
+      event: state["event"],
+      evidence: state["evidence"],
+      authority: state["authority"],
+      reviewer: state["reviewer"],
+      desk: state["desk"],
+    }));
+    if (name === "cached") {
+      // Only the weakened model can reuse the successful preflight.
+      assert.deepEqual(item(expected, -1), {
+        ...item(actual, -1),
+        event: "handout",
+        evidence: "cached",
+      });
+      assert.equal(item(actual, -1).event, "refused");
+      assert.deepEqual(actual.slice(0, -1), expected.slice(0, -1));
+    } else assert.deepEqual(actual, expected, name);
+  }
+  const open = observe();
+  compare("active", [open, publish("active.json")]);
+  compare("missing", [
+    open,
+    refuse(handout.with(handout.indexOf(authority), "authority/missing.sqlite")),
+    refuse(advance.with(advance.indexOf(authority), "authority/foreign.sqlite")),
+  ]);
+  // Cross the other operation with each failure as well.
+  refuse(advance.with(advance.indexOf(authority), "authority/missing.sqlite"));
+  refuse(handout.with(handout.indexOf(authority), "authority/foreign.sqlite"));
+  const verified = interrupt("verified", 46);
+  compare("earlyCrash", [open, verified, observe(), publish("early.json")]);
+
+  assert.deepEqual(restore(true), open);
+  run(
+    ["check-register", ...first, ...registers],
+    undefined,
+    `Register matches revision 1 with SHA-256 ${root}.`,
+  );
+  const checked = observe();
+  const filed = interrupt("filed", 47);
+  const afterStop = [filed, observe(), refuse(handout)];
+  compare("interrupted", [open, verified, ...afterStop]);
+  for (const name of ["recheck", "cached"]) compare(name, [open, checked, verified, ...afterStop]);
+
+  assert.deepEqual(restore(true), open);
+  const copied = interrupt("copied", 48);
+  compare("betweenCopies", [open, verified, filed, copied, observe(), restore(), refuse(advance)]);
+
+  assert.deepEqual(restore(true), open);
+  run(pause, desk, JSON.stringify(decision));
+  const paused = [open, verified, filed, copied, observe()];
+  compare("restored", [...paused, restore(), refuse(handout), restore(), refuse(advance)]);
+  // Deliberately violate the independent-retention assumption. All original
+  // pins still match, so the real command can issue the old approval again.
+  compare("rollback", [...paused, restore(true), publish("rollback.json")]);
+  run(advance, desk, `Advanced register to revision 2 with SHA-256 ${decision.firstSha256}.`);
+  console.log(
+    "observer pause: nine Quint traces, three process exits and signed CLI checks passed",
+  );
+}

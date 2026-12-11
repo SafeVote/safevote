@@ -26,7 +26,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [observer-review.qnt](observer-review.qnt) | [Reviewing an observer notice](#can-a-reviewer-tell-which-observer-notice-is-current) across a key change or two signed successors | One authenticated root, one office and three revisions. The reviewer protects the register. No signature implementation or delivery guarantee. |
 | [observer-distribution.qnt](observer-distribution.qnt) | [Pausing distribution after a restore](#can-a-restored-register-hide-a-pause) | One authenticated successor and a separately retained reviewer register. Only paired operations are covered. |
-| [observer-pause.qnt](observer-pause.qnt) | Proposed [independent pause record](#what-if-both-registers-are-restored) | One pinned approval and register pair. An independent authority must retain and report a stop even if both files roll back. |
+| [observer-pause.qnt](observer-pause.qnt) | [Independent pause record](#what-if-both-registers-are-restored) | One pinned approval and register pair. An independent authority must retain and report a stop even if both files roll back. |
 | [roster-approval.qnt](roster-approval.qnt) | [Consuming a signed roster approval](#consuming-a-signed-roster-approval) at enrollment | Two callers, two possible commits and a current local journal. Staging, cryptography and device delivery are outside the model. |
 | [roster-binding.qnt](roster-binding.qnt) | [Closing enrollment for a poll](#when-is-enrollment-closed-for-a-poll) across a crash or restore | One spent claim, two candidate polls and up to two decisions. Paired restores assume a reviewer has retained the binding. |
 | [roster-enrollment.qnt](roster-enrollment.qnt) | [Releasing enrollment requests](#when-can-the-organizer-contact-the-devices) after two separate commits | One account, one registrar key and two approved scopes. The custodian stays current. Device delivery is outside the model. |
@@ -309,8 +309,8 @@ only possible histories are R and R followed by A. Each name stands for an
 exact signed approval. A verified conflict can pause either history without
 changing its latest digest.
 
-The reviewer commits an advance or pause first. A crash before the second
-commit leaves the distributor’s copy unchanged. A restart releases the locks
+In this model the reviewer updates its local copy first. A crash before the
+second commit leaves the distributor’s copy unchanged. A restart releases the locks
 and leaves the discrepancy in place. The model allows repeated restores of
 any earlier active distributor copy. It assumes both locks cover the check
 through publication. Missing files, damage, incorrect roles and a different
@@ -325,9 +325,10 @@ pair identifier are abstract check failures.
 Checking only the distributor can miss a pause at the very same revision.
 Even both checks can pass if all durable evidence rolls back. During the
 gap between commits that can mean losing just the reviewer’s new copy.
-The `distribute` command requires both registers. The separate `check-copy`
-command checks the supplied evidence without issuing a handout. The model
-cannot detect withheld approvals or decide how to resolve a conflict.
+The `distribute` command also requires the independent record below.
+The separate `check-copy` command checks the supplied evidence without
+issuing a handout. The model cannot detect withheld approvals or decide
+how to resolve a conflict.
 
 Run `node specs/check.ts observer-distribution` for eleven scenarios and
 simulation, then `node specs/check.ts verify observer-distribution` for
@@ -335,17 +336,16 @@ the exhaustive checks and both weaker rules.
 
 ### What if both registers are restored?
 
-The [current command](../docs/observer-notices.md#pause-distribution-and-check-recovery)
-uses two local files. An office signature still verifies after a pause at
-the same revision. The signed conflicting approvals can show why the
-reviewer stopped distribution, but either file can be withheld.
+An office signature still verifies after a pause at the same revision.
+The [pause model](observer-pause.qnt) assumes a separate authority outside
+both register backups. The [local rehearsal](../docs/observer-notices.md#pause-distribution-and-check-recovery)
+uses a third SQLite file pinned to the register pair and its original signed
+approval. That approval binds the election, office, observer and source.
 
-The [proposed model](observer-pause.qnt) assumes a separate authority
-outside both backups. Independently bind it to the election, office,
-observer, source and original register pair. Once a reviewer verifies a
-conflict, record the stop there **before** updating either local copy.
-Require a live check of that same authority under lock through each handout
-or approval to advance. Missing or wrong-scope evidence blocks both.
+The reviewer records a verified stop there **before** updating either
+register. Handout and advance require a fresh check of the pinned file
+under lock through publication or both register commits. Missing or
+wrong-scope evidence blocks both.
 `noUseAfterStop` requires both operations to remain blocked after the first
 durable stop, even after repeated restores.
 
@@ -353,8 +353,8 @@ A crash before that first commit can lose the decision (`beforeCommit`).
 A cached answer can predate a stop. Restoring the authority as well can
 make even a live check report the old state. The model fixes one valid
 signed approval and checks permission to advance only. It assumes reliable
-locking and authenticated answers, with no service or recovery policy
-implemented.
+locking and authenticated answers. Separate local directories alone cannot
+establish independent custody or recover a lost stop.
 
 Run `node specs/check.ts observer-pause` for nine scenarios and simulation,
 then `node specs/check.ts verify observer-pause` for the exhaustive checks.
@@ -1243,7 +1243,7 @@ node specs/check.ts verify append-ack    # explicit acknowledgment after interru
 node specs/check.ts verify displacement-approval # proposed one-time approval
 node specs/check.ts verify observer-review # signed successors and withheld approvals
 node specs/check.ts verify observer-distribution # paired registers, crashes and rollback
-node specs/check.ts verify observer-pause # proposed independent pause record
+node specs/check.ts verify observer-pause # independent pause record
 node specs/check.ts verify roster-binding # independent binding and restored enrollment logs
 node specs/check.ts verify roster-enrollment # independent and local enrollment commits
 node specs/check.ts verify roster-recovery # proposed registrar rotation and recovery
@@ -1294,6 +1294,19 @@ passes review under that envelope and fails under the first. The replay
 supplies the reviewer’s pins and uses paired registers for publication.
 Separate cases race two updates and check that a recorded pause survives
 reopening.
+
+The [pause replay](mbt/observer-pause.ts) runs with
+`node tests/test_observer_authorization.ts --pause-model`. It compares the
+three durable stop flags and command outcomes across 49 states in nine
+traces, sharing observations for common prefixes. A [test driver](../tests/observer-pause-crash.py)
+exits before the first commit, after the independent commit and after the
+reviewer’s commit. Fresh readers check the exact disagreement in each
+paused file. Restoring both registers still blocks distribution and advance.
+
+The model’s ghost history and cached answer stay symbolic. The real command
+rechecks after a successful preflight and refuses the handout allowed by
+`cachedTest`. A crash before the first commit or a rollback of all three
+files really does allow the original signed handout again.
 
 The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
 

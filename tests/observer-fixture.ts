@@ -138,7 +138,15 @@ export function observerHandout(
       cwd,
     });
     mkdirSync(join(cwd, "independent"), { mode: 0o700 });
-    const pair = ["--register", "register", "--reviewer", "independent/register"];
+    mkdirSync(join(cwd, "authority"), { mode: 0o700 });
+    const pair = [
+      "--register",
+      "register",
+      "--reviewer",
+      "independent/register",
+      "--pause-store",
+      "authority/stop",
+    ];
     function issue(value: ObserverFixture, prior?: Handout): Handout {
       const revision = prior ? 2 : 1;
       const file = `approved-${revision}.json`;
@@ -187,7 +195,6 @@ export function observerHandout(
         file,
         "--current-digest",
         digest,
-        ...pair,
       ];
       if (prior)
         run(
@@ -200,8 +207,13 @@ export function observerHandout(
           digest,
           ...pair,
         );
-      else run("initialize", ...current);
-      run("distribute", ...current, "--output", output);
+      else {
+        const initial = run("initialize", ...current, ...pair);
+        const id = /\nPause ID ([0-9a-f]{64})\.\n$/.exec(initial);
+        assert(id);
+        pair.push("--pause-id", item(id, 1));
+      }
+      run("distribute", ...current, ...pair, "--output", output);
       const handout = readFileSync(join(cwd, output));
       assert.deepEqual(handout, readFileSync(join(cwd, file)));
       return { handout, digest, revision };

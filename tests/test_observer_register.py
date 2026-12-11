@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import observer_pause
 import observer_register as store
 
 FIRST, SECOND = b"first approval\n", b"second approval\n"
@@ -33,76 +34,110 @@ class RegisterTests(unittest.TestCase):
         self.path = Path(folder.name) / "distribution.sqlite"
         self.reviewer = Path(folder.name) / "independent" / "review.sqlite"
         self.reviewer.parent.mkdir(mode=0o700)
-        self.pair = self.path, self.reviewer
+        self.authority = Path(folder.name) / "authority" / "pause.sqlite"
+        self.authority.parent.mkdir(mode=0o700)
+        self.files = self.path, self.reviewer, self.authority
         self.copy = self.path.with_name("copy")
-        store.initialize(*self.pair, 1, ROOT)
+        self.pin = store.initialize(*self.files, 1, ROOT)
+        self.registers = *self.files, self.pin
 
     def test_publish_exact_bytes(self):
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, self.copy, FIRST.rstrip())
+            store.distribute(*self.registers, 1, self.copy, FIRST.rstrip())
         self.assertFalse(self.copy.exists())
 
     def test_interrupted_update(self):
         # Stop just after SQLite executes the UPDATE, before commit.
-        result = subprocess.run([sys.executable, "-IB", __file__, "interrupt", *self.pair], timeout=15)
+        result = subprocess.run([sys.executable, "-IB", __file__, "interrupt", *self.registers], timeout=15)
         self.assertEqual(result.returncode, 47)
-        store.advance(*self.pair, 2, ROOT, NEXT)
-        store.distribute(*self.pair, 2, self.copy, SECOND)
+        store.advance(*self.registers, 2, ROOT, NEXT)
+        store.distribute(*self.registers, 2, self.copy, SECOND)
         self.assertEqual(self.copy.read_bytes(), SECOND)
 
     def test_interrupted_pause(self):
         # Lose the distribution commit after the reviewer committed the conflict.
-        result = subprocess.run([sys.executable, "-IB", __file__, "gap", *self.pair], timeout=15)
+        result = subprocess.run([sys.executable, "-IB", __file__, "gap", *self.registers], timeout=15)
         self.assertEqual(result.returncode, 49)
         self.assertIsNone(stored(self.path)["pause"])
         self.assertEqual(stored(self.reviewer)["pause"], CONFLICT)
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, self.copy, FIRST)
+            store.distribute(*self.registers, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
 
     def test_substitution(self):
         # Other valid reviewers of the same root are not this register's peer.
         other = self.reviewer.with_name("other.sqlite")
-        store.initialize(self.path.with_name("other.sqlite"), other, 1, ROOT)
+        store.initialize(self.path.with_name("other.sqlite"), other, self.authority.with_name("other.sqlite"), 1, ROOT)
         for left, right in ((self.path, other), (self.reviewer, self.path),
                             (self.path, self.path)):
             with self.assertRaises(ValueError):
-                store.distribute(left, right, 1, self.copy, FIRST)
+                store.distribute(left, right, self.authority, self.pin, 1, self.copy, FIRST)
         with closing(sqlite3.connect(self.reviewer)) as db, db:
             db.execute("UPDATE observer_register SET checksum=zeroblob(32)")
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, self.copy, FIRST)
+            store.distribute(*self.registers, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
+
+    def test_replaced_authority(self):
+        # Even an active replacement created for the very same pair and
+        # signed root, with its own valid pin, cannot rebind the mirrors.
+        other = self.authority.with_name("replacement.sqlite")
+        fresh = observer_pause.create(other, stored(self.path)["pair"], ROOT)
+        for authority, pin in ((other, fresh), (other, self.pin), (self.authority, fresh)):
+            with self.assertRaises(ValueError):
+                store.advance(self.path, self.reviewer, authority, pin, 2, ROOT, NEXT)
+            with self.assertRaises(ValueError):
+                store.distribute(self.path, self.reviewer, authority, pin, 1, self.copy, FIRST)
+        self.assertFalse(self.copy.exists())
+        store.check_current(*self.registers, 1, ROOT)
+
+    def assert_locked(self, database):
+        attempt = subprocess.run([sys.executable, "-IB", __file__, "race", database], timeout=15)
+        self.assertEqual(attempt.returncode, 48)
 
     def test_lock_through_publication(self):
         def competing_writer(*_):
-            for database in self.pair:
-                attempt = subprocess.run([sys.executable, "-IB", __file__, "race", database],
-                                         timeout=15)
-                self.assertEqual(attempt.returncode, 48)
+            for database in self.files:
+                self.assert_locked(database)
         with patch.object(store, "publish", competing_writer):
-            store.distribute(*self.pair, 1, self.copy, FIRST)
-        store.advance(*self.pair, 2, ROOT, NEXT)
+            store.distribute(*self.registers, 1, self.copy, FIRST)
+        store.advance(*self.registers, 2, ROOT, NEXT)
+
+    def test_lock_through_advance(self):
+        commits = []
+        def committed():
+            self.assert_locked(self.authority)
+            commits.append(True)
+
+        class Monitor(sqlite3.Connection):
+            def __exit__(self, *args):
+                changed = self.total_changes
+                super().__exit__(*args)
+                if changed:
+                    committed()
+
+        with patch.object(sqlite3, "connect", lambda *a, **kw: Monitor(*a, **kw)):
+            store.advance(*self.registers, 2, ROOT, NEXT)
+        self.assertEqual(len(commits), 2)
 
     def test_stale_or_damaged(self):
         backup = self.path.read_bytes()
-        store.advance(*self.pair, 2, ROOT, NEXT)
+        store.advance(*self.registers, 2, ROOT, NEXT)
         self.path.write_bytes(backup)
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 2, self.copy, SECOND)
+            store.distribute(*self.registers, 2, self.copy, SECOND)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE observer_register SET checksum=zeroblob(32)")
         with self.assertRaises(ValueError):
-            store.distribute(*self.pair, 1, self.copy, FIRST)
+            store.distribute(*self.registers, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["race"]:
         with closing(sqlite3.connect(sys.argv[2], timeout=0)) as writer:
-            writer.execute("UPDATE observer_register SET checksum=zeroblob(32)")
             try:
-                writer.commit()
+                writer.execute("BEGIN EXCLUSIVE")
             except sqlite3.OperationalError as error:
                 if "locked" in str(error):
                     sys.exit(48)
@@ -111,13 +146,15 @@ if __name__ == "__main__":
         class Interrupted(sqlite3.Connection):
             def execute(self, query, *args):
                 result = super().execute(query, *args)
-                if sys.argv[1] == "interrupt" and query.startswith("UPDATE observer_register"):
-                    os._exit(47)
+                if query.startswith("UPDATE observer_register"):
+                    self.mirror = True
+                    if sys.argv[1] == "interrupt":
+                        os._exit(47)
                 return result
 
             def __exit__(self, *args):
                 super().__exit__(*args)
-                if sys.argv[1] == "gap" and args[0] is None:
+                if sys.argv[1] == "gap" and args[0] is None and getattr(self, "mirror", False):
                     os._exit(49)
 
         with patch.object(sqlite3, "connect", lambda *a, **kw: Interrupted(*a, **kw)):

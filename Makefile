@@ -208,6 +208,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/guarded-tally.ts
 	node specs/mbt/management.ts
 	node tests/test_observer_authorization.ts --model
+	node tests/test_observer_authorization.ts --pause-model
 	node specs/mbt/roster-approval.ts
 	node specs/mbt/roster-recovery.ts
 	node specs/mbt/roster-binding.ts
@@ -244,6 +245,7 @@ retention-test: poll-cli
 	node tests/test_observer_history.ts
 	node tests/test_observer_authorization.ts
 	python3 -IB tests/test_observer_register.py
+	python3 -IB tests/test_observer_pause.py
 	node tests/test_reservation_custody.ts
 	node tests/test_sqlite_custody.ts
 	node tests/test_close_binding.ts

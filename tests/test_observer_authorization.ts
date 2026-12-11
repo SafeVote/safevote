@@ -73,6 +73,8 @@ function run(args: string[], output = "refused", message?: string) {
   const writes = creates || changesRegister || args[0] === "initialize";
   const outputs = [output];
   if (writes && !creates) outputs.push(item(args, args.indexOf("--reviewer") + 1));
+  if (args[0] === "initialize" || args[0] === "pause")
+    outputs.push(item(args, args.indexOf("--pause-store") + 1));
   const destination = creates ? ["--output", output] : [];
   const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
@@ -84,7 +86,11 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.status, message ? 0 : 1, args.join(" "));
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
-    assert.equal(reply.stdout, message.replace("DIGEST", () => digest(output)) + "\n");
+    const expected = message.replace("DIGEST", () => digest(output)) + "\n";
+    if (args[0] === "initialize") {
+      assert(reply.stdout.startsWith(expected));
+      assert.match(reply.stdout.slice(expected.length), /^Pause ID [0-9a-f]{64}\.\n$/);
+    } else assert.equal(reply.stdout, expected);
     if (args[0] === "distribute") {
       assert.deepEqual(read(output), read(item(args, args.indexOf("--authorization") + 1)));
       assert.equal(digest(output), item(args, args.indexOf("--current-digest") + 1));
@@ -190,17 +196,31 @@ function race(args: string[]) {
   });
 }
 
-function pair(file: string) {
-  return ["--reviewer", join("independent", file), "--register", file];
+function registerFiles(file: string) {
+  return [
+    "--pause-store",
+    join("authority", file),
+    "--reviewer",
+    join("independent", file),
+    "--register",
+    file,
+  ];
+}
+
+function initialize(old: string[], file: string) {
+  const paths = registerFiles(file);
+  const reply = run(
+    ["initialize", ...distribute(old, "1", "first").slice(1), ...paths],
+    file,
+    `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
+  );
+  const match = /Pause ID ([0-9a-f]{64})/.exec(reply);
+  assert(match);
+  return ["--pause-id", item(match, 1), ...paths];
 }
 
 function retainedPair(old: string[], current: string[], path: string, throughThird = false) {
-  const pairArgs = pair(path);
-  run(
-    ["initialize", ...distribute(old, "1", "first").slice(1), ...pairArgs],
-    path,
-    `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
-  );
+  const pairArgs = initialize(old, path);
   const retain = (prior: string, from: string, name: string) => {
     run(
       [
@@ -221,19 +241,23 @@ function retainedPair(old: string[], current: string[], path: string, throughThi
 
 async function checkRegister(old: string[], current: string[]) {
   const path = "distribution.sqlite";
-  const register = pair(path);
-  const initial = ["initialize", ...distribute(old, "1", "first").slice(1), ...register];
+  const original = distribute(old, "1", "first");
+  run([...original, "--pause-id", "0".repeat(64), ...registerFiles(path)]);
+  const register = initialize(old, path);
+  run(["initialize", ...original.slice(1), ...registerFiles(path)]);
   const prior = previous("1", "first");
-  const advance = (files: string[], name: string, expected = digest(name), destination = path) => [
+  const advance = (
+    files: string[],
+    name: string,
+    expected = digest(name),
+    destination = register,
+  ) => [
     "advance",
     ...review(files, prior, name).slice(1),
     "--next-digest",
     expected,
-    ...pair(destination),
+    ...destination,
   ];
-  run([...distribute(old, "1", "first"), ...register]);
-  run(initial, path, `Initialized register at revision 1 with SHA-256 ${digest("first")}.`);
-  run(initial);
   run(
     [...distribute(old, "1", "first"), ...register],
     "first-copy",
@@ -260,7 +284,7 @@ async function checkRegister(old: string[], current: string[]) {
   run(check, undefined, `Register matches revision 2 with SHA-256 ${digest(winner)}.`);
   run(check.with(check.length - 1, "before.sqlite"));
   run(check.with(2, "0".repeat(64))); // Wrong election, same approval and register.
-  run(initial.with(0, "check-register")); // Reviewer behind the register.
+  run([...original.with(0, "check-register"), ...register]); // Reviewer behind the register.
   run([...distribute(inputs(loser), "2", loser).with(0, "check-register"), ...register]);
   run([...distribute(inputs(loser), "2", loser), ...register]);
   run(advance(inputs(loser), loser));
@@ -279,10 +303,20 @@ async function checkRegister(old: string[], current: string[]) {
   usageRefusal([...approved, "--register", path]);
   usageRefusal([...approved, "--reviewer", join("independent", path)]);
   usageRefusal(approved.with(0, "check-copy"));
-  run([...approved, "--register", path, "--reviewer", "independent/missing"]);
+  usageRefusal([...approved, ...registerFiles(path)]); // No independent ID.
+  usageRefusal([...approved, ...register.slice(0, 2), ...register.slice(4)]); // No live store.
   save("independent/corrupt", "damaged");
-  run([...approved, "--register", path, "--reviewer", "independent/corrupt"]);
+  save("authority/corrupt", "damaged");
+  for (const option of ["--reviewer", "--pause-store"]) {
+    const index = handout.indexOf(option) + 1;
+    const dir = option === "--reviewer" ? "independent" : "authority";
+    run(handout.with(index, join(dir, "missing")));
+    run(handout.with(index, join(dir, "corrupt")));
+  }
+  run(handout.with(handout.indexOf("--pause-id") + 1, "0".repeat(64)));
   const beforePause = read(path);
+  const reviewer = join("independent", path);
+  const beforeReview = read(reviewer);
   run(handout, "winner-copy", "Checked distribution copy for revision 2.");
   assert.notEqual(digest("winner-copy"), digest("first-copy"));
   run(
@@ -309,6 +343,10 @@ async function checkRegister(old: string[], current: string[]) {
   writeFileSync(join(cwd, path), beforePause);
   run(handout);
   run(check);
+  // Even rolling back both matching mirrors cannot erase the independent stop.
+  writeFileSync(join(cwd, reviewer), beforeReview);
+  run(handout);
+  run(check);
   run(approve(current, "2", "office", winner), "next", "Approved revision 3 with SHA-256 DIGEST.");
   run([
     "advance",
@@ -320,13 +358,9 @@ async function checkRegister(old: string[], current: string[]) {
 
   // A second register latches a different encoding of the same decision too.
   const other = "paused.sqlite";
+  const alternative = initialize(old, other);
   run(
-    [...initial.slice(0, initial.length - register.length), ...pair(other)],
-    other,
-    `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
-  );
-  run(
-    [...pause, ...candidate(current, "resigned"), ...pair(other)],
+    [...pause, ...candidate(current, "resigned"), ...alternative],
     other,
     canonical({
       result: "same-statement",
@@ -336,7 +370,7 @@ async function checkRegister(old: string[], current: string[]) {
       secondSha256: digest("resigned"),
     }).trimEnd(),
   );
-  run(advance(current, "second", digest("second"), other));
+  run(advance(current, "second", digest("second"), alternative));
 }
 
 async function exercise() {
@@ -376,6 +410,12 @@ async function exercise() {
   assert.notEqual(digest("second"), digest("resigned"));
 
   mkdirSync(join(cwd, "independent"), { mode: 0o700 });
+  mkdirSync(join(cwd, "authority"), { mode: 0o700 });
+  if (process.argv[2] === "--pause-model") {
+    const { replayPause } = await import("../specs/mbt/observer-pause.ts");
+    replayPause(cwd, old, current, run);
+    return;
+  }
   const registered = retainedPair(old, current, "at-second.sqlite");
   if (process.argv[2] === "--model") {
     await checkRegister(old, current);

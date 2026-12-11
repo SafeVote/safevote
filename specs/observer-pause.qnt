@@ -1,4 +1,4 @@
-// Proposal only. One authenticated election, office, observer and source,
+// Local rehearsal. One authenticated election, office, observer and source,
 // one registered pair and one independently pinned approval. Its signatures
 // and digest still verify after a pause. The extra authority is outside
 // both local backups. It never accepts a request to clear a recorded pause.
