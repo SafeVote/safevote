@@ -67,6 +67,8 @@ class ChangeTests(unittest.TestCase):
             return result.stdout if command == "statement" else result.stdout.strip()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(error, result.stderr)
+        self.assertNotIn("private-fixture-setting", result.stderr)
+        self.assertNotIn("private-effective.cfg", result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_reconstruct_in_another_checkout(self):
@@ -133,12 +135,15 @@ class ChangeTests(unittest.TestCase):
         self.fixture()
         self.git("tag", "poll-1")
         digest = self.cli("create")
+        self.configuration = self.root / "private-effective.cfg"
+        self.configuration.write_bytes(b"private-fixture-setting=true\r\n")
         self.inputs = dict(tag="poll-1", definition="1" * 64, election="2" * 64,
                            inventory_sha256="3" * 64, manifest_sha256="4" * 64,
-                           configuration_sha256="5" * 64)
+                           configuration_sha256=hashlib.sha256(self.configuration.read_bytes()).hexdigest())
         self.baseline = self.root / "baseline.json"
         self.baseline.write_bytes(canonical(self.inputs))
-        self.names = ["--baseline", self.baseline, "--authority-identity", "alice",
+        self.names = ["--baseline", self.baseline, "--configuration", self.configuration,
+                      "--authority-identity", "alice",
                       "--reviewer-identity", "bob"]
         self.statement = self.cli("statement", *self.names).encode("ascii")
         self.assertEqual(self.statement, canonical(dict(
@@ -170,7 +175,7 @@ class ChangeTests(unittest.TestCase):
         for field in self.inputs.keys() - {"tag"}:
             with self.subTest(field=field):
                 self.baseline.write_bytes(canonical({**self.inputs, field: "a" * 64}))
-                self.verify("failed to verify")
+                self.verify("digest mismatch" if field == "configuration_sha256" else "failed to verify")
         self.baseline.write_bytes(canonical(self.inputs))
         self.git("tag", "-f", "poll-1", self.base)
         self.verify("does not identify")
@@ -189,6 +194,53 @@ class ChangeTests(unittest.TestCase):
         self.record.unlink()
         self.cli("create")
         self.verify("failed to verify")
+
+    def test_effective_configuration(self):
+        self.review_fixture()
+        original = self.configuration.read_bytes()
+        # Even a newline conversion changes the independently held commitment.
+        changed = original.replace(b"\r\n", b"\n")
+        self.configuration.write_bytes(changed)
+        self.cli("statement", *self.names, error="configuration digest mismatch")
+        self.verify("configuration digest mismatch")
+        # Updating both inputs cannot give the old signatures new meaning.
+        self.baseline.write_bytes(canonical(dict(
+            self.inputs, configuration_sha256=hashlib.sha256(changed).hexdigest())))
+        self.verify("failed to verify")
+        self.configuration.unlink()
+        self.verify("invalid effective configuration")
+        self.cli("statement", *self.names, error="invalid effective configuration")
+        for data in (b"", b"x" * (1024 * 1024 + 1)):
+            self.configuration.write_bytes(data)
+            self.baseline.write_bytes(canonical(dict(
+                self.inputs, configuration_sha256=hashlib.sha256(data).hexdigest())))
+            self.cli("statement", *self.names, error="invalid effective configuration")
+        self.configuration.unlink()
+        self.baseline.write_bytes(canonical(self.inputs))
+        inside = self.repo / "private-effective.cfg"
+        inside.write_bytes(original)
+        self.configuration.symlink_to(inside)
+        self.verify("invalid effective configuration")
+        self.configuration.unlink()
+        os.link(inside, self.configuration)
+        self.verify("invalid effective configuration")
+        self.configuration.unlink()
+        self.names[3] = inside
+        self.verify("invalid effective configuration")
+        self.names[3] = self.root
+        self.verify("invalid effective configuration")
+
+    def test_exact_configuration_limit(self):
+        self.review_fixture()
+        data = b"\x00\xff" * (512 * 1024)
+        self.configuration.write_bytes(data)
+        self.inputs["configuration_sha256"] = hashlib.sha256(data).hexdigest()
+        self.baseline.write_bytes(canonical(self.inputs))
+        self.statement = self.cli("statement", *self.names).encode("ascii")
+        self.assertEqual(json.loads(self.statement)["baseline"], self.inputs)
+        for role, name in (("authority", "alice"), ("reviewer", "bob")):
+            self.sign(role, self.root / name, self.root / (role + ".sig"))
+        self.assertEqual(self.verify(), hashlib.sha256(self.statement).hexdigest())
 
     def test_review_role_and_key_separation(self):
         self.review_fixture()

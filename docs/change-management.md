@@ -63,13 +63,18 @@ Prepare `$REVIEW/baseline.json` outside the checkout from independently checked 
 }
 ```
 
-The tag must exist locally and point to the candidate. Include infrastructure, migration versions and effective feature flags in a reproducible configuration record, keeping secrets out of it. Hash its exact bytes and keep the record. Each examiner must obtain the expected identities and policies independently of the candidate. Use a trusted copy of the review tool and a checkout containing both commits and the tag.
+Save the effective configuration as `$REVIEW/effective-config` outside the checkout. Include the infrastructure settings, migration versions and resolved feature flags. Keep secrets out of the file. Use a regular file with no hard links or symbolic link at the filename, from 1 byte through 1 MiB (1,048,576 bytes). Keep it stable during each check.
+
+Obtain the expected `configuration_sha256` independently from the reviewed configuration. Both commands hash the supplied file byte for byte, including line endings, and compare it with that digest. At verification, supply the actual configuration prepared for installation. Reusing an earlier copy would only check the earlier settings. Neither the file path nor its contents appear in the signed statement.
+
+The tag must exist locally and point to the candidate. Each examiner must obtain the expected identities and policies independently of the candidate. Use a trusted copy of the review tool and a checkout containing both commits and the tag.
 
 Create the unsigned statement for the two roles. Use the election authority’s principal for `AUTHORITY` and the independent reviewer’s principal for `REVIEWER`.
 
 ```sh
 python3 -IB scripts/kit_change.py statement "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+  --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   > "$REVIEW/statement.json"
 ```
@@ -88,14 +93,15 @@ Use separate, independently provisioned OpenSSH allowed-signers files for the tw
 ```sh
 python3 -IB scripts/kit_change.py verify-reviews "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+  --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
   --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig"
 ```
 
-Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, a changed configuration or manifest digest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
+Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, changed configuration bytes, an altered manifest digest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
 
-This check establishes which proposal those keys reviewed. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
+This check establishes which proposal those keys reviewed and whether the supplied configuration file matches. It cannot discover omitted settings or observe the running service. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
 
 ## Proposed approval and release freeze
 

@@ -2,8 +2,10 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -13,6 +15,7 @@ from kit_attest import signature_key
 
 MAX_DETAILS = 64 * 1024
 MAX_REQUEST = 8 * 1024 * 1024
+MAX_CONFIGURATION = 1024 * 1024
 
 
 def _canonical(value):
@@ -138,6 +141,26 @@ def request(base, candidate, details):
     return data
 
 
+def _check_configuration(root, path, expected):
+    # Hash the exact effective bytes. Neither the path nor the contents belong
+    # in a review statement or diagnostic. Reject aliases into the checkout.
+    try:
+        file = _external(root, path)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(file, flags), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                    not 0 < info.st_size <= MAX_CONFIGURATION):
+                raise ValueError
+            data = stream.read(MAX_CONFIGURATION + 1)
+            if len(data) != info.st_size:
+                raise ValueError
+    except (OSError, RuntimeError, ValueError):
+        raise ValueError("invalid effective configuration file") from None
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("effective configuration digest mismatch")
+
+
 def _review_statement(args, root, data):
     # Independently supplied commitments, never read from either signature.
     raw = _read(_external(root, args.baseline), MAX_DETAILS)
@@ -148,6 +171,7 @@ def _review_statement(args, root, data):
             any(not isinstance(baseline[k], str) or not re.fullmatch("[0-9a-f]{64}", baseline[k])
                 for k in digests)):
         raise ValueError("expected a release tag, both pins and three SHA-256 digests")
+    _check_configuration(root, args.configuration, baseline["configuration_sha256"])
     tag = baseline["tag"]
     if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", tag):
         raise ValueError("invalid release tag")
@@ -194,6 +218,8 @@ def main():
         cmd.add_argument("record", type=Path, help="change request JSON")
         if name in ("statement", "verify-reviews"):
             cmd.add_argument("--baseline", type=Path, required=True, help="expected release inputs")
+            cmd.add_argument("--configuration", type=Path, required=True,
+                             help="effective configuration file outside the checkout (1 byte to 1 MiB)")
             for role in ("authority", "reviewer"):
                 cmd.add_argument(f"--{role}-identity", required=True)
                 if name == "verify-reviews":
