@@ -45,6 +45,34 @@ To build from a separately retained Maven copy, run `python3 -IB scripts/android
 
 Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
 
+### Check cancellation and app switching in iOS Simulator
+
+On an Apple silicon Mac with Xcode, choose a matching installed iPhone type
+and iOS runtime. Substitute their identifiers in this example.
+
+```sh
+make wasm-practice
+xcrun simctl list devicetypes
+xcrun simctl list runtimes
+python3 -IB tests/check_ios_desk.py \
+  --device-type com.apple.CoreSimulator.SimDeviceType.iPhone-17e \
+  --runtime com.apple.CoreSimulator.SimRuntime.iOS-27-0
+```
+
+The [runner](../tests/check_ios_desk.py) creates a temporary simulator,
+installs a test app and deletes the simulator afterward. Set `SIMCTL` to
+the matching executable if you run it outside Xcode’s default toolchain.
+The [test app](../tests/IOSDeskTest.swift) uses the same WebView controller,
+offline rules and bundled page as SafeVote Desk. It cancels a preparation
+with a live worker, reviews a new answer, switches to Settings and returns.
+It checks that the page removed the review and called worker termination
+while hidden. The same app and page must then show an unmarked ballot with
+review disabled. A reload fails the check.
+
+Only the test app drives the page controls and tracks worker lifetimes.
+It does not inspect messages or save screenshots. Check touch targets,
+app-switcher previews and memory use separately on physical devices.
+
 ### Check the Android review on a test device
 
 Use an unlocked test device or emulator with an authorized ADB connection
