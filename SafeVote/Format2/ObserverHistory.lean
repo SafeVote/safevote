@@ -67,19 +67,28 @@ def read (input : Bytes) : Check Input := do
   let some obs := metadata envelope | throw "observer.attestation"
   return ⟨input.extract 0 32, envelope, obs, input.extract (40 + n) input.size⟩
 
-private def encode (fields : List (String × Json)) : Bytes :=
+def encode (fields : List (String × Json)) : Bytes :=
   ((Json.mkObj fields).compress ++ "\n").toUTF8
 
-/-- The same sorted ASCII fields serve both encodings. Hash the actual
-    history only once. The signature belongs only to the outer envelope. -/
-def canonical (pin code : Digest) (req : Input) (head : Log.Checkpoint) : Bytes × Bytes :=
+/-- Include the platform's detached signature in the canonical signed handout. -/
+def envelope (fields : List (String × Json)) (armor : String) : Bytes :=
+  encode (("signature", toJson armor) :: fields)
+
+/-- Both producing and reading an attestation use exactly these signed fields. -/
+def statementFields (pin code : Digest) (identity source collected : String)
+    (history : Bytes) (head : Log.Checkpoint) : List (String × Json) :=
   let hex := fun b => toJson (Hash.Sha256.Hex.encode b)
-  let fields := [("bytes", toJson req.history.size), ("collectedAt", toJson req.observer.collected),
+  [("bytes", toJson history.size), ("collectedAt", toJson collected),
     ("definition", hex pin.val), ("election", hex code.val),
-    ("format", toJson "safevote-observer-history-v1"), ("identity", toJson req.observer.identity),
-    ("mode", toJson "test"), ("root", hex head.root), ("sha256", hex (sha req.history)),
-    ("size", toJson head.size), ("source", toJson req.observer.source)]
-  (encode fields, encode (("signature", toJson req.observer.armor) :: fields))
+    ("format", toJson "safevote-observer-history-v1"), ("identity", toJson identity),
+    ("mode", toJson "test"), ("root", hex head.root), ("sha256", hex (sha history)),
+    ("size", toJson head.size), ("source", toJson source)]
+
+/-- The signature belongs only to the outer envelope. -/
+def canonical (pin code : Digest) (req : Input) (head : Log.Checkpoint) : Bytes × Bytes :=
+  let fields := statementFields pin code req.observer.identity req.observer.source
+    req.observer.collected req.history head
+  (encode fields, envelope fields req.observer.armor)
 
 structure Evidence where
   pin : Digest

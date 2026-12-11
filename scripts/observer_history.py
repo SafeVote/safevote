@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Authenticate an observer's exact test history separately from its election signatures."""
 import base64
-from datetime import datetime
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +12,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from kit_attest import _json, _read, _ssh, signature_key
+from kit_attest import _read, _ssh, signature_key
 
 NAMESPACE = "safevote-observer-history-v1"
 VERIFIER = HERE.parent / ".lake/build/bin/safevote"
@@ -56,32 +54,19 @@ def publish(output, data):
         os.close(directory)
 
 
-def checked_head(pin, code, history):
-    # This bounded reply uses AdmissionReport.verify without returning trackers.
+def core(operation, args, fields, limit):
+    packet = b"".join(len(data).to_bytes(4, "big") + data for data in fields)
     reply = subprocess.run(
-        [VERIFIER, "verify-window", "test", pin, code], input=history, env={},
+        [VERIFIER, "observer-handoff", operation, *args], input=packet, env={},
         capture_output=True, timeout=120, check=True,
     )
-    if reply.stderr or len(reply.stdout) > 512:
+    if reply.stderr or not 0 < len(reply.stdout) <= limit:
         raise ValueError("unexpected verifier output")
-    head = json.loads(reply.stdout)
-    if (not isinstance(head, dict) or set(head) != {"size", "root", "window"}
-            or type(head["size"]) is not int or not 1 <= head["size"] <= 256
-            or not isinstance(head["root"], str) or not DIGEST.fullmatch(head["root"])):
-        raise ValueError("invalid checkpoint")
-    return head["size"], head["root"]
+    return reply.stdout
 
 
-def check_observer(identity, source):
-    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", identity)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", source)):
-        raise ValueError("invalid observer")
-
-
-def observer_code(identity, source, public_key):
-    """Use a single independently supplied OpenSSH public key, ignoring its comment."""
-    check_observer(identity, source)
-    raw = _read(regular(public_key), MAX_PUBLIC_KEY)
+def public_bytes(raw):
+    """Read the platform's Ed25519 public key, ignoring its comment."""
     match = re.fullmatch(
         rb"ssh-ed25519[ \t]+([A-Za-z0-9+/]{68})(?:[ \t]+[^\x00-\x1f\x7f]*)?\r?\n?", raw)
     if not match:
@@ -90,30 +75,41 @@ def observer_code(identity, source, public_key):
     # Two SSH strings: algorithm name, then the 32 public key bytes.
     if blob[:-32] != b"\0\0\0\x0bssh-ed25519\0\0\0\x20":
         raise ValueError("invalid Ed25519 public key")
-    scope = b"\0".join(field.encode("ascii") for field in (NAMESPACE, identity, source))
-    return hashlib.sha256(scope + b"\0" + blob[-32:]).hexdigest()
+    return blob[-32:]
+
+
+def trust(identity, source, key):
+    code = core("code", [], [identity.encode("ascii"), source.encode("ascii"), key], 64)
+    if not DIGEST.fullmatch(code.decode("ascii")):
+        raise ValueError("unexpected observer code")
+    return code.decode("ascii")
+
+
+def observer_code(identity, source, public_key):
+    return trust(identity, source, public_bytes(_read(regular(public_key), MAX_PUBLIC_KEY)))
+
+
+def notice(pin, code, identity, source, public_key):
+    key = public_bytes(_read(regular(public_key), MAX_PUBLIC_KEY))
+    return core("notice", ["test", pin, code],
+                [identity.encode("ascii"), source.encode("ascii"), key], 1024)
 
 
 def notice_fields(pin, code, identity, source, public_key):
-    """Derive the notice only from the election office's trusted inputs."""
-    if not DIGEST.fullmatch(pin) or not DIGEST.fullmatch(code):
-        raise ValueError("invalid expected scope")
-    return dict(format="safevote-observer-notice-v1", mode="test", definition=pin,
-                election=code, identity=identity, source=source,
-                observerCode=observer_code(identity, source, public_key))
+    return json.loads(notice(pin, code, identity, source, public_key))
 
 
 def check_notice(pin, code, identity, source, public_key, notice_path, bundle_path):
     """Check a distribution copy and a signed sample without writing either."""
-    expected = notice_fields(pin, code, identity, source, public_key)
-    if _read(regular(notice_path), 1024) != _json(expected):
+    expected = notice(pin, code, identity, source, public_key)
+    if _read(regular(notice_path), 1024) != expected:
         raise ValueError("unexpected notice")
     bundle = _read(regular(bundle_path), 8 + MAX_ATTESTATION + MAX_HISTORY)
     # Lean checks the signed labels and actual signer against this independent
     # code, and the signed history against both election pins.
     reply = subprocess.run(
         [VERIFIER, "verify-observer-history", "test", pin, code],
-        input=bytes.fromhex(expected["observerCode"]) + bundle, env={},
+        input=bytes.fromhex(json.loads(expected)["observerCode"]) + bundle, env={},
         capture_output=True, timeout=120, check=True,
     )
     if reply.stderr or reply.stdout != b'{"check":"authenticated"}\n':
@@ -121,11 +117,11 @@ def check_notice(pin, code, identity, source, public_key, notice_path, bundle_pa
 
 
 def handoff(operation, pin, code, identity, source, allowed_signers, history_path, *args):
-    check_observer(identity, source)
     if not DIGEST.fullmatch(pin) or not DIGEST.fullmatch(code):
         raise ValueError("invalid expected scope")
     policy = regular(allowed_signers)
     history = _read(regular(history_path), MAX_HISTORY)
+    raw = b""
     if operation == "sign":
         collected, key, output = args
     else:
@@ -137,29 +133,27 @@ def handoff(operation, pin, code, identity, source, allowed_signers, history_pat
         collected = record.get("collectedAt")
         signature = record["signature"]
 
-    # This is the observer's claim, never a freshness check or a clock input.
-    if not isinstance(collected, str) or not re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", collected):
+    if not isinstance(collected, str):
         raise ValueError("invalid UTC time")
-    datetime.strptime(collected, "%Y-%m-%dT%H:%M:%SZ")
-    size, root = checked_head(pin, code, history)
-    statement = dict(format=NAMESPACE, mode="test", definition=pin, election=code,
-                     identity=identity, source=source, collectedAt=collected, size=size,
-                     root=root, bytes=len(history), sha256=hashlib.sha256(history).hexdigest())
-    message = _json(statement)
+    scope = ["test", pin, code]
+    message = core("prepare", scope,
+                   [identity.encode("ascii"), source.encode("ascii"), collected.encode("ascii"),
+                    history], 2048)
     if operation == "sign":
         signature = _ssh("sign", message, "-f", regular(key), namespace=NAMESPACE).decode("ascii")
-    envelope = _json(dict(statement, signature=signature))
-    # Rebuild from the caller's trusted scope and the exact bytes Lean checked.
-    # This also excludes extra fields, duplicate keys and alternative encodings.
-    if operation != "sign" and raw != envelope:
-        raise ValueError("unexpected statement")
-    signature_key(message, signature, namespace=NAMESPACE, identity=identity, policy=policy)
-    if operation == "bundle":
-        # Publish the exact verified snapshots, without reopening either input.
-        publish(output, b"SVJ1" + len(raw).to_bytes(4, "big") + raw + history)
-    else:
-        publish(output, envelope if operation == "sign" else history)
+    # OpenSSH enforces the local policy and returns the key that satisfied it.
+    public = signature_key(message, signature, namespace=NAMESPACE, identity=identity, policy=policy)
+    pinned = bytes.fromhex(trust(identity, source, public_bytes(public)))
+    result = core(operation, scope, [pinned, message, signature.encode("ascii"), raw, history],
+                  8 + MAX_ATTESTATION)
+    if operation == "verify":
+        if result != b"ok\n":
+            raise ValueError("unexpected verifier output")
+        result = history
+    elif operation == "bundle":
+        # Join the verified prefix to the exact snapshot passed to Lean.
+        result += history
+    publish(output, result)
     return collected
 
 
@@ -180,7 +174,7 @@ def main(args):
             print(observer_code(*args[1:]))
             return 0
         if args[0] == "notice":
-            publish(args[-1], _json(notice_fields(*args[1:-1])))
+            publish(args[-1], notice(*args[1:-1]))
             print("Created observer notice.")
             return 0
         if args[0] == "check-notice":

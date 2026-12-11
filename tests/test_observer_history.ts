@@ -125,6 +125,23 @@ function checkCodes() {
     "base64",
   );
   const trusted = expectedCode(identity, source, blob);
+  // Call the producer boundary directly. Expected codes come from the
+  // independent SSH blob above, not from another observer-handoff result.
+  const command = join(import.meta.dirname, "..", ".lake/build/bin/safevote");
+  const rawKey = blob.subarray(-32);
+  const labelPacket = (keyBytes: Buffer) =>
+    Buffer.concat([frame(Buffer.from(identity)), frame(Buffer.from(source)), frame(keyBytes)]);
+  for (const [input, expected, status] of [
+    [labelPacket(rawKey), trusted.trimEnd(), 0],
+    [labelPacket(rawKey.subarray(1)), "refuse invalid-wire\n", 1],
+    [Buffer.concat([labelPacket(rawKey), Buffer.of(0)]), "refuse invalid-wire\n", 1],
+    [labelPacket(Buffer.alloc(33)), "refuse limits.exceeded\n", 1],
+  ] as const) {
+    const result = spawnSync(command, ["observer-handoff", "code"], { input, encoding: "utf8" });
+    assert.equal(result.status, status);
+    assert.equal(result.stdout, expected);
+    assert.equal(result.stderr, "");
+  }
   run(code, trusted);
   const notice = ["notice", definition, election, identity, source, pub, "notice.json"];
   run(notice, "Created observer notice.\n");
@@ -142,6 +159,7 @@ function checkCodes() {
   run(notice);
   const invalid = notice.with(6, "invalid.json");
   run(invalid.with(1, definition + "0"));
+  run(invalid.with(1, definition.toUpperCase()));
   run(invalid.with(2, election.slice(1)));
   run(invalid.with(3, "*"));
   run(invalid.with(4, source + "/"));
