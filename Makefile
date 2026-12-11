@@ -235,6 +235,7 @@ retention-test: poll-cli
 	node tests/test_guarded_canvass.ts
 	node tests/test_count_recovery.ts
 	node tests/test_count_crash.ts
+	node tests/test_count_key.ts
 	node tests/test_recorder_close.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
