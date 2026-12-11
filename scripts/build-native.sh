@@ -47,7 +47,7 @@ set --
 while IFS= read -r name; do
   set -- "$@" "$name"
 done <"$work/roots"
-lake build "$@" Hash:static
+lake build "$@"
 lake env lean --run "$imports" --native-closure >"$work/modules"
 set --
 while IFS= read -r name; do
@@ -84,7 +84,7 @@ case $(uname -s) in
     # toolchain's own list of system library symbols. @loader_path is the folder
     # the library is loaded from.
     if ! MACOSX_DEPLOYMENT_TARGET=$macos "$prefix/bin/clang" -dynamiclib -o "$work/$lib" \
-      "$work/safevote.o" @"$work/objects.rsp" .lake/build/lib/libsafevote_Hash.a \
+      "$work/safevote.o" @"$work/objects.rsp" \
       -L "$prefix/lib/lean" -lleanshared --sysroot "$prefix" -L "$prefix/lib/libc" -fuse-ld=lld \
       "-Wl,-install_name,@rpath/$lib" -Wl,-rpath,@loader_path 2>"$work/link.log"; then
       cat "$work/link.log" >&2
@@ -114,7 +114,7 @@ case $(uname -s) in
     # script/prepare-llvm-linux.sh. Otherwise a runner update can change
     # the shared object even when the compiler and linker stay the same.
     set -- "${CC:-$prefix/bin/clang}" -pthread -shared "-Wl,-soname,$lib" "$work/safevote.o" \
-      @"$work/objects.rsp" .lake/build/lib/libsafevote_Hash.a \
+      @"$work/objects.rsp" \
       -L"$prefix/lib/lean" -lleanshared
     if [ -z "${CC:-}" ]; then
       set -- "$@" -fuse-ld=lld --sysroot "$prefix" -L "$prefix/lib" -L "$prefix/lib/glibc" \
@@ -132,7 +132,6 @@ case $(uname -s) in
       {
         (cd "$report" && sha256sum safevote.o)
         xargs sha256sum <"$work/objects.rsp"
-        sha256sum .lake/build/lib/libsafevote_Hash.a
         (cd "$prefix" && sha256sum lib/lean/libleanshared.so)
       } >"$report/inputs.txt"
       readelf -W -S -d -V "$work/$lib" >"$report/elf.txt"

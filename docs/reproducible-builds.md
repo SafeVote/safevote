@@ -23,7 +23,7 @@ The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux 
 
 ## Current packaging
 
-The [native build](../scripts/build-native.sh) links the C bridge with the object files for its Lean entry modules and their transitive `SafeVote` imports, the `Hash` archive and the shared Lean runtime. The manifest compares the finished host library and the runtime under `native`. Intermediate object files and static archives are outside the comparison.
+The [native build](../scripts/build-native.sh) links the C bridge with the object files for its Lean entry modules and their transitive `SafeVote` and `Hash.Sha256` imports and the shared Lean runtime. The [import reader](../scripts/check-format2-imports.lean) sorts the complete list of module names before linking. This keeps Lake’s archive member order out of the library. The manifest compares the finished host library and the runtime under `native`. Intermediate object files and static archives are outside the comparison.
 
 ### Browser target libraries
 
@@ -153,6 +153,8 @@ The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actio
 On `13eb4d0`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149846392163) and a [separate offline kit replay](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243736) produced identical manifests for all 40 files. Both jobs used Ubuntu 26.04 image `20261129.15.1`. The workflow now builds twice on Ubuntu 26.04 and once from the mirrored kit on Ubuntu 24.04. On the offline runner it also loads the relocated library and checks a signed record. Compare `offline-linux-manifest` with `linux-manifests` from the same run to identify any differences.
 
 The [cross-release run at `c3aeb363`](https://github.com/SafeVote/safevote/actions/runs/48791870015) matched all 37 web files across Linux and macOS. The relocated native pair passed on Ubuntu 24.04. Of the 40 files in the two Linux manifests, only `build/libsafevote.so` differed. Its SHA-256 began with `0dbe39196aa9` on Ubuntu 26.04 and `4b54e8c64dcd` on 24.04. The failed comparison stopped the activation rehearsal.
+
+The [focused comparison](https://github.com/SafeVote/safevote/actions/runs/48796587846) reproduced both exact library hashes with online builds. The bridge, 182 SafeVote object hashes and runtime matched. Only `libsafevote_Hash.a` differed among the recorded inputs. The link commands agreed after removing temporary paths. In the dynamic string tables the SHA-256 Lengths and Bridge symbols came before Hex on one host and after it on the other. The native build now passes the nine imported SHA-256 objects to the linker in sorted module order, alongside the SafeVote objects.
 
 Run [Compare Linux native links](../.github/workflows/native-link.yml) on demand to isolate such a difference. Each runner keeps the C bridge object, the ordered input hashes, the compiler driver's link command, the ELF section and version tables and the library for seven days. Compare `inputs.txt` first. If those match, inspect the link command and sections. This diagnostic uses two online builders. The [full workflow](../.github/workflows/reproduce.yml) still has to reproduce the candidate from the offline kit.
 

@@ -72,10 +72,12 @@ private def checkAll (native : List Name) : IO Unit := do
       throw <| IO.userError s!"Missing diagnostic dependency: {m}"
   IO.println s!"Checked transitive imports of {roots.length} entry modules for Format 2, selection and the signature driver, plus the diagnostic CLI."
 
-/-- One dotted module per line for the native build. Hash and the Lean
-    runtime are linked separately. Keep the order independent of import order. -/
+/-- One dotted module per line for the native build. Include SHA-256
+    directly so that archive member order cannot change the linked image.
+    The Lean runtime remains separate. -/
 private def printNative (modules : Array Name) : IO Unit := do
-  let names := (modules.filter ((`SafeVote).isPrefixOf ·)).map (·.toString)
+  let names := (modules.filter fun m =>
+    (`SafeVote).isPrefixOf m || (`Hash.Sha256).isPrefixOf m).map (·.toString)
   for name in names.qsort (· < ·) do
     IO.println name
 

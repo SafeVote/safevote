@@ -47,7 +47,7 @@ jobs:
       - name: Compare the libraries and show the first differences
         run: |
           sha256sum link-*/libsafevote.so
-          if ! cmp link-{current,previous}/libsafevote.so; then
+          if ! cmp link-{current,previous}/inputs.txt || ! cmp link-{current,previous}/libsafevote.so; then
             for report in inputs elf driver; do
               diff -u "link-current/$report.txt" "link-previous/$report.txt" | head -80 || true
             done
