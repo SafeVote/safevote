@@ -19,13 +19,23 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import kit_npm
 
 
-def tarball(name):
-    data = json.dumps({"name": name, "version": "1.0.0", "license": "MIT"}).encode()
+INNER = "node_modules/inner/package.json"
+BUNDLED = (INNER, b'{"name":"inner","version":"2.0.0","license":"ISC"}')
+
+
+def tarball(name, *, version="1.0.0", directory="package", extra=()):
+    data = json.dumps({"name": name, "version": version, "license": "MIT"}).encode()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
-        info = tarfile.TarInfo("package/package.json")
-        info.size = len(data)
-        archive.addfile(info, io.BytesIO(data))
+        for path, content in [("package.json", data), *extra]:
+            info = tarfile.TarInfo(f"{directory}/{path}")
+            if content is None:
+                info.type = tarfile.SYMTYPE
+                info.linkname = "package.json"
+                archive.addfile(info)
+            else:
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
     return stream.getvalue()
 
 
@@ -47,7 +57,8 @@ class NpmKit(unittest.TestCase):
         env = patch.dict(os.environ, npm_config_cache=str(cache))
         env.start()
         self.addCleanup(env.stop)
-        first, self.optional = tarball("fixture"), tarball("other")
+        first = tarball("fixture")
+        self.optional = tarball("other", directory="other v1", extra=[BUNDLED])
         digest = hashlib.sha512(first).hexdigest()
         local = cache / "_cacache/content-v2/sha512" / digest[:2] / digest[2:4] / digest[4:]
         local.parent.mkdir(parents=True)
@@ -60,6 +71,7 @@ class NpmKit(unittest.TestCase):
             directory.mkdir(parents=True, exist_ok=True)
             packages = {"": package, "node_modules/fixture": locked("fixture", first)}
             if tree == "ui/storybook":
+                packages["node_modules/@fixture/old"] = {**locked("fixture", first), "name": "fixture"}
                 packages["node_modules/other"] = {
                     **locked("other", self.optional), "optional": True, "os": ["aix"],
                 }
@@ -85,6 +97,8 @@ class NpmKit(unittest.TestCase):
         entries = json.loads(self.inventory.read_bytes())["packages"]
         self.assertEqual({p["tree"] for p in entries}, set(kit_npm.TREES))
         self.assertEqual(len(list(self.inventory.parent.glob("*.tgz"))), 2)
+        alias = next(p for p in entries if p["path"] == "node_modules/@fixture/old")
+        self.assertEqual(alias["name"], "fixture")
         inner = next(p for p in entries if p["name"] == "inner")
         self.assertEqual(inner["source"], "node_modules/other")
         self.assertEqual(inner["license"], "ISC")
@@ -99,6 +113,55 @@ class NpmKit(unittest.TestCase):
         subprocess.run(["npm", "ci"], cwd=self.work, env={**os.environ, **overrides},
                        check=True, timeout=30, stdout=subprocess.PIPE)
         self.assertTrue((self.work / "node_modules/fixture/package.json").is_file())
+
+    def test_pinned_tarball_must_contain_the_locked_packages(self):
+        # Each replacement has a valid, matching SHA-512 in the lockfile.
+        path = self.root / "ui/storybook/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        for i, (error, blob) in enumerate([
+            ("Wrong npm identity", tarball("other-name", extra=[BUNDLED])),
+            ("Wrong npm identity", tarball("other", version="2.0.0", extra=[BUNDLED])),
+            ("Missing npm manifest", tarball("other")),
+            ("Invalid npm manifest", tarball("other", extra=[BUNDLED, BUNDLED])),
+            ("Ambiguous npm archive path", tarball("other", extra=[BUNDLED, ("./package.json", b"{}")])),
+            ("Invalid npm manifest", tarball("other", extra=[(INNER, None)])),
+            ("Invalid npm manifest", tarball("other", extra=[(INNER, b" " * (1024**2 + 1))])),
+            ("Invalid npm JSON", tarball("other", extra=[(INNER, b'{"name":"a","name":"b"}')])),
+            ("Invalid npm archive", b"not an npm tarball"),
+        ]):
+            with self.subTest(index=i), patch.object(subprocess, "run") as fetch:
+                fetch.return_value.stdout = blob
+                lock["packages"]["node_modules/other"].update(locked("other", blob))
+                path.write_text(json.dumps(lock))
+                target = self.kit / str(i)
+                with self.assertRaisesRegex(ValueError, error):
+                    kit_npm.acquire(self.root, target)
+                self.assertFalse((target / "npm/inventory.json").exists())
+
+    def test_bundled_version_rechecked_offline(self):
+        self.collect()
+        path = self.root / "ui/storybook/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        lock["packages"]["node_modules/other/node_modules/inner"]["version"] = "2.0.1"
+        path.write_text(json.dumps(lock))
+        # The inventory agrees with the modified lock. Only the tarball disagrees.
+        self.inventory.write_bytes(kit_npm._inventory(self.root)[0])
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaisesRegex(ValueError, "Wrong npm identity.*inner"):
+                kit_npm.verify(self.root, self.kit)
+            with self.assertRaisesRegex(ValueError, "Wrong npm identity.*inner"):
+                kit_npm.prepare(self.root, self.kit, self.work)
+        digest = hashlib.sha512(self.optional).hexdigest()
+        self.assertFalse(kit_npm._content(self.work / "npm-cache", digest).exists())
+
+    def test_one_blob_cannot_have_two_identities(self):
+        path = self.root / "ui/storybook/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        lock["packages"]["node_modules/@fixture/old"]["name"] = "alias"
+        path.write_text(json.dumps(lock))
+        with patch.object(subprocess, "run", side_effect=AssertionError("unexpected fetch")):
+            with self.assertRaisesRegex(ValueError, "Conflicting npm identities"):
+                kit_npm.acquire(self.root, self.kit)
 
     def test_project_coverage(self):
         self.collect()

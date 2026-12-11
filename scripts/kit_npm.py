@@ -1,14 +1,18 @@
 """Collect the seven locked npm trees and seed a clean, offline npm cache."""
 
 import base64
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
 import subprocess
+import tarfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 TREES = (".", "deploy", "remote/federation", "remote/organizer", "specs", "tests", "ui/storybook")
 DIRECT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?")
@@ -92,7 +96,13 @@ def _locked_packages(root: Path, tree: str, lock: bytes) -> dict:
     return packages
 
 
-def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
+class _Archive(NamedTuple):
+    url: str
+    # Paths within the npm archive after stripping its top-level directory.
+    manifests: dict[str, tuple[str, str]]
+
+
+def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
     _check_projects(root)
     locks = {}
     entries = []
@@ -123,11 +133,18 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, str]]:
             if len(raw) != 64 or base64.b64encode(raw).decode() != integrity[7:]:
                 raise ValueError(f"Invalid SHA-512 integrity for {tree}/{source}")
             digest = raw.hex()
-            blobs[digest] = url
+            # Aliases install under a different path from the published name.
+            name = package.get("name", path.split("node_modules/")[-1])
+            version = package.get("version")
+            if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
+                raise ValueError(f"Missing npm identity for {tree}/{path}")
+            manifest = path.removeprefix(source + "/") + "/package.json" if path != source else "package.json"
+            archive = blobs.setdefault(digest, _Archive(url, {}))
+            if archive.manifests.setdefault(manifest, (name, version)) != (name, version):
+                raise ValueError(f"Conflicting npm identities for {tree}/{path}")
             entries.append({
                 "tree": tree, "path": path,
-                "name": package.get("name", path.split("node_modules/")[-1]),
-                "version": package["version"], "license": license_name,
+                "name": name, "version": version, "license": license_name,
                 "source": source, "resolved": url, "integrity": integrity,
                 "blob": digest + ".tgz",
             })
@@ -141,9 +158,40 @@ def _content(cache: Path, digest: str) -> Path:
     return cache / "_cacache/content-v2/sha512" / digest[:2] / digest[2:4] / digest[4:]
 
 
-def _check(data: bytes, digest: str, source: str) -> None:
+def _check(data: bytes, digest: str, archive: _Archive) -> None:
     if hashlib.sha512(data).hexdigest() != digest:
-        raise ValueError(f"npm SHA-512 mismatch for {source}")
+        raise ValueError(f"npm SHA-512 mismatch for {archive.url}")
+    # Bound decompression, including extended tar headers. Never extract to disk
+    # or run package code. A digest alone cannot tell which package was pinned.
+    limit = 64 * 1024 * 1024
+    seen = set()
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as compressed:
+            raw = compressed.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError(f"Oversized npm archive for {archive.url}")
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
+            for index, member in enumerate(tar):
+                if index >= 8192:
+                    raise ValueError(f"Too many npm archive entries for {archive.url}")
+                # npm strips one component. Older archives use the package
+                # name or a versioned directory instead of "package".
+                _, _, path = member.name.partition("/")
+                if "\\" in member.name or any(p in ("", ".", "..") for p in member.name.split("/")):
+                    raise ValueError(f"Ambiguous npm archive path in {archive.url}")
+                if path not in archive.manifests:
+                    continue
+                if path in seen or not member.isfile() or not 0 < member.size <= 1024 * 1024:
+                    raise ValueError(f"Invalid npm manifest {path} in {archive.url}")
+                seen.add(path)
+                with tar.extractfile(member) as stream:
+                    package = _project_json(stream.read(), Path(path))
+                if (package.get("name"), package.get("version")) != archive.manifests[path]:
+                    raise ValueError(f"Wrong npm identity for {path} in {archive.url}")
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"Invalid npm archive for {archive.url}") from exc
+    if seen != archive.manifests.keys():
+        raise ValueError(f"Missing npm manifest in {archive.url}")
 
 
 def acquire(root: Path, kit: Path) -> None:
@@ -154,16 +202,16 @@ def acquire(root: Path, kit: Path) -> None:
                  or Path.home() / ".npm")
 
     def collect(digest: str) -> None:
-        url = blobs[digest]
+        archive = blobs[digest]
         local = _content(cache, digest)
         if local.is_file():
             data = local.read_bytes()
         else:
             data = subprocess.run([
                 "curl", "--disable", "--fail", "--silent", "--show-error", "--proto", "=https",
-                "--connect-timeout", "15", "--max-time", "180", "--retry", "2", url,
+                "--connect-timeout", "15", "--max-time", "180", "--retry", "2", archive.url,
             ], check=True, stdout=subprocess.PIPE).stdout
-        _check(data, digest, url)
+        _check(data, digest, archive)
         (target / (digest + ".tgz")).write_bytes(data)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -182,9 +230,9 @@ def _read(root: Path, kit: Path, cache: Optional[Path] = None) -> None:
             raise ValueError(f"Expected regular npm kit file at {path}")
     if (source / "inventory.json").read_bytes() != inventory:
         raise ValueError("npm inventory differs from lockfiles")
-    for digest, url in blobs.items():
+    for digest, archive in blobs.items():
         data = (source / (digest + ".tgz")).read_bytes()
-        _check(data, digest, url)
+        _check(data, digest, archive)
         if cache is not None:
             path = _content(cache, digest)
             path.parent.mkdir(parents=True, exist_ok=True)

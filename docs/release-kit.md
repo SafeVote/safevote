@@ -37,6 +37,12 @@ The inventory names the platform and commit, lists directories and hashes the fi
 
 For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
 
+### npm package identities
+
+During collection and offline verification, the [npm collector](../scripts/kit_npm.py) checks the SHA-512 digest of each archive, then reads the package names and versions directly from its manifests. It checks each installation in the seven lockfiles, including bundled packages. An alias must match the original published package name. A missing, duplicate or conflicting manifest stops the build.
+
+The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive and 1 MiB per required manifest. The [tests](../tests/test_kit_npm.py) include valid archive digests paired with incorrect package identities. Reviewers still need to establish who published the code and approve the pinned inputs.
+
 ### Android inputs
 
 The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. To inspect an older kit, use the trusted tools for its original revision.
