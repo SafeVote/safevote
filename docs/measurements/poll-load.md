@@ -1471,3 +1471,30 @@ The 150 ms sampling interval can miss short peaks. The cgroup counters include
 a separate lifetime memory peak covering setup. Fixture preparation and that
 lifetime peak use the same two-CPU, 2 GiB poll limits as the other load trials.
 Each job retains its JSON report after all assertions pass.
+
+### Measured Linux results
+
+All six jobs in the [Linux run](https://github.com/SafeVote/safevote/actions/runs/48882409555)
+passed on commit `fd039707` using the same native verifier digest and Node
+24.24.0. Each store link opens the original JSON report for that case.
+The memory columns use MiB and the request columns use seconds.
+
+| Store | Case | Service RSS | Database RSS | Combined RSS | Poll cgroup peak | Final cast | Exact retry | Overflow refusal |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](index-history-fd039707/sqlite-last-counts.json) | Last ballot counts | 368.6 | — | 368.6 | 209.2 | 13.6 | 12.7 | 12.8 |
+| [PostgreSQL](index-history-fd039707/postgres-last-counts.json) | Last ballot counts | 367.8 | 138.5 | 495.7 | 208.3 | 13.9 | 12.8 | 12.9 |
+| [SQLite](index-history-fd039707/sqlite-extended.json) | Extended hours | 424.7 | — | 424.7 | 263.6 | 26.2 | 25.6 | 8.8 |
+| [PostgreSQL](index-history-fd039707/postgres-extended.json) | Extended hours | 408.0 | 172.4 | 554.6 | 239.4 | 28.5 | 27.4 | 9.3 |
+| [SQLite](index-history-fd039707/sqlite-reissue.json) | Reissue before each replacement | 348.4 | — | 348.4 | 204.3 | 7.5 | 6.8 | 6.8 |
+| [PostgreSQL](index-history-fd039707/postgres-reissue.json) | Reissue before each replacement | 368.4 | 140.8 | 509.1 | 204.7 | 9.2 | 8.2 | 8.4 |
+
+The signed extension took 133.4 seconds to install and activate on SQLite and
+145.3 seconds on PostgreSQL. It produced the largest service RSS on both
+stores. The six runs recorded zero memory-limit events, OOM kills and task-limit
+events. Process-tree RSS can count shared pages more than once. The poll cgroup
+accounts its own pages and excludes the PostgreSQL server.
+
+These are last-append measurements after an authenticated long prefix. Measuring
+the complete sequence of earlier appends, disk use across that sequence, or
+a history of uninterrupted credential changes would require a different
+workload. The current admission limits stay in place.

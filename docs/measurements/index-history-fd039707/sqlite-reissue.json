@@ -1,0 +1,60 @@
+{
+  "commit": "fd039707e9f82b2f2ad1be515fcf388644d325fd86d40e691c3dfce36749a749",
+  "binarySha256": "6d5755a21ace6d65b6d4a7456434d2af794af526b6406c5864c36903056efaa3",
+  "os": "linux",
+  "kernel": "7.0.0-1020-azure",
+  "node": "v24.24.0",
+  "backend": "sqlite",
+  "profile": "reissue",
+  "rows": 256,
+  "ballots": 125,
+  "revotes": 124,
+  "credentialRotations": 124,
+  "definitionAmendments": 0,
+  "initialBytes": 2306112,
+  "finalBytes": 2314379,
+  "calls": {
+    "intake": 1,
+    "witness": 1
+  },
+  "stages": {
+    "castMs": 7484,
+    "retryMs": 6781,
+    "overflowMs": 6812
+  },
+  "returnedExactRetry": true,
+  "checkedArchive": true,
+  "refusedDivergence": true,
+  "refusedOverflow": "limits.exceeded",
+  "sampledTreeRss": {
+    "samples": 468,
+    "serviceIdleBytes": 135696384,
+    "servicePeakBytes": 365367296,
+    "databaseIdleBytes": null,
+    "databasePeakBytes": null,
+    "combinedPeakBytes": 365367296
+  },
+  "cgroup": {
+    "lifetime": {
+      "cpuUsec": 149202935,
+      "periods": 1353,
+      "throttledPeriods": 26,
+      "throttledUsec": 80229,
+      "peakMemoryBytes": 214241280,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "measuredInterval": {
+      "cpuUsec": 87691195,
+      "periods": 743,
+      "throttledPeriods": 25,
+      "throttledUsec": 19433,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    }
+  }
+}

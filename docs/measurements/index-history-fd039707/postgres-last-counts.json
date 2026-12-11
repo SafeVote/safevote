@@ -1,0 +1,60 @@
+{
+  "commit": "fd039707e9f82b2f2ad1be515fcf388644d325fd86d40e691c3dfce36749a749",
+  "binarySha256": "6d5755a21ace6d65b6d4a7456434d2af794af526b6406c5864c36903056efaa3",
+  "os": "linux",
+  "kernel": "7.0.0-1020-azure",
+  "node": "v24.24.0",
+  "backend": "postgres",
+  "profile": "last-counts",
+  "rows": 256,
+  "ballots": 249,
+  "revotes": 248,
+  "credentialRotations": 0,
+  "definitionAmendments": 0,
+  "initialBytes": 2192284,
+  "finalBytes": 2200551,
+  "calls": {
+    "intake": 1,
+    "witness": 1
+  },
+  "stages": {
+    "castMs": 13889,
+    "retryMs": 12809,
+    "overflowMs": 12950
+  },
+  "returnedExactRetry": true,
+  "checkedArchive": true,
+  "refusedDivergence": true,
+  "refusedOverflow": "limits.exceeded",
+  "sampledTreeRss": {
+    "samples": 872,
+    "serviceIdleBytes": 144658432,
+    "servicePeakBytes": 385650688,
+    "databaseIdleBytes": 132308992,
+    "databasePeakBytes": 145252352,
+    "combinedPeakBytes": 519794688
+  },
+  "cgroup": {
+    "lifetime": {
+      "cpuUsec": 294336310,
+      "periods": 2682,
+      "throttledPeriods": 54,
+      "throttledUsec": 124874,
+      "peakMemoryBytes": 218386432,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "measuredInterval": {
+      "cpuUsec": 165429538,
+      "periods": 1399,
+      "throttledPeriods": 51,
+      "throttledUsec": 51664,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    }
+  }
+}
