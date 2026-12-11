@@ -108,7 +108,18 @@ interface BranchCase {
   firstDifference: number | null;
 }
 
-export async function disputeBranches(): Promise<{ pins: Pins; cases: BranchCase[] }> {
+export async function disputeBranches(): Promise<{
+  pins: Pins;
+  cases: BranchCase[];
+  pair: {
+    position: number;
+    revision: number;
+    tracker: Buffer;
+    admission: Buffer;
+    matching: Buffer;
+    fork: Buffer;
+  };
+}> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ["tests/generate-views.ts", "--dispute-branches"],
@@ -154,6 +165,7 @@ export async function disputeBranches(): Promise<{ pins: Pins; cases: BranchCase
   }
   return {
     pins,
+    pair: { position: 7, revision: 1, tracker: first, admission: two, matching: full, fork },
     cases: [
       sample("shorter matching admission", one, full, 7, "consistent", "counted", null),
       sample("equal voting prefix", two, full, 8, "consistent", "counted", null),

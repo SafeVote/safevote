@@ -155,6 +155,34 @@ On a completed comparison, exit 0 and emit one JSON object containing only `defi
 
 The [native acceptance test](../../tests/test_dispute_report.ts) runs each comparison in both output modes. Signed branches cover equal and shorter matching admissions, a longer matching admission with the selected ballot before, at and after the cutoff, and forks before, at and after that ballot. Two final records can agree on the totals and still contain conflicting signed entries with the same tracker. The test also checks renewed witnesses over identical entries, incorrect selectors, forged notes, a damaged final count, exact private hashes, public field names and packet limits. A refused request returns no finding or file hash.
 
+## Compare a witnessed admission with two final sources
+
+Run `safevote verify-admission-dispute-sources test PIN CODE [--private]`. Authenticate the definition pin and election code separately from the sources of the final records. The native verifier accepts one shared selector and admission, followed by two source fields in acquisition order. All integers below are unsigned and big-endian. [One-source selector and findings](#compare-a-witnessed-admission-with-a-final-count) · [Operator guide](../disputes.md#check-final-copies-from-two-sources)
+
+| In order | Bytes |
+| --- | --- |
+| Log position, tracker, revision | 4 bytes, 32 raw bytes, 4 bytes |
+| Witnessed admission | 4-byte length, then exactly that many SVA1 bytes. Length must be 1 through 16,777,216. |
+| First final source | One tag byte. `0` is unavailable and ends the field. `1` is followed by a 4-byte length (0 through 16,777,216) and that many bytes. |
+| Second final source | Same encoding as the first. EOF must follow immediately. |
+
+The maximum request size is **50,331,702 bytes**. A present source of length zero reaches final verification and produces an invalid-source finding. A missing tag, an unknown tag, a truncated or oversized frame, or trailing bytes invalidates the outer request. A malformed request, invalid shared admission, or selector that fails to identify its ballot yields `refuse <reason>` and exits 1. That single refusal line is the entire response.
+
+After authenticating the admission and its selector, the verifier checks each supplied ordinary SVT1 under the same pins. It checks the original locked definition against the admission and compares the selected ballot with that final. A final that fails these checks receives an individual finding, so the other final can still supply verified evidence. The public JSON object contains `definitionPin`, `electionCode`, `sources` (two objects in input order), and `agreement`. A completed report exits 0 for every combination below. [Lean comparison](../../SafeVote/Format2/Dispute.lean) · [Native wire and output](../../SafeVote/Format2/DisputeCommand.lean)
+
+| Object | Status | Additional public fields and meaning |
+| --- | --- | --- |
+| Source | `verified` | `history` and `ballot` have the [one-source meanings](#compare-a-witnessed-admission-with-a-final-count). |
+| Source | `invalid` | `reason` gives the verification or comparison refusal for this source. |
+| Source | `unavailable` | The sender marked that source unavailable. |
+| Agreement | `agreed` | Both finals verified and their signed histories match at all four boundaries below. |
+| Agreement | `conflict` | `reason` identifies the first differing boundary. |
+| Agreement | `unavailable` | At least one source lacks a verified final. Inspect both source findings. |
+
+The agreement check covers the original definition, voting close, canvass close and complete tally, in that order. Both verified finals already match the shared admission’s locked definition byte for byte. A mismatch there makes that source `invalid` with reason `log.definition-conflict`. A pair of verified finals can report `log.voting-conflict`, `log.canvass-conflict` or `log.tally-conflict`. Renewing checkpoint witness signatures over matching entries can preserve agreement. Two records with equal totals can still disagree at a signed boundary. [Agreement contract](#compare-two-completed-records)
+
+With `--private`, a verified source also contains `firstDifference` (a zero-based index or `null`) and `finalSha256` (the hash of that exact SVT1). The report includes top-level `admissionSha256` only if at least one source verified. An invalid or unavailable source retains its public fields. Hashes are lowercase hex SHA-256 over the original packet bytes, excluding outer framing. The source fields carry no names, paths or collection times. The reviewer maintains those separately. [Two-source acceptance tests](../../tests/test_dispute_sources.ts)
+
 ## Check the organizer’s approved record
 
 Run `.lake/build/bin/safevote verify-operation test PIN CODE < packet.svt`.

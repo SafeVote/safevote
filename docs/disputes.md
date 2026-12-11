@@ -24,7 +24,7 @@ The checker recounts the election and looks for your tracking code and ballot re
 
 To see both outcomes from the library vote in the terminal, run `make verify`.
 
-**What if two copies of the record disagree?** Keep each copy separately and note where and when you obtained it. Ask an independent reviewer to [compare both signed records](spec/tally-wire.md#compare-two-completed-records) using the same definition pin and election code. Two different histories can give the same total. New witness signatures can change a file’s hash even when the history stays the same. Even if both copies agree, a newer record may exist.
+**What if two copies of the record disagree?** Keep each copy separately and note where and when you obtained it. If you saved a witnessed admission, you can [check both final copies against it](#check-final-copies-from-two-sources). With just the two final records, an independent reviewer can [compare their signed histories](spec/tally-wire.md#compare-two-completed-records).
 
 ## Compare a witnessed admission with the voting close
 
@@ -67,6 +67,30 @@ Read the two fields independently. For example, a fork after your ballot can pro
 
 Appending `--private` after `"$CODE"` adds `firstDifference` (the earliest differing or excess zero-based position, or `null` for consistent histories) and the SHA-256 hashes `admissionSha256` and `finalSha256` of the two verified packet files. Keep these details restricted. The index and admission hash can link the report to a voter. A fresh witness signature can change a file hash while the entries still agree. Preserve both originals and their sources. Establishing which record is current, who cast a ballot, voter intent or responsibility for a conflict requires separate evidence. See the [wire specification](spec/tally-wire.md).
 
+### Check final copies from two sources
+
+For example, you might receive one final record from the organizer and a second from an observer who retained a copy. Keep the files as received. In your private notes, label them first and second and record who provided each copy, when, and how. Two paths can point to the same file. Only the collection history tells you whether the sources were independent. Confirm the election’s public pin and code from your trusted election notice.
+
+Using the same witnessed SVA1, receipt and saved log position as above, run the local helper in your private terminal.
+
+```sh
+python3 scripts/check-admission-dispute.py "$PIN" "$CODE" --two-sources
+```
+
+Enter the position, tracker and revision, the SVA1 path, then the first and second SVT1 paths in the order you recorded. The prompts hide your answers. Leave a final path blank if you could not obtain that copy. The helper also marks a copy unavailable if it cannot read it within the file-size limit. An empty file that the helper can read is submitted for verification and comes back `invalid`.
+
+Read the two `sources` in order. Each verified source tells you how its voting history relates to your admission and what happened to the selected ballot. The separate `agreement` field compares the two finals’ signed histories. Read the following table from the top.
+
+| What you see | What it means for this case |
+| --- | --- |
+| A single `refuse` line | The request, shared admission or ballot selector failed. Recheck the inputs using your retained originals. |
+| A verified source says `divergent`, `extends-past-close`, `slot-conflict` or `outside-close` | That final conflicts with the witnessed admission. Preserve the finding even if the other source is invalid or unavailable. |
+| `agreement.status` is `conflict` | Both finals verified, but their signed histories disagree. The `reason` identifies the first conflicting boundary. This can happen even when both finals count your ballot or report the same totals. |
+| A source is `invalid` or `unavailable`, with no verified conflict above | The two-source comparison is incomplete. Keep any finding from the verified source and seek a complete copy of the other record. |
+| Both sources verify, both histories are `consistent` and the finals are `agreed` | The copies agree on the signed history. Read `ballot` to see whether the selected ballot counted. An excluded ballot can be consistent with both records. Agreement alone cannot establish that this is the latest record. |
+
+A structured report exits 0 even when neither copy verifies or the two verified finals conflict. A bad shared input exits 1. The report leaves out the tracker, log position, revision and file paths. Even a ballot status can identify someone in a small group. For a confidential incident report, append `--private` after `--two-sources`. A verified source then includes its exact final-file hash and first difference, and the report includes the admission hash when at least one final verifies. These details can help someone link the submission to a voter. Keep the report, provenance notes and copies with the authorized reviewer. [Wire format and report fields](spec/tally-wire.md#compare-a-witnessed-admission-with-two-final-sources)
+
 ## Which older dispute checks does Format 2 cover?
 
 | Question from the [Format 1 dispute tests](../tests/test_evidence.ts) | What Format 2 checks today |
@@ -76,7 +100,7 @@ Appending `--private` after `"$CODE"` adds `firstDifference` (the earliest diffe
 | Can two verified records disagree despite equal totals? | The [agreement tests](../tests/test_tally.ts) detect a different voting close with the same totals, a different canvass, and reordered count rows. Renewed witness signatures can agree on the same history. A damaged second record fails verification before it can establish a conflict. |
 | Can I identify the exact file or share a private incident report? | The [admission report](#read-the-report) can include hashes of both verified packets for a private reviewer. The [poll archive test](../tests/test_poll_archive.ts) separately checks an exact final record against a retained summary. |
 
-**Still needed before retiring the older tests.** The Format 2 command compares one witnessed admission with one final record per run. The older incident test also reports a verified contradiction alongside an unreadable second file. Preserve that case when replacing the historical incident workflow.
+The [two-source comparison](#check-final-copies-from-two-sources) retains a verified contradiction alongside a second source’s invalid or unavailable status. Preserve the signed originals and the source notes for any subsequent incident review.
 
 Keep the [two-history privacy test](private-replacement.md#what-the-current-public-record-reveals) until the corresponding Format 2 scenario is covered. A public handle still links revisions. The old test also distinguishes what a receipt holder, an issuer, a backup holder and a person watching the screen can learn. Its backup result depends on the Format 1 key file.
 

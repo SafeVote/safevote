@@ -6,4 +6,6 @@ def main (args : List String) : IO UInt32 := do
   let input ← IO.getStdin
   if let "verify-admission-dispute" :: rest := args then
     return ← SafeVote.Format2.DisputeCommand.run input rest
+  if let "verify-admission-dispute-sources" :: rest := args then
+    return ← SafeVote.Format2.DisputeCommand.run input rest true
   SafeVote.Format2.Command.run input args

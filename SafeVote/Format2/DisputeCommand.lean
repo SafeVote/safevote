@@ -26,13 +26,26 @@ private def ballotName : Dispute.Ballot → String
   | .counted => "counted"
   | .excluded => "excluded"
 
-private def check (pin code : Digest) (includePrivate : Bool) (input : Bytes) : Check String := do
-  require (input.size ≤ limit) "limits.exceeded"
+private def pinFields (pin code : Digest) : List (String × Json) :=
+  [("definitionPin", toJson (Hash.Sha256.Hex.encode pin.val)),
+   ("electionCode", toJson (Hash.Sha256.Hex.encode code.val))]
+
+private def ballotFields (finding : Dispute.Finding) : List (String × Json) :=
+  [("history", toJson (historyName finding.history)), ("ballot", toJson (ballotName finding.ballot))]
+
+private def fileHash (bytes : Bytes) : Json := toJson (Hash.Sha256.Hex.encode (sha bytes))
+
+private def admissionEnd (input : Bytes) : Check Nat := do
   require (headerSize ≤ input.size) "invalid-wire"
   let size := HistoryWire.word input 40
   require (size ≤ DefinitionWire.maxBytes) "limits.exceeded"
-  let boundary := headerSize + size
-  require (0 < size && boundary < input.size) "invalid-wire"
+  require (0 < size && headerSize + size ≤ input.size) "invalid-wire"
+  return headerSize + size
+
+private def check (pin code : Digest) (includePrivate : Bool) (input : Bytes) : Check String := do
+  require (input.size ≤ limit) "limits.exceeded"
+  let boundary ← admissionEnd input
+  require (boundary < input.size) "invalid-wire"
   require (input.size - boundary ≤ TallyWire.maxBytes) "limits.exceeded"
   -- Both lengths are checked before either evidence packet is copied.
   let admission := input.extract headerSize boundary
@@ -40,22 +53,75 @@ private def check (pin code : Digest) (includePrivate : Bool) (input : Bytes) : 
   let tracker ← DefinitionReport.digest (input.extract 4 36)
   let finding ← Dispute.verify pin code (HistoryWire.word input 0) tracker
     (HistoryWire.word input 36).toUInt64 admission final
-  let hex := Hash.Sha256.Hex.encode
-  let fields := [("definitionPin", toJson (hex pin.val)), ("electionCode", toJson (hex code.val)),
-    ("history", toJson (historyName finding.history)), ("ballot", toJson (ballotName finding.ballot))]
   let privateFields := if includePrivate then
-    [("firstDifference", toJson finding.firstDifference), ("admissionSha256", toJson (hex (sha admission))),
-      ("finalSha256", toJson (hex (sha final)))]
+    [("firstDifference", toJson finding.firstDifference), ("admissionSha256", fileHash admission),
+      ("finalSha256", fileHash final)]
     else []
-  return (Json.mkObj (fields ++ privateFields)).compress
+  return (Json.mkObj (pinFields pin code ++ ballotFields finding ++ privateFields)).compress
 
-def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
+private def twoLimit := headerSize + DefinitionWire.maxBytes + 2 * (5 + TallyWire.maxBytes)
+
+-- Validate both source boundaries and exact EOF before copying any packet.
+-- A present empty source is distinct from a source the operator could not supply.
+private def sourceFrame (input : Bytes) (pos : Nat) : Check (Option (Nat × Nat) × Nat) := do
+  let some tag := input[pos]? | throw "invalid-wire"
+  if tag == 0 then return (none, pos + 1)
+  require (tag == 1 && pos + 5 ≤ input.size) "invalid-wire"
+  let size := HistoryWire.word input (pos + 1)
+  require (size ≤ TallyWire.maxBytes) "limits.exceeded"
+  let stop := pos + 5 + size
+  require (stop ≤ input.size) "invalid-wire"
+  return (some (pos + 5, stop), stop)
+
+private def status (name : String) : String × Json := ("status", toJson name)
+
+private def sourceJson (includePrivate : Bool) (source : Dispute.SourceFinding)
+    (bytes : Option Bytes) : Check Json := do
+  match source, bytes with
+  | .verified finding, some raw =>
+    let details := if includePrivate then
+      [("firstDifference", toJson finding.firstDifference), ("finalSha256", fileHash raw)] else []
+    return Json.mkObj ([status "verified"] ++ ballotFields finding ++ details)
+  | .invalid reason, some _ => return Json.mkObj [status "invalid", ("reason", toJson reason)]
+  | .unavailable, none => return Json.mkObj [status "unavailable"]
+  | _, _ => throw "invalid-wire"
+
+private def agreementJson : Dispute.FinalAgreement → Json
+  | .agreed => Json.mkObj [status "agreed"]
+  | .conflict reason => Json.mkObj [status "conflict", ("reason", toJson reason)]
+  | .unavailable => Json.mkObj [status "unavailable"]
+
+private def checkTwo (pin code : Digest) (includePrivate : Bool) (input : Bytes) : Check String := do
+  require (input.size ≤ twoLimit) "limits.exceeded"
+  let boundary ← admissionEnd input
+  let (a, next) ← sourceFrame input boundary
+  let (b, stop) ← sourceFrame input next
+  require (stop == input.size) "invalid-wire"
+  let extract (r : Nat × Nat) := input.extract r.1 r.2
+  let first := a.map extract
+  let second := b.map extract
+  let admission := input.extract headerSize boundary
+  let tracker ← DefinitionReport.digest (input.extract 4 36)
+  let report ← Dispute.verifyTwo pin code (HistoryWire.word input 0) tracker
+    (HistoryWire.word input 36).toUInt64 admission first second
+  let sources := [← sourceJson includePrivate report.first first,
+                  ← sourceJson includePrivate report.second second]
+  let hasVerified := [report.first, report.second].any fun
+    | .verified _ => true
+    | _ => false
+  let details := if includePrivate && hasVerified then [("admissionSha256", fileHash admission)] else []
+  return (Json.mkObj (pinFields pin code ++
+    [("sources", toJson sources), ("agreement", agreementJson report.agreement)] ++ details)).compress
+
+def run (input : IO.FS.Stream) (args : List String) (twoSources := false) : IO UInt32 := do
   let some (pin, code, includePrivate) := (do
     let "test" :: d :: e :: flags := args | none
     guard (flags == [] || flags == ["--private"])
     return (← parsePin d, ← parsePin e, !flags.isEmpty))
     | IO.println "refuse invalid-arguments"; return 1
-  match check pin code includePrivate (← readRequest input limit) with
+  let bytes ← readRequest input (if twoSources then twoLimit else limit)
+  let verify := if twoSources then checkTwo else check
+  match verify pin code includePrivate bytes with
   | .ok report => IO.println report; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
 

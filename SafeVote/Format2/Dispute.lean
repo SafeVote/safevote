@@ -138,24 +138,104 @@ private def disposition (closed : Lifecycle.Checked d code base)
   require (row.tracker == tracker.val && row.revision == revision) "row.missing"
   return if row.counted then .counted else .excluded
 
-/-- Reproduce both signed histories under the same pins before comparing any
-    entries. The original voting-close size excludes the voting-close row. -/
+private def selectReceipt {pin code : Digest} {input : AdmissionWire.Input}
+    (admitted : AdmissionReport.Checked .test pin code input) (position : Nat)
+    (tracker : Digest) (revision : UInt64) : Check AmendedScan.Receipt := do
+  let [receipt] := admitted.receipts.filter (fun receipt => receipt.position == position)
+    | throw "row.missing"
+  require (receipt.tracker == tracker && receipt.header.revision == revision) "row.missing"
+  return receipt
+
+/-- Compare the authenticated receipt with the pre-close log. The signed
+    voting size excludes the voting-close row. -/
+private def compareReceipt {pin code : Digest} (original : List Bytes)
+    (receipt : AmendedScan.Receipt) (view : TallyReport.View .test pin code) : Check Finding := do
+  let n := view.closed.voting.body.size.toNat
+  let voting := (view.base.snapshot.rows.take n).map RollPrefix.Row.raw
+  let (history, first) := compareHistory original voting
+  let position := receipt.position
+  let ballot ← if position ≥ n then pure Ballot.outsideClose else do
+    if slotConflict original voting position (history, first) then pure Ballot.slotConflict
+    else disposition view.closed position receipt.tracker receipt.header.revision
+  return ⟨history, ballot, first⟩
+
 def verify (pin code : Digest) (position : Nat) (tracker : Digest) (revision : UInt64)
     (admission final : Bytes) : Check Finding := do
   let input ← AdmissionWire.read admission
   let admitted ← AdmissionReport.verify .test pin code input
   let view ← TallyReport.read .test pin code final
   require (input.rules.locked == view.raw) "log.definition-conflict"
-  let [receipt] := admitted.receipts.filter (fun receipt => receipt.position == position)
-    | throw "row.missing"
-  require (receipt.tracker == tracker && receipt.header.revision == revision) "row.missing"
-  let n := view.closed.voting.body.size.toNat
-  let original := input.rules.entries
-  let voting := (view.base.snapshot.rows.take n).map RollPrefix.Row.raw
-  let (history, first) := compareHistory original voting
-  let ballot ← if position ≥ n then pure Ballot.outsideClose else do
-    if slotConflict original voting position (history, first) then pure Ballot.slotConflict
-    else disposition view.closed position tracker revision
-  return ⟨history, ballot, first⟩
+  let receipt ← selectReceipt admitted position tracker revision
+  compareReceipt input.rules.entries receipt view
+
+inductive SourceFinding where
+  | verified (finding : Finding)
+  | invalid (reason : String)
+  | unavailable
+  deriving DecidableEq, Repr
+
+inductive FinalAgreement where
+  | agreed
+  | conflict (reason : String)
+  | unavailable
+  deriving DecidableEq, Repr
+
+structure TwoReport where
+  first : SourceFinding
+  second : SourceFinding
+  agreement : FinalAgreement
+  deriving DecidableEq, Repr
+
+private abbrev SourceResult (pin code : Digest) :=
+  Option (Check (TallyReport.View .test pin code × Finding))
+
+private def sourceFinding {pin code : Digest} : SourceResult pin code → SourceFinding
+  | none => .unavailable
+  | some (.error reason) => .invalid reason
+  | some (.ok (_, finding)) => .verified finding
+
+private def readShared (pin code : Digest) (position : Nat) (tracker : Digest) (revision : UInt64)
+    (admission : Bytes) : Check (AdmissionWire.Input × AmendedScan.Receipt) := do
+  let input ← AdmissionWire.read admission
+  let admitted ← AdmissionReport.verify .test pin code input
+  return (input, ← selectReceipt admitted position tracker revision)
+
+private def compareTwo (pin code : Digest) (input : AdmissionWire.Input)
+    (receipt : AmendedScan.Receipt) (first second : Option Bytes) : TwoReport := Id.run do
+  let readSource := fun packet => do
+    let view ← TallyReport.read .test pin code packet
+    require (input.rules.locked == view.raw) "log.definition-conflict"
+    let finding ← compareReceipt input.rules.entries receipt view
+    return (view, finding)
+  let left : SourceResult pin code := first.map readSource
+  let right : SourceResult pin code := second.map readSource
+  let agreement := match left, right with
+    | some (.ok (a, _)), some (.ok (b, _)) =>
+      match Agreement.verify a.tally b.tally with
+      | .ok _ => FinalAgreement.agreed
+      | .error reason => FinalAgreement.conflict reason
+    | _, _ => FinalAgreement.unavailable
+  return ⟨sourceFinding left, sourceFinding right, agreement⟩
+
+/-- Authenticate the shared evidence and selector once. Each source has its
+    own result. Compare final histories only when both signed views verify. -/
+def verifyTwo (pin code : Digest) (position : Nat) (tracker : Digest) (revision : UInt64)
+    (admission : Bytes) (first second : Option Bytes) : Check TwoReport :=
+  (readShared pin code position tracker revision admission).map fun (input, receipt) =>
+    compareTwo pin code input receipt first second
+
+/-- Changing either final, including removing it or replacing it with damaged
+    bytes, preserves the other source's entire finding or the shared refusal. -/
+theorem verifyTwo_source_independence (pin code : Digest) (position : Nat) (tracker : Digest)
+    (revision : UInt64) (admission : Bytes) (first second other : Option Bytes) :
+    (verifyTwo pin code position tracker revision admission first second).map TwoReport.first =
+      (verifyTwo pin code position tracker revision admission first other).map TwoReport.first ∧
+    (verifyTwo pin code position tracker revision admission first second).map TwoReport.second =
+      (verifyTwo pin code position tracker revision admission other second).map TwoReport.second := by
+  cases h : readShared pin code position tracker revision admission with
+  | error => simp [verifyTwo, h, Except.map]
+  | ok data =>
+    obtain ⟨input, receipt⟩ := data
+    simp [verifyTwo, h, Except.map, compareTwo]
 
 end SafeVote.Format2.Dispute

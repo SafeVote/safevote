@@ -36,6 +36,8 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
+	node tests/test_dispute_sources.ts
+	python3 tests/test_dispute_sources_terminal.py
 	node tests/format2-receipt-cases.ts
 	node tests/test_operation_report.ts
 	node tests/test_sum_producer.ts
@@ -633,6 +635,8 @@ verify-tally: poll-cli
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
+	node tests/test_dispute_sources.ts
+	python3 tests/test_dispute_sources_terminal.py
 	node tests/test_tally.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts

@@ -3,20 +3,15 @@ import base64
 import hashlib
 import importlib.util
 import json
-import os
 from pathlib import Path
-import pty
-import select
 import subprocess
 import sys
-import termios
 import tempfile
 import unittest
 from unittest.mock import patch
 
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts/check-admission-dispute.py"
+from dispute_terminal_driver import ROOT, SCRIPT, read_report
 spec = importlib.util.spec_from_file_location("terminal_dispute", SCRIPT)
 terminal_dispute = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(terminal_dispute)
@@ -40,35 +35,7 @@ console.log(JSON.stringify({pin,code,position,tracker:tracker.toString("hex"),re
             Path(cls.dir.name, name).write_bytes(base64.b64decode(cls.data[name]))
 
     def reader(self, final, flags=()):
-        master, slave = pty.openpty()
-        self.addCleanup(os.close, master)
-        args = [sys.executable, str(SCRIPT), self.data["pin"], self.data["code"], *flags]
-        try:
-            proc = subprocess.Popen(args, stdin=slave, stderr=slave, stdout=subprocess.PIPE,
-                                    start_new_session=True)
-        finally:
-            os.close(slave)
-        try:
-            admission = Path(self.dir.name, "admission")
-            dialogue = b""
-            for label, value in [
-                (b"entry is 0): ", self.data["position"]), (b"hex digits): ", self.data["tracker"]),
-                (b"revision: ", self.data["revision"]), (b"SVA1: ", admission), (b"SVT1: ", final),
-            ]:
-                while label not in dialogue:
-                    self.assertTrue(select.select([master], [], [], 15)[0], "missing prompt")
-                    dialogue += os.read(master, 4096)
-                self.assertFalse(termios.tcgetattr(master)[3] & termios.ECHO)
-                os.write(master, (str(value) + "\n").encode())
-            proc.wait(timeout=60)
-            # A visible selector or path must never appear among the prompts.
-            for secret in [self.data["tracker"], str(admission), str(final)]:
-                self.assertNotIn(secret.encode(), dialogue)
-            return proc.returncode, proc.stdout.read()
-        finally:
-            proc.kill()
-            proc.wait()
-            proc.stdout.close()
+        return read_report(self, self.data, Path(self.dir.name, "admission"), [(b"SVT1: ", final)], flags)
 
     def test_standard_report(self):
         status, reply = self.reader(Path(self.dir.name, "final"))
