@@ -178,6 +178,17 @@ approved bytes for a private result lookup. A second case cannot reuse
 the result or reserve another change for that revision. A later ballot
 revision can receive its own review.
 
+**Preview only.** The [local rehearsal](../../scripts/rehearse-displacement.ts)
+keeps both decision digests under distinct case IDs in the election’s
+reservation journal. A unique constraint permits only one spent case
+per handle and disputed revision. The supervisor must authenticate which
+case belongs to the claimant. The private lookup requires that exact
+spent review and the original active writer with no outstanding reservation.
+It checks the acknowledged head against the retained history and uses Lean
+to verify the original amendment and witness note again. The result must
+match the retained extension byte for byte, even after later entries.
+This preview stops at freeze and has no public lookup route.
+
 ### If the replacement key is lost before the next ballot
 
 Case A voids revision 1. After acknowledgment the voter loses the new
@@ -204,8 +215,8 @@ the evidence and review that use separately.
 
 ### Rehearse one reservation
 
-The [local rehearsal](../../scripts/rehearse-displacement.ts) takes one
-case on the original writer. The primary can use SQLite or PostgreSQL.
+The [local rehearsal](../../scripts/rehearse-displacement.ts) processes one
+review at a time on the original writer. The primary can use SQLite or PostgreSQL.
 Both keep the approval and reservation together in a separate SQLite
 database. The supervisor supplies authenticated registrar and reviewer
 decisions on the same case digest, a displacement finding and a trusted
@@ -217,7 +228,7 @@ disputed revision and the independence of the sources remain external.
 Under the recorder lock, one transaction spends the approval and saves
 the exact pending request in the independent reservation database. The
 primary commits next. If only the first commit survives, the case stays
-spent and recovery stops. The rehearsal ends before signing. It grants
+spent and recovery stops. The reservation call stops before signing. It grants
 no new ballot, handles no successor decision and cannot detect rollback
 of all copies together.
 
@@ -245,6 +256,13 @@ After `make poll-cli`, run the following checks.
   Lean checks the database time under lock before the supervisor compares
   its own clock. A forced commit failure leaves the approval spent and
   the primary without a slot. Reopening refuses another reservation.
+- With the [model dependencies](../../specs/README.md) installed, run
+  `node specs/mbt/displacement-cases.ts` and
+  `./deploy/test-postgres.sh deploy/postgres/test-displacement-cases.ts`.
+  The tests use signed examples to finish the winning reservation,
+  interrupt acknowledgment and check both cases after restart. They
+  supply the review decisions, including a deliberately redundant
+  approval of the same dispute at the later head.
 
 ### If the recorder stops during the key change
 
@@ -253,8 +271,9 @@ first Lean-verified witness note in the reservation journal, commits the
 extension in the primary and then acknowledges it in the journal. The
 [SQLite](../../tests/test_custody_dispatch.ts) and
 [PostgreSQL](../../deploy/postgres/test-custody-dispatch.ts) tests interrupt
-the acknowledgment. The private case decisions and lookup below are
-proposed additions.
+the acknowledgment. The [preview lookup](#when-two-cases-name-the-same-ballot)
+exercises the original writer while intake remains open. The wider
+recovery policy below remains a proposal.
 
 | What survived | What the proposal permits |
 | --- | --- |
@@ -346,6 +365,8 @@ successor must match the journal. A signer checkpoint or saved witness
 reply blocks this transfer path. The check changes no state and grants no
 authority. It cannot recover a missing review, prove timely use or detect
 rollback of all independent evidence.
+
+The [stopped PostgreSQL handover](../../deploy/postgres/test-displacement-handoff.ts) interrupts the primary commit after the independent approval is spent. It checks the missing-slot stop, fences the original writer, and supplies separate authorization for the matching successor reservation. After acknowledgment, the claimant can look up the result. The rehearsal creates no new approval.
 
 ### Deadline and failure cases
 

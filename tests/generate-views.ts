@@ -1,5 +1,6 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
+// --displacement-cases adds signed rival and later replacements to --revision-rivals.
 // --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
 // --guarded-revision-rivals receives four public keys and emits unsigned checkpoint texts
 // so each guarded trial signs only its own branch.
@@ -72,8 +73,11 @@ const pendingBranches = options.length === 1 && options[0] === "--pending-branch
 const disputeBranches =
   pendingBranches || (options.length === 1 && options[0] === "--dispute-branches");
 const guardedRivals = options.length === 1 && options[0] === "--guarded-revision-rivals";
+const displacementCases = options.length === 1 && options[0] === "--displacement-cases";
 const revisionRivals =
-  guardedRivals || (options.length === 1 && options[0] === "--revision-rivals");
+  displacementCases ||
+  guardedRivals ||
+  (options.length === 1 && options[0] === "--revision-rivals");
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
 const disputes =
@@ -148,7 +152,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -2144,5 +2148,18 @@ if (extra) {
   ];
   assert.equal(fields.length, 35);
   if (revisionRivals) fields.push(note([...before, change.entry]));
+  if (displacementCases) {
+    const alternate = bytes(["voter-hybrid", key().pk, []]);
+    const id = sha256(alternate);
+    const rival = reissue(oldId, handle, id);
+    const later = reissue(newId, handle, id);
+    fields.push(
+      alternate,
+      rival.body,
+      note([...before, rival.entry]),
+      later.body,
+      note([...after, later.entry]),
+    );
+  }
 }
 for (const field of fields) console.log(Buffer.from(field).toString("base64"));

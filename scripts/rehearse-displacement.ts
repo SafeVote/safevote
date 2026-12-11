@@ -1,4 +1,4 @@
-// Stopped, private rehearsal for one case and its original writer.
+// Stopped, private preview rehearsal for reviewed cases on the original writer.
 // No endpoint, signing key or live approval format. The two authenticated
 // decisions, eligibility, consent, disputed revision, source independence,
 // ruling and a nondecreasing clock are supplied by the rehearsal supervisor.
@@ -8,9 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { openPostgresRecordingStore } from "../deploy/postgres/format2.ts";
 import type { CustodyBinding } from "../remote/format2/custody-dispatch.ts";
-import { openPrefix } from "../remote/format2/prefix.ts";
+import { openPrefix, readRetainedSnapshot } from "../remote/format2/prefix.ts";
 import {
   proposeReissue,
+  type Reissued,
   verifiedWindowHead,
   verifyAdmissionPrefix,
 } from "../remote/format2/recording.ts";
@@ -144,16 +145,22 @@ function journal<T>(path: string, work: (db: DatabaseSync) => T): T {
   }
 }
 
-const table = `CREATE TABLE reservation.displacement(
-  id INTEGER PRIMARY KEY CHECK(id=1), registrar TEXT NOT NULL, reviewer TEXT NOT NULL,
+// One authority file is bound to one election. Preserve the losing reviews,
+// including an approval at a later head for the same disputed revision.
+const table = `CREATE TABLE IF NOT EXISTS reservation.displacement(
+  id INTEGER PRIMARY KEY, case_id TEXT NOT NULL UNIQUE,
+  handle TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
+  registrar TEXT NOT NULL, reviewer TEXT NOT NULL,
   expires INTEGER NOT NULL, approved INTEGER NOT NULL, used INTEGER, expired INTEGER NOT NULL DEFAULT 0 CHECK(expired IN (0,1)),
   CHECK(registrar=reviewer AND approved>=0 AND approved<expires),
   CHECK(used IS NULL OR (used>=approved AND used<expires AND expired=0))
-) STRICT`;
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS reservation.displacement_winner
+  ON displacement(handle,revision) WHERE used IS NOT NULL`;
 
 // The vote service cannot infer a case from a matching pending slot.
 // Only the private rehearsal consumes these externally reviewed facts.
-function recorded(db: DatabaseSync, digest: string, expires: number, used: boolean) {
+function recorded(db: DatabaseSync, c: ReplacementCase, digest: string, used: boolean) {
   requireCase(
     db
       .prepare("SELECT 1 FROM reservation.sqlite_schema WHERE type='table' AND name='displacement'")
@@ -162,11 +169,20 @@ function recorded(db: DatabaseSync, digest: string, expires: number, used: boole
   requireCase(
     db
       .prepare(`SELECT 1 FROM reservation.displacement
-    WHERE id=1 AND registrar=? AND reviewer=? AND expires=? AND approved>=0 AND approved<expires
-    AND expired=0 AND (used IS NOT NULL)=? AND (used IS NULL OR (used>=approved AND used<expires))
-    AND (SELECT count(*) FROM reservation.displacement)=1`)
-      .get(digest, digest, expires, Number(used)),
+    WHERE case_id=? AND handle=? AND revision=? AND registrar=? AND reviewer=?
+    AND expires=? AND approved>=0 AND approved<expires
+    AND expired=0 AND (used IS NOT NULL)=? AND (used IS NULL OR (used>=approved AND used<expires))`)
+      .get(c.caseId, c.handle, c.revision, digest, digest, c.expires, Number(used)),
   );
+}
+
+/** A spent decision alone grants neither continuation nor lookup. */
+export function checkDisplacementUse(path: string, c: ReplacementCase): void {
+  const digest = reviewedCase(c);
+  journal(path, (db) => {
+    readStoppedReservation(db, c.reservationId);
+    recorded(db, c, digest, true);
+  });
 }
 
 /** Supplies only the spent-case input to the separate stopped-copy check.
@@ -187,7 +203,7 @@ export function readDisplacementUse(path: string, c: ReplacementCase): SpentCopy
         state.head.size === c.head.size &&
         state.head.root === c.head.root,
     );
-    recorded(db, approvalDigest, c.expires, true);
+    recorded(db, c, approvalDigest, true);
   });
   return { approvalDigest, used: true, successor: null };
 }
@@ -218,7 +234,7 @@ export async function rehearseDisplacement(
     const initial = authority.snapshot();
     checkCustody(initial, pins, writer, head, null);
     requireCase(initial.retired.length === 0);
-    if (!approve) journal(reservation, (db) => recorded(db, expected, c.expires, false));
+    if (!approve) journal(reservation, (db) => recorded(db, c, expected, false));
     const retained = await openPrefix(prefix, pins);
     try {
       const before = await retained.state();
@@ -287,21 +303,24 @@ export async function rehearseDisplacement(
               const at = checked(db);
               // An observed expiry is final, even if a manual clock is
               // subsequently restored to an earlier value.
-              recorded(db, expected, c.expires, false);
+              recorded(db, c, expected, false);
               if (at >= c.expires) {
                 requireCase(
-                  db.prepare("UPDATE reservation.displacement SET expired=1 WHERE id=1").run()
-                    .changes === 1,
+                  db
+                    .prepare("UPDATE reservation.displacement SET expired=1 WHERE case_id=?")
+                    .run(c.caseId).changes === 1,
                 );
                 return undefined;
               }
               const result = db
                 .prepare(`UPDATE reservation.displacement SET used=?
-              WHERE id=1 AND registrar=? AND reviewer=? AND expires=? AND approved<=? AND used IS NULL`)
-                .run(at, expected, expected, c.expires, at);
+              WHERE case_id=? AND registrar=? AND reviewer=? AND expires=? AND approved<=?
+              AND used IS NULL AND NOT EXISTS (SELECT 1 FROM reservation.displacement
+                WHERE handle=? AND revision=? AND used IS NOT NULL)`)
+                .run(at, c.caseId, expected, expected, c.expires, at, c.handle, c.revision);
               requireCase(result.changes === 1);
               const reserved = reserveAttached(db, reservationId, prior, exact);
-              recorded(db, expected, c.expires, true);
+              recorded(db, c, expected, true);
               return reserved;
             });
             requireCase(next);
@@ -328,20 +347,23 @@ export async function rehearseDisplacement(
         if (approve) {
           journal(reservation, (db) => {
             const at = checked(db);
-            requireCase(
-              !db
-                .prepare("SELECT 1 FROM reservation.sqlite_schema WHERE name='displacement'")
-                .get(),
-            );
             requireCase(at < c.expires);
             db.exec(table);
-            db.prepare("INSERT INTO reservation.displacement VALUES(1,?,?,?,?,NULL,0)").run(
-              approve.registrar,
-              approve.reviewer,
-              c.expires,
-              at,
-            );
-            recorded(db, expected, c.expires, false);
+            const added = db
+              .prepare(`INSERT INTO reservation.displacement
+              (case_id,handle,revision,registrar,reviewer,expires,approved)
+              VALUES(?,?,?,?,?,?,?) ON CONFLICT(case_id) DO NOTHING`)
+              .run(
+                c.caseId,
+                c.handle,
+                c.revision,
+                approve.registrar,
+                approve.reviewer,
+                c.expires,
+                at,
+              );
+            requireCase(added.changes === 1);
+            recorded(db, c, expected, false);
           });
           return;
         }
@@ -362,6 +384,70 @@ export async function rehearseDisplacement(
       }
     } finally {
       retained.close();
+    }
+  } finally {
+    authority.close();
+  }
+}
+
+function refuse(): never {
+  throw Error("approval-mismatch");
+}
+
+/** Preview-only private lookup on the stopped original writer. The caller
+ * authenticates the claimant and supplies that claimant's exact review.
+ * Replaying the guarded slot cannot consume another approval or issue a note. */
+export async function lookupDisplacement(
+  files: Files,
+  proposal: ReplacementCase,
+): Promise<Reissued> {
+  const digest = reviewedCase(proposal);
+  const c = snapshot(proposal);
+  requireCase(reviewedCase(c) === digest);
+  const { reservation, primary, prefix } = files;
+  const { pins, writer, head, pending } = c;
+  checkDisplacementUse(reservation, c);
+  const authority = openSqliteCustody(reservation, pins);
+  try {
+    const initial = authority.snapshot();
+    requireCase(
+      authority.id === c.reservationId && !initial.retired.length && initial.head.size > head.size,
+    );
+    checkCustody(initial, pins, writer, initial.head, null);
+    let reviewed = false;
+    let witnessed: Buffer | undefined;
+    const tip = await readRetainedSnapshot(prefix, pins, undefined, async (row) => {
+      if (row.size === head.size) reviewed = row.root === head.root;
+      if (row.size === head.size + 1) witnessed = row.history;
+    });
+    requireCase(reviewed && witnessed && !tip.frozen);
+    const binding = { writer, authority: { ...authority, change: refuse } };
+    const raw =
+      typeof primary === "string"
+        ? await openRecordingStore(primary, pins, undefined, refuse, binding)
+        : await openPostgresRecordingStore(primary, pins, undefined, binding);
+    try {
+      const store = raw.withClock(async (prior, next) =>
+        requireCase(prior === next && prior === tip.high),
+      );
+      const latest = await store.state();
+      requireCase(!latest.frozen && latest.history.equals(tip.history));
+      // The approved head is strictly older. Only a completed, byte-exact
+      // replay may succeed. Lean checks the original extension and its note.
+      const result = await store.reissue(head, pending.payload, pending.credential, refuse);
+      requireCase(
+        result.position === head.size &&
+          witnessed.equals(result.history) &&
+          result.effect === "void-earlier" &&
+          result.handle === c.handle &&
+          result.oldCredential === c.oldCredential &&
+          result.newCredential === c.newCredential,
+      );
+      checkDisplacementUse(reservation, c);
+      requireCase(sameCustody(initial, authority.snapshot()));
+      return result;
+    } finally {
+      raw.close();
     }
   } finally {
     authority.close();

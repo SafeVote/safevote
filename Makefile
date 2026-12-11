@@ -199,6 +199,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node tests/test_revision_rival_crash.ts
 	node specs/mbt/reservation-journal.ts
 	node specs/mbt/displacement-handoff.ts
+	node specs/mbt/displacement-cases.ts
 	node specs/mbt/append-ack.ts
 	node specs/mbt/guarded-freeze.ts
 	node specs/mbt/voter-signing.ts
@@ -331,6 +332,8 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts
+	./deploy/test-postgres.sh deploy/postgres/test-displacement-cases.ts
+	./deploy/test-postgres.sh deploy/postgres/test-displacement-handoff.ts
 	./deploy/test-postgres.sh deploy/postgres/test-intake-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-revision-rival.ts
 	./deploy/test-postgres.sh deploy/postgres/test-revision-rival-crash.ts
