@@ -1180,6 +1180,8 @@ theorem.
 
 ### Signed integer tallies
 
+[CountSession.State](../SafeVote/Format2/CountSession.lean) carries a proof that the accepted rows are authenticated in order. Its fingerprint state is the result of advancing from the witnessed close over those exact entries and bodies. The log ID index is the result of scanning the original entries followed by the accepted rows. `State.coverage` proves complete contest coverage when the session reports completion. The [interactive tests](../tests/test_count_stream.ts) check framing, flushes, premature EOF and agreement with the one-shot checker on signed examples. The proofs cover the Lean state transitions. They leave process I/O and durable storage to separate tests.
+
 [OrderedPrefix.take](../SafeVote/Format2/Tally.lean) proves that any nonempty initial segment of an authenticated count prefix has exactly the corresponding initial results. `Rows.append` joins two verified segments when the second starts from the fingerprint state obtained by processing every row of the first. These statements concern authenticated rows. A storage adapter still has to preserve the signed bytes.
 
 [OrderedPrefix.coverage](../SafeVote/Format2/Tally.lean) proves that an authenticated prefix reaching the declared contest count covers every declared contest exactly once. The checker verifies rows from the initial fingerprint state in declaration order. The [two-contest test](../tests/test_count_prefix.ts) accepts the first row on its own and requires both for a checkpoint. It also rejects a correctly attached row with an invalid signature. A witnessed result still requires the final note.

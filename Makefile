@@ -39,6 +39,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_count_prefix.ts
+	node tests/test_count_stream.ts
 	node tests/test_definition.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
@@ -632,6 +633,7 @@ verify-tally: poll-cli
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_count_prefix.ts
+	node tests/test_count_stream.ts
 
 .PHONY: verify-recorded
 verify-recorded: poll-cli

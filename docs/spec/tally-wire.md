@@ -212,6 +212,16 @@ The two close statements are canonical CBOR. Sign each using its prescribed clos
 
 The operator checks the signatures, products and contest coverage before proposing a count checkpoint. Confirmation also checks the signed note against the exact proposed text and the pinned witness policy. [TallyEncode.encode_ok](../../SafeVote/Format2/TallyEncode.lean) proves that decoding a successful output returns the exact definition, lifecycle and suffix supplied to the encoder. The [independent fixture test](../../tests/test_close_operator.ts) compares both proposals and the entire final packet with previously signed evidence.
 
+### Verify successive signed contests
+
+`safevote check-count-stream test PIN CODE` keeps one [Lean session](../../SafeVote/Format2/CountSession.lean) for an ordered count. The [native protocol](../../SafeVote/Format2/CountStream.lean) uses binary fields on standard input and one flushed UTF-8 line per reply on standard output. Each input field starts with its four-byte unsigned big-endian length. A single LF terminates each reply.
+
+1. Send the witnessed closed SVT1 as one field. Wait for `ready`. Lean checks the pins and close and records the existing log entry IDs.
+2. Send one signed count entry and its body as two fields. Wait for `{"statement":"…"}`. Decode the standard base64 value and compare its bytes with the exact unsigned statement for this contest. The value contains no length word. Repeat in declaration order, including contests with no votes.
+3. Close standard input after the last pair. Require `done`, EOF on standard output and exit status 0. A refusal prints `refuse CODE` and exits with status 1. Discard the session on any failure.
+
+The closed record has a 16 MiB limit. The 1–256 pairs share a separate 16 MiB limit including length words. An entry may occupy at most 65,535 bytes. The returned statements must also fit 16 MiB when framed. A session accepts no serialized verifier state. To restart, send the original close followed by each saved signed pair. A successful stream confirms the rows in producer order. Use `propose-count` and `check-count` for the checkpoint and witnessed tally.
+
 ## Resume a frozen election
 
 For a [guarded recorder](../recovery.md#connecting-the-recorder-to-the-close-ledger), use `prepareTally` with its original independent ledger. It [resumes after each verified contest](../recovery.md#recovering-the-count). The steps below describe an ordinary recorder.
