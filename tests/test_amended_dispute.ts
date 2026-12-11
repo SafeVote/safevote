@@ -9,7 +9,7 @@ import { amendedTallyFixture } from "./amended-tally-fixture.ts";
 import { definitionLines, parseDefinitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { mixedAmendedFixture } from "./mixed-amended-fixture.ts";
-import { decode } from "./reference/cbor.ts";
+import { entryTracker } from "./dispute-districts.ts";
 
 type Final = { pin: string; election: string; valid: Buffer };
 function run(
@@ -34,10 +34,7 @@ function run(
 }
 
 function selector(entry: Buffer, position: number, revision: number) {
-  const decoded = decode({ depth: 16, size: 65536 }, entry);
-  assert(decoded.ok && Array.isArray(decoded.value));
-  const id: unknown = decoded.value[3];
-  assert(id instanceof Uint8Array && id.length === 32);
+  const id = entryTracker(entry);
   const bytes = Buffer.alloc(40);
   bytes.writeUInt32BE(position);
   bytes.set(id, 4);

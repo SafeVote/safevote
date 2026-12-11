@@ -1,5 +1,6 @@
 """Run the private Format 2 admission comparison from a local terminal."""
 import getpass
+import json
 import os
 from pathlib import Path
 import re
@@ -59,8 +60,43 @@ def optional_source(label):
     return (b"\x00",)
 
 
-def verify(args, fields, two_sources=False):
-    command = "verify-admission-dispute-sources" if two_sources else "verify-admission-dispute"
+def check_report(reply, args, amended):
+    # Only forward the requested one-source projection, including on a
+    # mismatched verifier installation. A duplicate field could hide a value.
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    if b"\r" in reply or b"\n" in reply[:-1]:
+        raise ValueError
+    report = json.loads(reply.decode("ascii"), object_pairs_hook=unique)
+    fields = {"definitionPin", "electionCode", "history", "ballot"}
+    private = "--private" in args
+    if private:
+        fields.update(("admissionSha256", "finalSha256", "firstDifference"))
+    if (not isinstance(report, dict) or set(report) != fields
+            or [report["definitionPin"], report["electionCode"]] != args[:2]
+            or report["history"] not in ("consistent", "extends-past-close", "divergent")
+            or report["ballot"] not in ("outside-close", "slot-conflict", "excluded",
+                                        "selected" if amended else "counted")):
+        raise ValueError
+    if private:
+        difference = report["firstDifference"]
+        if report["history"] == "consistent":
+            if difference is not None:
+                raise ValueError
+        elif type(difference) is not int or difference < 0:
+            raise ValueError
+        for key in ("admissionSha256", "finalSha256"):
+            if not isinstance(report[key], str) or not re.fullmatch(r"[0-9a-f]{64}", report[key]):
+                raise ValueError
+
+
+def verify(args, fields, mode=None):
+    command = {None: "verify-admission-dispute", "--two-sources": "verify-admission-dispute-sources",
+               "--amended": "verify-amended-admission-dispute"}[mode]
     with subprocess.Popen([str(VERIFIER), command, "test", *args],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as child:
@@ -77,6 +113,11 @@ def verify(args, fields, two_sources=False):
         status = child.wait()
         if status not in (0, 1) or not reply.endswith(b"\n"):
             raise OSError
+        if status == 1:
+            if not re.fullmatch(rb"refuse [a-z0-9.-]+\n", reply):
+                raise ValueError
+        elif mode != "--two-sources":
+            check_report(reply, args, mode == "--amended")
         sys.stdout.buffer.write(reply)
         sys.stdout.buffer.flush()
         return status
@@ -84,12 +125,12 @@ def verify(args, fields, two_sources=False):
 
 def main(args):
     flags = args[2:]
-    if (len(args) < 2 or flags not in ([], ["--private"], ["--two-sources"],
-                                      ["--two-sources", "--private"])
+    mode = flags.pop(0) if flags and flags[0] in ("--two-sources", "--amended") else None
+    if (len(args) < 2 or flags not in ([], ["--private"])
             or not all(re.fullmatch(r"[0-9a-f]{64}", pin) for pin in args[:2])):
-        sys.exit("Usage: python3 scripts/check-admission-dispute.py PIN CODE [--two-sources] [--private]")
-    two_sources = "--two-sources" in flags
-    public_args = args[:2] + (["--private"] if "--private" in flags else [])
+        sys.exit("Usage: python3 scripts/check-admission-dispute.py PIN CODE "
+                 "[--two-sources|--amended] [--private]")
+    public_args = args[:2] + flags
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         sys.exit("A private terminal is required.")
     with warnings.catch_warnings():
@@ -104,12 +145,13 @@ def main(args):
             admission = packet("Path to the witnessed SVA1: ")
             fields = (position, bytes.fromhex(tracker), revision,
                       struct.pack(">I", len(admission)), admission)
-            if two_sources:
+            if mode == "--two-sources":
                 fields += optional_source("first") + optional_source("second")
             else:
-                fields += (packet("Path to the final SVT1: "),)
-            return verify(public_args, fields, two_sources)
-        except (ValueError, OverflowError, OSError, EOFError, KeyboardInterrupt,
+                kind = "SVX1" if mode == "--amended" else "SVT1"
+                fields += (packet(f"Path to the final {kind}: "),)
+            return verify(public_args, fields, mode)
+        except (ValueError, OverflowError, RecursionError, OSError, EOFError, KeyboardInterrupt,
                 getpass.GetPassWarning):
             sys.exit("Could not complete the check. Check the terminal, inputs and verifier.")
 

@@ -17,18 +17,16 @@ terminal_dispute = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(terminal_dispute)
 
 
+def fixture(mode):
+    return json.loads(subprocess.check_output(
+        ["node", "tests/dispute-terminal-fixture.ts", mode], cwd=ROOT))
+
+
 class DisputeTerminalTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Only these public fixture files are used to exercise the path prompts.
-        snippet = """
-import {disputeDistricts} from "./tests/dispute-districts.ts";
-const {pin,code,position,tracker,revision,admission,final} = disputeDistricts();
-console.log(JSON.stringify({pin,code,position,tracker:tracker.toString("hex"),revision,
-                            admission:admission.toString("base64"),final:final.toString("base64")}));
-"""
-        cls.data = json.loads(subprocess.check_output(
-            ["node", "--input-type=module", "-e", snippet], cwd=ROOT))
+        cls.data = fixture("ordinary")
         cls.dir = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.dir.cleanup)
         for name in ("admission", "final"):
@@ -55,6 +53,56 @@ console.log(JSON.stringify({pin,code,position,tracker:tracker.toString("hex"),re
             "admissionSha256": hashlib.sha256(base64.b64decode(self.data["admission"])).hexdigest(),
             "finalSha256": hashlib.sha256(final.read_bytes()).hexdigest(),
         })
+
+    def test_amended_report(self):
+        # East's signed revision remains selected even after losing every part.
+        data = fixture("amended")
+        admission, final = [Path(self.dir.name, "amended-" + key) for key in ("admission", "final")]
+        admission.write_bytes(base64.b64decode(data["admission"]))
+        final.write_bytes(base64.b64decode(data["final"]))
+        expected = {"definitionPin": data["pin"], "electionCode": data["code"],
+                    "history": "consistent", "ballot": "selected"}
+        for private in (False, True):
+            with self.subTest(private=private):
+                flags = ["--amended"]
+                if private:
+                    flags.append("--private")
+                    expected.update(firstDifference=None,
+                                    admissionSha256=hashlib.sha256(admission.read_bytes()).hexdigest(),
+                                    finalSha256=hashlib.sha256(final.read_bytes()).hexdigest())
+                status, reply = read_report(self, data, admission, [(b"SVX1: ", final)], flags)
+                self.assertEqual(status, 0, reply)
+                self.assertEqual(json.loads(reply), expected)
+        status, reply = read_report(self, {**data, "revision": 2}, admission, [(b"SVX1: ", final)],
+                                    ["--amended", "--private"])
+        self.assertEqual((status, reply), (1, b"refuse row.missing\n"))
+
+    def test_amended_is_one_source_only(self):
+        for flags in (["--two-sources", "--amended"], ["--amended", "--two-sources"],
+                      ["--private", "--amended"], ["--amended", "--amended"]):
+            with self.subTest(flags=flags), self.assertRaisesRegex(SystemExit, "^Usage:"):
+                terminal_dispute.main([self.data["pin"], self.data["code"], *flags])
+
+    def test_one_source_projection(self):
+        args = [self.data["pin"], self.data["code"]]
+        report = {"definitionPin": args[0], "electionCode": args[1],
+                  "history": "consistent", "ballot": "selected"}
+        encoded = json.dumps(report).encode()
+        for wrong in (encoded.replace(b"selected", b"counted"),
+                      encoded.replace(b"selected", b"unknown"),
+                      encoded + b"\n\n",
+                      encoded.replace(args[0].encode(), args[1].encode()),
+                      b'{"firstDifference":null,' + encoded[1:],
+                      b'{"ballot":"counted",' + encoded[1:]):
+            with self.subTest(reply=wrong), self.assertRaises(ValueError):
+                terminal_dispute.check_report(wrong, args, True)
+        with self.assertRaises(ValueError):
+            terminal_dispute.check_report(encoded, args, False)
+        private = dict(report, admissionSha256="a" * 64, finalSha256="b" * 64, firstDifference=None)
+        for wrong in (report, dict(private, finalSha256="xyz"), dict(private, firstDifference=0),
+                      dict(private, history="divergent", firstDifference=False)):
+            with self.subTest(private=wrong), self.assertRaises(ValueError):
+                terminal_dispute.check_report(json.dumps(wrong).encode(), [*args, "--private"], True)
 
     def test_bad_packets(self):
         original = Path(self.dir.name, "final").read_bytes()

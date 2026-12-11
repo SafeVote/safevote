@@ -42,7 +42,7 @@ If you used [**Check the record**](../ui/format2-voter/README.md#if-you-lose-you
 
 Keep the download private. It can link you to your ballot, and the rehearsal’s public guardian secrets can reveal encrypted choices. Clearing the voter screen leaves downloaded copies on disk.
 
-After the election, obtain the complete signed **SVT1** final record and compare it with the SVA1 you saved. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
+After the election, obtain the complete signed final record and compare it with the SVA1 you saved. An ordinary count uses **SVT1**. A count under amended rules uses **SVX1**. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
 
 For an election with amended rules, use the [SVX1 comparison](spec/amended-tally-wire.md#compare-a-witnessed-admission-with-an-amended-tally). A `selected` result identifies the ballot chosen at canvass. An amendment can still void a particular contest. Restoring the contest later leaves those earlier votes void. The [signed example](../tests/test_amended_dispute.ts) includes a selected ballot with no surviving contest parts.
 
@@ -55,6 +55,14 @@ read -r PIN
 read -r CODE
 python3 scripts/check-admission-dispute.py "$PIN" "$CODE"
 ```
+
+For an amended count, use the same independently confirmed pin and code. Run this command in place of the last line above.
+
+```sh
+python3 scripts/check-admission-dispute.py "$PIN" "$CODE" --amended
+```
+
+Enter the position, tracker and revision when prompted. Give the path to the saved SVA1 first and the signed SVX1 second. The two-source comparison is available only for ordinary counts.
 
 ### Read the report
 
@@ -69,13 +77,15 @@ A completed comparison exits **0**, including when it finds conflicting evidence
 | `history` | `consistent` | Every entry in the saved admission matches the entry at that position before the voting close. The close may cover more entries. |
 | | `extends-past-close` | All overlapping entries agree. The saved admission continues past the last entry covered by the voting close. |
 | | `divergent` | At least one entry in the saved admission differs from the entry at the same position before voting closed. |
-| `ballot` | `counted` or `excluded` | Both records contain the same ballot entry at the supplied position. The verified final tally selected it or excluded it, respectively. |
+| `ballot` | `counted` | The ordinary count included the ballot you saved. |
+| | `selected` | The amended count chose this ballot. Check the amendments to see which contests still contributed. All of them may have been voided. |
+| | `excluded` | The final record contains the same ballot at that position and the count left it out. |
 | | `outside-close` | The witnessed ballot’s position is at or beyond the voting-close boundary. |
 | | `slot-conflict` | The final record has different signed entry bytes at the witnessed position, even if the trackers match. |
 
 Read the two fields independently. For example, a fork after your ballot can produce `divergent` and `counted` together. If the inputs fail verification or the selected position, tracker and revision fail to identify the witnessed ballot, the verifier exits **1** with one `refuse <reason>` line.
 
-Appending `--private` after `"$CODE"` adds `firstDifference` (the earliest differing or excess zero-based position, or `null` for consistent histories) and the SHA-256 hashes `admissionSha256` and `finalSha256` of the two verified packet files. Keep these details restricted. The index and admission hash can link the report to a voter. A fresh witness signature can change a file hash while the entries still agree. Preserve both originals and their sources. Establishing which record is current, who cast a ballot, voter intent or responsibility for a conflict requires separate evidence. See the [wire specification](spec/tally-wire.md).
+Appending `--private` at the end of either command adds `firstDifference` (the earliest differing or excess zero-based position, or `null` for consistent histories) and the SHA-256 hashes `admissionSha256` and `finalSha256` of the two verified packet files. Keep these details restricted. The index and admission hash can link the report to a voter. A fresh witness signature can change a file hash while the entries still agree. Preserve both originals and their sources. Establishing which record is current, who cast a ballot, voter intent or responsibility for a conflict requires separate evidence. See the [wire specification](spec/tally-wire.md).
 
 ### Check final copies from two sources
 

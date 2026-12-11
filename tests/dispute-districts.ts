@@ -7,7 +7,7 @@ import { districtsFixture } from "./districts-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode } from "./reference/cbor.ts";
 
-function entryTracker(entry: Buffer): Buffer {
+export function entryTracker(entry: Buffer): Buffer {
   const decoded = decode({ depth: 16, size: 65536 }, entry);
   assert(decoded.ok && Array.isArray(decoded.value));
   const id: unknown = decoded.value[3];

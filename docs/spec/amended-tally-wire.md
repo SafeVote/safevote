@@ -71,6 +71,8 @@ intake and witness times after a successful comparison.
 
 ## Compare a witnessed admission with an amended tally
 
+The [terminal helper](../disputes.md#run-the-comparison-locally) accepts `--amended` and builds the input below from your receipt and files.
+
 Run `safevote verify-amended-admission-dispute test PIN CODE [--private]`
 offline. Supply the original definition pin and election code independently,
 each as 64 lowercase hex digits. Keep the selector and both records private.
