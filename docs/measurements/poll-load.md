@@ -100,6 +100,25 @@ generation. These small sequential runs exercise correctness as the history
 grows. Other work was running on the host, so use controlled repeated runs
 to compare stores or estimate capacity.
 
+### Run with Linux poll limits
+
+In [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/container.yml)
+choose **Run workflow** and select 8 or 16 distinct ballots. The default
+is off. After the image tests, the runner starts one local supervisor
+per database under the same CPU, memory and task limits as the poll.
+This measures the host build separately from the two image rehearsals.
+
+Each transient service runs as the ordinary runner user. With [systemd
+delegation](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#DelegateSubgroup=)
+the driver and poll occupy separate cgroup v2 subgroups. The poll gets
+two CPUs’ worth of time, 2 GiB of memory, no swap and 512 tasks. Its
+children share the limits from fixture generation onward. The HTTP
+driver, sampler, independent receipt checks and PostgreSQL server run
+outside that subgroup. The driver checks membership and all four
+settings twice. `pollCgroupBeforeShutdown` includes fixture setup, casts
+and recovery probes through the last sample before shutdown. Inspect
+peak memory, throttling and limit events alongside the application times.
+
 ## Fixed-rate arrivals
 
 To offer work independently of replies, append `--rate` and the total

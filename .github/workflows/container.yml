@@ -6,6 +6,11 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      new_ballots:
+        description: Distinct ballots per database under the poll resource limits
+        type: choice
+        options: ["off", "8", "16"]
+        default: "off"
       compare_images:
         description: Also rebuild and compare the poll and provision images twice
         type: boolean
@@ -125,6 +130,29 @@ jobs:
       - name: Run the Format 2 poll with Docker Compose and Chromium
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
         run: make stack-test
+
+      # A separate supervisor load trial under the same limits, not an
+      # image measurement. Each transient unit delegates only to the runner.
+      - name: Measure distinct ballots on SQLite and PostgreSQL under poll limits
+        if: github.event_name == 'workflow_dispatch' && inputs.new_ballots && inputs.new_ballots != 'off'
+        env:
+          COUNT: ${{ inputs.new_ballots }}
+        run: |
+          case "$COUNT" in 8|16) ;; *) exit 2 ;; esac
+          test "$(id -u)" -ne 0
+          for backend in sqlite postgres; do
+            command=("$(command -v node)" tests/measure-poll.ts)
+            if [ "$backend" = postgres ]; then
+              command=(/bin/sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts)
+            fi
+            sudo -n systemd-run --quiet --wait --collect --pipe \
+              --unit="safevote-load-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$backend" \
+              --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
+              -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver \
+              -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 \
+              --setenv="PATH=$PATH" --setenv="PG_BINDIR=$PG_BINDIR" \
+              "${command[@]}" --new "$COUNT"
+          done
 
   compare:
     name: Compare two clean builds of each rehearsal image

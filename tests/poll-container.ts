@@ -2,7 +2,7 @@
 // disposable PostgreSQL cluster on the same machine as the Docker daemon.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, normalize } from "node:path";
 import { checkApplication } from "../deploy/container/image-files.ts";
@@ -48,14 +48,22 @@ export function pollUsage(
   pid: number,
   read: (path: string) => string,
 ): Record<string, number> {
-  assert(/^[a-f0-9]{64}$/.test(id) && Number.isSafeInteger(pid) && pid > 0);
+  assert(/^[a-f0-9]{64}$/.test(id));
+  // Accept Docker's systemd and cgroupfs names only.
+  return counters(
+    pid,
+    read,
+    (path) => basename(path) === id || basename(path) === `docker-${id}.scope`,
+  );
+}
+
+function counters(pid: number, read: (path: string) => string, matches: (path: string) => boolean) {
+  assert(Number.isSafeInteger(pid) && pid > 0);
   const proc = `/proc/${pid}/cgroup`;
   const membership = read(proc);
   const path = /^0::(\/[^\n]+)\n?$/.exec(membership)?.[1];
-  // Accept Docker's systemd and cgroupfs names only. Never fall back to
-  // the host root or a parent slice when membership is hidden.
-  assert(path && normalize(path) === path);
-  assert(basename(path) === id || basename(path) === `docker-${id}.scope`);
+  // Never fall back to the root or a parent slice when membership is hidden.
+  assert(path && normalize(path) === path && matches(path));
   const file = (name: string) => read(join("/sys/fs/cgroup", path, name)).trim();
   const cpu = file("cpu.stat");
   const memory = file("memory.events");
@@ -72,6 +80,50 @@ export function pollUsage(
   };
   assert(read(proc) === membership);
   return usage;
+}
+
+// The manual load rehearsal starts the non-root driver in a delegated
+// systemd subgroup. Move only the timed command into a new sibling before
+// exec so fixture generation, the service and every descendant share limits.
+// The load generator, independent checks, sampler and database stay outside.
+export function prepareLoadGroup(
+  host: {
+    uid: number | undefined;
+    read: (path: string) => string;
+    create: (path: string) => void;
+    write: (path: string, value: string) => void;
+  } = {
+    uid: process.getuid?.(),
+    read: (path: string) => readFileSync(path, "utf8"),
+    create: (path: string) => mkdirSync(path),
+    write: (path: string, value: string) => writeFileSync(path, value),
+  },
+): { launcher: string[]; sample: (pid: number) => Record<string, number> } {
+  assert(host.uid, "The load driver must run as an ordinary user");
+  const parent =
+    /^0::(\/system\.slice\/safevote-load-\d+-\d+-(?:sqlite|postgres)\.service)\/driver\n?$/.exec(
+      host.read("/proc/self/cgroup"),
+    )?.[1];
+  assert(parent, "Expected the delegated SafeVote load service");
+  const relative = parent + "/poll";
+  const group = "/sys/fs/cgroup" + relative;
+  host.write("/sys/fs/cgroup" + parent + "/cgroup.subtree_control", "+cpu +memory +pids");
+  host.create(group);
+  const limits = {
+    "cpu.max": "200000 100000",
+    "memory.max": String(2 * 1024 ** 3),
+    "memory.swap.max": "0",
+    "pids.max": "512",
+  };
+  for (const [file, value] of Object.entries(limits)) host.write(join(group, file), value);
+  return {
+    launcher: ["/bin/sh", "-ec", 'echo $$ > "$1/cgroup.procs"; shift; exec "$@"', "poll", group],
+    sample(pid) {
+      for (const [file, value] of Object.entries(limits))
+        assert.equal(host.read(join(group, file)).trim(), value, file);
+      return counters(pid, host.read, (path) => path === relative);
+    },
+  };
 }
 
 function integer(raw: string) {

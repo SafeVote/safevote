@@ -1,6 +1,6 @@
 // Synthetic Linux host files. No Docker daemon, privileges or poll required.
 import assert from "node:assert/strict";
-import { pollUsage } from "./poll-container.ts";
+import { pollUsage, prepareLoadGroup } from "./poll-container.ts";
 
 const id = "a9".repeat(32);
 const pid = 431;
@@ -68,5 +68,58 @@ for (const bad of [
   { "pids.events": "max invalid" },
 ])
   assert.throws(() => sample(group, bad));
+
+// A delegated runner starts the driver and poll in distinct subgroups.
+// Reject a wrong parent before writing any controller or creating a cgroup.
+for (const backend of ["sqlite", "postgres"]) {
+  const parent = `/system.slice/safevote-load-123-2-${backend}.service`;
+  const root = "/sys/fs/cgroup" + parent;
+  const files = new Map<string, string>([
+    [proc, "0::" + parent + "/poll\n"],
+    [root + "/poll/cpu.stat", cpu],
+    [root + "/poll/memory.peak", "1392640"],
+    [root + "/poll/memory.events", memory],
+    [root + "/poll/pids.events", "max 3"],
+  ]);
+  const created: string[] = [];
+  const host = {
+    uid: 1001,
+    read(path: string) {
+      const value = files.get(path);
+      assert(value !== undefined);
+      return value;
+    },
+    create: (path: string) => created.push(path),
+    write: (path: string, value: string) => files.set(path, value),
+  };
+  for (const path of ["/", parent, parent + "/other", "/other.slice/load.service/driver"]) {
+    files.set("/proc/self/cgroup", "0::" + path + "\n");
+    assert.throws(() => prepareLoadGroup(host), /delegated/);
+  }
+  files.set("/proc/self/cgroup", "0::" + parent + "/driver\n");
+  assert.throws(() => prepareLoadGroup({ ...host, uid: 0 }), /ordinary user/);
+  assert.deepEqual(created, []);
+  assert(!files.has(root + "/cgroup.subtree_control"));
+  const limited = prepareLoadGroup(host);
+  assert.deepEqual(created, [root + "/poll"]);
+  assert.equal(limited.launcher.at(-1), root + "/poll");
+  assert.equal(host.read(root + "/cgroup.subtree_control"), "+cpu +memory +pids");
+  assert.deepEqual(limited.sample(pid), sample(group));
+  files.set(proc, "0::" + parent + "/driver\n");
+  assert.throws(() => limited.sample(pid));
+  files.set(proc, "0::" + parent + "/poll\n");
+  for (const [file, value] of Object.entries({
+    "cpu.max": "200000 100000",
+    "memory.max": "2147483648",
+    "memory.swap.max": "0",
+    "pids.max": "512",
+  })) {
+    const path = root + "/poll/" + file;
+    assert.equal(host.read(path), value);
+    files.set(path, "max");
+    assert.throws(() => limited.sample(pid), { message: new RegExp(file) });
+    files.set(path, value);
+  }
+}
 
 console.log("Poll cgroup membership, peak, CPU throttling and resource events checked.");

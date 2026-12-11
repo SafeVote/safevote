@@ -18,6 +18,7 @@ import { holderVerify } from "../scripts/dev/holder-verify.ts";
 import { confirmedTracker } from "../ui/format2-voter/pending.ts";
 import { voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { prepareLoadGroup } from "./poll-container.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
 const round = (x: number) => Math.round(x * 100) / 100;
@@ -562,12 +563,13 @@ export async function measurePoll(
   const fresh = "count" in workload;
   const count = fresh ? workload.count : 0;
   const binarySha256 = binaryDigest();
+  const group = fresh && process.env["SV_LOAD_QUOTA"] === "1" ? prepareLoadGroup() : undefined;
   const child = fork(
     new URL("./measure-poll-service.ts", import.meta.url),
     [...(postgres ? ["--postgres"] : []), ...(fresh ? ["--new", String(count)] : [])],
     {
       execPath: "/usr/bin/time",
-      execArgv: ["-p", process.execPath],
+      execArgv: ["-p", ...(group?.launcher ?? []), process.execPath],
       silent: true,
       serialization: "advanced",
       env: {
@@ -594,6 +596,7 @@ export async function measurePoll(
         throw Error("Poll setup failed");
       }),
     ]);
+    group?.sample(fixture.pid);
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     const sampling = { mixed: false };
     let mixedPeakBytes = 0;
@@ -623,6 +626,7 @@ export async function measurePoll(
       }),
       sampler(),
     ]);
+    const pollCgroupBeforeShutdown = group?.sample(fixture.pid);
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
     assert(status === 0, "Poll or signing count check failed");
@@ -648,6 +652,7 @@ export async function measurePoll(
             peak: databasePeak,
             combinedPeakBytes,
           },
+          pollCgroupBeforeShutdown,
           sampledTreeRss: {
             idle: idle.poll,
             mixedPeakBytes: mixedPeakBytes || null,
