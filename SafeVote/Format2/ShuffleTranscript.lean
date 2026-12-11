@@ -1,0 +1,112 @@
+import SafeVote.Format2.ShuffleCommitments
+import SafeVote.Format2.ReadyBase
+
+/-! Draft integer TW transcript. Both lists enter each suite hash in full.
+    These small-workload limits apply to the local verifier. -/
+namespace SafeVote.Format2.ShuffleTranscript
+open Profile Cbor
+
+abbrev Rows := List (List (Bytes × Bytes))
+
+structure Context where
+  code : Digest
+  root : Digest
+  unit : Digest
+  stage : UInt64
+  mixer : UInt64
+  input : Digest
+  key : Bytes
+
+def Context.fields (c : Context) : List Value :=
+  [.bytes c.code.val,.bytes c.root.val,.bytes c.unit.val,.uint c.stage,.uint c.mixer]
+
+def generatorsFor (c : Context) (n : Nat) : Check (List Bytes) := do
+  require (n ≤ 64) "limits.exceeded"
+  let mut out := #[]
+  for i in [:n+1] do
+    let seed := ContestProof.digest ("sv2/mix-generator\x00".toUTF8 ++
+      Cbor.encode (.array (c.fields ++ [.uint i.toUInt64])))
+    let h ← ReadyBase.hashToGroup seed
+    let b := point h
+    require (h != g && !out.contains b) "proof.shuffle"
+    out := out.push b
+  return out.toList
+
+private def vector (xs : List Bytes) := Value.array (xs.map Value.bytes)
+private def matrix (rows : Rows) := Value.array (rows.map fun row =>
+  .array (row.map fun (a,b) => .array [.bytes a,.bytes b]))
+
+def statement (c : Context) (gs : List Bytes) (prior next : Rows) : Value :=
+  .array (c.fields ++ [.bytes c.input.val,.text "tw-rows",.bytes c.key,
+    vector gs,matrix prior,matrix next])
+
+def batchFor (s : Value) (proof : ShuffleProof.Body) : List Nat :=
+  let p := vector proof.permutation
+  (List.range proof.permutation.length).map fun i =>
+    int4096.challenge ("sv2/mix-batch\x00".toUTF8 ++
+      Cbor.encode (.array [s,p,.uint i.toUInt64]))
+
+def challengeFor (s : Value) (proof : ShuffleProof.Body) (t : Value) : Nat :=
+  int4096.challenge ("sv2/mix\x00".toUTF8 ++
+    Cbor.encode (.array [s,vector proof.permutation,vector proof.chain,t]))
+
+private def validPoint (b : Bytes) := b.size == 512 && PublicProof.publicMember (num b)
+
+private def bounded (prior next : Rows) : Check (Nat × Nat) := do
+  let row :: _ := prior | throw "proof.shuffle"
+  let n := (prior.take 65).length
+  let w := (row.take 257).length
+  require (n ≤ 64 && n*w ≤ 256) "limits.exceeded"
+  require (w > 0 && (next.take (n+1)).length == n &&
+    (prior ++ next).all (fun xs => (xs.take (w+1)).length == w)) "proof.shuffle"
+  return (n,w)
+
+structure Verified (ctx : Context) (prior next : Rows) (raw : Bytes) where
+  n : Nat
+  w : Nat
+  sized : bounded prior next = .ok (n,w)
+  proof : ShuffleProof.Body
+  decoded : ShuffleProof.read n w raw = .ok proof
+  generators : List Bytes
+  derived : generatorsFor ctx n = .ok generators
+  batch : List Nat
+  batched : batchFor (statement ctx generators prior next) proof = batch
+  commitments : Value
+  reconstructed : ShuffleCommitments.reconstruct prior next ctx.key generators proof batch =
+    .ok commitments
+  challenge : Nat
+  computed : challengeFor (statement ctx generators prior next) proof commitments = challenge
+  matching : num proof.challenge = challenge
+
+/-- A checked transcript fixes the proof bytes and reconstructs the same
+full-width challenge using the submitted matrices and derived generators. -/
+theorem Verified.exact {ctx prior next raw} (v : Verified ctx prior next raw) :
+    raw = ShuffleProof.encode v.proof ∧
+    ShuffleProof.Valid v.n v.w v.proof ∧
+    num v.proof.challenge =
+      challengeFor (statement ctx v.generators prior next) v.proof v.commitments := by
+  have ok := ShuffleProof.read_ok v.decoded
+  exact ⟨ok.1,ok.2.2,v.matching.trans v.computed.symm⟩
+
+private def witness {α : Type} (result : Check α) : Check {x // result = .ok x} :=
+  match result with
+  | .error why => .error why
+  | .ok x => .ok ⟨x,rfl⟩
+
+def verify (ctx : Context) (prior next : Rows) (raw : Bytes) :
+    Check (Verified ctx prior next raw) := do
+  let ⟨(n,w),sized⟩ ← witness (bounded prior next)
+  require (ctx.mixer > 0 && validPoint ctx.key && num ctx.key != 1) "proof.shuffle"
+  let ⟨proof,decoded⟩ ← witness (ShuffleProof.read n w raw)
+  require ((prior ++ next).all fun row => row.all fun (a,b) => validPoint a && validPoint b)
+    "proof.shuffle"
+  let ⟨gs,derived⟩ ← witness (generatorsFor ctx n)
+  let s := statement ctx gs prior next
+  let batch := batchFor s proof
+  let ⟨t,reconstructed⟩ ← witness (ShuffleCommitments.reconstruct prior next ctx.key gs proof batch)
+  let challenge := challengeFor s proof t
+  if same : num proof.challenge = challenge then
+    return ⟨n,w,sized,proof,decoded,gs,derived,batch,rfl,t,reconstructed,challenge,rfl,same⟩
+  throw "proof.shuffle"
+
+end SafeVote.Format2.ShuffleTranscript

@@ -1,6 +1,6 @@
-// Signed mix-row envelopes for the two-of-three ceremony. Their opaque proof
-// bytes exercise authentication and linking only. Neither stage proves a shuffle.
+// Signed mix rows for the two-of-three ceremony: attachment-only vectors and an honest shuffle chain.
 import assert from "node:assert/strict";
+import type { Row } from "../engine/shuffle.ts";
 import { item } from "./helpers.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { G, pow } from "./reference/group.ts";
@@ -16,6 +16,46 @@ function bytes(value: Value) {
 const message = (label: string, fields: Value[]) =>
   Buffer.concat([Buffer.from("sv2/" + label + "\0"), bytes(fields)]);
 
+type StageInput = {
+  code: Uint8Array;
+  unit: Uint8Array;
+  index: number;
+  mixer: number;
+  input: Uint8Array;
+  chunks: Uint8Array[];
+  proof: Uint8Array;
+};
+function signedStage(
+  { code, unit, index, mixer, input, chunks, proof }: StageInput,
+  signer: ReturnType<typeof fixtureKey>,
+  projectedIndex = index,
+  damaged = false,
+) {
+  const outputDigests = chunks.map((chunk) => sha256(chunk));
+  const fields = [unit, BigInt(index), BigInt(mixer), input, outputDigests, proof];
+  const statement = message("id", [code, "mix-row", 1n, fields]);
+  const id = sha256(statement);
+  const signature = Buffer.from(
+    signer.sign(statement, Buffer.from("sv2/mldsa65-p384/mix-row")).sig,
+  );
+  if (damaged) signature[0] = signature.readUInt8(0) ^ 1;
+  const body = bytes([...fields, signature]);
+  const entry = bytes([
+    "mix-row",
+    1n,
+    1n,
+    id,
+    sha256(body),
+    [unit, BigInt(projectedIndex), BigInt(mixer)],
+  ]);
+  return { id, attachment: [entry, body, ...chunks] };
+}
+
+function firstInput(code: Uint8Array, unit: Uint8Array) {
+  const trackers = [5, 6, 7].map((octet) => Buffer.alloc(32, octet));
+  return sha256(message("mix-input", [code, unit, trackers]));
+}
+
 export function mixRowVectors(
   code: Uint8Array,
   signers: ReturnType<typeof fixtureKey>[],
@@ -23,8 +63,7 @@ export function mixRowVectors(
   selection: "all" | "valid-chain" = "all",
 ): Uint8Array[] {
   const unit = Buffer.alloc(32, 3);
-  const trackers = [5, 6, 7].map((octet) => Buffer.alloc(32, octet));
-  const initial = sha256(message("mix-input", [code, unit, trackers]));
+  const initial = firstInput(code, unit);
   const publicExponent = polynomial(0n);
   const rows = [0, 1, 2].map((r) =>
     [0, 1].map((column) => {
@@ -54,24 +93,12 @@ export function mixRowVectors(
       bytes([item(rows, 0)]),
       bytes([variant === "short-row" ? second.slice(0, 1) : second, last]),
     ];
-    const outputDigests = chunks.map((chunk) => sha256(chunk));
-    const proof = Uint8Array.of(0xf0, index);
-    const fields = [unit, BigInt(index), BigInt(mixer), input, outputDigests, proof];
-    const statement = message("id", [code, "mix-row", 1n, fields]);
-    const id = sha256(statement);
-    const signer = item(signers, variant === "wrong-key" ? 1 : mixer - 1);
-    const signature = Buffer.from(
-      signer.sign(statement, Buffer.from("sv2/mldsa65-p384/mix-row")).sig,
+    return signedStage(
+      { code, unit, index, mixer, input, chunks, proof: Uint8Array.of(0xf0, index) },
+      item(signers, variant === "wrong-key" ? 1 : mixer - 1),
+      variant === "wrong-public" ? index + 1 : index,
+      variant === "damaged-signature",
     );
-    if (variant === "damaged-signature") signature[0] = signature.readUInt8(0) ^ 1;
-    const body = bytes([...fields, signature]);
-    const projection = [
-      unit,
-      BigInt(variant === "wrong-public" ? index + 1 : index),
-      BigInt(mixer),
-    ];
-    const entry = bytes(["mix-row", 1n, 1n, id, sha256(body), projection]);
-    return { id, attachment: [entry, body, ...chunks] };
   }
   const first = stage(0, 1, initial);
   const chain = [...first.attachment, ...stage(1, 2, first.id).attachment];
@@ -86,5 +113,41 @@ export function mixRowVectors(
     ...stage(1, 1, first.id).attachment,
     ...stage(1, 2, initial).attachment,
     ...stage(1, 2, first.id, "not-member").attachment,
+  ];
+}
+
+export async function shuffleChainVectors(
+  code: Uint8Array,
+  signers: ReturnType<typeof fixtureKey>[],
+  polynomial: (i: bigint) => bigint,
+): Promise<Uint8Array[]> {
+  const { encodeRows, shuffleInputs, shuffleVector } =
+    await import("./shuffle-transcript-vector.ts");
+  const key = pow(G, polynomial(0n)),
+    unit = Buffer.alloc(32, 3),
+    canvassRoot = Buffer.alloc(32, 2);
+  const original = shuffleInputs(key);
+  async function prove(index: number, input: Uint8Array, rows: readonly Row<bigint>[]) {
+    const mixer = index + 1;
+    const { outputs, proofBytes } = await shuffleVector(
+      { code, canvassRoot, unit, stage: BigInt(index), mixer: BigInt(mixer), input },
+      key,
+      rows,
+      [code, BigInt(index), input],
+    );
+    const encoded = encodeRows(outputs);
+    const chunks = [bytes(encoded.slice(0, 1)), bytes(encoded.slice(1))];
+    const stage = { code, unit, index, mixer, input, chunks, proof: proofBytes };
+    const signed = signedStage(stage, item(signers, index));
+    return { outputs, stage, signed };
+  }
+  const first = await prove(0, firstInput(code, unit), original);
+  const last = await prove(1, first.signed.id, first.outputs);
+  const substituted = signedStage({ ...last.stage, proof: first.stage.proof }, item(signers, 1));
+  return [
+    bytes(encodeRows(original)),
+    ...first.signed.attachment,
+    ...last.signed.attachment,
+    ...substituted.attachment,
   ];
 }

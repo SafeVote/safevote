@@ -2,6 +2,7 @@
 // node tests/generate-ceremony.ts --four > tests/fixtures/ceremony-four.txt
 // node tests/generate-ceremony.ts --five > tests/fixtures/ceremony-five.txt
 // node tests/generate-ceremony.ts --readiness  # ephemeral input to ReadinessRow.lean
+// --shuffle-chain signs a two-stage proof and a substituted-proof alternative with the same guardians.
 // Keep the public test definition's other authorities. Generate fresh guardian
 // signing keys in memory. Review with the corresponding compiled ceremony test.
 import assert from "node:assert/strict";
@@ -33,11 +34,12 @@ const four = args.length === 1 && args[0] === "--four";
 const five = args.length === 1 && args[0] === "--five";
 const opening = args.length === 1 && args[0] === "--open-rows";
 const mixing = args.length === 1 && args[0] === "--mix-rows";
+const shuffleChain = args.length === 1 && args[0] === "--shuffle-chain";
 const readiness = args.length === 1 && args[0] === "--readiness";
-const needsElectionCode = readiness || opening || mixing;
+const needsElectionCode = readiness || opening || mixing || shuffleChain;
 assert(
   args.length === 0 || four || five || needsElectionCode,
-  "expected --four, --five, --readiness, --open-rows, --mix-rows or no flag",
+  "expected --four, --five, --readiness, --open-rows, --mix-rows, --shuffle-chain or no flag",
 );
 const quadratic = four || five;
 const names = ["east", "west", "north"];
@@ -167,12 +169,13 @@ if (needsElectionCode) {
     shareKeys,
   );
   async function generator() {
+    if (shuffleChain) return (await import("./mix-row-vectors.ts")).shuffleChainVectors;
     if (mixing) return (await import("./mix-row-vectors.ts")).mixRowVectors;
     if (opening) return (await import("./open-row-vectors.ts")).openRowVectors;
     return (await import("./readiness-vectors.ts")).readinessVectors;
   }
   const makeVectors = await generator();
-  const vectors = makeVectors(
+  const vectors = await makeVectors(
     code,
     guardians.map(({ row }) => row),
     polynomial,

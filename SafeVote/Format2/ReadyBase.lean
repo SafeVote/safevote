@@ -19,14 +19,15 @@ def candidate (d : Digest) (n : UInt64) : Nat :=
   power (num (join blocks) % p) ((p - 1) / q)
 
 /-- Try counters 0 through 15. Only the identity permits another attempt. -/
-def derive (code : Digest) : Check Nat := do
-  let d := seed code
+def hashToGroup (d : Digest) : Check Nat := do
   for n in [:16] do
     let base := candidate d n.toUInt64
     if base != 1 then
       require (member base) "suite.element"
       return base
   throw "limits.exceeded"
+
+def derive (code : Digest) : Check Nat := hashToGroup (seed code)
 
 structure Checked (code : Digest) (keys : ElectionContext.Keys) (index : UInt64)
     (factor c v : Bytes) where

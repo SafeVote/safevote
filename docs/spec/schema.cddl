@@ -392,7 +392,9 @@ opened-ballot = [auditId: digest,
 
 ; The proof of shuffle of the type the unit's contests declare. Registered:
 ; "tw-rows" (10-tally.md, 10.2); reserved: "hash-only".
-; PENDING(shuffle-algorithm): the bytes of a "tw-rows" proof.
+; Integer tw-rows embeds one canonical CBOR array as specified in
+; shuffle-transcript.md: [C, D, e, sum, product, weighted, columns, links, permuted].
+; The verifier checks vector counts against the authenticated unit shape.
 shuffle-proof = bstr
 
 ; PENDING(export-profile): the byte-exact rendering of each export kind is

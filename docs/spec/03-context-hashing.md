@@ -118,7 +118,8 @@ from the responses and the challenges and feeds them in. Field order is exact.
 | share (partial decryption) | `share` | `H_K, canvassRoot, position, i, Yᵢ, [A, B], F, [U, V]` |
 | readiness | `ready` | `H_K, i, Yᵢ, A, F, [U, V]` |
 | guardian knowledge | `guardian` | `H_D, i, [C_0, …, C_{k−1}], transportPub, [U_0, …, U_{k−1}]` |
-| mix (open path) | `mix` | PENDING(shuffle-algorithm) — the field order comes with the text of the shuffle type ([§10.2](10-tally.md)); whatever the type, the input and output ciphertexts of the stage are fields themselves, not digests of them |
+| integer mix batch | `mix-batch` | `S, C, i`, for each zero-based input row. The [statement S](shuffle-transcript.md#public-statement) contains both ciphertext matrices and the derived generators. |
+| integer mix (open path) | `mix` | `S, C, D, T` with the permutation commitments, chain and [reconstructed commitments](shuffle-transcript.md#reconstructing-the-commitments) in order. |
 
 - `α, β` are the two components of the ciphertext under proof; `Aα, Aβ` are the
   components of the contest aggregate. `R_t, T_t` are the recomputed branch

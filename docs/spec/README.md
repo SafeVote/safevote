@@ -94,7 +94,7 @@ what would settle it, for a reader who has not followed the work.
 | id | chapter | state |
 | --- | --- | --- |
 | `forward-secret-ballot` | [6](06-ballot.md), [13](13-trust.md) | open: no type chosen |
-| `shuffle-algorithm` | [10](10-tally.md) | type decided; its text is open |
+| `shuffle-algorithm` | [10](10-tally.md) | [integer transcript](shuffle-transcript.md) checked for small units. Cross-suite parameters and extraction remain open. |
 | `curve-suite` | [1](01-notation-suites.md) | suite decided; its tag and its text embedding are open |
 | `voter-credential` | [5](05-roll-credentials.md) | types and derivation fixed; a pinned implementation and a device test are open |
 | `comfort-thresholds` | [6](06-ballot.md) | bounds fixed; measurements on phones are open |
@@ -137,54 +137,9 @@ and times on the reference low profile, and an outside review of its proofs.
 
 ### `shuffle-algorithm`
 
-**Question.** The text of the registered shuffle type `tw-rows`: the bytes of
-`proof` in a `mix-row`, the `mix` hash input, and the points below, on which
-the repository's implementation and this draft differ.
+[Decision D27](15-decisions.md#d27-the-first-shuffle-type) selects Terelius and Wikström with a common permutation for every column. The [integer transcript](shuffle-transcript.md) specifies deterministic CBOR, zero-based stages, the canvass root, the full ciphertext matrices and full-width hash-to-scalar. The [compiled verifier](../../SafeVote/Format2/ShuffleChain.lean) checks a sequence of signed stages against supplied input rows. Only the shared Lean verifier may enter voting builds. The TypeScript experiment remains a research oracle.
 
-**Known.** The type is decided
-([decision D27](15-decisions.md#d27-shuffle-type)): the proof of Terelius and
-Wikström, widened to rows under one permutation. The repository's shuffle
-(`engine/shuffle.ts`) proves and verifies it on the integer suite, following
-the pseudo-code of Haenni, Locher, Koenig and Dubuis; it keeps a stage's
-output in memory and has no decoder for the bytes of a proof. What an
-accepted proof rests on is in
-[§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on).
-
-**Implementation decision.** Voting builds may use only a shuffle verifier in
-the shared Lean core. [SHUFFLE-03](../open-work.md#shuffle-03) covers its
-independent vectors and proofs. Until then, keep the TypeScript experiment
-for generating and comparing research vectors, with its existing tests and
-measurement tool. Add no new shuffle features to the experiment.
-
-**Options, point by point.**
-
-1. *Challenge width.* This draft's rule is the full-width `h2s` of
-   [§1.5](01-notation-suites.md#15-the-suite-hash-and-hash-to-scalar), and it
-   stands. The implementation reads 128 bits; the full width costs its
-   verifier about 12 % more for rows of one ciphertext and about 25 % more for
-   rows of a hundred *(estimate)*.
-2. *Stage numbering.* [§10.2](10-tally.md) numbers stages from 0; the
-   implementation numbers from 1 and refuses 0.
-3. *The context of a mix.* Proposed: the election code, the contest and the
-   canvass root, so that nobody can work on the generators before the canvass
-   closes. [§10.2](10-tally.md) binds a mix through the election code and the
-   unit digest today.
-4. *The proof form.* As built, or with one more element per row so that the
-   verifier can batch the equations that link the rows: 512 bytes more per row
-   on the integer suite, and about 220 multiplications per row in place of 547
-   for rows of one ciphertext *(estimate)*.
-5. *The hash inputs.* [§3.1](03-context-hashing.md#31-the-hash-function)
-   encodes the fields of a hash as one deterministic-CBOR array, and
-   [§3.3](03-context-hashing.md#33-per-proof-hash-inputs) makes the
-   ciphertexts of a stage fields of the challenge themselves. The
-   implementation prefixes each field with its length and enters the two lists
-   through digests of their rows.
-
-**What settles it.** A decision on each point, with a measurement where one
-applies; then the clause text and test vectors; and a Lean statement that the
-opened ballots are the counted ballots when the proof's statement holds. The
-reserved type `hash-only` needs an exact text and its cost before it can be
-registered.
+The draft targets at most 64 rows and 256 ciphertexts per matrix. The [remaining proofs](../open-work.md#shuffle-03) cover extraction and the correspondence to counted ballots. The [scale comparison](../open-work.md#shuffle-04) covers larger budgets and the curve suite once its hash-to-group domain is settled. The reserved `hash-only` option still needs a specification and resource measurements.
 
 ### `curve-suite`
 

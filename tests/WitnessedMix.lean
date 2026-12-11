@@ -1,4 +1,4 @@
-import SafeVote.Format2.WitnessedMix
+import SafeVote.Format2.ShuffleChain
 import SafeVote.Format2.TallyWire
 
 /-! Attach a synthetic unit to a real, closed test history. Its three invented
@@ -39,6 +39,8 @@ def main : IO Unit := do
   let slot : WitnessedMix.Slot := ⟨1,1,⟨1,1,1⟩,1,0⟩
   let run := fun evidence => WitnessedMix.checkSlot v evidence slot
   let ok ← expect (run x)
+  -- The fixture authenticates opaque proof bytes. Those bytes must fail replay.
+  refuse (ShuffleChain.witnessed ok (ShuffleChain.rows ok.final)) "proof.shuffle"
   unless ok.opened.name == some "C" && ok.position == 2 && ok.anchored.log.checkpoint.size == 20 do
     throw (IO.userError "unexpected witnessed opening")
   refuse (run {x with note := base.snapshot.note}) "log.root"

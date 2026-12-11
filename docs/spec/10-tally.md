@@ -144,7 +144,7 @@ permutation stays unknown to them.
 
 The [integer attachment reader](../../SafeVote/Format2/MixRow.lean) accepts a pinned authority roster, election code, unit, counted trackers in order and row width. It authenticates each critical version-one log entry and signed body, checks the public projection, stage number and predecessor, and requires at least k distinct mixing guardians. It reads the output chunks in signed order, checking the digests, row count, width and both group elements of every ciphertext. The local reader bounds a complete unit’s attachments at 64 MiB and the roster at 64 guardians.
 
-The [compiled vectors](../../tests/OpenRow.lean) use opaque proof bytes to isolate these checks. A caller still needs to derive the unit and ordered input from the counted ballots, check witnessed placement and verify the shuffle relation before using an output for decryption. [SHUFFLE-02](../open-work.md#shuffle-02) covers the proof transcript and [SHUFFLE-03](../open-work.md#shuffle-03) covers the verifier.
+The [attachment controls](../../tests/OpenRow.lean) use opaque bytes to isolate signature and chunk checks. The [proof checks](../../tests/ShuffleTranscript.lean) also reconstruct the challenge on each signed output and require the next proof to use exactly those ciphertexts as input. Both paths require the caller to supply the unit and initial ordered rows. An election verifier must derive them from the counted ballots.
 
 **Opening.** Exactly k guardians each sign one row per unit (`tally.quorum`):
 
@@ -231,18 +231,9 @@ did not perform; what follows from that is in
 [§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on). `hash-only` is
 reserved for a proof whose soundness needs no such assumption.
 
-PENDING(shuffle-algorithm): the type is chosen; its text is not yet in this
-chapter. Open are the bytes of `proof` in a `mix-row` (a byte string in the
-schema today), the `mix` hash input of
-[§3.3](03-context-hashing.md#33-per-proof-hash-inputs), and the points listed
-in the [README](README.md#shuffle-algorithm). Nothing else in this section
-depends on them. Until the text is in, a verifier checks the rest of this
-section and reports the proofs of shuffle as not checked; such a result is
-not a verification of the open path.
+The [integer transcript](shuffle-transcript.md) defines the proof body and both challenges. The [shared verifier](../../SafeVote/Format2/ShuffleChain.lean) checks the signed stage links and proof equations for a supplied matrix. The [witnessed entry point](../../SafeVote/Format2/WitnessedMix.lean) supplies the closed history, ordered attachments and selected opening. A valid signature on an incorrect proof still fails `proof.shuffle`.
 
-**Cost** *(estimate)*: verifying one stage of N rows of w ciphertexts takes
-about (4w + 5)·N exponentiations under `tw-rows`, by count of its
-verification equations. The work splits by stage and chunk, so it streams.
+PENDING(shuffle-algorithm): extend the bounded integer profile to larger units and the curve suite. The direct statement hash includes every input and output cell for each batch scalar. The preview recomputes those bytes per row. [SHUFFLE-04](../open-work.md#shuffle-04) covers streaming and the resource comparison.
 
 **Lean target**: `open_sound` in the style of `recount_sound` — if the shuffle
 and share proof statements hold, the multiset of opened ballots equals the

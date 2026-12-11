@@ -668,7 +668,7 @@ stayed on their own ballots.
 ([§4.2](04-definition-policy.md)). The first registered type is `tw-rows`,
 the proof of Terelius and Wikström widened to rows of ciphertexts under one
 permutation; `hash-only` is reserved and not specified
-([§10.2](10-tally.md)). The text of `tw-rows` is PENDING(shuffle-algorithm).
+([§10.2](10-tally.md)). The [integer transcript](shuffle-transcript.md) specifies the bounded developer preview.
 
 <a id="outside-this-specification"></a>
 
