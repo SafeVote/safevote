@@ -555,8 +555,9 @@ comparison ranged from 657 to 943 ms. This run on a shared Mac did not
 establish a consistent speed change.
 
 We also ran the same inputs from both test suites through both executables.
-All 265 process calls agreed on status and output, including 35 reissue
-calls, 68 ballot recording calls and 162 setup and verification calls.
+An isolated rerun matched all 178 process calls on status and output,
+including 35 reissue calls, 54 ballot recording calls and 89 setup and
+verification calls. The first count included unrelated concurrent calls.
 The [reissue cases](../../tests/test_reissue.ts) include a return to the
 original credential, changed attachments and competing reasons for refusal.
 
@@ -583,6 +584,32 @@ final history. Both steps ran after the batch timer stopped.
 Both original reports passed the run’s validator and the stricter
 accounting at `75aa45d2`. Each batch total was 0.01 ms above the sum
 of its reported phases, within the rounding allowance.
+
+### Separating Wasm startup from receipt verification
+
+The [repeat at `d2a1240f`](https://github.com/SafeVote/safevote/actions/runs/48803987915/job/150049241072)
+used the optimized receipt check and the earlier server recording code.
+Each store took one arrival every four seconds. Of the 24, 19 completed
+within 96 seconds and one finished during drain. The other four met a
+pending reservation and succeeded on serial retry. The driver verified
+every receipt and the final tracker order. Neither store reported a
+skipped arrival, stale head, busy response or CPU throttling during admission.
+
+| Store | Median cast, first → last 12 | Wasm setup | Receipt verification | Final replay | End to end |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48803987915/sqlite.json) | 2.462 → 4.866 s | 0.916 s | 90.354 s | 1.237 s | 212.403 s |
+| [PostgreSQL 18.7](poll-48803987915/postgres.json) | 2.338 → 4.456 s | 1.175 s | 91.050 s | 1.242 s | 211.600 s |
+
+Setup and verification include all 24 fresh receipt checks, including the
+four serial retries. Those checks ran sequentially in the driver. They
+account for much of the end-to-end time. One voter runs just their own check.
+
+For the 20 initial winners, SQLite spent 26.56 of 50.50 seconds between
+reservation and the verified journal entry in `check-recording`.
+PostgreSQL spent 26.85 of 48.34 seconds there. The same independent signer
+check took 13.76 and 13.73 seconds respectively. These totals identify work
+inside the occupied slot. The time for all 24 voter checks cannot explain
+a pending-slot conflict.
 
 ### Reusing receipt evidence in the browser
 

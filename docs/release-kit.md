@@ -264,6 +264,8 @@ The isolated worker reuses the [retained HACL* archive](#browser-arithmetic) and
 
 With `reproduce`, both builds run these checks. Before copying the ordinary manifest to the output directory, the worker reopens both private directories. Each must still contain exactly the tested library, runtime, `HACL-LICENSE` and `KaRaMeL-NOTICE`. It checks their SHA-256 hashes against the saved results from each build and compares the two sets. **Release attestations exclude the candidate.** Keep both private directories and the build log for review. A match does not establish constant-time behavior or authorize deployment.
 
+On Ubuntu 24.04 the [offline build at `1e2a8c22`](https://github.com/SafeVote/safevote/actions/runs/48804484877/job/150062240883) checked routing and exercised the relocated private library. Its ordinary manifest matched the online builds byte for byte across all 40 files. The private library hash in the log was `8178e92191471092d29442c0434f6b116b9bb2904aa1a9b4a6c326289322dcd6`. The private library was outside the uploaded manifest. An independent builder still needs to compare that candidate.
+
 Two isolated builds on one macOS arm64 host reproduced the 44-file release manifest and all four private files from `584c8b8f`. Both passed the routing checks and the relocated Python ballot session. This trial used the external worker later committed in [`c64ca792`](https://github.com/SafeVote/safevote/commit/c64ca792) and a locally reconstructed test inventory. It tested the build procedure. Independent builders still need to repeat it on the proposed release.
 
 | File | SHA-256 |
