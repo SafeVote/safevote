@@ -300,7 +300,7 @@ The [voter terminal](organizer.md#resume-before-signing) can reopen a one-use ke
 
 The [signed roster rehearsal](organizer.md#sign-the-voter-list-and-election-together) ties the file digest to the reviewed definition, roll and election code. Lean checks the pinned registrar’s signature and 15-minute window. The [approval journal](../remote/organizer/approval-store.ts) consumes the enrollment challenge and a strictly newer revision together for each registrar and election reference. [Competing workers](../tests/test_roster_grant.ts) share this decision. [Process interruption tests](../tests/test_roster_crash.ts) leave the approval available before commit and preserve the exact signed evidence after commit, even when the caller never sees the reply.
 
-The [Quint model](../specs/README.md#consuming-a-signed-roster-approval) checks five invariants across 305 reachable states with two callers. Four weakened rules expose six failures. The model assumes valid signatures and a durable journal.
+The [Quint model](../specs/README.md#consuming-a-signed-roster-approval) checks five invariants across 305 reachable states with two callers. Four weakened rules expose six failures. The [journal replay](../specs/mbt/roster-approval.ts) compares 44 states across 14 traces against real SQLite connections and signed approvals. The model assumes valid signatures and a durable journal.
 
 Obtain the current registrar key, election reference, revision and time independently. Define key rotation and revocation. Recover the high-water mark after a journal restore or a registrar change. Verify the link between each voter and key, and rehearse a lost phone or corrected registration.
 

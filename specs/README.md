@@ -896,6 +896,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
+node specs/mbt/roster-approval.ts      # signed enrollment claims and lost replies
 node specs/mbt/assignment-recovery.ts  # four local assignment traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
@@ -954,6 +955,10 @@ The [admission signer replay](mbt/admission-signer.ts) compares 91 states across
 The [append replay](mbt/append-ack.ts) compares 20 states in two traces with SQLite, native Lean and a pre-signed credential change. It interrupts both recovery writes, checks refusal on startup, changes a credential and retries the exact recorded result after reopening. Five further states match a weakened model before the real journal refuses a fenced writer. The witness callback runs once.
 
 The [voter signing replay](mbt/voter-signing.ts) compares 77 states across nine traces with the SQLite vault and encrypted retry slot. It drops volatile handles on restart and reopens the same assignment. A second reader keeps the exact packet after the first clears it, then encounters a conflict and confirms the slot is empty. In a separate comparison with `splitTest`, SQLite refuses the stale second claim that the weakened model allows. The replay uses opaque vault bytes and treats message validation, signing, recording and receipt checks as symbolic.
+
+The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
+
+A lost reply closes and reopens one connection, leaving the other caller's grant intact. In `lateTest` SQLite retains the claim before the lost reply. In `cachedTest` it checks the revision again under the lock. In each case the real journal must refuse the final claim that the weakened model permits. The replay assumes staging and approval, controls the clock and stops before device delivery. [Separate tests](../tests/test_roster_crash.ts) exercise process termination.
 
 [mbt/assignment-recovery.ts](mbt/assignment-recovery.ts) compares 42 states across four traces with the local approval journal, role checkpoint and organizer grant checks. `successionTest` covers a withdrawn account and its replacement, `competingUpdatesTest` rejects a stale write, `rollbackTest` restores an older journal, and `retirementTest` tries to reuse the former successor. The test uses local SQLite files to stand in for the authority. It does not exercise independent custody, recovery of signing keys or restoration of a lost host.
 
