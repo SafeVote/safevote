@@ -186,9 +186,47 @@ try {
   await phase("done");
   assert.deepEqual(await counts(), { started: 18, stopped: 18, draws: 7, forbidden: 0 });
 
+  // A freeze can arrive with a private review on screen. A cached page
+  // can also leave while the worker is still retiring before refresh.
+  for (const stage of ["review", "retiring"] as const) {
+    const before = await counts();
+    await control("start").click();
+    await phase("choosing");
+    assert.equal(await page.locator("input:checked").count(), 0);
+    await yes.check();
+    await control("prepare").click();
+    await phase("review");
+    const live = await counts();
+    assert.equal(live.started, before.started + 2);
+    assert.equal(live.stopped, live.started - 1);
+    const interrupted = await control("confirm").evaluate((button, at) => {
+      // One task: the worker cannot deliver its cancellation reply between
+      // the click and pagehide. No timer or changes to document.hidden.
+      if (at === "retiring" && button instanceof HTMLButtonElement) button.click();
+      const root = document.querySelector("[data-status]");
+      const status = root?.getAttribute("data-status");
+      if (at === "review") document.dispatchEvent(new Event("freeze"));
+      else window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      return {
+        status,
+        cleared: root?.getAttribute("data-status"),
+        stopped: window.practiceProbe.stopped,
+      };
+    }, stage);
+    assert.deepEqual(interrupted, { status: stage, cleared: "opening", stopped: live.started });
+    await phase("opening");
+    await page.evaluate((at) => {
+      if (at === "review") document.dispatchEvent(new Event("resume"));
+      else window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    }, stage);
+    await phase("opening");
+    assert.deepEqual(await counts(), { ...live, stopped: live.started });
+  }
+
   // A missing entropy source must not create a worker or offer review.
   await control("start").click();
   await phase("choosing");
+  assert.equal(await page.locator("input:checked").count(), 0);
   await page.evaluate(() => {
     crypto.getRandomValues = () => {
       throw Error("entropy unavailable");
@@ -198,7 +236,7 @@ try {
   await control("prepare").click();
   await phase("error");
   await checkPage(page, "practice failed");
-  assert.deepEqual(await counts(), { started: 19, stopped: 19, draws: 7, forbidden: 0 });
+  assert.deepEqual(await counts(), { started: 23, stopped: 23, draws: 9, forbidden: 0 });
   assert.equal(unexpected, 0);
   console.log(
     chosenEngine(),
