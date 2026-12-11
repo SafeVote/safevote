@@ -13,7 +13,7 @@
 
 With a mail-in ballot, you can often track the envelope. **SafeVote lets you follow your vote all the way to the count.**
 
-https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
+https://github.com/user-attachments/assets/4a9abbec-bef0-41ba-a20d-f261c5bd04a7
 
 Vote from home and save your receipt. When the results come in, use its tracking code to see whether your ballot counted. Your choice stays off the receipt.
 
