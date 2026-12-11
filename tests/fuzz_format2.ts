@@ -120,14 +120,27 @@ function check(verifier: Format2, t: Trial) {
   return "accepted";
 }
 
-async function run(lane: number, lanes: number, report: (answer: string) => void) {
+interface Outcome {
+  answer: string;
+  basis: "accepted" | "predicted" | "profile" | "unpredicted";
+}
+
+async function run(lane: number, lanes: number, report: (result: Outcome) => void) {
   const verifier = await createFormat2(Uint8Array.from(readFileSync("build/wasm/format2.wasm")));
   for (const seed of seeds)
     for (let i = first + lane; i < first + count; i += lanes) {
       const t = trial(seed, i);
       try {
         const answer = check(verifier, t);
-        report(answer);
+        const basis =
+          typeof t.expected !== "string"
+            ? "accepted"
+            : !t.expected
+              ? "unpredicted"
+              : t.profilePriority
+                ? "profile"
+                : "predicted";
+        report({ answer, basis });
       } catch (cause) {
         throw Error(t.label + "\nnode tests/fuzz_format2.ts --seed " + seed + " --case " + i, {
           cause,
@@ -144,7 +157,9 @@ if (parentPort) {
   await run(lane, lanes, (answer) => channel.postMessage(answer, []));
 } else {
   const tally = new Map<string, number>();
-  const record = (answer: string) => {
+  const coverage = { accepted: 0, predicted: 0, profile: 0, unpredicted: 0 };
+  const record = ({ answer, basis }: Outcome) => {
+    coverage[basis]++;
     tally.set(answer, (tally.get(answer) ?? 0) + 1);
   };
   if (lanes === 1) await run(0, 1, record);
@@ -175,6 +190,15 @@ if (parentPort) {
     total,
     "SVT1 cases for seeds",
     seeds.join(","),
+  );
+  console.log(
+    "Refusals:",
+    coverage.predicted,
+    "predicted,",
+    coverage.profile,
+    "profile priority,",
+    coverage.unpredicted,
+    "agreement only",
   );
   for (const [answer, n] of [...tally].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
     console.log(n, answer);

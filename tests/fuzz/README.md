@@ -17,7 +17,17 @@ The [corpus](../fuzz-format2/corpus.ts) starts each seed with known outcomes, in
 
 Cases 45–62 remove complete attachments, damage a ballot entry inside a well-framed packet, repeat an entry or move a genuine signature to the other checkpoint. Their expected codes come from the [wire layout](../../docs/spec/tally-wire.md#byte-layout), [log rules](../../docs/spec/07-log.md) and [refusal registry](../../docs/spec/12-verification.md). The [test CBOR decoder](../reference/cbor.ts) also checks the seven malformed entries. For random edits the corpus uses the original frame boundaries to identify a changed digest-bound body. The [test log reader](../reference/log.ts) distinguishes a malformed checkpoint (`log.checkpoint`, a local reader code) from a changed signature under the same key (`log.signature`).
 
-With seed 1 and 300 cases, the test checks 21 complete accepted reports and predicts the exact reason for 267 of 279 refusals. The other 12 edits copy an entry into a slot for a different kind of row. One copy can repeat an ID, break the ceremony order and leave a body attached to the wrong entry. For these cases the test requires refusal and identical replies. The two targets run the same Lean rules, so agreement alone cannot establish which error should take priority.
+For a copied entry the test [decodes the edited prefix](../fuzz-format2/corpus.ts) and checks that an ID occurs twice. In seed 1, case 141 copies a voting close into a ballot slot. Both entries are after the lock and the credential replacement stays in place. The [duplicate ID rule](../../docs/spec/02-encoding.md#24-rows) predicts `row.duplicate` before the ballot or close bodies are checked.
+
+The campaign reports two kinds of **profile priority** checks separately. The [guardian roster](../../docs/spec/09-guardians.md) fixes the sequence of commits, shares and finals. A critical entry of a different kind in one of those slots gives `row.unknown-critical` in the local [commit](../CeremonyCommit.lean), [share](../CeremonyShare.lean) and [final](../CeremonyFinal.lean) checks. A ceremony entry after the lock gives `lock.order` in the [lock check](../RollAmendment.lean). Try seed 1, cases 124 and 90 respectively. These expectations test the current reader’s order of checks. The draft does not settle the priority of all the faults caused by those edits.
+
+| Seed, 300 cases each | Complete accepted reports | Predicted refusal codes | Additional profile priority checks | Refusal agreement only |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 21 | 268 | 8 | 3 |
+| 2 | 21 | 269 | 8 | 2 |
+| 3 | 21 | 269 | 7 | 3 |
+
+Every agreement-only edit in these runs moves or overwrites a credential replacement. Its attachment still names the original log position. For example, seed 2, case 141 copies the replacement to an earlier slot without a matching attachment and repeats its ID. Both builds must refuse with the same code. They share the same Lean rules, so their agreement cannot decide which error should come first.
 
 The Wasm test here runs in Node. [`make wasm-test`](../../wasm/README.md#try-it) runs 300 cases and separately exercises the browser workers in Chromium and WebKit.
 

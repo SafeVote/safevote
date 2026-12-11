@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { districtsFixture } from "../districts-fixture.ts";
 import { rngFor } from "../fuzz/prng.ts";
-import { fieldsOf, item, parse, textOf } from "../helpers.ts";
+import { fieldsOf, item, itemsOf, parse, textOf } from "../helpers.ts";
 import { decode } from "../reference/cbor.ts";
-import { LogError, printNote, readCheckpoint, readNote } from "../reference/log.ts";
+import { LogError, printNote, readCheckpoint, readNote, sha256 } from "../reference/log.ts";
 import { tallyFixture } from "../tally-fixture.ts";
 
 interface Pins {
@@ -25,6 +25,8 @@ export interface Trial extends Pins {
   scenario?: string;
   // A refusal without a preselected reason must still match byte for byte.
   expected: Ballot[] | string;
+  // A local ordering rule tested separately from draft conformance.
+  profilePriority?: true;
 }
 
 const sample = "examples/sv2/rehearsal/";
@@ -357,6 +359,54 @@ function bitRefusal(original: Buffer, edited: Buffer, offset: number): string {
   return bound.some(inside) ? "row.body-digest" : "";
 }
 
+// Inspect the edited prefix independently of the generator's source index.
+// These fixtures have a complete ceremony, a lock and one credential change.
+// A replacement attachment points to an absolute position, unlike ballot
+// and close bodies. Losing that binding can compete with a duplicate ID.
+function copiedEntry(packet: Buffer, to: number): { expected: string; profilePriority?: true } {
+  const { opening, prefix, ceremony, changes } = layout(packet);
+  const rows = prefix.map((offset) => {
+    const decoded = decode({ depth: 16, size: 65535 }, payload(packet, offset));
+    assert(decoded.ok);
+    const fields = itemsOf(decoded.value);
+    const [kind, version, critical, id, digest] = fields;
+    assert(fields.length === 6 && version === 1n && critical === 1n);
+    assert(id instanceof Uint8Array && id.length === 32);
+    assert(digest instanceof Uint8Array && digest.length === 32);
+    return { kind: textOf(kind), id: Buffer.from(id).toString("hex"), digest };
+  });
+  assert.equal(new Set(rows.map((r) => r.id)).size, rows.length - 1);
+  const row = item(rows, to);
+  const lock = ceremony.length;
+  if (to === lock || (to > lock && row.kind === "lock")) return { expected: "lock.order" };
+  if (changes.some((c) => c.position === to) || row.kind === "roll-amend") return { expected: "" };
+
+  if (to < lock) {
+    // §9.2 fixes the slot type from the signed guardian roster, independent
+    // of which entries remain after the edit. Wrong-kind precedence is a
+    // profile regression from the commit, share and final binding tests.
+    const definition = decode(
+      { depth: 16, size: 16 * 1024 * 1024 },
+      payload(packet, item(opening, 0)),
+    );
+    assert(definition.ok);
+    const authorities = itemsOf(itemsOf(definition.value)[10]);
+    const guardians = itemsOf(itemsOf(authorities[5])[1]).length;
+    assert.equal(lock, guardians * (guardians + 1));
+    const stage = to < guardians ? "commit" : to < guardians * guardians ? "share" : "final";
+    if (row.kind !== "ceremony-" + stage)
+      return { expected: "row.unknown-critical", profilePriority: true };
+    const body = payload(packet, item(ceremony, to));
+    assert(!Buffer.from(row.digest).equals(sha256(body)));
+    return { expected: "row.body-digest" };
+  }
+  // The local lock check rejects a late ceremony before indexing IDs.
+  if (row.kind.startsWith("ceremony-")) return { expected: "lock.order", profilePriority: true };
+  // §2.4 forbids a repeated ID even across the ballot/decision/close sections.
+  assert(["ballot-header", "decision", "close-row"].includes(row.kind));
+  return { expected: "row.duplicate" };
+}
+
 export function trial(seed: number, index: number): Trial {
   const control = controls[index];
   if (control) return control;
@@ -412,7 +462,7 @@ export function trial(seed: number, index: number): Trial {
         "invalid-wire",
       );
   }
-  const { opening, prefix, ceremony, roll, changes, ballots, lifecycle, counts } = layout(bytes);
+  const { opening, prefix, roll, changes, ballots, lifecycle, counts } = layout(bytes);
   const offsets = [...opening, ...prefix];
   const frame = rng.below(offsets.length);
   const start = item(offsets, frame);
@@ -429,31 +479,11 @@ export function trial(seed: number, index: number): Trial {
     case 10: {
       const from = rng.below(prefix.length);
       const to = (from + rng.between(1, prefix.length - 1)) % prefix.length;
-      // The lock must occur exactly once, immediately after the ceremony
-      // (§7.1). Replacing it removes it. Copying it later adds a second.
-      const lock = ceremony.length;
-      let reason = "";
-      if (to === lock || (from === lock && to > lock)) reason = "lock.order";
-      else {
-        const kind = (i: number) => {
-          const row = decode({ depth: 16, size: 65535 }, payload(bytes, item(prefix, i)));
-          assert(row.ok && Array.isArray(row.value));
-          return textOf(row.value[0]);
-        };
-        const role = kind(to);
-        if (role === kind(from)) {
-          // A same-kind ceremony substitution still has the original
-          // guardian body at this position. Later ballots and closes are
-          // indexed by ID in the witnessed prefix before their body audit.
-          if (role.startsWith("ceremony-")) reason = "row.body-digest";
-          else if (role === "ballot-header" || role === "close-row") reason = "row.duplicate";
-        }
-      }
-      return edit(
-        "replace entry " + to + " with " + from,
-        substitute(bytes, item(prefix, to), payload(bytes, item(prefix, from))),
-        reason,
-      );
+      const packet = substitute(bytes, item(prefix, to), payload(bytes, item(prefix, from)));
+      return {
+        ...edit("replace entry " + to + " with " + from, packet),
+        ...copiedEntry(packet, to),
+      };
     }
     case 11: {
       // Truncation exactly at the cap reaches the end-of-input check.
