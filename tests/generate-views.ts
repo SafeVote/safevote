@@ -104,9 +104,12 @@ if (scanPolicy !== undefined)
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
 const twoMarks = matrix && (options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
+const blankColumn =
+  matrix &&
+  ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
 if (matrix)
   assert(
-    options.length === (twoMarks ? 3 : 2) &&
+    options.length === (twoMarks || blankColumn ? 3 : 2) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
 const otherTallyKey = options[0] === "--scale-key";
@@ -317,6 +320,14 @@ if (matrix) {
         9,
         candidates.map((option) => option.with(1, "candidate").with(2, [item(option, 0)])),
       );
+  }
+  if (blankColumn) {
+    const blank = ["abstain", "blank", [], [], [["en", "Explicit blank"]], []];
+    contest = contest.with(5, 2n).with(9, [...arrayAt(contest, 9), blank]);
+    const style = arrayAt(definition, 9, 0);
+    definition[9] = [style.with(4, [["city", ["no", "yes", "abstain"]]])];
+    const policy = arrayAt(definition, 11);
+    definition[11] = policy.with(11, arrayAt(policy, 11).with(1, 3n).with(2, 3n));
   }
   definition[8] = [contest];
 }
@@ -826,6 +837,11 @@ if (matrix && matrix.replacement !== "none") {
     revision: 2n,
   });
 }
+function scalePartFlag() {
+  if (blankColumn) return "--blank-column";
+  if (twoMarks) return "--two-marks";
+  return otherTallyKey ? "--scale-key" : "--scale";
+}
 const parts =
   amendments || privacyWorlds || scanPolicy
     ? []
@@ -834,13 +850,29 @@ const parts =
       : sealParts(
           scale
             ? [
-                twoMarks ? "--two-marks" : otherTallyKey ? "--scale-key" : "--scale",
+                scalePartFlag(),
                 ...scaledCasts.map(({ account, revision }) =>
                   ballotHash(account, account.id, revision),
                 ),
               ]
             : [...(districts ? ["--districts"] : []), ...hashes],
         );
+if (blankColumn) {
+  const decodedPart = decode(limits, item(parts, 0));
+  assert(decodedPart.ok);
+  const part = arrayAt(decodedPart.value);
+  const proof = arrayAt(part, 3, 0);
+  assert.equal(proof.length, 3);
+  if (options[2] === "--short-limit-proof")
+    parts[0] = Buffer.from(bytes(part.with(3, [proof.slice(0, 2)])));
+  if (options[2] === "--changed-limit-proof") {
+    const branch = arrayAt(proof, 0);
+    const challenge = item(branch, 0);
+    assert(challenge instanceof Uint8Array);
+    const changedBranch = branch.with(0, scalar(fromBigEndian(challenge) + 1n));
+    parts[0] = Buffer.from(bytes(part.with(3, [proof.with(0, changedBranch)])));
+  }
+}
 if (!amendments && !privacyWorlds && !scanPolicy)
   assert.equal(parts.length, populated ? manyCount : scaledCasts.length || (districts ? 5 : 3));
 const header = (
@@ -953,14 +985,16 @@ function sharesFor(
   contest = "city",
   group = 0n,
 ) {
+  assert(aggregate.length % 2 === 0);
+  const width = aggregate.length / 2;
   return [1n, 2n].map((i) => {
     const share = jointSecret + 3n * i;
-    const factors = [0, 1].map((j) => {
+    const factors = Array.from({ length: width }, (_, j) => {
       const A = item(aggregate, 2 * j);
       const B = item(aggregate, 2 * j + 1);
       const base = fromBigEndian(A);
       const factor = pow(base, share);
-      const nonce = nonceBase + 2n * i + BigInt(j);
+      const nonce = nonceBase + BigInt(width) * i + BigInt(j);
       const c =
         fromBigEndian(
           digest(
@@ -2171,7 +2205,7 @@ if (amendments) {
 // Profiling only. Each registered key signs one unique header. Use the same
 // shape and alternate the selected column at every scale, including odd N.
 if (scale) {
-  const aggregate = [1n, 1n, 1n, 1n];
+  const aggregate = Array<bigint>(blankColumn ? 6 : 4).fill(1n);
   // The first voter receives no individual decision. The second voter receives
   // a decision on the last return when the election requires review.
   const winners = new Set(
@@ -2182,7 +2216,16 @@ if (scale) {
   const votes = scaledCasts.map(({ account: x, revision }, i) => {
     const part = item(parts, i);
     const first = i % 2 === 0 ? 1n : 0n;
-    const marks = [first, twoMarks ? first : 1n - first];
+    const marks = blankColumn
+      ? item(
+          [
+            [0n, 0n, 1n],
+            [0n, 0n, 0n],
+            [1n, 1n, 0n],
+          ],
+          i,
+        )
+      : [first, twoMarks ? first : 1n - first];
     const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
     if (winners.has(i))
       coordinates.forEach((n, j) => {
@@ -2322,7 +2365,9 @@ if (scale) {
     process.exit(0);
   }
   const yes = [...winners].filter((i) => i % 2 === 0).length;
-  const totals = [yes, twoMarks ? yes : winners.size - yes];
+  const totals = blankColumn
+    ? [Number(winners.has(2)), Number(winners.has(2)), Number(winners.has(0))]
+    : [yes, twoMarks ? yes : winners.size - yes];
   const openings = sharesFor(
     aggregate.map((n) => residue(n)),
     root,

@@ -9,3 +9,13 @@ The denominator for this run is frozen at revision `fff9cc09`. The [previous 144
 | `challenge-measure`, `challenge-candidate` | Use those same two profiles. Keep all three branches and change one scalar in the aggregate proof before the ballot is signed. Expect `proof.limit`. |
 
 The 148 cases above are new signed elections. Reconciliation requires every identifier exactly once and checks its expected outcome. This run concerns binary marks, a single contest and the registered candidate and measure variations.
+
+To reproduce the run, build the native verifier with `make poll-cli`. The first command lists the frozen identifiers and profiles. The next commands run the signed elections and compare the observed outcomes with that list.
+
+```sh
+node tests/test_rule_matrix.ts --blank-column --list
+node tests/test_rule_matrix.ts --blank-column > blank-column-results.jsonl
+node tests/test_rule_matrix.ts --blank-column --reconcile blank-column-results.jsonl
+```
+
+Ranges such as `--blank-column 0 72` use an exclusive end. Pass all resulting files to the same reconciliation command. `make verify-tally` runs the final profile and the four refusal controls as routine regressions. The full run generates fresh keys and signatures for each election. The result summaries retain only the rule choices, selected revisions, decrypted totals or refusal.

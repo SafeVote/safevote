@@ -8,9 +8,9 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
     (secret : Nat := 7) (limit : Nat := 1) : IO Unit := do
   let some b := Hash.Sha256.Hex.decode? hex | throw (IO.userError "invalid digest")
   if h : b.size = 32 then
-    let shape : ContestShape := ⟨name, 2, 1, limit, false, 0⟩
+    let shape : ContestShape := ⟨name, marks.length, 1, limit, false, 0⟩
     let seed : Nonce.Seed := ⟨⟨Array.replicate 32 draw⟩, by simp [ByteArray.size]⟩
-    match ContestProof.sealPart shape ⟨2,17⟩ ⟨b,h⟩ (power g secret) seed marks with
+    match ContestProof.sealPart shape ContestRandomness.profileBudget ⟨b,h⟩ (power g secret) seed marks with
     | .ok raw => IO.println (Hash.Sha256.Hex.encode raw)
     | .error reason => throw (IO.userError reason)
   else throw (IO.userError "incorrect digest length")
@@ -24,6 +24,13 @@ def main (args : List String) : IO Unit := do
       if valid : Cbor.isToken name then
         part ⟨name, valid⟩ hash 1 (if i % 2 == 0 then [1,0] else [0,1])
       else throw (IO.userError "invalid synthetic contest id")
+    return
+  if let "--blank-column" :: hashes := args then
+    unless hashes.length == 2 || hashes.length == 3 do
+      throw (IO.userError "expected two returns and an optional replacement")
+    for hash in hashes, i in [:hashes.length] do
+      let marks := if i == 0 then [0,0,1] else if i == 1 then [0,0,0] else [1,1,0]
+      part (.of "city") hash (i + 1).toUInt8 marks (limit := 2)
     return
   if let "--two-marks" :: hashes := args then
     unless hashes.length == 2 || hashes.length == 3 do
