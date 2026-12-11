@@ -8,6 +8,7 @@
 extern lean_object *initialize_BenchmarkChoiceNames(uint8_t builtin);
 extern lean_object *sv_choice_benchmark(void);
 extern lean_object *sv_choice_factors(uint8_t allocations);
+extern lean_object *sv_choice_sha(void);
 extern void vir_set_io_initializing(uint8_t);
 
 /* Only the disposable allocation run links --wrap=malloc. Count requests
@@ -43,9 +44,10 @@ int start(int mode) {
     void *probe = allocate(65);
     if (!probe) return 0;
     free(probe);
-    allocations = mode == 2;
+    allocations = mode == 2 || mode == 3;
     if (requests - before != (uint32_t)allocations) return 0;
-    lean_object *result = mode ? sv_choice_factors(allocations) : sv_choice_benchmark();
+    lean_object *result = mode == 3 ? sv_choice_sha()
+        : mode ? sv_choice_factors(allocations) : sv_choice_benchmark();
     ok = lean_io_result_is_ok(result) &&
          puts(lean_string_cstr(lean_io_result_get_value(result))) >= 0 &&
          fflush(stdout) == 0;

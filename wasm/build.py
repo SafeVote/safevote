@@ -429,6 +429,10 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
                     run(*link, "-Wl,--wrap=malloc")
                 subprocess.run(["node", "wasm/benchmark-choices.ts", target], cwd=ROOT,
                                check=True, env={**os.environ, mode: "1"})
+            # The allocation link also measures each stage of the option-list hash.
+            subprocess.run(["node", "wasm/benchmark-choices.ts", target], cwd=ROOT,
+                           check=True, env={**os.environ, "SV_CHOICE_ALLOCATIONS": "1",
+                                            "SV_CHOICE_SHA": "1"})
         return
     if profile_tally:
         # Function names are for local sampling only. Never install this module.

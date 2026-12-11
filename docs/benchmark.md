@@ -253,6 +253,49 @@ for 2-, 12- and 64-byte names respectively, independent of selection
 count. The counter sees calls routed through the wrapped symbol. It
 does not measure allocation sizes, live memory or native behavior.
 
+### Where the option-list hash allocates
+
+Run the [stage probe](../tests/BenchmarkChoiceNames.lean) on the same
+three public arrays. This uses the ordinary disposable allocation build.
+
+```sh
+SV_CHOICE_ALLOCATIONS=1 SV_CHOICE_SHA=1 python3 -IB wasm/build.py --benchmark-choices --fetch
+```
+
+The probe calls the [imported SHA-256 stages](../third_party/lean4-hash/Hash/Sha256/Fast.lean)
+and checks all three digests against Python `hashlib.sha256` answers. Each
+measurement includes checking its output. Differences between nested calls
+on the first block gave the following breakdown on the pinned wasm32 build.
+The probe checks the sum against processing every block and the full digest.
+
+| Stage per padded 64-byte block | Calls to `malloc` |
+| --- | ---: |
+| Read 16 words | 34 |
+| Initialize the 64-word schedule | 130 |
+| Expand the schedule | 48 |
+| Run 64 rounds | 192 |
+| Add the final eight words to the incoming state | 18 |
+| **Total** | **422** |
+
+On wasm32, Lean boxes a `UInt32` stored in an array. The generated round
+allocates one array and boxes two new words, reusing the other six.
+Padding cost 24 requests per message. Output conversion cost 89, 86 and
+89 requests respectively. In `Fast.bytesOfWord`, the unshifted word passes
+through `Nat`. Values from 2³¹ upward exceed the immediate range on wasm32.
+Eight zero words took 74 requests and eight words equal to 2³¹ took 98.
+The three digests had 5, 4 and 5 high words, matching three extra requests
+per high word. For example, the 5,549-byte array cost 24 + 87 × 422 + 89
+= 36,827 requests. This variation occurs on public data here.
+
+The [vector helper](../third_party/lean4-hash/Hash/Sha256/Vec.lean)
+builds a list before making the array. The probe proves that Lean's
+`Vector.ofFn` gives the same vector for every length and element function.
+Constructing matching 16-, 64- and 8-word vectors took 185 requests through
+the helper and 97 directly. This suggests proposing the change upstream.
+A local `@[csimp]` rewrite affected newly compiled calls only. The generated
+hash module still called the original helper. The probe leaves that module
+unchanged and makes no speed or constant-time claim.
+
 ### Reusing a zero-filled name key
 
 [ChoiceName.prepare](../SafeVote/Format2/ChoiceName.lean) now sets the length

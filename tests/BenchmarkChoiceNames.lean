@@ -6,7 +6,8 @@ import SafeVote.Format2.DraftChoices
 
     Set SV_CHOICE_FACTORS=1 on either command for matched count × width trials.
     On Wasm, SV_CHOICE_ALLOCATIONS=1 instead reports malloc calls over
-    those same batches. All modes include the result checks. The default
+    those same batches. Add SV_CHOICE_SHA=1 to the allocation command to
+    isolate the public options hash. All modes check results. The default
     compares mapping positions.
     Neither times sample generation, election verification or sealing.
     Synthetic inputs only.
@@ -179,8 +180,87 @@ def benchmarkChoiceFactors (allocations : Bool) : IO String := do
           csv := csv ++ s!",{control}"
   return csv
 
+-- Count the calls made by an imported stage and its output check. Inputs,
+-- expected results and CSV formatting are all outside the pair of reads.
+@[noinline] private def requests {α β : Type} [BEq β] (f : α → β) (x : α) (expected : β) :
+    IO Nat := do
+  let start ← IO.monoNanosNow
+  unless f x == expected do throw (IO.userError "wrong SHA-256 stage")
+  return (← IO.monoNanosNow) - start
+
+open Hash.Sha256
+
+-- Candidate upstream substitution for the list-backed vector constructor.
+-- The benchmark compares both constructors without replacing the dependency.
+private theorem ofFn_eq {α : Type} {n : Nat} (f : Fin n → α) :
+    Vector.ofFn f = Vec.ofFn f := by
+  apply Vector.ext
+  intro i hi
+  rw [Vector.getElem_ofFn, Vec.getElem_ofFn]
+
+private def vectors (n : Nat) : IO (Nat × Nat) := do
+  let fill (base : UInt32) (i : Fin n) := base + i.val.toUInt32
+  let v := Vec.ofFn (fill 1)
+  let list ← requests (fun base => Vec.ofFn (fill base)) 1 v
+  let direct ← requests (fun base => Vector.ofFn (fill base)) 1 v
+  return (list, direct)
+
+private def rounds (schedule : Vector UInt32 64) : Fast.St :=
+  Nat.fold 64 (Fast.round schedule) Fast.H0
+
+@[export sv_choice_sha]
+def benchmarkChoiceSha : IO String := do
+  let mut csv := "name_bytes,display_bytes,blocks,pad,words_per_block,init_per_block," ++
+    "expand_per_block,rounds_per_block,finish_per_block,squeeze,full,high_words," ++
+    "squeeze_zero,squeeze_high,list_vectors,direct_vectors"
+  -- Fast.bytesOfWord converts each unshifted UInt32 through Nat. Compare
+  -- zero with the first word above wasm32's immediate Nat range.
+  let control (word : UInt32) : IO Nat := do
+    let st : Fast.St := Vector.replicate 8 word
+    requests Fast.squeeze st (Fast.squeeze st)
+  let low ← control 0
+  let high ← control 0x80000000
+  -- Independent hashlib.sha256 answers over the compact, key-sorted JSON.
+  for (width,answer) in [
+      (2, "498c9aaf21550494d09c3586fb53ab08ba530f8cf569b901d33e494c56ab0480"),
+      (12,"c65d9f872e58cd22cc69a3b8366a271390959959c0b8a67f1537a0fc1895feb3"),
+      (64,"7d3388a6183535fa84faff044a94bbf6c411c54d89ba6065895bad71b917a7cc")] do
+    let sample ← trial 0 width
+    unless Hex.encode sample.digest == answer do throw (IO.userError "wrong public options hash")
+    let raw := sample.display
+    let padded := Fast.padBytes raw
+    let blocks := padded.size / 64
+    let words := Fast.wordsAt padded 0
+    let sched := Fast.schedule words
+    let state := Fast.hashAll padded
+    let highWords := state.toArray.countP (· ≥ 0x80000000)
+    -- Take differences of nested stages on the first block. Check the
+    -- implied sum against the entire imported core and the full API.
+    let pad ← requests Fast.padBytes raw padded
+    let parse ← requests (fun p => Fast.wordsAt p 0) padded words
+    let init ← requests Fast.scheduleInit words (Fast.scheduleInit words)
+    let schedule ← requests Fast.schedule words sched
+    let round ← requests rounds sched (rounds sched)
+    let compress ← requests (Fast.compress Fast.H0) words (Fast.compress Fast.H0 words)
+    let core ← requests Fast.hashAll padded state
+    let squeeze ← requests Fast.squeeze state sample.digest
+    let full ← requests sha raw sample.digest
+    unless core == (parse + compress) * blocks && full == pad + core + squeeze &&
+        schedule ≥ init && compress ≥ schedule + round &&
+        8 * squeeze == (8 - highWords) * low + highWords * high do
+      throw (IO.userError "SHA-256 allocation counts did not reconcile")
+    let mut list := 0
+    let mut direct := 0
+    for n in [16,64,8] do
+      let (l,d) ← vectors n
+      list := list + l
+      direct := direct + d
+    csv := csv ++ s!"\n{width},{raw.size},{blocks},{pad},{parse},{init},{schedule - init}," ++
+      s!"{round},{compress - schedule - round},{squeeze},{full},{highWords},{low},{high},{list},{direct}"
+  return csv
+
 def main : IO Unit := do
-  if (← IO.getEnv "SV_CHOICE_ALLOCATIONS").isSome then
+  if (← IO.getEnv "SV_CHOICE_ALLOCATIONS").isSome || (← IO.getEnv "SV_CHOICE_SHA").isSome then
     throw (IO.userError "Allocation counts require the disposable Wasm build")
   match ← IO.getEnv "SV_CHOICE_FACTORS" with
   | none => IO.println (← benchmarkChoiceNames)
