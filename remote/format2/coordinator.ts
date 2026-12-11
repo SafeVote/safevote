@@ -1,6 +1,7 @@
 // One recording policy for local SQLite and hosted PostgreSQL. Database
 // transactions check the clock and persist its high-water mark. Proposals and signed
 // evidence are checked in Lean outside the lock and bound to the same bytes.
+import { custodyDispatch, type CustodyBinding, type CustodyDispatch } from "./custody-dispatch.ts";
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
 import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
@@ -89,8 +90,15 @@ function journalFor(db: Persistence, frozen: Head): Journal {
     },
   };
 }
-export function recordingStore(trusted: Pins, db: Persistence, scheduled: boolean): RecordingStore {
-  return openView(trusted, db, scheduled);
+export function recordingStore(
+  trusted: Pins,
+  db: Persistence,
+  scheduled: boolean,
+  custody?: CustodyBinding,
+): RecordingStore {
+  const pins = { ...trusted };
+  const dispatch = custody === undefined ? undefined : custodyDispatch(pins, custody);
+  return openView(pins, db, scheduled, undefined, dispatch);
 }
 
 function openView(
@@ -98,13 +106,15 @@ function openView(
   primary: Persistence,
   scheduled: boolean,
   retainClock?: RetainClock,
+  custody?: CustodyDispatch,
 ): RecordingStore {
-  const db: Persistence = retainClock
+  const clocked: Persistence = retainClock
     ? {
         atomic: (fn) => primary.atomic(fn, retainClock),
         close: () => primary.close(),
       }
     : primary;
+  const db = custody ? custody.protect(clocked, !scheduled || !!retainClock) : clocked;
   const pins = { ...trusted };
   // Keep one private snapshot so a proposal following head() need not
   // authenticate the same schedule twice. A different history, including
@@ -136,6 +146,7 @@ function openView(
   // Verify outside the write transaction. The same lock protects the
   // head comparison, reservation check and permanent freeze.
   async function freeze(expected: Head) {
+    if (custody) throw Error("custody-unsupported");
     const target = { size: expected.size, root: expected.root };
     const checked = await head();
     const refusal = await db.atomic(async (tx) => {
@@ -164,7 +175,7 @@ function openView(
   }
   // Re-check the original signed extension even after later appends. An
   // identical retry returns the first witnessed bytes, never a new signature.
-  async function replay(row: Slot): Promise<Recording | Reissued> {
+  async function replay(row: Slot, internal = false): Promise<Recording | Reissued> {
     const { before, after } = await db.atomic(async (tx) => ({
       before: await tx.at(row.position),
       after: await tx.at(row.position + 1),
@@ -182,6 +193,7 @@ function openView(
       !result.history.equals(after.history)
     )
       throw Error("damaged-history");
+    if (custody && !internal) await custody.replay(result, await head());
     return result;
   }
   async function append(
@@ -230,7 +242,17 @@ function openView(
     const saved = await db.atomic((tx) => inspect(tx, before));
     if (typeof saved === "string") throw Error(saved);
     if ("payload" in saved) return replay(saved);
+    const reservation = { position: before.size, payload, credential };
+    if (custody) {
+      // Re-read after COMMIT. The guarded transaction compares the stored
+      // pending bytes with custody, then we compare the proposed request.
+      const latest = await db.atomic((tx) => tx.latest());
+      if (!sameSnapshot(before, latest)) throw Error("custody-mismatch");
+      custody.signing(before, reservation);
+    }
+    // A delayed reply from a fenced writer cannot complete the slot.
     const signed = await witness(Buffer.from(proposal.checkpoint));
+    custody?.signing(before, reservation);
     if (signed.byteLength > 1024 * 1024) throw Error("limits.exceeded");
     const note = Buffer.from(signed);
     const result = await validate(history, payload, credential, note);
@@ -313,7 +335,7 @@ function openView(
         if (!prior || slot.position < first.size || slot.position >= latest.size)
           throw Error("damaged-history");
         const before = { size: prior.size, root: prior.root, history: Buffer.from(prior.history) };
-        const result = await replay(slot);
+        const result = await replay(slot, true);
         if (!("handle" in result)) throw Error("damaged-history");
         // A valid signature on a different branch is insufficient. The
         // replacement itself must be on the history being restored.
@@ -347,6 +369,7 @@ function openView(
         )
           throw Error("stale-head");
       });
+      if (state.replacement) custody?.release(latest);
       return state;
     }
     throw Error("recording-pending");
@@ -355,7 +378,7 @@ function openView(
     withClock(retain) {
       if (!scheduled) return this;
       if (retainClock) throw Error("already-retained");
-      return openView(pins, primary, true, retain);
+      return openView(pins, primary, true, retain, custody);
     },
     recoverPoll,
     state: readState,

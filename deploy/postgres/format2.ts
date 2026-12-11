@@ -4,6 +4,7 @@
 // their data remains. The caller retains pool ownership.
 import type { Pool, PoolClient } from "pg";
 import { recordingStore, type RecordingStore } from "../../remote/format2/coordinator.ts";
+import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
 import type { Persistence, Slot, Snapshot, Transaction } from "../../remote/format2/persistence.ts";
 import {
   clockDecision,
@@ -236,12 +237,18 @@ function operations(client: PoolClient, pins: Pins, window: Schedule): Transacti
   };
 }
 
-function postgres(pool: Pool, pins: Pins, window: Schedule): Persistence {
+async function checkWriter(client: PoolClient, binding: CustodyBinding) {
+  const result = await client.query<{ writer: string }>("SELECT session_user AS writer");
+  if (result.rows[0]?.writer !== binding.writer) throw Error("custody-mismatch");
+}
+
+function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBinding): Persistence {
   let closed = false;
   return {
     async atomic(fn, retainClock) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
+        if (binding) await checkWriter(client, binding);
         const prior = checkWindow(await lockElection(client, pins), window);
         const tx = operations(client, pins, window);
         if (!window || !retainClock) return fn(tx);
@@ -268,7 +275,9 @@ export async function openPostgresRecordingStore(
   pool: Pool,
   trusted: Pins,
   initial?: Uint8Array,
+  custody?: CustodyBinding,
 ): Promise<RecordingStore> {
+  const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };
   let window: Schedule;
   if (initial !== undefined) {
@@ -277,6 +286,7 @@ export async function openPostgresRecordingStore(
     const first = await verifiedWindowHead(pins, history);
     window = first.window;
     await transaction(pool, async (client) => {
+      if (binding) await checkWriter(client, binding);
       await client.query("SELECT sv_format2.provision($1,$2,$3,$4,$5,$6,$7)", [
         pins.definition,
         pins.election,
@@ -289,6 +299,7 @@ export async function openPostgresRecordingStore(
     });
   } else {
     const first = await transaction(pool, async (client) => {
+      if (binding) await checkWriter(client, binding);
       await lockElection(client, pins);
       const { rows } = await client.query<Row>(
         `SELECT size,root,history FROM sv_format2.history
@@ -303,7 +314,8 @@ export async function openPostgresRecordingStore(
       throw Error("damaged-history");
     window = verified.window;
   }
-  const store = recordingStore(pins, postgres(pool, pins, window), window !== null);
+  const primary = postgres(pool, pins, window, binding);
+  const store = recordingStore(pins, primary, window !== null);
   if (initial === undefined) await store.head();
-  return store;
+  return binding ? recordingStore(pins, primary, window !== null, binding) : store;
 }

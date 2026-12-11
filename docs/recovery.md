@@ -102,6 +102,18 @@ The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with 
 
 This rehearsal assumes an independently protected journal. Its checksum detects damage. A coherent rollback of the journal before a fresh process opens it requires independent evidence to detect. The authority must authenticate writers and control access to signing keys. A verified extension must include the exact reserved request before acknowledgement. The standard poll has no automatic recovery from loss of the primary.
 
+### Guarded intake rehearsal
+
+The [recording coordinator](../remote/format2/coordinator.ts) accepts an optional writer and journal. The [SQLite](../tests/test_custody_dispatch.ts) and [PostgreSQL](../deploy/postgres/test-custody-dispatch.ts) integration tests pass that binding directly to the recording store. PostgreSQL also checks the connected login. Scheduled polls require the retained clock. Run `make retention-test` for SQLite and `make hosted-format2-test` for both.
+
+1. Save the intent in the separate journal while the primary reservation is still uncommitted. If the primary transaction fails, the mismatch pauses intake.
+2. Read back the committed slot. Compare the writer, pins, prior head and exact request before asking a witness to sign. Check them again when the reply arrives and at commit.
+3. Verify the signed extension in Lean. Commit it in the primary, acknowledge it in the journal, then release the result. A lost reply after a durable acknowledgement allows an exact retry. A missing acknowledgement leaves intake paused.
+
+The [process interruption test](../tests/test_custody_crash.ts) stops a journal writer immediately before commit and immediately after commit, before the reply. It reopens the file to check which version survived.
+
+Only the integration tests opt in. The guarded path refuses freeze and finalization. A caller can still reopen the standard store without the binding. A check before invoking a callback cannot fence an independent signer or stop a transaction already in flight. Deployment requires durable enforcement by the poll, database and signers, including during close. Keep the poll paused if the authority or the latest signed history is unavailable.
+
 ## Stop conditions and remaining work
 
 - **Interrupted stop.** If the primary commits retirement and the authority commit fails, the primary stays disabled. A worker cannot advance retention past the retired source. Retrying the same `halt` can complete the fence. A committed stop has no automatic timeout.

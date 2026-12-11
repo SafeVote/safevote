@@ -38,6 +38,8 @@ export function copyPollFiles(destination: string): void {
       "close",
       "composite",
       "coordinator",
+      "custody-dispatch",
+      "reservation-custody",
       "device-child",
       "device",
       "enrollment-proof",

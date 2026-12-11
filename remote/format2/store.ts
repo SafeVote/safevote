@@ -3,6 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, openSync } from "node:fs";
 import { statement } from "../sqlite.ts";
+import type { CustodyBinding } from "./custody-dispatch.ts";
 import type { Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
 import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
@@ -167,7 +168,9 @@ export async function openRecordingStore(
   trusted: Pins,
   initial?: Uint8Array,
   nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
+  custody?: CustodyBinding,
 ): Promise<RecordingStore> {
+  const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };
   if (initial && initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
   const history = initial ? Buffer.from(initial) : undefined;
@@ -198,13 +201,11 @@ export async function openRecordingStore(
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const result = recordingStore(
-      pins,
-      sqlite(db, checked.window, nowSeconds),
-      checked.window !== null,
-    );
+    const primary = sqlite(db, checked.window, nowSeconds);
+    const scheduled = checked.window !== null;
+    const result = recordingStore(pins, primary, scheduled);
     if (!first) await result.head();
-    return result;
+    return binding ? recordingStore(pins, primary, scheduled, binding) : result;
   } catch (error) {
     db.close();
     throw error;
