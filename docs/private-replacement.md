@@ -33,7 +33,11 @@ The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synth
 | Public final and A’s first receipt | A’s tracker selects position 7. Its handle also appears at position 9 when A votes again. That first return is excluded in this history and counted when B votes again. The handle link works even if the observer ignores the count-status field. |
 | Public final and the registrar’s private assignment of handles to A and B | Using the independently supplied registration mapping, a reader can attach the person’s label to the same public history without any receipt. |
 
-Yes and No are the fixture’s known inputs. The public tally establishes the combined result. Anyone who actually watches a voting session may acquire separate evidence of an individual choice. A backup file may also supply a link, depending on its contents. This test uses public final records and designated registration or receipt inputs for the three observers above. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
+Yes and No are the fixture’s known inputs. The public tally establishes the combined result. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
+
+#### What can someone watching my screen see?
+
+A person watching your [review screen](../ui/format2-voter/view.tsx) can see the choice before encryption. A separate [voter-session test](../tests/test_hosted_voter_session.ts) follows only A’s review screens. Both voters choose Yes, then one uses a replacement assignment to choose No. The observer sees Yes alone when B returns and Yes followed by No when A returns. When the voter reopens the assignment and retries, the app resends the saved packet without showing the choice again. This test observes the state passed to the screen and simulates the signing device and recording service.
 
 #### Can someone tell when I voted?
 
@@ -43,14 +47,13 @@ A reader who saves public admission histories as the poll progresses can learn m
 
 #### Format 1 comparison
 
-Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. The controlled Format 2 experiment above reproduces the receipt and registration joins. Format 1 also compares the individually signed admission times, inspects a particular encrypted backup file and records the synthetic marks supplied for a screen observer.
+Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. The controlled Format 2 experiment above reproduces the receipt and registration joins. Format 1 also compares the individually signed admission times and inspects a particular encrypted backup file.
 
 | Observer | What distinguishes the histories |
 | --- | --- |
 | Earlier receipt holder | Find the tracker in a public admission, then look for that voting key in later rows. The same receipt is counted in one history and superseded in the other. Hiding the status label leaves this link intact. |
 | Issuer working with intake | The test supplies a known voter’s public key from their unlocked credential and finds their public revisions. An issuer would need a retained person-to-key mapping for this lookup. |
 | Compromised recovery service | Anyone who holds the encrypted Format 1 backup and knows whose it is can link revisions using the public modulus without the passphrase. |
-| Observer of the voting device | Someone watching each marking session also sees the choices before encryption. The test models that view using synthetic marks. |
 
 The tracker links activity under a key. By itself it gives neither a civil identity nor a decryption key. Hiding the link would address only one part of coercion resistance. The test compares alternative histories. Two different witnessed closes actually presented for one election would be a conflict.
 

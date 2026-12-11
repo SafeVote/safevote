@@ -336,6 +336,47 @@ for (const phase of ["mismatch", "error"] as const) {
   assert.deepEqual(downloads, []);
 }
 
+// Watch only the target's review screens. Both voters choose yes, then one
+// returns with a replacement assignment, chooses no and must retry delivery.
+for (const targetReturns of [false, true]) {
+  const target = harness(),
+    peer = harness();
+  for (const run of [target, peer]) {
+    run.host.primary = true;
+    run.host.assignedRevision = run.host.revision = 1;
+    await run.begin(file, "yes");
+    await run.submit();
+    assert.equal(run.current().phase, "recorded");
+  }
+  const returning = targetReturns ? target : peer;
+  const replacement = new File([], "replacement");
+  returning.actions.reset();
+  returning.host.primary = false;
+  returning.host.assignedRevision = returning.host.revision = 2;
+  returning.host.failure = "cast";
+  await returning.begin(replacement, "no");
+  await returning.submit();
+  assert.equal(returning.current().phase, "retry");
+  delete returning.host.failure;
+  returning.actions.reset();
+  returning.actions.open(replacement, digest);
+  await setImmediate();
+  assert.equal(returning.current().phase, "retry");
+  returning.actions.retry();
+  await setImmediate();
+  assert.equal(returning.current().phase, "recorded");
+  assert.equal(returning.casts.length, 3);
+  assert.deepEqual(returning.casts[2], returning.casts[1]);
+  const seen = target.screens
+    .filter((state) => state.phase === "review")
+    .map(({ options, choice }) => options.find((option) => option.id === choice)?.label);
+  assert.deepEqual(seen, targetReturns ? ["yes", "no"] : ["yes"]);
+  assert.deepEqual(seen, target.choices);
+  for (const state of target.screens)
+    if (state.phase !== "choose" && state.phase !== "review")
+      assert.equal(state.choice, "unset", state.phase);
+}
+
 // A late success or refusal must leave a newly opened signing request intact.
 // An assignment that arrives after reset still owns a store that must close.
 for (const stage of steps) {

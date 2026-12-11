@@ -143,6 +143,18 @@ jobs:
           test ! -e .lake/build/lib/lean/SafeVote/Wire.olean
           test ! -e .lake/build/lib/lean/SafeVote/Wire/Decode.olean
           test ! -e .lake/build/lib/lean/SafeVote/Box/Recount.olean
+      - name: Replay the signed election with the standalone TypeScript client
+        if: matrix.suite == 'core'
+        run: |
+          # A full checkout can mask imports of historical helpers or test fixtures.
+          app=$(mktemp -d "$RUNNER_TEMP/safevote-client.XXXXXXXX")
+          mkdir -p "$app"/{.lake/build/bin,clients/typescript,scripts,examples/sv2/rehearsal}
+          cp .lake/build/bin/safevote "$app/.lake/build/bin/"
+          cp clients/typescript/*.ts "$app/clients/typescript/"
+          cp scripts/verify-example.ts "$app/scripts/"
+          cp examples/sv2/rehearsal/{definition.txt,election.txt,record.svt,receipt-1.json,receipt-2.json} "$app/examples/sv2/rehearsal/"
+          cd "$app"
+          node scripts/verify-example.ts
       - name: Save the shared Lake build
         if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.lake.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

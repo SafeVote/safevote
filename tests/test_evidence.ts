@@ -47,31 +47,22 @@ try {
       readFileSync(join(first, "voters", i + ".pass"), "utf8").trim(),
     );
   const [alice, bob] = await Promise.all([credential(1), credential(2)]);
-  async function cast(
-    root: string,
-    voter: typeof alice,
-    revision: number,
-    mark: number,
-    observedScreen?: number[],
-  ) {
+  async function cast(root: string, voter: typeof alice, revision: number, mark: number) {
     const box = await openIntake(join(root, "intake"), () => start + 1);
     try {
-      observedScreen?.push(mark);
       const draft = await B.prepare(box.e, voter.voter, revision, [mark]);
       return await box.accept(await B.authorize(box.e, voter, draft.body));
     } finally {
       box.close();
     }
   }
-  const screen: number[] = [];
-  const a = await cast(first, alice, 1, 0, screen);
+  const a = await cast(first, alice, 1, 0);
   const old = await cast(first, bob, 1, 0);
   // Two possible histories share both signed first admissions. In each, one
   // person replaces mark 0 with mark 1 in slot 2 at the same clock reading.
   cpSync(first, other, { recursive: true });
-  const otherScreen = screen.slice();
   await cast(first, bob, 2, 1);
-  await cast(other, alice, 2, 1, otherScreen);
+  await cast(other, alice, 2, 1);
   const clock = () => stop;
   const real = await finish(first, clock);
   const original = join(first, "public", "result.ndjson");
@@ -105,9 +96,6 @@ try {
     assert.deepEqual(revisions(rows, alice.voter), target);
     assert.deepEqual(revisions(rows, backup[1]), target);
   }
-  // Model an observer present whenever the target marks a ballot.
-  assert.deepEqual(screen, [0]);
-  assert.deepEqual(otherScreen, [0, 1]);
 
   const damaged = file("damaged-record.ndjson");
   const rows = recordRowsOf(readFileSync(original, "utf8"));
