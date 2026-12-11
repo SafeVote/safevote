@@ -34,6 +34,7 @@ export async function buildDisputeBranches(
   ops: Operators,
   first: Voter,
   other: Voter,
+  pendingOnly = false,
 ): Promise<Uint8Array[]> {
   for (const voter of [first, other]) {
     assert.deepEqual(voter.renewed.id, voter.original.id);
@@ -41,8 +42,8 @@ export async function buildDisputeBranches(
     assert.notDeepEqual(voter.renewed.entry, voter.original.entry);
   }
 
-  async function cast(prior: Buffer, voter: Voter, signed: Signed, position: number) {
-    const submission = Buffer.concat([
+  function packet(voter: Voter, signed: Signed) {
+    return Buffer.concat([
       Buffer.from("SVB1"),
       frame(signed.entry),
       frame(signed.body),
@@ -50,6 +51,9 @@ export async function buildDisputeBranches(
       Buffer.from([0, 0, 0, 1]),
       frame(voter.part),
     ]);
+  }
+  async function cast(prior: Buffer, voter: Voter, signed: Signed, position: number) {
+    const submission = packet(voter, signed);
     const proposal = await propose(pins, prior, submission);
     const receipt = await checkRecording(
       pins,
@@ -68,6 +72,26 @@ export async function buildDisputeBranches(
   const forkFirst = await cast(opening, first, first.renewed, 7);
   const forkBefore = await cast(forkFirst, other, other.original, 8);
   const forkAfter = await cast(one, other, other.renewed, 8);
+  if (pendingOnly) {
+    const otherFirst = await cast(opening, other, other.original, 7);
+    const later = await cast(otherFirst, first, first.original, 8);
+    return [
+      Buffer.from(pins.definition, "hex"),
+      Buffer.from(pins.election, "hex"),
+      first.original.id,
+      other.original.id,
+      packet(first, first.original),
+      packet(other, other.original),
+      opening,
+      one,
+      two,
+      forkFirst,
+      forkBefore,
+      forkAfter,
+      otherFirst,
+      later,
+    ];
+  }
   async function finish(history: Buffer) {
     const { tally } = await rehearse(pins, history, ops);
     const result = await operationReport(pins, await verifyHead(pins, history), tally);

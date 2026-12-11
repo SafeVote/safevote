@@ -109,6 +109,36 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Witnessed.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
 
+## Check an interrupted submission
+
+After a lost reply, retrieve a [witnessed admission history](admission-wire.md) with the public definition pin and election code alone. Compare it locally with the head, tracker and exact signed candidate saved before sending. Keep these three saved values on the device. The [native check](../../SafeVote/Format2/Pending.lean) reads one request from stdin and accepts test elections only.
+
+```sh
+.lake/build/bin/safevote check-pending test PIN CODE < pending.bin
+```
+
+Use the same independently obtained pins as for `check-submission`. The request fields appear in this order.
+
+| Offset | Field | Encoding |
+| ---: | --- | --- |
+| 0 | Saved history size | Unsigned 32-bit big-endian integer from 1 through 256 |
+| 4 | Saved history root | 32 raw bytes |
+| 36 | Saved ballot tracker | 32 raw bytes |
+| 68 | Signed candidate | Four-byte big-endian length followed by the exact SVB1 bytes |
+| 72 + candidate length | Current witnessed history | SVA1 through EOF |
+
+Each packet has a separate 16 MiB limit. The complete request is at most 33,554,504 bytes. Lean verifies the current history and checks that its first `position` entries hash to the saved root. It replays the credential and definition in force at that boundary and authenticates the candidate and tracker, even when another entry took the slot.
+
+Success returns one JSON line. The fields `size` and `root` describe the supplied witnessed history, with the root in lowercase hex. The zero-based `position` equals the saved size. The `revision` comes from the signed candidate. The fifth field, `status`, describes that position only.
+
+| Status | Meaning in this witnessed history |
+| --- | --- |
+| `pending` | The history ends immediately before the saved position. |
+| `exact` | The saved entry, header, credential and ordered parts match at that position. Later entries are allowed. |
+| `occupied` | A different entry or attachment occupies that position. A new signature over the same statement can preserve the tracker and still produce this result. |
+
+A shorter history, a fork before the saved position or a boundary before the lock gives `refuse log.consistency`. A different saved tracker gives `refuse row.id`. Malformed framing gives `refuse invalid-wire` and exceeding a wire limit gives `refuse limits.exceeded`. An invalid witness or candidate propagates its verification error. A refusal leaves the outcome unresolved. Only `exact` establishes recording at the saved position in this view. It cannot establish freshness or final counting. [Signed regression cases](../../tests/test_pending.ts)
+
 ## One witnessed credential reissue
 
 `propose-reissue test PIN CODE` takes three frames, the current SVA1, the signed roll amendment body and the new credential. Each starts with a four-byte big-endian length. The history limit is 16 MiB and the two other limits are 1 MiB each. `check-reissue test PIN CODE` additionally requires a raw signed note through EOF (at most 1 MiB).

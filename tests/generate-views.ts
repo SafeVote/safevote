@@ -3,6 +3,7 @@
 // --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
 // --privacy-worlds holds the original election and ballots fixed and swaps who returns.
+// --pending-branches emits the exact submissions and signed histories before closing.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
@@ -60,7 +61,9 @@ import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
 const privacyWorlds = options.length === 1 && options[0] === "--privacy-worlds";
-const disputeBranches = options.length === 1 && options[0] === "--dispute-branches";
+const pendingBranches = options.length === 1 && options[0] === "--pending-branches";
+const disputeBranches =
+  pendingBranches || (options.length === 1 && options[0] === "--dispute-branches");
 const revisionRivals = options.length === 1 && options[0] === "--revision-rivals";
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
@@ -127,7 +130,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -838,6 +841,7 @@ if (practiceReissue || freshLog) {
             credential: active.credential,
             part: item(parts, 2),
           },
+          pendingBranches,
         ),
       );
       process.exit(0);

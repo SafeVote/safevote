@@ -1157,6 +1157,14 @@ and [product](../tests/SumAggregate.lean) tests also exercise malformed inputs.
 The grouping alone is a proposal. The [integer recount](#signed-integer-tallies)
 takes that proposal from a signed row and verifies the published result.
 
+### Checking an interrupted submission
+
+The [Lean comparison](../SafeVote/Format2/Pending.lean) authenticates a witnessed admission history, recomputes its root through the saved ballot position and checks the candidate under the credential and election rules at that point. [Input and report](spec/submission-wire.md#check-an-interrupted-submission)
+
+`Pending.check_ok` connects a successful command to the parsed inputs and the report. `Checked.witnessed` establishes the signed history, both pins and the prefix root. `Checked.tracked` binds the tracker to the candidate header. `Checked.eligible` covers the account update under the rules at the saved boundary. `Checked.classification` ties `exact` to equality of both the entry and ballot body. A second signature can preserve the tracker while changing the entry. The [signed cases](../tests/test_pending.ts) include this distinction and a ballot that appears later in a different position.
+
+The saved root commits to earlier entries under the hash assumption. A history ending at that root leaves the request pending. Another entry at the expected position establishes only what occupies that position in this copy. Freshness and inclusion in the final count require further evidence.
+
 ### Comparing an admission with the final voting history
 
 The [offline checker](spec/tally-wire.md#compare-a-witnessed-admission-with-a-final-count) authenticates a pre-close admission and an ordinary final tally under independently supplied pins. It compares their original log entries through the size in the signed voting-close body. In [Dispute.lean](../SafeVote/Format2/Dispute.lean), `compareHistory_classified` proves the reported index is the earliest unequal entry in the overlap or the first position beyond close. A matching admission prefix has no differing index. `slotConflict_iff` ties the selected slot check to byte inequality, and `slot_before_divergence` shows a later fork leaves a matching earlier slot intact. The final record supplies the counted or excluded disposition at a matching slot. These theorems concern authenticated input to the comparison. Freshness, voter intent and who caused a divergence require separate evidence.

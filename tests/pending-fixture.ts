@@ -1,0 +1,141 @@
+// Two voters, each with two genuine signatures over the same ballot statement.
+// The tracker is unchanged by signing again. The signed entry and body differ.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { frame, verifyHead, type Head, type Pins } from "../remote/format2/recording.ts";
+import { parseDefinitionLines } from "./definition-fixture.ts";
+import { item } from "./helpers.ts";
+import { sha256 } from "./reference/log.ts";
+
+export interface PendingReport extends Head {
+  status: "pending" | "exact" | "occupied";
+  position: number;
+  revision: number;
+}
+
+export interface PendingCase {
+  label: string;
+  input: Buffer;
+  expected: PendingReport | string;
+}
+
+export function pendingInput(
+  saved: Head,
+  tracker: Buffer,
+  ballot: Buffer,
+  history: Buffer,
+): Buffer {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(saved.size);
+  return Buffer.concat([size, Buffer.from(saved.root, "hex"), tracker, frame(ballot), history]);
+}
+
+function badWitness(history: Buffer) {
+  const changed = Buffer.from(history);
+  const begin = changed.indexOf("— witness.example/review ");
+  assert(begin >= 0);
+  const at = changed.indexOf(10, begin) - 12;
+  assert(at > begin);
+  changed.writeUInt8(changed.readUInt8(at) === 65 ? 66 : 65, at);
+  return changed;
+}
+
+function badSignature(ballot: Buffer) {
+  const changed = Buffer.from(ballot);
+  const start = 8 + ballot.readUInt32BE(4);
+  const body = start + 4;
+  const end = body + ballot.readUInt32BE(start);
+  const offset = ballot.indexOf(sha256(ballot.subarray(body, end)));
+  assert(offset >= 8 && offset + 32 <= start);
+  changed.writeUInt8(changed.readUInt8(end - 1) ^ 1, end - 1);
+  // Repair only the body digest to reach actual ballot signature verification.
+  changed.set(sha256(changed.subarray(body, end)), offset);
+  return changed;
+}
+
+export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase[] }> {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ["tests/generate-views.ts", "--pending-branches"],
+    { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
+  );
+  const fields = parseDefinitionLines(stdout);
+  assert.equal(fields.length, 14);
+  const raw = (i: number) => item(fields, i);
+  const pins = { definition: raw(0).toString("hex"), election: raw(1).toString("hex") };
+  const first = raw(4),
+    second = raw(5);
+  const opening = raw(6),
+    one = raw(7),
+    two = raw(8);
+  const renewed = raw(9),
+    forkBefore = raw(10),
+    forkAt = raw(11);
+  const other = raw(12),
+    later = raw(13);
+  const before = await verifyHead(pins, opening);
+  const after = await verifyHead(pins, one);
+  assert.equal(before.size, 7);
+  assert.equal(after.size, 8);
+  const a = (history: Buffer) => pendingInput(before, raw(2), first, history);
+  const b = (history: Buffer) => pendingInput(after, raw(3), second, history);
+  const cases: PendingCase[] = [];
+  async function signed(
+    label: string,
+    history: Buffer,
+    status: PendingReport["status"],
+    voter: "first" | "second" = "first",
+  ) {
+    const head = await verifyHead(pins, history);
+    const position = voter === "first" ? before.size : after.size;
+    cases.push({
+      label,
+      input: voter === "first" ? a(history) : b(history),
+      expected: { status, ...head, position, revision: 1 },
+    });
+  }
+  await signed("the saved checkpoint", opening, "pending");
+  await signed("lost reply", one, "exact");
+  await signed("later independent append", two, "exact");
+  await signed("later slot before recording", one, "pending", "second");
+  await signed("later slot after recording", two, "exact", "second");
+  await signed("same tracker with a new signature", renewed, "occupied");
+  await signed(
+    "same tracker with a new signature in the second slot",
+    forkAt,
+    "occupied",
+    "second",
+  );
+  await signed("another voter took the slot", other, "occupied");
+  await signed("the exact ballot appears one slot too late", later, "occupied");
+  cases.push(
+    {
+      label: "fork before an otherwise identical append",
+      input: b(forkBefore),
+      expected: "log.consistency",
+    },
+    {
+      label: "history shorter than the saved checkpoint",
+      input: b(opening),
+      expected: "log.consistency",
+    },
+    {
+      label: "wrong saved root",
+      input: pendingInput({ ...before, root: after.root }, raw(2), first, two),
+      expected: "log.consistency",
+    },
+    { label: "wrong tracker", input: pendingInput(before, raw(3), first, two), expected: "row.id" },
+    {
+      label: "damaged witness after an exact append",
+      input: a(badWitness(two)),
+      expected: "log.signature",
+    },
+    {
+      label: "invalid ballot signature",
+      input: pendingInput(before, raw(2), badSignature(first), one),
+      expected: "ballot.signature",
+    },
+  );
+  return { pins, cases };
+}

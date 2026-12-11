@@ -26,6 +26,7 @@ test: proofs native archive verify research-test publication-test reference-test
 	node tests/test_recorded.ts
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_admission_prefix.ts
@@ -622,6 +623,7 @@ diagnostics:
 check-submission: poll-cli diagnostics
 	node tests/test_submission.ts
 	node tests/test_recording.ts
+	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
 	node tests/test_recording_store.ts
