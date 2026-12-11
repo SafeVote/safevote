@@ -271,6 +271,23 @@ all three missing callbacks before this change and retained all three after it.
 
 ### Link the Android probe with the NDK
 
+The [Linux rerun at `f20fd70b`](https://github.com/SafeVote/safevote/actions/runs/48820535912/job/150107841713)
+linked the arm64 API 28 probe, checked both JNI builds and assembled the
+separate debug and unsigned release APKs. The run recorded these SHA-256 values.
+
+| Output | SHA-256 |
+| --- | --- |
+| Generated Android object | `15522b4a164d6f666cb1cfa171557ec82806bb7cfc4d83c7547ab3653bfe8e48` |
+| Portable `libsafevote.so` | `dc60e6ac47673a79be26b544ac3eb2871498f76a83b99c5a03431d28efdc20cf` |
+| NDK inventory before and after linking | `499827b43b531315303f741d94026973451aebe70c58e48d5057bd8a500206d9` |
+
+The 19,200,320-byte generated object had the same digest on an arm64 Mac.
+The comparison across hosts covers the relocatable object alone.
+The inventory comparison establishes stability during the build. Approval
+requires an independent source for the expected digest. The practice APKs
+remain separate from the native probe. Both cleanup cases still need to run
+under ART on a device.
+
 The [Android workflow](../.github/workflows/android.yml) has an optional
 `native_link` input for manual runs. It uses the [Ubuntu runner’s NDK](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md)
 at version 27.3.13750724 and the pinned Lean and lean-vir sources from
