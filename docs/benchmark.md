@@ -64,7 +64,7 @@ These single runs used the same workstation and Node version as above. Both the 
 
 ### Independent count signer
 
-Run `make poll-cli && node tests/benchmark_count_signer.ts` for one and eight contests. Pass `1`, `8` or `28` to time one size. Each sample starts with a fresh test election, a retained SQLite recorder and a separately provisioned count key. All contests have two options and zero ballots. The guardian adapter supplies the empty groups for each contest in definition order. [Benchmark runner](../tests/benchmark_count_signer.ts)
+Run `make poll-cli && node tests/benchmark_count_signer.ts` for one and eight contests. Pass `1`, `8`, `28`, `100` or `256` to time one size. The two largest runs can take several minutes each. Each sample starts with a fresh test election, a retained SQLite recorder and a separately provisioned count key. All contests have two options and zero ballots. The guardian adapter supplies the empty groups for each contest in definition order. [Benchmark runner](../tests/benchmark_count_signer.ts)
 
 Setup ends after the recorder freezes the election, binds the close ledger and provisions an empty signer store and checkpoint. The tally timer starts when the supervisor launches the local signer process. It includes both closing signatures, guardian processing, durable writes, count signing and final witness confirmation. The two columns of round-trip times are **included in the tally time**. They sum the time the recorder spends waiting for each type of request over the child process pipes.
 
@@ -82,3 +82,30 @@ The baseline at `4964bd7` ran the full native prefix check for every signature. 
 | 28 | One session | 3,565 | 27,882 | 15,683 | 2,537 |
 
 At 28 contests the tally took 15.3 seconds less. The recorder still sends the growing prefix to the signer, which compares the exact bytes with its retained rows. These local runs cover zero turnout and one uninterrupted writer. A capacity estimate needs repeated measurements with populated elections, concurrent writers and network latency.
+
+#### What does the growing prefix cost?
+
+At `f8b8f92`, the recorder sent the earlier rows on each signing request and the rows recorded so far on each observation. Compaction sent the complete batch once more. For N contests that took N(N + 1) row copies. At 256 contests the 5.06 MB batch accounted for 1.30 GB of repeated prefix traffic.
+
+The benchmark reports this full-prefix reference as `fullPrefixBytes`, including the four-byte length before each signed pair. It excludes count requests, statements, other pipe headers and replies. A separate counter, `replayUpstreamBytes`, measures all command bytes written to the replay child’s stdin under the installed pipe encoding. It excludes replies and setup sent over the separate control channel. This counter was added after the two baseline timings below.
+
+The full-prefix baseline used the same workstation and Node version as above. Each size ran once at reduced priority while other jobs were active. Times are wall-clock milliseconds, rounded to the nearest millisecond. Compare byte counts directly. Timing differences also reflect changes in machine load.
+
+| Contests | Final batch (bytes) | Full prefixes (bytes) | Tally | Signing round trips | Observation round trips | Ledger appends |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 1,975,784 | 199,592,748 | 156,772 | 115,446 | 7,988 | 691 |
+| 256 | 5,058,344 | 1,300,222,044 | 284,370 | 210,057 | 16,060 | 3,078 |
+
+Signing and observation round trips include the signer’s own SQLite transactions and checkpoint updates. Ledger appends measure the recorder’s separate SQLite transactions, including their consistency checks. All three timings are part of the tally.
+
+Two more passes **after** the tally measure different work on the same signed rows.
+
+| Contests | Pipe and comparison | Stream verification |
+| ---: | ---: | ---: |
+| 100 | 1,701 | 5,832 |
+| 256 | 5,957 | 12,909 |
+
+- The [pipe replay](../tests/benchmark_count_pipe.ts) uses the installed signer protocol to send the same sequence of commands to another local child using a synthetic connection identity. The child compares each prefix with the completed rows in memory and returns the saved signatures. The timer includes framing and hashing. It excludes startup, signing, storage and verification.
+- The [verifier replay](../remote/format2/key-verifier.ts) checks the same sequence of prefixes and new rows in a fresh Lean session. Its timer includes process startup and shutdown. Reconstructing the closed election happens before timing starts.
+
+These passes repeat work in isolation. Subtracting them from the live tally would give an unreliable estimate of signing time.
