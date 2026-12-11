@@ -160,7 +160,7 @@ def contest_routes(work, leanc, source, callers, scalars, libraries, parts):
           "143 ordinary powers for valid and altered proofs", flush=True)
 
 
-def test(work, archive, trials, bits, draft_only):
+def test(work, archive, trials, bits, draft_only, public_trials):
     if LEAN not in output("lake", "env", "lean", "--version"):
         raise SystemExit("Use the pinned Lean toolchain")
     dist = hacl_dist(work, archive)
@@ -207,7 +207,8 @@ def test(work, archive, trials, bits, draft_only):
         timings = {"lean": [], variant: []}
         reference = None
         counts = set()
-        for trial in range(trials):
+        pairs = public_trials if driver == "Main" else trials
+        for trial in range(pairs):
             for suffix in ((variant, "lean") if trial % 2 else ("lean", variant)):
                 start = perf_counter_ns()
                 child = subprocess.run([work / f"{driver}-{suffix}", *args], cwd=ROOT, input=data,
@@ -239,7 +240,7 @@ def test(work, archive, trials, bits, draft_only):
                   else f"{calls[0]} HACL* calls")
         print(f"{label}: {detail}, identical {len(reference)} bytes, exit {status}",
               flush=True)
-        if trials > 1:
+        if pairs > 1:
             for suffix, times in timings.items():
                 print(f"  {suffix} process ms: median {median(times):.1f}, "
                       f"range {min(times):.1f}–{max(times):.1f}", flush=True)
@@ -314,6 +315,8 @@ if __name__ == "__main__":
                         help="run edge probes and compare only fixed scalar callbacks in AuthenticatedDraft")
     parser.add_argument("--trials", type=int, default=1, choices=range(1, 21),
                         help="alternate the order of 1–20 pairs of whole fixture runs")
+    parser.add_argument("--public-trials", type=int, choices=range(1, 21),
+                        help="override pairs for disposition and changed-count checks only")
     parser.add_argument("--bits", type=int, choices=(32, 64), default=32,
                         help="word width of the native HACL* integer API")
     args = parser.parse_args()
@@ -327,4 +330,5 @@ if __name__ == "__main__":
             archive = hacl_archive(args.fetch)
     # The probe runs native binaries. The system temporary directory may be noexec.
     with tempfile.TemporaryDirectory(dir=DEPS) as tmp:
-        test(Path(tmp), archive, args.trials, args.bits, args.draft_only)
+        test(Path(tmp), archive, args.trials, args.bits, args.draft_only,
+             args.public_trials or args.trials)

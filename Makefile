@@ -973,9 +973,10 @@ wasm: dev-cores node_modules/.safevote-stamp
 
 # Compare temporary native builds without replacing the client library or CLI.
 .PHONY: native-hacl-test
+NATIVE_HACL_PUBLIC_TRIALS ?= 1
 native-hacl-test:
-	python3 -B wasm/test-native-hacl.py --fetch --bits 32
-	python3 -B wasm/test-native-hacl.py --fetch --bits 64
+	python3 -B wasm/test-native-hacl.py --fetch --bits 32 --public-trials "$(NATIVE_HACL_PUBLIC_TRIALS)"
+	python3 -B wasm/test-native-hacl.py --fetch --bits 64 --public-trials "$(NATIVE_HACL_PUBLIC_TRIALS)"
 
 # Compare the installed HACL* workers with temporary portable Lean builds.
 # The portable binaries stay outside the shipped asset directories.

@@ -178,6 +178,64 @@ the call target. Timing and the behavior of other primitives need separate evide
   signatures and share transport remain separate. [Paired measurements](shared-core.md#paired-backend-measurements)
   justify evaluating browser and native performance separately.
 
+## Choosing arithmetic for the current server targets
+
+[ARITH-12](open-work.md#arith-12) covers macOS arm64 and Linux x86-64 with
+the integer suite. The table distinguishes mathematical width from storage.
+A group element occupies 512 bytes modulo the odd 4096-bit `p`. A scalar
+occupies 32 bytes in `[0,q)` on the wire, even when a rehearsal computes it
+as a variable-size Lean `Nat`. The [membership check](../SafeVote/Profile/Crypto.lean)
+requires a positive reduced element. The identity is 1.
+
+| Operation and caller | Width and zero cases | Backend choice and limits |
+| --- | --- | --- |
+| Public [admission proofs](../SafeVote/Format2/ContestProof.lean), [readiness](../SafeVote/Format2/Readiness.lean) and [tally proofs](../SafeVote/Format2/SumShares.lean) | Public challenges and responses can be zero. Membership uses exponent `q`. The [readiness map](../SafeVote/Format2/ReadyBase.lean) uses the wider public cofactor and can try a zero base before rejecting it. | Keep ordinary GMP as the bounded native baseline. No private exponent enters these checks. Exclude the cofactor from any 256-bit adapter and a zero base from `mpn_sec_powm`. Keep embargoed producer searches isolated. |
+| [Setup](../SafeVote/Format2/TestSetup.lean) and [factor generation](../SafeVote/Format2/TestGuardian.lean) | Public fixture coefficients (3, 1) and (4, 2), shares 10 and 13, and deterministic witnesses are positive. Responses modulo `q` can be zero. A general share may be zero even with a nonidentity joint key. | Keep these GMP calculations confined to public examples. Secure powers alone would leave polynomial evaluation and response arithmetic unprotected. External counting verifies supplied factors without deriving shares. |
+| [Opened shares](../SafeVote/Format2/OpenedShare.lean) and [combined shares](../SafeVote/Format2/RecipientFinal.lean) | Both can pass zero to the generator power. The resulting identity must match the corresponding commitments or share key. | Synthetic inputs only. The low-level GMP and HACL* power contracts accommodate zero. The current checks decode to `Nat` and the test opener supplies no transport guarantee. |
+| [Ballot encryption](../SafeVote/Format2/ContestProof.lean) on the client | [Nonce derivation](../SafeVote/Format2/Nonce.lean) uses a 32-byte seed. [Preparation](../SafeVote/Format2/ContestRandomness.lean) rejects zero column nonces, their zero final sum and zero honest blinders. Intermediate sums and the mark can be zero. The mark fits 64 bits and is encoded in 32 bytes. | Use HACL* with a fixed 256-bit exponent for power and product in the Wasm draft and optional desktop build for synthetic trials. The default native draft still converts these values to Lean integers. |
+| [Selection and limit proofs](../SafeVote/Format2/ProofAssembly.lean) on the client | Each branch uses two products of powers. Simulated challenges and responses can be zero, the honest placeholder challenge is always zero, and the final scalar response can be zero. | Keep the same fixed-width draft operations. The [public joint table](../wasm/benchmark-hacl.c) indexes by public digits and cannot serve private proof construction. |
+| [Signing](../remote/format2/composite.ts) and [share transport](spec/09-guardians.md#93-share-transport) | Provider signing secrets and hybrid transport keys have separate formats and validity rules. Neither is an integer-suite exponent. | Keep signing in the provider. Neither power API supplies a signature implementation or authenticated share opening. |
+
+[Secure GMP at the integer level](https://gmplib.org/manual/Integer-Exponentiation.html)
+fits only the positive exponents above. Even those can lose leading zero
+limbs on conversion, violating the equal-size timing assumption.
+[Low-level GMP](https://gmplib.org/manual/Low_002dlevel-Functions.html)
+could handle all 256-bit scalar cases with fixed limb counts, positive
+bases, separate output and caller-sized scratch. No such adapter is installed.
+The pinned [32-bit](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096_32.h#L314-L342)
+and [64-bit](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/dist/portable-gcc-compatible/Hacl_Bignum4096.h#L314-L342)
+HACL* functions accept reduced bases and exponents below `2^256` at this
+width, including zero. Their timing guarantee concerns the exponent.
+[SHARED-06](open-work.md#shared-06) still requires independent qualification
+of every compiled secret path, including conversions and cleanup.
+
+### Public verification on macOS
+
+On an Apple M5 Max running macOS 27.2.1 at `2afcdbf7`, ordinary GMP
+was faster on both public inputs. Keep it for these bounded public checks.
+The [native comparison](../wasm/test-native-hacl.py) alternated the order
+of four process pairs per input and word size. Other tests ran on this
+host during measurement. Values are median elapsed milliseconds with the
+observed range, including process startup.
+
+| Signed rehearsal input | HACL* limb bits | Lean with GMP | Lean with HACL* |
+| --- | ---: | ---: | ---: |
+| Valid disposition | 64 | 421.7 (417.2–1514.6) | 675.0 (669.7–1640.4) |
+| Changed final count | 64 | 360.9 (358.4–365.8) | 545.7 (541.5–549.8) |
+| Valid disposition | 32 | 421.0 (418.3–1319.5) | 1038.9 (1027.7–2013.4) |
+| Changed final count | 32 | 364.4 (362.9–370.3) | 814.0 (812.4–815.4) |
+
+For the [signed example](../examples/sv2/rehearsal/record.svt), all builds
+returned the same 596 bytes with exit status 0. Each HACL* build counted
+112 power calls. Flipping the last bit produced the same 23-byte refusal
+and exit status 1 with 82 calls. These timings cover this record and one
+refusal. They give no timing guarantee for private inputs.
+
+Repeat with `make native-hacl-test NATIVE_HACL_PUBLIC_TRIALS=4`. The
+[Linux job](../.github/workflows/ci.yml) requests four public pairs per
+width on non-push runs. Keep [ARITH-12](open-work.md#arith-12) open until
+the Linux measurements support a choice on that target.
+
 ## Resource and release checks
 
 The [voter listener](../remote/format2/voter-server.ts) defaults to eight
