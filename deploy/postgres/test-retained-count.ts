@@ -22,7 +22,11 @@ import {
   writer,
 } from "../../tests/count-signer-recorder.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
-import { checkFrozenReplacement, type ReplacementReaders } from "./frozen-recovery.ts";
+import {
+  checkFrozenReplacement,
+  reconstructFrozenReplacement,
+  type ReplacementReaders,
+} from "./frozen-recovery.ts";
 import { frozenPrimary } from "./transfer.ts";
 import { connect, install, socket } from "./transfer-fixture.ts";
 
@@ -134,6 +138,20 @@ async function loss(binding: CountSignerBinding, identity: string, committed: bo
     assert(row);
     return { database: name, oid: row.oid };
   }
+  // Retain the actual four completed reservations before either move.
+  // The final SVA1 and last witness alone cannot reproduce the earlier notes.
+  async function reservations(db: Pool) {
+    return (
+      await db.query<{ position: number; payload: Buffer; credential: Buffer; note: Buffer }>(
+        `SELECT position,payload,credential,note FROM sv_format2.slots
+         WHERE tenant=$1 AND definition=$2 AND code=$3 ORDER BY position`,
+        [writer, binding.pins.definition, binding.pins.election],
+      )
+    ).rows;
+  }
+  const archive = await reservations(old);
+  assert.equal(archive.length, 4);
+  const reservation = (position: number) => archive.find((row) => row.position === position);
   const primary = frozenPrimary(old, writer, destination, binding.pins);
   const original = await site("sv_old");
   const replacement = await site("sv_backup");
@@ -220,14 +238,86 @@ async function loss(binding: CountSignerBinding, identity: string, committed: bo
     assert.match(result.proposal, /^[0-9a-f]{64}$/);
     assert.notEqual(result.proposal, decision.read());
     assert.deepEqual(await versions(copy), before);
-    if (committed) {
-      await copy.query("UPDATE sv_format2.journal SET response='\\x00' WHERE stage='guardians'");
-    } else {
-      await copy.query("DELETE FROM sv_format2.slots WHERE position=8");
-    }
+    const rebuild = (overrides: Partial<ReplacementReaders> = {}, get = reservation) =>
+      reconstructFrozenReplacement(copy, scope, { ...readers, ...overrides }, get);
+
+    // A complete primary cannot excuse a conflicting archived reservation.
+    await assert.rejects(
+      rebuild({}, (position) => {
+        const row = reservation(position);
+        return row?.position === 8 ? { ...row, note: Buffer.of(0) } : row;
+      }),
+      refused,
+    );
+    assert.deepEqual(await versions(copy), before);
+
+    // A conflicting earlier signed row blocks the entire repair, including
+    // the missing slots and later rows that would otherwise be recoverable.
+    assert.equal((await copy.query("DELETE FROM sv_format2.slots")).rowCount, 4);
+    assert.equal(
+      (await copy.query("DELETE FROM sv_format2.journal WHERE stage <> 'voting'")).rowCount,
+      4,
+    );
+    await copy.query(
+      "UPDATE sv_format2.journal SET response=set_byte(response,0,get_byte(response,0)#1)",
+    );
     const altered = await versions(copy);
     await assert.rejects(review(), refused);
+    await assert.rejects(rebuild(), refused);
     assert.deepEqual(await versions(copy), altered);
+
+    // Discard the deliberately damaged row only in the disposable fixture.
+    // Production recovery never chooses between clashing replies.
+    assert.equal((await copy.query("DELETE FROM sv_format2.journal")).rowCount, 1);
+    const empty = await versions(copy);
+    await assert.rejects(
+      rebuild({}, (position) => (position === 8 ? undefined : reservation(position))),
+      refused,
+    );
+    await assert.rejects(rebuild({ isolated: () => false }), refused);
+    const uncertain = readers.signer.snapshot();
+    const slot = uncertain.state.slots[0];
+    assert(slot);
+    slot.pair = null;
+    await assert.rejects(rebuild({ signer: { snapshot: () => uncertain } }), refused);
+    // A different earlier contest row fails against the signer’s own copy,
+    // even when every reservation and every closed stage can be restored.
+    const different = custody.snapshot(scope);
+    const pair = different.ledger.countPrefix[0];
+    assert(pair);
+    pair.writeUInt8(pair.readUInt8(pair.length - 1) ^ 1, pair.length - 1);
+    await assert.rejects(rebuild({ custody: { snapshot: () => different } }), {
+      message: "count-signer-mismatch",
+    });
+    assert.deepEqual(await versions(copy), empty);
+
+    // Neither the uncommitted nor committed original move changes the
+    // reconstruction. Only complete stages go back into the primary.
+    assert.deepEqual(await rebuild(), result);
+    assert.deepEqual(await reservations(copy), archive);
+    const ledger = custody.snapshot(scope).ledger;
+    const journal = await copy.query<{
+      stage: keyof typeof ledger;
+      request: Buffer;
+      response: Buffer;
+    }>("SELECT stage,request,response FROM sv_format2.journal");
+    assert.equal(journal.rows.length, 5);
+    for (const row of journal.rows)
+      assert.deepEqual(ledger[row.stage], {
+        request: row.request,
+        response: row.response,
+        acknowledged: true,
+      });
+    assert.equal(ledger.countPrefix.length, 1);
+    assert.equal(readers.signer.snapshot().state.gate, "fenced");
+    for (const role of [writer, destination]) {
+      const blocked = database("sv_backup", role);
+      try {
+        await assert.rejects(blocked.connect(), { code: "42501" });
+      } finally {
+        await blocked.end();
+      }
+    }
     assert.deepEqual(inventory(), saved);
   } finally {
     store.close();
@@ -322,7 +412,7 @@ try {
     before,
   );
   console.log(
-    "Compared four admissions and one retained count on a read-only PostgreSQL clone without the original.",
+    "Rebuilt four reservations and five close stages with both writers stopped after each lost move reply. Checked a read-only clone without the original.",
   );
 } finally {
   await Promise.all([admin.end(), sourcePool.end(), owner.end(), restored.end()]);

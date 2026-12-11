@@ -1,14 +1,17 @@
-// Supervisor-only preflight for the disposable cluster in test-postgres.sh.
+// Supervisor-only preflight and reconstruction for the disposable cluster in test-postgres.sh.
 // A lost move reply leaves the old database's owner ambiguous. Nobody may
 // infer its ownership from the restored copy or the independent journals.
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { closeStages } from "../../remote/format2/close-custody.ts";
+import { completed, type Reservation } from "../../remote/format2/reservation-custody.ts";
 import { copyCountSignerBinding } from "../../remote/format2/count-signer.ts";
 import {
   frozenEvidenceDigest,
   frozenPhase,
   verifyFrozenEvidence,
   type FrozenScope,
+  type FrozenPrimary,
 } from "../../remote/format2/frozen-evidence.ts";
 import type { FrozenPorts } from "../../remote/format2/frozen-transfer.ts";
 import { frozenSite, inspectFrozen } from "./frozen-primary.ts";
@@ -64,12 +67,93 @@ async function sites(client: PoolClient, scope: ReplacementScope) {
   return frozenSite(row.system, replacement.database);
 }
 
+type Result = { proposal: string; authority: "unknown" };
+type Slot = Reservation & { note: Buffer };
+
 /** Return material for a separate site decision. No move, signature or grant. */
-export async function checkFrozenReplacement(
+export function checkFrozenReplacement(
   owner: Pool,
   input: ReplacementScope,
   readers: ReplacementReaders,
-): Promise<{ proposal: string; authority: "unknown" }> {
+): Promise<Result> {
+  return compare(owner, input, readers);
+}
+
+/** Stopped test cluster only. The reservation journal commits the last note,
+ * not every prior reservation. Supply the original bytes from a separate copy.
+ * This operation cannot install a writer or complete the partial count. */
+export async function reconstructFrozenReplacement(
+  owner: Pool,
+  input: ReplacementScope,
+  readers: ReplacementReaders,
+  reservation: (position: number) => Slot | undefined,
+): Promise<Result> {
+  match(typeof reservation === "function");
+  return compare(owner, input, readers, reservation);
+}
+
+async function fill(
+  client: PoolClient,
+  scope: ReplacementScope,
+  readers: ReplacementReaders,
+  reservation: (position: number) => Slot | undefined,
+) {
+  const { custody, ledger } = readers.custody.snapshot(scope);
+  const signer = readers.signer.snapshot();
+  match(custody.fenced && custody.writer === scope.source && ledger.writer === scope.destination);
+  match(signer.state.gate === "fenced" && signer.state.slots.every((slot) => slot.pair !== null));
+  const { pins, head } = scope.binding;
+  const key = [scope.source, pins.definition, pins.election];
+  const count = completed(custody);
+  match(Number.isInteger(count) && count >= 0 && count < head.size);
+  for (let position = head.size - count; position < head.size; position++) {
+    const slot = reservation(position);
+    if (!slot || slot.position !== position) throw Error("custody-mismatch");
+    const { payload, credential, note } = slot;
+    match(
+      Buffer.isBuffer(payload) &&
+        payload.length > 0 &&
+        payload.length <= 16777216 &&
+        Buffer.isBuffer(credential) &&
+        credential.length <= 1048576 &&
+        Buffer.isBuffer(note) &&
+        note.length > 0 &&
+        note.length <= 1048576,
+    );
+    const values = [...key, position, payload, credential, note];
+    const inserted = await client.query(
+      `INSERT INTO sv_format2.slots(tenant,definition,code,position,payload,credential,note)
+       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+      values,
+    );
+    if (!inserted.rowCount) {
+      const same = await client.query(
+        `SELECT 1 FROM sv_format2.slots WHERE tenant=$1 AND definition=$2 AND code=$3
+         AND position=$4 AND payload=$5 AND credential=$6 AND note=$7`,
+        values,
+      );
+      match(same.rowCount === 1);
+    }
+  }
+  // The primary receives only whole, acknowledged stages. In particular,
+  // never turn a signer prefix into a completed counts response.
+  for (const stage of closeStages.slice(0, 5)) {
+    const pair = ledger[stage];
+    if (!pair?.acknowledged || !pair.response) throw Error("custody-mismatch");
+    await client.query(
+      `INSERT INTO sv_format2.journal(tenant,definition,code,stage,request,response)
+       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+      [...key, stage, pair.request, pair.response],
+    );
+  }
+}
+
+async function compare(
+  owner: Pool,
+  input: ReplacementScope,
+  readers: ReplacementReaders,
+  reservation?: (position: number) => Slot | undefined,
+): Promise<Result> {
   const scope = Object.freeze({
     ...input,
     binding: copyCountSignerBinding(input.binding),
@@ -85,38 +169,68 @@ export async function checkFrozenReplacement(
     match(readers.decision.read() === decision);
   }
 
-  async function read() {
-    requireFence();
-    const site = await readOnlySnapshot(owner, async (client) => {
-      const identity = await sites(client, scope);
-      const { snapshot, digestAt } = await inspectFrozen(
-        client,
-        source,
-        destination,
-        scope.binding.pins,
-      );
-      match(snapshot.identity === identity && snapshot.writer === source);
-      // Hold every byte and both role OIDs fixed. Only the site hash changes
-      // when testing the earlier handoff decision against this stopped copy.
-      const primary = { ...snapshot, identity: primaryIdentity, digest: digestAt(primaryIdentity) };
-      return { identity, digest: snapshot.digest, primary };
-    });
+  async function evidenceFor(primary: FrozenPrimary) {
     const evidence = {
-      primary: site.primary,
+      primary,
       retained: await readers.retained(),
       ...readers.custody.snapshot(scope),
       signer: readers.signer.snapshot(),
     };
     match(frozenPhase(scope, evidence) === "rebound");
     match(frozenEvidenceDigest(scope, evidence) === decision);
-    return { ...site, evidence };
+    return evidence;
   }
 
-  const before = await read();
-  match((await verifyFrozenEvidence(scope, before.evidence)) === decision);
+  async function read(client: PoolClient) {
+    requireFence();
+    const identity = await sites(client, scope);
+    const { snapshot, digestAt } = await inspectFrozen(
+      client,
+      source,
+      destination,
+      scope.binding.pins,
+    );
+    match(snapshot.identity === identity && snapshot.writer === source);
+    // Hold every byte and both role OIDs fixed. Only the site hash changes
+    // when testing the earlier handoff decision against this stopped copy.
+    const primary = { ...snapshot, identity: primaryIdentity, digest: digestAt(primaryIdentity) };
+    return { identity, digest: snapshot.digest, evidence: await evidenceFor(primary) };
+  }
+
+  async function restore(get: (position: number) => Slot | undefined) {
+    requireFence();
+    const client = await owner.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL search_path = pg_catalog, pg_temp");
+      await sites(client, scope);
+      // Only a disposable, stopped copy may hold these locks during replay.
+      await client.query(`LOCK TABLE sv_format2.election, sv_format2.history,
+         sv_format2.slots, sv_format2.frozen, sv_format2.journal IN EXCLUSIVE MODE NOWAIT`);
+      await fill(client, scope, readers, get);
+      const staged = await read(client);
+      match((await verifyFrozenEvidence(scope, staged.evidence)) === decision);
+      await client.query("SELECT pg_stat_clear_snapshot()");
+      match((await sites(client, scope)) === staged.identity);
+      await evidenceFor(staged.evidence.primary);
+      requireFence();
+      await client.query("COMMIT");
+      return staged;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      // A subsequent preflight needs a new connection. Never leave an idle
+      // owner session on the stopped candidate, even if rollback failed.
+      client.release(true);
+    }
+  }
+
+  const before = reservation ? await restore(reservation) : await readOnlySnapshot(owner, read);
+  if (!reservation) match((await verifyFrozenEvidence(scope, before.evidence)) === decision);
   // A fresh snapshot after Lean replay must still see the same site, exact
   // rows, decision, custody and independently checkpointed signer.
-  const after = await read();
+  const after = await readOnlySnapshot(owner, read);
   match(before.identity === after.identity && before.digest === after.digest);
   requireFence();
   const proposal = createHash("sha256")

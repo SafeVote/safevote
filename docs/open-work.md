@@ -406,7 +406,7 @@ The [shared core](shared-core.md) prepares and checks Format 2 ballots in Lean. 
 | <a id="ops-09"></a>OPS-09 | External | Qualify the Android release candidate | Authenticate retained JDK, SDK and build tools and verify Gradle’s actual runtime. Independent machines rebuild Wasm from the same commit, compare page digests and whole unsigned APKs and retain the passing [Android workflow](../.github/workflows/android.yml) for that commit. |
 | <a id="ops-10"></a>OPS-10 | Decision | Limit delivery evidence | Exercise a disputed group with existing trackers and checkpoints. Identify unresolved claims and justify each proposed additional field against its privacy cost before collection, specifying permitted readers, deletion, separation from the public record and dispute handling. |
 | <a id="ops-11"></a>OPS-11 | External | Measure remote count signing | Compare local and remote signing latency for the [same count workload](#ops-07), recording network conditions and verifying the same totals. |
-| <a id="ops-12"></a>OPS-12 | Open | Reconstruct a stopped count | A local recovery rehearsal on both lost-reply outcomes restores all missing slots and signed rows from retained evidence. Refuse any conflicting earlier row, missing reservation or unresolved signing grant. Leave both writers stopped. |
+| <a id="ops-12"></a>OPS-12 | Done | Reconstruct a stopped count | The [PostgreSQL rehearsal](recovery.md#check-a-replacement-after-a-lost-move-reply) restores four slots and five complete stages under both possible owners. [Controls](../deploy/postgres/test-retained-count.ts) reject conflicting evidence, a missing reservation or an unresolved grant. The archive is in memory and both writers remain stopped. |
 
 ## Builds and releases
 

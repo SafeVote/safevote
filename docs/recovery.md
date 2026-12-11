@@ -436,8 +436,25 @@ original site identity with the earlier decision. It checks both sites and
 fresh copies again after replay. Disagreement or unavailable evidence stops
 the check.
 
-The result is a site-specific proposal digest with `authority: "unknown"`.
-It cannot grant access, move rows, promote the signer or resume counting.
+The read-only preflight returns a site-specific proposal digest with
+`authority: "unknown"`. The same test also runs `reconstructFrozenReplacement`
+on a stopped candidate with its election, histories and freeze marker intact.
+Before the move the fixture keeps a private copy of every reservation’s position,
+payload, credential and witness note in memory. The final history and the
+reservation journal alone cannot recover all those bytes.
+
+For either outcome of the move, the test removes all four slots and five
+complete journal stages. One transaction inserts missing slots from the
+private copy and missing stages from the acknowledged close ledger. It
+never overwrites an existing row. Lean replays the restored admissions,
+close and partial count before commit. The supervisor checks the original
+decision, signer and isolation again, then compares a fresh read with the
+intact candidate’s proposal in the test. A missing reservation, conflicting
+row or unresolved grant leaves the candidate unchanged. The one signed
+contest stays in signer custody and the ledger until a complete batch exists.
+
+Both writer logins stay blocked. Neither check can grant access, transfer
+ownership, promote the signer or resume counting.
 A permanent external fence, independent approval of this replacement and a
 checked installation procedure are still required. A catalog snapshot
 cannot establish that another copy will stay offline.
