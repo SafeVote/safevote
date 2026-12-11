@@ -322,7 +322,7 @@ operation. Both installed browser modules identify themselves to Lean as
 `wasm32-wasip1-hacl` and route powers modulo the group prime through
 the HACL* wrapper. Powers with other moduli keep Lean’s implementation.
 
-Only the plain `wasm32-wasip1` comparison and profiling builds select [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
+Only the plain `wasm32-wasip1` comparison and portable tally profiling builds select [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
 
 ## Arithmetic experiments
 

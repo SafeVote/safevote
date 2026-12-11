@@ -835,6 +835,32 @@ overall and needed the same number of retries. These were separate CI
 runs, with several source changes between them. To isolate the effect of
 one change, run both binaries on the same host with matched signed input.
 
+### Profiling receipts in the installed verifier
+
+On the 24th ballot, HACL* modular exponentiation appeared on about
+80% of sampled stacks in two runs. This is the cost of checking the signed
+evidence on the voter’s side, separate from recording time on the server.
+
+| Ballots in history | [First run](receipt-profile.json) | [Repeat](receipt-profile-repeat.json) |
+| ---: | ---: | ---: |
+| 1 | 43.4% | 40.3% |
+| 8 | 70.8% | 70.4% |
+| 16 | 79.9% | 77.5% |
+| 24 | 80.4% | 80.1% |
+
+These are inclusive stack shares for
+`Hacl_Bignum4096_32_mod_exp_consttime_precomp`. The two histories used
+different synthetic keys and ballots. The [profile](../../wasm/README.md#profile-receipt-verification-locally)
+used local Node 24.24.0 on a shared Apple M5 Max on 11 December 2026.
+Both runs used the same stripped HACL* module. Host contention affected
+elapsed times, especially the 16-ballot measurement in the first run.
+
+The public range-proof check appeared on 67.2% and 66.9% of stacks at
+ballot 24. It calls the power routine, so those percentages overlap.
+Compare joint computation of the two public powers in each commitment
+with the installed arithmetic. Preserve byte-for-byte replies and keep
+the independent receipt check in every trial.
+
 ### Reusing receipt evidence in the browser
 
 A voter who finds the exact signed ballot at the saved position can reuse

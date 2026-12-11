@@ -574,6 +574,7 @@ help:
 	  'make stack      Run a disposable Format 2 poll in Compose' \
 	  'make wasm-dev   Run the rehearsal with Lean WebAssembly in the browser' \
 	  'make wasm-test  Check browser Lean in Chromium and WebKit' \
+	  'make wasm-profile-receipt  Profile the installed HACL* receipt verifier' \
 	  'make wasm-profile  Profile a signed Format 2 tally' \
 	  'make wasm-hacl  Compare the HACL* and portable Format 2 modules' \
 	  'make native-private-hacl  Build the optional private HACL* client library from pinned local inputs' \
@@ -1026,6 +1027,12 @@ wasm-tally-device: build build/wasm/format2.wasm node_modules/.safevote-stamp br
 wasm-tally-device-test: wasm-tally-device
 	SV_ENGINE=chromium node wasm/test-tally-device.ts "$(TALLY_BALLOTS)"
 	SV_ENGINE=webkit node wasm/test-tally-device.ts "$(TALLY_BALLOTS)"
+
+# Link the unmodified release reactor and retain its map for local sampling.
+.PHONY: wasm-profile-receipt
+wasm-profile-receipt: poll-cli node_modules/.safevote-stamp
+	python3 -IB wasm/build.py --fetch --format2 --keep-link-map
+	python3 -IB wasm/profile-receipt.py
 
 # Developer-only, fixed public inputs. Never installs the instrumented reactor.
 .PHONY: wasm-profile

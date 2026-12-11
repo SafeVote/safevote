@@ -744,6 +744,25 @@ in Chromium and WebKit at a 320-pixel viewport. They exercise cancellation,
 retry, timeouts and unavailable workers. Physical measurements are still
 needed.
 
+### Profile receipt verification locally
+
+Run `make wasm-profile-receipt` with the pinned Node version. This builds
+the ordinary HACL* verifier, retains its local linker map and profiles the
+same stripped module that runs in the browser. Reuse a matching build with
+`python3 -IB wasm/profile-receipt.py`. The [map reader](profile-receipt.py)
+selects the map by the module’s SHA-256 digest and checks its layout against
+every function body. Use trusted build outputs together. A file name alone
+cannot authenticate the function labels.
+
+The [driver](profile-receipt.ts) generates 24 signed test ballots, then
+checks the latest receipt at ballots 1, 8, 16 and 24. At each size it
+checks the first result against the saved ballot and witnessed head.
+The sampled replay must return identical bytes. Each reading lists the
+45 most frequent frames. Divide a frame’s count by `samples` to get its
+share of stacks. Calls can nest, so the percentages overlap. The profiler
+runs inside Node and keeps the raw trace in memory. The figures exclude
+network and browser startup. [Sample results](../docs/measurements/poll-load.md#profiling-receipts-in-the-installed-verifier).
+
 ### Profile the signed recount locally
 
 Run `make wasm-profile` with the pinned Node version. It uses

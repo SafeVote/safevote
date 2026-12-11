@@ -7,12 +7,11 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
-import { signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
-import { checkRecording, frame, propose, verifyHead } from "../remote/format2/recording.ts";
+import { frame } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
 import { item, parse } from "./helpers.ts";
-import { preparedRoll } from "./measure-poll-roll.ts";
+import { growing } from "./measure-pending-cases.ts";
 import { pendingInput } from "./pending-fixture.ts";
 import { decode } from "./reference/cbor.ts";
 import { treeHash } from "./reference/log.ts";
@@ -57,36 +56,6 @@ function amended() {
   return { pin, election, cases };
 }
 
-async function growing() {
-  const { pins, history, ballots, checkpointKeys: keys } = await preparedRoll(8);
-  const cases = [];
-  let current = history;
-  let prior = await verifyHead(pins, current);
-  for (const [index, { submission, tracker }] of ballots.entries()) {
-    const { checkpoint, position } = await propose(pins, current, submission);
-    assert.equal(position, prior.size);
-    const signedAt = keys.now();
-    const note = await signWithCheckpointPorts({
-      mode: "test",
-      origin: keys.origin,
-      text: checkpoint,
-      intake: { signer: keys.intake, signedAt },
-      witnesses: [{ signer: keys.witness, name: keys.name, signedAt }],
-    });
-    const recorded = await checkRecording(pins, current, submission, Buffer.from(note));
-    current = recorded.history;
-    assert.equal(recorded.tracker, tracker.toString("hex"));
-    const head = { size: position + 1, root: recorded.root };
-    if ([1, 2, 4, 8].includes(index + 1))
-      cases.push({
-        input: b64(pendingInput(prior, tracker, submission, current)),
-        expected: { ...head, position, revision: 1 },
-      });
-    prior = head;
-  }
-  return { pin: pins.definition, election: pins.election, cases };
-}
-
 async function bundle(file: string, globalName: string) {
   const result = await build({
     entryPoints: ["wasm/" + file + ".ts"],
@@ -105,7 +74,7 @@ assert(
 );
 const engine = chosenEngine();
 const binaries = [before, after].map((path) => readFileSync(path));
-const { pin, election, cases } = scale ? await growing() : amended();
+const { pin, election, cases } = scale ? await growing(8) : amended();
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
   const context = await browser.newContext({ offline: true });
