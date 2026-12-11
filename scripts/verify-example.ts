@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { digest, object } from "../clients/typescript/admission-response.ts";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { verifyDisposition } from "../clients/typescript/safevote.ts";
 
 const example = new URL("../examples/sv2/rehearsal/", import.meta.url);
@@ -59,6 +60,13 @@ function checkExample() {
     ],
     "Unexpected result for the library measure",
   );
+  // Repeat the developer preview's wrong-code check on the same signed bytes.
+  const wrong = runPublicVerifier(cli, ["verify-disposition", "test", pin, pin], record);
+  if (wrong.error) throw wrong.error;
+  assert.equal(wrong.status, 1);
+  assert.deepEqual(wrong.stdout, Buffer.from("refuse lock.code\n"));
+  assert.equal(wrong.stderr.length, 0);
+
   console.log("Verified the Format 2 test election in Lean.");
   console.log("Receipt 1 matched. The original ballot did not count.");
   console.log("Receipt 2 matched. The replacement ballot counted.");
