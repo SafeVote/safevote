@@ -103,7 +103,12 @@ if (scanPolicy !== undefined)
   assert(options.length === 2 && ["none", "last-counts", "reissue"].includes(scanPolicy));
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
-if (matrix) assert(options.length === 2 && options[1] === String(ruleCombinations.indexOf(matrix)));
+const twoMarks = matrix && (options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
+if (matrix)
+  assert(
+    options.length === (twoMarks ? 3 : 2) &&
+      options[1] === String(ruleCombinations.indexOf(matrix)),
+  );
 const otherTallyKey = options[0] === "--scale-key";
 const jointSecret = otherTallyKey ? 8n : 7n;
 const laterLock = options[0] === "--scale-v2";
@@ -301,6 +306,7 @@ if (matrix) {
     .with(2, matrix.acceptance)
     .with(8, matrix.credentials);
   let contest = arrayAt(definition, 8, 0).with(4, matrix.variation);
+  if (options[2] === "--two-marks") contest = contest.with(5, 2n);
   if (matrix.kind === "candidate") {
     const candidates = arrayAt(contest, 9).map((option) => arrayAt(option));
     definition[7] = candidates.map((option) => [item(option, 0), item(option, 4), [], []]);
@@ -828,7 +834,7 @@ const parts =
       : sealParts(
           scale
             ? [
-                otherTallyKey ? "--scale-key" : "--scale",
+                twoMarks ? "--two-marks" : otherTallyKey ? "--scale-key" : "--scale",
                 ...scaledCasts.map(({ account, revision }) =>
                   ballotHash(account, account.id, revision),
                 ),
@@ -2166,8 +2172,8 @@ if (amendments) {
 // shape and alternate the selected column at every scale, including odd N.
 if (scale) {
   const aggregate = [1n, 1n, 1n, 1n];
-  // In a matrix election voter two marks No, then Yes if another return is
-  // allowed. Voter one marks Yes and receives no individual decision.
+  // The first voter receives no individual decision. The second voter receives
+  // a decision on the last return when the election requires review.
   const winners = new Set(
     matrix
       ? [...(matrix.acceptance === "auto" ? [0] : []), scaledCasts.length - 1]
@@ -2175,7 +2181,8 @@ if (scale) {
   );
   const votes = scaledCasts.map(({ account: x, revision }, i) => {
     const part = item(parts, i);
-    const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
+    const first = i % 2 === 0 ? 1n : 0n;
+    const marks = [first, twoMarks ? first : 1n - first];
     const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
     if (winners.has(i))
       coordinates.forEach((n, j) => {
@@ -2315,7 +2322,7 @@ if (scale) {
     process.exit(0);
   }
   const yes = [...winners].filter((i) => i % 2 === 0).length;
-  const totals = [yes, winners.size - yes];
+  const totals = [yes, twoMarks ? yes : winners.size - yes];
   const openings = sharesFor(
     aggregate.map((n) => residue(n)),
     root,

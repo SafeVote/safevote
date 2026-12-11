@@ -4,10 +4,11 @@ import SafeVote.Format2.ContestProof
     distinct, deliberately public seeds. Never use these draws for voting. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
-private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List Nat) (secret : Nat := 7) : IO Unit := do
+private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List Nat)
+    (secret : Nat := 7) (limit : Nat := 1) : IO Unit := do
   let some b := Hash.Sha256.Hex.decode? hex | throw (IO.userError "invalid digest")
   if h : b.size = 32 then
-    let shape : ContestShape := ⟨name, 2, 1, 1, false, 0⟩
+    let shape : ContestShape := ⟨name, 2, 1, limit, false, 0⟩
     let seed : Nonce.Seed := ⟨⟨Array.replicate 32 draw⟩, by simp [ByteArray.size]⟩
     match ContestProof.sealPart shape ⟨2,17⟩ ⟨b,h⟩ (power g secret) seed marks with
     | .ok raw => IO.println (Hash.Sha256.Hex.encode raw)
@@ -23,6 +24,12 @@ def main (args : List String) : IO Unit := do
       if valid : Cbor.isToken name then
         part ⟨name, valid⟩ hash 1 (if i % 2 == 0 then [1,0] else [0,1])
       else throw (IO.userError "invalid synthetic contest id")
+    return
+  if let "--two-marks" :: hashes := args then
+    unless hashes.length == 2 || hashes.length == 3 do
+      throw (IO.userError "two-mark rule fixture needs two or three ballots")
+    for hash in hashes, i in [:hashes.length] do
+      part (.of "city") hash (i + 1).toUInt8 (if i % 2 == 0 then [1,1] else [0,0]) (limit := 2)
     return
   if args.head? == some "--scale" || args.head? == some "--scale-key" then
     let hashes := args.drop 1

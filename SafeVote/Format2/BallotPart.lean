@@ -79,6 +79,18 @@ def inspect (s : ContestShape) : Value → Except String Unit
     else .error "ballot.shape"
   | _ => .error "encoding.shape"
 
+/-- Once the columns themselves bound the total, any other positive limit
+    covering those columns gives the same structural ballot-part verdict. -/
+theorem inspect_wide_limit (s : ContestShape) (next : Nat) (v : Value)
+    (oldPos : 0 < s.votesAllowed) (newPos : 0 < next)
+    (oldWide : s.columns * s.bound ≤ s.votesAllowed) (newWide : s.columns * s.bound ≤ next) :
+    inspect {s with votesAllowed := next} v = inspect s v := by
+  have lim (slot : Value) : limitOK {s with votesAllowed := next} slot = limitOK s slot := by
+    unfold limitOK
+    split <;> simp_all [Nat.not_lt.mpr oldWide, Nat.not_lt.mpr newWide]
+  unfold inspect
+  split <;> simp_all [textOK]
+
 theorem inspect_ok {s : ContestShape} {v : Value} (ok : inspect s v = .ok ()) :
     ∃ columns proofs limit text,
       v = .array [.text s.id.val, .array columns, .array proofs, limit, text] ∧
