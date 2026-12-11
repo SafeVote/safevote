@@ -2,6 +2,7 @@ import { createEffect, For, Show, type JSX } from "solid-js";
 import { Button } from "../components/button.tsx";
 import { Input } from "../components/input.tsx";
 import { Panel } from "../components/card.tsx";
+import { LanguageSwitch } from "../components/language-switch.tsx";
 import { Masthead } from "../components/masthead.tsx";
 import { receiptCatalogues, type ReceiptMessages } from "../i18n/receipt.ts";
 import type { Picked } from "../session.ts";
@@ -62,24 +63,12 @@ export function View(props: Props): JSX.Element {
   return (
     <>
       <Masthead name={t("brand")} badge={t("badge")} class="receipt-width max-sm:gap-x-2">
-        <fieldset class="flex items-center gap-1 border-0 px-0 py-2">
-          <legend class="sr-only">{t("language")}</legend>
-          <For each={Object.entries(receiptCatalogues)}>
-            {([locale, messages]) => (
-              <Button
-                size="sm"
-                class="aria-pressed:underline aria-pressed:underline-offset-4"
-                id={"language-" + locale}
-                lang={locale}
-                aria-pressed={props.messages.locale === locale}
-                variant={props.messages.locale === locale ? "secondary" : "ghost"}
-                onClick={() => props.selectLanguage(locale)}
-              >
-                {messages.languageName}
-              </Button>
-            )}
-          </For>
-        </fieldset>
+        <LanguageSwitch
+          catalogues={receiptCatalogues}
+          label={t("language")}
+          locale={props.messages.locale}
+          select={props.selectLanguage}
+        />
       </Masthead>
       <main class="receipt-width">
         <h1>{t("title")}</h1>

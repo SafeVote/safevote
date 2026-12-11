@@ -1,6 +1,6 @@
 # Messages and locales
 
-Browser messages live in [locales](locales/) or directly in the registry files listed below. English is the source language. The offline receipt checker also ships in [Spanish](locales/es/receipt.ts). The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
+Browser messages live in [locales](locales/) or directly in the registry files listed below. English is the source language. The offline [receipt](locales/es/receipt.ts) and [comparison](locales/es/compare.ts) checkers also ship in Spanish. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
@@ -57,7 +57,9 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 
 ## How a locale is chosen
 
-The offline receipt checker starts in English. Its **English** and **Español** buttons switch the catalogue, page language and title without reloading or reading site storage. The selected files and the last result stay in place. The host owns the language choice, so the receipt session and verifier see the same inputs in either language. `node tests/test_i18n.ts` compares the receipt catalogues’ keys, placeholders, formatting styles and tags.
+The offline receipt and comparison checkers start in English. Their [**English** and **Español** buttons](../components/language-switch.tsx) switch the catalogue, page language and title without reloading or reading site storage. The selected files and the last result stay in place. Each host owns the language choice, so the session and verifier see the same inputs in either language.
+
+Run `node tests/test_i18n.ts` to compare both sets of catalogues’ keys, placeholders, formatting styles and tags. The tests also check singular and plural entry counts, formatted dates and literal POSIX seconds in the comparison report.
 
 By default, `createI18n` first checks its explicit `locale` option. Without that option it reads the tag saved by `storeLocale(tag)` under the `sv.locale` site-storage key. If no match is available it tries `navigator.languages` and falls back to English. An exact tag beats a shared language, so `fr-CA` falls back to `fr`. On these pages the choice is fixed when the page loads. To switch, call `storeLocale` and reload. Nothing is stored unless a page calls `storeLocale`.
 

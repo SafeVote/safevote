@@ -2,15 +2,25 @@ import { For, Show, type JSX } from "solid-js";
 import { Button } from "../components/button.tsx";
 import { Panel } from "../components/card.tsx";
 import { Input } from "../components/input.tsx";
+import { LanguageSwitch } from "../components/language-switch.tsx";
 import { Masthead } from "../components/masthead.tsx";
-import { i18n } from "../i18n/compare.ts";
+import { compareCatalogues, type CompareMessages } from "../i18n/compare.ts";
 import type { Picked } from "../session.ts";
 import type { Checkpoint, Intent, Side, State } from "./session.ts";
 
-const { t, lookup } = i18n;
-type Props = { state: State; send: (intent: Intent) => void; pick: (file: File) => Picked };
+type Props = {
+  messages: CompareMessages;
+  selectLanguage: (locale: string) => void;
+  state: State;
+  send: (intent: Intent) => void;
+  pick: (file: File) => Picked;
+};
 const sides = ["left", "right"] as const;
-const moment = (seconds: number) => {
+// Keep each lookup reactive without remounting the file and clock controls.
+function translator(props: Pick<Props, "messages">): CompareMessages["t"] {
+  return (key, ...args) => props.messages.t(key, ...args);
+}
+const moment = (t: CompareMessages["t"], seconds: number) => {
   const time = new Date(seconds * 1000);
   return Number.isNaN(time.valueOf())
     ? t("report.seconds", { seconds: String(seconds) })
@@ -18,6 +28,7 @@ const moment = (seconds: number) => {
 };
 
 function TimeWindow(props: Props): JSX.Element {
+  const t = translator(props);
   return (
     <div class="col-span-full grid gap-3">
       <label>
@@ -71,6 +82,7 @@ function TimeWindow(props: Props): JSX.Element {
 }
 
 function Details(props: Props): JSX.Element {
+  const t = translator(props);
   return (
     <Panel class="compare-panel">
       <h2>{t("election.title")}</h2>
@@ -140,6 +152,7 @@ function Details(props: Props): JSX.Element {
 }
 
 function Records(props: Props): JSX.Element {
+  const t = translator(props);
   return (
     <Panel class="compare-panel">
       <h2>{t("source.title")}</h2>
@@ -189,10 +202,12 @@ function Records(props: Props): JSX.Element {
 }
 
 function Stamp(props: {
+  messages: CompareMessages;
   side: Side;
   stage: "throughCanvass" | "final";
   entry: Checkpoint;
 }): JSX.Element {
+  const t = translator(props);
   const c = () => props.entry;
   return (
     <section
@@ -209,12 +224,12 @@ function Stamp(props: {
           <code>{c().root}</code>
         </dd>
         <dt>{t("report.intake")}</dt>
-        <dd>{moment(c().intakeSignedAt)}</dd>
+        <dd>{moment(t, c().intakeSignedAt)}</dd>
         <For each={c().witnesses}>
           {(w) => (
             <>
               <dt>{t("report.witness", { number: w.index + 1 })}</dt>
-              <dd data-signed-at={w.signedAt}>{moment(w.signedAt)}</dd>
+              <dd data-signed-at={w.signedAt}>{moment(t, w.signedAt)}</dd>
             </>
           )}
         </For>
@@ -236,18 +251,19 @@ function Stamp(props: {
 }
 
 function Result(props: Props): JSX.Element {
+  const t = translator(props);
   const s = () => props.state;
   return (
     <section data-testid="result" class="comparison-result">
       <div class="summary-band" data-verdict={s().status}>
-        <h2>{lookup("status." + s().status)}</h2>
+        <h2>{props.messages.lookup("status." + s().status)}</h2>
         <Show when={s().conflict}>
-          {(reason) => <strong>{lookup("conflict." + reason())}</strong>}
+          {(reason) => <strong>{props.messages.lookup("conflict." + reason())}</strong>}
         </Show>
         <p>
           {s().status === "incomplete"
-            ? (lookup("result." + s().reason) ?? t("result.incomplete"))
-            : lookup("result." + s().status)}
+            ? (props.messages.lookup("result." + s().reason) ?? t("result.incomplete"))
+            : props.messages.lookup("result." + s().status)}
         </p>
         <Show when={s().reason}>
           {(reason) => (
@@ -323,11 +339,17 @@ function Result(props: Props): JSX.Element {
                         )}
                       </Show>
                       <Stamp
+                        messages={props.messages}
                         side={side}
                         stage="throughCanvass"
                         entry={report()[side].throughCanvass}
                       />
-                      <Stamp side={side} stage="final" entry={report()[side].final} />
+                      <Stamp
+                        messages={props.messages}
+                        side={side}
+                        stage="final"
+                        entry={report()[side].final}
+                      />
                     </Panel>
                   );
                 }}
@@ -341,6 +363,7 @@ function Result(props: Props): JSX.Element {
 }
 
 export function View(props: Props): JSX.Element {
+  const t = translator(props);
   const busy = () => props.state.status === "checking";
   const stage = () => {
     const status = props.state.status;
@@ -350,7 +373,18 @@ export function View(props: Props): JSX.Element {
   };
   return (
     <>
-      <Masthead name={t("brand.name")} badge={t("brand.badge")} class="compare-width" />
+      <Masthead
+        name={t("brand.name")}
+        badge={t("brand.badge")}
+        class="compare-width max-sm:gap-x-2"
+      >
+        <LanguageSwitch
+          catalogues={compareCatalogues}
+          label={t("language")}
+          locale={props.messages.locale}
+          select={props.selectLanguage}
+        />
+      </Masthead>
       <main class="compare-width">
         <div class="compare-intro">
           <p>{t("intro.scope")}</p>
@@ -399,7 +433,7 @@ export function View(props: Props): JSX.Element {
                 ? t("status.ready")
                 : props.state.status === "editing" && props.state.window
                   ? t("window.prompt")
-                  : lookup("status." + props.state.status)}
+                  : props.messages.lookup("status." + props.state.status)}
               <Show when={props.state.review}>
                 {(review) => (
                   <span class="sr-only">

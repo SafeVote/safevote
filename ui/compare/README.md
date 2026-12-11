@@ -21,6 +21,10 @@ make wasm-compare comparison-examples
 The build may download tools. Open `build/wasm/compare.html` in a browser.
 The examples command prints paths in a fresh `build/comparison-…` folder.
 
+Choose **English** or **Español** at the top of the page. Switching languages keeps the files, source labels, time limits and result. Each time you open the checker it starts in English.
+
+Para comparar los registros en español, selecciona **Español** en la parte superior. Puedes cambiar de idioma sin perder los archivos seleccionados, las etiquetas de las fuentes, los límites de tiempo ni el resultado.
+
 1. In its `svt` folder, open `pins.json`. Choose **SVT1** and **Test**.
    Copy `definitionPin` into **Definition digest** and `electionCode`
    into **Election code**. The example provides its own test pins.
@@ -76,7 +80,7 @@ it. Its embedded content policy alone cannot authenticate a copied page.
 the [offline browser tests](test-browser.ts) in Chromium and WebKit.
 The [host](host.tsx) owns the files, clock and worker. The [session](session.ts)
 handles validation, cancellation and results. The [Solid view](view.tsx)
-renders those results using the shared components and English catalogue.
+renders those results using the shared components and the selected catalogue.
 
 ## Measure cancellation and retry
 

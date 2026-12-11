@@ -38,7 +38,7 @@ The [offline opening checker](../ui/opening/README.md) runs from a single HTML f
 
 The [offline receipt checker](../ui/receipt/README.md) accepts two trusted codes, a saved receipt and an SVT1 record. It shares the bounded file reader with the comparison tool. Only the public Lean verifier enters its worker.
 
-The separate [offline comparison tool](../ui/compare/README.md) also follows this division. It ships as one file and uses an explicit English catalogue to avoid reading site storage.
+The [offline comparison tool](../ui/compare/README.md) checks two signed records and can compare witness signing times against a window the reviewer supplies. It and the receipt checker each ship as one file. The [language buttons](../ui/components/language-switch.tsx) send a choice to the host, which switches between English and Spanish without reading site storage or starting a new verification. The view formats the same counts and times in the selected language. File names, source labels and signed identifiers stay unchanged.
 
 The [Format 2 practice page](../ui/draft/README.md) uses the same session,
 view and host split. It renders the authenticated presentation directly

@@ -7,6 +7,8 @@ import { chosenEngine, launchBrowser, type Page } from "../../tests/browser.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";
 import { districtsFixture } from "../../tests/districts-fixture.ts";
 import { witnessQuorumsFixture } from "../../tests/witness-quorums-fixture.ts";
+import { compareCatalogues } from "../i18n/compare.ts";
+import { checkPage } from "../../tests/accessibility.ts";
 import { item } from "../../tests/helpers.ts";
 
 async function checkpoint(page: Page, id: string, bytes: Buffer) {
@@ -27,6 +29,10 @@ async function checkpoint(page: Page, id: string, bytes: Buffer) {
 async function exercise(page: Page) {
   const url = pathToFileURL("build/wasm/compare.html").href;
   const unexpected: string[] = [];
+  let workers = 0;
+  page.on("worker", () => {
+    workers++;
+  });
   await page.context().setOffline(true);
   page.context().on("request", (request) => {
     const target = request.url();
@@ -70,7 +76,32 @@ async function exercise(page: Page) {
     await fits();
   }
 
+  const language = (locale: keyof typeof compareCatalogues) => page.locator("#language-" + locale);
+  async function selected(locale: keyof typeof compareCatalogues) {
+    const catalogue = compareCatalogues[locale];
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
+    assert.equal(await page.title(), catalogue.pageTitle);
+    assert.equal(await page.locator("h1").innerText(), catalogue["intro.title"]);
+    assert.equal(await language(locale).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("[aria-pressed=true]").count(), 1);
+    await fits();
+  }
+  async function switchTo(locale: keyof typeof compareCatalogues) {
+    const before = workers;
+    await language(locale).press("Enter");
+    await selected(locale);
+    assert(await language(locale).evaluate((el) => el.matches(":focus")));
+    assert.equal(workers, before);
+  }
   await status.waitFor();
+  await selected("en");
+  const tab = chosenEngine() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  await page.keyboard.press(tab);
+  assert(await language("es").evaluate((el) => el.matches(":focus")));
+  await page.keyboard.press("Enter");
+  await selected("es");
+  await checkPage(page, "Spanish comparison form");
   await idle();
   await fits();
   assert(await submit.isDisabled());
@@ -98,8 +129,14 @@ async function exercise(page: Page) {
   assert(await submit.isDisabled());
   await idle();
   await pick("right", districts.freshWitness);
+  const sourceLabel = "Archivo {time} <norte>";
+  await field("label/left").fill(sourceLabel);
+  const started = page.waitForEvent("worker");
   await submit.click();
-  await field("cancel").click();
+  await started;
+  await field("cancel").waitFor();
+  await switchTo("en");
+  await field("cancel").press("Enter");
   await idle();
 
   await compare("agreed");
@@ -108,6 +145,32 @@ async function exercise(page: Page) {
   await checkpoint(page, "right-throughCanvass", item(original, 37));
   await checkpoint(page, "left-final", item(original, 58));
   await checkpoint(page, "right-final", item(original, 74));
+
+  // Reformat the existing evidence. Do not rerun the verifier, remount
+  // the file controls or translate user labels and signed identifiers.
+  const left = field("left-final");
+  const before = await field("left").inputValue();
+  const details = left.locator("details");
+  await details.locator("summary").click();
+  const id = await details.locator("code").last().innerText();
+  await switchTo("es");
+  assert.equal(await status.innerText(), compareCatalogues.es["status.agreed"]);
+  assert.equal(await field("left").inputValue(), before);
+  assert.equal(await field("pin").inputValue(), districts.pin);
+  assert.equal(await field("label/left").inputValue(), sourceLabel);
+  assert(await field("result").getByText(sourceLabel, { exact: true }).isVisible());
+  assert(await details.locator("code").last().isVisible());
+  assert.equal(await details.locator("code").last().innerText(), id);
+  await checkpoint(page, "left-final", item(original, 58));
+  const timestamp = left.locator("[data-signed-at]");
+  const formatted = await timestamp.evaluate((el) =>
+    new Intl.DateTimeFormat("es", {
+      dateStyle: "medium",
+      timeStyle: "medium",
+    }).format(new Date(Number(el.getAttribute("data-signed-at")) * 1000)),
+  );
+  assert.equal(await timestamp.textContent(), formatted);
+  await checkPage(page, "Spanish signed comparison");
 
   // These copies have identical history but different final quorums. At
   // 1,800,000,022 the right side's second witness is one second ahead.
@@ -143,6 +206,12 @@ async function exercise(page: Page) {
     }
   }
   await windowResult(false);
+  await checkPage(page, "Spanish witness window");
+  await switchTo("en");
+  await windowResult(false);
+  assert.equal(await field("now").inputValue(), "1800000022");
+  assert.equal(await field("futureSkew").inputValue(), "0");
+  await switchTo("es");
   // Both lower and upper cutoffs are inclusive. The new clock policy must
   // clear the earlier verdict and require another check of the records.
   await field("futureSkew").fill("1");
@@ -161,6 +230,11 @@ async function exercise(page: Page) {
   await pick("left", amended.valid);
   await pick("right", amended.accepted);
   await compare("conflict", "log.canvass-conflict");
+  assert.equal(
+    await field("result").locator("strong").innerText(),
+    compareCatalogues.es["conflict.canvass"],
+  );
+  await checkPage(page, "Spanish comparison conflict");
   await pick("right", amended.wrongTotal);
   await idle();
   await windowCheck.check();
@@ -169,6 +243,9 @@ async function exercise(page: Page) {
     await field(name).fill("0");
   }
   await compare("incomplete", "tally.combine");
+  await checkPage(page, "Spanish verification refusal");
+  await switchTo("en");
+  assert.equal(await status.getAttribute("data-reason"), "tally.combine");
   assert.equal(await field("window-result").count(), 0);
   await windowCheck.uncheck();
   await pick("right", amended.valid);
@@ -195,7 +272,7 @@ async function exercise(page: Page) {
 
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 try {
-  await exercise(await browser.newPage({ viewport: { width: 320, height: 700 } }));
+  await exercise(await browser.newPage({ locale: "en-US", viewport: { width: 320, height: 700 } }));
   console.log(
     chosenEngine() + ": offline comparison, cancellation, both signed views and refusals passed",
   );

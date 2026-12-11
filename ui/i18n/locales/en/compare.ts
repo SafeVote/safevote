@@ -1,4 +1,7 @@
 export const en = {
+  language: "Language",
+  languageName: "English",
+  pageTitle: "Compare election records · SafeVote",
   "brand.name": "SafeVote",
   "brand.badge": "Offline verifier",
   "intro.title": "Compare election records",

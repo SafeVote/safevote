@@ -13,7 +13,7 @@ import {
 } from "../ui/i18n/index.ts";
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
-import { en as compareMessages } from "../ui/i18n/locales/en/compare.ts";
+import { compareCatalogues, compareMessages } from "../ui/i18n/compare.ts";
 import { receiptCatalogues, receiptMessages } from "../ui/i18n/receipt.ts";
 
 const en = {
@@ -144,17 +144,15 @@ const marks = (text: string): string[] =>
   (text.match(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g) ?? []).toSorted();
 const unpaired = (text: string): boolean =>
   /<\/?[A-Za-z][\w-]*>/.test(text.replace(/<([A-Za-z][\w-]*)>(.*?)<\/\1>/gs, "$2"));
-const shipped: Readonly<Record<string, Catalogue>> = {
-  compare: compareMessages,
-  ...Object.fromEntries(
-    Object.entries(receiptCatalogues).map(([locale, catalogue]) => [
-      "receipt-" + locale,
-      catalogue,
-    ]),
-  ),
-  organizer: organizerMessages,
-  dev: devMessages,
+const offline: Record<string, Record<string, Catalogue> & { en: Catalogue }> = {
+  compare: compareCatalogues,
+  receipt: receiptCatalogues,
 };
+const shipped: Record<string, Catalogue> = { organizer: organizerMessages, dev: devMessages };
+for (const [surface, catalogues] of Object.entries(offline)) {
+  for (const [locale, catalogue] of Object.entries(catalogues))
+    shipped[surface + "-" + locale] = catalogue;
+}
 for (const [surface, catalogue] of Object.entries(shipped)) {
   const derived = pseudo(catalogue);
   assert.deepEqual(Object.keys(derived), Object.keys(catalogue), surface);
@@ -181,18 +179,60 @@ for (const [surface, catalogue] of Object.entries(shipped)) {
   }
 }
 
-// Both receipt catalogues use plain messages, including one rich, numeric
-// interpolation. Compare tags and parameter names, styles and multiplicity.
-const receiptMarks = (catalogue: Readonly<Record<string, string>>) =>
-  Object.fromEntries(
-    Object.entries(catalogue).map(([key, text]) => {
-      assert(text.trim(), key);
-      assert(!/[{}<>]/.test(text.replace(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g, "")), key);
-      return [key, marks(text)];
-    }),
+// Compare actual translations as well as the pseudo-locale. Keep each
+// parameter, style and tag, even if the sentence puts them in a new order.
+function checkedMarks(text: string) {
+  assert(text.trim());
+  assert(!/[{}<>]/.test(text.replace(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g, "")));
+  return marks(text);
+}
+function catalogueMarks(catalogue: Catalogue) {
+  return Object.fromEntries(
+    Object.entries(catalogue).map(([key, message]) => [
+      key,
+      typeof message === "string"
+        ? checkedMarks(message)
+        : Object.fromEntries(
+            Object.entries(message).map(([form, text]) => [form, checkedMarks(text)]),
+          ),
+    ]),
   );
-for (const [locale, catalogue] of Object.entries(receiptCatalogues)) {
-  assert.deepEqual(receiptMarks(catalogue), receiptMarks(receiptCatalogues.en), locale);
+}
+for (const [surface, catalogues] of Object.entries(offline)) {
+  const source = catalogueMarks(catalogues.en);
+  for (const [locale, catalogue] of Object.entries(catalogues))
+    assert.deepEqual(catalogueMarks(catalogue), source, surface + "-" + locale);
+}
+for (const [locale, catalogue] of Object.entries(compareCatalogues)) {
+  const messages = compareMessages(locale);
+  assert.equal(messages.locale, locale);
+  const format = new Intl.NumberFormat(messages.formatLocale);
+  for (const count of [0, 1, 2, 12345]) {
+    const expected = catalogue["report.entries"][count === 1 ? "one" : "other"];
+    assert(expected);
+    assert.equal(
+      messages.t("report.entries", { count }),
+      expected.replace("{count}", format.format(count)),
+    );
+  }
+  const signed = new Intl.DateTimeFormat(messages.formatLocale, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(stop);
+  assert.equal(messages.t("report.time", { time: stop }), signed);
+  assert.equal(
+    messages.t("source.local", { time: stop }),
+    catalogue["source.local"].replace("{time, timestamp}", signed),
+  );
+  assert.equal(
+    messages.t("window.policy", { now: "1800000022", age: 10, skew: 0 }),
+    catalogue["window.policy"]
+      .replace("{now}", "1800000022")
+      .replace("{age}", "10")
+      .replace("{skew}", "0"),
+  );
+}
+for (const locale of Object.keys(receiptCatalogues)) {
   const messages = receiptMessages(locale);
   assert.equal(messages.locale, locale);
   const formatted = new Intl.NumberFormat(messages.formatLocale).format(2);
@@ -212,6 +252,9 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 try {
+  assert.equal(compareMessages().locale, "en");
+  assert.equal(compareMessages("es-AR").locale, "es");
+  assert.equal(compareMessages("en-GB").locale, "en");
   assert.equal(receiptMessages().locale, "en");
   assert.equal(receiptMessages("es-MX").locale, "es");
   assert.equal(receiptMessages("en-US").locale, "en");
