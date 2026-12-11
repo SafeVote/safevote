@@ -297,6 +297,45 @@ occupy only one four-byte slot. Rebuild both experimental modules after
 updating from an older checkout. Signed checkpoint tests exercise SHA-512
 and Keccak constants that the original Merkle-only tests did not cover.
 
+### Compare a fresh HACL* extraction
+
+The browser build takes C from the pinned archive. To check a regenerated
+distribution, use a fresh **x86_64 Linux** builder with Nix and flakes.
+The [preparation and comparison tool](check-hacl-extraction.py) works
+offline with the cached HACL* archive or `HACL` set to its path. The
+middle step can fetch a substantial F*, KaRaMeL and Vale toolchain.
+
+```sh
+work=$(mktemp -d)
+python3 -IB wasm/check-hacl-extraction.py --prepare "$work/source"
+nix build --no-update-lock-file --no-write-lock-file --out-link "$work/result" \
+  "path:$work/source#hacl.passthru.build-products"
+python3 -IB wasm/check-hacl-extraction.py --compare "$work/result/dist.tar.gz"
+```
+
+Preparation verifies the archive digest and writes a new source tree with
+the original lockfile, hints, directory layout and distribution templates.
+It omits generated files under `dist/`. Use the upstream
+[normal build](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/.nix/hacl.nix),
+with proof admission disabled. Retain the source digest, Nix derivation,
+build logs and result. Check that the HACL* derivation actually ran before
+claiming a local extraction.
+
+Comparison checks the exact set and bytes of 85 C files and 154 headers
+recursively under `dist/portable-gcc-compatible` and `dist/karamel`, plus
+`dist/LICENSE.txt`. It ignores tar metadata, assembly, build scripts and
+version text. A matching archive alone cannot establish its origin or that
+the proofs ran. Run `python3 -IB tests/test_hacl_extraction.py` for the
+offline comparator controls.
+
+The [upstream Nix run for this pin](https://github.com/hacl-star/hacl-star/actions/runs/40916152407)
+published [artifact 12916476260](https://github.com/hacl-star/hacl-star/actions/runs/40916152407/artifacts/12916476260).
+All 240 files matched. The Actions ZIP had SHA-256
+`520f5008721c539e99ba20b0b6b07e64faf888f09c74ad993719df734786e08a`
+and the enclosed `dist.tar.gz` had SHA-256
+`938a02c635ca837e9019e01ac828867647992bf387f4607d1198eeaed6213bd3`.
+This checks an upstream product. Independent extraction remains open.
+
 ## Use the experimental format 2 verifier
 
 Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. Most operations use public evidence. The [interrupted submission check](#check-an-interrupted-submission) also reads sensitive ballot data. The vector readers run in their own test module.
