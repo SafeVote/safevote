@@ -108,6 +108,7 @@ const appendAckSafety = [
   "gatedRelease",
   "noResigning",
 ];
+const casesSafety = ["onePerRevision", "onePending", "approvedHead", "exactLookup"];
 const displacementSafety = [
   "displacementRequired",
   "reviewedContext",
@@ -1228,6 +1229,27 @@ const relations: Relation[] = [
     enumerate: ["displacementApproval"],
   },
   {
+    file: "displacement-cases",
+    step: "step",
+    holds: casesSafety,
+    simulate: ["displacementCases", 1000, 25],
+    enumerate: ["displacementCases"],
+  },
+  {
+    file: "displacement-cases",
+    step: "stepCaseOnly",
+    holds: without(casesSafety, "onePerRevision"),
+    reaches: ["freshDuplicate"],
+    enumerate: ["displacementCases"],
+  },
+  {
+    file: "displacement-cases",
+    step: "stepBytesOnly",
+    holds: without(casesSafety, "exactLookup"),
+    reaches: ["aliasRelease"],
+    enumerate: ["displacementCases"],
+  },
+  {
     file: "displacement-approval",
     step: "stepAbsence",
     holds: without(displacementSafety, "displacementRequired"),
@@ -1497,6 +1519,7 @@ const tests = [
   ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
   ["displacement-approval", "displacementHandoff"],
+  ["displacement-cases", "displacementCases"],
   ["assignment-recovery", "assignmentRecovery"],
   ["assignment-recovery", "assignmentSigner"],
   ["access-withdrawal", "accessWithdrawal"],
@@ -1545,6 +1568,7 @@ const groups: [string[], string[], string[]] = [
     "primary-loss",
     "recording",
     "displacement-approval",
+    "displacement-cases",
     "assignment-recovery",
     "access-withdrawal",
     "management",

@@ -162,6 +162,23 @@ no scheduled cutoff. If an amendment is pending, resolve it first and retry
 freeze at the updated head. A lookup after freeze reads a retained result.
 It cannot call intake again.
 
+### When two cases name the same ballot
+
+Suppose the office opens two cases for one disputed revision. The first
+approved key change makes the second review stale. A reviewer could then
+approve the second case again at the new head while the dispute still
+concerns the original ballot.
+
+The [two-case model](../../specs/README.md#two-cases-for-one-voter) tests a
+proposed rule. In the same independent journal operation that reserves
+the change, record the winning case against the election, voter handle
+and disputed revision. Require that case ID as well as the exact
+approved bytes for a private result lookup. A second case cannot reuse
+the result or reserve another change for that revision. A later ballot
+revision can receive its own review. The election authority still needs
+to decide how to handle a further loss of the replacement key before
+the voter submits another ballot.
+
 ### Rehearse one reservation
 
 The [local rehearsal](../../scripts/rehearse-displacement.ts) takes one

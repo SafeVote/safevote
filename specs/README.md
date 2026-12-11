@@ -23,6 +23,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [append-winner.qnt](append-winner.qnt) | [Saving the first verified witness reply](#saving-the-first-verified-witness-reply) in [reservation custody](../remote/format2/reservation-custody.ts) before primary commit | One original writer, one reservation, two outstanding calls and one possible handoff. Verification and authentication are inputs. |
 | [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
+| [displacement-cases.qnt](displacement-cases.qnt) | [Two cases for one voter](#two-cases-for-one-voter) with competing or identical amendments | Proposed rule. One election, one handle, two case IDs, two ballot revisions and an independent journal. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [access-withdrawal.qnt](access-withdrawal.qnt) | [Role withdrawals after joint rollback](#what-if-both-role-files-roll-back) | One bound poll, a fixed successor per role and a protected third copy of the assignment digest |
 | [observer-review.qnt](observer-review.qnt) | [Reviewing an observer notice](#can-a-reviewer-tell-which-observer-notice-is-current) across a key change or two signed successors | One authenticated root, one office and three revisions. The reviewer protects the register. No signature implementation or delivery guarantee. |
@@ -69,6 +70,7 @@ Each file describes its assumptions. The models include the following failures.
 | appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
+| displacementCases | Two approvals can race at the same head. A fresh review can name a new key and head while still disputing the same ballot revision. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
 | assignmentSigner | After a registrar handover, both role files and their separate digest agree. The admission signer’s journal can be permanently lost before the recorder receives the note. |
 | accessWithdrawal | A supervisor can stop after either of the first two commits. Both local files can return to an earlier assignment or a different assignment at the same serial. |
@@ -257,6 +259,14 @@ The narrower `displacementHandoff` model holds the clock at 198 and stops at the
 The [SQLite replay](mbt/displacement-handoff.ts) compares 25 states in four traces starting after the approval was spent. It exercises a signed replacement from size 11 to 12 and checks three controls that would allow a transfer or commit without the needed evidence. The [stopped-copy check](../scripts/check-displacement.ts) reads the real primary, reservation journal and retained history. The test supplies the case decision, successor authorization and synthetic signer progress. Run `node specs/mbt/displacement-handoff.ts` after `make build` with the model dependencies installed.
 
 The broader approval model abstracts those signing steps. It separates the primary commit from the independent acknowledgment. If the process stops between them, the same writer must verify the exact reserved change, retain it and confirm the independent record. Until that happens the change cannot authorize a new ballot, a private result, a freeze or a transfer. The model permits one handoff before commit and ends the fresh ballot path at reservation. It assumes surviving independent evidence. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. The approval process remains a proposal.
+
+### Two cases for one voter
+
+The [two-case model](displacement-cases.qnt) tests a proposed limit of one replacement reservation per election, voter handle and disputed ballot revision. Consider two approved cases, A and B. If A wins, the new head makes B’s earlier review stale. But a **fresh** review of B can name the new head and key while still disputing the same revision. Checking each case ID only once would let both approvals be spent. The proposed limit rejects B in that situation. A genuinely later disputed ballot can support a separate review.
+
+Under the recording lock, the independent journal records the winning case and reservation together. A restart before the primary saves the slot leaves a gap that blocks both cases. After acknowledgment, even identical signed amendments and replacement credentials cannot make one case’s private result available through the other. The model checks `onePerRevision`, `onePending`, `approvedHead` and `exactLookup`.
+
+The eight scenarios assume valid independent decisions, consent and displacement findings, one active writer, open intake, a single verified history and an intact journal. Each head denotes the exact history and active key. A later dispute is an external input after ordinary voting. This comparison does not decide whether to allow an exception, adjudicate the dispute or change the [single-case rehearsal](../docs/spec/interrupted-recovery.md#rehearse-one-reservation). Run `node specs/check.ts verify displacement-cases` to check all three bounded relations and both counterexamples.
 
 ### Proposed assignment recovery
 
@@ -921,6 +931,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `appendAck` | `step` | 1000 | 30 | 5 |
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
+| `displacementCases` | `step` | 1000 | 25 | 4 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `assignmentSigner` | `stepSigner` | 1000 | 20 | 4 |
 | `accessWithdrawal` | `step` | 1000 | 30 | 4 |
@@ -1004,6 +1015,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementHandoff` | `stepReplacement` | 180 | All 7 |
 | `displacementHandoff` | `stepTrustBackup` | 228 | All except `cleanTransfer` |
 | `displacementHandoff` | `stepIgnoreSuccessor` | 181 | All except `successorRecorded` |
+| `displacementCases` | `step` | 640 | All 4 |
+| `displacementCases` | `stepCaseOnly` | 880 | All except `onePerRevision` |
+| `displacementCases` | `stepBytesOnly` | 648 | All except `exactLookup` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `assignmentSigner` | `stepSigner` | 46 | `currentServiceOnly`, `noStaleGrants`, `onlyAssignedAccount`, `pendingEvidence` |
 | `assignmentSigner` | `stepRolesOnly` | 66 | All except `pendingEvidence` |
@@ -1165,6 +1179,8 @@ These are searched for, and the check fails if one is not found.
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
 | Compare the restored journal with independent evidence before promotion | `stepTrustBackup` of displacementHandoff | `lostSignerTransfer` promotes despite a signer checkpoint. `lostNoteTransfer` promotes despite a retained witness note. |
 | Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
+| Check for a prior spend across cases | `stepCaseOnly` of displacementCases | `freshDuplicate` spends a second case at a newly reviewed head for the same disputed revision. |
+| Check which case earned the result | `stepBytesOnly` of displacementCases | `aliasRelease` returns a private result to a different case with identical approved bytes. |
 | Reconnect the pending admission signer | `stepRolesOnly` of assignmentSigner | `successorWithoutSigner` admits the correct successor at the current serial despite the loss of the signer file. |
 | Compare both role histories | `stepSerial` of accessWithdrawal | `revived` admits the withdrawn registrar when both restored files instead show an operator withdrawal at the same serial. |
 | Protect the independent role record | `stepRollback` of accessWithdrawal | `revived` admits the original registrar after all three files roll back together. |
@@ -1298,7 +1314,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 155 exhaustive checks and 158 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 158 exhaustive checks and 160 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
