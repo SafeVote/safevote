@@ -240,6 +240,24 @@ the external PostgreSQL server. Cast times increased in both second
 halves. Profile admission replay as the history grows and repeat the
 workload before drawing a capacity estimate.
 
+### Sixteen sequential voters under Linux limits
+
+The [16-voter run](https://github.com/SafeVote/safevote/actions/runs/48775275557/job/149949448436)
+at `eba5e5a` used the same native verifier and Node version as the
+eight-voter run. Both stores verified every receipt and the final order.
+The record grew from 172,819 to 305,060 bytes. These runs predate reuse of
+the [confirmed clock report](../spec/submission-wire.md#reuse-a-confirmation-report).
+
+| Store | Casts and head reads | First eight casts, p50 | Last eight casts, p50 | Poll peak, bytes | CPU periods throttled during admission |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48775275557/sqlite.json) | 84.319 s | 3.649 s | 6.467 s | 293,806,080 | 0 of 843 |
+| [PostgreSQL 18.7](poll-48775275557/postgres.json) | 85.013 s | 3.739 s | 6.547 s | 284,291,072 | 0 of 850 |
+
+The median rose by about 2.8 seconds in each second half without CPU
+throttling during admission. Replay cost and storage cost need separate
+measurements. The [stage profile](#where-admission-time-goes) separates
+time spent on verifier calls from the other service work.
+
 ### Eight voters competing under Linux limits
 
 In the [three-lane run](https://github.com/SafeVote/safevote/actions/runs/48775375876/job/149949792645)

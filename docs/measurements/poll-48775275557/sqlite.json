@@ -1,0 +1,103 @@
+{
+  "binarySha256": "979d723ca50accfea70e7d49d3f748d60fd2d1951e54ef05a96ec77d9ae338ca",
+  "host": {
+    "os": "linux",
+    "arch": "x64",
+    "release": "7.0.0-1020-azure",
+    "node": "v24.24.0",
+    "parallelism": 4
+  },
+  "backend": "sqlite",
+  "pollCgroupBeforeShutdown": {
+    "cpuUsec": 101941552,
+    "periods": 1020,
+    "throttledPeriods": 1,
+    "throttledUsec": 6150,
+    "peakMemoryBytes": 293806080,
+    "memoryMaxEvents": 0,
+    "oomEvents": 0,
+    "oomKills": 0,
+    "taskMaxEvents": 0
+  },
+  "sampledTreeRss": {
+    "idle": {
+      "bytes": 114663424,
+      "processes": 1
+    },
+    "mixedPeakBytes": 224059392,
+    "peak": {
+      "bytes": 346370048,
+      "processes": 2
+    },
+    "samples": 1876
+  },
+  "lifetimeCpuSeconds": 101.96,
+  "openingBytes": 172819,
+  "committedBytes": 305060,
+  "newBallots": {
+    "accepted": 16,
+    "verifiedReceipts": 16,
+    "pollCgroup": {
+      "cpuUsec": 84599284,
+      "periods": 843,
+      "throttledPeriods": 0,
+      "throttledUsec": 0,
+      "memoryMaxEvents": 0,
+      "oomEvents": 0,
+      "oomKills": 0,
+      "taskMaxEvents": 0
+    },
+    "elapsedMs": 84318.85,
+    "ballotsPerSecond": 0.19,
+    "cast": {
+      "completed": 16,
+      "p50Ms": 5080.19,
+      "p95Ms": 8053.65,
+      "maxMs": 8053.65
+    },
+    "head": {
+      "completed": 16,
+      "p50Ms": 4.14,
+      "p95Ms": 7.21,
+      "maxMs": 7.21
+    },
+    "firstHalfCast": {
+      "completed": 8,
+      "p50Ms": 3649.03,
+      "p95Ms": 5080.19,
+      "maxMs": 5080.19
+    },
+    "secondHalfCast": {
+      "completed": 8,
+      "p50Ms": 6466.88,
+      "p95Ms": 8053.65,
+      "maxMs": 8053.65
+    }
+  },
+  "probes": {
+    "exactDuplicates": 2,
+    "refused409": 1,
+    "refused422": 2,
+    "busy503": 3,
+    "altered422Ms": 311.47,
+    "stale409Ms": 7.8,
+    "historicalDuplicateMs": 3413.29
+  },
+  "byteLimit": {
+    "wireBytes": 22369892,
+    "busyMs": 1.7,
+    "headMs": 4.4,
+    "refusalMs": 303.61
+  },
+  "activeLimit": {
+    "disconnected": 8,
+    "castBusyMs": 0.81,
+    "headBusyMs": 0.69
+  },
+  "recovery": {
+    "refused": 0,
+    "retryMs": 3434.25,
+    "headMs": 3.88,
+    "elapsedMs": 3438.59
+  }
+}
