@@ -220,6 +220,13 @@ builds still produce and compare the release artifacts. Run model-based
 integration tests, browser and database suites and the rest of `make check`
 separately.
 
+The [third CI group](../.github/workflows/models.yml) also regenerates
+[the TLA+ witness module](../specs/tla/witness.tla) and compares it with
+the checked-in export. That comparison is separate from Veil verification.
+It uses Java and an Apalache process over loopback. The kit currently
+retains neither runtime. Keep the offline worker’s network isolation in
+place when running `--models`.
+
 | Command | Manifest paths relative to its output directory |
 | --- | --- |
 | `build` | `source/build/manifest.json` |
