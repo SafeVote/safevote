@@ -101,7 +101,7 @@ Both the rehearsal and hosted voter use Lean/Wasm with HACL*. `make wasm-hacl` c
 
 | Path | Exercise locally | Remaining evidence |
 | --- | --- | --- |
-| Signed format 2 recount and agreement | `make wasm-tally-device-test` | Run the [offline test](../wasm/README.md#test-a-signed-tally-on-a-phone) on physical phones at 4, 16 and 64 ballots. Record process memory and both deadlines, cancel mid-replay and retry. |
+| Signed format 2 recount and agreement | `make wasm-tally-device-test` | Run the [offline test](../wasm/README.md#test-a-signed-tally-on-a-phone) on physical phones at 4, 16 and 64 ballots. Match the workload hash across devices and record the module hash for each build. Record process memory and both deadlines, cancel mid-replay and retry. |
 | Private Format 2 session | `make wasm-draft-device-test` | Run the [offline signed reissue](../wasm/README.md#time-a-private-test-ballot-on-a-phone) on physical phones. Record display, preparation, completion, cancellation and memory. The device page reports [three-run medians and ranges](shared-core.md#format-2-private-review-on-desktop). Desktop tests check both labels, the selection limit, cancellation at every phase and discarding interrupted batches. The fixed signature excludes platform signing. |
 
 - **Browser.** Measure cold start, peak memory, cancellation and retry on the current private and public workers. Set deadlines by record size. The [desktop comparison](shared-core.md#paired-backend-measurements) ran four alternating pairs per operation and engine under concurrent load. Repeat `make wasm-hacl-pairs` on idle machines and extend the same comparison to physical phones and larger signed elections.

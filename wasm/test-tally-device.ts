@@ -6,6 +6,13 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { fieldsOf, parse } from "../tests/helpers.ts";
+import type { Job } from "./format2-worker.ts";
+
+declare global {
+  interface Window {
+    tallyProbe: { wasm: Promise<string>; workload?: Promise<string>; bytes?: number };
+  }
+}
 
 const size = process.argv[2] ?? "4";
 assert(
@@ -27,6 +34,29 @@ try {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Independently hash what the page actually sends, before the worker
+  // takes ownership of each buffer. A new worker must supply fresh evidence.
+  await page.addInitScript(() => {
+    const { subtle } = crypto;
+    async function hash(bytes: Uint8Array<ArrayBuffer>) {
+      const sum = await subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    globalThis.Worker = class extends Worker {
+      override postMessage(
+        message: { job: Job },
+        options: Transferable[] | StructuredSerializeOptions = [],
+      ) {
+        const { job } = message;
+        if (job.kind === "init") window.tallyProbe = { wasm: hash(job.binary) };
+        if (job.kind === "tally") {
+          window.tallyProbe.workload = hash(job.bytes);
+          window.tallyProbe.bytes = job.bytes.length - 64;
+        }
+        super.postMessage(message, Array.isArray(options) ? options : (options.transfer ?? []));
+      }
+    };
+  });
   await page.goto(file);
   const run = page.getByRole("button", { name: "Run test" });
   const cancel = page.getByRole("button", { name: "Cancel" });
@@ -60,7 +90,16 @@ try {
     assert.match(await output.innerText(), /^Matched native Lean/);
     const report = fieldsOf(parse(await result.innerText()));
     assert.equal(report["fixture"], "synthetic-svt1");
+    const probe = await page.evaluate(async () => ({
+      wasm: await window.tallyProbe.wasm,
+      workload: await window.tallyProbe.workload,
+      bytes: window.tallyProbe.bytes,
+    }));
+    assert.equal(probe.wasm, digest);
+    assert(probe.workload && probe.bytes && probe.bytes > 0);
     assert.equal(report["wasmSha256"], digest);
+    assert.equal(report["workloadSha256"], probe.workload);
+    assert.equal(report["evidenceBytes"], probe.bytes);
     assert.equal(report["ballots"], Number(size));
     assert.equal(report["nativeMatch"], true);
     assert.equal(report["timeoutMs"], 600000);

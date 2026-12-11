@@ -18,6 +18,7 @@ declare global {
 interface Sample {
   ballots: number;
   wasmSha256: string;
+  workloadSha256: string;
   wasm: string;
   thread: string;
   pin: string;
@@ -92,6 +93,7 @@ function install(data: Sample): void {
           ballots: data.ballots,
           evidenceBytes: packet.byteLength,
           wasmSha256: data.wasmSha256,
+          workloadSha256: data.workloadSha256,
           nativeMatch: true,
           timeoutMs,
           defaultTimeoutMs,
@@ -203,6 +205,9 @@ try {
   const html = page(worker, {
     ballots: Number(size),
     wasmSha256: createHash("sha256").update(wasm).digest("hex"),
+    // Every generated election differs. Identify the exact tally worker input
+    // (two 32-byte pins then SVT1) without hashing during a timed trial.
+    workloadSha256: createHash("sha256").update(pin).update(code).update(packet).digest("hex"),
     wasm: wasm.toString("base64"),
     thread,
     pin: pin.toString("base64"),

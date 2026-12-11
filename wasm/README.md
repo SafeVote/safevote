@@ -554,8 +554,12 @@ both records and makes no claim about independent sources.
 
 The [page generator](tally-device.ts) embeds the public module, a signed
 test packet and the native outputs. It accepts no personal data. Each
-trial creates a fresh worker. Record the module hash, browser, device
-model, OS, ballot count and several timing samples. The page flags steps
+trial creates a fresh worker. Record both hashes with the browser, device
+model, OS, ballot count and several timing samples. `workloadSha256` covers
+the 32-byte definition pin followed by the 32-byte election code and the
+exact signed SVT1 packet. Compare runs with the same workload hash when
+measuring a change of device or module. A new election with the same
+turnout can produce a different packet. The page flags steps
 over the usual 30 seconds and allows ten minutes per step. Cancel during
 each operation and confirm a retry works. Collect peak process memory
 separately with device tools. The page does not upload or persist results.
