@@ -143,7 +143,7 @@ This applies to `make test`, `make format2-operator-test`, `make clients`, `make
 
 Use [Full CI](https://github.com/SafeVote/safevote/actions/workflows/full.yml) → **Run workflow** or run `gh workflow run full.yml --ref main` for an uninterrupted check. The [workflow](../.github/workflows/full.yml) runs CI, Android, the container rehearsal, the Wasm verifier, exhaustive model checks and reproducible builds on one commit. Later pushes can cancel an older push run on the same branch. Manual and scheduled runs keep going.
 
-At 09:17 UTC each day, GitHub checks the tip of the default branch against the last completed Full CI run on that branch. If the commit is unchanged, only the small history check runs. Open its summary to distinguish a skipped night from a tested commit. A failed suite counts as an attempt. Use **Run workflow** to try again on the same commit. Canceled attempts and unavailable history allow a fresh run.
+At 09:17 UTC each day, GitHub checks the tip of the default branch against the last completed Full CI run on that branch. If the commit is unchanged, only the small history check runs. Open its summary to distinguish a skipped night from a tested commit. A failed suite counts as an attempt. Use **Run workflow** to try again on the same commit. A failed history check, a canceled attempt or unavailable history allows a fresh run.
 
 The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Three more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
 

@@ -17,30 +17,18 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - id: decide
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          run=true
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            # Both failed and successful runs count. Retry cancellations and
-            # prefer an extra run if GitHub cannot return the history.
-            endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/full.yml/runs?branch=$GITHUB_REF_NAME&status=completed&per_page=30"
-            if previous=$(gh api "$endpoint" --jq '
-              [.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")]
-              | max_by(.run_number) | .head_sha // empty'); then
-              if [[ "$previous" == "$GITHUB_SHA" ]]; then
-                run=false
-                echo "No new commits since the previous full run at \`$GITHUB_SHA\`. All suites skipped." >> "$GITHUB_STEP_SUMMARY"
-              fi
-            else
-              echo "::warning::Could not read full run history. Running all suites."
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/full-ci.sh
 
   ci:
     needs: changes
