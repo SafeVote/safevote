@@ -1,8 +1,9 @@
-"""Offline bootstrap using miniature host archives and the real tar and zstd."""
+"""Offline bootstrap using miniature releases, tar and Node’s built-in zstd."""
 
 import hashlib
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -22,13 +23,17 @@ def archive(names: tuple[str, ...], compressed: bool) -> bytes:
     with tarfile.open(fileobj=data, mode="w:gz" if compressed else "w") as tar:
         for name in names:
             script = f"#!/bin/sh\necho kit-{name}\n".encode()
+            if name == "node":
+                # Forward decoder calls only through this miniature release.
+                node = shlex.quote(str(Path(shutil.which("node")).resolve()))
+                script = f'#!/bin/sh\nif [ "$#" -gt 0 ]; then exec {node} "$@"; fi\necho kit-node\n'.encode()
             info = tarfile.TarInfo(name if name == "elan-init" else f"release/bin/{name}")
             info.mode = 0o755
             info.size = len(script)
             tar.addfile(info, io.BytesIO(script))
     if compressed:
         return data.getvalue()
-    return subprocess.check_output(["zstd", "-qc"], input=data.getvalue())
+    return subprocess.check_output(["node", ROOT / "tests/kit-zstd-compress.ts"], input=data.getvalue())
 
 
 class ToolchainTests(unittest.TestCase):
@@ -63,11 +68,32 @@ class ToolchainTests(unittest.TestCase):
                 patch("subprocess.run", side_effect=AssertionError("unexpected network")):
             tools.acquire(self.root, self.kit)
 
+    def prepare(self):
+        # The absolute Node in the verified release must perform the decode.
+        # Shadow the host node and zstd. GNU tar may still need gzip on PATH.
+        tools_dir = self.root / "bin"
+        tools_dir.mkdir()
+        for name in ("node", "zstd"):
+            program = tools_dir / name
+            program.write_text("#!/bin/sh\nexit 99\n")
+            program.chmod(0o755)
+        with patch.dict(os.environ, PATH=str(tools_dir) + os.pathsep + os.environ["PATH"]):
+            return tools.prepare(self.root, self.kit, self.work)
+
+    def test_decoder_refuses_truncated_and_trailing_input(self):
+        file = self.cache / self.lean.name
+        raw = file.read_bytes()
+        for bad in (b"", raw[:-1], raw + b"trailing"):
+            file.write_bytes(bad)
+            result = subprocess.run(["node", ROOT / "scripts/kit-zstd.ts", file],
+                                    capture_output=True)
+            self.assertNotEqual(result.returncode, 0, "accepted invalid zstd input")
+
     def test_fresh_offline_install(self):
         self.acquire()
         shutil.rmtree(self.cache)
         tools.verify(self.root, self.kit)
-        env = tools.prepare(self.root, self.kit, self.work)
+        env = self.prepare()
         self.assertFalse(list(self.work.rglob("elan-init")))
         pins = (self.root / "scripts/kit_elan.sha256").read_bytes()
         self.assertIn(pins, (self.directory / "SHA256SUMS").read_bytes())
@@ -128,7 +154,7 @@ class ToolchainTests(unittest.TestCase):
         self.acquire()
         shutil.rmtree(self.cache)
         tools.verify(self.root, self.kit)
-        env = tools.prepare(self.root, self.kit, self.work)
+        env = self.prepare()
         model = self.work.resolve() / "toolchain/veil-lean/bin"
         self.assertTrue((model / "veil-only").is_file())
         self.assertTrue(os.access(self.work / "toolchain/elan-init", os.X_OK))

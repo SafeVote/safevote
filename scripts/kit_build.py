@@ -110,17 +110,11 @@ def isolated_linux():
 def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *, models: bool = False):
     if output.is_relative_to(kit) or any(p.exists() and p.samefile(kit) for p in output.parents):
         raise ValueError("choose a fresh output directory outside the kit")
-    zstd = shutil.which("zstd")
-    if not zstd:
-        raise ValueError("install zstd on the bootstrap host")
-    # No inherited npm, compiler, credential, user or Git settings. Expose
-    # only the host utilities and the selected zstd decoder during bootstrap.
-    with tempfile.TemporaryDirectory() as tools:
-        (Path(tools) / "zstd").symlink_to(Path(zstd).resolve())
-        env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + tools}
-        command = isolated_command() + [sys.executable, "-IB", str(Path(__file__).resolve()),
-                                        str(kit), digest, str(output), "models" if models else str(int(checks)), str(int(twice))]
-        subprocess.run(command, cwd="/", env=env, check=True)
+    # No inherited npm, compiler, credential, user or Git settings.
+    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    command = isolated_command() + [sys.executable, "-IB", str(Path(__file__).resolve()),
+                                    str(kit), digest, str(output), "models" if models else str(int(checks)), str(int(twice))]
+    subprocess.run(command, cwd="/", env=env, check=True)
 
 
 def main():

@@ -155,9 +155,13 @@ def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
         if veil:
             subprocess.run(["tar", "-xzf", elan_tar, "-C", tools, "--no-same-owner", "elan-init"], check=True)
             programs.append(tools / "elan-init")
+        # Use only the verified Node release and the independently trusted
+        # checkout's decoder. The worker never searches PATH for a decoder.
+        decoder_script = Path(__file__).resolve().with_name("kit-zstd.ts")
         for archive, destination in compilers:
             destination.mkdir()
-            with subprocess.Popen(["zstd", "-dc", archive], stdout=subprocess.PIPE) as decoder:
+            command = [node / "bin/node", decoder_script, archive]
+            with subprocess.Popen(command, stdout=subprocess.PIPE) as decoder:
                 with decoder.stdout as stream:
                     subprocess.run(["tar", "-xf", "-", "-C", destination, *options], stdin=stream, check=True)
                 if decoder.wait():

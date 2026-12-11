@@ -146,7 +146,7 @@ class KitCliTests(unittest.TestCase):
         case_alias = self.root / "KIT"
         if case_alias.exists() and case_alias.samefile(self.kit):
             outputs.append(case_alias / "subdir/new")
-        with patch.object(subprocess, "run") as launch, patch("shutil.which", return_value=sys.executable):
+        with patch.object(subprocess, "run") as launch:
             for output in outputs:
                 with self.subTest(output=output), self.assertRaises(ValueError):
                     self.invoke("build", "--digest", self.pin, "--output", output)
@@ -154,7 +154,7 @@ class KitCliTests(unittest.TestCase):
 
     def test_bootstrap_uses_only_host_tools_and_isolation(self):
         with patch.dict(os.environ, {"PATH": "/caller", "MAKEFLAGS": "-n", "NODE_OPTIONS": "caller"}), \
-                patch("shutil.which", return_value=sys.executable), patch.object(subprocess, "run") as launch, \
+                patch("shutil.which", side_effect=AssertionError("host lookup")), patch.object(subprocess, "run") as launch, \
                 patch("platform.system", return_value="Linux"), patch.object(worker, "isolated_linux", return_value=False):
             self.invoke("reproduce", "--digest", self.pin, "--output", self.output, "--checks")
         launch.assert_called_once()
@@ -164,13 +164,13 @@ class KitCliTests(unittest.TestCase):
         self.assertIn("-IB", command)
         self.assertEqual(command[-5:], [str(self.kit), self.pin, str(self.output), "1", "1"])
         self.assertEqual(set(options["env"]), {"PATH"})
-        self.assertNotIn("/caller", options["env"]["PATH"])
+        self.assertEqual(options["env"]["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin")
         self.assertEqual(options["cwd"], "/")
         self.assertTrue(options["check"])
 
     def test_full_model_selection_crosses_the_sandbox(self):
         for action in ("build", "reproduce"):
-            with self.subTest(command=action), patch("shutil.which", return_value=sys.executable), \
+            with self.subTest(command=action), \
                     patch.object(worker, "isolated_command", return_value=["isolate"]), \
                     patch.object(subprocess, "run") as launch:
                 self.invoke(action, "--digest", self.pin, "--output", self.output, "--models")

@@ -9,7 +9,7 @@ Use the same operating system and processor architecture for collection and veri
 Run every command from the root of an **independently trusted checkout** containing the reviewed kit scripts. Keep that checkout separate from the incoming kit. The examples use Python's isolated mode and disable bytecode writes.
 
 - Both machines need Python 3.9 or later and Git. Collection also uses curl and HTTPS access to the upstream repositories and package registries.
-- The builder needs a shell, Make, Python 3, Git, tar, zstd, standard system utilities and native development headers. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit's Node, npm, Lean and Lake directly. It needs no installed Elan toolchain.
+- The builder needs a shell, Make, Python 3, Git, tar with gzip support, standard system utilities and native development headers. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit’s Node, npm, Lean and Lake directly. It needs no installed Elan toolchain or zstd command.
 - The optional Veil check compiles the cvc5 C++17 interface. It needs a system Clang with libc++ headers. On macOS select the developer tools and SDK. On Linux install Clang, the libc++ development headers and `unzip`. The runner exposes only `lean`, `lake` and `leanc` from the pinned model toolchain on its search path so the direct `clang` call reaches the host compiler.
 - Signature approval requires OpenSSH `ssh-keygen` with `-Y sign` and `-Y verify`. Builder attestations also use `-Y check-novalidate` and `-O print-pubkey`. Digest verification alone needs no signing key.
 - Allow space for compressed inputs, unpacked compilers, two Git source snapshots and build outputs. A comparison keeps two complete working trees. Use private, writable storage that permits running the extracted tools.
@@ -167,8 +167,14 @@ inputs and Gradle. Its 1,354 payload files and outer inventory occupied
 networking disabled. Verification in a second empty home with networking
 and access to the original caches blocked took 37 seconds.
 
-This measures the archive check. The offline compiler and runtime check
-is a separate step. The [CLI regression](../tests/test_kit_veil_cli.py)
+With networking disabled, the `53fad7f` builder then ran `build --checks`
+on that retained input. It produced a manifest of 44 files, verified the
+rehearsal, ran Lean replay and the scenario suite, and built all 1,290
+Veil jobs from scratch. The final clock check covered six invariants in
+25 states. This was one macOS arm64 build. The full `--models` run and
+independent builder comparison are separate checks.
+
+The [CLI regression](../tests/test_kit_veil_cli.py)
 also removes or replaces individual inputs and recomputes the outer
 inventory. The internal dependency checks reject all four altered kits
 before compiler extraction.
@@ -186,6 +192,8 @@ python3 -IB scripts/release-kit.py reproduce "$KIT" \
 ```
 
 Each build runs `make manifest verify`. The native verifier checks the [public rehearsal record](../examples/sv2/rehearsal/), both saved receipts and the expected tally. The manifest covers the Format 2 web files, the `safevote` executable, the native library and Lean runtime, plus the practice desk app on macOS.
+
+The worker verifies the toolchain archives against the pins, then unpacks Node with the host’s tar. The [streaming decoder](../scripts/kit-zstd.ts) runs under that exact Node release. It uses Node’s built-in zstd support to feed the core and optional Veil Lean archives to tar. Both the decoder and extractor must succeed. The separate [online Lean installer](../scripts/install-lean.sh) still needs a host zstd command.
 
 Before Make runs, the worker hashes `libleanshared` and reads the first version line from Clang in the freshly unpacked, verified Lean toolchain. The manifest must match both values, and the shipped runtime must match the manifest byte for byte. This checks the runtime copy and reported compiler version. It cannot establish which compiler ran each build command. Attestation review alone does not run a compiler or repeat this check.
 
