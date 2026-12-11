@@ -1,6 +1,8 @@
 // Exercise the supervisor's real file layout. Only move stopped databases,
 // after the final SQLite handles have closed and checkpointed their WALs.
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -194,9 +196,33 @@ async function successivePositions() {
   try {
     const { voter } = electionService(fresh.store, fresh.witness);
     const initial = await voter.head();
-    const result = await voter.cast(initial, original);
-    assert.equal(result.position, initial.size);
-    assert.deepEqual(await voter.cast(initial, original), result);
+    // Only the already-confirmed prefix comparison disappears. The
+    // independent signer still reconstructs its own proposal under its pins.
+    const commands: string[] = [];
+    function observe(event: unknown) {
+      if (
+        event &&
+        typeof event === "object" &&
+        "process" in event &&
+        event.process instanceof ChildProcess
+      ) {
+        const op = event.process.spawnargs[1];
+        if (op && ["propose-recording", "check-recording", "verify-admission-prefix"].includes(op))
+          commands.push(op);
+      }
+    }
+    const channel = "tracing:child_process.spawn:start";
+    subscribe(channel, observe);
+    try {
+      const result = await voter.cast(initial, original);
+      assert.equal(result.position, initial.size);
+      assert.deepEqual(commands, ["propose-recording", "propose-recording", "check-recording"]);
+      commands.length = 0;
+      assert.deepEqual(await voter.cast(initial, original), result);
+      assert.deepEqual(commands, ["check-recording"]);
+    } finally {
+      unsubscribe(channel, observe);
+    }
     assert.deepEqual(calls, ["intake", "witness"]);
   } finally {
     fresh.close();

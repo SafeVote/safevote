@@ -185,10 +185,16 @@ function openView(
   }
   // Empty credential denotes a ballot. A reissue is identified by both
   // its signed body and its nonempty credential. Both compete for one slot.
-  function validate(history: Buffer, payload: Buffer, credential: Buffer, note: Buffer) {
+  function validate(
+    history: Buffer,
+    payload: Buffer,
+    credential: Buffer,
+    note: Buffer,
+    forRetention = false,
+  ) {
     return credential.length
       ? checkReissue(pins, history, payload, credential, note)
-      : checkRecording(pins, history, payload, note);
+      : checkRecording(pins, history, payload, note, forRetention);
   }
   const readOpen: RecoveryRead = (fn) => db.atomic(fn);
   // Re-check the original signed extension even after later appends. An
@@ -220,6 +226,7 @@ function openView(
     payload: Buffer,
     credential: Buffer,
     witness: Witness,
+    forRetention = false,
   ): Promise<Recording | Reissued> {
     // Read the receipt, freeze and head in one snapshot. A commit between
     // separate reads could make an exact retry look like a stale proposal.
@@ -290,7 +297,7 @@ function openView(
       const retained = custody.retainedNote(before, reservation);
       if (retained && !retained.equals(note)) throw Error("custody-mismatch");
     }
-    const result = await validate(history, payload, credential, note);
+    const result = await validate(history, payload, credential, note, forRetention);
     const matches =
       "tracker" in result
         ? "tracker" in proposal &&
@@ -473,7 +480,13 @@ function openView(
     },
     async record(expected, submission, witness) {
       if (submission.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
-      const result = await append(expected, Buffer.from(submission), Buffer.alloc(0), witness);
+      const result = await append(
+        expected,
+        Buffer.from(submission),
+        Buffer.alloc(0),
+        witness,
+        !!prefix,
+      );
       if (!("tracker" in result)) throw Error("verifier-failure");
       return result;
     },

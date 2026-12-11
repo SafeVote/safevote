@@ -158,6 +158,23 @@ These counts cover the timed casts. Startup, head reads outside the cast and
 recovery can still require fresh verification. Host load varied between runs,
 so the evidence here is the eliminated replay.
 
+### Reuse the exact committed append
+
+The [prefix theorem](../../SafeVote/Format2/RecordingPrefix.lean) applies to
+the two exact packets under the same pins. The local service can therefore
+retain a winning append without asking Lean to replay this pair again.
+The [supervisor test](../../tests/test_poll_recording.ts) observes both
+independent proposal calls, the confirmation and the exact retry.
+
+On Apple silicon with the same verifier, four new SQLite ballots took eight
+proposal calls and four confirmations. Separate prefix calls fell from four
+to zero. Two PostgreSQL ballots took four proposals, two confirmations and
+zero separate prefix calls. All receipts and the final order verified.
+Elapsed times varied under concurrent builds. Repeat the timed Linux trials
+before estimating the savings. [Changed input tests](../../tests/test_prefix.ts)
+still require the full check, including a different witness note over the
+same root.
+
 ### Competing for one head
 
 Add `--race W` to send up to W different ballots against the same

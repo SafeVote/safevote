@@ -343,21 +343,88 @@ export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Prom
   const r = await run(pins, "propose-recording", Buffer.concat([...framed(history), ballot]));
   return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
 }
+
+// Recording.confirm verifies the old history and the exact one-entry
+// extension. Keep this proof local to a single guarded record() call.
+type Link = Pins & Slot & { prior: Buffer; next: Buffer };
+const confirmations = new WeakMap<Recording, Link>();
+const offered = new WeakMap<Buffer, Link>();
+
+/** Take the association before any asynchronous read, even if the tip is
+ * already retained. Offer it only for the first write of this readback.
+ * Copies, including a transfer to another process, require full verification. */
+export function recordingRetainer(
+  receipt: Recording,
+  retain: (bytes: Buffer) => Promise<Head>,
+): (bytes: Buffer) => Promise<Head> {
+  let pending = confirmations.get(receipt);
+  confirmations.delete(receipt);
+  return async (history) => {
+    const link = pending;
+    pending = undefined;
+    if (
+      !link ||
+      link.position !== receipt.position ||
+      link.root !== receipt.root ||
+      link.tracker !== receipt.tracker ||
+      link.revision !== receipt.revision ||
+      !link.next.equals(receipt.history)
+    )
+      return retain(history);
+    offered.set(history, link);
+    try {
+      return await retain(history);
+    } finally {
+      offered.delete(history);
+    }
+  };
+}
+
+/** The authenticated local tip supplies its own root. This projects only
+ * the new head, never replacement counts or evidence for an arbitrary link. */
+export function takeRecordingLink(
+  bytes: Buffer,
+  pins: Pins,
+  before: Head & { history: Buffer },
+  history: Buffer,
+): Head | undefined {
+  const link = offered.get(bytes);
+  offered.delete(bytes);
+  if (
+    !link ||
+    link.definition !== pins.definition ||
+    link.election !== pins.election ||
+    link.position !== before.size ||
+    !link.prior.equals(before.history) ||
+    !link.next.equals(history)
+  )
+    return undefined;
+  return { size: link.position + 1, root: link.root };
+}
+
 export async function checkRecording(
   pins: Pins,
   history: Buffer,
   ballot: Buffer,
   note: Buffer,
+  forRetention = false,
 ): Promise<Recording> {
   if (note.length > 1024 * 1024) throw Error("limits.exceeded");
-  const r = await run(
-    pins,
-    "check-recording",
-    Buffer.concat([...framed(history), ...framed(ballot), note]),
-  );
+  const trusted = { definition: pins.definition, election: pins.election };
+  const input = Buffer.concat([...framed(history), ...framed(ballot), note]);
+  const r = await run(trusted, "check-recording", input);
   const result = slot(r, "recorded");
   confirmedHead(r, result);
-  return { ...result, history: operatorBytes(r["history"], limit) };
+  const receipt = { ...result, history: operatorBytes(r["history"], limit) };
+  if (forRetention) {
+    confirmations.set(receipt, {
+      ...trusted,
+      prior: input.subarray(4, 4 + input.readUInt32BE(0)),
+      next: Buffer.from(receipt.history),
+      ...result,
+    });
+  }
+  return receipt;
 }
 
 interface Change {

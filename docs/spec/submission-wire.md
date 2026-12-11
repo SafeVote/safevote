@@ -231,6 +231,22 @@ Both `check-recording` and `check-reissue` include `windowHead` in the local JSO
 
 The [coordinator](../../remote/format2/coordinator.ts) checks the new size and root before committing. Only the winning commit can populate its private copy. Each use reads the database again and compares the complete history and head. A different history needs fresh verification, even when its stored size and root match. Time checks still run for each reservation. The signer and the archive verify their inputs independently.
 
+A fresh ballot also needs a durable copy of the new history. Lean
+[proves](../../SafeVote/Format2/RecordingPrefix.lean) that comparing
+the exact prior packet and the exact recorded packet with the same pins
+will recover the same two heads. The in-process [retention path](../../remote/format2/retained-store.ts)
+can use that result once. It takes the winning receipt, reads the committed
+bytes again and matches the authenticated tip and the proposed successor
+byte for byte. The retention store still checks its version, freeze state,
+storage budget and transaction. The signer still constructs a separate
+proposal before signing.
+
+This association stays in memory. A copy sent to a different process,
+a different witness note with the same root, a new tip, an interrupted
+write or a restart requires ordinary verification for a new append. A
+credential change uses the ordinary prefix check. Reopening a stored
+history still verifies it independently.
+
 ## Verify the admission window
 
 Use the [native window reader](../../SafeVote/Format2/ClockCommand.lean) to obtain the schedule. Run the clock decision only for scheduled polls. Each success prints one LF-terminated JSON object and exits with status 0. A refusal prints `refuse REASON` and LF and exits with status 1. Both require the literal mode `test`. Wrong arguments or malformed pins give `invalid-arguments`.

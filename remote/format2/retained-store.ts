@@ -5,6 +5,7 @@ import type { RecordingStore } from "./coordinator.ts";
 import type { RetainClock } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
+  recordingRetainer,
   verifyAdmissionPrefix,
   type Head,
   type Pins,
@@ -44,17 +45,18 @@ export function withRetention(
   const trusted = { ...pins };
   // Keep the prefix transaction short and always acquire it second. A
   // scheduled store must refuse before signing if its clock copy is missing.
-  const retain = prefix.retainClock?.bind(prefix);
+  const retainClock = prefix.retainClock?.bind(prefix);
   const clock: RetainClock = async (prior, next) => {
-    if (!retain) throw Error("stale-prefix");
-    await retain(prior, next);
+    if (!retainClock) throw Error("stale-prefix");
+    await retainClock(prior, next);
   };
   const attach = primary[attachCustodyRetention];
   const store = attach ? attach(prefix, clock, requireHead) : primary.withClock(clock);
 
   // Both stores authenticate their reads. Only the prefix store may advance
   // the retained tip, after checking the complete extension against its predecessor.
-  async function checkedState(mode: "inspect" | "retain") {
+  const write = (bytes: Buffer) => prefix.retain(bytes);
+  async function checkedState(mode: "inspect" | "retain", retain = write) {
     let latest = await store.state();
     for (;;) {
       const saved = await prefix.state();
@@ -81,7 +83,7 @@ export function withRetention(
             if (!same(link.prior, saved) || !same(link, latest)) throw Error("damaged-history");
             return latest;
           }
-          const retained = await prefix.retain(latest.history);
+          const retained = await retain(latest.history);
           if (!same(retained, latest)) throw Error("damaged-history");
           if (latest.frozen) await prefix.freeze(latest);
           return latest;
@@ -129,7 +131,8 @@ export function withRetention(
   }
 
   async function acknowledge<T extends Recording | Reissued>(result: T): Promise<T> {
-    const latest = await head();
+    const retain = "tracker" in result ? recordingRetainer(result, write) : write;
+    const latest = await checkedState("retain", retain);
     const receipt = { size: result.position + 1, root: result.root, history: result.history };
     if (!exact(receipt, latest)) {
       // At the current position even the witnessed bytes must match.

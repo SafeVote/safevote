@@ -8,7 +8,13 @@ import { statement } from "../sqlite.ts";
 import type { RetainedSnapshot } from "./recovery-snapshot.ts";
 import { stoppedSQLite } from "./stopped-sqlite.ts";
 import { decodeDelta, deltaLimit, encodeDelta, historyLimit } from "./prefix-delta.ts";
-import { verifyAdmissionPrefix, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
+import {
+  takeRecordingLink,
+  verifyAdmissionPrefix,
+  verifiedWindowHead,
+  type Head,
+  type Pins,
+} from "./recording.ts";
 
 type Prefix = Head & { history: Buffer };
 type Stored = Prefix & { stored: Uint8Array };
@@ -475,16 +481,22 @@ async function connect(
           const before = await tip();
           if (history.equals(before.history)) return { size: before.size, root: before.root };
           if (before.frozen) throw Error("stale-prefix");
-          const { size, root, prior } = await verifyAdmissionPrefix(
-            trusted,
-            before.history,
-            history,
-          ).catch((error: unknown) => {
-            if (error instanceof Error && error.message === "log.consistency")
-              throw Error("stale-prefix");
-            throw error;
-          });
-          if (!same(prior, before)) throw Error("invalid-prefix");
+          // Recording.confirm already replayed both exact packets under these
+          // pins and checked an append of one entry. Any other pair, including
+          // after a failed CAS, must pass the full independent link check.
+          let link = takeRecordingLink(bytes, trusted, before, history);
+          if (!link) {
+            const checked = await verifyAdmissionPrefix(trusted, before.history, history).catch(
+              (error: unknown) => {
+                if (error instanceof Error && error.message === "log.consistency")
+                  throw Error("stale-prefix");
+                throw error;
+              },
+            );
+            if (!same(checked.prior, before)) throw Error("invalid-prefix");
+            link = checked;
+          }
+          const { size, root } = link;
           if (size <= before.size) throw Error("stale-prefix");
           if (!db.isOpen) throw Error("prefix-closed");
           const stored = format !== 0 ? encodeDelta(before.history, history) : history;

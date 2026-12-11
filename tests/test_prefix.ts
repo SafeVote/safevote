@@ -1,6 +1,8 @@
 // Both SQLite connections use the native verifier. Even the losing branch of
 // the race has a valid witnessed checkpoint and a fully signed ballot.
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import {
   chmodSync,
   copyFileSync,
@@ -14,9 +16,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openPrefix, readFrozenPrefix, readPrefix } from "../remote/format2/prefix.ts";
-import { verifyHead } from "../remote/format2/recording.ts";
+import {
+  checkRecording,
+  recordingRetainer,
+  takeRecordingLink,
+  verifyHead,
+} from "../remote/format2/recording.ts";
 import { statement } from "../remote/sqlite.ts";
 import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
+import { draftFixture } from "./draft-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { viewFixture } from "./recorded-fixture.ts";
@@ -137,6 +145,104 @@ function storedHistories(file: string, version: number) {
       .map(({ history }) => Buffer.from(history));
   } finally {
     db.close();
+  }
+}
+
+async function confirmedAppend() {
+  const { submission } = draftFixture();
+  const prior = { ...head(12), history: middle };
+  const signed = readNote(view.rules.note);
+  const note = Buffer.from(printNote({ text: signed.text, lines: signed.lines.toReversed() }));
+  const alternate = frameAdmissions({ ...view, rules: { ...view.rules, note } });
+  const fields = definitionLines("tests/fixtures/amended-audit.txt");
+  const old = readNote(item(fields, 47));
+  fields[47] = Buffer.from(printNote({ text: old.text, lines: old.lines.toReversed() }));
+  const renewed = item(amendedFixture(fields).prefixes, 4);
+  assert(!renewed.equals(middle) && !alternate.equals(valid));
+  async function confirm() {
+    const input = Buffer.from(middle);
+    const scope = { ...pins };
+    const result = checkRecording(scope, input, submission, view.rules.note, true);
+    input.fill(0);
+    scope.election = pin;
+    return result;
+  }
+  let checks = 0;
+  function count(event: unknown) {
+    if (
+      event &&
+      typeof event === "object" &&
+      "process" in event &&
+      event.process instanceof ChildProcess &&
+      event.process.spawnargs[1] === "verify-admission-prefix"
+    )
+      checks++;
+  }
+  const channel = "tracing:child_process.spawn:start";
+  subscribe(channel, count);
+  try {
+    for (const test of [
+      "exact",
+      "prior",
+      "next",
+      "copy",
+      "edited",
+      "cloned",
+      "wrongPin",
+      "wrongCode",
+      "invalid",
+    ]) {
+      const store = await openPrefix(
+        join(dir, "link-" + test),
+        pins,
+        test === "prior" ? renewed : middle,
+      );
+      try {
+        const receipt = await confirm();
+        if (test === "edited") receipt.history.fill(0);
+        const candidate = test === "next" ? alternate : test === "invalid" ? stale : valid;
+        checks = 0;
+        const retain = recordingRetainer(
+          test === "cloned" ? { ...receipt } : receipt,
+          async (bytes) => {
+            if (test === "wrongCode" || test === "wrongPin") {
+              const scope =
+                test === "wrongCode"
+                  ? { ...pins, election: pin }
+                  : { ...pins, definition: election };
+              assert.equal(takeRecordingLink(bytes, scope, prior, bytes), undefined);
+            }
+            return store.retain(test === "copy" ? Buffer.from(bytes) : bytes);
+          },
+        )(candidate);
+        if (test === "invalid") {
+          await assert.rejects(retain, /ballot\.state/);
+          assert.deepEqual(await store.read(), prior);
+        } else {
+          assert.deepEqual(await retain, head(13));
+          assert.deepEqual((await store.read()).history, candidate);
+        }
+        assert.equal(checks, test === "exact" ? 0 : 1, test);
+        // No retry can recover this proof, even with both original buffers.
+        assert.equal(takeRecordingLink(candidate, pins, prior, candidate), undefined);
+      } finally {
+        store.close();
+      }
+    }
+    const reused = await confirm();
+    await assert.rejects(
+      recordingRetainer(reused, async () => {
+        throw Error("interrupted");
+      })(valid),
+      /interrupted/,
+    );
+    assert.equal(takeRecordingLink(valid, pins, prior, valid), undefined);
+    await recordingRetainer(reused, async (bytes) => {
+      assert.equal(takeRecordingLink(bytes, pins, prior, bytes), undefined);
+      return head(13);
+    })(valid);
+  } finally {
+    unsubscribe(channel, count);
   }
 }
 
@@ -439,6 +545,7 @@ async function competing() {
 }
 
 try {
+  await confirmedAppend();
   await storage();
   await retainedPair();
   await storageVersions();
