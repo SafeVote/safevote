@@ -157,6 +157,22 @@ python3 -IB scripts/release-kit.py verify "$KIT" --digest "$DIGEST"
 
 Check the printed commit ID against the review record. The build commands below now use the mirror directly. No access to the original checkout, download cache or collection machine is needed. A successful copy checks the bytes at that point in time. The custodian controls access, retention and future recovery tests.
 
+## Verify a retained collection
+
+On 11 December 2026, a local macOS arm64 collection of `3a5da748`
+included both compilers, all 12 Veil source packs, 464 primary npm
+archives, 436 widget archives, the two solver downloads, 421 Maven
+inputs and Gradle. Its 1,354 payload files and outer inventory occupied
+3,100,768,594 bytes. Collection from local inputs took 51 seconds with
+networking disabled. Verification in a second empty home with networking
+and access to the original caches blocked took 37 seconds.
+
+This measures the archive check. The offline compiler and runtime check
+is a separate step. The [CLI regression](../tests/test_kit_veil_cli.py)
+also removes or replaces individual inputs and recomputes the outer
+inventory. The internal dependency checks reject all four altered kits
+before compiler extraction.
+
 ## Build and compare offline
 
 Disconnect the builder before handling incoming files. The standalone `verify`, `approve` and `mirror` commands run without a network sandbox. The `build` and `reproduce` commands run the build worker with network restrictions and repeat the input checks. Each output path must be new and outside the kit.
