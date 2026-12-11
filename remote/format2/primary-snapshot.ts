@@ -1,11 +1,20 @@
 // Common checks on detached rows from a stopped synthetic primary. No slot
-// bytes or journal replies are read. Their presence alone cannot attest what
-// a signer issued or establish that another copy has no later reservation.
+// bytes or journal replies enter the public snapshot. Their presence alone
+// cannot attest what a signer issued or rule out a later reservation.
 import { verifiedWindowHead, verifyAdmissionPrefix, type Head, type Pins } from "./recording.ts";
 import type { PrimarySnapshot } from "./recovery-snapshot.ts";
 
 type Window = Awaited<ReturnType<typeof verifiedWindowHead>>["window"];
 type Entry = Head & { history: Buffer };
+// Only the explicit stopped-reservation check requests these private fields.
+// Keep them off the ordinary snapshot and all serialized reports.
+export interface PendingCopy {
+  id: string;
+  writer: string;
+  openingSize: number;
+  slot: { position: number; payload: Uint8Array; credential: Uint8Array } | undefined;
+}
+
 export interface PrimaryRows {
   first: Entry;
   latest: Entry;

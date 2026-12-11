@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { stoppedSQLite } from "./stopped-sqlite.ts";
 import { statement } from "../sqlite.ts";
-import { verifyPrimary, type PrimaryRows } from "./primary-snapshot.ts";
+import { verifyPrimary, type PendingCopy, type PrimaryRows } from "./primary-snapshot.ts";
 import type { PrimarySnapshot } from "./recovery-snapshot.ts";
 import type { Head, Pins } from "./recording.ts";
 
@@ -97,6 +97,7 @@ export async function readPrimary(
   path: string,
   pins: Pins,
   opening: Buffer,
+  capture?: (copy: PendingCopy) => void,
 ): Promise<PrimarySnapshot> {
   if (!Buffer.isBuffer(opening) || !opening.length || opening.length > 16777216)
     throw Error("limits.exceeded");
@@ -108,6 +109,24 @@ export async function readPrimary(
   try {
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN");
     rows = inspectPrimary(db, trusted);
+    if (capture) {
+      const id = db
+        .prepare(`SELECT custody_id FROM election WHERE id=1
+        AND length(CAST(custody_id AS BLOB))=64
+        AND (SELECT count(*) FROM close_binding)=1
+        AND EXISTS (SELECT 1 FROM close_binding WHERE id=1
+          AND (ledger_id,reservation_id,definition,code,size,root,history_digest)
+          IS (NULL,NULL,NULL,NULL,NULL,NULL,NULL))`)
+        .get()?.["custody_id"];
+      if (typeof id !== "string" || db.prepare("PRAGMA user_version").get()?.["user_version"] !== 2)
+        throw Error("custody-mismatch");
+      // inspectPrimary has already bounded the private fields.
+      const slot = statement<NonNullable<PendingCopy["slot"]>>(
+        db,
+        "SELECT position,payload,credential FROM slots WHERE note IS NULL LIMIT 1",
+      ).get();
+      capture({ id, writer: "supervisor", openingSize: rows.first.size, slot });
+    }
     db.exec("ROLLBACK");
   } finally {
     db.close();

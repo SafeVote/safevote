@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -13,8 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { witnessWinner } from "../remote/format2/custody-dispatch.ts";
+import { verifyHead } from "../remote/format2/recording.ts";
+import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
+import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 
 const { pin, code, evidence, changedEvidence, submission } = draftFixture();
@@ -28,7 +34,7 @@ const primary = "private #1.sqlite";
 const retained = "private #2.sqlite";
 const args = [definition, election, opening, primary, retained];
 const usage =
-  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED\n" +
+  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL]\n" +
   "Read-only comparison of stopped copies. Authority unknown. No restore.\n";
 const failed =
   "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n";
@@ -80,6 +86,91 @@ try {
   };
   check(args, "", JSON.stringify(matching) + "\n");
 
+  const primaryPath = join(cwd, "guarded.sqlite");
+  const journal = join(cwd, "reservation.sqlite");
+  const earlier = join(cwd, "earlier.sqlite");
+  const head = await verifyHead(pins, evidence);
+  const writer = "supervisor";
+  const authority = openSqliteCustody(journal, pins, { writer, head });
+  const binding = { writer, authority };
+  try {
+    (await openRecordingStore(primaryPath, pins, evidence, undefined, binding)).close();
+    copyFileSync(primaryPath, earlier);
+    const recorder = await openRecordingStore(primaryPath, pins, undefined, undefined, binding);
+    try {
+      await assert.rejects(
+        recorder.record(head, submission, async () => {
+          throw Error("stopped");
+        }),
+        /stopped/,
+      );
+    } finally {
+      recorder.close();
+    }
+  } finally {
+    authority.close();
+  }
+  const invalid = join(cwd, "invalid-note.sqlite");
+  copyFileSync(journal, invalid);
+  const winner = witnessWinner({ ...head, history: evidence }, amendedFixture().view.rules.note, {
+    ...(await verifyHead(pins, changedEvidence)),
+    history: changedEvidence,
+  });
+  // Both journals have valid storage checksums. Only one retained note
+  // verifies against the approved history and exact pending proposal.
+  for (const file of [journal, invalid]) {
+    const copy = openSqliteCustody(file, pins);
+    try {
+      const prior = copy.snapshot();
+      const reservation = prior.pending;
+      assert(reservation);
+      const note = Buffer.from(winner.note);
+      if (file === invalid) note.writeUInt8(note.readUInt8(note.length - 1) ^ 1, note.length - 1);
+      const selected = copy.change(prior, {
+        kind: "retain",
+        reservation,
+        winner: { ...winner, note },
+      });
+      copy.change(selected, { kind: "fence" });
+    } finally {
+      copy.close();
+    }
+  }
+  const guarded = [...args.with(3, primaryPath), "--reservation", journal];
+  function compare(path: string, outcome: "exact" | "missing" | "different") {
+    check(
+      guarded.with(3, path),
+      "",
+      JSON.stringify({
+        ...matching,
+        pending: outcome !== "missing",
+        reservation: {
+          primary: outcome,
+          checkpoint: "none",
+          winner: true,
+          fenced: true,
+        },
+      }) + "\n",
+    );
+  }
+  compare(primaryPath, "exact");
+  compare(earlier, "missing");
+  const altered = join(cwd, "altered.sqlite");
+  copyFileSync(primaryPath, altered);
+  const db = new DatabaseSync(altered);
+  db.exec("UPDATE slots SET payload=zeroblob(length(payload))");
+  db.close();
+  compare(altered, "different");
+  check([...args, "--reservation", journal], failed);
+  check([...args, "--reservation"], usage);
+  check(guarded.with(guarded.length - 1, "absent"), failed);
+  check(guarded.with(guarded.length - 1, invalid), failed);
+  const other = join(cwd, "wrong.sqlite");
+  openSqliteCustody(other, pins, { writer, head }).close();
+  check(guarded.with(guarded.length - 1, other), failed);
+  writeFileSync(journal + "-wal", "stopped");
+  check(guarded, failed);
+  rmSync(journal + "-wal");
   const later = await openPrefix(join(cwd, retained), pins);
   try {
     await later.retain(changedEvidence);
@@ -87,6 +178,7 @@ try {
   } finally {
     later.close();
   }
+  check(guarded, failed);
   const divergent = { ...matching, history: "retained-ahead", freeze: "retained-only" };
   check(args, "", JSON.stringify(divergent) + "\n");
 

@@ -7,7 +7,7 @@ import { readPrimary } from "./recovery-snapshot.ts";
 
 await comparePoll(
   "node deploy/postgres/compare-poll.ts DEFINITION ELECTION OPENING RETAINED",
-  async (_name, pins, opening) => {
+  async (_name, pins, opening, capture) => {
     const config = pollConfig();
     const pool = new Pool({
       ...config,
@@ -18,7 +18,7 @@ await comparePoll(
     });
     pool.on("error", () => {});
     try {
-      return await readPrimary(pool, pins, opening);
+      return await readPrimary(pool, pins, opening, capture);
     } finally {
       await pool.end();
     }

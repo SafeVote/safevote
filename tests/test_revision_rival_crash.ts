@@ -6,7 +6,7 @@ import { hash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { backup, DatabaseSync } from "node:sqlite";
 import type { Slot } from "../remote/format2/persistence.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { checkRecording, verifyHead, type Pins } from "../remote/format2/recording.ts";
@@ -149,6 +149,64 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
   }
 
   const prior = await inspect(initial, null);
+  // Inspect the stopped copies before any restart. A matching packet and a
+  // saved checkpoint still cannot settle an unanswered grant.
+  const sqlite = backend.writer === "supervisor";
+  const candidate = join(folder, "candidate.sqlite");
+  if (sqlite) {
+    // SIGKILL can leave WAL sidecars. Use SQLite's consistent backup, never
+    // remove or ignore a journal to make an interrupted primary look stopped.
+    const db = new DatabaseSync(join(folder, "primary.sqlite"), { readOnly: true });
+    try {
+      await backup(db, candidate);
+    } finally {
+      db.close();
+    }
+  }
+  const opening = join(folder, "opening.sva");
+  writeFileSync(opening, initial, { mode: 0o600, flag: "wx" });
+  const report = spawnSync(
+    process.execPath,
+    [
+      sqlite ? "scripts/dev/compare-poll.ts" : "deploy/postgres/compare-poll.ts",
+      pins.definition,
+      pins.election,
+      opening,
+      ...(sqlite ? [candidate] : []),
+      join(folder, "prefix.sqlite"),
+      "--reservation",
+      join(folder, "reservation.sqlite"),
+    ],
+    { encoding: "utf8", timeout: 30000 },
+  );
+  assert.ifError(report.error);
+  assert.equal(report.status, 0, report.stderr);
+  assert.equal(report.stderr, "");
+  assert(
+    report.stdout ===
+      JSON.stringify({
+        history: "identical",
+        clock: "manual",
+        freeze: "equal",
+        pending: true,
+        stages: [],
+        authority: "unknown",
+        reservation: {
+          primary: "exact",
+          checkpoint:
+            cut === "assembled"
+              ? "both-saved"
+              : cut === "intake"
+                ? "intake-granted"
+                : "witness-granted",
+          winner: false,
+          fenced: false,
+        },
+      }) +
+        "\n",
+    "unexpected stopped reservation report",
+  );
+  assert.deepEqual(snapshot(), prior);
   assert.deepEqual(prior.head, head);
   assert.deepEqual(prior.pending, {
     position: 9,

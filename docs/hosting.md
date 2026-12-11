@@ -223,10 +223,26 @@ A successful comparison prints one JSON object and exits with status 0, includin
 | `history` | `identical` means equal bytes. `primary-ahead` or `retained-ahead` means Lean verified the shorter history as a prefix. `different` includes different signed packets with equal roots. |
 | `clock` | Compares the highest stored seconds, or reports `manual` for an unscheduled poll. |
 | `freeze` | `equal` reports agreement on the flag. `primary-only` and `retained-only` identify a missing marker. |
-| `pending` and `stages` | The primary shows a pending slot or saved close stages. The tool checks their structure and leaves signing requests and replies unread. |
+| `pending` and `stages` | The primary shows a pending slot or saved close stages. By default the tool checks their structure and leaves signing requests and replies unread. |
 | `authority` | Always `unknown`. Independent evidence of the latest reservation, signer state and retirement of the old writer is still required. |
 
 [SQLite](../tests/test_recovery_snapshot.ts) and [PostgreSQL](../deploy/postgres/test-recovery-snapshot.ts) reproduce a backup taken just before a reservation in the same second. The backup has the same signed history, clock and freeze flag, yet lacks the pending slot. Even `pending: false` cannot establish that no signer received a request. Lean checks the original opening, latest signed history and prefix relationship. The tool checks the shape of intermediate primary rows without replaying every intermediate body. It cannot establish that the two snapshots were taken at one instant.
+
+#### Check a pending reservation
+
+If you have a separate, stopped copy of the original reservation journal, append `--reservation "$REVIEW/private/reservation.sqlite"` to either command. Keep this file private, with no extra hard links or SQLite sidecars. Use this check before a writer handoff, while the journal still has a pending request and both histories have the same open tip. The command checks the approved opening, pins, writer and journal identity. It refuses if the copies do not meet those conditions. For a primary already one entry ahead, use the ordinary comparison above.
+
+The extra `reservation` object can show a missing slot even when the histories and clocks agree.
+
+```json
+{"primary":"missing","checkpoint":"intake-granted","winner":false,"fenced":true}
+```
+
+* `primary` compares the slot position, request bytes and replacement credential with the journal. It reports `exact`, `different` or `missing`. Lean checks the journal’s proposal and any selected witness note against the verified history. The report omits all request and signature bytes.
+* `checkpoint` describes the [last signing step](../specs/README.md#signing-a-supervised-admission) recorded in this journal. It may show `none`, `provisioned`, `time-fixed`, `intake-granted`, `intake-saved`, `witness-granted` or `both-saved`. **Stop at either grant.** The key may already have run. The command does not open the signer file or check whether it agrees.
+* `winner` says whether the journal has selected a verified note. `fenced` records whether this copy blocks that writer from issuing new requests. Neither field establishes the current writer’s authority.
+
+Even an exact match cannot establish that the copies are current or that another writer has stopped. Keep signing paused and follow the [admission recovery rules](recovery.md#resume-an-admission-signature). The report still says `"authority":"unknown"`.
 
 ## Format 2 service roles
 

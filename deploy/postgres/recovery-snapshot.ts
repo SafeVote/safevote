@@ -1,7 +1,11 @@
 // Inspect a stopped synthetic primary under its original tenant login.
 // No writer locks, clock observations, signing, or retention catch-up.
 import type { Pool, PoolClient } from "pg";
-import { verifyPrimary, type PrimaryRows } from "../../remote/format2/primary-snapshot.ts";
+import {
+  verifyPrimary,
+  type PendingCopy,
+  type PrimaryRows,
+} from "../../remote/format2/primary-snapshot.ts";
 import type { PrimarySnapshot } from "../../remote/format2/recovery-snapshot.ts";
 import type { Head, Pins } from "../../remote/format2/recording.ts";
 import { checkWindow } from "./format2.ts";
@@ -87,6 +91,7 @@ export async function readPrimary(
   pool: Pool,
   pins: Pins,
   opening: Buffer,
+  capture?: (copy: PendingCopy) => void,
 ): Promise<PrimarySnapshot> {
   if (!Buffer.isBuffer(opening) || !opening.length || opening.length > 16 * 1024 * 1024)
     throw Error("wrong-opening");
@@ -95,6 +100,27 @@ export async function readPrimary(
   return verifyPrimary(
     trusted,
     initial,
-    await readOnlySnapshot(pool, (client) => inspectPrimary(client, trusted)),
+    await readOnlySnapshot(pool, async (client) => {
+      const rows = await inspectPrimary(client, trusted);
+      if (capture) {
+        const args = [trusted.definition, trusted.election];
+        const election = (
+          await client.query<{ id: string; writer: string }>(
+            `SELECT custody AS id,tenant AS writer FROM sv_format2.election WHERE ${scope}`,
+            args,
+          )
+        ).rows[0];
+        if (!election) throw Error("custody-mismatch");
+        const slot = (
+          await client.query<NonNullable<PendingCopy["slot"]>>(
+            `SELECT position,payload,credential FROM sv_format2.slots
+           WHERE ${scope} AND note IS NULL LIMIT 1`,
+            args,
+          )
+        ).rows[0];
+        capture({ ...election, openingSize: rows.first.size, slot });
+      }
+      return rows;
+    }),
   );
 }

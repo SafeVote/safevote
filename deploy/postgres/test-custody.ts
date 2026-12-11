@@ -1,7 +1,8 @@
 // Disposable rehearsal. A guarded store loses its primary after reserving
 // a slot. The matching backup must stay paused without reconstructing it.
 import assert from "node:assert/strict";
-import { existsSync, renameSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import { openPrefix, readRetainedSnapshot } from "../../remote/format2/prefix.ts";
@@ -83,6 +84,63 @@ try {
     retained.close();
   }
 
+  const opening = join(socket, "approved.sva");
+  writeFileSync(opening, history, { flag: "wx", mode: 0o600 });
+  function compare(database: string, primary: "exact" | "missing" | "different", fenced: boolean) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "deploy/postgres/compare-poll.ts",
+        pins.definition,
+        pins.election,
+        opening,
+        retainedPath,
+        "--reservation",
+        custodyPath,
+      ],
+      {
+        env: {
+          ...process.env,
+          SV_POLL_USER: tenant,
+          SV_POLL_DATABASE: database,
+          SV_POLL_SOCKET: socket,
+        },
+        encoding: "utf8",
+        timeout: 30000,
+      },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert(
+      result.stdout ===
+        JSON.stringify({
+          history: "identical",
+          clock: "equal",
+          freeze: "equal",
+          pending: primary !== "missing",
+          stages: [],
+          authority: "unknown",
+          reservation: { primary, checkpoint: "none", winner: false, fenced },
+        }) +
+          "\n",
+      "unexpected stopped reservation report",
+    );
+  }
+  compare("sv_current", "exact", false);
+  // A copied slot at the right position with the original payload and a
+  // different credential has the same public head and reservation bit.
+  await admin.query("CREATE DATABASE sv_changed TEMPLATE sv_current");
+  const changed = connectDatabase("sv_changed", "sv_owner");
+  try {
+    const result = await changed.query(
+      "UPDATE sv_format2.slots SET credential=set_byte(credential,0,get_byte(credential,0) # 1)",
+    );
+    assert.equal(result.rowCount, 1);
+  } finally {
+    await changed.end();
+  }
+  compare("sv_changed", "different", false);
   const kept = await readRetainedSnapshot(retainedPath, pins);
   const original = await readPrimary(current, pins, history);
   assert.deepEqual(original, { ...kept, high: 150, frozen: false, pending: true, stages: [] });
@@ -119,6 +177,7 @@ try {
     authority.close();
   }
 
+  compare("sv_backup", "missing", true);
   // This backup was shown to contain no pending slot. Never fill the gap
   // from a local request, recreate the authority or advance to a new writer.
   function attemptPromotion() {
