@@ -730,6 +730,24 @@ the driver’s receipt checks changed by less than a second. This build
 preceded the changes to lock verification, timeline extension and the
 recorder process.
 
+### Linux arrivals with one recorder per ballot
+
+The [next run](poll-48817584163/README.md) at `1fc79b26` completed all 24
+casts and matching head reads per store within 96 seconds. At four seconds
+between arrivals, even the slowest request finished before the next one.
+The driver verified receipts and the final tracker order after the window.
+
+| Poll measurement | SQLite | PostgreSQL |
+| --- | ---: | ---: |
+| Median cast | 1.978 s | 1.904 s |
+| Time holding reservations across 24 ballots | 28.162 s | 27.495 s |
+| Poll cgroup peak before shutdown | 276.7 MiB | 247.1 MiB |
+
+The memory figures include the supervisor and its children. The driver and
+the PostgreSQL server ran outside the group. The comparison spans separate
+runners and changes to lock and timeline checks as well as the recorder.
+Halving the arrival interval will test how the service handles overlap.
+
 ### One recorder process per ballot
 
 Keeping the checked prefix alive cut median recorder time by 48–50% on
