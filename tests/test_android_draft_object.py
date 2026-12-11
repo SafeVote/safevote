@@ -19,6 +19,19 @@ class AndroidDraftObjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing native draft"):
             draft.required_symbols(source.replace("safevote_lean_draft_begin_v1", "removed"))
 
+    def test_runtime_callbacks_survive_section_collection(self):
+        # object.cpp is linked later. An undefined callback used to pass the
+        # import allowlist and surface only during the full NDK link.
+        roots = draft.required_symbols(draft.BRIDGE.read_text())
+        symbols = "".join(f"{entry} T 0 8\n" for entry in sorted(roots))
+        imports = "lean_initialize_runtime_module U 0 0\nlean_nat_powmod U 0 0\n"
+        for name in ("lean_list_to_array", "lean_array_to_list_impl", "lean_io_eprintln"):
+            with self.subTest(name=name):
+                self.assertIn(name, roots)
+                missing = symbols.replace(f"{name} T ", f"{name} U ")
+                with self.assertRaisesRegex(ValueError, "Missing generated.*" + name):
+                    draft.check_symbols(roots, missing + imports)
+
     def test_object_symbols(self):
         roots = draft.required_symbols(draft.BRIDGE.read_text())
         symbols = "".join(f"{entry} T 0 8\n" for entry in sorted(roots))

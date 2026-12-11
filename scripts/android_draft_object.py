@@ -71,7 +71,10 @@ def required_symbols(source: str) -> set[str]:
              ("present", "refresh", "reissue", "begin", "select", "finish", "cancel")}
     if not draft <= roots or "initialize_safevote_SafeVote_Format2_PrivateDraft" not in roots:
         raise ValueError("Missing native draft roots")
-    return roots
+    # The portable runtime is linked only after the relocatable object's
+    # section collection. Keep its callbacks into Lean's generated stdlib
+    # even when no generated function calls them directly.
+    return roots | {"lean_list_to_array", "lean_array_to_list_impl", "lean_io_eprintln"}
 
 
 def check_symbols(required: set[str], listing: str) -> list[str]:

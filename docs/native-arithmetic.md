@@ -259,6 +259,14 @@ references were 117 Lean runtime names, `malloc` and `__aarch64_ldadd4_relax`.
 The optional `--runtime-reference FILE` found the Lean names in a portable
 iOS simulator build. That comparison covers names alone.
 
+The [first NDK run](https://github.com/SafeVote/safevote/actions/runs/48818075919)
+compiled all modules but failed at the final link. The earlier partial link
+had discarded three callbacks from the portable runtime into the generated
+standard library. The builder now retains `lean_list_to_array`,
+`lean_array_to_list_impl` and `lean_io_eprintln` alongside the bridge
+entry points. A local arm64 partial link over the same modules reproduced
+all three missing callbacks before this change and retained all three after it.
+
 ### Link the Android probe with the NDK
 
 The [Android workflow](../.github/workflows/android.yml) has an optional
