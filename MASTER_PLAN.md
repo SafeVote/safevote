@@ -74,7 +74,7 @@ Work in this order when goals compete.
 
 **Reviewing an amended ballot.** [RULE-04](docs/open-work.md#rule-04) closes the voter walkthrough on the adopted amendment policy. A voter who returns to a changed ballot sees which choices changed, the effect on earlier votes and a fresh selection screen before sealing. Native Lean and browser Wasm supply the same [review data](docs/spec/definition-wire.md).
 
-**Election catalog import.** The [offline SP 1500-100 importer](docs/spec/04-definition-policy.md#import-an-election-catalog-for-review) preserves district assignments, translations and per-style option order from a schema-checked two-ward ballot-measure report. [WIRE-05](docs/open-work.md#wire-05) still needs results and cast-vote record exports with verified signatures.
+**Election catalog import.** The [offline SP 1500-100 importer](docs/spec/04-definition-policy.md#import-an-election-catalog-for-review) preserves district assignments, translations and per-style option order from a schema-checked two-ward ballot-measure report. [WIRE-05](docs/open-work.md#wire-05) also has a [single-district results export](docs/spec/results-export-preview.md). Lean recounts the pinned record and checks the canvass signatures on its exact NIST results bytes. The cast-vote record export still requires authenticated opened ballots.
 
 **Voter rule coverage.** [RULE-02](docs/open-work.md#rule-02) covers all 20 rows of the active test profile with 58 accepted or refused definition cases. The [coverage table](docs/spec/rule-registry-coverage.md) distinguishes the one key required for an individual ballot decision from the quorum that signs the count. It identifies which draft options still need positive examples.
 

@@ -125,6 +125,7 @@ SafeVote.Format2.Recording
 SafeVote.Format2.RecordingSession
 SafeVote.Format2.RecordingStream
 SafeVote.Format2.Reissue
+SafeVote.Format2.ResultsExport
 SafeVote.Format2.Retention
 SafeVote.Format2.Review
 SafeVote.Format2.Roll

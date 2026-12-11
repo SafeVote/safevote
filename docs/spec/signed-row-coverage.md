@@ -19,6 +19,8 @@ The [type registry](02-encoding.md#25-body-types) names the signer for each row.
 
 The opening controls keep the row ID, sign the original statement under the original context, and update both the body digest and the witnessed checkpoint. Simply replacing the body would stop at `row.body-digest`. The submission controls likewise rebind the body digest. Run `node tests/test_opening.ts` and `node tests/test_submission.ts` with the built verifier. The compiled Lean cases run under `make signed-ballot-test`.
 
+The [test results export](results-export-preview.md) verifies a detached version-one `export-row` against the tally’s pinned canvass quorum and reproduced NIST results file. A fresh election signs the row. A wrong key or repeated signer gives `export.signature`, and a different signed file digest gives `export.mismatch`. [Signed vectors](../../tests/test_results_export.ts)
+
 ## Remaining draft types
 
 | Signed type | Authority required by the draft | Missing record check or vector |
@@ -26,7 +28,7 @@ The opening controls keep the row ID, sign the original statement under the orig
 | `affidavit-commit` | Voter credential | A replay that authenticates the commitment signature. The decision vectors authenticate the canvass member's decision. |
 | `mix-row`, `open-row` | Mixing or opening guardian | A replay that authenticates each guardian's signed mix or opening row. |
 | `ballots-row`, open-path `count-row` | Canvass member for ballots, canvass quorum for counts | An accepted open-path record and signer controls. The [count-path codec](../../SafeVote/Format2/CountPath.lean) covers the body structure. |
-| `export-row`, `check-report` | Canvass quorum for an export, intake for a report | A replay that authenticates the canvass signatures on an export or the intake signature on a check report. |
+| `export-row`, `check-report` | Canvass quorum for an export, intake for a report | Witnessed placement of an export entry, other export kinds, and authentication of the intake signature on a check report. |
 | `received`, `refusal` | Intake | Signed off-log replies under §7.5 and §11.5. A witnessed checkpoint authenticates a different statement. |
 
 **Platform voter credentials.** The current credential reader accepts the two hybrid types. An allowed `webauthn-es256` credential returns `class.unsupported`; a disallowed type returns `credential.type`. The [developer preview](webauthn-ballot-preview.md) accepts two virtual-authenticator credentials under independently supplied RP policy and rejects signed bad assertions with `credential.webauthn`. Ordinary record replay still requires the definition to authenticate that policy, enrollment of the real credential, and a witnessed ballot that reaches the assertion check. [Credential rules](05-roll-credentials.md#53-voter-credential-types), [credential tests](../../tests/Credential.lean)

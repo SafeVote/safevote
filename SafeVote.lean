@@ -147,6 +147,7 @@ import SafeVote.Format2.PreparedStatement
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.DefinitionSelection
 import SafeVote.Format2.TallyReport
+import SafeVote.Format2.ResultsExport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.RecordCommand

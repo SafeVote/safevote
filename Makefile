@@ -47,6 +47,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
+	node tests/test_results_export.ts
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
