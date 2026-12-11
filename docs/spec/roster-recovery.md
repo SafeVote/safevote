@@ -65,7 +65,7 @@ the role vacant.
 The private rehearsal retains roster decisions and a commitment to the
 original poll binding for each election in a fixed group. It omits account
 approvals and later role changes. It cannot rebuild the organizer’s database
-or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
+or resume device enrollment from a claim alone.
 
 ### Rehearse a restart
 
@@ -83,6 +83,33 @@ Copy the current evidence explicitly after reopening. Permission to contact
 a device exists only in the handle that made the claim and expires on restart.
 The [test](../../specs/mbt/roster-recovery.ts) stops at that decision.
 The live enrollment service still uses its own journal.
+
+### Resume between device signatures
+
+In the [private rehearsal](../../remote/organizer/enrollment-round.ts), the
+**issuer and all four devices stay running**. Only the process collecting
+signatures restarts. This procedure is separate from the organizer dashboard.
+
+1. The issuer calls `startEnrollmentRound` with the approved roster and proposal,
+   authority keys, original device keys and signed registrar approval. Lean
+   rebuilds the approved scope. The issuer spends the claim once, binds the
+   signing journal to that claim and all four ordered keys, and keeps the
+   one-use completion capability. Protect its checkpoint separately.
+2. On each start, `collectEnrollmentRound` opens the existing journal. It checks
+   the account, approved stage and current custodian evidence against the
+   local approvals. Lean reconstructs the messages for the original challenge
+   and rechecks every saved reply. Each remaining device gets a durable grant
+   before dispatch. An unresolved grant stops the round.
+3. Only the original issuer can call `complete()` to obtain a setup receipt.
+   It rechecks the four signatures, approval and signing journal. Losing the
+   issuer, a required device or a journal cannot authorize another attempt.
+
+Run `node tests/test_enrollment_round.ts` with the native verifier built.
+The [test](../../tests/test_enrollment_round.ts) kills the collector after
+two signatures, after a grant and after the final signature. It checks one
+witnessed opening and refuses an older approval journal. The custodian and
+signer checkpoint must stay current. Restoring every copy together is outside
+this test.
 
 ### What if the voter loses a device during enrollment?
 

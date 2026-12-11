@@ -63,6 +63,7 @@ async function runLine(pins: Pins | undefined, operation: string, input: Buffer)
       "prepare-enrollment",
       "verify-enrollment",
       "check-enrollment",
+      "verify-enrollment-part",
     ].includes(operation) &&
     (!pins || !digest(pins.definition) || !digest(pins.election))
   )
@@ -681,6 +682,7 @@ export function setupReport(
     | "prepare-enrollment"
     | "verify-enrollment"
     | "check-enrollment"
+    | "verify-enrollment-part"
     | "prepare-checkpoint"
     | "verify-checkpoint-part"
     | "finish-checkpoint"

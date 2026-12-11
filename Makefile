@@ -662,6 +662,7 @@ format2-operator-test: poll-cli
 	node tests/test_roster_crash.ts
 	node tests/test_roster_authority.ts
 	node tests/test_roster_enrollment.ts
+	node tests/test_enrollment_round.ts
 	node tests/test_proposal.ts
 	node tests/test_authorities.ts
 	node tests/test_authority_setup.ts

@@ -92,18 +92,20 @@ export async function checkedCheckpointKeys(
   return captured;
 }
 
-/** Sign one fixed sequence of intake and witness messages. The caller
+/** Sign one fixed sequence for a checkpoint or enrollment. The caller
  * binds all prepared messages and times into the request before the first
  * grant. A durable grant without a verified reply stops the entire round.
  * Only the supervised two-key path supports the separate reply handoff. */
-export async function signWitnessRound(
+export async function signWitnessRound<Result>(
   store: WitnessStore,
-  plan: PreparedCheckpointPorts,
+  plan: Omit<PreparedCheckpointPorts, "finish"> & {
+    finish(signatures: readonly Uint8Array[]): Promise<Result>;
+  },
   requestDigest: string,
   signedAt: number,
   authorize: () => void,
   beforeWitnessSave?: (intake: Uint8Array, witness: Uint8Array) => Promise<void>,
-): Promise<Buffer> {
+): Promise<Result> {
   match(plan.length === store.slots && (!beforeWitnessSave || plan.length === 2));
   match(authorize() === undefined);
   const round = store.begin(requestDigest, signedAt);
@@ -130,7 +132,7 @@ export async function signWitnessRound(
     store.retain(index, signature);
     signatures.push(signature);
   }
-  const note = await plan.finish(signatures);
+  const result = await plan.finish(signatures);
   const retained = store.snapshot();
   match(
     retained &&
@@ -141,7 +143,7 @@ export async function signWitnessRound(
       signatures.every((s, i) => retained.signatures[i]?.equals(s)),
   );
   match(authorize() === undefined);
-  return note;
+  return result;
 }
 
 // Reconstruct the exact preceding signed rows, then ask Lean for the only

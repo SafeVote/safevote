@@ -179,6 +179,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       | "prepare-enrollment" => some .prepare
       | "verify-enrollment" => some .verify
       | "check-enrollment" => some .check
+      | "verify-enrollment-part" => some .part
       | _ => none
     if let some step := enrollment then
       if rest != ["test"] then

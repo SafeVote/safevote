@@ -12,7 +12,7 @@ open Profile PacketReader Cbor
 open Lean (Json toJson)
 
 inductive Op where
-  | prepare | check | verify
+  | prepare | check | part | verify
 
 def context := "sv2/mldsa65-p384/test-enrollment".toUTF8
 private def label := "sv2/test-enrollment/v2"
@@ -62,11 +62,13 @@ def matching (binding : Binding) (key raw : Bytes) : Check Unit := do
   require (valid challenge keys) "credential.type"
   require (keys[slot.toNat]? == some key) "enrollment.key"
 
+private def signature (key raw sig : Bytes) : Bool :=
+  Sig.verify (.composite Sig.Composite.MLDSA65_ECDSA_P384_SHA512) key raw sig context
+
 private def agrees (binding : Binding) (challenge : Bytes) (keys signatures : List Bytes) (i : Nat) : Bool :=
   match keys[i]?, signatures[i]? with
   | some key, some sig =>
-    Sig.verify (.composite Sig.Composite.MLDSA65_ECDSA_P384_SHA512) key
-      (message binding challenge i.toUInt64 keys) sig context
+    signature key (message binding challenge i.toUInt64 keys) sig
   | _, _ => false
 
 structure Verified (binding : Binding) (challenge : Bytes) (keys signatures : List Bytes) : Prop where
@@ -111,6 +113,7 @@ def limit (op : Op) : Nat :=
     | .prepare => 4 + 32 + 4 * (4 + 2049)
     | .verify => 4 + 32 + 4 * (4 + 2049) + 4 * (4 + 3405)
     | .check => 4 + 2049 + 4 + messageLimit
+    | .part => 4 + 2049 + 4 + messageLimit + 4 + 3405
 
 private def parse (op : Op) : Reader (Bytes × List Bytes × List Bytes) := do
   let challenge ← exactField 32
@@ -132,6 +135,13 @@ private def encoded (binding : Binding) (challenge : Bytes) (keys : List Bytes) 
 def check (op : Op) (input : Bytes) : Check String := do
   require (input.size ≤ limit op) "limits.exceeded"
   let (binding,cursor) ← pins.run {input}
+  if let .part := op then
+    let ((key,raw),s) ← parseDevice.run cursor
+    let (sig,stop) ← (exactField 3405).run s
+    require (stop.pos == input.size) "invalid-wire"
+    matching binding key raw
+    require (signature key raw sig) "enrollment.signature"
+    return (Json.mkObj [("check",toJson "verified")]).compress
   if let .check := op then
     let ((key,raw),s) ← parseDevice.run cursor
     require (s.pos == input.size) "invalid-wire"

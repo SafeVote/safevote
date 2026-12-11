@@ -67,6 +67,26 @@ export async function checkEnrollment(
   );
   if (result["check"] !== "matched") throw Error("verifier-failure");
 }
+/** Check one canonical, key-bound reply before retaining it for a restart.
+ * The caller supplies the exact transcript returned by prepareEnrollment. */
+export async function verifyEnrollmentPart(
+  scope: EnrollmentScope,
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): Promise<void> {
+  const result = await setupReport(
+    undefined,
+    "verify-enrollment-part",
+    Buffer.concat([
+      ...pins(scope),
+      frame(exact(publicKey, 2049)),
+      frame(message, 8500),
+      frame(exact(signature, 3405)),
+    ]),
+  );
+  if (result["check"] !== "verified") throw Error("verifier-failure");
+}
 export async function verifyEnrollment(
   scope: EnrollmentScope,
   challenge: Uint8Array,

@@ -10,6 +10,7 @@ import {
   consumeEnrollment,
   prepareEnrollment,
   verifyEnrollment,
+  verifyEnrollmentPart,
 } from "../remote/format2/enrollment-proof.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { item } from "./helpers.ts";
@@ -66,6 +67,16 @@ assert(legacy.ok);
 await assert.rejects(checkEnrollment(scope, item(keys, 0), legacy.bytes), /invalid-wire/);
 const signatures = sign(messages);
 await verifyEnrollment(scope, challenge, keys, signatures);
+for (const [index, signature] of signatures.entries())
+  await verifyEnrollmentPart(scope, item(keys, index), item(messages, index), signature);
+await assert.rejects(
+  verifyEnrollmentPart(scope, item(keys, 1), first, item(signatures, 0)),
+  /enrollment.key/,
+);
+await assert.rejects(
+  verifyEnrollmentPart(scope, item(keys, 0), first, item(signatures, 1)),
+  /enrollment.signature/,
+);
 await assert.rejects(
   verifyEnrollment(scope, randomBytes(32), keys, signatures),
   /enrollment.signature/,
@@ -138,6 +149,7 @@ for (const field of fields) {
 for (const [op, args] of [
   ["prepare-enrollment", [challenge, ...keys]],
   ["check-enrollment", [item(keys, 0), item(messages, 0)]],
+  ["verify-enrollment-part", [item(keys, 0), first, item(signatures, 0)]],
   ["verify-enrollment", [challenge, ...keys, ...signatures]],
 ] as const) {
   const packet = (prefix: readonly Buffer[]) =>

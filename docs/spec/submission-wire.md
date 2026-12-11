@@ -10,7 +10,7 @@ Supply the independently obtained definition pin and election code as 64-digit h
 
 ## Enroll test public keys
 
-These three local commands accept only the literal mode `test`. A frame is a 32-bit big-endian length followed by that many bytes. **Every request starts with three separate 32-byte frames**, in order, for the definition pin, roll head digest and election code. The TypeScript host accepts these as `EnrollmentScope` fields `definition`, `roll` and `code`, each exactly 64 lowercase hexadecimal digits. The native input carries the decoded bytes.
+These four local commands accept only the literal mode `test`. A frame is a 32-bit big-endian length followed by that many bytes. **Every request starts with three separate 32-byte frames**, in order, for the definition pin, roll head digest and election code. The TypeScript host accepts these as `EnrollmentScope` fields `definition`, `roll` and `code`, each exactly 64 lowercase hexadecimal digits. The native input carries the decoded bytes.
 
 The host samples a fresh 32-byte challenge. The four public keys, each 2,049 bytes, are ordered first voter, nonvoter, second voter and future replacement for the first voter. No two keys may share either component. This fixed rehearsal profile discloses the four public keys and their ordering to every participating device.
 
@@ -18,9 +18,12 @@ The host samples a fresh 32-byte challenge. The four public keys, each 2,049 byt
 | --- | --- | --- |
 | `prepare-enrollment test` | Challenge and four public keys | `messages` containing four base64 transcripts |
 | `check-enrollment test` | Device public key and one transcript of at most 8,500 bytes | `check` equal to `matched` |
+| `verify-enrollment-part test` | Device public key, its exact transcript of at most 8,500 bytes and one 3,405-byte signature | `check` equal to `verified` |
 | `verify-enrollment test` | Challenge, four public keys and four 3,405-byte signatures in the same order | `check` equal to `enrolled` |
 
 [Lean](../../SafeVote/Format2/TestEnrollment.lean) encodes each transcript as deterministic CBOR of `["sv2/test-enrollment/v2", definition, roll, code, challenge, slot, keys]`. The three digests, challenge and individual keys are byte strings. The slot is a zero-based unsigned integer. The device checks the canonical transcript against its expected scope and its own key in the selected slot before signing under the composite context `sv2/mldsa65-p384/test-enrollment`. No ballot or checkpoint uses this context.
+
+The [interruption rehearsal](roster-recovery.md#resume-between-device-signatures) reconstructs each transcript from the original challenge and ordered keys. It uses `verify-enrollment-part` before saving a reply and again when resuming. A valid individual signature does not establish that the challenge is current or that the other devices signed. Setup still requires the complete proof.
 
 Before releasing the four messages to devices, the supervised organizer [claims the challenge](../../remote/organizer/approval-store.ts) in its private approval journal. A single SQLite transaction requires an exact approved proposal, registrar and scope. It refuses an already used challenge, a second claim for the election code even under a different proposal ID, or an election already bound to a poll. The approval can be read again. The claim cannot be undone after an interrupted signing round. A journal from before version 4 has no evidence that an existing approval is unused, so its existing rows cannot authorize enrollment. New elections can still be staged. The unsupervised developer demo explicitly uses only an in-process guard.
 
