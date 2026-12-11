@@ -7,6 +7,11 @@ import type { RosterGrant } from "../format2/roster-approval.ts";
 import { accessWithdrawalId, type AccessCheckpoint } from "./access-checkpoint.ts";
 import { pollCommitment } from "./access-withdrawal.ts";
 import { pollValues, type PollBinding, type openApprovalStore } from "./approval-store.ts";
+import {
+  confirmRosterReview,
+  type openRosterGroup,
+  type RosterReview,
+} from "./roster-authority.ts";
 import type { RosterRecovery, RosterSnapshot } from "./roster-recovery.ts";
 
 type Journal = Pick<ReturnType<typeof openApprovalStore>, "claimEnrollment" | "checkRosterClaims">;
@@ -71,7 +76,8 @@ function checkPoll(
   authority: RosterRecovery,
   access: AccessCheckpoint,
   poll: PollBinding,
-  action: "bind" | "read",
+  action: "bind" | "read" | "recover",
+  confirmReview?: () => void,
 ): RosterSnapshot {
   const values = pollValues(poll);
   const [id, registrar, definition, roll, code, issuer, operator, body, credential] = values;
@@ -95,6 +101,7 @@ function checkPoll(
     if (access.snapshot(pinned).serial !== 0) throw Error("roster.unavailable");
     if (action === "bind") authority.bind(head, digest);
     else authority.copy(head);
+    confirmReview?.();
     return true;
   });
   return head;
@@ -121,4 +128,25 @@ export function bindRosterPoll(
 ): RosterSnapshot {
   checkPoll(journal, account, authority, access, poll, "bind");
   return inspectRosterPoll(journal, account, authority, access, poll);
+}
+
+/** Stopped supervisor only. Finish the journal half of a reviewed decision.
+ * Never mutate the custodian, dispatch a claim or initialize either role. */
+export function recoverRosterPoll(
+  journal: PollJournal,
+  account: string,
+  group: ReturnType<typeof openRosterGroup>,
+  review: RosterReview,
+  access: AccessCheckpoint,
+  poll: PollBinding,
+): RosterSnapshot {
+  const confirm = () => confirmRosterReview(group, review);
+  confirm();
+  const original = review.prior.find((head) => head.log.at(-1)?.scope.code === poll.scope.code);
+  if (!original?.pollDigest || !accessWithdrawalId(access)) throw Error("roster.unavailable");
+  const authority = group.authority(original.reference);
+  // Recheck the entire reviewed group under the journal writer lock, both
+  // before a possible insert and on fresh readback after commit.
+  checkPoll(journal, account, authority, access, poll, "recover", confirm);
+  return checkPoll(journal, account, authority, access, poll, "read", confirm);
 }

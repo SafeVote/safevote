@@ -129,17 +129,48 @@ succeeded and that the account and assignments are authentic.
    and roster corrections for that reference. A later key withdrawal preserves
    the binding. The journal then commits the binding row and approval marker.
 3. Check both stores and access again. Export the group checkpoint and retain
-   the latest digest independently. After a restart use only
+   the latest digest independently. After a restart, first use
    `inspectRosterPoll(journal, account, authority, access, poll)`. It checks
-   the original handoff and grants no access. A missing row, different poll,
-   role change or interruption between commits requires review. Never write
-   the missing row from a retry.
+   the original handoff and grants no access. If it fails, preserve the
+   files for review. Never repeat the original bind.
 
 The private `pollDigest` binds the two original accounts to the approved poll. The [protected supervisor](../../scripts/dev/poll.ts) creates its access checkpoint with `{path: withdrawalPath}`. On a stopped rehearsal, reopen the checkpoint with `{path: withdrawalPath, id: retainedId}`, using the original independently retained **Role checkpoint ID**. Protected checkpoints require that file and ID. There is no in-place upgrade from an earlier rehearsal.
 
 The [commitment](../../remote/organizer/access-withdrawal.ts) uses SHA-256 over `SafeVote/roster-poll/v2`, a zero byte and a compact UTF-8 JSON array. Its fields in order are proposal ID, registrar account, definition, roll, election code, issuer origin, operator account, lowercase SHA-256 hex of the replacement body and credential separately, and role checkpoint ID. The two-file control uses the v1 domain and omits the final ID. Neither replacement bytes nor account references are added to the exported packet.
 
 The [withdrawal authority](../hosting.md#supervised-role-handover) commits the digest of both role histories before either local copy advances. The [interruption tests](../../tests/test_registrar_withdrawal.ts) cover restores of both local files, a different authority and a substituted assignment at the same serial. A rollback of all three files can still hide a withdrawal. The access file can change between checks. The live service and polls bound outside this rehearsal have no independent roster binding decision. An older unbound checkpoint cannot establish permission to correct those polls.
+
+### Can a supervisor finish an interrupted poll binding?
+
+Only in a stopped private rehearsal with a protected role checkpoint.
+A crash after the independent binding and a complete local restore to
+just before binding look the same. The supervisor can finish the journal
+write in either case if the exact evidence survives.
+
+1. Stop all writers. Independently establish the original poll, both account
+   assignments and the role checkpoint ID. Reopen the protected access
+   checkpoint and the existing journal with the current registrar policy.
+2. [Review the group](#how-does-a-reviewer-check-a-restored-custodian)
+   using the independently authenticated latest digest **after binding**.
+   Keep the live `group` and the exact `checked` object returned by import.
+3. Call `recoverRosterPoll(journal, account, group, checked, access, poll)`.
+   Under the journal writer lock, the supervisor checks the entire group
+   against the review, every local claim for this reference, the current
+   registrar key and roster, the exact poll commitment and both original
+   active roles. A missing approval or claim, a withdrawn key, a changed
+   role, a different assignment or a change in any group member stops recovery.
+
+If the marker and row are both absent, recovery commits them together.
+A matching pair needs no write. If only one survives or the row differs,
+stop. Recovery repeats the checks after commit. A failure then can mean
+the write already committed. Keep the files stopped and review again.
+The [SQLite test](../../tests/test_roster_enrollment.ts) kills the process
+on both sides of commit and checks the fresh readback and exact retry.
+
+This operation never changes the independent binding, reopens enrollment,
+issues a grant or repairs a role. The stores do not commit atomically as
+a group. Keep them stopped throughout and protect the latest observations
+independently. A coherent rollback of all trusted copies remains undetectable.
 
 ### How does a reviewer check a restored custodian?
 

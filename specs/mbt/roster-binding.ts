@@ -16,12 +16,26 @@ import {
   bindRosterPoll,
   inspectRosterEnrollment,
   inspectRosterPoll,
+  recoverRosterPoll,
 } from "../../remote/organizer/roster-enrollment.ts";
 import { item } from "../../tests/helpers.ts";
 import { account, prepareBinding, reference } from "../../tests/roster-enrollment-fixture.ts";
 import { trace } from "./trace.ts";
 
+const resolutions = [
+  "resolveTest",
+  "restoredGapTest",
+  "provenanceTest",
+  "legacyTest",
+  "tornTest",
+  "revokedGapTest",
+  "issuerGapTest",
+  "revokedReadTest",
+  "liveOnlyTest",
+  "copiedReviewTest",
+];
 const runs = [
+  ...resolutions,
   "inspectionTest",
   "interruptedTest",
   "restoreTest",
@@ -34,19 +48,33 @@ const runs = [
 ];
 const integer = (n: number) => ({ "#bigint": String(n) });
 const denied = /^(roster\.unavailable|access-checkpoint-mismatch|approval-mismatch)$/;
-type Poll = "X" | "Y";
+type Poll = "X" | "Y" | "U";
 
 async function replay(dir: string, name: string) {
   const states = trace(dir, "roster-binding", "rosterBinding", name, "b");
   const path = join(dir, name);
   const { stage, corrected, id, plans, poll } = await prepareBinding(path);
   const independent = path + ".authority";
-  const polls = { X: poll, Y: { ...poll, operator: Buffer.alloc(32, 9).toString("base64url") } };
-  const access = {
-    X: openAccessCheckpoint(path + ".access", false),
-    Y: openAccessCheckpoint(path + ".other", true),
+  const polls = {
+    X: { ...poll, operator: Buffer.alloc(32, 8).toString("base64url") },
+    Y: { ...poll, operator: Buffer.alloc(32, 9).toString("base64url") },
+    U: poll,
   };
-  access.Y.initialize(polls.Y);
+  function protectedAccess(target: "X" | "Y") {
+    const file = path + "." + target;
+    const withdrawal = file + ".withdrawal";
+    const created = openAccessCheckpoint(file, true, { path: withdrawal });
+    const anchor = created.withdrawalId;
+    assert(anchor);
+    created.initialize(polls[target]);
+    created.close();
+    return openAccessCheckpoint(file, false, { path: withdrawal, id: anchor });
+  }
+  const access = {
+    X: protectedAccess("X"),
+    Y: protectedAccess("Y"),
+    U: openAccessCheckpoint(path + ".access", false),
+  };
   copyFileSync(path, path + ".local");
   copyFileSync(independent, path + ".prior");
   let pin: Awaited<ReturnType<typeof importRosterCheckpoint>> | undefined;
@@ -89,6 +117,7 @@ async function replay(dir: string, name: string) {
         event,
         history,
         requested,
+        unreviewed: false,
       };
       const expected = item(states, index++);
       if (name === "localOnlyTest" && index === states.length) {
@@ -96,6 +125,21 @@ async function replay(dir: string, name: string) {
         assert.equal(expected["event"], "before");
         assert.equal(event, "denied");
         assert.deepEqual(observed, { ...expected, event });
+      } else if (
+        (name === "liveOnlyTest" || name === "copiedReviewTest") &&
+        index === states.length
+      ) {
+        // Only the weakened model installs the row from unverified fields.
+        assert.equal(event, "denied");
+        assert.equal(journal, "");
+        assert.equal(marker, 0);
+        assert.deepEqual(expected, {
+          ...observed,
+          event: "resolve",
+          marker: true,
+          journal: "X",
+          unreviewed: true,
+        });
       } else assert.deepEqual(observed, expected, name + " state " + index);
     } finally {
       db.close();
@@ -106,9 +150,9 @@ async function replay(dir: string, name: string) {
   // Open fresh handles each time. The prior is mandatory on all operations
   // once the reviewer has retained it, including after a paired restore.
   async function attempt(
-    action: "bind" | "read" | "before" | "correct" | "withdraw" | "pin",
+    action: "bind" | "read" | "before" | "correct" | "withdraw" | "pin" | "resolve",
     target: Poll = "X",
-    mode: "match" | "wrong" | "stop" | "revoke" = "match",
+    mode: "match" | "wrong" | "stop" | "revoke" | "copy" = "match",
   ) {
     const stop = Error("interrupted");
     try {
@@ -136,6 +180,48 @@ async function replay(dir: string, name: string) {
             inspectRosterPoll(db, account, authority, active, polls[target]);
             requested = target;
             break;
+          case "resolve": {
+            const before = group.exportCheckpoint();
+            const review =
+              mode === "copy"
+                ? pin
+                  ? { ...pin }
+                  : { id, prior: group.checkpoint(), reviewedDigest: before.digest }
+                : pin;
+            assert(review);
+            const local = new DatabaseSync(path, { readOnly: true });
+            try {
+              const bound = local.prepare("SELECT poll_bound FROM approvals").get()?.["poll_bound"];
+              const version = local.prepare("PRAGMA data_version");
+              const prior = version.get();
+              recoverRosterPoll(
+                {
+                  checkRosterPoll(candidate, head, kind, confirm) {
+                    db.checkRosterPoll(candidate, head, kind, confirm);
+                    if (kind === "recover") {
+                      assert.deepEqual(group.exportCheckpoint(), before);
+                      if (bound === 1) assert.deepEqual(version.get(), prior);
+                      compare(bound === 1 ? "confirm" : "resolve");
+                      if (mode === "revoke") {
+                        active.revoke(candidate, "operator");
+                        compare("revoke");
+                      }
+                    }
+                  },
+                },
+                account,
+                group,
+                review,
+                active,
+                polls[target],
+              );
+              compare("read");
+            } finally {
+              assert.deepEqual(group.exportCheckpoint(), before);
+              local.close();
+            }
+            return;
+          }
           case "bind":
             bindRosterPoll(
               {
@@ -179,9 +265,56 @@ async function replay(dir: string, name: string) {
     }
   }
 
+  function loseMarker() {
+    const db = new DatabaseSync(path);
+    try {
+      db.exec("UPDATE approvals SET poll_bound=0");
+    } finally {
+      db.close();
+    }
+    compare("marker");
+  }
+
+  async function resolveTrace() {
+    const target = name === "legacyTest" ? "U" : "X";
+    const restored = name === "tornTest" || name === "restoredGapTest";
+    await attempt("bind", target, restored ? "match" : "stop");
+    if (!restored) compare("restart");
+    if (name === "provenanceTest" || name === "liveOnlyTest") {
+      await attempt("resolve", "X", "copy");
+      if (name === "liveOnlyTest") return;
+    }
+    await attempt("pin");
+    if (name === "provenanceTest" || name === "copiedReviewTest") {
+      await attempt("resolve", "X", "copy");
+      if (name === "copiedReviewTest") return;
+      await attempt("resolve", "Y");
+      await attempt("resolve", "X", "wrong");
+      return;
+    }
+    if (name === "issuerGapTest") await attempt("withdraw");
+    if (name === "revokedGapTest") {
+      access.X.revoke(polls.X, "operator");
+      compare("revoke");
+    }
+    if (name === "tornTest") loseMarker();
+    if (name === "restoredGapTest") {
+      copyFileSync(path + ".local", path);
+      compare("local");
+    }
+    await attempt("resolve", target, name === "revokedReadTest" ? "revoke" : "match");
+    if (name === "revokedReadTest") await attempt("resolve");
+    if (name === "resolveTest") {
+      compare("restart");
+      await attempt("resolve");
+      await attempt("before");
+    }
+  }
+
   try {
     compare("start");
-    if (name === "accessTest") {
+    if (resolutions.includes(name)) await resolveTrace();
+    else if (name === "accessTest") {
       await attempt("bind", "X", "wrong");
       await attempt("bind", "X", "revoke");
     } else if (name === "staleClaimTest") {
@@ -200,13 +333,7 @@ async function replay(dir: string, name: string) {
         await attempt("read");
       } else if (name === "restoreTest" || name === "localOnlyTest") {
         if (name === "restoreTest") {
-          const db = new DatabaseSync(path);
-          try {
-            db.exec("UPDATE approvals SET poll_bound=0");
-          } finally {
-            db.close();
-          }
-          compare("marker");
+          loseMarker();
           await attempt("before");
         }
         copyFileSync(path + ".local", path);
@@ -237,6 +364,7 @@ async function replay(dir: string, name: string) {
   } finally {
     access.X.close();
     access.Y.close();
+    access.U.close();
   }
 }
 

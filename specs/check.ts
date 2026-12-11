@@ -276,6 +276,7 @@ const rosterBindingSafety = [
   "exactCommit",
   "checkedRead",
   "currentRoles",
+  "reviewedResolution",
 ];
 const enrollmentSafety = [
   "independentFirst",
@@ -380,6 +381,13 @@ const relations: Relation[] = [
     step: "stepRollback",
     holds: without(rosterBindingSafety, "singleBinding", "terminal"),
     reaches: ["replaced"],
+    enumerate: ["rosterBinding"],
+  },
+  {
+    file: "roster-binding",
+    step: "stepLive",
+    holds: without(rosterBindingSafety, "reviewedResolution"),
+    reaches: ["liveOnly", "copiedReview"],
     enumerate: ["rosterBinding"],
   },
   {

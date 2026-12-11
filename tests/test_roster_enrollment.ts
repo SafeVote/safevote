@@ -21,6 +21,7 @@ import {
   bindRosterPoll,
   inspectRosterEnrollment,
   inspectRosterPoll,
+  recoverRosterPoll,
   rosterEnrollmentClaim,
 } from "../remote/organizer/roster-enrollment.ts";
 import type { RosterStage } from "../remote/organizer/roster-recovery.ts";
@@ -28,6 +29,7 @@ import { killAtCommit } from "./recorder-crash.ts";
 import {
   account,
   approve,
+  bindingInputs,
   nonce,
   prepareBinding,
   reference,
@@ -65,6 +67,24 @@ async function interrupt(path: string, issuer: string, id: string, signed: strin
   assert.fail("unexpected permission");
 }
 
+function crashAt(
+  phase: string,
+  path: string,
+  issuer: string,
+  id: string,
+  evidence: string,
+  ...extra: string[]
+) {
+  const child = spawnSync(
+    process.execPath,
+    [fileURLToPath(import.meta.url), path, issuer, id, evidence, phase, ...extra],
+    { encoding: "utf8", timeout: 30000 },
+  );
+  assert.ifError(child.error);
+  assert.equal(child.signal, "SIGKILL", child.stderr);
+  assert.equal(child.stdout, phase);
+}
+
 async function restart(path: string, phase: string) {
   const key = registrar();
   const { stage, plans } = synthetic(key.issuer);
@@ -73,14 +93,7 @@ async function restart(path: string, phase: string) {
   const { id } = first;
   first.close();
   approve(path, stage).close();
-  const child = spawnSync(
-    process.execPath,
-    [fileURLToPath(import.meta.url), path, key.issuer, id, signature.toString("hex"), phase],
-    { encoding: "utf8", timeout: 30000 },
-  );
-  assert.ifError(child.error);
-  assert.equal(child.signal, "SIGKILL", child.stderr);
-  assert.equal(child.stdout, phase);
+  crashAt(phase, path, key.issuer, id, signature.toString("hex"));
   const group = openRosterGroup(path + ".authority", plans, { id });
   const journal = openApprovalStore(path, false, stage.policy);
   try {
@@ -191,6 +204,118 @@ async function bindingGap(path: string) {
     assert.throws(() => inspectRosterEnrollment(journal, account, authority), denied);
     assert.deepEqual(authority.latest(), retained);
   } finally {
+    journal.close();
+    access.close();
+    group.close();
+  }
+}
+
+// Reopen all four stores in the child. The parent independently hands it
+// the trusted digest and both authority IDs, never a grant or a private key.
+async function killRecovery(
+  path: string,
+  issuer: string,
+  id: string,
+  digest: string,
+  roleId: string,
+  phase: string,
+) {
+  const { stage, plans, poll } = bindingInputs(issuer);
+  const group = openRosterGroup(path + ".authority", plans, { id });
+  const review = await importRosterCheckpoint(group.exportCheckpoint().bytes, plans, {
+    id,
+    digest,
+  });
+  const access = openAccessCheckpoint(path + ".protected", false, {
+    path: path + ".roles",
+    id: roleId,
+  });
+  const journal = openApprovalStore(path, false, stage.policy);
+  assert(phase === "before" || phase === "after");
+  killAtCommit(phase, (db) => {
+    if (
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE name='approvals'").get() &&
+      db.prepare("SELECT 1 FROM approvals JOIN poll_bindings USING(id) WHERE poll_bound=1").get()
+    )
+      return phase;
+    return undefined;
+  });
+  recoverRosterPoll(journal, account, group, review, access, poll);
+  assert.fail("missed recovery commit");
+}
+
+async function recoverBinding(path: string) {
+  const { id, stage, corrected, plans, poll } = await prepareBinding(path);
+  const group = openRosterGroup(path + ".authority", plans, { id });
+  const access = openAccessCheckpoint(path + ".protected", true, { path: path + ".roles" });
+  const journal = openApprovalStore(path, false, stage.policy);
+  const local = new DatabaseSync(path);
+  try {
+    access.initialize(poll);
+    const roleId = access.withdrawalId;
+    assert(roleId);
+    const authority = group.authority(reference);
+    const review = () => {
+      const { bytes, digest } = group.exportCheckpoint();
+      return importRosterCheckpoint(bytes, plans, { id, digest });
+    };
+    const prior = await review();
+    const recover = (checked: Awaited<ReturnType<typeof review>>) =>
+      recoverRosterPoll(journal, account, group, checked, access, poll);
+    assert.throws(() => recover(prior), denied);
+    local.exec(`CREATE TRIGGER stop BEFORE INSERT ON poll_bindings BEGIN
+      SELECT RAISE(ABORT, 'binding interrupted'); END`);
+    assert.throws(
+      () => bindRosterPoll(journal, account, authority, access, poll),
+      /binding interrupted/,
+    );
+    local.exec("DROP TRIGGER stop");
+    const checked = await review();
+    const bound = authority.latest();
+    assert(bound.pollDigest);
+    assert.throws(() => recover(prior), denied);
+    assert.throws(() => recover({ ...checked }), denied);
+    assert.throws(
+      () =>
+        recoverRosterPoll(journal, account, group, checked, access, {
+          ...poll,
+          credential: Buffer.of(3),
+        }),
+      denied,
+    );
+    const wrong = openApprovalStore(path, false, corrected.policy);
+    try {
+      assert.throws(() => recoverRosterPoll(wrong, account, group, checked, access, poll), denied);
+    } finally {
+      wrong.close();
+    }
+    local.exec("UPDATE approvals SET challenge=zeroblob(32)");
+    assert.throws(() => recover(checked), denied);
+    local.prepare("UPDATE approvals SET challenge=?").run(nonce);
+    assert.throws(() => journal.snapshot(poll), /approval-mismatch/);
+    for (const phase of ["before", "after"]) {
+      crashAt(phase, path, stage.policy.issuer, id, checked.reviewedDigest, roleId);
+      const inspect = () => inspectRosterPoll(journal, account, authority, access, poll);
+      if (phase === "before") assert.throws(inspect, noPoll);
+      else assert.deepEqual(inspect(), bound);
+      assert.equal(group.exportCheckpoint().digest, checked.reviewedDigest);
+    }
+    // A lost response is a checked no-op. A torn restore must stop.
+    local.exec(`CREATE TRIGGER changed BEFORE UPDATE ON approvals BEGIN
+      SELECT RAISE(ABORT, 'unexpected change'); END`);
+    assert.deepEqual(recover(checked), bound);
+    assert.deepEqual(journal.snapshot(poll), access.snapshot(poll));
+    local.exec("DROP TRIGGER changed; UPDATE approvals SET poll_bound=0");
+    assert.throws(() => recover(checked), noPoll);
+    local.exec("UPDATE approvals SET poll_bound=1; DELETE FROM poll_bindings");
+    assert.throws(() => recover(checked), noPoll);
+    local.exec("UPDATE approvals SET poll_bound=0");
+    assert.deepEqual(recover(checked), bound);
+    assert.throws(() => inspectRosterEnrollment(journal, account, authority), denied);
+    assert.throws(() => bindRosterPoll(journal, account, authority, access, poll), denied);
+    assert.equal(group.exportCheckpoint().digest, checked.reviewedDigest);
+  } finally {
+    local.close();
     journal.close();
     access.close();
     group.close();
@@ -459,16 +584,18 @@ async function lostDevice(path: string) {
 }
 
 mock.method(Date, "now", () => 1_800_000_007_000);
-const [, , path, issuer, id, signature, phase] = process.argv;
+const [, , path, issuer, id, signature, phase, roleId] = process.argv;
 if (path) {
   assert(issuer && id && signature && phase);
-  await interrupt(path, issuer, id, signature, phase);
+  if (roleId) await killRecovery(path, issuer, id, signature, roleId, phase);
+  else await interrupt(path, issuer, id, signature, phase);
 } else {
   const dir = mkdtempSync(join(tmpdir(), "sv-roster-enrollment-"));
   try {
     for (const step of ["before", "after"]) await restart(join(dir, step), step);
     await withdraw(join(dir, "withdraw"));
     await bindingGap(join(dir, "gap"));
+    await recoverBinding(join(dir, "recover"));
     await lostDevice(join(dir, "journal"));
     console.log(
       "Roster enrollment: interrupted commits, corrected roster, retained binding and restore checks",

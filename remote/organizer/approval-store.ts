@@ -47,7 +47,7 @@ interface EnrollmentJournal {
   checkRosterPoll(
     poll: PollBinding,
     head: RosterSnapshot,
-    action: "bind" | "read",
+    action: "bind" | "read" | "recover",
     confirm: () => true,
   ): void;
 }
@@ -276,7 +276,12 @@ export function openApprovalStore(
     // One authenticated organizer account throughout this bounded rehearsal.
     // The custodian may rotate the roster signing key. Compare each historical
     // row with its own policy, including claims under withdrawn keys.
-    function checkClaims(account: string, head: RosterSnapshot, boundId?: string) {
+    function checkClaims(
+      account: string,
+      head: RosterSnapshot,
+      boundId?: string,
+      recovering = false,
+    ) {
       const { log, reference } = head;
       // A mixed restore can lose the marker while keeping a binding.
       const bound = db.prepare(
@@ -289,7 +294,11 @@ export function openApprovalStore(
         policy.reference !== reference ||
         !validReference(account) ||
         rows.get(reference)?.["n"] !== log.length ||
-        (head.pollDigest === undefined) !== (boundId === undefined) ||
+        (head.pollDigest !== undefined) !== (boundId !== undefined || recovering) ||
+        (recovering &&
+          (policy.issuer !== head.issuer ||
+            policy.roster !== head.roster ||
+            policy.revision !== head.revision)) ||
         head.reviews.some((stage) => bound.get(stage.id, stage.scope.code, boundId ?? null))
       )
         throw Error("roster.unavailable");
@@ -348,7 +357,7 @@ export function openApprovalStore(
       WHERE id=?`);
     function access(
       b: PollBinding,
-      action: "bind" | "read" | ((current: Succession) => Succession),
+      action: "bind" | "read" | "recover" | ((current: Succession) => Succession),
       independent?: { head: RosterSnapshot; confirm(): true },
     ): Succession {
       const values = pollValues(b);
@@ -357,14 +366,22 @@ export function openApprovalStore(
         const row = lookup.get(...approved);
         if (row?.approved !== 1) throw Error("approval-mismatch");
         if (independent) {
-          checkClaims(b.registrar, independent.head, action === "read" ? b.id : undefined);
+          // Recovery requires the independent binding in both cases. Compare
+          // the local marker against all rows before allowing any insert.
+          const bound = action === "read" || (action === "recover" && row.poll_bound === 1);
+          checkClaims(
+            b.registrar,
+            independent.head,
+            bound ? b.id : undefined,
+            action === "recover",
+          );
           // The custodian records binding before the local marker and row.
           const confirmed: unknown = independent.confirm();
           if (confirmed !== true) throw Error("roster.unavailable");
         }
         // The marker and first binding commit together. A missing binding
         // after that commit must never turn a retry into a new grant.
-        if (action === "bind" && row.poll_bound === 0) {
+        if ((action === "bind" || action === "recover") && row.poll_bound === 0) {
           if (markBound.run(...approved).changes !== 1 || addPoll.run(...values).changes !== 1)
             throw Error("approval-mismatch");
         } else if (row.poll_bound !== 1) throw Error("approval-mismatch");
@@ -377,6 +394,7 @@ export function openApprovalStore(
           throw Error("approval-mismatch");
         }
         if (independent && current.serial !== 0) throw Error("roster.unavailable");
+        if (independent && action === "recover") checkClaims(b.registrar, independent.head, b.id);
         if (typeof action !== "function") return current;
         // BEGIN IMMEDIATE keeps the checked approval and both roles fixed
         // between the comparison and the write, even across connections.

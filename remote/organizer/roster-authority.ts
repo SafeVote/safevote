@@ -102,12 +102,33 @@ interface Plan {
   readonly reviews: readonly RosterStage[];
 }
 
+export interface RosterReview {
+  readonly id: string;
+  readonly prior: Group;
+  readonly reviewedDigest: string;
+}
+
 interface Custodian {
   readonly id: string;
   authority(reference: string): RosterRecovery;
   checkpoint(): Group;
   exportCheckpoint(): { bytes: Buffer; digest: string };
   close(this: void): void;
+}
+
+// Only signature replay creates a review. A copied digest or a structurally
+// similar object cannot stand in for it or for a live custodian.
+const imports = new WeakSet<RosterReview>();
+const opened = new WeakSet<Custodian>();
+
+export function confirmRosterReview(group: Custodian, review: RosterReview): void {
+  if (
+    !opened.has(group) ||
+    !imports.has(review) ||
+    group.id !== review.id ||
+    group.exportCheckpoint().digest !== review.reviewedDigest
+  )
+    mismatch();
 }
 
 // A challenge is spent across the entire approved group, including withdrawn
@@ -176,7 +197,7 @@ export async function importRosterCheckpoint(
   bytes: Uint8Array,
   plans: readonly Plan[],
   expected: { id: string; digest: string; prior?: Group },
-): Promise<{ readonly id: string; readonly prior: Group; readonly reviewedDigest: string }> {
+): Promise<RosterReview> {
   const { id, digest: pin, prior } = expected;
   const tag = header(id);
   if (
@@ -198,7 +219,9 @@ export async function importRosterCheckpoint(
   } catch {
     mismatch();
   }
-  return Object.freeze({ id, prior: heads, reviewedDigest: pin });
+  const review = Object.freeze({ id, prior: heads, reviewedDigest: pin });
+  imports.add(review);
+  return review;
 }
 
 // All references sharing challenges must use this one independently held
@@ -271,7 +294,7 @@ export function openRosterGroup(
       checksum(Buffer.from(JSON.stringify(openingHeads))) !== mode.reviewedDigest
     )
       mismatch();
-    return {
+    const group: Custodian = {
       id,
       checkpoint,
       exportCheckpoint() {
@@ -292,6 +315,8 @@ export function openRosterGroup(
         return openRosterRecovery(plan.initial, plan.reviews, port);
       },
     };
+    opened.add(group);
+    return Object.freeze(group);
   } catch (error) {
     db.close();
     throw error;

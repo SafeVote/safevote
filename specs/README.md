@@ -30,7 +30,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [observer-distribution.qnt](observer-distribution.qnt) | [Pausing distribution after a restore](#can-a-restored-register-hide-a-pause) | One authenticated successor and a separately retained reviewer register. Only paired operations are covered. |
 | [observer-pause.qnt](observer-pause.qnt) | [Independent pause record](#what-if-both-registers-are-restored) | One pinned approval and register pair. An independent authority must retain and report a stop even if both files roll back. |
 | [roster-approval.qnt](roster-approval.qnt) | [Consuming a signed roster approval](#consuming-a-signed-roster-approval) at enrollment | Two callers, two possible commits and a current local journal. Staging, cryptography and device delivery are outside the model. |
-| [roster-binding.qnt](roster-binding.qnt) | [Closing enrollment for a poll](#when-is-enrollment-closed-for-a-poll) across a crash or restore | One spent claim, two candidate polls and up to two decisions. Paired restores assume a reviewer has retained the binding. |
+| [roster-binding.qnt](roster-binding.qnt) | [Closing enrollment for a poll](#when-is-enrollment-closed-for-a-poll) across a crash or restore | One spent claim, two protected polls and an older unprotected poll. Paired restores assume a reviewer has retained the binding. |
 | [roster-enrollment.qnt](roster-enrollment.qnt) | [Releasing enrollment requests](#when-can-the-organizer-contact-the-devices) after two separate commits | One account, one registrar key and two approved scopes. The custodian stays current. Device delivery is outside the model. |
 | [roster-recovery.qnt](roster-recovery.qnt) | [Proposed registrar rotation and journal recovery](#proposed-registrar-rotation-and-journal-recovery) for one stable election reference | Two authenticated keys, two roster versions and at most two claims. Independent custody, voter eligibility and delivery are assumed or out of scope. |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
@@ -77,7 +77,7 @@ Each file describes its assumptions. The models include the following failures.
 | observerReview | Another reviewer may advance the register first. The office can issue competing approvals or withhold one. A restart loses an unrecorded review. |
 | observerDistribution | The distributor can repeatedly restore an older copy. A crash can separate the two commits. The reviewer keeps the first commit independently. |
 | observerPause | A reviewer can crash around the durable interlock and three database commits. A publisher may have an earlier answer. The database copies can roll back together. |
-| rosterBinding | A crash can separate the two commits. Access or the issuer can be withdrawn. The organizer can lose the marker or restore its entire journal. |
+| rosterBinding | A crash and a complete local restore can leave the same gap. Explicit resolution checks the original protected poll and the provenance of the reviewed checkpoint. |
 | rosterEnrollment | The process can stop between commits or before dispatch. A roster correction, key withdrawal or restored local journal can block the caller. |
 | rosterRecovery | A signed approval may outlive a key or roster change. The local journal may lag or return to its initial state. A control also rolls back the independent checkpoint. |
 | rosterApproval | Two callers see an unused approval. Either can reach the lock first, a grant can expire and either reply can be lost. |
@@ -458,38 +458,49 @@ every reachable state at this bound and both weaker rules.
 
 The [binding model](roster-binding.qnt) starts with the same spent claim
 in both enrollment logs. The custodian commits a digest of the whole poll
-before the organizer saves the binding and marker together. An interruption
-in between stops progress. Even an identical retry cannot complete the
-missing write. A successful inspection is read-only.
+before the organizer saves the binding and marker together. A crash between
+commits and a restore of the entire pre-binding journal look alike. Ordinary
+retry and inspection cannot fill either gap.
+
+The stopped supervisor can explicitly [finish the local binding](../remote/organizer/roster-enrollment.ts)
+only for the independently reviewed poll. The original claims, account,
+current registrar key and roster must agree. The original protected access
+checkpoint must still show both roles active. The reviewer’s imported
+checkpoint must match the live group exactly. If both local records are
+absent, one transaction writes them. An exact repeat only checks them.
+A torn pair stops resolution. A withdrawal before the separate readback
+can prevent a successful reply even after the local commit.
 
 - `singleBinding` and `terminal` allow only one decision and rule out a
   return to pre-poll inspection or correction after that decision.
 - `exactCommit` and `checkedRead` require matching durable evidence at
   local commit and agreement with the requested poll on inspection.
-- `currentRoles` checks the issuer and roster at binding and readback.
-  Each check requires the matching access checkpoint with both original
-  roles active. Withdrawal between checks can prevent a successful reply.
-- `priorRequired` checks any binding the reviewer has independently retained.
-  The model permits a paired restore only after the reviewer learned the
-  decision. Losing that evidence too can make a replacement possible.
+- `currentRoles` checks eligibility at binding, resolution and readback.
+- `priorRequired` checks any independently retained binding. The paired
+  restore assumes the reviewer learned the decision before both copies
+  rolled back. Losing the review too can allow a replacement.
+- `reviewedResolution` requires a protected binding and a verified import.
+  Neither a live digest alone nor copied fields establish that provenance.
 
-X and Y stand for two complete candidate polls for one registrar account,
-each with its own matching access evidence. The supervisor supplies genuine
-post-enrollment data. The model does not prove device delivery, authenticate
-the reviewer or detect a coordinated restore before the reviewer learns
-the binding.
+X and Y denote complete protected polls. U uses the older access format
+without a separate withdrawal record. The model fixes one election in the
+group and treats claim verification and the checkpoint comparison as inputs.
+It assumes genuine post-enrollment data and an independently authenticated
+current digest. It cannot prove delivery, authenticate the reviewer or
+detect a coordinated restore before the reviewer learns the binding.
 
-Run `node specs/check.ts roster-binding` for nine scenarios and simulation,
+Run `node specs/check.ts roster-binding` for 19 scenarios and simulation,
 then `node specs/check.ts verify roster-binding` for exhaustive checks and
-both weaker rules.
+three weaker rules.
 
 Run `node specs/mbt/roster-binding.ts` after building the verifier. The
-[replay](mbt/roster-binding.ts) compares 55 states across all nine traces
-using a signed synthetic claim and separate SQLite stores. It observes the
-custodian’s commit before the local write, interrupts the caller or withdraws
-access at that boundary, and tests restored files. The real guard refuses
-where the local-only rule reopens enrollment. The custodian accepts a second
-binding in the paired restore test that also discards the reviewer’s checkpoint.
+[replay](mbt/roster-binding.ts) compares 120 states across all 19 traces
+with a signed synthetic claim and separate SQLite stores. It checks both
+origins of the gap, an unchanged custodian, read-only repetition and
+withdrawal between commit and readback. The real guard rejects a local-only
+reopening and two attempts to bypass checkpoint import. The custodian
+accepts a second binding if both copies and the reviewer’s evidence roll
+back together.
 
 ### Organizer access
 
@@ -938,7 +949,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `observerReview` | `step` | 1000 | 30 | 5 |
 | `observerDistribution` | `step` | 1000 | 30 | 5 |
 | `observerPause` | `step` | 1000 | 30 | 4 |
-| `rosterBinding` | `step` | 1000 | 30 | 6 |
+| `rosterBinding` | `step` | 1000 | 30 | 7 |
 | `rosterEnrollment` | `step` | 1000 | 30 | 5 |
 | `rosterRecovery` | `step` | 1000 | 30 | 8 |
 | `rosterApproval` | `step` | 1000 | 30 | 5 |
@@ -1033,9 +1044,10 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `observerPause` | `step` | 36 | All 4 |
 | `observerPause` | `stepCached` | 44 | `localChecks`, `stopSurvives` |
 | `observerPause` | `stepRollback` | 56 | `localChecks`, `liveCheck` |
-| `rosterBinding` | `step` | 347 | All 6 |
-| `rosterBinding` | `stepLocal` | 363 | All except `terminal` |
-| `rosterBinding` | `stepRollback` | 1,119 | All except `singleBinding` and `terminal` |
+| `rosterBinding` | `step` | 502 | All 7 |
+| `rosterBinding` | `stepLocal` | 526 | All except `terminal` |
+| `rosterBinding` | `stepRollback` | 2,209 | All except `singleBinding` and `terminal` |
+| `rosterBinding` | `stepLive` | 754 | All except `reviewedResolution` |
 | `rosterEnrollment` | `step` | 241 | All 5 |
 | `rosterEnrollment` | `stepLocalFirst` | 252 | All except `independentFirst` |
 | `rosterEnrollment` | `stepEarly` | 255 | All except `bothBeforeDispatch` |
@@ -1193,6 +1205,7 @@ These are searched for, and the check fails if one is not found.
 | Protect the independent authority | `stepRollback` of observerPause | `lostStop` permits a handout after all evidence rolls back. |
 | Consult the independent poll binding | `stepLocal` of rosterBinding | `reopened` allows pre-poll inspection with a missing local binding despite a committed decision. |
 | Protect the reviewer’s latest copy | `stepRollback` of rosterBinding | `replaced` accepts Y after X when both stores and the reviewer’s evidence roll back. |
+| Require the verified review itself | `stepLive` of rosterBinding | `liveOnly` installs the binding from the custodian’s export alone. `copiedReview` accepts a copy of the fields of a real review. |
 | Spend the grant independently first | `stepLocalFirst` of rosterEnrollment | `orphanedLocal` finds a local claim after restart that the custodian never committed. |
 | Wait for the local commit | `stepEarly` of rosterEnrollment | `unrecordedDispatch` releases device requests while the organizer’s journal is still empty. |
 | Check the current registrar before dispatch | `stepCached` of rosterRecovery | `oldDispatch` contacts a device after the registrar’s key was withdrawn. |
@@ -1314,7 +1327,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 158 exhaustive checks and 160 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 159 exhaustive checks and 162 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

@@ -49,25 +49,19 @@ export function synthetic(issuer: string): { stage: RosterStage; plans: Plans } 
   return { stage, plans: [{ original: policy, reviews: [stage] }] };
 }
 
-export async function prepareBinding(path: string): Promise<{
-  id: string;
+export function bindingInputs(issuer: string): {
   plans: Plans;
   stage: RosterStage;
   corrected: RosterStage;
   poll: PollBinding;
-}> {
-  const key = registrar();
-  const { stage } = synthetic(key.issuer);
+} {
+  const { stage } = synthetic(issuer);
   const corrected = {
     id: "second",
     policy: { ...stage.policy, revision: 2, roster: hash("sha256", "new") },
     scope: { ...stage.scope, code: hash("sha256", "second") },
   };
   const plans = [{ original: stage.policy, reviews: [stage, corrected] }];
-  const { grant } = await key.approve(stage);
-  const group = openRosterGroup(path + ".authority", plans, "create");
-  const journal = approve(path, stage);
-  const access = openAccessCheckpoint(path + ".access", true);
   const poll = {
     id: stage.id,
     scope: stage.scope,
@@ -77,6 +71,18 @@ export async function prepareBinding(path: string): Promise<{
     body: Buffer.of(1),
     credential: Buffer.of(2),
   };
+  return { stage, corrected, plans, poll };
+}
+
+export async function prepareBinding(
+  path: string,
+): Promise<ReturnType<typeof bindingInputs> & { id: string }> {
+  const key = registrar();
+  const { stage, corrected, plans, poll } = bindingInputs(key.issuer);
+  const { grant } = await key.approve(stage);
+  const group = openRosterGroup(path + ".authority", plans, "create");
+  const journal = approve(path, stage);
+  const access = openAccessCheckpoint(path + ".access", true);
   try {
     access.initialize(poll);
     const authority = group.authority(reference);
