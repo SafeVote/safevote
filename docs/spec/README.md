@@ -388,3 +388,5 @@ format is declared stable.
 
 A reader new to the system should read the plain-language
 [How it works](../how-it-works.md) first, then chapters 1, 2, 4 and 6.
+
+The [count signer fencing proposal](count-signer-fencing.md) describes the proposed custody checks at an independent signing key. It leaves the authorization wire format open.
