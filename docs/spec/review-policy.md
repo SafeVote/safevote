@@ -6,7 +6,7 @@ reviewer trusts? Optionally require a signed, challenge-bound delivery
 from each of two pinned sources as well. The [ordinary detailed
 report](checkpoint-times.md) remains available without a time policy.
 
-This offline review is separate from the [Format 2 voter site](../../ui/format2-voter/README.md).
+Voters can import their original two-source request and both signed deliveries in the [offline comparison page](../../ui/compare/README.md#verify-signed-deliveries-from-two-sources).
 Use [Review.check](../../SafeVote/Format2/Review.lean) for the whole
 decision. The low-level signature reader alone omits role checks,
 recounts and agreement.

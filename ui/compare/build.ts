@@ -6,7 +6,7 @@ process.chdir(resolve(import.meta.dirname, "../.."));
 await buildOffline({
   page: "compare",
   module: "format2",
-  required: ["verify_agreement_report", "verify_amended_agreement_report"],
+  required: ["verify_agreement_report", "verify_amended_agreement_report", "verify_review"],
   title: "Compare election records",
   fallback: "Enable JavaScript to compare records offline.",
 });

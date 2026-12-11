@@ -6,6 +6,7 @@ import { amendedTallyFixture } from "../../tests/amended-tally-fixture.ts";
 import { chosenEngine, launchBrowser, type Page } from "../../tests/browser.ts";
 import { definitionLines } from "../../tests/definition-fixture.ts";
 import { districtsFixture } from "../../tests/districts-fixture.ts";
+import { digest, signedReview } from "../../tests/review-fixture.ts";
 import { witnessQuorumsFixture } from "../../tests/witness-quorums-fixture.ts";
 import { compareCatalogues } from "../i18n/compare.ts";
 import { checkPage } from "../../tests/accessibility.ts";
@@ -256,6 +257,88 @@ async function exercise(page: Page) {
     await checkpoint(page, side + "-throughCanvass", item(history, 64));
     await checkpoint(page, side + "-final", item(history, 99));
   }
+  // Import the two source keys and fresh challenges from a separate reviewer file.
+  // Each source signs its own completed copy. No network requests are available.
+  const requireSources = field("signed");
+  const requestFile = (buffer: Buffer) =>
+    field("request-file").setInputFiles({
+      name: "kept-request.svr",
+      mimeType: "application/octet-stream",
+      buffer,
+    });
+  await requireSources.check();
+  await pick("right", Buffer.alloc(0));
+  assert(await submit.isDisabled());
+  await field("format").selectOption("SVT1");
+  await field("pin").fill(quorum.pin);
+  await field("code").fill(quorum.election);
+  const approvals = signedReview(quorum, false, quorum.renewed);
+  await requestFile(approvals.policy.subarray(0, 29));
+  assert((await field("request-file").getAttribute("aria-invalid")) === "true");
+  assert(await submit.isDisabled());
+  await requestFile(approvals.policy);
+  await pick("left", approvals.left);
+  await field("right").setInputFiles([]);
+  assert(await submit.isDisabled());
+  assert.equal(await status.innerText(), compareCatalogues.en["delivery.prompt"]);
+  await pick("right", approvals.right);
+  await compare("agreed");
+  assert.equal(await field("window-result").getAttribute("data-satisfied"), "true");
+  for (const [side, pos] of [
+    ["left", 29],
+    ["right", 2110],
+  ] as const) {
+    assert(
+      (await field(side + "-delivery").innerText()).includes(
+        digest(approvals.policy.subarray(pos, pos + 2049)).toString("hex"),
+      ),
+    );
+  }
+  await switchTo("es");
+  assert(
+    (await field("right-delivery").innerText()).includes(compareCatalogues.es["delivery.timely"]),
+  );
+  await checkPage(page, "Spanish authenticated source deliveries");
+  await pick("right", approvals.left);
+  await compare("incomplete", "source.signature");
+  assert(
+    (await field("result").innerText()).includes(compareCatalogues.es["result.source.signature"]),
+  );
+  await pick("right", approvals.right);
+  await field("pin").fill("f".repeat(64));
+  await compare("incomplete", "source.signature");
+  await field("pin").fill(amended.pin);
+  await field("format").selectOption("SVX1");
+  await field("code").fill(amended.election);
+  const invalid = signedReview(amended, true, amended.wrongTotal);
+  await requestFile(invalid.policy);
+  await pick("left", invalid.left);
+  await pick("right", invalid.right);
+  await compare("incomplete", "tally.combine");
+  const conflicting = signedReview(amended, true, amended.accepted);
+  await requestFile(conflicting.policy);
+  await pick("left", conflicting.left);
+  await pick("right", conflicting.right);
+  await compare("conflict", "log.canvass-conflict");
+  // Check the delivery time separately from the final quorum times.
+  const stale = signedReview(quorum, false, quorum.renewed, 1800000000);
+  await field("format").selectOption("SVT1");
+  await field("pin").fill(quorum.pin);
+  await field("code").fill(quorum.election);
+  await requestFile(stale.policy);
+  await pick("left", stale.left);
+  await pick("right", stale.right);
+  await compare("agreed");
+  for (const side of ["left", "right"]) {
+    assert.equal(await field(side + "-window").getAttribute("data-quorum"), "true");
+    assert.equal(await field(side + "-delivery").getAttribute("data-current"), "false");
+  }
+  assert.equal(await field("window-result").getAttribute("data-satisfied"), "false");
+  await switchTo("en");
+  assert(
+    (await field("window-result").innerText()).includes(compareCatalogues.en["delivery.failure"]),
+  );
+  await requireSources.uncheck();
   await field("mode").selectOption("live");
   await idle();
   await windowCheck.check();

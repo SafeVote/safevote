@@ -1,6 +1,7 @@
 // Exercise the session without a browser, files or a verifier. The fixture
 // headers carry framing counts only. The browser suite replays signed packets.
 import assert from "node:assert/strict";
+import { sourceOverhead } from "../../clients/typescript/review-response.ts";
 import { tallyLimit } from "../../clients/typescript/tally-response.ts";
 import { createSession, type Format, type Ports, type Report, type State } from "./session.ts";
 
@@ -77,6 +78,43 @@ function bench(overrides: Partial<Ports> = {}, format: Format = "SVT1") {
     assert(session.state().ready);
   }
   return { ...session, reads, changes, stop, fill };
+}
+
+// A missing request, truncated read or mismatched family cannot select the
+// unsigned comparison. Merely changing presentation modes clears any verdict.
+{
+  let bytes = new Uint8Array(29);
+  const run = bench({
+    read: async () => bytes,
+    compare: async () => {
+      throw new Error("unexpected-dispatch");
+    },
+  });
+  await run.fill();
+  const policy = { id: "request", name: "mine.svr", size: 4191 };
+  await run.send({ type: "signed", value: true });
+  assert(!run.state().ready);
+  await run.send({ type: "requestFile", file: { ...policy, size: 29 } });
+  assert(run.state().requestFileInvalid && !run.state().ready);
+  await run.send({ type: "requestFile", file: policy });
+  assert(run.state().ready);
+  assert.equal((await run.send({ type: "compare" })).reason, "source.policy");
+  bytes = new Uint8Array(4191);
+  bytes[4] = 1;
+  assert.equal((await run.send({ type: "compare" })).reason, "source.policy");
+  for (const [size, problem] of [
+    [tallyLimit + sourceOverhead, null],
+    [tallyLimit + sourceOverhead + 1, "oversize"],
+  ] as const) {
+    await run.send({ type: "file", side: "right", file: { ...right, size } });
+    assert.equal(run.state().right.problem, problem);
+  }
+  await run.send({ type: "window", value: true });
+  assert(!run.state().window);
+  await run.send({ type: "signed", value: false });
+  assert.equal(run.state().requestFile, null);
+  assert.equal(run.state().right.problem, "oversize");
+  run.stop();
 }
 
 for (const format of ["SVT1", "SVX1"] as const) {

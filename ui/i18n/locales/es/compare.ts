@@ -49,6 +49,31 @@ export const es: {
   "window.short": "Faltan firmas de testigos dentro del intervalo",
   "window.counts":
     "Firmas necesarias {needed} · Dentro del intervalo {signed} · Antes {early} · Después {late}",
+  "delivery.enable": "Verificar entregas firmadas de dos fuentes",
+  "delivery.help":
+    "Elige la solicitud que guardaste antes de contactar con las dos fuentes. En ella constan sus claves, un desafío distinto para cada una y el intervalo de tiempo. Obtén cada entrega firmada de la fuente solicitada y respeta el orden de la solicitud.",
+  "delivery.request": "Tu solicitud para las dos fuentes (SVR1)",
+  "delivery.prompt":
+    "La comparación requiere los datos de la elección, la solicitud que guardaste y ambas entregas firmadas.",
+  "delivery.success":
+    "Ambas fuentes firmaron los registros solicitados dentro del intervalo y cada punto de control final cuenta con suficientes firmas de testigos a tiempo. Podría existir un registro posterior.",
+  "delivery.failure":
+    "Los registros coinciden. Al menos una entrega o un cuórum final de testigos queda fuera del intervalo. Pide pruebas recientes mediante una nueva solicitud.",
+  "delivery.timely": "La fuente firmó dentro del intervalo",
+  "delivery.outside": "La fuente firmó fuera del intervalo",
+  "delivery.issued": "Fecha de firma de la entrega",
+  "delivery.key": "Clave verificada de la fuente (SHA-256)",
+  "result.source.policy":
+    "La solicitud para las dos fuentes no es válida para esta comparación. Elige el archivo original de la solicitud y comprueba el formato del registro.",
+  "result.source.signature":
+    "No se pudo verificar una entrega para la fuente, el desafío y la elección solicitados. Comprueba el orden de los archivos y los datos de la elección.",
+  "result.source.wire":
+    "No se pudo leer uno de los archivos como entrega firmada. Elige la entrega original de cada fuente.",
+  "result.source.time": "La hora de una entrega firmada no es válida.",
+  "result.source.role":
+    "Las claves de las fuentes no cumplen el requisito de separación entre sí y respecto de las autoridades electorales.",
+  "delivery.oversize":
+    "Una entrega firmada admite hasta 16 MiB de datos de la elección, además de la cabecera con la firma.",
   "source.title": "Registros públicos",
   "source.help": "Elige un archivo de cada fuente. Cada archivo puede ocupar hasta 16 MiB.",
   "source.left": "Primera copia",

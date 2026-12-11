@@ -9,7 +9,12 @@ import {
   tallyLimit,
   tallyShape,
 } from "../../clients/typescript/tally-response.ts";
-import { parseReview, reviewShape, type Review } from "../../clients/typescript/review-response.ts";
+import {
+  parseReview,
+  reviewShape,
+  sourceOverhead,
+  type Review,
+} from "../../clients/typescript/review-response.ts";
 import type { Picked, Session } from "../session.ts";
 
 export type Side = "left" | "right";
@@ -38,6 +43,8 @@ interface WindowFields {
 }
 
 interface Inputs extends WindowFields {
+  readonly signed: boolean;
+  readonly requestFile: Picked | null;
   readonly mode: Mode | null;
   readonly format: Format | null;
   readonly pin: string;
@@ -56,6 +63,7 @@ interface Outcome {
 
 export interface State extends Inputs, Outcome {
   readonly ready: boolean;
+  readonly requestFileInvalid: boolean;
   readonly pinInvalid: boolean;
   readonly codeInvalid: boolean;
   readonly nowInvalid: boolean;
@@ -64,7 +72,8 @@ export interface State extends Inputs, Outcome {
 }
 
 export type Intent =
-  | { type: "window"; value: boolean }
+  | { type: "window" | "signed"; value: boolean }
+  | { type: "requestFile"; file: Picked | null }
   | { type: "now" | "maxAge" | "futureSkew"; value: string }
   | { type: "mode"; value: Mode }
   | { type: "format"; value: Format }
@@ -98,6 +107,8 @@ const editing: Outcome = {
 const blank: Source = { file: null, label: "", selectedAt: null, problem: null };
 const noWindow: WindowFields = { window: false, now: "", maxAge: "", futureSkew: "" };
 const initial: Inputs = {
+  signed: false,
+  requestFile: null,
   ...noWindow,
   mode: null,
   format: null,
@@ -126,17 +137,31 @@ function clockPolicy(inputs: WindowFields, format: Format): Uint8Array | null {
   return bytes;
 }
 
+const signedPolicyBytes = 4191;
+function fileProblem(file: Picked | null, signed: boolean): Source["problem"] {
+  if (!file) return null;
+  if (file.size === 0) return "empty";
+  return !Number.isSafeInteger(file.size) ||
+    file.size < 0 ||
+    file.size > tallyLimit + (signed ? sourceOverhead : 0)
+    ? "oversize"
+    : null;
+}
+
 function state(inputs: Inputs, outcome: Outcome): State {
   const { mode, format, pin, code, left, right } = inputs;
   return {
     ...inputs,
     ...outcome,
+    requestFileInvalid:
+      inputs.requestFile !== null && inputs.requestFile.size !== signedPolicyBytes,
     pinInvalid: pin !== "" && !hex.test(pin),
     codeInvalid: code !== "" && !hex.test(code),
     nowInvalid: inputs.now !== "" && !seconds(inputs.now),
     maxAgeInvalid: inputs.maxAge !== "" && !seconds(inputs.maxAge),
     futureSkewInvalid: inputs.futureSkew !== "" && !seconds(inputs.futureSkew),
     ready:
+      (!inputs.signed || inputs.requestFile?.size === signedPolicyBytes) &&
       (!inputs.window ||
         (seconds(inputs.now) && seconds(inputs.maxAge) && seconds(inputs.futureSkew))) &&
       outcome.status !== "checking" &&
@@ -206,6 +231,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
 
   async function check(
     request: Omit<Request, "left" | "right">,
+    policyFile: Picked | null,
     a: Picked,
     b: Picked,
     signal: AbortSignal,
@@ -213,13 +239,22 @@ export function createSession(ports: Ports): Session<State, Intent> {
     let stage = "read";
     try {
       signal.throwIfAborted();
+      let policy = request.policy;
+      if (policyFile) {
+        policy = await ports.read(policyFile, signal);
+        signal.throwIfAborted();
+        // Only the full two-source policy may enter this mode. A clock-only
+        // policy or a policy for the other family must never change the request.
+        if (policy.length !== signedPolicyBytes || policy[4] !== Number(request.format === "SVX1"))
+          return incomplete("source.policy");
+      }
       const left = await ports.read(a, signal);
       signal.throwIfAborted();
       if (left.byteLength !== a.size) return incomplete(stage);
       const right = await ports.read(b, signal);
       signal.throwIfAborted();
       if (right.byteLength !== b.size) return incomplete(stage);
-      const full = { ...request, left, right };
+      const full = { ...request, policy, left, right };
       const decode = decoder(full);
       stage = "unavailable";
       const response = await ports.compare(full, signal);
@@ -264,6 +299,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
           cancelled,
           check(
             { policy, mode, format, pin: digest(pin), code: digest(code) },
+            inputs.signed ? inputs.requestFile : null,
             left.file,
             right.file,
             operation.signal,
@@ -273,7 +309,22 @@ export function createSession(ports: Ports): Session<State, Intent> {
         active = null;
         return publish(result);
       }
+      case "signed":
+        inputs = {
+          ...inputs,
+          ...noWindow,
+          signed: intent.value,
+          requestFile: null,
+          left: { ...inputs.left, problem: fileProblem(inputs.left.file, intent.value) },
+          right: { ...inputs.right, problem: fileProblem(inputs.right.file, intent.value) },
+        };
+        break;
+      case "requestFile":
+        if (!inputs.signed) return current;
+        inputs = { ...inputs, requestFile: intent.file };
+        break;
       case "window":
+        if (inputs.signed) return current;
         inputs = intent.value ? { ...inputs, window: true } : { ...inputs, ...noWindow };
         break;
       case "now":
@@ -306,13 +357,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
           label: inputs[side].file ? "" : inputs[side].label,
           file,
           selectedAt,
-          problem: !file
-            ? null
-            : file.size === 0
-              ? "empty"
-              : !Number.isSafeInteger(file.size) || file.size < 0 || file.size > tallyLimit
-                ? "oversize"
-                : null,
+          problem: fileProblem(file, inputs.signed),
         };
         inputs = { ...inputs, [side]: source };
         break;

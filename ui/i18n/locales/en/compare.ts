@@ -40,6 +40,31 @@ export const en = {
   "window.enough": "Enough witnesses signed in time",
   "window.short": "Too few witnesses signed in time",
   "window.counts": "Required {needed} · In range {signed} · Too early {early} · Too late {late}",
+  "delivery.enable": "Verify signed deliveries from two sources",
+  "delivery.help":
+    "Choose the request you kept before contacting the two sources. It fixes their expected keys, separate challenges and the time window. Get each signed delivery from its requested source, in the same order.",
+  "delivery.request": "Your two-source request (SVR1)",
+  "delivery.prompt":
+    "Comparison is unavailable until you provide the election details, your retained request and both signed deliveries.",
+  "delivery.success":
+    "Both sources signed their requested records within your window, and each final checkpoint has enough witness signatures in time. A newer record may exist.",
+  "delivery.failure":
+    "The records match. At least one source delivery or final witness quorum falls outside your window. Ask for fresh evidence using a new request.",
+  "delivery.timely": "Source signed within your window",
+  "delivery.outside": "Source signed outside your window",
+  "delivery.issued": "Delivery signed",
+  "delivery.key": "Verified source key (SHA-256)",
+  "result.source.policy":
+    "The two-source request is invalid for this comparison. Choose your original request file and check the record format.",
+  "result.source.signature":
+    "A delivery did not verify for the requested source, challenge and election. Check the file order and election details.",
+  "result.source.wire":
+    "A file could not be read as a signed delivery. Choose the original delivery from each source.",
+  "result.source.time": "A signed delivery has an invalid time.",
+  "result.source.role":
+    "These source keys do not satisfy the required separation from each other and the election authorities.",
+  "delivery.oversize":
+    "A signed delivery can contain up to 16 MiB of election data plus its signature header.",
   "source.title": "Public records",
   "source.help": "Choose one file from each source. Each file can be up to 16 MiB.",
   "source.left": "First copy",

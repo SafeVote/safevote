@@ -1,6 +1,8 @@
 import { createSignal, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
+import { tallyLimit } from "../../clients/typescript/tally-response.ts";
+import { sourceOverhead } from "../../clients/typescript/review-response.ts";
 import { localFiles } from "../local-files.ts";
 import { createSession, type Ports } from "./session.ts";
 import { compareMessages, type CompareMessages } from "../i18n/compare.ts";
@@ -10,7 +12,7 @@ import { View } from "./view.tsx";
 declare const FORMAT2_WASM: string;
 declare const FORMAT2_THREAD: string;
 
-const { pick, read } = localFiles();
+const { pick, read } = localFiles(tallyLimit + sourceOverhead);
 function binary(): Uint8Array {
   const data = atob(FORMAT2_WASM);
   const bytes = new Uint8Array(data.length);

@@ -156,7 +156,35 @@ function Records(props: Props): JSX.Element {
   return (
     <Panel class="compare-panel">
       <h2>{t("source.title")}</h2>
-      <p>{t("source.help")}</p>
+      <label class="flex min-h-10 items-center gap-3">
+        <input
+          type="checkbox"
+          class="size-5 shrink-0 accent-primary"
+          data-testid="signed"
+          checked={props.state.signed}
+          onChange={(e) => props.send({ type: "signed", value: e.currentTarget.checked })}
+        />
+        {t("delivery.enable")}
+      </label>
+      <Show when={props.state.signed} fallback={<p>{t("source.help")}</p>}>
+        <p id="delivery-help">{t("delivery.help")}</p>
+        <label>
+          {t("delivery.request")}
+          <Input
+            data-testid="request-file"
+            type="file"
+            aria-describedby="delivery-help"
+            aria-invalid={props.state.requestFileInvalid}
+            onChange={(e) => {
+              const f = e.currentTarget.files?.item(0);
+              props.send({ type: "requestFile", file: f ? props.pick(f) : null });
+            }}
+          />
+        </label>
+        <Show when={props.state.requestFileInvalid}>
+          <p class="comparison-error">{t("result.source.policy")}</p>
+        </Show>
+      </Show>
       <For each={sides}>
         {(side) => {
           const source = () => props.state[side];
@@ -177,7 +205,13 @@ function Records(props: Props): JSX.Element {
               <Show when={source().problem}>
                 {(problem) => (
                   <span class="comparison-error">
-                    {t(problem() === "empty" ? "source.empty" : "source.oversize")}
+                    {t(
+                      problem() === "empty"
+                        ? "source.empty"
+                        : props.state.signed
+                          ? "delivery.oversize"
+                          : "source.oversize",
+                    )}
                   </span>
                 )}
               </Show>
@@ -288,7 +322,11 @@ function Result(props: Props): JSX.Element {
                   data-verdict={review().satisfied ? "agreed" : "incomplete"}
                 >
                   <h2>{t(review().satisfied ? "window.met" : "window.missed")}</h2>
-                  <p>{t(review().satisfied ? "window.success" : "window.failure")}</p>
+                  <p>
+                    {review().policy.sourcesRequired
+                      ? t(review().satisfied ? "delivery.success" : "delivery.failure")
+                      : t(review().satisfied ? "window.success" : "window.failure")}
+                  </p>
                   <p class="text-sm">
                     {t("window.policy", {
                       now: String(review().policy.now),
@@ -324,6 +362,26 @@ function Result(props: Props): JSX.Element {
                             data-testid={`${side}-window`}
                             data-quorum={String(assessment().quorum)}
                           >
+                            <Show when={assessment().source}>
+                              {(delivery) => (
+                                <div
+                                  data-testid={`${side}-delivery`}
+                                  data-current={String(delivery().inWindow)}
+                                >
+                                  <p>
+                                    {t(
+                                      delivery().inWindow ? "delivery.timely" : "delivery.outside",
+                                    )}
+                                  </p>
+                                  <p>
+                                    {t("delivery.issued")} {moment(t, delivery().issuedAt)}
+                                  </p>
+                                  <p class="break-all">
+                                    {t("delivery.key")} <bdi>{delivery().keyDigest}</bdi>
+                                  </p>
+                                </div>
+                              )}
+                            </Show>
                             <strong>
                               {t(assessment().quorum ? "window.enough" : "window.short")}
                             </strong>
@@ -402,7 +460,9 @@ export function View(props: Props): JSX.Element {
           <fieldset class="compare-grid" disabled={busy()}>
             <Details {...props} />
             <Records {...props} />
-            <TimeWindow {...props} />
+            <Show when={!props.state.signed}>
+              <TimeWindow {...props} />
+            </Show>
           </fieldset>
           <div class="compare-actions">
             <Show
@@ -431,9 +491,11 @@ export function View(props: Props): JSX.Element {
             >
               {props.state.status === "editing" && props.state.ready
                 ? t("status.ready")
-                : props.state.status === "editing" && props.state.window
-                  ? t("window.prompt")
-                  : props.messages.lookup("status." + props.state.status)}
+                : props.state.status === "editing" && props.state.signed
+                  ? t("delivery.prompt")
+                  : props.state.status === "editing" && props.state.window
+                    ? t("window.prompt")
+                    : props.messages.lookup("status." + props.state.status)}
               <Show when={props.state.review}>
                 {(review) => (
                   <span class="sr-only">

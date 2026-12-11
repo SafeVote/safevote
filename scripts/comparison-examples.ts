@@ -1,11 +1,12 @@
 // Local public examples only. Pack the checked-in synthetic signed records
-// without generating keys, changing the signatures or contacting a service.
+// without changing election signatures. Only the signed-delivery example
+// creates two temporary source keys and fresh challenges.
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import { districtsFixture } from "../tests/districts-fixture.ts";
 import { witnessQuorumsFixture } from "../tests/witness-quorums-fixture.ts";
-import { clockPolicy } from "../tests/review-fixture.ts";
+import { clockPolicy, signedReview } from "../tests/review-fixture.ts";
 
 mkdirSync("build", { recursive: true });
 const directory = mkdtempSync("build/comparison-");
@@ -64,3 +65,10 @@ for (const skew of [0, 1]) {
     `.lake/build/bin/safevote verify-review test ${quorum.pin} ${quorum.election} ${policy.toString("hex")} < ${join(folder, "two-quorums.pair")}`,
   );
 }
+
+// The request is a reviewer input. Each delivery contains a separately signed
+// copy of a completed election. No fixture key is written to disk.
+const deliveries = signedReview(quorum, false, quorum.renewed);
+writeFileSync(join(folder, "request.svr"), deliveries.policy, { flag: "wx" });
+writeFileSync(join(folder, "first.svs"), deliveries.left, { flag: "wx" });
+writeFileSync(join(folder, "second.svs"), deliveries.right, { flag: "wx" });

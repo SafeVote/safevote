@@ -56,8 +56,15 @@ last field to `1` and compare again. Both copies now meet the window.
 This demonstration uses known test times. For an actual review, decide
 on a trusted reference time and tolerances independently in advance.
 The optional panel uses the [clock-only review](../../docs/spec/review-policy.md).
-It accepts raw records. Signed operator deliveries use the separate
-[client API](../../docs/clients.md#apply-a-review-policy).
+It accepts raw records. The signed-delivery option below also checks each source.
+
+## Verify signed deliveries from two sources
+
+After counting closes, obtain the expected election digest and code independently of both records. Choose two separately operated sources. Before requesting their copies, obtain each source key from a trusted channel, choose your reference time and window, and retain the two-source binary SVR1 request. Use a fresh challenge for each source on every acquisition. Each source receives its own challenge and returns its signed SVS1 delivery. Keep the request separately from the replies. The caller prepares these files as described in the [review policy](../../docs/spec/review-policy.md#optional-signed-delivery).
+
+In the offline checker, enter the election details. Select **Verify signed deliveries from two sources**, then choose your original request and the two deliveries in request order. For a synthetic rehearsal, use the `quorum` example above with `request.svr`, `first.svs` and `second.svs`. The example simulates both sources on one machine.
+
+The checker authenticates each delivery against its requested key, challenge and election, then verifies both complete records. If they agree, it shows the source key fingerprints, signed delivery times and final witness quorum results against the time window in your request. These times describe that review. For a current review, acquire new deliveries with a new request. A conflict identifies a difference between verified histories. An invalid or missing partner leaves the comparison incomplete. Key separation can be checked offline. Establishing that different organizations control those keys requires independent evidence.
 
 ## What the screen knows
 

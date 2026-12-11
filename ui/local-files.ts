@@ -1,6 +1,6 @@
 import type { Picked } from "./session.ts";
 import { tallyLimit } from "../clients/typescript/tally-response.ts";
-export function localFiles(): {
+export function localFiles(maxBytes: number = tallyLimit): {
   pick: (file: File) => Picked;
   read: (ref: Picked, signal: AbortSignal) => Promise<Uint8Array>;
 } {
@@ -16,7 +16,7 @@ export function localFiles(): {
     new Promise((resolve, reject) => {
       signal.throwIfAborted();
       const file = files.get(ref);
-      if (!file || file.size !== ref.size || file.size > tallyLimit) throw Error("invalid-file");
+      if (!file || file.size !== ref.size || file.size > maxBytes) throw Error("invalid-file");
       const reader = new FileReader();
       const cancel = () => reader.abort();
       reader.onloadend = () => {
