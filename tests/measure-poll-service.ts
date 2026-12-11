@@ -1,5 +1,5 @@
 // Private child of measure-poll.ts. Only test packets cross the inherited IPC
-// channel. Keep provisioning, the real device children and SQLite in this tree.
+// channel. Keep provisioning, the real device children and signer journals in this tree.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -12,7 +12,7 @@ import { electionService } from "../remote/format2/service.ts";
 import { provisionTestElection } from "../remote/format2/setup.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { holderDraft } from "../scripts/dev/holder-draft.ts";
-import { openPollRecording } from "../scripts/dev/poll-recording.ts";
+import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 
 export interface LoadFixture {
@@ -22,7 +22,7 @@ export interface LoadFixture {
   ballots: { submission: Buffer; tracker: Buffer }[];
 }
 
-async function supervise(folder: string) {
+async function supervise(folder: string, backend: PollBackend) {
   const proposal = freshTestProposal();
   const authorities = createTestAuthorities();
   const roll = await openTestRoll(proposal, authorities);
@@ -61,7 +61,7 @@ async function supervise(folder: string) {
       folder,
       pins,
       history,
-      sqlitePollBackend(join(folder, "primary.sqlite")),
+      backend,
       false,
       votingKeyDigest,
       canvassKeyDigest,
@@ -95,7 +95,15 @@ async function supervise(folder: string) {
 assert(process.send && process.connected, "Run tests/measure-poll.ts");
 const folder = mkdtempSync(join(tmpdir(), "sv-load-"));
 try {
-  await supervise(folder);
+  const postgres =
+    process.argv[2] === "--postgres"
+      ? await (await import("../deploy/postgres/poll-store.ts")).connectPollStore()
+      : undefined;
+  try {
+    await supervise(folder, postgres ?? sqlitePollBackend(join(folder, "primary.sqlite")));
+  } finally {
+    await postgres?.close();
+  }
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

@@ -20,7 +20,7 @@ const binaryDigest = () => hash("sha256", readFileSync(".lake/build/bin/safevote
 
 // One snapshot per sample. Summing separate per-child high-water marks
 // would report processes that may never have been resident together.
-async function memory(pid: number) {
+async function memory(pid: number, postgres?: number) {
   const { stdout } = await promisify(execFile)("/bin/ps", ["-axo", "pid=,ppid=,rss="]);
   const children = new Map<number, number[]>();
   const rss = new Map<number, number>();
@@ -30,14 +30,20 @@ async function memory(pid: number) {
     children.set(parent, [...(children.get(parent) ?? []), id]);
     rss.set(id, kib * 1024);
   }
-  const tree = [pid];
-  let bytes = 0;
-  for (const id of tree) {
-    bytes += rss.get(id) ?? 0;
-    tree.push(...(children.get(id) ?? []));
+  function tree(root: number) {
+    const processes = [root];
+    let bytes = 0;
+    for (const id of processes) {
+      bytes += rss.get(id) ?? 0;
+      processes.push(...(children.get(id) ?? []));
+    }
+    assert(bytes > 0, "Process tree unavailable");
+    return { bytes, processes: processes.length };
   }
-  assert(bytes > 0 && tree.length >= 4, "Expected supervisor and three idle devices");
-  return { bytes, processes: tree.length };
+  const poll = tree(pid);
+  assert(poll.processes >= 4, "Expected supervisor and three idle devices");
+  const database = postgres ? tree(postgres) : undefined;
+  return { poll, database, combined: poll.bytes + (database ? database.bytes : 0) };
 }
 
 function post(origin: string, cast: boolean, length?: number) {
@@ -234,8 +240,16 @@ async function exercise(
   };
 }
 
-async function main() {
-  const [width = "4", batches = "8", ...extra] = process.argv.slice(2);
+export async function measurePoll(
+  args: readonly string[],
+  postgres?: {
+    pid: number;
+    version: string;
+    checkStored: () => Promise<void>;
+    env: { SV_POLL_SOCKET: string; SV_POLL_USER: string; SV_POLL_DATABASE: string };
+  },
+): Promise<void> {
+  const [width = "4", batches = "8", ...extra] = args;
   if (
     !/^[1-8]$/.test(width) ||
     !/^([1-9]|[1-9][0-9]|100)$/.test(batches) ||
@@ -246,13 +260,17 @@ async function main() {
       "Usage: node tests/measure-poll.ts [concurrency 1..8] [triples 1..100], at least one request per worker",
     );
   const binarySha256 = binaryDigest();
-  const child = fork(new URL("./measure-poll-service.ts", import.meta.url), {
-    execPath: "/usr/bin/time",
-    execArgv: ["-p", process.execPath],
-    silent: true,
-    serialization: "advanced",
-    env: { ...process.env, LC_ALL: "C" },
-  });
+  const child = fork(
+    new URL("./measure-poll-service.ts", import.meta.url),
+    postgres ? ["--postgres"] : [],
+    {
+      execPath: "/usr/bin/time",
+      execArgv: ["-p", process.execPath],
+      silent: true,
+      serialization: "advanced",
+      env: { TMPDIR: process.env["TMPDIR"], ...postgres?.env, LC_ALL: "C" },
+    },
+  );
   let usage = "";
   assert(child.stderr);
   child.stderr.setEncoding("utf8").on("data", (part: string) => (usage += part));
@@ -265,18 +283,23 @@ async function main() {
         throw Error("Poll setup failed");
       }),
     ]);
-    const idle = await memory(fixture.pid);
+    const idle = await memory(fixture.pid, postgres?.pid);
     const sampling = { mixed: false };
     let mixedPeakBytes = 0;
-    let peak = idle,
+    let peak = idle.poll,
+      databasePeak = idle.database,
+      combinedPeakBytes = idle.combined,
       samples = 1;
     const sampler = async () => {
       while (!stop.signal.aborted) {
         const inBatch = sampling.mixed;
-        const sample = await memory(fixture.pid);
-        if (inBatch && sampling.mixed) mixedPeakBytes = Math.max(mixedPeakBytes, sample.bytes);
+        const sample = await memory(fixture.pid, postgres?.pid);
+        if (inBatch && sampling.mixed) mixedPeakBytes = Math.max(mixedPeakBytes, sample.poll.bytes);
         samples++;
-        if (sample.bytes > peak.bytes) peak = sample;
+        if (sample.poll.bytes > peak.bytes) peak = sample.poll;
+        if (sample.database && databasePeak && sample.database.bytes > databasePeak.bytes)
+          databasePeak = sample.database;
+        combinedPeakBytes = Math.max(combinedPeakBytes, sample.combined);
         await delay(40);
       }
     };
@@ -289,6 +312,7 @@ async function main() {
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
     assert(status === 0, "Poll or signing count check failed");
+    await postgres?.checkStored();
     const cpu = /^user ([\d.]+)\s+sys ([\d.]+)/m.exec(usage);
     assert(cpu, "Expected POSIX time output");
     assert(binarySha256 === binaryDigest(), "Verifier changed during measurement");
@@ -303,7 +327,19 @@ async function main() {
             node: process.version,
             parallelism: availableParallelism(),
           },
-          sampledTreeRss: { idle, mixedPeakBytes: mixedPeakBytes || null, peak, samples },
+          backend: postgres ? "postgres" : "sqlite",
+          postgres: postgres && {
+            version: postgres.version,
+            idle: idle.database,
+            peak: databasePeak,
+            combinedPeakBytes,
+          },
+          sampledTreeRss: {
+            idle: idle.poll,
+            mixedPeakBytes: mixedPeakBytes || null,
+            peak,
+            samples,
+          },
           lifetimeCpuSeconds: round(Number(cpu[1]) + Number(cpu[2])),
           ...result,
         },
@@ -317,4 +353,4 @@ async function main() {
     await stopped;
   }
 }
-await main();
+if (import.meta.main) await measurePoll(process.argv.slice(2));

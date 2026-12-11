@@ -154,13 +154,14 @@ native verifiers took a median 555 ms to accept a small public tally and
 sample measures individual verifier processes and excludes the poll,
 database and queue wait. It cannot establish poll capacity.
 
-A separate [supervised SQLite run](measurements/poll-load.md) sent 192
-mixed requests through the voter listener. Four clients completed the
-batch in 21.805 seconds. Sampled resident memory across the service tree
-peaked at 607 MB. After eight interrupted uploads, the service returned
-the original signed result and current head in 713 ms with no additional
-signature. The run admitted one new ballot and exercised retries, refusals
-and head reads.
+In the [supervised poll trials](measurements/poll-load.md), four clients
+sent 192 mixed requests per database. SQLite completed the batch in 21.805
+seconds with a sampled peak of 607 MB across the poll tree. PostgreSQL
+completed it in 31.684 seconds with a sampled peak of 895 MB including
+the database. Each trial admitted one new ballot and exercised retries,
+refusals and head reads. After eight interrupted uploads, an exact retry
+and head read took 713 ms with SQLite and 775 ms with PostgreSQL. Neither
+required another signature. The trials ran at different times on a shared host.
 
 Before increasing load, measure whole-service peak memory, CPU and tail
 latency with sustained arrivals, maximum-size requests, late refusals,
