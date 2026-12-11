@@ -32,6 +32,7 @@ SafeVote.Format2.AdmissionSource
 SafeVote.Format2.AdmissionWindow
 SafeVote.Format2.AdmissionWire
 SafeVote.Format2.AdmittedPart
+SafeVote.Format2.Affidavit
 SafeVote.Format2.Agreement
 SafeVote.Format2.AgreementReport
 SafeVote.Format2.AmendedAccount
@@ -131,6 +132,7 @@ SafeVote.Format2.RecordingSession
 SafeVote.Format2.RecordingStream
 SafeVote.Format2.Reissue
 SafeVote.Format2.ResultsExport
+SafeVote.Format2.ResultsExportWitness
 SafeVote.Format2.Retention
 SafeVote.Format2.Review
 SafeVote.Format2.Roll

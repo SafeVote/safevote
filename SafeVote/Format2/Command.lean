@@ -43,7 +43,7 @@ private def digest (hex : String) : Option ByteArray := do
 
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
-  | results (signed : Bool) (generated : String)
+  | results (op : ResultsExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
@@ -65,7 +65,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
     | .affidavit => Affidavit.maxBytes
-    | .results signed _ => ResultsExport.limit signed
+    | .results op _ => op.limit
     | .setup _ => SetupCommand.maxBytes
     | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
@@ -92,7 +92,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
-    | .results signed generated => ResultsExport.check signed generated mode definitionPin electionCode evidence
+    | .results op generated => ResultsExport.run op generated mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
     | .deviceAssignment => DeviceAssignment.check mode definitionPin electionCode evidence
@@ -140,9 +140,11 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
-    if op == "export-results" || op == "verify-results-export" then
+    if ["export-results", "verify-results-export", "verify-witnessed-results-export"].contains op then
       let [mode,pin,code,generated] := rest | IO.println "refuse invalid-arguments"; return 1
-      return ← verify input [mode,pin,code] (.results (op == "verify-results-export") generated)
+      let kind := if op == "export-results" then ResultsExport.Mode.render
+        else if op == "verify-results-export" then .detached else .witnessed
+      return ← verify input [mode,pin,code] (.results kind generated)
     if op == "decode-log-entry" then
       unless rest.isEmpty do
         IO.println "refuse invalid-arguments"

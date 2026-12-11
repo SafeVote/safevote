@@ -307,7 +307,7 @@ itself and requires its digest to equal `fileDigest` (`export.mismatch`): it
 writes an export and never parses one, so no reader of JSON or XML enters the
 verified path.
 
-The [single-district ballot-measure preview](results-export-preview.md) reproduces a test results file and checks a detached canvass-signed export entry.
+The [single-district ballot-measure preview](results-export-preview.md) reproduces a test results file, checks the canvass-signed export entry and can verify its inclusion in a later witnessed checkpoint extending the signed tally.
 
 PENDING(export-profile): outside that preview, the byte-exact rendering of each export kind — the
 mapping to the NIST formats and its serialisation — is written with the

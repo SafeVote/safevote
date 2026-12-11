@@ -888,6 +888,7 @@ verify-definition: poll-cli
 verify-exchange: poll-cli
 	python3 -IB tests/test_nist_catalog.py
 	node tests/test_results_export.ts
+	node tests/test_witnessed_results_export.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli

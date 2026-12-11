@@ -1,6 +1,7 @@
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.ObserverTime
+import SafeVote.Format2.ResultsExportWitness
 
 /-! Deterministic NIST ERR v2 summary for single-district test ballot measures.
     Authority for the data and quorum comes from the same complete SVT1 replay. -/
@@ -81,26 +82,44 @@ private def verifyRow (a : Authorities.Block) (code : Digest) (file entry body :
     | throw "export.signature"
   require (digest == sha file) "export.mismatch"
 
-def limit (signed : Bool) := if signed then 12 + 2 * TallyWire.maxBytes + Log.maxEntryBytes else TallyWire.maxBytes
+inductive Mode where
+  | render | detached | witnessed
+  deriving DecidableEq
 
-private def packet : PacketReader.Reader (Bytes × Bytes × Bytes) := do
+private def signedLimit := 12 + 2 * TallyWire.maxBytes + Log.maxEntryBytes
+
+def Mode.limit : Mode → Nat
+  | .render => TallyWire.maxBytes
+  | .detached => signedLimit
+  | .witnessed => signedLimit + 4 + ResultsExportWitness.maxBytes
+
+private def packet (mode : Mode) : PacketReader.Reader (Bytes × Bytes × Bytes × Option Bytes) := do
   let svt ← PacketReader.frame TallyWire.maxBytes false
   let entry ← PacketReader.frame Log.maxEntryBytes false
   let body ← PacketReader.frame TallyWire.maxBytes false
+  let proof ← if mode = .witnessed then some <$> PacketReader.frame ResultsExportWitness.maxBytes false
+    else pure none
   let s ← get
   unless s.pos == s.input.size do throw "invalid-wire"
-  return (svt,entry,body)
+  return (svt,entry,body,proof)
 
-def check (signed : Bool) (generated : String) (mode : UInt32) (pin code input : Bytes) : Check String := do
+def run (op : Mode) (generated : String) (mode : UInt32) (pin code input : Bytes) : Check String := do
   require (mode == 0 && (ObserverTime.unixSeconds generated).isSome) "invalid-arguments"
-  require (input.size ≤ limit signed) "limits.exceeded"
-  let (svt,entry,body) ← if signed then (·.1) <$> packet.run {input}
-    else pure (input,ByteArray.empty,ByteArray.empty)
+  require (input.size ≤ op.limit) "limits.exceeded"
+  let (svt,entry,body,proof) ← if op = .render then pure (input,ByteArray.empty,ByteArray.empty,none)
+    else (·.1) <$> (packet op).run {input}
   let pin ← DefinitionReport.digest pin
   let code ← DefinitionReport.digest code
   let view ← TallyReport.read .test pin code svt
   let json ← render view generated
-  if signed then verifyRow view.definition.election.authorities code (json.toUTF8.push 10) entry body
+  let authorities := view.definition.election.authorities
+  if op ≠ .render then verifyRow authorities code (json.toUTF8.push 10) entry body
+  if let some raw := proof then
+    let _ ← ResultsExportWitness.verify authorities.trust view.tally.anchored.log.checkpoint entry raw
   return json
+
+def limit (signed : Bool) := (if signed then Mode.detached else .render).limit
+
+def check (signed : Bool) := run (if signed then .detached else .render)
 
 end SafeVote.Format2.ResultsExport
