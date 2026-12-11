@@ -15,6 +15,8 @@ on:
       - tests/test_android_compare.py
       - tests/test_android_maven.py
       - tests/test_android_gradle.py
+      - tests/test_android_jdk.py
+      - scripts/android_jdk.py
       - scripts/android_gradle.py
       - scripts/dev/draft-seed.ts
       - scripts/kit_android.py
@@ -87,14 +89,27 @@ jobs:
         run: |
           python3 -IB tests/test_android_maven.py
           python3 -IB tests/test_android_gradle.py
+          python3 -IB tests/test_android_jdk.py
           make android-deps
       - name: Prepare the offline practice ballot
         run: make wasm-practice
       - name: Build and inspect both APKs starting with an empty Gradle home
         env:
+          APPROVED_JDK_SHA256: ${{ vars.SAFEVOTE_ANDROID_JDK_SHA256 }}
           SAFEVOTE_ANDROID_GRADLE_ZIP: ${{ runner.temp }}/gradle.zip
           GRADLE_USER_HOME: ${{ runner.temp }}/safevote-gradle
         run: |
           mkdir "$GRADLE_USER_HOME"
+          python3 -IB scripts/android_jdk.py inventory > "$RUNNER_TEMP/jdk-before.json"
+          echo "Observed runner JDK inventory"
+          sha256sum "$RUNNER_TEMP/jdk-before.json"
+          if [ -n "$APPROVED_JDK_SHA256" ]; then
+            export SAFEVOTE_ANDROID_JDK_SHA256="$APPROVED_JDK_SHA256"
+            python3 -IB scripts/android_jdk.py verify "$SAFEVOTE_ANDROID_JDK_SHA256"
+          else
+            echo "No approved JDK digest supplied. Checking stability only."
+          fi
           java -version
           make android-apk android-unsigned-apk GRADLE="$RUNNER_TEMP/gradle-8.10.2/bin/gradle"
+          python3 -IB scripts/android_jdk.py inventory > "$RUNNER_TEMP/jdk-after.json"
+          cmp "$RUNNER_TEMP/jdk-before.json" "$RUNNER_TEMP/jdk-after.json"

@@ -492,6 +492,7 @@ check: format-check lint typecheck
 	node tests/test_poll_resources.ts
 	python3 -IB tests/test_android_device.py
 	python3 -IB tests/test_android_gradle.py
+	python3 -IB tests/test_android_jdk.py
 	python3 -IB tests/test_android_maven.py
 	python3 -IB tests/test_android_sdk.py
 	python3 -IB tests/test_native_arithmetic.py
@@ -639,12 +640,19 @@ $(RECORDING_GROUPS): build wasm browser-install
 # Acquisition is separate from Gradle. A stale or partial repository must
 # fail verification, never be repaired in place during a build.
 GRADLE ?= gradle
-.PHONY: android-deps android-apk android-unsigned-apk android-sdk-check android-gradle-check
+.PHONY: android-deps android-apk android-unsigned-apk android-sdk-check android-gradle-check android-jdk-check
 android-gradle-check:
 	python3 -IB scripts/android_gradle.py "$${SAFEVOTE_ANDROID_GRADLE_ZIP:?Supply the retained Gradle ZIP}" "$(GRADLE)"
 
 ifneq ($(origin SAFEVOTE_ANDROID_GRADLE_ZIP),undefined)
 android-apk android-unsigned-apk: android-gradle-check
+endif
+
+android-jdk-check:
+	python3 -IB scripts/android_jdk.py verify "$${SAFEVOTE_ANDROID_JDK_SHA256:?Supply the approved Android JDK inventory digest}"
+
+ifneq ($(origin SAFEVOTE_ANDROID_JDK_SHA256),undefined)
+android-apk android-unsigned-apk: android-jdk-check
 endif
 
 android-sdk-check:

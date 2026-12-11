@@ -142,6 +142,39 @@ Compare the JSON files to locate changes. This checks agreement with a
 reviewed installation. It does not authenticate the original download,
 retain SDK files in the release kit or cover the JDK and other host tools.
 
+### Check the Android JDK inputs
+
+Set `JAVA_HOME` to the absolute path of a JDK 17 installation. On macOS use
+the bundle’s `Contents/Home` directory. Record a trusted installation for
+review without running Java.
+
+```sh
+export PATH="$JAVA_HOME/bin:$PATH"
+mkdir -p build
+python3 -IB scripts/android_jdk.py inventory > build/android-jdk.json
+shasum -a 256 build/android-jdk.json
+```
+
+Get the approved digest for that platform from a separate trusted source.
+Keep the JDK unchanged during the build.
+
+```sh
+export SAFEVOTE_ANDROID_JDK_SHA256=...  # approved 64 lowercase hex digits
+make android-jdk-check
+```
+
+With that variable set, both APK targets check the JDK before Gradle starts.
+Gradle also checks its running JVM against `JAVA_HOME` before loading plugins.
+The [inventory](../scripts/android_jdk.py) covers the release identity, file
+contents, directory names, executable flags and link targets under `JAVA_HOME`.
+It includes the bytes of Temurin’s linked Linux certificate store, so a trust
+store update can change the digest. It excludes timestamps and the installation
+path. This check cannot authenticate the original download or cover host libraries.
+
+The Android workflow compares inventories before and after the build. It
+enforces an independent pin only when the repository variable
+`SAFEVOTE_ANDROID_JDK_SHA256` is set. A matching pair alone shows stability.
+
 ### Compare two unsigned Android builds
 
 Use two clean checkouts of the same commit with the same JDK, SDK and

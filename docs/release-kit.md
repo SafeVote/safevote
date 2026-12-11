@@ -65,7 +65,7 @@ During collection, verification and staging, the kit checks each Maven project f
 
 The checker accepts POMs up to 1 MiB and rejects document type declarations. It never follows links in the XML or fetches parent projects. These checks cover the retained metadata and file names. They do not authenticate the publisher, inspect classes inside a JAR or resolve the complete dependency graph.
 
-The kit rebuilds the core and web manifest. Android packaging is a [separate check](../.github/workflows/android.yml) that needs the JDK and Android SDK on the host. Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
+The kit rebuilds the core and web manifest. Android packaging is a [separate check](../.github/workflows/android.yml) that needs the [JDK](../ui/README.md#check-the-android-jdk-inputs) and [Android SDK](../ui/README.md#check-the-android-sdk-inputs) on the host. Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
 
 ## Transfer and verify
 
