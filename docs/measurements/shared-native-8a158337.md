@@ -1,5 +1,7 @@
 # Where native and hosted callers make Format 2 decisions
 
+This inventory records the starting revision. See the [completed migration and test results](../shared-core.md#receipt-and-observer-decisions) for the current implementation.
+
 Revision `8a1583377807f37e300c56045190da5b32d2405aeb0543e0cbb271716f1e06d6`. The public SDKs use the same Lean verifier for the definition, recorded ballot and signed checkpoint. Two Python observer tools independently encode and check signed statements that Lean already checks. The hosted tally log also supplies the empty-tree root from Node. This inventory identifies where host input contracts, reply checks and private state affect what callers see. It covers the [SHARED-11](../open-work.md#shared-11) native and hosted paths. SwiftUI and Android's practice screens load the local web voter in a WebView and follow the browser path.
 
 ## From caller to verifier

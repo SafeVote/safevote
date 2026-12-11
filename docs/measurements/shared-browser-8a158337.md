@@ -1,5 +1,7 @@
 # Which browser decisions run in Lean?
 
+This inventory records the starting revision. See the [completed migration and test results](../shared-core.md#receipt-and-observer-decisions) for the current implementation.
+
 At revision `8a158337`, the browser runs Lean to authenticate election definitions, ballots, tally records and signed checkpoints. The receipt lookup, receipt issuance and observer approval continuity still depend on TypeScript after verification. The public client also makes a private tracker comparison by design. This is the browser inventory for [SHARED-11](../open-work.md#shared-11).
 
 ## Entry points and evidence
