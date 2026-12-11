@@ -1,5 +1,4 @@
-import SafeVote.Format2.WitnessedReports
-import SafeVote.Format2.TallyWire
+import SafeVote.Format2.OpenTally
 
 /-! The same two voter selections and signed close underpin all variants.
 Changing the checkpoint alone can authorize an ordering, but each row must
@@ -28,11 +27,14 @@ private def initialRows (raw : Bytes) : IO ShuffleTranscript.Rows := do
       let .array [.bytes a,.bytes b] := pair | throw (IO.userError "bad ciphertext")
       return (a,b)
 
-def main : IO Unit := do
-  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-views.ts","--open-unit"]}
-  let lines ← (generated.trimAscii.toString.splitOn "\n").mapM fun l => do
+private def load (flag : String) : IO (List Bytes) := do
+  let generated ← IO.Process.run {cmd := "node", args := #["tests/generate-views.ts",flag]}
+  (generated.trimAscii.toString.splitOn "\n").mapM fun l => do
     let some field := Log.readBase64 l.toUTF8 | throw (IO.userError "bad base64")
     pure field
+
+private def election (substituted : Bool) : IO Unit := do
+  let lines ← load (if substituted then "--open-unit-substituted" else "--open-unit")
   let (header,rest) := lines.splitAt 9
   let [pin,code,history,mixNote,note,unitID,east,west,rawInitial] := header
     | throw (IO.userError "missing closed history")
@@ -48,7 +50,9 @@ def main : IO Unit := do
   let (definition,base,unused) ← expect (TallyWire.read history)
   unless unused.rows.isEmpty do throw (IO.userError "history already contains tally rows")
   let code ← digest code
-  let d ← expect (Definition.read {Definition.openPreviewCaps with roll := 3} .test (← digest pin) definition)
+  let pin ← digest pin
+  refuse (Definition.read Definition.profileCaps .test pin definition) "class.unsupported"
+  let d ← expect (Definition.read Definition.openPreviewCaps .test pin definition)
   let v ← expect (Lifecycle.verify d code base)
   let unit ← digest unitID
   let initial ← initialRows rawInitial
@@ -70,6 +74,22 @@ def main : IO Unit := do
       ok.tables.length == 2 && ok.ballots.size == 2 && ok.counts.length == 1 &&
       ok.reports.all (·.unknown.isEmpty) do
     throw (IO.userError "missing signed unit or report")
+  let tally : OpenTally.Input := ⟨combined.sums,[combined.toUnitInput],combined.counts,combined.note⟩
+  refuse (Tally.candidate v combined.sums) "class.unsupported"
+  if substituted then
+    -- A valid proof over a superseded West ballot, with the current tracker.
+    -- Replaying it against the counted inputs is the first required refusal.
+    unless ok.counts.map (·.totals.val) == [[2,0]] do throw (IO.userError "wrong alternate result")
+    refuse (OpenTally.verify v tally) "proof.shuffle"
+    return
+  let view ← expect (OpenTally.checkClosed pin code history tally)
+  let [p] := view.tally.plan | throw (IO.userError "expected one derived unit")
+  unless p.id == unit && p.trackers == trackers && p.initial == initial &&
+      view.tally.reports.map (·.signed.body.totals.val) == [[1,1]] &&
+      view.tally.anchored.log.checkpoint.size == 21 do
+    throw (IO.userError "selected input or dual count changed")
+  refuse (OpenTally.verify v {tally with sums := [], counts := reports.counts, note := note}) "tally.rows"
+  refuse (OpenTally.verify v {tally with units := List.replicate 257 combined.toUnitInput}) "limits.exceeded"
   let good ← expect (run reports)
   unless good.anchored.log.checkpoint.size == 20 do throw (IO.userError "incorrect open-only checkpoint")
   refuse (run {reports with note := mixNote}) "log.root"
@@ -82,6 +102,7 @@ def main : IO Unit := do
   let read := WitnessedReports.checkCounts d.election.authorities v.valid code state
   let changed := {combined with counts := [⟨wrongCount,wrongBody⟩], note := wrongNote}
   let _ ← expect (TallyLog.anchor v changed.log)
+  refuse (OpenTally.verify v {tally with counts := changed.counts, note := changed.note}) "tally.totals"
   let changedBodies ← expect (read changed.counts)
   unless changedBodies.val.map (·.signed.body.totals.val) != ok.counts.map (·.totals.val) do
     throw (IO.userError "expected an authenticated alternative total")
@@ -89,4 +110,20 @@ def main : IO Unit := do
   let _ ← expect (TallyLog.anchor v changedHash.log)
   refuse (read changedHash.counts) "log.fingerprint"
   refuse (read [⟨combinedCount,wrongBody⟩]) "row.body-digest"
-  IO.println "Verified witnessed shuffle, guardian openings, ballot reports and count placement with and without a sum prefix."
+
+private def empty : IO Unit := do
+  let [pin,code,history,s,sb,o,ob,note,wrong,wb,badNote] ← load "--open-empty"
+    | throw (IO.userError "bad empty fixture")
+  let x : OpenTally.Input := ⟨[⟨s,sb⟩],[],[⟨o,ob⟩],note⟩
+  let view ← expect (OpenTally.checkClosed (← digest pin) (← digest code) history x)
+  unless view.tally.plan.isEmpty && view.tally.anchored.log.checkpoint.size == 11 &&
+      view.tally.reports.map (·.signed.body.totals.val) == [[0,0]] do
+    throw (IO.userError "zero turnout must not create a mix unit")
+  refuse (OpenTally.verify view.closed.verified {x with counts := [⟨wrong,wb⟩], note := badNote})
+    "tally.totals"
+
+def main : IO Unit := do
+  empty
+  election false
+  election true
+  IO.println "Both counts agree for zero turnout and replacement voting. Refused a signed false count and a valid shuffle over a superseded ballot."

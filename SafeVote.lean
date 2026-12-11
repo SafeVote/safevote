@@ -51,6 +51,7 @@ import SafeVote.Format2.ShuffleStage
 import SafeVote.Format2.WitnessedMix
 import SafeVote.Format2.BallotsRow
 import SafeVote.Format2.OpenCountRow
+import SafeVote.Format2.OpenTally
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof
