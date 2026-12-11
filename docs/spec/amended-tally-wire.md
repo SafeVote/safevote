@@ -23,6 +23,8 @@ frame's byte length. Append the following frames in order.
 The entire packet fits in 16 MiB. No padding or trailing bytes are allowed.
 This local transport adds no new signatures or publication rules.
 
+[Lean proves](../../SafeVote/Format2/TallyExact.lean) that appending any nonempty suffix to an accepted SVX1 packet forces the binary reply to refuse under the original mode and pins. The reason is `invalid-wire` through 16 MiB and `limits.exceeded` above it. The [native test](../../tests/test_report_suffix.ts) checks both sides of the boundary.
+
 ## What a successful recount means
 
 The verifier checks both closes and the final checkpoint over the same

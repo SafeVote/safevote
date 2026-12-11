@@ -43,6 +43,8 @@ import SafeVote.Format2.WitnessedResponse
 import SafeVote.Format2.SubmissionReadback
 import SafeVote.Format2.SubmissionExact
 import SafeVote.Format2.AdmissionExact
+import SafeVote.Format2.AmendedCanvassExact
+import SafeVote.Format2.TallyExact
 import SafeVote.Format2.DefinitionWireExact
 import SafeVote.Format2.RecordedResponse
 import SafeVote.Format2.ReviewContinuity

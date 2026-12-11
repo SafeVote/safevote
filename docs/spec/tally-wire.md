@@ -96,6 +96,8 @@ canvass close covers the entries **before** that close and binds the
 guardian share proofs. Two consistent notes alone cannot establish that
 the sender supplied the latest public view.
 
+[Lean proves](../../SafeVote/Format2/TallyExact.lean) that appending any nonempty suffix to an accepted SVT1 packet forces the binary reply to refuse under the original mode and pins. The reason is `invalid-wire` through 16 MiB and `limits.exceeded` above it. The [native test](../../tests/test_report_suffix.ts) checks both sides of the boundary.
+
 ## Result
 
 Success exits with status 0 and one UTF-8 JSON object. Failure exits with

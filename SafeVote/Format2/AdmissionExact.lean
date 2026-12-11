@@ -33,15 +33,26 @@ theorem exact_eof_checked (x : Check α) (make : α → β) :
     split at ok <;> contradiction
   | ok a => exact exact_eof (make a)
 
-/-- Transfer exactness through a packet's outer payload limit. -/
-theorem read_append {r : Reader α} {raw : Bytes} {x : α} {cap : Nat}
+theorem stable_header_pair : Stable (do return (← frame headerLimit, ← frame headerLimit)) :=
+  Stable.bind (stable_frame headerLimit) fun _ =>
+    Stable.bind (stable_frame headerLimit) fun _ => Stable.pure _
+
+theorem stable_change : Stable (do return (← number, ← frame headerLimit, ← frame headerLimit)) :=
+  Stable.bind stable_number fun _ => Stable.bind (stable_frame headerLimit) fun _ =>
+    Stable.bind (stable_frame headerLimit) fun _ => Stable.pure _
+
+/-- Transfer exactness through the outer payload limit. The initial
+    budget for charged fields can differ from that limit. A continuation
+    such as a tally audit is reached only after the packet has ended. -/
+theorem read_append {r : Reader α} {raw : Bytes} {x : β} {cap budget : Nat}
+    {next : α × Cursor → Check β}
     (ok : (do
       require (raw.size ≤ cap) "limits.exceeded"
-      return (← r.run {input := raw, remaining := cap}).1 : Check α) = .ok x)
+      r.run {input := raw, remaining := budget} >>= next : Check β) = .ok x)
     (tail : Bytes) (nonempty : 0 < tail.size) (reader : Exact r) :
     (do
       require ((raw ++ tail).size ≤ cap) "limits.exceeded"
-      return (← r.run {input := raw ++ tail, remaining := cap}).1 : Check α) =
+      r.run {input := raw ++ tail, remaining := budget} >>= next : Check β) =
       .error (if (raw ++ tail).size ≤ cap then "invalid-wire" else "limits.exceeded") := by
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨⟨value, t⟩, parsed, _⟩ := Profile.Checked.bind_ok.mp ok
@@ -73,18 +84,12 @@ theorem read_append {raw : Bytes} {x : Input} (ok : read raw = .ok x)
       Stable.exact_bind (stable_frame DefinitionWire.maxBytes) fun field =>
       Stable.exact_bind (stable_lift (DefinitionWire.read field)) fun rules => ?_
     split
-    · have pair : Stable (do return (← frame headerLimit, ← frame headerLimit)) :=
-        Stable.bind (stable_frame headerLimit) fun _ =>
-          Stable.bind (stable_frame headerLimit) fun _ => Stable.pure _
-      have change : Stable (do return (← number, ← frame headerLimit, ← frame headerLimit)) :=
-        Stable.bind stable_number fun _ => Stable.bind (stable_frame headerLimit) fun _ =>
-          Stable.bind (stable_frame headerLimit) fun _ => Stable.pure _
-      dsimp only
+    · dsimp only
       apply Stable.exact_bind
-      · exact Stable.many pair leaves
+      · exact Stable.many stable_header_pair leaves
       intro roll
       apply Stable.exact_bind
-      · exact Stable.many change replacements
+      · exact Stable.many stable_change replacements
       intro changes
       apply Stable.exact_bind
       · exact Stable.many stable_ballot ballots

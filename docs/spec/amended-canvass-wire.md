@@ -26,6 +26,8 @@ For each definition amendment the fingerprint covers the entry, signed
 body and complete successor definition in that order. See the
 [fingerprint stream](08-lifecycle.md#81-the-two-closes).
 
+[Lean proves](../../SafeVote/Format2/AmendedCanvassExact.lean) that appending any nonempty suffix to an accepted SVC1 packet forces the binary reply to refuse under the original mode and pins. The reason is `invalid-wire` through 16 MiB and `limits.exceeded` above it. The [native test](../../tests/test_report_suffix.ts) checks both sides of the boundary.
+
 ## Reading the result
 
 The CLI prints one JSON line or `refuse <code>`. The report gives the
