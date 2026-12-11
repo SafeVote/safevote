@@ -30,6 +30,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
+| [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | Proposed key-holder policy. Fixed election and request, one signing slot, trusted outside checkpoint. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -58,6 +59,7 @@ Each file describes its assumptions. The models include the following failures.
 | guardedClose | A writer can stop after a request, a signature or a write. The primary can lose a row or hold a different valid response. An outage, a fence or a missing freeze can interrupt the signer. |
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
+| countSignerFence | The writer can lose authority after its request was sent. The signer can lose contact or crash before retaining a result, and a restore can shorten the local prefix at the same serial or roll all local state back together. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -285,6 +287,24 @@ When a recorder stops between two count signatures, the next caller can reuse th
 
 Run `node specs/check.ts guarded-tally` for sixteen scenarios and simulation, then `node specs/check.ts verify guarded-tally` for six relations and six [expected violations](#expected-violations). The model fixes the election, freeze, binding and guardian mode. It assumes the independent ledger survives rollback and abstracts Lean verification. Signing can repeat if interrupted before the append commits. A signer already running can still finish.
 
+### Fencing an independent count signer
+
+The [signer model](count-signer-fence.qnt) asks what happens when a count request reaches the key holder just as the original writer loses authority. It follows one test-election key, the original writer and its successor, and one count slot at index 1 with one required predecessor. The two prefix states share close-ledger serial 16. Two values stand for different valid randomized signatures on the same statement.
+
+1. A request can arrive from either writer. Before granting the call, the signer checks the caller, the request, the predecessor, the active writer and an independent checkpoint. Granting the call records an outstanding intent. Invoking the key and persisting its result are separate steps.
+2. A fence stops new grants. A previously granted call may finish during draining. The fence can be acknowledged after the signer retains the result or confirms it cancelled an uninvoked call. The successor can then take over and return the saved signature on an exact retry.
+3. A crash loses volatile work. If an intent survives but the signer loses track of whether the key ran, the slot stays unresolved and blocks promotion. A restore can shorten the prefix at the same serial or replace all local state with the opening copy. The outside authority can advance the fence during an outage. Reopening requires contact with that authority and an exact checkpoint match.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `currentOnUse`, `authorizedDispatch` | A serving signer matches the outside checkpoint. Each new grant or release of a saved signature goes to the current writer while its gate is active. |
+| `fenceWaits` | An acknowledged fence has no unresolved call. |
+| `firstResultWins`, `atMostOneKeyCall` | Every reply carries the first durably retained signature. The key runs at most once for the slot, including after retry or takeover. |
+
+The model assumes authenticated callers, an honest outside authority that preserves its latest checkpoint, and atomic commitment of each completed signer update with that checkpoint. A single Boolean represents exact agreement on the pinned key, election, ledgers, frozen head, count request, statement and predecessor. The finite checks cover the proposed policy. Authenticating those inputs, isolating a real key, recovering a lost signing result and guaranteeing progress remain implementation work. The present recorder checks the writer around its callback. [Count signer design](../docs/spec/count-signer-fencing.md)
+
+Run `node specs/check.ts count-signer-fence` for nine scenarios and simulation and `node specs/check.ts verify count-signer-fence` for exhaustive checks and counterexamples.
+
 ### Format 2 primary loss
 
 Suppose the last retained history is `H` and voting appears open. The database disappears. Did it reserve the next slot for ballot `A` before it stopped? The [primary loss model](primary-loss.qnt) shows why the retained copy alone cannot answer.
@@ -438,6 +458,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `guardedClose` | `step` | 1000 | 30 | 7 |
 | `guardedCanvass` | `step` | 1000 | 30 | 6 |
 | `guardedTally` | `step` | 1000 | 40 | 7 |
+| `countSignerFence` | `step` | 1000 | 40 | 5 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -450,7 +471,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, guarded canvass, guarded tally, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, guarded canvass, guarded tally, count signer fencing, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -499,6 +520,11 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `guardedTally` | `stepPartial` | 453 | All except `wholeBatch` |
 | `guardedTally` | `stepStale` | 431 | All except `exactCheckpoint` |
 | `guardedTally` | `stepEarly` | 427 | All except `finalNote` |
+| `countSignerFence` | `step` | 286 | All 5 |
+| `countSignerFence` | `stepCachedPermit` | 289 | All except `authorizedDispatch` |
+| `countSignerFence` | `stepTrustLocal` | 468 | All except `currentOnUse` |
+| `countSignerFence` | `stepEarlyFence` | 318 | All except `fenceWaits` |
+| `countSignerFence` | `stepResign` | 382 | All except `atMostOneKeyCall` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -565,6 +591,10 @@ These are searched for, and the check fails if one is not found.
 | Validate and retain the whole batch | `stepPartial` of guardedTally | `partialWinner` accepts one row as the winner in a two-contest election. |
 | Derive the final checkpoint from the winning batch | `stepStale` of guardedTally | `losingCheckpoint` sends the witness a checkpoint for batch A after B won. |
 | Confirm the final note before release | `stepEarly` of guardedTally | `earlyTally` releases a tally before the authority acknowledges the note. |
+| Recheck the writer on delivery | `stepCachedPermit` of countSignerFence | `cachedPermitUsed` grants a delayed request from the original writer after promotion. |
+| Compare local state with the outside checkpoint on reopen | `stepTrustLocal` of countSignerFence | `staleReopen` puts an older local copy back in service. Later key operations still require current state. |
+| Drain an outstanding call before acknowledging the fence | `stepEarlyFence` of countSignerFence | `fenceBeforeResolution` acknowledges the fence with a call unresolved. |
+| Retry from the retained signature | `stepResign` of countSignerFence | `repeatedKeyCall` invokes the key twice even though the caller receives the original signature. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |
@@ -633,7 +663,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 78 exhaustive checks and 64 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 83 exhaustive checks and 68 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 

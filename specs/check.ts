@@ -158,6 +158,13 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const signerSafety = [
+  "currentOnUse",
+  "authorizedDispatch",
+  "fenceWaits",
+  "firstResultWins",
+  "atMostOneKeyCall",
+];
 const tallySafety = [
   "eachCall",
   "currentReply",
@@ -211,6 +218,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "count-signer-fence",
+    step: "step",
+    holds: signerSafety,
+    simulate: ["countSignerFence", 1000, 40],
+    enumerate: ["countSignerFence"],
+  },
+  {
+    file: "count-signer-fence",
+    step: "stepCachedPermit",
+    holds: without(signerSafety, "authorizedDispatch"),
+    reaches: ["cachedPermitUsed"],
+    enumerate: ["countSignerFence"],
+  },
+  {
+    file: "count-signer-fence",
+    step: "stepTrustLocal",
+    holds: without(signerSafety, "currentOnUse"),
+    reaches: ["staleReopen"],
+    enumerate: ["countSignerFence"],
+  },
+  {
+    file: "count-signer-fence",
+    step: "stepEarlyFence",
+    holds: without(signerSafety, "fenceWaits"),
+    reaches: ["fenceBeforeResolution"],
+    enumerate: ["countSignerFence"],
+  },
+  {
+    file: "count-signer-fence",
+    step: "stepResign",
+    holds: without(signerSafety, "atMostOneKeyCall"),
+    reaches: ["repeatedKeyCall"],
+    enumerate: ["countSignerFence"],
+  },
   {
     file: "guarded-tally",
     step: "step",
@@ -813,6 +855,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["count-signer-fence", "countSignerFence"],
   ["guarded-tally", "guardedTally"],
   ["guarded-canvass", "guardedCanvass"],
   ["close-binding", "closeBinding"],
@@ -838,6 +881,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "count-signer-fence",
   "guarded-tally",
   "guarded-canvass",
   "close-binding",

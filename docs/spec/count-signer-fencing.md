@@ -28,6 +28,10 @@ A crash after randomized signing but before retention can lose the signature. In
 
 Trust a current, authenticated checkpoint held outside the rollback domain of the signer, primary and ledgers. It must identify the signer and election, bind the authority and writer generation, and commit to the latest fence, authorized head, pending work and durable signing results. Its custodian must retain a monotonically advancing history and prevent conflicting checkpoints for the same version. A signed old checkpoint or a copied ledger ID alone cannot establish freshness. Before releasing a result or promoting a successor, reconcile the retained prefix, outstanding reservation and signing slots against that checkpoint. Pause on disagreement or loss of contact. See [authority and signing limits](../recovery.md#authority-and-signing-limits).
 
+## What has been checked?
+
+The [Quint model](../../specs/README.md#fencing-an-independent-count-signer) explores one predecessor, one contest slot and two writer generations. It distinguishes losing a reply after durable retention from losing contact after the key may have signed. In the latter case the signer stays paused until it can establish what happened. The model represents exact request matching with a Boolean and assumes an independent authority retains the latest checkpoint. The implementation and failure tests below must establish those assumptions for concrete bytes, keys and storage.
+
 ## Acceptance tests to implement
 
 1. Pause a valid old-writer request before key dispatch, install the fence, then deliver the request. Assert zero key invocations. Reverse the order and assert the fence waits for the in-flight outcome.
