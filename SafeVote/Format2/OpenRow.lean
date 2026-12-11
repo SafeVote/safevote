@@ -72,7 +72,7 @@ structure Signed (a : Authorities.Block) (code : Digest) (s : SuppliedStage) (ra
   signed : Sig.verify (.composite ElectionLock.algorithm) guardian.key.pub (message code body)
     body.signature.val context = true
 
-private def witness {α : Type} (result : Check α) : Check {x // result = .ok x} :=
+def witness {α : Type} (result : Check α) : Check {x // result = .ok x} :=
   match result with
   | .error why => .error why
   | .ok x => .ok ⟨x,rfl⟩
@@ -155,7 +155,7 @@ def locate (s : SuppliedStage) (k r : Nat) : Check (UInt64 × WriteInOpening.Row
 
 /-- Local batch budget, independent of the registry limit on each body. Count
     before parsing attachments or doing any signature or share verification. -/
-private def fits (raw : List Attachment) : Bool := Id.run do
+def fits (raw : List Attachment) : Bool := Id.run do
   let mut total := 0
   for x in raw do
     if x.chunks.size > headerLimit / 32 then return false

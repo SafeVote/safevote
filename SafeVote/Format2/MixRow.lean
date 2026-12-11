@@ -124,12 +124,7 @@ def readSignedStages (a : Authorities.Block) (code unit : Digest) (trackers : Li
   let maxRows := CountRow.maxBytes / (1024 * width)
   let count := (trackers.take (maxRows + 1)).length
   require (count ≤ maxRows) "limits.exceeded"
-  let mut budget := CountRow.maxBytes
-  for item in raw do
-    require (item.chunks.size ≤ headerLimit / 32) "limits.exceeded"
-    let size := item.entry.size + item.body.size + item.chunks.foldl (fun n c => n + max 1 c.size) 0
-    require (size ≤ budget) "limits.exceeded"
-    budget := budget - size
+  require (OpenRow.fits raw) "limits.exceeded"
   let mut prior := firstInput code unit trackers
   let mut stages : Array Stage := #[]
   for item in raw do
