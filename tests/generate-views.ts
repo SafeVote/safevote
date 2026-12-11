@@ -23,6 +23,8 @@
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // --guarded-scale N takes four public keys for the loopback poll load test.
+// --index-trial last-counts|extended|reissue OUTDIR takes the same keys for signed
+// 254/255-row history templates, a checkpoint fork, the final ballot and its successor.
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
@@ -148,6 +150,9 @@ const amendments =
   mixed ||
   amendedAudit ||
   (options.length === 1 && options[0] === "--definition-amend");
+const trialProfile = options[0] === "--index-trial" ? item(options, 1) : undefined;
+if (trialProfile)
+  assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
 const scaledRun = options[0] === "--scale" || otherTallyKey || laterLock || guardedScale;
 const refusalSections = options.length === 1 && options[0] === "--refusal-sections";
@@ -157,13 +162,14 @@ const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
-const scale = matrix
-  ? 2
-  : refusalSections || quorums || keyRoster || votingRoster
-    ? 1
-    : scaledRun
-      ? Number(options[1])
-      : 0;
+const scale =
+  matrix || trialProfile
+    ? 2
+    : refusalSections || quorums || keyRoster || votingRoster
+      ? 1
+      : scaledRun
+        ? Number(options[1])
+        : 0;
 if (
   scaledRun &&
   !(
@@ -282,7 +288,7 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
-if (scheduledDistricts || hoursExample) {
+if (scheduledDistricts || hoursExample || trialProfile) {
   // Sign the same window as the scheduled recorder tests before computing the election code.
   definition[4] = arrayAt(definition, 4).with(3, "unspecified").with(4, 100n).with(5, 200n);
   definition[11] = arrayAt(definition, 11).with(10, [300n, 400n]);
@@ -291,6 +297,11 @@ if (scale) {
   const policy = arrayAt(definition, 11);
   definition[11] = policy.with(11, arrayAt(policy, 11).with(3, BigInt(scale)));
 }
+if (trialProfile)
+  definition[11] = arrayAt(definition, 11).with(
+    0,
+    trialProfile === "reissue" ? "reissue" : "last-counts",
+  );
 const scanRollSize = 32;
 if (multi || scanPolicy) {
   const styles = item(definition, 9);
@@ -438,7 +449,7 @@ if (openingQuorum) {
   roles[2] = [origin, member(0)];
   roles[3] = [panel.map((w, i) => [w.name, member(i + 1), named(w.record)]), 2n];
   definition[10] = roles;
-} else if (externalKeys || guardedRivals || guardedScale) {
+} else if (externalKeys || guardedRivals || guardedScale || trialProfile) {
   const publicKeys = readFileSync(0);
   assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
   const roles = [...arrayAt(definition, 10)];
@@ -844,7 +855,7 @@ function scalePartFlag() {
   return otherTallyKey ? "--scale-key" : "--scale";
 }
 const parts =
-  amendments || privacyWorlds || scanPolicy
+  amendments || privacyWorlds || scanPolicy || trialProfile
     ? []
     : populated
       ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -874,7 +885,7 @@ if (blankColumn) {
     parts[0] = Buffer.from(bytes(part.with(3, [proof.with(0, changedBranch)])));
   }
 }
-if (!amendments && !privacyWorlds && !scanPolicy)
+if (!amendments && !privacyWorlds && !scanPolicy && !trialProfile)
   assert.equal(parts.length, populated ? manyCount : scaledCasts.length || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
@@ -1066,6 +1077,168 @@ async function emitFields(fields: Uint8Array[]) {
   });
 }
 
+if (trialProfile) {
+  const { frame } = await import("../remote/format2/recording.ts");
+  const rootDir = item(options, 2);
+  const owner = item(scaled, 0),
+    spare = item(scaled, 1);
+  const last = trialProfile === "reissue" ? 125 : trialProfile === "extended" ? 248 : 249;
+  const rotations = trialProfile === "reissue";
+  const rotateKey = () => {
+    const signer = key(),
+      credential = bytes(["voter-hybrid", signer.pk, []]);
+    return { ...owner, owner: signer, credential, id: sha256(credential) };
+  };
+  const owners = Array.from({ length: last }, (_, i) => (i > 0 && rotations ? rotateKey() : owner));
+  const extension = (closesAt: bigint) => {
+    const next = bytes(
+      definition.with(3, [2n, [pin]]).with(4, arrayAt(definition, 4).with(5, closesAt)),
+    );
+    const hash = sha256(next);
+    const signed = row(
+      "definition-amend",
+      [1n, pin, hash, [], [["official-act", "Rehearsal notice 12", []]]],
+      [1n, hash],
+      [issuer.record, reviewer.record],
+      hk,
+    );
+    return { next, signed };
+  };
+  const change = trialProfile === "extended" ? extension(220n) : undefined;
+  const updated = change ? digest("state", hk, change.signed.id) : hk;
+  const plan = owners.map((a, i) => ({
+    a,
+    rev: BigInt(i + 1),
+    amended: !!change && i === last - 1,
+  }));
+  plan.push({
+    a: rotations ? spare : owner,
+    rev: rotations ? 1n : BigInt(last + 1),
+    amended: !!change,
+  });
+  if (trialProfile === "last-counts")
+    plan.push({ a: owner, rev: BigInt(last - 1), amended: false });
+  const contexts = plan.map((p) => ballotHash(p.a, p.a.id, p.rev, p.amended ? updated : hk));
+  const sealed: Buffer[] = [];
+  for (let i = 0; i < contexts.length; i += 32)
+    sealed.push(...sealParts(["--scale", ...contexts.slice(i, i + 32)]));
+  const signed = plan.map((p, i) => {
+    const part = item(sealed, i);
+    const signedBallot = ballot(p.a.id, p.rev, part, p.a.owner, p.a, p.amended ? 1n : 0n);
+    const submission = Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(signedBallot.entry),
+      frame(signedBallot.body),
+      frame(p.a.credential),
+      Buffer.from([0, 0, 0, 1]),
+      frame(part),
+    ]);
+    return {
+      signedBallot,
+      submission,
+      evidence: [Buffer.from(signedBallot.body), Buffer.from(p.a.credential), [part]] as [
+        Buffer,
+        Buffer,
+        Buffer[],
+      ],
+    };
+  });
+  const entries = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+  const replacements: [number, Buffer, Buffer][] = [];
+  const ballots: [Buffer, Buffer, Buffer[]][] = [];
+  const definitionChanges: [Buffer, Buffer][] = [];
+  const files = new Map<string, Uint8Array>([
+    ["pin.bin", pin],
+    ["code.bin", hk],
+    ["locked.bin", raw],
+  ]);
+  function snapshot(name: string) {
+    const text = Buffer.from(checkpoint(entries));
+    files.set(name + ".checkpoint", text);
+    files.set(
+      name + ".sva1",
+      frameAdmissions({
+        rules: {
+          locked: Buffer.from(raw),
+          head: Buffer.from(head),
+          lock: Buffer.from(lock.body),
+          note: text,
+          prior: [],
+          entries,
+          ceremony: ceremony.map((r) => Buffer.from(r.body)),
+          changes: definitionChanges,
+        },
+        leaves: scaled.map((a) => [Buffer.from(a.leaf), Buffer.from(a.credential)]),
+        replacements,
+        ballots,
+      }),
+    );
+  }
+  function addBallot(i: number) {
+    const cast = item(signed, i);
+    entries.push(Buffer.from(cast.signedBallot.entry));
+    ballots.push(cast.evidence);
+  }
+  function addRotation(previous: typeof owner.id, next: typeof owner) {
+    const rotation = reissue(previous, owner.handle, next.id);
+    replacements.push([entries.length, Buffer.from(rotation.body), Buffer.from(next.credential)]);
+    entries.push(Buffer.from(rotation.entry));
+  }
+  // Rows 1–254 are identical on both branches. Row 255 follows the
+  // profile's actual election policy, including a genuine competing row.
+  const prefixBallots = trialProfile === "last-counts" ? last - 2 : last - 1;
+  for (let i = 0; i < prefixBallots; i++) {
+    if (i > 0 && rotations) addRotation(item(owners, i - 1).id, item(owners, i));
+    addBallot(i);
+  }
+  assert.equal(entries.length, 254);
+  snapshot("prior");
+  if (change) {
+    const alternative = extension(230n);
+    for (const [name, e] of [
+      ["divergent", alternative],
+      ["history", change],
+    ] as const) {
+      entries.push(Buffer.from(e.signed.entry));
+      definitionChanges.push([Buffer.from(e.signed.body), Buffer.from(e.next)]);
+      snapshot(name);
+      entries.pop();
+      definitionChanges.pop();
+    }
+    files.set("amendment.bin", change.signed.body);
+    files.set("amendment-entry.bin", change.signed.entry);
+    files.set("successor.bin", change.next);
+  } else if (rotations) {
+    const previous = item(owners, last - 2).id;
+    for (const [name, a] of [
+      ["divergent", rotateKey()],
+      ["history", item(owners, last - 1)],
+    ] as const) {
+      addRotation(previous, a);
+      snapshot(name);
+      entries.pop();
+      replacements.pop();
+    }
+  } else {
+    for (const [name, i] of [
+      ["divergent", last + 1],
+      ["history", last - 2],
+    ] as const) {
+      addBallot(i);
+      snapshot(name);
+      entries.pop();
+      ballots.pop();
+    }
+  }
+  const final = item(signed, last - 1);
+  files.set("submission.svb1", final.submission);
+  files.set("overflow.svb1", item(signed, last).submission);
+  files.set("tracker.bin", final.signedBallot.id);
+  mkdirSync(rootDir);
+  for (const [name, data] of files)
+    writeFileSync(join(rootDir, name), data, { flag: "wx", mode: 0o600 });
+  process.exit(0);
+}
 if (scanPolicy) {
   // Four voters from each unit cast in alternating log order. The remaining
   // registrations cover both units in the index, including the last leaf.
