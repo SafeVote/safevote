@@ -58,7 +58,19 @@ Without Docker, `make hosted-format2-test` runs the [bootstrap check](../postgre
 
 The [browser test](../../tests/test_poll.ts) uses three passkey accounts, checks wrong hosts and cross-origin requests, replaces a credential, restarts the voter site and closes the election. It checks the served tally, reruns the packaged verifier, recovers the same bytes after the poll process exits but before stack cleanup, rejects replay with either custody journal missing and checks all three receipts offline.
 
-The [Linux workflow](../../.github/workflows/container.yml) runs both container tests. Once the organizer starts, each test uses `docker inspect` to check that the named poll container is running with all four limits. The tests check Docker’s reported settings. Peak usage and performance under load remain unmeasured.
+The [Linux workflow](../../.github/workflows/container.yml) runs both container tests. Once the organizer starts, each test uses `docker inspect` to check that the named poll container is running with all four limits. The quota checks remain mandatory.
+
+### Poll resource use
+
+Run `make poll-image-test` or `make stack-test` with a local Linux cgroup v2 host. Look for `Poll cgroup v2 before quit` in the test log. After the final tally readback, the [test](../../tests/poll-container.ts) reads the named container’s counters directly on the host. It checks that the poll PID belongs to the same Docker cgroup before and after the reads.
+
+| Field | What the kernel recorded |
+| --- | --- |
+| `peakMemoryBytes` | Peak memory charged to the group, including cache. This differs from a sum of process RSS. |
+| `cpuUsec`, `periods`, `throttledPeriods`, `throttledUsec` | CPU time in microseconds, quota periods, periods with throttling and accumulated throttled microseconds. These durations can differ from wall time. |
+| `memoryMaxEvents`, `oomEvents`, `oomKills`, `taskMaxEvents` | Memory limit events, out-of-memory events, processes killed by the OOM killer and task limit events. |
+
+Each counter covers container startup through its own read. This includes the supervisor, signing and verification children, voter-site restarts and handover. It excludes shutdown, offline replay, PostgreSQL, provisioning and Chromium. Hidden, missing or inconsistent counters produce `unavailable`. A poll that exits early may produce no sample. These observations have no pass threshold. The three-ballot journey cannot establish sustained capacity. Run `node tests/test_poll_resources.ts` for [synthetic counter checks](../../tests/test_poll_resources.ts) without Docker.
 
 ## Format 2 poll image
 

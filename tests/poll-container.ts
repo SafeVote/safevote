@@ -2,9 +2,9 @@
 // disposable PostgreSQL cluster on the same machine as the Docker daemon.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync } from "node:fs";
-import { basename, join } from "node:path";
-import { parse } from "./helpers.ts";
+import { lstatSync, readFileSync } from "node:fs";
+import { basename, join, normalize } from "node:path";
+import { itemsOf, parse } from "./helpers.ts";
 
 const image = "safevote-poll:local";
 
@@ -21,10 +21,54 @@ export function copyPollImage(socket: string): string {
   return root;
 }
 
-// Inspect only the live state and quotas. A full inspect can include credentials.
-export function checkPollLimits(name: string): void {
+// Read on the Docker host. Running a sampler inside the poll would charge
+// its memory, CPU time and tasks to the same group as the poll.
+export function pollUsage(
+  id: string,
+  pid: number,
+  read: (path: string) => string,
+): Record<string, number> {
+  assert(/^[a-f0-9]{64}$/.test(id) && Number.isSafeInteger(pid) && pid > 0);
+  const proc = `/proc/${pid}/cgroup`;
+  const membership = read(proc);
+  const path = /^0::(\/[^\n]+)\n?$/.exec(membership)?.[1];
+  // Accept Docker's systemd and cgroupfs names only. Never fall back to
+  // the host root or a parent slice when membership is hidden.
+  assert(path && normalize(path) === path);
+  assert(basename(path) === id || basename(path) === `docker-${id}.scope`);
+  const file = (name: string) => read(join("/sys/fs/cgroup", path, name)).trim();
+  const cpu = file("cpu.stat");
+  const memory = file("memory.events");
+  const usage = {
+    cpuUsec: counter(cpu, "usage_usec"),
+    periods: counter(cpu, "nr_periods"),
+    throttledPeriods: counter(cpu, "nr_throttled"),
+    throttledUsec: counter(cpu, "throttled_usec"),
+    peakMemoryBytes: integer(file("memory.peak")),
+    memoryMaxEvents: counter(memory, "max"),
+    oomEvents: counter(memory, "oom"),
+    oomKills: counter(memory, "oom_kill"),
+    taskMaxEvents: counter(file("pids.events"), "max"),
+  };
+  assert(read(proc) === membership);
+  return usage;
+}
+
+function integer(raw: string) {
+  assert(/^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)));
+  return Number(raw);
+}
+
+function counter(text: string, key: string) {
+  const rows = text.split("\n").filter((row) => row.startsWith(key + " "));
+  assert(rows.length === 1 && rows[0]);
+  return integer(rows[0].slice(key.length + 1));
+}
+
+// Inspect only the live identity, state and quotas. Full inspect can include credentials.
+export function checkPollLimits(name: string): () => void {
   const format =
-    "[{{json .State.Running}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.Memory}}," +
+    "[{{json .Id}},{{json .State.Pid}},{{json .State.Running}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.Memory}}," +
     "{{json .HostConfig.MemorySwap}},{{json .HostConfig.PidsLimit}}]";
   const result = execFileSync(
     "docker",
@@ -35,11 +79,17 @@ export function checkPollLimits(name: string): void {
     },
   );
   const memory = 2 * 1024 ** 3;
-  assert.deepEqual(
-    parse(result),
-    [true, 2_000_000_000, memory, memory, 512],
-    "poll container limits",
-  );
+  const [id, pid, ...limits] = itemsOf(parse(result));
+  assert(typeof id === "string" && typeof pid === "number");
+  assert.deepEqual(limits, [true, 2_000_000_000, memory, memory, 512], "poll container limits");
+  return () => {
+    try {
+      const usage = pollUsage(id, pid, (path) => readFileSync(path, "utf8"));
+      console.log("Poll cgroup v2 before quit", JSON.stringify(usage));
+    } catch {
+      console.log("Poll cgroup v2 before quit unavailable on this host");
+    }
+  };
 }
 
 export function pollContainer(

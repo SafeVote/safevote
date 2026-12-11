@@ -157,7 +157,10 @@ In the [Linux poll container](../deploy/container/compose.yaml), the supervisor
 and its children share a quota of 2 CPUs, 2 GiB of memory with no extra swap
 allowance, and 512 processes and threads combined. PostgreSQL, provisioning
 and the browser run separately. The [container tests](../tests/poll-container.ts)
-inspect Docker’s configured limits. The [Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) passed both the standalone poll and the Compose browser journey.
+inspect Docker’s configured limits. On a supported Linux host they also
+[report cgroup counters](../deploy/container/README.md#poll-resource-use)
+for the poll through its final tally readback, including peak memory, CPU
+throttling and out-of-memory events. The [Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) passed both the standalone poll and the Compose browser journey.
 
 In a [desktop measurement](measurements/verifier-load.md), four concurrent
 native verifiers took a median 555 ms to accept a small public tally and

@@ -352,7 +352,7 @@ try {
     await organizer.answer("Approved roster SHA-256", rosterCode);
   }
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
-  if (image) checkPollLimits(image.name);
+  const reportUsage = image && checkPollLimits(image.name);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
   assert(origin);
   const registrar = await register(origin);
@@ -791,6 +791,7 @@ try {
   await expectNoOperation(admin);
   await expectNoOperation(operator.page);
   assert((await operate(successor.page, 11)).equals(tally));
+  reportUsage?.();
   send("quit");
   assert.equal((await exit)[0], 0);
   // Revalidate the entire retained chain from disk with no host or signers.
