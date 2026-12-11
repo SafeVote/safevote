@@ -1,3 +1,6 @@
+import {
+  observerCodeBytes, observerLimit, observerReplyLimit, observerShape, observerResponse,
+} from "./observer-input.ts";
 import { execFile } from "node:child_process";
 import {
   MAX_PENDING_BYTES, MAX_PENDING_RESPONSE_BYTES, pendingResponse, pendingShape,
@@ -201,7 +204,7 @@ export async function checkPending(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, input: Uint8Array,
 ): Promise<Uint8Array> {
-  return pendingCheck(executable, mode, definitionPin, electionCode, input, "check-pending",
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "check-pending",
     MAX_PENDING_BYTES, MAX_PENDING_RESPONSE_BYTES, pendingShape, pendingResponse);
 }
 
@@ -210,13 +213,22 @@ export async function checkPendingPair(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, input: Uint8Array,
 ): Promise<Uint8Array> {
-  return pendingCheck(executable, mode, definitionPin, electionCode, input, "check-pending-pair",
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "check-pending-pair",
     MAX_PENDING_PAIR_BYTES, MAX_PENDING_PAIR_RESPONSE_BYTES, pendingPairShape, pendingPairResponse);
 }
 
-async function pendingCheck<S>(
+/** Authenticate the exact SVJ1 file under the independent 32-byte code prefixed to it. */
+export async function verifyObserverHistory(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-observer-history",
+    observerCodeBytes + observerLimit, observerReplyLimit, observerShape, observerResponse);
+}
+
+async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "check-pending" | "check-pending-pair", limit: number, replyLimit: number,
+  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history", limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
 ): Promise<Uint8Array> {
@@ -224,14 +236,14 @@ async function pendingCheck<S>(
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
       !(input instanceof Uint8Array) || input.byteLength > limit)
-    throw RangeError("invalid pending input");
+    throw RangeError(command === "verify-observer-history" ? "invalid observer input" : "invalid pending input");
   const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, 32).toString("hex");
   const args = [command, mode, hex(definitionPin), hex(electionCode)];
   const request = Buffer.from(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
   try {
     const shape = describe(mode, request);
     return await new Promise<Uint8Array>((resolve, reject) => {
-      const fail = () => reject(Error("pending-verifier-failure"));
+      const fail = () => reject(Error(command === "verify-observer-history" ? "observer-verifier-failure" : "pending-verifier-failure"));
       const child = execFile(executable, args, {
         env: {}, encoding: "buffer", timeout: 120000, maxBuffer: replyLimit + 1,
       }, (error, stdout, stderr) => {
@@ -244,7 +256,9 @@ async function pendingCheck<S>(
       });
       if (!child.stdin) return fail();
       child.stdin.on("error", fail);
-      child.stdin.end(request);
+      // The observer command rejects live mode before reading stdin. A large
+      // write could race its refusal and turn a valid verdict into EPIPE.
+      child.stdin.end(command === "verify-observer-history" && mode === "live" ? undefined : request);
     });
   } finally {
     request.fill(0);

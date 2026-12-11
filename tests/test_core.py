@@ -253,6 +253,10 @@ sys.stdout.buffer.write(api.verify_disposition(
         with self.assertRaises(TypeError):
             compare("test", pin, code, bytearray(pair))
 
+    def test_observer_arguments_and_ownership(self):
+        self.check_packet_arguments(self.api._lib.safevote_verify_observer_history_v1,
+                                    maximum=32 + 8 + 8192 + 16 * 1024 * 1024)
+
     def test_pending_arguments_and_ownership(self):
         # Excludes the two independent pins. The saved head, tracker and
         # length word add 72 bytes to the two separate 16 MiB allowances.

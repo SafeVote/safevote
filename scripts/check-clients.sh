@@ -4,20 +4,22 @@ cd "$(dirname "$0")/.."
 lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-opening_only=no
-if [ "${1:-}" = --opening ]; then opening_only=yes; shift; fi
+suite=all
+if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
+if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
 compare() {
-    python3 - "$opening_only" "$client" "$@" <<'PY'
+    python3 - "$suite" "$client" "$@" <<'PY'
 import base64, json, os, struct, subprocess, sys, tempfile
 from pathlib import Path
 
-opening_only, client, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+suite, client, command = sys.argv[1], sys.argv[2], sys.argv[3:]
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
+os.environ.pop("SAFEVOTE_TEST_OBSERVER", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING_PAIR", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING_LIMITS", None)
@@ -29,6 +31,33 @@ os.environ.pop("SAFEVOTE_TEST_AGREEMENT", None)
 os.environ.pop("SAFEVOTE_TEST_REVIEW", None)
 os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
+
+# Authenticate a real observer bundle with an independent code. No voter packet.
+if suite != "opening":
+    with tempfile.TemporaryDirectory() as directory:
+        files = Path(directory)
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import { writeFileSync } from "node:fs";
+            import { amendedFixture } from "./tests/amended-fixture.ts";
+            import { observerFixture } from "./tests/observer-fixture.ts";
+            const {pin: definition, election, prefixes} = amendedFixture();
+            const {code, bundle} = observerFixture({definition, election}, prefixes[0]);
+            for (const [name, value] of Object.entries({definition, election}))
+                writeFileSync(process.argv[1] + "/" + name + ".bin", Buffer.from(value, "hex"));
+            writeFileSync(process.argv[1] + "/signed.bin", Buffer.concat([Buffer.from(code, "hex"), bundle]));
+        """, directory], check=True)
+        good = (files / "signed.bin").read_bytes()
+        wrong = bytes([good[0] ^ 1]) + good[1:]
+        for packet, expected in ((good, b'{"check":"authenticated"}'),
+                                 (wrong, b"refuse observer.identity"), (good[:39], b"refuse invalid-wire")):
+            (files / "evidence.bin").write_bytes(packet)
+            actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                env={**os.environ, "SAFEVOTE_TEST_OBSERVER": directory,
+                     "SAFEVOTE_TEST_PENDING_LIMITS": "1" if packet == good else "0"})
+            if actual != expected:
+                raise SystemExit(f"{client} returned a different observer reply")
+    if suite == "observer":
+        sys.exit(0)
 
 # One set of independently witnessed checkpoints across every binding.
 # Keep the expected rejection codes independent of the executable under test.
@@ -54,7 +83,7 @@ with tempfile.TemporaryDirectory() as directory:
                                          env={**os.environ, "SAFEVOTE_TEST_OPENING": directory})
         if actual != expected:
             raise SystemExit(f"{client} returned a different opening reply for {name}")
-if opening_only == "yes":
+if suite == "opening":
     sys.exit(0)
 
 # The same public, independently signed reissue under every binding.
@@ -399,17 +428,19 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "pending", "pending_pair", "opening",
+for op in ("definition", "amended_ballot", "admissions", "observer", "pending", "pending_pair", "opening",
            "amended_canvass", "amended_tally",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
-        operation = getattr(api, ("check_" if op.startswith("pending") else "verify_") + op)
+        operation = (api.verify_observer_history if op == "observer" else
+                     getattr(api, ("check_" if op.startswith("pending") else "verify_") + op))
         pin, code, packet = [(root / (name + ".bin")).read_bytes()
                              for name in ("definition", "election", "evidence")]
         if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1":
-            limit = 76 + 3 * 16777216 if op == "pending_pair" else 72 + 2 * 16777216
+            limit = {"observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
+                     "pending": 72 + 2 * 16777216}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
             for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),
@@ -420,7 +451,7 @@ for op in ("definition", "amended_ballot", "admissions", "pending", "pending_pai
                     if str(error) != f"SafeVote ABI status {status}":
                         raise
                 else:
-                    raise SystemExit("accepted invalid pending input")
+                    raise SystemExit("accepted invalid framed input")
         sys.stdout.buffer.write(operation("test", pin, code, packet))
         sys.exit(0)
 extension = os.getenv("SAFEVOTE_TEST_EXTENSION")

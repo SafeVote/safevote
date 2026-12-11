@@ -45,6 +45,14 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_admissions_v1)
     }
 
+    /// Test mode only. Supply the independently trusted 32-byte observer code
+    /// followed by the exact SVJ1 file. Authentication establishes neither
+    /// freshness nor independence from other sources.
+    public static func verifyObserverHistory(mode: Mode, definitionPin: Data, electionCode: Data,
+                                              evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_observer_history_v1)
+    }
+
     /// Test mode only. Compare the saved submission with a witnessed history
     /// using the check-pending wire format. Keep the request on the device.
     /// Only "exact" establishes recording at the saved position in this view.

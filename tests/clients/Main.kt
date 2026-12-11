@@ -8,13 +8,14 @@ fun main() {
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
+    val observer = System.getenv("SAFEVOTE_TEST_OBSERVER")
     val pendingPair = System.getenv("SAFEVOTE_TEST_PENDING_PAIR")
     val pending = pendingPair ?: System.getenv("SAFEVOTE_TEST_PENDING")
     val opening = System.getenv("SAFEVOTE_TEST_OPENING")
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
     val disposition = System.getenv("SAFEVOTE_TEST_DISPOSITION")
-    val packet = definition ?: amended ?: admissions ?: pending ?: opening ?: canvass ?:
+    val packet = definition ?: amended ?: admissions ?: observer ?: pending ?: opening ?: canvass ?:
         amendedTally ?: disposition ?: System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
@@ -64,6 +65,7 @@ fun main() {
                 definition != null -> SafeVote::verifyDefinition
                 amended != null -> SafeVote::verifyAmendedBallot
                 admissions != null -> SafeVote::verifyAdmissions
+                observer != null -> SafeVote::verifyObserverHistory
                 pendingPair != null -> SafeVote::checkPendingPair
                 pending != null -> SafeVote::checkPending
                 opening != null -> SafeVote::verifyOpening
@@ -84,10 +86,11 @@ fun main() {
                     } catch (_: IllegalArgumentException) {}
                 }
                 val live = verify(SafeVote.Mode.LIVE, pin, code, evidence)
-                val expected = if (disposition != null || pending != null)
+                val expected = if (disposition != null || pending != null || observer != null)
                     "refuse invalid-arguments" else "refuse definition.invalid"
                 check(live.decodeToString() == expected)
                 val limit = when {
+                    observer != null -> 16 * 1024 * 1024 + 8232
                     pendingPair != null -> 48 * 1024 * 1024 + 76
                     pending != null -> 32 * 1024 * 1024 + 72
                     else -> 16 * 1024 * 1024

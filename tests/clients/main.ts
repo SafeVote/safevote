@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   checkPending,
   checkPendingPair,
+  verifyObserverHistory,
   verifyAmendedCanvass,
   verifyAmendedTally,
   verifyAdmissions,
@@ -34,7 +35,8 @@ const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
 const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
 const pendingPair = process.env["SAFEVOTE_TEST_PENDING_PAIR"];
-const pending = pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
+const observer = process.env["SAFEVOTE_TEST_OBSERVER"];
+const pending = observer ?? pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
 const opening = process.env["SAFEVOTE_TEST_OPENING"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
@@ -46,12 +48,22 @@ if (pending !== undefined) {
   const pin = read("definition.bin"),
     code = read("election.bin"),
     packet = read("evidence.bin");
-  const check = pendingPair === undefined ? checkPending : checkPendingPair;
+  const check =
+    observer !== undefined
+      ? verifyObserverHistory
+      : pendingPair === undefined
+        ? checkPending
+        : checkPendingPair;
   try {
     await assert.rejects(check(executable, "test", pin.subarray(1), code, packet), RangeError);
     await assert.rejects(check(executable, "test", pin, code.subarray(1), packet), RangeError);
     if (process.env["SAFEVOTE_TEST_PENDING_LIMITS"] === "1") {
-      const limit = pendingPair === undefined ? 72 + 2 * 16777216 : 76 + 3 * 16777216;
+      const limit =
+        observer !== undefined
+          ? 32 + 8 + 8192 + 16777216
+          : pendingPair === undefined
+            ? 72 + 2 * 16777216
+            : 76 + 3 * 16777216;
       const bad = new Uint8Array(limit + 1);
       await assert.rejects(check(executable, "test", pin, code, bad), RangeError);
       assert.equal(

@@ -33,6 +33,13 @@ object SafeVote {
                                     evidence: ByteArray): ByteArray =
         verifyAdmissionsNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Test mode only. Supply the independently trusted 32-byte observer code
+     * followed by the exact SVJ1 file. Authentication establishes neither
+     * freshness nor independence from other sources. */
+    @JvmStatic fun verifyObserverHistory(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                         evidence: ByteArray): ByteArray =
+        verifyObserverHistoryNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Test mode only. Compare a private saved submission with a witnessed history
      * locally. The JSON status describes only the saved position in that history.
      * Keep the request on the voter’s device. */
@@ -136,6 +143,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyAdmissionsNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyObserverHistoryNative(mode: Int, definitionPin: ByteArray,
+                                                                electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun checkPendingNative(mode: Int, definitionPin: ByteArray,
                                                       electionCode: ByteArray, evidence: ByteArray): ByteArray

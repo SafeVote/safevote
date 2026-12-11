@@ -23,3 +23,20 @@ export function observerHistoryOffset(packet: Uint8Array): number | undefined {
   ) return;
   return offset;
 }
+
+export const observerReplyLimit: number = 7 + 128;
+
+export function observerShape(mode: "test" | "live", input: Uint8Array): boolean {
+  return mode === "test" && observerHistoryOffset(input) !== undefined;
+}
+
+// Node also receives an exit status. A successful reply needs plausible
+// framing and the complete, exact verdict on both transports.
+export function observerResponse(value: unknown, shape: boolean | undefined, status?: number): Uint8Array {
+  if (value instanceof Uint8Array && value.length <= observerReplyLimit) {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
+    if ((status === undefined || status === 1) && /^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return value;
+    if ((status === undefined || status === 0) && shape && text === '{"check":"authenticated"}') return value;
+  }
+  throw Error("invalid observer reply");
+}

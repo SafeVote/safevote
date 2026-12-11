@@ -170,6 +170,33 @@ even when both histories contain the same tracker. For `same`, `first-shorter` a
 is `null`. Neither agreement nor length establishes freshness or source
 independence. The result gives no permission to cast a new ballot.
 
+### Authenticate an observer’s copy
+
+Get the **observer code** independently of the [signed file](spec/observer-history.md).
+Decode its 64 lowercase hexadecimal digits to 32 raw bytes and prepend them to
+the complete `.svj` file. Supply this `input` (up to 16,785,448 bytes) and the
+two trusted election pins separately. All paths use the same Lean check.
+
+| Host | Test election call |
+| --- | --- |
+| C | `safevote_verify_observer_history_v1` with the same arguments and ownership as `safevote_check_pending_pair_v1` |
+| Swift | `try SafeVote.verifyObserverHistory(mode: .test, definitionPin: pin, electionCode: code, evidence: input)` |
+| Kotlin | `SafeVote.verifyObserverHistory(SafeVote.Mode.TEST, pin, code, input)` |
+| Rust | `safevote::verify_observer_history(Mode::Test, &pin, &code, &input)` |
+| Python | `api.verify_observer_history("test", pin, code, input)` |
+| Node | `await verifyObserverHistory(executable, "test", pin, code, input)` |
+| [Browser worker](../wasm/README.md#authenticate-an-observers-copy) | `await verifier.verifyObserverHistory("test", pin, code, input)` |
+
+Only the exact UTF-8 reply `{"check":"authenticated"}` confirms the file.
+Keep one snapshot through verification and comparison. On success, give the
+paired check the entire SVA1 remainder of that snapshot as its second history.
+On refusal or transport failure, preserve the first result and ask the voter
+to check the code and file. A signed time remains the observer’s claim.
+
+Run `make poll-cli native` and `./scripts/check-clients.sh --observer` for
+the five host bindings. This test needs OpenSSH and Python as described
+in the [development guide](development.md).
+
 ## Check opening evidence
 
 Build the [offline opening checker](../ui/opening/README.md) with

@@ -15,7 +15,7 @@ class SafeVote:
             self._lib.safevote_verify_opening_v1, self._lib.safevote_verify_admissions_v1,
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
             self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
-            self._lib.safevote_check_pending_pair_v1,
+            self._lib.safevote_check_pending_pair_v1, self._lib.safevote_verify_observer_history_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -101,6 +101,17 @@ class SafeVote:
         The JSON findings and relation do not establish freshness or counting.
         """
         return self._verify(self._lib.safevote_check_pending_pair_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_observer_history(self, mode: str, definition_pin: bytes, election_code: bytes,
+                                evidence: bytes) -> bytes:
+        """Authenticate an observer's signed history for a test election.
+
+        Prefix the exact SVJ1 file with the 32 raw bytes of the independently
+        trusted observer code. The JSON reply does not establish freshness or
+        independence. Live mode returns 'refuse invalid-arguments'.
+        """
+        return self._verify(self._lib.safevote_verify_observer_history_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_canvass(self, mode: str, definition_pin: bytes, election_code: bytes,

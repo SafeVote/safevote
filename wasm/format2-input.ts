@@ -18,7 +18,9 @@ import {
 } from "../clients/typescript/pending-response.ts";
 import {
   observerCodeBytes,
-  observerHistoryOffset,
+  observerShape,
+  observerReplyLimit,
+  observerResponse as checkedObserver,
   observerLimit,
 } from "../clients/typescript/observer-input.ts";
 import { definitionShape } from "../clients/typescript/definition-response.ts";
@@ -292,22 +294,12 @@ export const pendingPairResponse: FramedResponse<PendingPairShape> = framedRespo
 // alone authenticates the observer statement and the enclosed voting history.
 export const observerInput: FramedInput<boolean> = framedInput(
   observerCodeBytes + observerLimit,
-  (mode, bytes) => mode === "test" && observerHistoryOffset(bytes) !== undefined,
+  observerShape,
 );
-export const observerReplyLimit: number = 7 + 128;
+export { observerReplyLimit };
 export const observerResponse: FramedResponse<boolean> = framedResponse(
   observerReplyLimit,
-  (value, shape) => {
-    if (value instanceof Uint8Array) {
-      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(value);
-      if (
-        /^refuse [a-z][a-z0-9.-]{0,127}$/.test(text) ||
-        (shape && text === '{"check":"authenticated"}')
-      )
-        return value;
-    }
-    throw Error("wasm-reply");
-  },
+  checkedObserver,
 );
 
 export function recordedInput(

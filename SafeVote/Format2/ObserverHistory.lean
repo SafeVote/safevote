@@ -138,4 +138,16 @@ theorem check_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {out
     eq_of_beq (Checked.require_ok.mp exactBytes), key, signed,
     eq_of_beq (Checked.require_ok.mp trusted)⟩
 
+/-- Both the native and browser clients prepend the independent election
+    pins to the observer trust code and the complete SVJ1 file. -/
+@[export safevote_lean_observer_history_v1]
+def reply (mode : UInt32) (input : Bytes) : String :=
+  if input.size < 64 then "refuse invalid-wire"
+  else if input.size > 64 + maxBytes then "refuse limits.exceeded"
+  else
+    match check mode (input.extract 0 32) (input.extract 32 64)
+        (input.extract 64 input.size) with
+    | .ok report => report
+    | .error reason => "refuse " ++ reason
+
 end SafeVote.Format2.ObserverHistory

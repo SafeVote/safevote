@@ -13,6 +13,7 @@ extern lean_obj_res initialize_safevote_SafeVote_Format2_Disposition(uint8_t bui
 extern lean_obj_res initialize_safevote_SafeVote_Format2_DefinitionReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AdmissionReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Pending(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_ObserverHistory(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_OpeningReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedCanvass(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedTally(uint8_t builtin);
@@ -38,6 +39,7 @@ extern lean_obj_res safevote_lean_amended_canvass_v1(uint32_t mode, lean_obj_arg
 extern lean_obj_res safevote_lean_admissions_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_pending_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_pending_pair_v1(uint32_t mode, lean_obj_arg bytes);
+extern lean_obj_res safevote_lean_observer_history_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_opening_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_definition_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_ballot_v1(uint32_t mode, lean_obj_arg bytes);
@@ -88,6 +90,10 @@ static void initialize(void) {
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
     if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_ObserverHistory(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
+    if (!ready) return;
     res = initialize_safevote_SafeVote_Format2_OpeningReport(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
@@ -133,6 +139,15 @@ static int copy_reply(lean_obj_arg text, uint8_t **response, size_t *response_le
     return SAFEVOTE_RESPONSE;
 }
 
+static int copy_bounded_reply(lean_obj_arg text, size_t limit,
+                              uint8_t **response, size_t *response_len) {
+    if (lean_string_size(text) - 1 > limit) {
+        lean_dec_ref(text);
+        return SAFEVOTE_RUNTIME;
+    }
+    return copy_reply(text, response, response_len);
+}
+
 /* All callers check the per-field length before allocating the request. */
 static uint8_t *put_frame(uint8_t *dest, const uint8_t *field, size_t length) {
     dest[0] = (uint8_t)(length >> 24);
@@ -147,7 +162,7 @@ enum evidence_kind {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_DISPOSITION, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY, CHECK_PENDING, CHECK_PENDING_PAIR
+    VERIFY_AMENDED_TALLY, CHECK_PENDING, CHECK_PENDING_PAIR, VERIFY_OBSERVER_HISTORY
 };
 
 static int verify_pinned(uint32_t mode, enum evidence_kind operation,
@@ -164,6 +179,7 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
     const int compare = operation == VERIFY_EXTENSION || agreement;
     const size_t limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
         : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
+        : operation == VERIFY_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_HISTORY_BYTES_V1
         : operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_OPENING ||
         operation == VERIFY_AMENDED_CANVASS
@@ -215,13 +231,15 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         volatile uint8_t *private_bytes = lean_sarray_cptr(bytes);
         for (size_t i = 0; i < length; ++i) private_bytes[i] = 0;
         lean_dec(bytes);
-        if (operation == CHECK_PENDING_PAIR &&
-            lean_string_size(reply) - 1 > SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1) {
-            lean_dec_ref(reply);
-            return SAFEVOTE_RUNTIME;
-        }
+        if (operation == CHECK_PENDING_PAIR)
+            return copy_bounded_reply(reply, SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1,
+                                      response, response_len);
         return copy_reply(reply, response, response_len);
     }
+    if (operation == VERIFY_OBSERVER_HISTORY)
+        return copy_bounded_reply(safevote_lean_observer_history_v1(mode, bytes),
+                                  SAFEVOTE_MAX_OBSERVER_HISTORY_RESPONSE_BYTES_V1,
+                                  response, response_len);
     if (operation == VERIFY_OPENING)
         return copy_reply(safevote_lean_opening_v1(mode, bytes), response, response_len);
     if (operation == VERIFY_DEFINITION)
@@ -301,6 +319,16 @@ int safevote_check_pending_pair_v1(uint32_t mode,
                                    const uint8_t *evidence, size_t evidence_len,
                                    uint8_t **response, size_t *response_len) {
     return verify_pinned(mode, CHECK_PENDING_PAIR, definition_pin, definition_pin_len,
+                         election_code, election_code_len, evidence, evidence_len,
+                         NULL, 0, response, response_len);
+}
+
+int safevote_verify_observer_history_v1(uint32_t mode,
+                                        const uint8_t *definition_pin, size_t definition_pin_len,
+                                        const uint8_t *election_code, size_t election_code_len,
+                                        const uint8_t *evidence, size_t evidence_len,
+                                        uint8_t **response, size_t *response_len) {
+    return verify_pinned(mode, VERIFY_OBSERVER_HISTORY, definition_pin, definition_pin_len,
                          election_code, election_code_len, evidence, evidence_len,
                          NULL, 0, response, response_len);
 }

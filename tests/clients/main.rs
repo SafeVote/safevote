@@ -6,6 +6,7 @@ fn main() {
     let definition = std::env::var_os("SAFEVOTE_TEST_DEFINITION");
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
     let opening = std::env::var_os("SAFEVOTE_TEST_OPENING");
+    let observer = std::env::var_os("SAFEVOTE_TEST_OBSERVER");
     let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
     let pending_pair = std::env::var_os("SAFEVOTE_TEST_PENDING_PAIR");
     let pending = pending_pair.clone().or_else(|| std::env::var_os("SAFEVOTE_TEST_PENDING"));
@@ -48,14 +49,16 @@ fn main() {
         }
         Ok(result)
     } else if let Some(dir) = definition.as_ref().or(amended.as_ref())
-        .or(opening.as_ref()).or(admissions.as_ref()).or(pending.as_ref()).or(canvass.as_ref())
-        .or(amended_tally.as_ref()).or(disposition.as_ref()).or(tally.as_ref()) {
+        .or(opening.as_ref()).or(observer.as_ref()).or(admissions.as_ref()).or(pending.as_ref())
+        .or(canvass.as_ref()).or(amended_tally.as_ref()).or(disposition.as_ref()).or(tally.as_ref()) {
         let operation = if definition.is_some() {
             safevote::verify_definition
         } else if amended.is_some() {
             safevote::verify_amended_ballot
         } else if opening.is_some() {
             safevote::verify_opening
+        } else if observer.is_some() {
+            safevote::verify_observer_history
         } else if admissions.is_some() {
             safevote::verify_admissions
         } else if pending_pair.is_some() {
@@ -81,13 +84,15 @@ fn main() {
         if !result.starts_with(b"refuse ") &&
             (pending.is_none() || std::env::var("SAFEVOTE_TEST_PENDING_LIMITS").as_deref() == Ok("1")) {
             let live = verify(safevote::Mode::Live, &evidence).unwrap();
-            if disposition.is_some() || pending.is_some() {
+            if disposition.is_some() || pending.is_some() || observer.is_some() {
                 assert_eq!(live, b"refuse invalid-arguments");
             } else {
                 assert_eq!(live, b"refuse definition.invalid");
             }
             let packet_limit = 16 * 1024 * 1024;
-            let limit = if pending_pair.is_some() {
+            let limit = if observer.is_some() {
+                32 + 8 + 8192 + packet_limit
+            } else if pending_pair.is_some() {
                 76 + 3 * packet_limit
             } else if pending.is_some() {
                 72 + 2 * packet_limit
@@ -95,7 +100,7 @@ fn main() {
                 packet_limit
             };
             let oversized = vec![0; limit + 1];
-            if pending.is_some() {
+            if pending.is_some() || observer.is_some() {
                 assert_eq!(verify(safevote::Mode::Test, &oversized[..limit]).unwrap(), b"refuse invalid-wire");
             }
             assert_eq!(verify(safevote::Mode::Test, &oversized), Err(2));

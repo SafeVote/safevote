@@ -138,12 +138,6 @@ def tally (mode : UInt32) (input : ByteArray) : String :=
 /-- Two public pins precede the independently supplied observer code and SVJ1. -/
 @[export sv_format2_observer_history]
 def observerHistory (mode : UInt32) (input : ByteArray) : String :=
-  if input.size < 64 then "refuse invalid-wire"
-  else if input.size > 64 + Format2.ObserverHistory.maxBytes then "refuse limits.exceeded"
-  else
-    match Format2.ObserverHistory.check mode (input.extract 0 32) (input.extract 32 64)
-        (input.extract 64 input.size) with
-    | .ok report => report
-    | .error reason => "refuse " ++ reason
+  Format2.ObserverHistory.reply mode input
 
 end SafeVote.BrowserFormat2

@@ -13,6 +13,8 @@ extern "C" {
 #define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
 #define SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1 50331724
 #define SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1 640
+#define SAFEVOTE_MAX_OBSERVER_HISTORY_BYTES_V1 16785448
+#define SAFEVOTE_MAX_OBSERVER_HISTORY_RESPONSE_BYTES_V1 135
 #define SAFEVOTE_REVIEW_POLICY_BYTES_V1 29
 #define SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1 4191
 #define SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 3417
@@ -113,6 +115,18 @@ int safevote_check_pending_pair_v1(uint32_t mode,
                                    const uint8_t *election_code, size_t election_code_len,
                                    const uint8_t *evidence, size_t evidence_len,
                                    uint8_t **response, size_t *response_len);
+
+/* Test elections only. Supply an independently obtained 32-byte observer
+   trust code followed by SVJ1: magic, big-endian u32 attestation length,
+   canonical attestation (1..8192 bytes) and SVA1 (1 byte..16 MiB).
+   The two election pins are separate. Same status and reply ownership as
+   safevote_check_pending_pair_v1. The reply is {"check":"authenticated"}
+   or "refuse <code>". Mode 1 returns a Lean refusal. */
+int safevote_verify_observer_history_v1(uint32_t mode,
+                                        const uint8_t *definition_pin, size_t definition_pin_len,
+                                        const uint8_t *election_code, size_t election_code_len,
+                                        const uint8_t *evidence, size_t evidence_len,
+                                        uint8_t **response, size_t *response_len);
 
 /* Verify guardian readiness and zero reports in one witnessed SVO1 packet.
    Same independent pins, mode, 16 MiB bound, status and reply ownership as

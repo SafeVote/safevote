@@ -60,6 +60,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_observer_history_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_amended_canvass_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -241,6 +248,19 @@ pub fn check_pending_pair(
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pinned(mode, definition_pin, election_code, evidence, safevote_check_pending_pair_v1)
+}
+
+/// Authenticate an observer's signed history for a test election.
+/// Prefix the SVJ1 file with the 32 raw bytes of the independently trusted
+/// observer code. The JSON reply does not establish freshness or independence.
+/// Live mode returns `refuse invalid-arguments`.
+pub fn verify_observer_history(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_observer_history_v1)
 }
 
 /// Verify both closes and the selected ballots. This does not verify tally totals.

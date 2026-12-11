@@ -2,6 +2,10 @@
 // Browser parity uses the same packets and the exact native replies.
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { verifyObserverHistory } from "../clients/typescript/safevote.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
@@ -160,6 +164,113 @@ export function observerCases(browser = false): ObserverCase[] {
   return cases;
 }
 
+// Only this reply-boundary test substitutes a child. The oracle above and
+// the first binding call below both use the actual signed packet and Lean.
+async function checkClient(example: ObserverCase) {
+  const pin = Buffer.from(example.definition, "hex");
+  const code = Buffer.from(example.election, "hex");
+  const packet = Buffer.from(example.input);
+  const verified = await verifyObserverHistory(
+    ".lake/build/bin/safevote",
+    "test",
+    pin,
+    code,
+    packet,
+  );
+  assert.equal(Buffer.from(verified).toString(), example.reply);
+  assert.equal(pin.toString("hex"), example.definition);
+  assert.equal(code.toString("hex"), example.election);
+  assert(packet.equals(example.input));
+
+  const dir = mkdtempSync(join(tmpdir(), "sv-observer-replies-"));
+  const path = (name: string) => join(dir, name);
+  const child = path("verifier");
+  try {
+    writeFileSync(
+      child,
+      [
+        "#!/bin/sh",
+        "set -eu",
+        'cd "${0%/*}"',
+        'printf "%s\\n" "$@" >args',
+        "cat >input",
+        "cat reply",
+        "cat diagnostic >&2",
+        'exit "$(cat status)"',
+        "",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    function reply(stdout: string | Buffer, status: number, stderr = "") {
+      writeFileSync(path("reply"), stdout);
+      writeFileSync(path("status"), String(status));
+      writeFileSync(path("diagnostic"), stderr);
+    }
+
+    const success = example.reply + "\n";
+    const refusal = "refuse observer.identity\n";
+    reply(success, 0);
+    const view = Buffer.concat([Buffer.of(1), packet, Buffer.of(2)]).subarray(1, -1);
+    const pending = verifyObserverHistory(child, "test", pin, code, view);
+    pin.fill(1);
+    code.fill(2);
+    view.fill(3);
+    assert.equal(Buffer.from(await pending).toString(), example.reply);
+    assert.equal(
+      readFileSync(path("args"), "ascii"),
+      ["verify-observer-history", "test", example.definition, example.election, ""].join("\n"),
+    );
+    assert(readFileSync(path("input")).equals(packet));
+    assert(
+      pin.equals(Buffer.alloc(32, 1)) &&
+        code.equals(Buffer.alloc(32, 2)) &&
+        view.equals(Buffer.alloc(packet.length, 3)),
+    );
+
+    pin.write(example.definition, "hex");
+    code.write(example.election, "hex");
+    const run = (bytes = packet, mode: "test" | "live" = "test") =>
+      verifyObserverHistory(child, mode, pin, code, bytes);
+    const failure = { message: "observer-verifier-failure" };
+    await assert.rejects(run(packet, "live"), failure);
+    assert.equal(readFileSync(path("input")).length, 0);
+    await assert.rejects(run(packet.subarray(1)), failure);
+    const wrongHistory = Buffer.from(packet);
+    wrongHistory.write("SVT1", 40 + packet.readUInt32BE(36));
+    await assert.rejects(run(wrongHistory), failure);
+
+    reply("refuse invalid-arguments\n", 1);
+    assert.equal(Buffer.from(await run(packet, "live")).toString(), "refuse invalid-arguments");
+    for (const line of [refusal, "refuse " + "x".repeat(128) + "\n"]) {
+      reply(line, 1);
+      assert.equal(Buffer.from(await run()).toString(), line.slice(0, -1));
+    }
+    for (const [stdout, status, diagnostic] of [
+      [success, 1],
+      [refusal, 0],
+      [refusal, 2],
+      [success, 0, "unexpected diagnostic"],
+      [example.reply, 0],
+      [success + "\n", 0],
+      [success + refusal, 0],
+      ['{"check":"authenticated","other":true}\n', 0],
+      ['{"check": "authenticated"}\n', 0],
+      ["\uFEFF" + success, 0],
+      [Buffer.of(255, 10), 0],
+      ["refuse Bad Code\n", 1],
+      ["refuse " + "x".repeat(129) + "\n", 1],
+    ] as const) {
+      reply(stdout, status, diagnostic);
+      await assert.rejects(run(), failure);
+    }
+    assert(packet.equals(example.input));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 if (import.meta.main) {
-  console.log("Native observer history checks passed:", observerCases().length);
+  const cases = observerCases();
+  await checkClient(item(cases, 0));
+  console.log("Native observer history checks and Node reply validation passed:", cases.length);
 }
