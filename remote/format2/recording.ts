@@ -533,17 +533,29 @@ export async function checkRecording(
   ballot: Buffer,
   note: Buffer,
   forRetention = false,
+  active?: ActiveSchedule,
 ): Promise<Recording> {
   if (note.length > 1024 * 1024) throw Error("limits.exceeded");
   const trusted = { definition: pins.definition, election: pins.election };
   const input = Buffer.concat([...framed(history), ...framed(ballot), note]);
   const r = await run(trusted, "check-recording", input);
-  return readRecording(r, trusted, input, forRetention);
+  return readRecording(r, trusted, input, forRetention, active);
 }
-function readRecording(r: Fields, trusted: Pins, input: Buffer, forRetention: boolean): Recording {
+async function readRecording(
+  r: Fields,
+  trusted: Pins,
+  input: Buffer,
+  forRetention: boolean,
+  active?: ActiveSchedule,
+): Promise<Recording> {
   const result = slot(r, "recorded");
-  confirmedHead(r, result);
+  if (!active) confirmedHead(r, result);
   const receipt = { ...result, history: operatorBytes(r["history"], limit) };
+  if (active) {
+    const checked = await activeHead(trusted, active, receipt.history);
+    if (checked.root !== result.root || checked.size !== result.position + 1)
+      throw Error("verifier-failure");
+  }
   if (forRetention) {
     confirmations.set(receipt, {
       ...trusted,
@@ -567,6 +579,7 @@ export async function withRecordingAttempt<T>(
     confirm: (note: Uint8Array, forRetention?: boolean) => Promise<Recording>,
     active: () => void,
   ) => Promise<T>,
+  activeSchedule?: ActiveSchedule,
 ): Promise<T> {
   const trusted = { definition: pins?.definition, election: pins?.election };
   if (!digest(trusted.definition) || !digest(trusted.election)) throw Error("invalid-pin");
@@ -590,7 +603,7 @@ export async function withRecordingAttempt<T>(
         r["revision"] !== revision
       )
         throw Error("verifier-failure");
-      const receipt = readRecording(r, trusted, input, forRetention);
+      const receipt = await readRecording(r, trusted, input, forRetention, activeSchedule);
       finished = true;
       return receipt;
     }
@@ -700,6 +713,42 @@ async function scheduleStep(
     bytes: operatorBytes(reply[field], note ? limit : 318),
   };
 }
+export interface ActiveSchedule extends Head {
+  history: Buffer;
+  opens: number;
+  oldCloses: number;
+  closes: number;
+}
+
+/** Check that this exact admission still follows the single installed extension. */
+export async function activeHead(
+  pins: Pins,
+  active: ActiveSchedule,
+  history: Buffer,
+): Promise<Head> {
+  const [link, review] = await Promise.all([
+    verifyAdmissionPrefix(pins, active.history, history),
+    run(pins, "review-schedule", history),
+  ]);
+  const extensions = review["extensions"];
+  const extension =
+    Array.isArray(extensions) && extensions.length === 1 ? (extensions[0] as unknown) : undefined;
+  if (
+    !isFields(extension) ||
+    extension["position"] !== active.size - 1 ||
+    extension["closes"] !== active.closes ||
+    extension["oldCloses"] !== active.oldCloses ||
+    extension["opens"] !== active.opens ||
+    review["size"] !== link.size ||
+    review["root"] !== link.root ||
+    (link.size === active.size && !active.history.equals(history)) ||
+    link.prior.size !== active.size ||
+    link.prior.root !== active.root
+  )
+    throw Error("schedule-mismatch");
+  return { size: link.size, root: link.root };
+}
+
 export async function proposeSchedule(
   pins: Pins,
   prior: Buffer,
@@ -742,12 +791,13 @@ export function checkReserved(
   credential: Buffer,
   note: Buffer,
   forRetention = false,
+  active?: ActiveSchedule,
 ): Promise<Recording | Reissued | Scheduled> {
   if (credential.length && isSchedulePayload(payload))
     return checkSchedule(pins, prior, payload, credential, note);
   return credential.length
-    ? checkReissue(pins, prior, payload, credential, note)
-    : checkRecording(pins, prior, payload, note, forRetention);
+    ? checkReissue(pins, prior, payload, credential, note, active)
+    : checkRecording(pins, prior, payload, note, forRetention, active);
 }
 
 export async function proposeReissue(
@@ -769,6 +819,7 @@ export async function checkReissue(
   body: Buffer,
   credential: Buffer,
   note: Buffer,
+  active?: ActiveSchedule,
 ): Promise<Reissued> {
   if (!note.length || note.length > 1048576) throw Error("limits.exceeded");
   const r = await run(
@@ -777,8 +828,13 @@ export async function checkReissue(
     Buffer.concat([...reissueInput(history, body, credential), note]),
   );
   const result = change(r, "reissued");
-  confirmedHead(r, result);
-  return { ...result, history: operatorBytes(r["history"], limit) };
+  const historyBytes = operatorBytes(r["history"], limit);
+  if (active) {
+    const checked = await activeHead(pins, active, historyBytes);
+    if (checked.root !== result.root || checked.size !== result.position + 1)
+      throw Error("verifier-failure");
+  } else confirmedHead(r, result);
+  return { ...result, history: historyBytes };
 }
 
 export function setupReport(

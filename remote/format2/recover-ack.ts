@@ -5,6 +5,8 @@ import { checkCustodyId, witnessWinner, type CustodyBinding } from "./custody-di
 import type { Persistence, Snapshot, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
+  activeHead,
+  type ActiveSchedule,
   checkReserved,
   verifiedWindowHead,
   verifyAdmissionPrefix,
@@ -47,6 +49,7 @@ export async function recoverAcknowledgment(
   binding: CustodyBinding,
   prefix: PrefixStore,
   expected: CustodyState,
+  installed?: ActiveSchedule,
 ): Promise<void> {
   const pins = { ...trusted };
   const { writer, authority } = binding;
@@ -139,7 +142,14 @@ export async function recoverAcknowledgment(
 
   // Rebuild the *exact* witnessed bytes from the independent request. A
   // matching size or root alone cannot establish which slot was committed.
-  const verified = await verifiedWindowHead(pins, before.history);
+  if (installed) {
+    if (!prefix.pinInstallation) throw Error("stale-prefix");
+    prefix.pinInstallation(installed);
+    await prefix.state();
+  }
+  const verified = installed
+    ? { ...(await activeHead(pins, installed, before.history)), window: installed }
+    : await verifiedWindowHead(pins, before.history);
   requireMatch(same(verified, before));
   if (verified.window ? high === undefined || high < verified.window.opens : high !== undefined)
     throw Error("stale-prefix");
@@ -148,7 +158,15 @@ export async function recoverAcknowledgment(
     const link = await verifyAdmissionPrefix(pins, first.history, before.history);
     requireMatch(same(link.prior, first) && same(link, before));
   }
-  const result = await checkReserved(pins, before.history, payload, credential, note);
+  const result = await checkReserved(
+    pins,
+    before.history,
+    payload,
+    credential,
+    note,
+    false,
+    installed,
+  );
   requireMatch(
     result.position === position &&
       result.root === after.root &&

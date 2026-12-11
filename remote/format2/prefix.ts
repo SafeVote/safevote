@@ -12,6 +12,7 @@ import {
   takeRecordingLink,
   verifyAdmissionPrefix,
   verifiedWindowHead,
+  type ActiveSchedule,
   type Head,
   type Pins,
 } from "./recording.ts";
@@ -20,6 +21,8 @@ type Prefix = Head & { history: Buffer };
 type Stored = Prefix & { stored: Uint8Array };
 type Tip = Stored & { frozen: boolean; previous: Stored | undefined };
 export interface PrefixStore {
+  pinInstallation?(expected: ActiveSchedule): void;
+  activeInstallation?(): ActiveSchedule | undefined;
   read(): Promise<Prefix>;
   state(): Promise<Prefix & { frozen: boolean }>;
   /** Recheck all rows of the original stopped open copy in order. */
@@ -311,6 +314,7 @@ async function connect(
     // transaction held while Lean runs. The last observed tip must survive.
     let cached: Tip | undefined;
     let verifiedVersion: number | undefined;
+    let installed: ActiveSchedule | undefined;
     async function tip(): Promise<Tip> {
       for (;;) {
         const start = revision();
@@ -319,6 +323,8 @@ async function connect(
         if (!fits.get(storageLimit)) throw Error("invalid-prefix");
         let prior: Tip | undefined;
         let found = !known;
+        const required = installed;
+        let foundInstallation = !required;
         for (;;) {
           const row = next.get(
             trusted.definition,
@@ -350,6 +356,8 @@ async function connect(
           if (!same(checked, row)) throw Error("invalid-prefix");
           if (mode === "snapshot" && options.visit)
             await options.visit({ size: row.size, root: row.root, history: Buffer.from(history) });
+          if (required && same(required, row) && required.history.equals(history))
+            foundInstallation = true;
           if (known && same(known, row) && known.history.equals(history)) found = true;
           prior = {
             size: row.size,
@@ -365,10 +373,11 @@ async function connect(
         // snapshot so a concurrent freeze cannot look like corruption.
         db.exec("BEGIN");
         try {
-          if (start !== revision() || cached !== known) {
+          if (start !== revision() || cached !== known || installed !== required) {
             if (mode === "live") throw Error("stale-prefix");
             continue;
           }
+          if (!foundInstallation) throw Error("stale-prefix");
           if (!found || !prior) throw Error("invalid-prefix");
           checkClock();
           const frozen = schema.get()?.user_version === format + 2;
@@ -413,6 +422,20 @@ async function connect(
 
     return {
       ...(scheduled && { retainClock }),
+      pinInstallation(expected) {
+        if (!installed) {
+          installed = {
+            ...expected,
+            history: Buffer.from(expected.history),
+          };
+          verifiedVersion = undefined;
+        } else if (!exact(installed, expected)) throw Error("stale-prefix");
+      },
+      activeInstallation() {
+        if (!installed) return undefined;
+        if (!cached || verifiedVersion !== revision()) throw Error("stale-prefix");
+        return { ...installed, history: Buffer.from(installed.history) };
+      },
       async read() {
         const { size, root, history } = await tip();
         return { size, root, history: Buffer.from(history) };

@@ -230,7 +230,15 @@ function admission(
         const note = await plan.finish(saved.signatures);
         if (expected.winner) {
           match(expected.winner.note.equals(note));
-          const result = await checkReserved(pins, history, payload, credential, note);
+          const result = await checkReserved(
+            pins,
+            history,
+            payload,
+            credential,
+            note,
+            false,
+            prefix.activeInstallation?.(),
+          );
           match(
             result.position === position &&
               sameWinner(

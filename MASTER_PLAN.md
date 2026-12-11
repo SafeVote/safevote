@@ -82,7 +82,7 @@ Work in this order when goals compete.
 
 **Amendment boundaries.** Fourteen [signed replay cases](tests/test_amended_close.ts) cover the settled lock, voting close and canvass close rules. An election-ID change between closes yields `amend.field`; after canvass it yields `close.order`. [AMEND-04](docs/open-work.md#amend-04) still depends on the remaining jurisdiction-specific timing decisions.
 
-**Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. SQLite and PostgreSQL can install the witnessed successor and recover its exact result after a restart. The hosted poll still needs authority to use the effective window, amended closing records and delivery of the revised hours to voters.
+**Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. Both stores install the witnessed successor, require separate operator activation and apply the verified closing second to new admissions. Restart tests cover retained signatures and lost acknowledgments. CORE-05 has one remaining walkthrough to show the original and revised hours before the voter signs.
 
 **Reservation at closing.** [CORE-04](docs/open-work.md#core-04) records which clock governs the preview and what the public signatures show. SQLite and PostgreSQL both completed a reservation made before the cutoff and refused a new submission after it.
 

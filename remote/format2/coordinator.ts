@@ -20,6 +20,8 @@ import type { PrefixStore } from "./prefix.ts";
 import { custodyRetention, type CustodyRetention } from "./retained-store.ts";
 import {
   checkReserved,
+  activeHead,
+  type ActiveSchedule,
   schedulePayload,
   isSchedulePayload,
   proposeReserved,
@@ -132,10 +134,11 @@ export function recordingStore(
   db: Persistence,
   scheduled: boolean,
   custody?: CustodyBinding,
+  installed?: ActiveSchedule,
 ): RecordingStore {
   const pins = { ...trusted };
   const dispatch = custody === undefined ? undefined : custodyDispatch(pins, custody);
-  return openView(pins, db, scheduled, undefined, dispatch);
+  return openView(pins, db, scheduled, undefined, dispatch, undefined, undefined, installed);
 }
 
 function openView(
@@ -146,7 +149,12 @@ function openView(
   custody?: CustodyDispatch,
   prefix?: PrefixStore,
   checkRetained?: (expected: Head) => Promise<VerifiedSnapshot>,
+  installed?: ActiveSchedule,
 ): RecordingStore {
+  if (installed && prefix) {
+    if (!prefix.pinInstallation) throw Error("stale-prefix");
+    prefix.pinInstallation(installed);
+  }
   const clocked: Persistence = retainClock
     ? {
         atomic: (fn) => primary.atomic(fn, retainClock),
@@ -154,7 +162,17 @@ function openView(
       }
     : primary;
   const clockReady = !scheduled || !!retainClock;
-  const db = custody ? custody.protect(clocked, clockReady) : clocked;
+  const guarded = custody ? custody.protect(clocked, clockReady) : clocked;
+  const db: Persistence = installed
+    ? {
+        atomic: async (fn) => {
+          if (!prefix) throw Error("stale-prefix");
+          await prefix.state();
+          return guarded.atomic(fn);
+        },
+        close: () => guarded.close(),
+      }
+    : guarded;
   const pins = { ...trusted };
   // Keep one private snapshot so a proposal following head() need not
   // authenticate the same schedule twice. A different history, including
@@ -163,7 +181,9 @@ function openView(
   async function checkedHistory(row: Snapshot): Promise<Buffer> {
     const history = Buffer.from(row.history);
     if (!verified || !verified.history.equals(history)) {
-      const { size, root } = await verifiedWindowHead(pins, history);
+      const { size, root } = installed
+        ? await activeHead(pins, installed, history)
+        : await verifiedWindowHead(pins, history);
       verified = { size, root, history: Buffer.from(history) };
     }
     if (!same(verified, row)) throw Error("damaged-history");
@@ -171,6 +191,10 @@ function openView(
   }
   async function readState() {
     if (custody && !clockReady) throw Error("custody-unsupported");
+    if (installed) {
+      if (!prefix) throw Error("stale-prefix");
+      await prefix.state();
+    }
     const { row: latest, frozen } = custody
       ? await custody.inspect(clocked, prefix)
       : await db.atomic(async (tx) => {
@@ -228,6 +252,8 @@ function openView(
       Buffer.from(row.payload),
       Buffer.from(row.credential),
       Buffer.from(row.note),
+      false,
+      installed && row.position >= installed.size ? installed : undefined,
     );
     if (
       result.position !== row.position ||
@@ -289,7 +315,7 @@ function openView(
         // The stream can fail during the asynchronous snapshot reads.
         // Once reserve starts, let the transaction finish its custody writes.
         active?.();
-        if (schedule) {
+        if (schedule || installed) {
           if (!prefix?.confirmOpen) throw Error("custody-unsupported");
           prefix.confirmOpen({ ...row, history: Buffer.from(row.history) });
         }
@@ -325,6 +351,7 @@ function openView(
               prepared ? prepared.witness : witness,
             );
           },
+          installed,
         );
       } finally {
         await prepared?.close();
@@ -339,7 +366,7 @@ function openView(
     if (schedule) await confirmSchedulePrefix();
     const standalone = await proposeReserved(pins, history, payload, credential);
     return complete(standalone, (note) =>
-      checkReserved(pins, history, payload, credential, note, forRetention),
+      checkReserved(pins, history, payload, credential, note, forRetention, installed),
     );
 
     async function complete(
@@ -545,11 +572,11 @@ function openView(
     ...(custody &&
       custodyRetention((copy, clock, check) => {
         if (retainClock) throw Error("already-retained");
-        return openView(pins, primary, scheduled, clock, custody, copy, check);
+        return openView(pins, primary, scheduled, clock, custody, copy, check, installed);
       })),
     withClock(retain) {
       if (!scheduled) return this;
-      if (retainClock) throw Error("already-retained");
+      if (retainClock || installed) throw Error("already-retained");
       return openView(pins, primary, true, retain, custody);
     },
     ...(custody &&

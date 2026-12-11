@@ -15,6 +15,13 @@ CREATE TABLE sv_format2.election (
   -- Only the signed manual rehearsal has no wall-clock interval.
   opens bigint,
   closes bigint,
+  -- These two fields are set only by the existing migration owner, after a
+  -- stopped cross-store verification. No writer function can set either.
+  activation_size integer,
+  activation_digest text COLLATE "C",
+  CHECK ((activation_size IS NULL AND activation_digest IS NULL) OR
+         (activation_size IS NOT NULL AND activation_digest IS NOT NULL AND custody <> 'ordinary' AND
+          activation_size BETWEEN 2 AND 256 AND activation_digest ~ '^[0-9a-f]{64}$')),
   high bigint NOT NULL DEFAULT 0 CHECK (high BETWEEN 0 AND 9007199254740991),
   CHECK ((opens IS NULL AND closes IS NULL AND high=0) OR
          (opens IS NOT NULL AND closes IS NOT NULL AND

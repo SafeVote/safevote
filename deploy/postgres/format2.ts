@@ -13,6 +13,9 @@ import {
   checkCustodyId,
   checkCustodyStartup,
   checkGuardedTip,
+  authorizeWindow,
+  readInstallation,
+  type ActivationPin,
   initialCustodyId,
   type CustodyBinding,
 } from "../../remote/format2/custody-dispatch.ts";
@@ -32,6 +35,8 @@ import type {
   Transaction,
 } from "../../remote/format2/persistence.ts";
 import {
+  activeHead,
+  type ActiveSchedule,
   clockDecision,
   verifiedWindowHead,
   type Head,
@@ -433,19 +438,97 @@ async function checkRecoveryRows(client: PoolClient, pins: Pins, writer: string,
   if (result.rowCount !== 1) throw Error("custody-mismatch");
 }
 
+function pgActivation(row: Row): ActivationPin | undefined {
+  const size = row["activation_size"],
+    hash = row["activation_digest"];
+  if (size == null && hash == null) return undefined;
+  if (typeof size !== "number" || typeof hash !== "string") throw Error("schedule-mismatch");
+  return { size, digest: hash };
+}
+
+/** The schema owner operates a separate stopped process. The writer receives
+ * no additional SQL privilege and cannot call this with its own connection.
+ * Keep the tenant row locked through the independent clock/prefix checks. */
+export async function activatePostgresWindow(
+  owner: Pool,
+  trusted: Pins,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  expected: ActivationPin,
+): Promise<void> {
+  const pin = { ...expected },
+    pins = { ...trusted },
+    binding = { ...custody },
+    scope = [binding.writer, pins.definition, pins.election];
+  await transaction(owner, async (client) => {
+    const role = await client.query(
+      "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='sv_format2' AND pg_catalog.pg_get_userbyid(nspowner)=session_user AND current_user=session_user AND session_user<>$1",
+      [binding.writer],
+    );
+    if (role.rowCount !== 1) throw Error("activation-authority");
+    const tenant = "tenant=$1 AND definition=$2 AND code=$3";
+    const query = async (sql: string, ...args: (string | number)[]) =>
+      (await client.query<Row>(sql, [...scope, ...args])).rows[0];
+    const locked = await query("SELECT * FROM sv_format2.election WHERE " + tenant + " FOR UPDATE");
+    if (!locked) throw Error("wrong-election");
+    checkCustodyId(locked["custody"], binding);
+    const marker = pgActivation(locked);
+    if (marker && (marker.size !== pin.size || marker.digest !== pin.digest))
+      throw Error("schedule-mismatch");
+    const history = "SELECT size,root,history FROM sv_format2.history WHERE " + tenant;
+    const slots = "SELECT position,payload,credential,note FROM sv_format2.slots WHERE " + tenant;
+    const tx = {
+      async latest() {
+        const r = await query(history + " ORDER BY size DESC LIMIT 1");
+        if (!r) throw Error("missing-history");
+        return snapshot(r);
+      },
+      async at(n: number) {
+        const r = await query(history + " AND size=$4", n);
+        return r && snapshot(r);
+      },
+      async pending() {
+        return slot(await query(slots + " AND note IS NULL"));
+      },
+      async frozen() {
+        const r = await query("SELECT size,root FROM sv_format2.frozen WHERE " + tenant);
+        return r && head(r);
+      },
+      async slotAt(n: number) {
+        return slot(await query(slots + " AND position=$4", n));
+      },
+    };
+    const active = await authorizeWindow(pins, binding, prefix, tx, second(locked["high"]), pin);
+    checkWindow(locked, { opens: active.opens, closes: marker ? active.closes : active.oldCloses });
+    if (!marker) {
+      const result = await client.query(
+        "UPDATE sv_format2.election SET closes=$4, activation_size=$5,activation_digest=$6 WHERE " +
+          tenant +
+          " AND activation_size IS NULL AND activation_digest IS NULL",
+        [...scope, active.closes, pin.size, pin.digest],
+      );
+      if (result.rowCount !== 1) throw Error("schedule-mismatch");
+    }
+  });
+}
 function postgres(
   pool: Pool,
   pins: Pins,
   window: Schedule,
   binding?: PostgresCustody,
   recovery = false,
+  activePin?: ActivationPin,
 ): Persistence {
   let closed = false;
   return {
     async atomic(fn, retainClock) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
-        const prior = checkWindow(await lockElection(client, pins, binding), window);
+        const locked = await lockElection(client, pins, binding);
+        const fresh = pgActivation(locked);
+        if (fresh?.size !== activePin?.size || fresh?.digest !== activePin?.digest)
+          throw Error("schedule-mismatch");
+        const prior = checkWindow(locked, window);
         if (recovery) {
           if (!binding) throw Error("custody-mismatch");
           if (window && prior < window.opens) throw Error("stale-prefix");
@@ -512,11 +595,19 @@ export async function recoverPostgresAcknowledgment(
   const prior = copyCustody(expected);
   const id = binding.authority?.id;
   checkCustodyId(id, binding);
-  const { window } = await verifiedWindowHead(pins, (await prefix.read()).history);
+  const activation = await transaction(pool, async (client) => {
+    const locked = await lockElection(client, pins, binding);
+    const marker = pgActivation(locked);
+    const installed =
+      marker && (await readInstallation(pins, operations(client, pins, null, binding), marker));
+    return { marker, installed };
+  });
+  const window =
+    activation.installed ?? (await verifiedWindowHead(pins, (await prefix.read()).history)).window;
   checkCustodyId(id, binding);
-  const primary = postgres(pool, pins, window, binding, true);
+  const primary = postgres(pool, pins, window, binding, true, activation.marker);
   try {
-    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+    await recoverAcknowledgment(primary, pins, binding, prefix, prior, activation.installed);
   } finally {
     primary.close();
   }
@@ -533,6 +624,8 @@ export async function openPostgresRecordingStore(
   const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };
   let window: Schedule;
+  let marker: ActivationPin | undefined;
+  let installed: ActiveSchedule | undefined;
   if (initial !== undefined) {
     if (initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
     const history = Buffer.from(initial);
@@ -558,7 +651,7 @@ export async function openPostgresRecordingStore(
     });
   } else {
     const first = await transaction(pool, async (client) => {
-      await lockElection(client, pins, binding);
+      marker = pgActivation(await lockElection(client, pins, binding));
       const { rows } = await client.query<Row>(
         `SELECT size,root,history FROM sv_format2.history
          WHERE tenant=session_user AND definition=$1 AND code=$2 ORDER BY size LIMIT 1`,
@@ -571,16 +664,41 @@ export async function openPostgresRecordingStore(
     if (verified.size !== first.size || verified.root !== first.root)
       throw Error("damaged-history");
     window = verified.window;
+    if (marker) {
+      if (!binding) throw Error("custody-mismatch");
+      const fixed = marker;
+      installed = await transaction(pool, async (client) => {
+        const locked = await lockElection(client, pins, binding);
+        const fresh = pgActivation(locked);
+        if (fresh?.digest !== fixed.digest || fresh.size !== fixed.size)
+          throw Error("schedule-mismatch");
+        const result = await readInstallation(
+          pins,
+          operations(client, pins, verified.window, binding),
+          fixed,
+        );
+        if (result.opens !== verified.window?.opens || result.oldCloses !== verified.window.closes)
+          throw Error("schedule-mismatch");
+        checkWindow(locked, { opens: result.opens, closes: result.closes });
+        return result;
+      });
+      window = { opens: installed.opens, closes: installed.closes };
+    }
   }
-  const primary = postgres(pool, pins, window, binding);
-  const store = recordingStore(pins, primary, window !== null, binding);
+  const primary = postgres(pool, pins, window, binding, false, marker);
+  const store = recordingStore(pins, primary, window !== null, binding, installed);
   if (initial === undefined) {
     // Only this startup read may precede attaching the retained clock.
     // Check the full custody state under the same lock as the history read.
     if (binding) {
       await primary.atomic(async (tx) => {
         await checkCustodyStartup(pins, tx, binding);
-        await checkGuardedTip(pins, tx, await tx.latest(), binding);
+        const tip = await tx.latest();
+        if (installed) {
+          const verified = await activeHead(pins, installed, Buffer.from(tip.history));
+          if (verified.size !== tip.size || verified.root !== tip.root)
+            throw Error("schedule-mismatch");
+        } else await checkGuardedTip(pins, tx, tip, binding);
       });
     } else await store.head();
   }

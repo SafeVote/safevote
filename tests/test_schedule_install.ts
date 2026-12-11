@@ -1,17 +1,22 @@
 // The two prepared signatures come from a real, freshly signed checkpoint.
 // The durable per-key signer must request exactly those signed messages.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAdmissionSigner, checkAdmissionSigner } from "../remote/format2/admission-signer.ts";
-import type { CustodyBinding } from "../remote/format2/custody-dispatch.ts";
+import type { ActivationPin, CustodyBinding } from "../remote/format2/custody-dispatch.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
-import { openRecordingStore } from "../remote/format2/store.ts";
+import {
+  activateSQLiteWindow,
+  openRecordingStore,
+  recoverSQLiteAcknowledgment,
+} from "../remote/format2/store.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
-import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
-import { openPrefix } from "../remote/format2/prefix.ts";
+import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
+import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import {
   frame,
   operatorField,
@@ -32,7 +37,7 @@ const fields = parseDefinitionLines(
     maxBuffer: 8 << 20,
   }),
 );
-const { pin, election, prefixes } = amendedFixture(fields);
+const { pin, election, prefixes, view } = amendedFixture(fields);
 const pins = { definition: pin, election };
 const before = item(prefixes, 0);
 const after = item(prefixes, 1);
@@ -42,7 +47,8 @@ const body = item(fields, 39),
   payload = schedulePayload(body),
   note = item(fields, 44);
 const proposed = await proposeSchedule(pins, before, payload, def);
-const { text, lines } = readNote(note);
+let currentNote = readNote(note);
+const { text } = currentNote;
 assert.deepEqual(proposed.checkpoint, Buffer.from(text));
 assert.deepEqual((await checkSchedule(pins, before, payload, def, note)).history, after);
 await assert.rejects(checkSchedule(pins, before, payload, def, item(fields, 43)));
@@ -65,15 +71,17 @@ let keysEnabled = true;
 let interruptBeforeGrant = false;
 let interruptRetention = false;
 function key(index: number, publicKey: Buffer) {
-  const line = item(lines, index);
-  const bytes = Buffer.from(line.signature);
   return {
     publicKey,
     async sign(message: Uint8Array) {
       assert(keysEnabled);
+      const line = item(currentNote.lines, index),
+        bytes = Buffer.from(line.signature);
       assert.deepEqual(
         Buffer.from(message),
-        Buffer.from(signedMessage("subtree/v1", line.name, Number(bytes.readBigUInt64BE()), text)),
+        Buffer.from(
+          signedMessage("subtree/v1", line.name, Number(bytes.readBigUInt64BE()), currentNote.text),
+        ),
       );
       calls.push(line.name);
       return bytes.subarray(8);
@@ -87,7 +95,7 @@ const keys = await checkedCheckpointKeys(pins, before, {
   witness: key(1, witnessKey),
   now() {
     if (interruptBeforeGrant) throw Error("interrupted");
-    return Number(Buffer.from(item(lines, 0).signature).readBigUInt64BE());
+    return Number(Buffer.from(item(currentNote.lines, 0).signature).readBigUInt64BE());
   },
 });
 const folder = mkdtempSync(join(tmpdir(), "sv-schedule-install-"));
@@ -98,11 +106,24 @@ let setTime = async (n: number) => {
 };
 let create = (history: Buffer | undefined, binding: CustodyBinding): Promise<RecordingStore> =>
   openRecordingStore(join(folder, "record.sqlite"), pins, history, () => seconds, binding);
+let activate = (binding: CustodyBinding, prefix: PrefixStore, marker: ActivationPin) =>
+  activateSQLiteWindow(join(folder, "record.sqlite"), pins, binding, prefix, marker);
+let recover = (
+  binding: CustodyBinding,
+  prefix: PrefixStore,
+  prior: ReturnType<SQLiteCustody["snapshot"]>,
+) => recoverSQLiteAcknowledgment(join(folder, "record.sqlite"), pins, binding, prefix, prior);
+let loseWinner = false;
+let loseAck = false;
 let finish = async () => {};
 if (process.argv[2]) {
   const { install, connect } = await import("../deploy/postgres/transfer-fixture.ts");
-  const { grantFormat2, openPostgresRecordingStore } =
-    await import("../deploy/postgres/format2.ts");
+  const {
+    activatePostgresWindow,
+    grantFormat2,
+    openPostgresRecordingStore,
+    recoverPostgresAcknowledgment,
+  } = await import("../deploy/postgres/format2.ts");
   const owner = connect("sv_owner"),
     pool = connect(writer);
   await install(owner);
@@ -113,19 +134,40 @@ if (process.argv[2]) {
       SET search_path=pg_catalog,pg_temp AS $$ SELECT seconds FROM sv_format2.test_clock $$`);
   await grantFormat2(owner, writer, "guarded");
   create = (history, binding) => openPostgresRecordingStore(pool, pins, history, binding);
+  recover = (binding, prefix, prior) =>
+    recoverPostgresAcknowledgment(pool, pins, binding, prefix, prior);
   setTime = async (n) => {
     await owner.query("UPDATE sv_format2.test_clock SET seconds=$1", [n]);
+  };
+  activate = async (binding, prefix, marker) => {
+    await assert.rejects(activatePostgresWindow(pool, pins, binding, prefix, marker), {
+      message: "activation-authority",
+    });
+    await assert.rejects(
+      pool.query("UPDATE sv_format2.election SET closes=251"),
+      /permission denied/,
+    );
+    await activatePostgresWindow(owner, pins, binding, prefix, marker);
   };
   finish = async () => {
     await Promise.all([owner.end(), pool.end()]);
   };
 }
 async function open(initial?: Buffer) {
-  const authority = openSqliteCustody(
+  const custody = openSqliteCustody(
     join(folder, "custody.sqlite"),
     pins,
     initial ? { writer, head } : undefined,
   );
+  const authority: SQLiteCustody = {
+    ...custody,
+    change(prior, action) {
+      if (loseAck && action.kind === "acknowledge") throw Error("ack-outage");
+      const state = custody.change(prior, action);
+      if (loseWinner && action.kind === "retain") throw Error("winner-reply-lost");
+      return state;
+    },
+  };
   const journal = await openPrefix(join(folder, "prefix.sqlite"), pins, initial);
   const prefix = {
     ...journal,
@@ -209,11 +251,95 @@ try {
     await assert.rejects(poll.store.head(), { message: "class.unsupported" });
     assert.equal(poll.authority.snapshot().serial, serial);
     assert.deepEqual(calls, [origin, name]);
+    const marker = { size: 9, digest: hash("sha256", after) };
+    const binding = { writer, authority: poll.authority };
+    await assert.rejects(activate(binding, poll.prefix, { ...marker, digest: "00".repeat(32) }), {
+      message: "schedule-mismatch",
+    });
+    const older = await openPrefix(join(folder, "unadvanced.sqlite"), pins, before);
+    try {
+      await assert.rejects(activate(binding, older, marker), { message: "stale-prefix" });
+    } finally {
+      older.close();
+    }
+    await activate(binding, poll.prefix, marker);
+    const restored = await openPrefix(join(folder, "unadvanced.sqlite"), pins);
+    const stale = withRetention(await create(undefined, binding), pins, restored);
+    try {
+      await assert.rejects(stale.head(), { message: "stale-prefix" });
+    } finally {
+      stale.close();
+      restored.close();
+    }
+    await activate(binding, poll.prefix, marker);
+    await assert.rejects(poll.store.head(), { message: "schedule-mismatch" });
+  } finally {
+    poll.close();
+  }
+  poll = await open();
+  try {
+    keysEnabled = true;
+    currentNote = readNote(item(fields, 45));
+    const installed = await poll.store.head();
+    assert.deepEqual(installed.history, after);
+    const [header, credential, parts] = item(view.ballots, 1),
+      n = Buffer.alloc(4);
+    n.writeUInt32BE(parts.length);
+    const ballot = Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(item(view.rules.entries, 9)),
+      frame(header),
+      frame(credential),
+      n,
+      ...parts.map((p) => frame(p)),
+    ]);
+    await setTime(225);
+    loseWinner = true;
+    await assert.rejects(poll.store.record(installed, ballot, poll.sign), {
+      message: "winner-reply-lost",
+    });
+    const prior = poll.authority.snapshot();
+    assert.equal(prior.signer?.revision, 5);
+    assert(prior.winner);
+    assert.deepEqual((await poll.prefix.read()).history, after);
+    poll.close();
+    keysEnabled = false;
+    loseWinner = false;
+    poll = await open();
+    loseAck = true;
+    await assert.rejects(poll.store.record(installed, ballot, poll.sign), {
+      message: "ack-outage",
+    });
+    loseAck = false;
+    const binding = { authority: poll.authority, writer };
+    await recover(binding, poll.prefix, prior);
+    await recover(binding, poll.prefix, prior);
+    assert.deepEqual(
+      (await poll.store.record(installed, ballot, poll.sign)).history,
+      item(prefixes, 2),
+    );
+    assert.deepEqual(calls, [origin, name, origin, name]);
+  } finally {
+    poll.close();
+  }
+  poll = await open();
+  try {
+    const latest = await poll.store.head();
+    assert.deepEqual(latest.history, item(prefixes, 2));
+    await setTime(250);
+    await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
+      message: "outside-window",
+    });
+    await setTime(249);
+    await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
+      message: "outside-window",
+    });
+    assert.deepEqual(calls, [origin, name, origin, name]);
   } finally {
     poll.close();
   }
   console.log(
-    "Installed the signed closing extension from its timely reservation after restart; exact retry used no keys.",
+    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and refused 250 and clock rollback after reopening.",
   );
 } finally {
   await finish();

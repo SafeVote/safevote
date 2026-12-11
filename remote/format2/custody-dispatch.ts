@@ -14,6 +14,7 @@ import type {
 import {
   isSchedulePayload,
   checkSchedule,
+  type ActiveSchedule,
   verifyAdmissionPrefix,
   verifiedWindowHead,
   type Head,
@@ -179,8 +180,108 @@ export async function checkCustodyStartup(
   checkCustodyId(id, binding);
 }
 
-/** A completed amendment may reopen for its exact operator retry. Generic
- * intake/freeze still verify their own active window before any new work. */
+export interface ActivationPin {
+  size: number;
+  digest: string;
+}
+/** Reconstruct the exact authored and witnessed event from its two physical
+ * inputs. A later ordinary append can replace custody's last winner. */
+export async function readInstallation(
+  pins: Pins,
+  tx: Pick<Transaction, "at" | "slotAt">,
+  marker: ActivationPin,
+): Promise<ActiveSchedule> {
+  if (
+    !Number.isSafeInteger(marker.size) ||
+    marker.size < 2 ||
+    marker.size > 256 ||
+    !/^[0-9a-f]{64}$/.test(marker.digest)
+  )
+    throw Error("schedule-mismatch");
+  const slot = await tx.slotAt?.(marker.size - 1);
+  const before = await tx.at(marker.size - 1),
+    after = await tx.at(marker.size);
+  if (
+    !slot?.note ||
+    !before ||
+    !after ||
+    !isSchedulePayload(Buffer.from(slot.payload)) ||
+    digest(after) !== marker.digest ||
+    slot.position !== before.size ||
+    after.size !== marker.size
+  )
+    throw Error("schedule-mismatch");
+  const prior = await verifiedWindowHead(pins, Buffer.from(before.history));
+  const result = await checkSchedule(
+    pins,
+    Buffer.from(before.history),
+    Buffer.from(slot.payload),
+    Buffer.from(slot.credential),
+    Buffer.from(slot.note),
+  );
+  if (
+    !same(before, prior) ||
+    result.position !== before.size ||
+    result.root !== after.root ||
+    !result.history.equals(after.history)
+  )
+    throw Error("schedule-mismatch");
+  return {
+    size: after.size,
+    root: result.root,
+    history: result.history,
+    opens: result.opens,
+    oldCloses: result.oldCloses,
+    closes: result.closes,
+  };
+}
+
+/** Called with the primary election locked by the stopped activation operation.
+ * The caller writes only the verified interval, keeping the clock floor intact. */
+export async function authorizeWindow(
+  pins: Pins,
+  binding: CustodyBinding,
+  prefix: PrefixStore,
+  tx: Pick<Transaction, "at" | "slotAt" | "latest" | "pending" | "frozen">,
+  high: number,
+  marker: ActivationPin,
+): Promise<ActiveSchedule> {
+  const id = binding.authority.id;
+  checkCustodyId(id, binding);
+  const snapshot = binding.authority.snapshot();
+  const installed = await readInstallation(pins, tx, marker);
+  const prior = await tx.at(marker.size - 1),
+    slot = await tx.slotAt?.(marker.size - 1);
+  const checked = await tx.latest();
+  if (
+    !prior ||
+    !slot?.note ||
+    (await tx.pending()) ||
+    (await tx.frozen()) ||
+    !exact(installed, checked) ||
+    snapshot.freeze !== "open" ||
+    !snapshot.winner ||
+    !sameWinner(snapshot.winner, witnessWinner(prior, slot.note, installed)) ||
+    !Number.isSafeInteger(high) ||
+    high < installed.opens
+  )
+    throw Error("schedule-mismatch");
+  checkCustody(snapshot, pins, binding.writer, installed, null, false);
+  if (!(prefix.retainClock && prefix.confirmPrevious)) throw Error("stale-prefix");
+  const actual = await prefix.state();
+  if (actual.frozen || !exact(installed, actual)) throw Error("stale-prefix");
+  await prefix.retainClock(high, high, installed);
+  prefix.confirmPrevious({ ...prior, history: Buffer.from(prior.history) }, installed);
+  checkCustodyId(id, binding);
+  if (
+    binding.authority.closeBinding?.() !== null ||
+    !sameCustody(snapshot, binding.authority.snapshot())
+  )
+    throw Error("custody-mismatch");
+  return installed;
+}
+
+/** On an inactive primary, only the exact installed event may reopen for retry. */
 export async function checkGuardedTip(
   pins: Pins,
   tx: Transaction,
@@ -189,29 +290,16 @@ export async function checkGuardedTip(
 ): Promise<void> {
   const slot = await tx.slotAt?.(latest.size - 1);
   if (slot && isSchedulePayload(Buffer.from(slot.payload))) {
-    const prior = await tx.at(slot.position);
-    if (!prior || !slot.note || slot.position + 1 !== latest.size) throw Error("damaged-history");
-    const signedPrior = await verifiedWindowHead(pins, Buffer.from(prior.history));
-    const retained = binding.authority.snapshot().winner;
+    await readInstallation(pins, tx, { size: latest.size, digest: digest(latest) });
+    const prior = await tx.at(slot.position),
+      winner = binding.authority.snapshot().winner;
     if (
-      !same(prior, signedPrior) ||
-      !retained ||
-      !sameWinner(retained, witnessWinner(prior, slot.note, latest))
+      !prior ||
+      !slot.note ||
+      !winner ||
+      !sameWinner(winner, witnessWinner(prior, slot.note, latest))
     )
       throw Error("custody-mismatch");
-    const result = await checkSchedule(
-      pins,
-      Buffer.from(prior.history),
-      Buffer.from(slot.payload),
-      Buffer.from(slot.credential),
-      Buffer.from(slot.note),
-    );
-    if (
-      result.position !== prior.size ||
-      result.root !== latest.root ||
-      !result.history.equals(latest.history)
-    )
-      throw Error("damaged-history");
   } else {
     const tip = await verifiedWindowHead(pins, Buffer.from(latest.history));
     if (!same(tip, latest)) throw Error("damaged-history");

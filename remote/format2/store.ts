@@ -9,6 +9,9 @@ import {
   checkCustodyId,
   checkCustodyStartup,
   checkGuardedTip,
+  readInstallation,
+  authorizeWindow,
+  type ActivationPin,
   initialCustodyId,
   type CustodyBinding,
 } from "./custody-dispatch.ts";
@@ -27,13 +30,24 @@ import { recoverAcknowledgment } from "./recover-ack.ts";
 import { inspectPrimary } from "./sqlite-snapshot.ts";
 import type { PrefixStore } from "./prefix.ts";
 import type { CloseBinding, Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
-import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
+import {
+  activeHead,
+  type ActiveSchedule,
+  clockDecision,
+  verifiedWindowHead,
+  type Pins,
+  type Head,
+} from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
 export type { RecordingStore, Witness } from "./coordinator.ts";
 const schema = `
   CREATE TABLE election (
     id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
-    high INTEGER NOT NULL CHECK(high >= 0), custody_id TEXT NOT NULL
+    high INTEGER NOT NULL CHECK(high >= 0), custody_id TEXT NOT NULL,
+    activation_size INTEGER, activation_digest TEXT,
+    CHECK ((activation_size IS NULL AND activation_digest IS NULL) OR
+           (activation_size IS NOT NULL AND activation_digest IS NOT NULL AND custody_id!='ordinary'
+            AND activation_size BETWEEN 2 AND 256 AND length(activation_digest)=64))
   ) STRICT;
   CREATE TABLE history (
     size INTEGER PRIMARY KEY, root TEXT NOT NULL, history BLOB NOT NULL
@@ -394,6 +408,66 @@ function sqlite(
   };
 }
 
+function sqliteActivation(db: DatabaseSync): ActivationPin | undefined {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('election') WHERE name='activation_size'").get())
+    return undefined;
+  const row = statement<{ size: number | null; digest: string | null }>(
+    db,
+    "SELECT activation_size AS size,activation_digest AS digest FROM election WHERE id=1",
+  ).get();
+  if (!row) throw Error("damaged-history");
+  if (row.size === null && row.digest === null) return undefined;
+  if (row.size === null || row.digest === null) throw Error("schedule-mismatch");
+  return { size: row.size, digest: row.digest };
+}
+
+/** Stopped, guarded SQLite rehearsal. The expected digest identifies the
+ * witnessed installed packet. Hours are derived exclusively by Lean. */
+export async function activateSQLiteWindow(
+  path: string,
+  trusted: Pins,
+  custody: CustodyBinding,
+  prefix: PrefixStore,
+  expected: ActivationPin,
+): Promise<void> {
+  const pin = { ...expected },
+    pins = { ...trusted },
+    binding = { ...custody };
+  await stoppedPrimary(path, pins, binding, binding.authority.id, async (db, guard, { high }) => {
+    if (typeof high !== "number") throw Error("damaged-history");
+    const primary = sqlite(
+      db,
+      null,
+      () => {
+        throw Error("custody-unsupported");
+      },
+      guard,
+      binding,
+    );
+    await primary.atomic(async (tx) => {
+      if (
+        !db
+          .prepare("SELECT 1 FROM pragma_table_info('election') WHERE name='activation_digest'")
+          .get()
+      )
+        throw Error("schedule-schema");
+      const marker = sqliteActivation(db);
+      if (marker && (marker.digest !== pin.digest || marker.size !== pin.size))
+        throw Error("schedule-mismatch");
+      await authorizeWindow(pins, binding, prefix, tx, high, pin);
+      if (
+        !marker &&
+        db
+          .prepare(
+            "UPDATE election SET activation_size=?,activation_digest=? WHERE id=1 AND activation_size IS NULL AND activation_digest IS NULL AND high=?",
+          )
+          .run(pin.size, pin.digest, high).changes !== 1
+      )
+        throw Error("schedule-mismatch");
+    });
+  });
+}
+
 /** Creation is explicit and exclusive. Reopening cannot silently create a
  * new election on file loss. The caller supplies both trusted pins.
  * Override nowSeconds only in tests. The signed history fixes the schedule. */
@@ -418,11 +492,9 @@ export async function openRecordingStore(
       db.exec("PRAGMA journal_mode=WAL");
       await atomic(db, async () => {
         db.exec(schema);
-        db.prepare("INSERT INTO election VALUES(1,?,?,0,?)").run(
-          pins.definition,
-          pins.election,
-          marker,
-        );
+        db.prepare(
+          "INSERT INTO election(id,definition,code,high,custody_id) VALUES(1,?,?,0,?)",
+        ).run(pins.definition, pins.election, marker);
         db.exec("INSERT INTO close_binding(id) VALUES(1)");
         db.prepare("INSERT INTO history VALUES(?,?,?)").run(first.size, first.root, history);
       });
@@ -441,14 +513,39 @@ export async function openRecordingStore(
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const primary = sqlite(db, checked.window, nowSeconds, guard, binding);
-    const result = recordingStore(pins, primary, checked.window !== null, binding);
+    const activePin = sqliteActivation(db);
+    if (activePin && !binding) throw Error("custody-mismatch");
+    let active: ActiveSchedule | undefined;
+    const originalGuard = guard.check;
+    const scopedGuard = {
+      ...guard,
+      check() {
+        originalGuard();
+        const fresh = sqliteActivation(db);
+        if (fresh?.size !== activePin?.size || fresh?.digest !== activePin?.digest)
+          throw Error("schedule-mismatch");
+      },
+    };
+    if (activePin) {
+      const original = sqlite(db, checked.window, nowSeconds, scopedGuard, binding);
+      active = await original.atomic((tx) => readInstallation(pins, tx, activePin));
+      if (checked.window?.opens !== active.opens || checked.window.closes !== active.oldCloses)
+        throw Error("schedule-mismatch");
+    }
+    const primary = sqlite(db, active ?? checked.window, nowSeconds, scopedGuard, binding);
+    const result = recordingStore(pins, primary, checked.window !== null, binding, active);
     if (binding) {
-      // A scheduled poll cannot use the coordinator until its retained clock
-      // is attached. Authenticate the tip here without exposing a raw view.
+      const installed = active;
       await primary.atomic(async (tx) => {
         await checkCustodyStartup(pins, tx, binding);
-        if (!first) await checkGuardedTip(pins, tx, await tx.latest(), binding);
+        if (!first) {
+          const tip = await tx.latest();
+          if (installed) {
+            const verified = await activeHead(pins, installed, Buffer.from(tip.history));
+            if (verified.size !== tip.size || verified.root !== tip.root)
+              throw Error("schedule-mismatch");
+          } else await checkGuardedTip(pins, tx, tip, binding);
+        }
       });
     } else if (!first) await result.head();
     return result;
@@ -488,7 +585,9 @@ export async function recoverSQLiteAcknowledgment(
       guard,
       binding,
     );
-    await recoverAcknowledgment(primary, pins, binding, prefix, prior);
+    const marker = sqliteActivation(db);
+    const installed = marker && (await primary.atomic((tx) => readInstallation(pins, tx, marker)));
+    await recoverAcknowledgment(primary, pins, binding, prefix, prior, installed);
   });
 }
 
