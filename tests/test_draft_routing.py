@@ -13,11 +13,11 @@ POINT = PROFILE + "point"
 HACL = audit["HACL"]
 
 
-def inspect(name, *calls):
+def inspect(name, *calls, extra=""):
     # Keep both wrappers in the address space even if a call was redirected.
     names = ["<import>", POWER, PRODUCT, *calls]
     body = "".join(f"  {i:x}: call {names.index(target)}\n" for i, target in enumerate(calls))
-    audit["check_body"](name, body, names)
+    audit["check_body"](name, body + extra, names)
 
 
 class DraftRoutingTests(unittest.TestCase):
@@ -73,6 +73,41 @@ class DraftRoutingTests(unittest.TestCase):
                 inspect(caller, *calls)
         with self.assertRaises(ValueError):
             inspect(PRODUCT, *audit["ROUTES"][PRODUCT], "take_result")
+
+    def test_adapter_and_library_call_forms(self):
+        # Keep every expected direct call in place. An extra indirect transfer
+        # must itself be a refusal, even in a helper with no direct callees.
+        boundaries = {
+            POWER: ["safevote_power_bytes"],
+            PRODUCT: [*audit["ROUTES"][PRODUCT]],
+            "words": ["lean_nat_big_shiftr", "lean_uint32_of_big_nat", "lean_dec_ref_cold"] * 2,
+            HACL + "mod_precomp": ["areduction", audit["KMUL"], "reduction"],
+            "reduction": [],
+        }
+        for caller, calls in boundaries.items():
+            inspect(caller, *calls)
+            for op in ("call_indirect 0, 0", "return_call_indirect 0, 0", "call_ref 1",
+                       "return_call_ref 1", "return_call 1"):
+                with self.subTest(caller=caller, op=op), self.assertRaisesRegex(
+                        ValueError, "Unexpected call form"):
+                    inspect(caller, *calls, extra=f"  ff: {op}\n")
+            for target in ("malloc", "lean_dec_ref_cold", "lean_apply_3", "lean_nat_powmod"):
+                with self.subTest(caller=caller, target=target), self.assertRaisesRegex(
+                        ValueError, "Unexpected linked calls"):
+                    inspect(caller, *calls, target)
+
+    def test_library_targets(self):
+        # Recursive/unrolled library calls may repeat. Every required target
+        # must remain and no new call edge can replace a direct multiplication.
+        targets = [audit["KSQR"], audit["KMUL"], audit["EQ"], "reduction", "areduction"]
+        inspect("exp_consttime_precomp", *targets, targets[0])
+        for calls in (targets[1:], targets + ["lean_nat_powmod"]):
+            with self.assertRaisesRegex(ValueError, "Unexpected linked calls"):
+                inspect("exp_consttime_precomp", *calls)
+        setup = ["calloc", "calloc", audit["EQ"], HACL + "add_mod", audit["INVERSE"], "malloc"]
+        inspect(HACL + "mont_ctx_init", *setup)
+        with self.assertRaisesRegex(ValueError, "Unexpected linked calls"):
+            inspect(HACL + "mont_ctx_init", *setup[:-1])
 
     def test_exponent_width(self):
         names = ["words", HACL + "mod_exp_consttime_precomp"]

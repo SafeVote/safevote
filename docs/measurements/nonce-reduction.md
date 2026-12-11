@@ -8,14 +8,18 @@ remains an open question.
 
 ## Checking the linked draft
 
-The [build check](../../wasm/check-draft-routing.py) now compares 23
+The [build check](../../wasm/check-draft-routing.py) now compares 38
 functions in the stripped draft with the expected direct calls. Rebuilding
 on 11 December 2026 with the check enabled produced the same SHA-256,
 `c815a9cc158f66c841f9301b71f513eaa4fa7ff9e74777230151e1ba71e90cdf`.
 It matched 10,422 function bodies to their ranges in the link map.
 A test copy with one ciphertext power routed to ordinary arithmetic
 still passed Wasm validation and retained both wrappers. The new check
-rejected it. [Rebuild with the map](../../wasm/README.md#build) to repeat
+rejected it. Another valid copy changed a direct call to an indirect
+one in the word conversion helper. Extending the check to 18 generated
+Lean functions, seven adapter functions and 13 HACL* helpers caught it.
+The check ends at the Lean runtime and C library boundaries.
+[Rebuild with the map](../../wasm/README.md#build) to repeat
 the inspection.
 
 The [Lean scalar proof](../assurance.md#fixed-width-integer-scalars) covers

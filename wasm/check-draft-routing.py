@@ -2,8 +2,9 @@
 
 The pinned SDK disassembles the exact bytes hashed here. The map is trusted
 build output, not an authenticated symbol table. Check its layout against
-every body before using its input symbols. This checks static call sites,
-not reachability, data flow, indirect Lean closure targets or execution time.
+every body before using its input symbols. Checked bodies must call directly.
+This does not trace into the Lean runtime or libc, resolve closure targets,
+or establish reachability, data flow or execution time.
 """
 import argparse
 from collections import Counter
@@ -95,7 +96,8 @@ def scalar(file, name):
     return f"lp_safevote___private_SafeVote_Profile_Scalar{file}_0__SafeVote_Profile_Scalar256_{name}"
 
 
-# In instruction order, with just the listed housekeeping calls omitted.
+# Only generated Lean callers may omit these runtime calls from the comparison.
+# Adapter and HACL* bodies account for every call, including allocation.
 HOUSEKEEPING = {"lean_inc_heartbeat", "lean_dec_ref_cold", "lean_free_object", "lean_alloc_object",
                 "malloc", "lean_internal_panic_out_of_memory", "l_List_reverse___redArg"}
 SUB = scalar("Sub", "subBytes")
@@ -108,6 +110,11 @@ LOOP = MAP + "SimulationScan_scan_spec__0"
 RELEASE = MAP + "ContestProof_proveFixed_spec__0"
 RESPONSES = MAP + "ContestProof_responses_spec__0"
 MARK = scalar("Mark", "markBytes")
+KMUL = "Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32"
+KSQR = "Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32"
+SQUARE = "Hacl_Bignum_Multiplication_bn_sqr_u32"
+INVERSE = "Hacl_Bignum_ModInvLimb_mod_inv_uint32"
+EQ = "FStar_UInt32_eq_mask"
 ROUTES = {
     # The column loops and the aggregate draw/proof share the same operations.
     LIFT + "buildPart": [COLUMNS + "0___redArg", COLUMNS + "1", "l_List_zipIdxTR___redArg",
@@ -130,12 +137,36 @@ ROUTES = {
     PROOF + "emit": [PROFILE + "mul", PROOF + "encodeBranch"],
     PROOF + "encodeBranch": [PRODUCT, PROFILE + "point"] * 2 + ["lean_byte_array_copy_slice"],
     RELEASE: ["lp_safevote_SafeVote_Format2_ContestProof_reveal"] * 2,
+    # The ordinary fallback belongs only to the general modulus wrapper.
+    "__wrap_lean_nat_powmod": [
+        "lean_nat_big_eq", "lean_nat_powmod", "lean_nat_big_lt", "lean_nat_log2",
+        "lean_nat_big_eq", "lean_nat_big_sub", "lean_nat_big_div", "lean_nat_big_eq",
+        "lean_dec_ref_cold", "lean_dec_ref_cold", *SETUP, "words", "words", EXP, "words", EXP,
+        "take_result"],
+    "words": ["lean_nat_big_shiftr", "lean_uint32_of_big_nat", "lean_dec_ref_cold"] * 2,
+    "take_result": ["lean_nat_shiftl", "lean_big_usize_to_nat", "lean_dec_ref_cold",
+                    "lean_big_usize_to_nat", "lean_nat_big_add", "lean_nat_big_add",
+                    "lean_dec_ref_cold", "lean_dec_ref_cold"],
     POWER: ["safevote_power_bytes"],
     "safevote_power_bytes": ["lean_nat_big_lt", *SETUP, "power_words", "take_result"],
     PRODUCT: ["lean_nat_big_lt", "lean_nat_big_lt", *SETUP, "power_words", "power_words",
               HACL + "mul", HACL + "mod_precomp", "take_result"],
     "power_words": ["words", EXP],
     EXP: ["exp_consttime_precomp"],
+    HACL + "mul": [KMUL],
+    HACL + "mod_precomp": ["areduction", KMUL, "reduction"],
+    HACL + "mont_ctx_init": ["calloc", "calloc", EQ, HACL + "add_mod", INVERSE, "malloc"],
+    # Inside the library check the direct target set, independent of how
+    # many static sites result from unrolling or recursion.
+    "exp_consttime_precomp": {KMUL, KSQR, "reduction", "areduction", EQ},
+    KMUL: {KMUL},
+    KSQR: {KSQR, SQUARE},
+    SQUARE: ["printf", "exit"],  # HACL*'s size-error path
+    INVERSE: [],
+    HACL + "add_mod": [],
+    EQ: [],
+    "reduction": [],
+    "areduction": [],
 }
 
 
@@ -151,13 +182,15 @@ def check_body(name, body, names):
             require(len(op) == 2 and op[0] == "call" and op[1].isdigit()
                     and int(op[1]) < len(names), f"Unexpected call form in {name}")
             target = names[int(op[1])]
-            if target not in HOUSEKEEPING:
+            if not (name.startswith("lp_safevote_") and target in HOUSEKEEPING):
                 calls.append(target)
             if name == "power_words" and target == EXP:
                 require(len(ops) >= 3 and ops[-3] == ["i32.const", "256"] and
                         all(o[0] == "local.get" for o in ops[-2:]), "Expected 256-bit HACL* power")
         ops.append(op)
-    require(calls == ROUTES[name], f"Unexpected linked calls in {name}: {calls}")
+    expected = ROUTES[name]
+    actual = set(calls) if isinstance(expected, set) else calls
+    require(actual == expected, f"Unexpected linked calls in {name}: {calls}")
     if name == SCALAR + "selectEq":
         require([op[0] for op in ops] == ["local.get", "local.get", "i64.eq", "local.get",
                                          "local.get", "call", "end"], "Changed scalar equality scan")

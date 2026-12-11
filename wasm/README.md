@@ -265,10 +265,14 @@ draft. The public verifier must omit both pairs.
 
 Before installing an HACL* draft, the [routing check](check-draft-routing.py)
 matches all body ranges to the fresh linker map. It disassembles the
-stripped module with the pinned SDK and checks the direct calls in 23
+stripped module with the pinned SDK and checks the direct calls in 38
 functions. These cover column and aggregate ciphertexts, both commitment
 products, the two masked scans, scalar multiplication and HACL*’s
-256-bit exponent argument. The standalone command above repeats that
+256-bit exponent argument. The check rejects indirect calls in all 38
+bodies. It compares the set of direct targets in the exponent loop and
+two recursive multiplication helpers, and the ordered calls elsewhere.
+Only generated Lean callers can omit listed runtime calls from this
+comparison. The standalone command above repeats that
 check using the retained map. Only use a map from a trusted build.
 The check cannot resolve indirect closure targets, establish runtime
 counts or inspect the machine code a browser generates later.
