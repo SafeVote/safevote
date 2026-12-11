@@ -6,13 +6,6 @@ names, the draft compares **C × S** pairs of names in one pass. It reads
 name ends a scan early in the inspected Wasm. The number of selected names
 still affects the work.
 
-## Inspection on 11 December 2026
-
-The optimized HACL* `draft.wasm` was 3,954,680 bytes, SHA-256
-`4601027c03680faa2057978fd7444a806557b1c2b92828d10415474417924ecf`.
-The function indices and hexadecimal instruction offsets in this section
-apply only to that binary.
-
 [ChoiceName](../../SafeVote/Format2/ChoiceName.lean) prepares each name
 as one length byte, the UTF-8 bytes and enough zero padding to fill 65
 bytes. [DraftChoices](../../SafeVote/Format2/DraftChoices.lean) makes a
@@ -25,13 +18,6 @@ The optimized comparison spells out all 65 steps. Lean proves in
 `equal_eq_scan` that it gives exactly the same answer as the earlier
 loop. LLVM emits one straight sequence of loads and comparisons.
 
-| Step | Evidence in the optimized draft |
-| --- | --- |
-| Build the marks once | `align` (1258) calls 1254 at `d745b` to prepare selected names and 1256 at `d7467` to build the row. It sums that row with 7165 at `d74ab` and checks the count before recursing at `d75dc`. |
-| Visit every pair | In 1256 the outer loop at `d6b5b` visits canonical options. It calls `prepare` (925) at `d6c5a`. The inner loop at `d6c66` tests the list tag, calls `equal` (926) at `d6c9b`, ORs the result at `d6ca3` and advances to the tail. The branch at `d6caa` is unconditional. |
-| Read both keys | In 926, each key supplies one byte at each fixed offset from 80 down to 16, corresponding to positions 64 through 0 after the 16-byte object header. The first two `i32.load8_u` instructions are at `74f7d` and `74f82`, the last two at `7527c` and `75281`. |
-| Combine the results | The entire body contains 130 `local.get`, 130 `i32.load8_u`, 65 `i32.eq`, 64 `i32.and` and the final `end` at `75286`. There is no call, loop, branch or early return inside `equal`. |
-
 [ChoiceWork](../../SafeVote/Format2/ChoiceWork.lean) bounds that scan on
 accepted input. The signed profile allows at most 1,024 options per
 contest. The private wire allows at most 1,024 selected names per contest
@@ -39,41 +25,110 @@ and 2,048 across the ballot. That gives at most 1,048,576 comparisons per
 contest and 2,097,152 per ballot, or 68,157,440 and 136,314,880 byte pairs
 respectively.
 
-## Repeat the inspection
+## Compiled token validation and matching
 
-With the [Wasm build inputs](../../wasm/README.md) available, run
-`python3 wasm/build.py --draft --keep-link-map` to install the module
-and keep its map locally. The map can contain local paths. The check below
-uses Python 3 and Homebrew LLVM 23.1.4. It selects the map by the installed
-module's SHA-256 and checks every instruction of `equal` against the
-sequence above. Recheck the offsets and instruction pattern for other
-builds. Here the map starts CODE at `57cd` and LLVM starts its payload at
-`57d2`, a five-byte difference.
+For an accepted identifier, the private JSON envelope checks each byte with
+`tokenByte`. Typed JSON and CBOR decoding use `isToken`, which walks the
+bytes with the same predicate. The compiler applies the proved
+`tokenByte_eq_class` identity in [Codec.lean](../../SafeVote/Cbor/Codec.lean).
+The predicate accepts the same alphabet. The observed Wasm checks digits,
+letters, the adjacent dash and dot, underscore and colon without exiting
+early on a character class.
+
+The 11 December 2026 HACL* draft was 3,954,598 bytes, SHA-256
+`0c82992782247194ea788b35b98fb0b7c4f011736968275e889dabd37e500b37`.
+All indices and hexadecimal instruction offsets below are specific to it.
+
+| Step | Observation |
+| --- | --- |
+| JSON envelope | The loop in 1281 calls `tokenClass` (418) at `df58d`. The 34 instructions from `330a4` to `330dc` include two equalities, three unsigned range checks and four ORs. LLVM combined both letter ranges by masking with 223. |
+| Typed validation | `isToken` (420) passes the closure at `801f34` to `allBytes` (417) at `331cb`. Its table entry 207 points to `tokenClass___boxed` (419). The 47 instructions from `330df` to `3312f` include the same five checks and five Wasm `select` operations (opcode `1b`). Both classifiers have no branch, call, lookup table or early return. The outer validator still checks lengths and stops on invalid bytes. |
+| Build the marks once | `align` (1258) calls 1254 at `d7409` to prepare selected names and 1256 at `d7415` to build the row. It sums that row with 7165 at `d7459` and checks the count before recursing at `d758a`. |
+| Visit every pair | In 1256 the outer loop at `d6b09` visits canonical options. It calls `prepare` (925) at `d6c08`. The inner loop at `d6c14` tests the list tag, calls `equal` (926) at `d6c49`, ORs the result at `d6c51` and advances to the tail. The branch at `d6c58` is unconditional. |
+| Compare both keys | In 926 the first two loads are at `74f2b` and `74f30`, the last two at `7522a` and `7522f`. All 390 instructions match the expected sequence. They include 130 local reads, 130 single-byte loads at offsets 80 through 16 on both keys, 65 equalities, 64 ANDs and the final `end` at `75234`. |
+
+This observation covers the emitted Wasm instructions. It gives no
+device timing guarantee. Decoding, validation of malformed input, copying,
+padding, allocation and the number and lengths of selected names can
+still affect the work.
+
+The [native benchmark](../benchmark.md#how-much-does-the-identifier-alphabet-matter) compares equal-length names drawn from different parts of the alphabet.
+
+### Repeat the inspection
+
+Run `python3 wasm/build.py --draft --keep-link-map` with the pinned build
+inputs. The map starts CODE at `57cd`, five bytes before its payload.
+This digest-specific check uses Python 3 and Homebrew LLVM 23.1.4. That
+disassembler prints the untyped `select` opcode as `f32.select`.
+Recheck the addresses and instructions if the digest changes.
 
 ```sh
 python3 - <<'PY'
 import hashlib, pathlib, re, subprocess
 wasm = pathlib.Path("build/wasm/draft.wasm")
-digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
-print(digest)
-table = pathlib.Path(f"build/wasm-maps/draft.wasm.{digest}.map").read_text()
-line, = [s for s in table.splitlines() if s.endswith("_ChoiceName_equal")]
-_, offset, size, symbol = line.split()
-start = int(offset, 16) + 5
-stop = start + int(size, 16)
+raw = wasm.read_bytes()
+digest = hashlib.sha256(raw).hexdigest()
+print(digest, len(raw))
+assert digest == "0c82992782247194ea788b35b98fb0b7c4f011736968275e889dabd37e500b37"
+table = pathlib.Path(f"build/wasm-maps/draft.wasm.{digest}.map").read_text().splitlines()
 tool = "/opt/homebrew/opt/llvm/bin/llvm-objdump"
-body = subprocess.check_output([tool, "-d", "--no-show-raw-insn",
-    f"--start-address={start}", f"--stop-address={stop}", wasm], text=True)
-actual = [" ".join(op.split()) for op in re.findall(r"(?m)^ +[0-9a-f]+: +(.*)$", body)]
+def body(name):
+    line, = [s for s in table if s.endswith("_" + name)]
+    _, offset, size, symbol = line.split()
+    start = int(offset, 16) + 5
+    stop = start + int(size, 16)
+    text = subprocess.check_output([tool, "-d", "--no-show-raw-insn",
+        f"--start-address={start}", f"--stop-address={stop}", wasm], text=True)
+    return [(int(pc, 16), " ".join(op.split())) for pc, op in
+            re.findall(r"(?m)^ +([0-9a-f]+): +(.*)$", text)]
+
+for name, length, selects in [("Cbor_tokenClass", 34, 0), ("Cbor_tokenClass___boxed", 47, 5)]:
+    instructions = body(name)
+    ops = [op.split()[0] for _, op in instructions]
+    assert len(ops) == length and ops[-1] == "end"
+    assert ops.count("i32.eq") == 2 and ops.count("i32.lt_u") == 3
+    assert ops.count("i32.or") == (0 if selects else 4)
+    allowed = {"local.get", "local.tee", "i32.const", "i32.add", "i32.shr_u",
+               "i32.and", "i32.or", "i32.eq", "i32.lt_u", "end"}
+    assert sum(raw[pc] == 0x1b for pc, _ in instructions) == selects
+    assert all(raw[pc] == 0x1b or op.split()[0] in allowed for pc, op in instructions)
+    print(name, length, "instructions, no branches")
+assert (0xdf58d, "call 418") in body("DraftSelection_envelope_spec__0")
+assert (0x331cb, "call 417") in body("Cbor_isToken")
+# The first data segment starts at 0x38e831 in the file and 0x800000 in memory.
+# The closure starts at 0x801f34. Its function-table slot is at byte 8.
+assert (0x331b7, "i32.const 8396596") in body("Cbor_isToken")
+slot = 0x38e831 + (0x801f34 - 0x800000) + 8
+assert int.from_bytes(raw[slot:slot+4], "little") == 207
+# One active element segment starting at table index 1, 4,963 ULEB128 entries.
+assert raw[0x3106:0x310d] == bytes.fromhex("01 00 41 01 0b e3 26")
+p = 0x310d
+for i in range(1, 208):
+    n = shift = 0
+    while True:
+        b = raw[p]
+        p += 1
+        n |= (b & 127) << shift
+        if b < 128: break
+        shift += 7
+assert n == 419
 expected = []
 for i in range(80, 15, -1):
     expected += ["local.get 1", f"i32.load8_u {i}", "local.get 0", f"i32.load8_u {i}", "i32.eq"]
-    if i < 80:
-        expected.append("i32.and")
-assert actual == expected + ["end"]
-print(symbol, "reads both keys at all 65 offsets")
+    if i < 80: expected.append("i32.and")
+assert [op for _, op in body("ChoiceName_equal")] == expected + ["end"]
+print("ChoiceName.equal reads both keys at all 65 offsets")
 PY
 ```
+
+## Earlier unrolled comparison
+
+Before the alphabet check changed, the draft at `821b89e` measured
+3,954,680 bytes, SHA-256
+`4601027c03680faa2057978fd7444a806557b1c2b92828d10415474417924ecf`.
+It read the same 65 byte pairs. Its token classifier could return as
+soon as it recognized a digit, uppercase letter or lowercase letter.
+The original offsets are in `git show 821b89e:docs/measurements/named-choices.md`.
 
 ## Earlier one-scan loop
 

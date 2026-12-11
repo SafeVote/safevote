@@ -40,6 +40,42 @@ def tokenByte (b : UInt8) : Bool :=
   (48 ≤ b && b ≤ 57) || (65 ≤ b && b ≤ 90) || (97 ≤ b && b ≤ 122) ||
     b == 45 || b == 46 || b == 95 || b == 58
 
+/-- Compare all six ASCII classes using byte operations. Subtracting a
+    lower bound wraps on bytes below it, placing them outside that range.
+    A private option identifier also passes through this shared codec. -/
+def tokenClass (b : UInt8) : Bool :=
+  let digit := (decide (b - 48 ≤ 9)).toUInt8
+  let upper := (decide (b - 65 ≤ 25)).toUInt8
+  let lower := (decide (b - 97 ≤ 25)).toUInt8
+  let dashDot := (decide (b - 45 ≤ 1)).toUInt8
+  (digit ||| upper ||| lower ||| dashDot ||| (b == 95).toUInt8 ||| (b == 58).toUInt8) == 1
+
+@[csimp] theorem tokenByte_eq_class : tokenByte = tokenClass := by
+  funext b
+  symm
+  have hb : b.toNat < 256 := b.toNat_lt
+  have join (x y : Bool) : (x.toUInt8 ||| y.toUInt8) = (x || y).toUInt8 := by
+    cases x <;> cases y <;> decide
+  have one (x : Bool) : (x.toUInt8 == 1) = x := by cases x <;> decide
+  simp only [tokenClass, tokenByte, join, one]
+  have d : decide (b - 48 ≤ 9) = (decide (48 ≤ b) && decide (b ≤ 57)) := by
+    apply Bool.eq_iff_iff.mpr
+    simp [UInt8.le_iff_toNat_le, UInt8.toNat_sub]
+    omega
+  have u : decide (b - 65 ≤ 25) = (decide (65 ≤ b) && decide (b ≤ 90)) := by
+    apply Bool.eq_iff_iff.mpr
+    simp [UInt8.le_iff_toNat_le, UInt8.toNat_sub]
+    omega
+  have l : decide (b - 97 ≤ 25) = (decide (97 ≤ b) && decide (b ≤ 122)) := by
+    apply Bool.eq_iff_iff.mpr
+    simp [UInt8.le_iff_toNat_le, UInt8.toNat_sub]
+    omega
+  have p : decide (b - 45 ≤ 1) = ((b == 45) || (b == 46)) := by
+    apply Bool.eq_iff_iff.mpr
+    simp [UInt8.le_iff_toNat_le, UInt8.toNat_sub, ← UInt8.toNat_inj]
+    omega
+  simp only [d, u, l, p, Bool.or_assoc]
+
 /-- A token: 1 to 64 such bytes. -/
 def isToken (s : String) : Bool :=
   1 ≤ s.utf8ByteSize && s.utf8ByteSize ≤ 64 && allBytes tokenByte s.toUTF8 s.utf8ByteSize 0

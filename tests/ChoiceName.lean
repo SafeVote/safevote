@@ -10,6 +10,11 @@ private def checkedToken (s : String) : IO Token := do
 
 def main : IO Unit := do
   let alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._:"
+  let allowed := alphabet.toUTF8.data
+  for n in [:256] do
+    let b := n.toUInt8
+    unless tokenByte b == allowed.contains b do
+      throw (IO.userError s!"unexpected identifier classification for byte {n}")
   let singles := alphabet.toList.map String.singleton
   -- Every legal length is a prefix of the next. At full width, change
   -- exactly one byte at each position, including the last one.

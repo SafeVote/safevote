@@ -178,3 +178,29 @@ repeating the comparison.
 The workload isolates mapping in local V8. Use the [private device
 page](../wasm/README.md#time-a-private-test-ballot-on-a-phone) to measure
 a complete ballot on a phone.
+
+### How much does the identifier alphabet matter?
+
+Run `make signed-ballot-test drivers=BenchmarkToken` to time the full Lean
+`isToken` check on 64-byte strings. The [driver](../tests/BenchmarkToken.lean)
+alternates each string with its reversal, rotates the order of the four
+classes, checks every result and excludes construction and printing.
+After 2,000 warmup calls per class, each process runs eight rounds of
+20,000 calls per class. Divide each elapsed time by that row’s call count.
+
+On a shared Apple M5 Max running macOS arm64, eight fresh processes per
+version ran in balanced order. The medians of the 64 batch means, in
+nanoseconds per call, were as follows.
+
+| Accepted input | Short-circuit check at `4336728` | Combined byte tests |
+| --- | ---: | ---: |
+| Digits | 402 | 439 |
+| Uppercase | 410 | 434 |
+| Lowercase | 407 | 433 |
+| Punctuation | 431 | 433 |
+
+The old check returned as soon as it recognized a class. The new one
+evaluates all six byte predicates. Digits took longer in this run and
+the spread between classes narrowed. The [Lean proof](../SafeVote/Cbor/Codec.lean)
+covers all 256 byte values. The timing sample covers valid equal-length
+inputs on one machine. Invalid input can still stop at the first bad byte.
