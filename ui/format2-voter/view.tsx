@@ -1,3 +1,4 @@
+import { ElectionRules } from "../components/election-rules.tsx";
 import {
   createEffect,
   createMemo,
@@ -663,7 +664,10 @@ export function Voter(
               <Show when={props.state.signingFreshness === "renew"}>
                 <output>{t("officeRenew")}</output>
               </Show>
-              <fieldset aria-describedby="choose-help">
+              <Show when={props.state.rules}>
+                {(rules) => <ElectionRules rules={rules()} locale={props.messages.locale} />}
+              </Show>
+              <fieldset aria-describedby="choose-help" disabled={!props.state.rules?.known}>
                 <legend data-testid="question">
                   <bdi translate="no">{props.state.question}</bdi>
                 </legend>

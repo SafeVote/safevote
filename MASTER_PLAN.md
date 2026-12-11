@@ -70,6 +70,8 @@ Work in this order when goals compete.
 
 **Completed-record comparison.** [CLOSE-02](docs/open-work.md#close-02) lets a voter bring two separately obtained signed deliveries into the offline checker. The page verifies the election, source keys, challenges and signing times against the independently retained request.
 
+**Rules before voting.** The [ballot presentation](docs/spec/private-choices.md#ballot-presentation) now contains the complete ordered rules from the current signed definition. The hosted voter, offline practice and terminal display those rules in English and Spanish, check the election pins and block preparation for an unfamiliar rule. [RULE-03](docs/open-work.md#rule-03) records the acceptance evidence.
+
 **Amendment boundaries.** Fourteen [signed replay cases](tests/test_amended_close.ts) cover the settled lock, voting close and canvass close rules. An election-ID change between closes yields `amend.field`; after canvass it yields `close.order`. [AMEND-04](docs/open-work.md#amend-04) still depends on the remaining jurisdiction-specific timing decisions.
 
 **Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. The hosted poll still needs safe installation across restart and delivery of the revised hours to voters.

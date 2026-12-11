@@ -6,6 +6,7 @@ import { Panel } from "../../ui/components/card.tsx";
 import { Choice } from "../../ui/components/choice.tsx";
 import { Masthead } from "../../ui/components/masthead.tsx";
 import { Progress } from "../../ui/components/progress.tsx";
+import { ElectionRules } from "../../ui/components/election-rules.tsx";
 import { i18n } from "../../ui/i18n/dev.ts";
 
 const { t, rich, lookup } = i18n;
@@ -236,6 +237,9 @@ function Demo(props: Props) {
                   {contest()?.[0]}
                 </Stage>
                 <p>{t(step() === 1 ? "ballot.first.body" : "ballot.replacement.body")}</p>
+                <Show when={election()?.rules}>
+                  {(rules) => <ElectionRules rules={rules()} locale={i18n.locale} />}
+                </Show>
                 <fieldset
                   id="choice"
                   role="radiogroup"
@@ -243,7 +247,7 @@ function Demo(props: Props) {
                   aria-required="true"
                   aria-invalid={unmarked()}
                   aria-describedby={unmarked() ? "choice-error" : undefined}
-                  disabled={working() || pending()}
+                  disabled={working() || pending() || !election()?.rules.known}
                 >
                   <legend id="choice-legend">{t("ballot.legend")}</legend>
                   <For each={options()}>
@@ -271,7 +275,7 @@ function Demo(props: Props) {
                 </Show>
                 <Button
                   class="main-action"
-                  disabled={working()}
+                  disabled={working() || !election()?.rules.known}
                   data-testid="cast"
                   onClick={() => props.send({ type: "cast" })}
                 >

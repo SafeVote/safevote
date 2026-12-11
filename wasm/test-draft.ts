@@ -419,7 +419,12 @@ try {
         present({ ...presentationInput(), credential: new Uint8Array(1048577) }),
         "invalid-draft-input",
       );
-      for (const payload of ['{"version":1,"mode":"live"}', "{}", "not json"]) {
+      for (const payload of [
+        '{"version":2,"mode":"live"}',
+        '{"version":1,"mode":"test"}',
+        "{}",
+        "not json",
+      ]) {
         await rejects(
           PrivateDraft.presentDraft(
             binary,

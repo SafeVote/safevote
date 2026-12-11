@@ -1,0 +1,46 @@
+export const es = {
+  heading: "Reglas de esta elección",
+  evidence:
+    "Quien tenga el registro puede comprobar las firmas, las pruebas de las papeletas y el recuento. Una firma oficial identifica a quien avaló el derecho a votar o una decisión. El acceso futuro al registro depende de que la oficina cumpla su compromiso.",
+  unknown: "Esta aplicación desconoce esta regla. Se ha detenido la votación. {a}",
+  suite: "Las papeletas usan cifrado de grupo de 4096 bits y SHA-256.",
+  mode: "Esta es una elección de práctica.",
+  voting: "La votación comienza a las {a} y termina al llegar a las {b}.",
+  manual:
+    "En este ensayo la apertura y el cierre son manuales (intervalo firmado de 10 a 20 segundos Unix).",
+  guardians: "Para descifrar los totales se necesitan {a} de los {b} custodios.",
+  witnesses: "Cada punto de control requiere firmas de {a} de los {b} testigos.",
+  canvass:
+    "Las decisiones oficiales sobre las papeletas requieren firmas de {a} de los {b} miembros de la junta de escrutinio.",
+  "credential-types": "Claves de firma permitidas, por orden de preferencia: {a}.",
+  "voter-hybrid": "clave híbrida guardada en el dispositivo",
+  "voter-hybrid-prf": "clave híbrida derivada de una llave de acceso",
+  "replacement-reissue":
+    "Para volver a votar, el emisor y el revisor deben aprobar una clave de reemplazo.",
+  "replacement-last-counts":
+    "Puede volver a votar antes del cierre. Cuenta su última papeleta válida.",
+  "replacement-none": "Solo se puede admitir una papeleta por identificador de votante.",
+  precedence: "Ningún canal de votación tiene prioridad declarada sobre otro.",
+  "acceptance-auto":
+    "Una papeleta admitida puede contarse salvo que la junta de escrutinio la rechace.",
+  "acceptance-reviewed": "Para contar una papeleta se requiere una aceptación firmada explícita.",
+  "cure-deadline": "No se declara un plazo para corregir una papeleta impugnada.",
+  "cast-as-intended": "Puede impugnar un borrador para comprobar sus opciones cifradas.",
+  check:
+    "La comprobación con un segundo dispositivo tiene un plazo de cero segundos y permite cero descargas.",
+  "mismatch-threshold":
+    "El procedimiento de revisión comienza al llegar a {a} informes de comprobaciones fallidas.",
+  "write-in-modes": "No se admiten votos por nombres escritos a mano.",
+  "minimum-group-size":
+    "Un subtotal publicado debe abarcar al menos {a} papeletas, salvo si solo hay un grupo.",
+  retention:
+    "La oficina se compromete a dar acceso público hasta {a} y a conservar el archivo hasta {b}.",
+  limits:
+    "Límites de verificación: {a} contiendas, {b} opciones por contienda, {c} columnas por modelo de papeleta, {d} entradas del padrón y {e} bytes de texto escrito.",
+  preset: "La elección no designa una política preestablecida.",
+  plurality: "mayoría relativa",
+  approval: "voto de aprobación",
+  "n-of-m": "selección de opciones de una lista",
+  contest:
+    "La contienda {a} usa {b}. Máximo de marcas: {c}. Escaños: {d}. Sin clasificación por preferencias. Cada opción admite cero o una marca. Las marcas cifradas se suman sin grupo de mezcla, barajado ni votos por nombres escritos. El recuento usa mayoría relativa sin parámetros ni controles adicionales.",
+} as const;

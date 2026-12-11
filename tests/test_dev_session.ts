@@ -8,6 +8,7 @@ const election: Election = {
   pin: "ce".repeat(32),
   code: "11".repeat(32),
   title: "Test",
+  rules: { known: true, lines: [{ key: "mode", args: [] }] },
   contests: [["Question", ["No", "Yes"]]],
 };
 const receipts = [

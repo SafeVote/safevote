@@ -109,6 +109,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
     checked?: Pending;
     assignedRevision?: number;
     displayedRevision?: number;
+    shown?: Buffer;
     revision?: number;
   } = {};
   async function step(name: Step) {
@@ -205,7 +206,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
           host.sameHistory ? undefined : new Uint8Array(sample.changedEvidence),
         );
         if (next) assert.notEqual(next.buffer, sample.changedEvidence.buffer);
-        return presentation(host.displayedRevision ?? host.assignedRevision ?? 2);
+        return host.shown ?? presentation(host.displayedRevision ?? host.assignedRevision ?? 2);
       },
       async cast(scope, expected, submission) {
         borrowed.push(submission);
@@ -392,6 +393,40 @@ for (const operation of ["request", "signature", "prepare"] as const) {
   run.actions.reset();
   assert.deepEqual(run.current(), start);
   assert.notEqual(run.current(), start);
+}
+
+// An otherwise matching record head cannot substitute another election or locked definition.
+for (const field of ["electionCode", "definitionPin"]) {
+  const run = harness();
+  run.host.shown = Buffer.from(
+    JSON.stringify({
+      ...fieldsOf(parse(sample.presentation.toString())),
+      [field]: "ab".repeat(32),
+    }),
+  );
+  await run.begin();
+  assert.equal(run.current().phase, "error");
+  assert.equal(run.choices.length, 0);
+}
+// A newer signed value without a display sentence must be visible and must stop the session
+// even if the caller invokes the choice and prepare actions directly.
+{
+  const run = harness();
+  run.host.shown = Buffer.from(
+    sample.presentation
+      .toString()
+      .replace('"replacement","reissue"', '"replacement","future-method"'),
+  );
+  await run.begin();
+  assert.equal(run.current().phase, "choose");
+  assert.equal(run.current().rules?.known, false);
+  assert(
+    run
+      .current()
+      .rules?.lines.some((row) => row.key === "unknown" && row.args[0]?.includes("future-method")),
+  );
+  assert.equal(run.current().choice, "unset");
+  assert.equal(run.choices.length, 0);
 }
 
 // Reject malformed checksums before the host can read the assignment.

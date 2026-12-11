@@ -14,6 +14,7 @@ import {
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { organizerCatalogues } from "../ui/i18n/organizer.ts";
 import { compareCatalogues, compareMessages } from "../ui/i18n/compare.ts";
+import { ruleCatalogues } from "../ui/i18n/rules.ts";
 import { voterCatalogues, voterInvitation, voterMessages } from "../ui/i18n/voter.ts";
 import { receiptCatalogues, receiptMessages } from "../ui/i18n/receipt.ts";
 
@@ -150,6 +151,7 @@ const multilingual: Record<string, Record<string, Catalogue> & { en: Catalogue }
   compare: compareCatalogues,
   receipt: receiptCatalogues,
   voter: voterCatalogues,
+  rules: ruleCatalogues,
 };
 const shipped: Record<string, Catalogue> = { dev: devMessages };
 for (const [surface, catalogues] of Object.entries(multilingual)) {

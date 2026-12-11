@@ -1,9 +1,12 @@
+import { describeRules } from "../../ui/i18n/rules.ts";
+import type { RuleList } from "../../ui/draft/rules.ts";
 // Only authenticated presentation fields reach this dialog. No files,
 // requests, identifiers, or signing capabilities are needed to choose.
 import type { State } from "../../ui/format2-voter/session.ts";
 import { en } from "../../ui/i18n/locales/en/voter.ts";
 
 export interface HolderBallot {
+  readonly rules: RuleList;
   readonly title: string;
   readonly question: string;
   readonly options: readonly { readonly id: "yes" | "no"; readonly label: string }[];
@@ -62,6 +65,11 @@ export function holderTerminal(
     async choose(ballot) {
       const { title, question, options } = render(ballot);
       show("Election " + title);
+      const rules = describeRules(ballot.rules, "en");
+      show(rules.heading);
+      show(rules.evidence);
+      rules.lines.forEach(show);
+      if (!ballot.rules.known) throw Error("unknown-rules");
       show("Question " + question);
       for (const { id, label } of options) show(id + "  " + label);
       show("skip  Leave this question blank");

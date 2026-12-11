@@ -11,6 +11,7 @@ const measure = {
   ],
 };
 const example: Ballot = {
+  rules: { known: true, lines: [{ key: "mode", args: [] }] },
   title: "Example",
   styleId: "west",
   revision: "2",

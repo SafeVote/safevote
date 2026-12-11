@@ -192,7 +192,13 @@ export async function runHolderVote(options: Options): Promise<void> {
       signal.throwIfAborted();
       switch (state.phase) {
         case "choose": {
-          const ballot = { title: state.title, question: state.question, options: state.options };
+          if (!state.rules) throw Error("missing-rules");
+          const ballot = {
+            rules: state.rules,
+            title: state.title,
+            question: state.question,
+            options: state.options,
+          };
           const choice = await terminal.choose(ballot);
           signal.throwIfAborted();
           session.select(choice === "skip" ? null : choice);

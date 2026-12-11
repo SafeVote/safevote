@@ -1,3 +1,4 @@
+import { readRules, type RuleList } from "./rules.ts";
 // Offline synthetic exercise. Only the host owns workers, randomness and
 // signing bytes. This session never signs, submits, logs or persists a vote.
 import { isPlain, isToken } from "../../clients/typescript/text.ts";
@@ -12,6 +13,7 @@ export interface Contest extends Option {
   readonly options: readonly Option[];
 }
 export interface Ballot {
+  readonly rules: RuleList;
   readonly title: string;
   readonly styleId: string;
   readonly revision: string;
@@ -133,7 +135,10 @@ function snapshot(bytes: Uint8Array): Uint8Array {
 function readBallot(bytes: Uint8Array): Ballot {
   return readPresentation(bytes).ballot;
 }
-export function readPresentation(bytes: Uint8Array): {
+export function readPresentation(
+  bytes: Uint8Array,
+  expected?: { definition: string; election: string },
+): {
   ballot: Ballot;
   root: string;
   size: number;
@@ -141,8 +146,10 @@ export function readPresentation(bytes: Uint8Array): {
   const x: unknown = JSON.parse(
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
-  object(x, 13);
-  check(x["version"] === 1 && x["mode"] === "test");
+  object(x, 14);
+  if (expected)
+    check(x["definitionPin"] === expected.definition && x["electionCode"] === expected.election);
+  check(x["version"] === 2 && x["mode"] === "test");
   for (const key of ["definitionPin", "electionCode", "definition", "stateDigest", "root"]) {
     const value = x[key];
     check(typeof value === "string" && /^[a-f0-9]{64}$/.test(value));
@@ -176,6 +183,7 @@ export function readPresentation(bytes: Uint8Array): {
     return { id: id(c["id"]), title: label(c["title"]), votesAllowed: Number(votes), options };
   });
   const ballot = Object.freeze({
+    rules: readRules(x["rules"]),
     title: label(x["title"]),
     styleId: id(x["styleId"]),
     state,
@@ -199,7 +207,7 @@ const blank: State = Object.freeze({
 function choose(state: State, intent: Extract<Intent, { type: "toggle" | "skip" }>): State {
   const ballot = state.ballot;
   const contest = ballot?.contests.find((c) => c.id === intent.contest);
-  if (!ballot || !contest) return state;
+  if (!ballot?.rules.known || !contest) return state;
   const answers = new Map(state.selections);
   const old = answers.get(contest.id);
   let selected: string[] = [];

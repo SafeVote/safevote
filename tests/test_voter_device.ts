@@ -197,6 +197,7 @@ async function exercise(mode: "cancel" | "invalid" | "recover") {
 
 async function dialog() {
   const ballot: HolderBallot = {
+    rules: { known: true, lines: [{ key: "mode", args: [] }] },
     title: 'Library "A" – café',
     question: "Open on Sundays?",
     options: [
@@ -244,12 +245,15 @@ async function dialog() {
   assert.equal(output.length, 0);
   commands.push("YES", "no", " cast", "cast", "skip", "cast");
   assert.equal(await view.choose(ballot), "no");
-  assert.deepEqual(output.slice(0, 4), [
-    "Election " + JSON.stringify(ballot.title),
-    "Question " + JSON.stringify(ballot.question),
-    'no  "Non"',
-    'yes  "Oui"',
-  ]);
+  assert(output.includes("This is a practice election."));
+  assert.equal(output[0], "Election " + JSON.stringify(ballot.title));
+  assert.deepEqual(
+    output.slice(
+      output.indexOf("Question " + JSON.stringify(ballot.question)),
+      output.indexOf('yes  "Oui"') + 1,
+    ),
+    ["Question " + JSON.stringify(ballot.question), 'no  "Non"', 'yes  "Oui"'],
+  );
   assert.equal(await view.approve(ballot, "no"), false);
   assert.equal(output.at(-2), 'Your choice "Non"');
   assert.equal(await view.approve(ballot, "yes"), true);

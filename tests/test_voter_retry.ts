@@ -450,8 +450,32 @@ async function storageFailures(page: Page) {
           await field("assignment-code").fill(hash("sha256", assignment));
           await upload("assignment", assignment);
         }
+        let checkedRules = false;
         async function submit() {
           await open();
+          if (!checkedRules) {
+            await field("yes").waitFor();
+            const rules = page.locator("details", {
+              has: page.locator("summary", { hasText: "Rules for this election" }),
+            });
+            const entries = await rules.locator("li").allTextContents();
+            assert.equal(entries.length, 20);
+            assert.match(entries[0] ?? "", /4096/);
+            assert.match(entries[19] ?? "", /Contest city/);
+            assert.match(await rules.locator("p").innerText(), /signature identifies who attested/);
+            await page.locator("#language-es").click();
+            const spanish = page.locator("details", {
+              has: page.locator("summary", { hasText: "Reglas de esta elección" }),
+            });
+            const translated = await spanish.locator("li").allTextContents();
+            assert.equal(translated.length, 20);
+            assert(translated.every((line, i) => line !== entries[i]));
+            assert.match(translated[19] ?? "", /contienda city/);
+            assert.match(await spanish.locator("p").innerText(), /la oficina cumpla su compromiso/);
+            assert.equal(await field("yes").isChecked(), false);
+            await page.locator("#language-en").click();
+            checkedRules = true;
+          }
           await field("yes").check();
           await field("review").click();
           await field("prepare").click();

@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { draftFixture } from "../../tests/draft-fixture.ts";
-import { createSession, type Ports, type Selection, type State } from "./session.ts";
+import { describeRules } from "../i18n/rules.ts";
+import {
+  readPresentation,
+  createSession,
+  type Ports,
+  type Selection,
+  type State,
+} from "./session.ts";
 
 const original = new Uint8Array(draftFixture().presentation);
 const text = new TextDecoder().decode(original);
@@ -168,9 +175,71 @@ function bench(overrides: Partial<Ports> = {}) {
   assert(b.calls[0]?.signal.aborted);
 }
 
+// Exercise every alternative sentence in the supported profile. These are host
+// projection tests; changes to an election still require a valid signed history.
+for (const [originalRow, changedRow, en, es] of [
+  [
+    '["replacement","reissue"]',
+    '["replacement","last-counts"]',
+    "last eligible ballot",
+    "última papeleta válida",
+  ],
+  ['["replacement","reissue"]', '["replacement","none"]', "one ballot", "una papeleta"],
+  ['["acceptance","auto"]', '["acceptance","reviewed"]', "signed acceptance", "aceptación firmada"],
+  ['["voter-hybrid"]', '["voter-hybrid-prf","voter-hybrid"]', "passkey-derived", "llave de acceso"],
+  [
+    '["contest","city","plurality"',
+    '["contest","city","approval"',
+    "approval voting",
+    "voto de aprobación",
+  ],
+  [
+    '["contest","city","plurality"',
+    '["contest","city","n-of-m"',
+    "choose from a list",
+    "selección de opciones",
+  ],
+  [
+    '["voting","10","20"]',
+    '["voting","1800000000","18446744073709551615"]',
+    "18446744073709551615",
+    "18446744073709551615",
+  ],
+] as const) {
+  assert(text.includes(originalRow));
+  const { ballot } = readPresentation(encode(text.replace(originalRow, changedRow)));
+  assert(ballot.rules.known);
+  for (const [locale, expected] of [
+    ["en", en],
+    ["es", es],
+  ] as const) {
+    const lines = describeRules(ballot.rules, locale).lines;
+    assert.equal(lines.length, 20);
+    assert(lines.some((line) => line.includes(expected)));
+  }
+}
+for (const [from, to] of [
+  ['"draft-check"', '"another-check"'],
+  ['["cast-as-intended",', '["future-rule",'],
+  ['["limits",["1"', '["limits",["18446744073709551616"'],
+  ['"sum",[],[],[]', '"sum",[],["unknown-shuffle"],[]'],
+] as const) {
+  assert(text.includes(from));
+  const b = bench({ present: async () => encode(text.replace(from, to)) });
+  const state = await b.send({ type: "start" });
+  assert(state.ballot && !state.ballot.rules.known);
+  for (const locale of ["en", "es"]) {
+    const lines: string[] = describeRules(state.ballot.rules, locale).lines;
+    assert.equal(lines.length, 20);
+    assert(lines.some((l) => l.includes(locale === "en" ? "cannot explain" : "desconoce")));
+  }
+  assert.equal(await b.send(yes), state);
+  assert.equal((await b.send({ type: "prepare" })).status, "choosing");
+  assert.equal(b.calls.length, 0);
+}
 for (const [from, to] of [
   ['"test"', '"live"'],
-  ['"version":1', '"version":2'],
+  ['"version":2', '"version":3'],
   ['"size":12', '"size":0'],
   ['"revision":"2"', '"revision":"02"'],
   ['"definitionPin":"', '"definitionPin":"X'],
@@ -182,7 +251,7 @@ for (const [from, to] of [
   ['"kind":"choice"', '"kind":"candidate"'],
   ['"candidateId":null', '"candidateId":"bad"'],
   ['"styleId":"west"', '"styleId":"bad id"'],
-  ['"version":1', '"version":1,"extra":true'],
+  ['"version":2', '"version":2,"extra":true'],
 ] as const) {
   assert(text.includes(from));
   const b = bench({ present: async () => encode(text.replace(from, to)) });

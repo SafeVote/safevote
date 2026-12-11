@@ -387,12 +387,19 @@ export async function checkReissue(
   );
 }
 
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 async function readPresentation(
   source: DraftSource,
   signal: AbortSignal | undefined,
   timeoutMs: number,
   job: Extract<Job, { kind: "present" | "refresh" | "reissue" }>,
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
+  // The request buffers transfer to the worker. Keep only its two public pins
+  // to check all presentation, refresh and credential replacement replies.
+  const definition = hex(job.fields[0]),
+    election = hex(job.fields[1]);
   const worker = channel(source, signal, timeoutMs);
   let presentation: Bytes | undefined;
   try {
@@ -412,7 +419,11 @@ async function readPresentation(
       !value ||
       typeof value !== "object" ||
       !("version" in value) ||
-      value.version !== 1 ||
+      value.version !== 2 ||
+      !("definitionPin" in value) ||
+      value.definitionPin !== definition ||
+      !("electionCode" in value) ||
+      value.electionCode !== election ||
       !("mode" in value) ||
       value.mode !== "test"
     )

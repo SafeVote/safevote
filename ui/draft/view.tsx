@@ -1,3 +1,4 @@
+import { ElectionRules } from "../components/election-rules.tsx";
 import { Index, Match, Show, Switch, createEffect, createMemo, on, type JSX } from "solid-js";
 import { Button } from "../components/button.tsx";
 import { Panel } from "../components/card.tsx";
@@ -83,7 +84,7 @@ function Question(props: Props & { contest: Contest; index: number }): JSX.Eleme
   const skip = () => props.send({ type: "skip", contest: contest().id });
   return (
     <Panel class="draft-question">
-      <fieldset aria-describedby={name() + "-help"}>
+      <fieldset disabled={!props.state.ballot?.rules.known} aria-describedby={name() + "-help"}>
         <legend>
           <bdi>{contest().title}</bdi>
         </legend>
@@ -194,6 +195,9 @@ function BallotPage(props: Props): JSX.Element {
             <p class="draft-update" id="draft-update" data-testid="updated">
               {review() ? t("updatedReview") : t("updated")}
             </p>
+          </Show>
+          <Show when={!review()}>
+            <ElectionRules rules={ballot().rules} locale={i18n.locale} />
           </Show>
           <Index each={ballot().contests}>
             {(contest, index) => (

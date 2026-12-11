@@ -121,6 +121,22 @@ for (const late of [false, true]) {
   cleared(reply);
 }
 
+// A valid presentation for another assignment cannot supply the review's rules.
+for (const key of ["definitionPin", "electionCode"]) {
+  const wrong = Buffer.from(
+    original.presentation
+      .toString()
+      .replace(
+        new RegExp('"' + key + '":"[0-9a-f]{64}"'),
+        '"' + key + '":"' + "ff".repeat(32) + '"',
+      ),
+  );
+  const host = transport((job, deliver) =>
+    deliver({ kind: job.kind, reply: Uint8Array.from(wrong) }),
+  );
+  await assert.rejects(presentDraft(binary, host.source, input), /wasm-reply/);
+  assert.equal(host.stopped(), 1);
+}
 // Once finish has posted, a valid but cancelled submission must also be discarded.
 {
   const controller = new AbortController();

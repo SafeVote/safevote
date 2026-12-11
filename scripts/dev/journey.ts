@@ -2,6 +2,7 @@
 // cryptographic evidence. The host retains pins, signed retries and receipts.
 import { createBallotClient, type BallotInput } from "./ballot.ts";
 import { confirmedTracker, type Pending } from "../../ui/format2-voter/pending.ts";
+import type { RuleList } from "../../ui/draft/rules.ts";
 import { readPresentation } from "../../ui/draft/session.ts";
 import { presentDraft } from "../../wasm/draft-worker.ts";
 
@@ -17,6 +18,7 @@ export interface Election {
   code: string;
   title: string;
   contests: [[string, string[]]];
+  rules: RuleList;
 }
 export interface Receipt {
   tracker: string;
@@ -107,7 +109,9 @@ export function createJourney(request: Request) {
       if (!shown.ok) throw new CheckFailed(shown.error);
       presentation = shown.presentation;
     }
-    const { ballot, size, root } = await verify(async () => readPresentation(presentation));
+    const { ballot, size, root } = await verify(async () =>
+      readPresentation(presentation, { definition: pin, election: code }),
+    );
     const [contest] = ballot.contests;
     // This rehearsal supports exactly the west style in TestDefinition.
     // Its display order is the reverse of the canonical tally columns.
@@ -128,9 +132,10 @@ export function createJourney(request: Request) {
       pin,
       code,
       title: ballot.title,
+      rules: ballot.rules,
       contests: [[contest.title, contest.options.map((o) => o.title)]],
     };
-    return { input, head: { size, root }, election, reissued: prior !== undefined };
+    return { input, presentation, head: { size, root }, election, reissued: prior !== undefined };
   }
   type Enrollment = Awaited<ReturnType<typeof enroll>>;
   type Saved = { receipt: Receipt; position: number; mark: number };
@@ -151,6 +156,7 @@ export function createJourney(request: Request) {
     async cast(mark: number): Promise<Receipt> {
       check(
         current &&
+          current.enrollment.election.rules.known &&
           current.saved.length < 2 &&
           [0, 1, 2].includes(mark) &&
           (!pending || pending.mark === mark),
@@ -172,11 +178,20 @@ export function createJourney(request: Request) {
       const input = run.enrollment.input;
       if (!pending) {
         const prepared = await verify(() =>
-          client.prepare(input, mark === 2 ? null : mark === 0 ? "no" : "yes", async (bytes) => {
-            const signed = await request("sign", { definition, revision, message: base64(bytes) });
-            fields(signed);
-            return decode(signed["signature"], 3405);
-          }),
+          client.prepare(
+            input,
+            mark === 2 ? null : mark === 0 ? "no" : "yes",
+            async (bytes) => {
+              const signed = await request("sign", {
+                definition,
+                revision,
+                message: base64(bytes),
+              });
+              fields(signed);
+              return decode(signed["signature"], 3405);
+            },
+            run.enrollment.presentation,
+          ),
         );
         pending = { ...prepared, mark, head: { ...run.head } };
       }

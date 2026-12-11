@@ -1,3 +1,4 @@
+import type { RuleList } from "../draft/rules.ts";
 // The host supplies an independently delivered assignment and the device
 // handoff. Only the authenticated presentation may determine the ballot.
 import { observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
@@ -41,6 +42,7 @@ export interface State {
     | "recorded"
     | "mismatch"
     | "error";
+  rules?: RuleList;
   title: string;
   question: string;
   options: { id: "yes" | "no"; label: string }[];
@@ -410,7 +412,7 @@ export function voterSession(
     const presentation = new Uint8Array(
       same && reissued ? reissued : await ports.present(input, same ? undefined : current.history),
     );
-    const { ballot, size, root } = readPresentation(presentation);
+    const { ballot, size, root } = readPresentation(presentation, assignment.pins);
     if (epoch !== generation) return;
     const [contest] = ballot.contests;
     check(
@@ -433,6 +435,7 @@ export function voterSession(
     set({
       ...initial,
       phase: "choose",
+      rules: ballot.rules,
       title: ballot.title,
       question: contest.title,
       options,
@@ -635,7 +638,9 @@ export function voterSession(
               )
             : undefined;
         if (epoch !== generation) return;
-        const revision = reissued ? readPresentation(reissued).ballot.revision : "1";
+        const revision = reissued
+          ? readPresentation(reissued, assignment.pins).ballot.revision
+          : "1";
         expectedRevision = Number(revision);
         if (saved) {
           set({ ...initial, phase: "retry" });
@@ -654,11 +659,16 @@ export function voterSession(
       });
     },
     select(choice) {
-      if (state.phase === "choose" && (choice === null || choice === "yes" || choice === "no"))
+      if (
+        state.phase === "choose" &&
+        state.rules?.known &&
+        (choice === null || choice === "yes" || choice === "no")
+      )
         set({ ...state, choice });
     },
     review() {
-      if (state.phase === "choose" && state.choice !== "unset") set({ ...state, phase: "review" });
+      if (state.phase === "choose" && state.rules?.known && state.choice !== "unset")
+        set({ ...state, phase: "review" });
     },
     edit() {
       if (state.phase === "review") set({ ...state, phase: "choose" });

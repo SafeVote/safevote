@@ -107,6 +107,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
         case "select": {
           if (
             (before.step !== 1 && before.step !== 2) ||
+            !before.election.rules.known ||
             before.pending !== null ||
             !Number.isInteger(intent.mark) ||
             intent.mark < 0 ||
@@ -116,7 +117,8 @@ export function createSession(ports: Ports): Session<State, Intent> {
           return publish({ ...before, selection: intent.mark, unmarked: false });
         }
         case "cast": {
-          if (before.step !== 1 && before.step !== 2) return before;
+          if ((before.step !== 1 && before.step !== 2) || !before.election.rules.known)
+            return before;
           // Zero is the first displayed mark. A pending return freezes it too.
           const mark = before.pending ?? before.selection;
           if (mark === null)

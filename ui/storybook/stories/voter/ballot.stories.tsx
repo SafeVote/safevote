@@ -76,6 +76,7 @@ const initial: State = {
 const ballot: State = {
   ...initial,
   phase: "choose",
+  rules: { known: true, lines: [{ key: "mode", args: [] }] },
   title: "Sample library election",
   question: "Should the library open on Sundays?",
   options: [
