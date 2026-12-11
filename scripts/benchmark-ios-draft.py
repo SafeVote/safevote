@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Cross-compile the shared native draft and time a synthetic Swift replay.
+
+On an Apple Silicon Mac with Xcode, Node and the pinned Lean and lean-vir
+source checkouts used by wasm/build.py (LEAN4_SRC and LEAN_VIR_SRC):
+
+    python3 scripts/benchmark-ios-draft.py --build-only
+    xcrun simctl list devices available
+    python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID
+    python3 scripts/benchmark-ios-draft.py --simulator BOOTED_SIMULATOR_UDID --compare-hacl
+
+Use --standalone with a specific simulator UDID for an unbooted runtime
+where supported. SIMCTL may name an existing matching simctl executable.
+The signed simulator binary and link map are in build/ios-draft-benchmark.
+The first present includes initialization. Three more trials use the same
+process. Finish checks a pre-existing signature. Only after all checks pass
+does stdout include ordered timings in nanoseconds.
+
+--compare-hacl needs the same pinned HACL archive as wasm/build.py. The
+paired run alternates first place across four pairs, keeping both processes
+alive. Only private Scalar256 powers change. Both programs keep Lean portable
+integer arithmetic for verification. No GMP, application install, voter keys,
+device signing or physical phone measurement.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from threading import Timer
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "wasm"))
+import build as core  # noqa: E402
+
+TARGET = "arm64-apple-ios16.0-simulator"
+
+
+def mixed_objects(work, dist, cc, flags, sources, objects):
+    # As in wasm/test-native-hacl.py, preserve the module initializer and
+    # rename only the two private operations and their boxed thunks.
+    scalar = core.IR / "SafeVote/Profile/ScalarPower.c"
+    rename = [f"-Dlp_safevote_SafeVote_Profile_Scalar256_{name}=unused_{name}"
+              for name in ("power", "powerProduct", "power___boxed", "powerProduct___boxed")]
+    mixed = objects.copy()
+    replacement = work / "scalar.o"
+    core.run(cc, *flags, "-std=c11", *rename, "-c", scalar, "-o", replacement)
+    mixed[sources.index(scalar)] = replacement
+    portable = dist / "portable-gcc-compatible"
+    common = [cc, *flags, "-std=c11", "-D_DEFAULT_SOURCE", "-DSAFEVOTE_HACL_64",
+              f"-I{portable}", f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"]
+    for name in ("Hacl_Bignum", "Hacl_Bignum4096"):
+        obj = work / (name + ".o")
+        core.run(*common, "-include", core.SRC / "hacl-alloc.h", "-c", portable / (name + ".c"),
+                 "-o", obj)
+        mixed.append(obj)
+    adapter = work / "adapter.o"
+    core.run(*common, "-DSAFEVOTE_NATIVE_HACL", "-DSV_HACL_SCALARS_ONLY=1", "-c",
+             core.SRC / "benchmark-hacl.c", "-o", adapter)
+    return [*mixed, adapter]
+
+
+def executables(work, jobs, compare):
+    lean = core.checkout("lean4", core.LEAN, "LEAN4_SRC", False)
+    vir = core.checkout("lean-vir", core.VIR, "LEAN_VIR_SRC", False)
+    if core.output("lean", "--githash") != core.LEAN:
+        raise SystemExit("Use the pinned Lean compiler")
+    dist = core.hacl_dist(work, core.hacl_archive(False)) if compare else None
+    sdk = core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
+    prefix = Path(core.output("lean", "--print-prefix"))
+    roots = core.output("lake", "env", "lean", "--run", "scripts/check-format2-imports.lean",
+                        "--native-roots").splitlines()
+    subprocess.run(["lake", "build", *roots], check=True, cwd=ROOT, stdout=sys.stderr)
+    inc = work / "include"
+    (inc / "lean").mkdir(parents=True)
+    shutil.copyfile(prefix / "include/lean/version.h", inc / "lean/version.h")
+    (inc / "lean/config.h").write_text(
+        "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
+        f'#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "{TARGET}"\n')
+    (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{core.LEAN}"\n')
+    # Follow the actual C bridge's initialization calls, including PrivateDraft.
+    generated = core.dependencies(lean / "stage0/stdlib", [ROOT / "native/safevote.c"])
+    runtime = lean / "src/runtime"
+    modules = core.RUNTIME + ["thread", "interrupt", "stackinfo"]
+    sources = [runtime / (name + ".cpp") for name in modules]
+    sources += [vir / "wasm/upstream_shim/runtime/io_stubs.cpp", ROOT / "tests/clients/ios-runtime.cpp"]
+    sources += generated
+    flags = ["-target", TARGET, "-isysroot", sdk, "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
+             "-DLEAN_DEFAULT_INTERPRETER_PREFER_NATIVE=false", "-O2",
+             f"-I{inc}", f"-I{lean}/src/include", f"-I{lean}/src"]
+    cc = core.output("xcrun", "--find", "clang")
+    cxx = core.output("xcrun", "--find", "clang++")
+
+    def compile_one(item):
+        i, src = item
+        obj = work / f"{i}.o"
+        cpp = src.suffix == ".cpp"
+        extra = ["-std=c++20" if cpp else "-std=c11"]
+        if src.name == "io_stubs.cpp":
+            # Init.System.IO already defines this function on Lean 4.36.
+            extra.append("-Dlean_io_eprintln=vir_unused_eprintln")
+        if ROOT not in src.parents or core.IR in src.parents:
+            extra.append("-w")
+        core.run(cxx if cpp else cc, *flags, *extra, "-c", src, "-o", obj)
+        return obj
+
+    print(f"Compiling {len(sources)} files for {TARGET}", file=sys.stderr)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        objects = list(pool.map(compile_one, enumerate(sources)))
+    def link(name, inputs):
+        program = work / name
+        core.run("xcrun", "--sdk", "iphonesimulator", "swiftc", "-O", "-target", TARGET,
+                 "-module-name", "DraftBenchmark", "-sdk", sdk, "-I", "native",
+                 "clients/swift/SafeVote.swift", "clients/swift/TestDraft.swift",
+                 "tests/clients/SwiftDraftBenchmark.swift", *inputs, "-lc++",
+                 "-Xlinker", "-dead_strip", "-Xlinker", "-map", "-Xlinker", program.with_suffix(".map"),
+                 "-o", program)
+        core.run("codesign", "--force", "--sign", "-", program)
+        return program
+
+    programs = {"portable": link("DraftBenchmark", objects)}
+    if dist:
+        mixed = mixed_objects(work, dist, cc, flags, sources, objects)
+        programs["mixed64"] = link("DraftBenchmarkHACL", mixed)
+        for name, content in core.notices(lean, vir, dist).items():
+            (work / name).write_bytes(content)
+    return programs
+
+
+def simulator(udid, standalone):
+    # Newer Xcode wrappers may otherwise launch component setup automatically.
+    if "SIMCTL" not in os.environ:
+        core.run("xcodebuild", "-checkFirstLaunchStatus")
+    simctl = os.environ.get("SIMCTL") or core.output("xcrun", "--find", "simctl")
+    devices = json.loads(core.output(simctl, "list", "devices", "available", "--json"))["devices"]
+    ios = [runtime for runtime, rows in devices.items()
+           if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+           and any(row["udid"] == udid and (standalone or row["state"] == "Booted")
+                   for row in rows)]
+    if len(ios) != 1:
+        raise SystemExit("Select one available iOS simulator. Boot it first or use --standalone.")
+    return ios[0], [simctl, "spawn", *(["--standalone"] if standalone else []), udid]
+
+
+def replay(programs, command):
+    # Generate once. Both processes receive the exact same synthetic bytes
+    # by anonymous pipe. A single one-byte command starts each timed trial.
+    fixture = subprocess.check_output(["node", "tests/clients/draft-benchmark.ts"], cwd=ROOT)
+    pairs = []
+    with ExitStack() as stack:
+        children = {}
+        for name, program in programs.items():
+            child = stack.enter_context(subprocess.Popen(
+                [*command, program], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, cwd=ROOT))
+            stack.callback(child.kill)
+            timer = Timer(600, child.kill)
+            timer.start()
+            stack.callback(timer.cancel)
+            child.stdin.write(fixture)
+            child.stdin.flush()
+            children[name] = child
+
+        for i in range(4):
+            pair = []
+            for name in (reversed(children) if i % 2 else children):
+                child = children[name]
+                child.stdin.write(bytes([i + 1]))
+                child.stdin.flush()
+                trial = json.loads(child.stdout.readline(512))
+                if (not isinstance(trial, dict) or set(trial) != {"present", "select", "finish"} or
+                        any(type(v) is not int or v <= 0 for v in trial.values())):
+                    raise SystemExit("Invalid simulator timing report")
+                pair.append({"backend": name, "ns": trial})
+            pairs.append(pair)
+
+        # Do all untimed control operations after the last pair. Four selects
+        # and one cancelled review each use 3 single powers and 15 products.
+        for name, child in children.items():
+            extra, trace = child.communicate(input=b"\x05")
+            expected = (b"SafeVote scalar calls: power=15 powerProduct=75\n"
+                        if name == "mixed64" else b"")
+            if child.returncode or extra or trace != expected:
+                raise SystemExit(f"{name}: simulator checks or scalar call counts failed")
+    if len(children) == 1:
+        return {"trialsNs": [pair[0]["ns"] for pair in pairs]}
+    return {"pairs": pairs, "mixed64CallsIncludingControls": {"power": 15, "powerProduct": 75}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--build-only", action="store_true")
+    action.add_argument("--simulator", type=uuid.UUID, metavar="UDID")
+    parser.add_argument("--standalone", action="store_true",
+                        help="Use simctl's standalone mode without booting the simulator")
+    parser.add_argument("--compare-hacl", action="store_true",
+                        help="Compare portable Lean with 64-bit HACL* scalar operations")
+    parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
+    args = parser.parse_args()
+    if args.standalone and args.build_only:
+        parser.error("--standalone needs --simulator")
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        parser.error("Use an Apple Silicon Mac with Xcode")
+    if args.simulator:
+        runtime, command = simulator(str(args.simulator).upper(), args.standalone)
+    out = ROOT / "build/ios-draft-benchmark"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        work = Path(tmp)
+        programs = executables(work, args.jobs, args.compare_hacl)
+        report = {
+            "target": TARGET,
+            "sdk": core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
+            "arithmetic": "Lean portable",
+            "executableSha256": hashlib.sha256(programs["portable"].read_bytes()).hexdigest(),
+        }
+        if args.compare_hacl:
+            report["mixed64Sha256"] = hashlib.sha256(programs["mixed64"].read_bytes()).hexdigest()
+            report["haclSourceSha256"] = core.HACL_SHA256
+        if args.simulator:
+            report.update(runtime=runtime, standalone=args.standalone,
+                          matched=True, **replay(programs, command))
+        for program in programs.values():
+            program.with_suffix(".map").replace(out / program.with_suffix(".map").name)
+            program.replace(out / program.name)
+        if args.compare_hacl:
+            for notice in [*work.glob("*-LICENSE*"), *work.glob("*-NOTICE")]:
+                notice.replace(out / notice.name)
+        print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()

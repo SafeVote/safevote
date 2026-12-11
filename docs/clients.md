@@ -42,7 +42,7 @@ To verify public evidence alone, call `verifyRecorded` (Rust and Python use `ver
 
 The 4 MiB allowance covers evidence alone. The C function returns status 1 for a bad mode or pin length and 2 for oversized evidence. Swift throws `SafeVoteError.transport(status)`, Rust returns `Err(status)` and Python raises `ValueError` for a nonzero status. Kotlin rejects bad lengths with `IllegalArgumentException` before entering Lean and raises `IllegalStateException` for a failed native call. Node throws `RangeError` for invalid arguments. A valid request can still produce a `refuse` reply from Lean.
 
-Run `make clients` on a development host. These tests exercise Swift and the Kotlin JVM binding on the host. Mobile packaging and device tests remain open.
+Run `make clients` on a development host. These tests exercise Swift and the Kotlin JVM binding on the host. The [iOS simulator comparison](native-arithmetic.md#run-the-swift-draft-in-the-ios-simulator) runs the Swift draft against two native arithmetic builds. Mobile packaging and physical device tests remain open.
 
 ## Comparing two signed views
 

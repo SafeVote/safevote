@@ -5,8 +5,9 @@
 [Android desk](../ui/kotlin/src/main/java/org/safevote/desk/VotingDesk.kt)
 run the practice ballot in a WebView. Both [Wasm workers](../wasm/build.py)
 use 32-bit HACL* for 4096-bit group powers. The Swift and Kotlin bindings
-call native Lean separately on desktop hosts. There is no device build
-of the native Lean library here yet.
+call native Lean on desktop hosts. The [Swift simulator comparison](#run-the-swift-draft-in-the-ios-simulator)
+also runs the native ballot code on an arm64 iOS simulator. Physical
+phone builds of the native library remain open.
 
 Use only the supplied synthetic samples. Record timings, sizes, software
 versions and whether the bytes matched. Keep ballot data, signing inputs,
@@ -85,6 +86,55 @@ so time app launch to usable controls separately.
    [Android memory snapshot](https://developer.android.com/tools/dumpsys#meminfo)
    or the shell’s [Xcode memory gauge](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
    alone cannot establish the peak across workers.
+
+## Run the Swift draft in the iOS simulator
+
+On Apple Silicon with Xcode and an installed iOS simulator, use the
+[pinned source checkouts and HACL* archive](../wasm/README.md#build)
+from the browser build. Set `LEAN4_SRC` and `LEAN_VIR_SRC` if you
+keep the sources outside `build/wasm-deps`. Use the identifier of an
+available simulator. Omit `--standalone` for a booted simulator.
+
+```sh
+xcrun simctl list devices available
+python3 -IB scripts/benchmark-ios-draft.py --compare-hacl --simulator "$UDID" --standalone
+```
+
+Use `--build-only` in place of `--simulator "$UDID" --standalone` to
+cross-compile and sign locally without running. The [driver](../scripts/benchmark-ios-draft.py)
+writes binaries and link maps under `build/ios-draft-benchmark/`.
+It compiles the [C bridge](../native/safevote.c), its Lean dependencies
+and a [single-threaded test runtime](../tests/clients/ios-runtime.cpp).
+Both executables use Lean's portable integers for public verification.
+The mixed build redirects just the private scalar powers and products
+to the pinned 64-bit HACL* adapter. The host GMP comparison below
+uses a different runtime.
+
+The [Swift replay](../tests/clients/SwiftDraftBenchmark.swift) receives
+the same [signed fixture](../tests/clients/draft-benchmark.ts) in each
+process. It checks the presentation, review and submission byte for byte.
+Finish verifies a supplied signature. After four pairs it checks stale
+input, cancellation and reuse of a consumed session. The driver checks
+15 single powers and 75 products in the mixed build including controls.
+It prints JSON only after both processes pass.
+
+On 11 December 2026 an Apple M5 Max ran the iOS 27.0 simulator with
+SDK 27.2 in standalone mode. Both processes stayed alive and took turns
+going first. The first presentation includes initialization. Times are
+milliseconds. The last column uses each trial's sum before taking the median.
+
+| Build | Trial | Present | Select and prepare | Finish | Sum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Portable Lean | First | 2,914 | 4,397 | 4,551 | 11,863 |
+| Mixed HACL* | First | 2,989 | 3,862 | 4,564 | 11,415 |
+| Portable Lean | Median of next three | 2,872 | 4,394 | 4,551 | 11,825 |
+| Mixed HACL* | Median of next three | 2,865 | 3,853 | 4,543 | 11,261 |
+
+Preparation took less time in all four mixed trials. Its warm median
+fell by 12.3%. Presentation and finish still consumed about 7.4 seconds
+together. Profile their shared verification work before optimizing the
+private powers again. These trials used one synthetic ballot on a shared
+Mac. Phone speed, device signing, memory use and timing safety remain open.
 
 ## Establish a native comparison
 
