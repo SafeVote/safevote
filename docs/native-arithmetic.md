@@ -68,7 +68,9 @@ so time app launch to usable controls separately.
    so the measurement excludes device signing.
 2. On the [paired draft page](../wasm/README.md#compare-draft-arithmetic-on-a-phone),
    choose **Run 4 pairs**. Copy the complete report and check the HACL*
-   hash against `draft.wasm` above. Retain the order and individual trials
+   hash against `draft.wasm` above. On the build machine run
+   `node wasm/check-draft-pairs.ts build/device/draft-pair.html < copied.json`
+   with the original reference page. Retain the order and individual trials
    so a slow first launch or a hot device is visible.
 3. On each [tally page](../wasm/README.md#test-a-signed-tally-on-a-phone),
    enable agreement and run once plus three repeats. Require

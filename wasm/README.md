@@ -197,6 +197,19 @@ fixture supplies the signature. Measure phone signing, app startup and peak
 memory separately. `make wasm-draft-device-pair-test` checks the page in
 Chromium and WebKit.
 
+Save the copied text as `copied.json`. On the build machine, check it
+against the exact page you sent to the phone.
+
+```sh
+node wasm/check-draft-pairs.ts build/device/draft-pair.html < copied.json
+```
+
+The [checker](check-draft-pairs.ts) reads the page as data, hashes both
+embedded modules, compares the fixture to the repository and recomputes
+the order and medians. Keep the original JSON format or compact JSON,
+up to 16 KiB. This checks internal consistency. Device identity, browser
+version and timing remain self-reported.
+
 For the isolated cost of [mapping option names](../docs/benchmark.md#replay-the-mapping-benchmark-in-wasm),
 run `python3 -IB wasm/build.py --benchmark-choices --fetch`.
 

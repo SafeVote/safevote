@@ -432,6 +432,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             subprocess.run(["node", "wasm/draft-device.ts", "--paired"], cwd=ROOT, input=binary, check=True)
             if device_pair:
                 return
+            run("node", "wasm/test-check-draft-pairs.ts")
         backend = "portable" if compare else "hacl"
         print(f"Disposable {backend} {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
         for engine in ("chromium", "webkit"):

@@ -705,6 +705,7 @@ wasm-draft-device-pair: wasm-draft
 	python3 -B wasm/build.py --fetch --draft-device-pair
 
 wasm-draft-device-pair-test: wasm-draft-device-pair browser-install
+	node wasm/test-check-draft-pairs.ts
 	SV_ENGINE=chromium node wasm/test-draft-device.ts --paired
 	SV_ENGINE=webkit node wasm/test-draft-device.ts --paired
 
