@@ -1,6 +1,10 @@
 // Release no bytes until Lean checks the signed record and voting boundary.
 import { readBoundedFile } from "./read-bounded-file.ts";
-import { recoverPollArchive, summarizePoll } from "../remote/format2/poll-archive.ts";
+import {
+  recoverPollArchive,
+  reviewPollRetention,
+  summarizePoll,
+} from "../remote/format2/poll-archive.ts";
 import { readFrozenPrefix } from "../remote/format2/prefix.ts";
 
 async function main() {
@@ -15,13 +19,19 @@ async function main() {
     !path ||
     !archive ||
     process.stdout.isTTY ||
-    (action !== "summarize" && action !== "recover")
+    (action !== "summarize" && action !== "recover" && action !== "retention" && action !== "serve")
   )
     throw Error("invalid-arguments");
   const pins = { definition, election };
   const record = readBoundedFile(archive, 16 * 1024 * 1024);
-  if (action === "recover") return recoverPollArchive(pins, readBoundedFile(path, 512), record);
-  return summarizePoll(pins, await readFrozenPrefix(path, pins), record);
+  if (action === "summarize")
+    return summarizePoll(pins, await readFrozenPrefix(path, pins), record);
+  const summary = readBoundedFile(path, 512);
+  if (action === "recover") return recoverPollArchive(pins, summary, record);
+  const { status, publicCopy } = await reviewPollRetention(pins, summary, record);
+  if (action === "retention") return Buffer.from(JSON.stringify(status) + "\n");
+  if (!publicCopy) throw Error("outside-public-period");
+  return publicCopy;
 }
 
 function fail() {

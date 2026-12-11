@@ -399,6 +399,42 @@ Check the exit status before opening `recovered.svt` in the [offline receipt che
 
 [Read-only replay](../remote/format2/guarded-replay.ts) checks the frozen history, clock, original journals and all seven acknowledged steps against the primary. Lean checks the saved evidence again. Replay uses no signers. It cannot finish a missing step, repair a journal or resume voting.
 
+### Check signed retention deadlines
+
+For a scheduled poll, keep the signed result and the reviewer’s [separate
+summary](#check-an-archived-result-after-database-loss). The supervisor can
+check which period applies with
+
+```sh
+node scripts/poll-archive.ts retention "$PIN" "$CODE" summary.txt result.svt
+```
+
+Lean verifies the complete tally under the approved pins and reads both
+deadlines from its signed definition. The host checks the exact record digest
+and voting boundary against the summary. The answer includes the observed
+Unix second, both deadlines and a phase.
+
+| Phase | What the office does |
+| --- | --- |
+| `public` | From closing through `publicUntil`, make the complete record available to everyone. |
+| `archive` | After public service ends, keep the record and private eligibility file through `archiveUntil`. |
+| `review` | Review continued retention with the custodian. All files remain in place. |
+
+During the public period, send a checked copy to a **fresh path** with
+
+```sh
+node scripts/poll-archive.ts serve "$PIN" "$CODE" summary.txt result.svt > public-copy.svt
+```
+
+Check the exit status before distributing the copy. The command writes
+no record on refusal. It uses the local clock when the check starts.
+The [supervised test](../tests/test_poll_retention.ts) supplies a controlled
+clock and exercises both sides of both deadlines. The real commands accept
+no clock override. Manual polls have no operational dates. The office must
+manage custody, clock quality, availability and independent backups. The
+private eligibility file stays separate. No command deletes a record or
+revokes copies already distributed.
+
 ### Check an archived result after database loss
 
 For the single-question Format 2 rehearsal, save the signed download as `result.svt`. While the verified prefix and its freeze marker are still available, check it against the approved closing head and create a small [summary](../remote/format2/poll-archive.ts). Use the approved pins and prefix path from the previous section. Use a fresh output file for each command and check the exit status before relying on it.

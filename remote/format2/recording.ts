@@ -341,6 +341,35 @@ export async function operationReport(
   return { counted, totals };
 }
 
+/** Ask Lean to authenticate the entire tally and apply its signed dates.
+ * Only the observation (UTC seconds) comes from the supervisor. */
+export async function retentionReport(
+  pins: Pins,
+  expected: Head,
+  tally: Buffer,
+  now: number,
+): Promise<{ phase: "public" | "archive" | "review"; publicUntil: number; archiveUntil: number }> {
+  const { size, root } = expected;
+  if (!count(now)) throw Error("invalid-arguments");
+  if (!Buffer.isBuffer(tally) || !tally.length || tally.length > limit)
+    throw Error("limits.exceeded");
+  const clock = Buffer.alloc(8);
+  clock.writeBigUInt64BE(BigInt(now));
+  const result = await run(pins, "verify-retention", Buffer.concat([clock, tally]));
+  const { phase, publicUntil, archiveUntil } = result;
+  if (
+    Object.keys(result).length !== 5 ||
+    !count(result["size"]) ||
+    !digest(result["root"]) ||
+    !count(publicUntil) ||
+    !count(archiveUntil) ||
+    (phase !== "public" && phase !== "archive" && phase !== "review")
+  )
+    throw Error("verifier-failure");
+  if (size !== result["size"] || root !== result["root"]) throw Error("stale-head");
+  return { phase, publicUntil, archiveUntil };
+}
+
 export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
   const r = await run(pins, "propose-recording", Buffer.concat([...framed(history), ballot]));

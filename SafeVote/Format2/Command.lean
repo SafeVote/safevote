@@ -22,7 +22,7 @@ import SafeVote.Format2.CountStream
 import SafeVote.Format2.RecordingStream
 import SafeVote.Format2.CountKey
 import SafeVote.Format2.RecordCommand
-import SafeVote.Format2.Disposition
+import SafeVote.Format2.Retention
 import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
@@ -39,7 +39,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | window | opening | countKey | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
+  | disposition | operation | retention | window | opening | countKey | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -75,6 +75,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
     | .definition | .amendedBallot | .admissions | .opening | .window | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
+    | .retention => 8 + TallyWire.maxBytes
     | .disposition | .operation | .tally => TallyWire.maxBytes
     | .admissionPrefix | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
@@ -109,6 +110,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
     | .definition => DefinitionReport.check mode definitionPin electionCode evidence
+    | .retention => Retention.check mode definitionPin electionCode evidence
     | .operation => Disposition.operation mode definitionPin electionCode evidence
     | .disposition => Disposition.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
@@ -252,6 +254,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-admissions" :: rest := args then return ← verify input rest .admissions
   if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot
   if let "verify-definition" :: rest := args then return ← verify input rest .definition
+  if let "verify-retention" :: rest := args then return ← verify input rest .retention
   if let "verify-operation" :: rest := args then return ← verify input rest .operation
   if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
   if let "verify-tally" :: rest := args then return ← verify input rest .tally

@@ -307,6 +307,12 @@ under independent custody.
 
   node /absolute/path/to/package/scripts/poll-archive.ts summarize "$PIN" "$CODE" "$PREFIX" recovered.svt > summary.txt
 
+For scheduled polls, check both signed deadlines. The serve action emits
+the full approved record only during the public period. Use fresh paths.
+
+  node /absolute/path/to/package/scripts/poll-archive.ts retention "$PIN" "$CODE" summary.txt recovered.svt
+  node /absolute/path/to/package/scripts/poll-archive.ts serve "$PIN" "$CODE" summary.txt recovered.svt > public-copy.svt
+
 After database loss, check that exact archive against the trusted summary.
 
   node /absolute/path/to/package/scripts/poll-archive.ts recover "$PIN" "$CODE" summary.txt recovered.svt > checked.svt

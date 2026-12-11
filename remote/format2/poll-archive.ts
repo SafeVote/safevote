@@ -1,7 +1,7 @@
 // An independent custodian keeps this summary separately from the public SVT1.
 // It identifies the exact approved bytes. It is not a signature or a backup.
 import { createHash } from "node:crypto";
-import { operationReport, type Head, type Pins } from "./recording.ts";
+import { operationReport, retentionReport, type Head, type Pins } from "./recording.ts";
 
 function snapshot(tally: Buffer) {
   if (!Buffer.isBuffer(tally) || !tally.length || tally.length > 16 * 1024 * 1024)
@@ -22,11 +22,7 @@ export async function summarizePoll(pins: Pins, expected: Head, tally: Buffer): 
   return result;
 }
 
-export async function recoverPollArchive(
-  pins: Pins,
-  retained: Buffer,
-  tally: Buffer,
-): Promise<Buffer> {
+function approved(pins: Pins, retained: Buffer, tally: Buffer) {
   if (!Buffer.isBuffer(retained) || !retained.length || retained.length > 512)
     throw Error("invalid-summary");
   const fields: unknown = JSON.parse(retained.toString("utf8"));
@@ -38,6 +34,42 @@ export async function recoverPollArchive(
   const record = snapshot(tally);
   // Exact reconstruction rejects extra fields, altered pins and noncanonical bytes.
   if (!summary(pins, expected, record).equals(retained)) throw Error("archive-mismatch");
+  return { expected, record };
+}
+
+export async function recoverPollArchive(
+  pins: Pins,
+  retained: Buffer,
+  tally: Buffer,
+): Promise<Buffer> {
+  const { expected, record } = approved(pins, retained, tally);
   await operationReport(pins, expected, record);
   return record;
+}
+
+/** A local publication host may stop serving after the signed public period.
+ * Archive recovery remains independent. This decision never removes a file.
+ * Only a test harness substitutes the clock. */
+export async function reviewPollRetention(
+  pins: Pins,
+  retained: Buffer,
+  tally: Buffer,
+  nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
+): Promise<{
+  status: {
+    observed: number;
+    phase: "public" | "archive" | "review";
+    publicUntil: number;
+    archiveUntil: number;
+  };
+  publicCopy: Buffer | undefined;
+}> {
+  const trusted = { definition: pins.definition, election: pins.election };
+  const { expected, record } = approved(trusted, retained, tally);
+  const observed = nowSeconds();
+  const result = await retentionReport(trusted, expected, record, observed);
+  return {
+    status: { observed, ...result },
+    publicCopy: result.phase === "public" ? record : undefined,
+  };
 }
