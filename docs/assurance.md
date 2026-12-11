@@ -2129,7 +2129,7 @@ The exhaustive results establish safety within the modeled bounds and depend on 
 
 ## Verifiable shuffle
 
-[WitnessedMix.Verified.suffix](../SafeVote/Format2/WitnessedMix.lean) proves that the later checkpoint preserves the closed prefix and that the exact mix and opening entries follow it in order. The [compiled test](../tests/WitnessedMix.lean) extends a 16-entry history with two stages and two guardian reports. It authenticates the last stage and recovers one selected word. The test uses an invented unit and tracker list to isolate these checks.
+[WitnessedMix.Verified.suffix](../SafeVote/Format2/WitnessedMix.lean) proves that the later checkpoint preserves the closed prefix and that the exact mix and opening entries follow it in order. The [compiled test](../tests/WitnessedMix.lean) extends a 16-entry history with two stages and two guardian reports. It verifies both shuffle proofs, recovers the write-in A at row index 2 and refuses the same proofs when the initial rows are reversed. Another fixture authenticates signed opaque bytes and fails proof replay. Both fixtures supply a synthetic unit and tracker list.
 
 The [ballot-report theorem](../SafeVote/Format2/BallotsRow.lean) binds each audit ID to its supplied final ciphertext row. In the [control case](../tests/BallotsRow.lean) a canvass member signs two different plaintext claims for the same audit ID. Both signatures authenticate, so every mark still needs its decryption check. The [open count checker](../SafeVote/Format2/OpenCountRow.lean) authenticates the quorum on a canonical statement. Recomputing published totals from verified openings remains open.
 
