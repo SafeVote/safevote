@@ -1486,6 +1486,8 @@ record-signature components and must match the derived keys and guardian
 record. Both ordered digests use statement IDs as specified in
 [§3.6](spec/03-context-hashing.md#36-derived-identifiers-and-commitments).
 
+The [directed schedule](../SafeVote/Format2/CeremonyPairs.lean) contains each ordered pair of different guardian indices exactly once. It has n(n−1) entries. The [order proof](../SafeVote/Format2/CeremonyPairOrder.lean) establishes increasing sender and then increasing recipient. For n below 2⁶⁴ the two encoded indices determine a unique position. The [position test](../tests/CeremonyPairs.lean) independently computes the expected pair at all 87,360 positions across roster sizes 0 through 64. The definition parser allows up to 64 guardians. Public replay’s 256-row budget accommodates up to 15 guardians, or 210 directed shares.
+
 `Ceremony.verify` uses the same raw prefix for replay and the checkpoint.
 It obtains the roll-head digest from the personal path and passes the
 derived keys and ceremony digest to the signed lock check. `Verified.pins`
