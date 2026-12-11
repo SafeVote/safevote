@@ -81,7 +81,13 @@ type Step =
   | "remember"
   | "lookup"
   | "labels";
-type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
+type Failure =
+  | Step
+  | "missing-verdict"
+  | "outside-window"
+  | "wrong-position"
+  | "wrong-size"
+  | "wrong-revision";
 
 function presentation(revision: number) {
   const view = fieldsOf(parse(sample.presentation.toString()));
@@ -276,9 +282,10 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
           owned.push(draft);
           return draft;
         },
-        async checkPending({ pin, code, evidence }, expected) {
+        async checkPending({ pin, code, evidence }, expected, query) {
           assert.deepEqual(pin, input.pin);
           assert.deepEqual(code, input.code);
+          const savedPosition = expected.head.size;
           host.checked = expected;
           borrowed.push(expected.submission, expected.tracker);
           checks.push(structuredClone(expected));
@@ -293,6 +300,14 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
             position: host.failure === "wrong-position" ? size - 1 : size,
             revision: host.revision ?? (host.failure === "wrong-revision" ? 1 : 2),
           };
+          if (query && host.failure !== "missing-verdict")
+            verdict.confirmed =
+              verdict.status === "exact" &&
+              verdict.resolution === "seen" &&
+              verdict.revision === query.revision &&
+              verdict.position === savedPosition &&
+              verdict.size > verdict.position &&
+              (query.source === "history" || verdict.size === verdict.position + 1);
           host.verdict = verdict;
           return verdict;
         },
@@ -737,7 +752,13 @@ for (const pause of ["read", "reissue"] as const) {
 
 // A lost reply, rejected recording or failed conditional deletion all leave
 // the original signed packet available. Retry once here and once after reopen.
-for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision"] as const) {
+for (const fault of [
+  ...sending,
+  "wrong-size",
+  "wrong-position",
+  "wrong-revision",
+  "missing-verdict",
+] as const) {
   const run = harness();
   run.host.failure = fault;
   await run.begin();

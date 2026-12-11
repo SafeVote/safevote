@@ -36,6 +36,16 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
     });
   }
 
+  const receiptCase = cases.find((c) => c.label === "C receipt at revision 1: lost reply");
+  assert(receiptCase && typeof receiptCase.expected !== "string");
+  const { confirmed, ...reportWithoutDecision } = receiptCase.expected;
+  assert.equal(confirmed, true);
+  const receiptShape = pendingInput("test", definition, election, receiptCase.input).shape;
+  for (const forged of [reportWithoutDecision, { ...reportWithoutDecision, confirmed: "true" }])
+    assert.throws(() => pendingResponse(Buffer.from(JSON.stringify(forged)), receiptShape), {
+      message: "wasm-reply",
+    });
+
   const later = item(cases, 1);
   const exact = later.expected;
   assert(typeof exact !== "string" && exact.status === "exact");

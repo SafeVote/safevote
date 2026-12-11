@@ -10,6 +10,7 @@ import { item } from "./helpers.ts";
 import { sha256 } from "./reference/log.ts";
 
 export interface PendingReport extends Head {
+  confirmed?: boolean;
   status: "pending" | "exact" | "occupied";
   resolution: "unresolved" | "seen" | "displaced" | "changed";
   position: number;
@@ -248,6 +249,43 @@ export async function pendingFixture(): Promise<{
   reports.set(refreshed, exact);
   reports.set(forkAt, { ...exact, ...(await checked(forkAt)) });
   reports.set(reissued, { ...rival, ...(await checked(reissued)) });
+  // Exercise the same signed packets with a caller-selected source and revision.
+  // These expected outcomes are fixed independently of the verifier's report.
+  const receiptCases = [
+    ["lost reply", "C", 1, true],
+    ["lost reply", "H", 1, true],
+    ["lost reply", "C", 2, false],
+    ["lost reply", "H", 256, false],
+    ["later independent append", "C", 1, false],
+    ["later independent append", "H", 1, true],
+    ["the saved checkpoint", "H", 1, false],
+    ["same tracker with a new signature", "H", 1, false],
+    ["the exact ballot appears one slot too late", "H", 1, false],
+    ["wrong tracker", "C", 1, "row.id"],
+    ["damaged witness after an exact append", "H", 1, "log.signature"],
+  ] as const;
+  for (const [label, tag, revision, decision] of receiptCases) {
+    const original = cases.find((c) => c.label === label);
+    assert(original);
+    const input = Buffer.from(original.input);
+    input[0] = tag.charCodeAt(0);
+    input[1] = revision - 1;
+    const expected = original.expected;
+    let outcome: PendingReport | string;
+    if (typeof decision === "string") {
+      assert.equal(expected, decision);
+      outcome = decision;
+    } else {
+      assert(typeof expected !== "string");
+      outcome = { ...expected, confirmed: decision };
+    }
+    cases.push({
+      label: `${tag} receipt at revision ${revision}: ${label}`,
+      input,
+      expected: outcome,
+    });
+  }
+
   const pairs: PendingPairCase[] = [];
   function pair(
     label: string,

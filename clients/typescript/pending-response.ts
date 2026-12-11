@@ -7,33 +7,34 @@ export const MAX_PENDING_BYTES: number = 72 + 2 * tallyLimit;
 export const MAX_PENDING_RESPONSE_BYTES: number = 256;
 export const MAX_PENDING_PAIR_BYTES: number = 76 + 3 * tallyLimit;
 export const MAX_PENDING_PAIR_RESPONSE_BYTES: number = 640;
-export type PendingShape = { position: number; root: string; size: number };
+export type PendingShape = { position: number; root: string; size: number; receiptQuery?: true };
 export type PendingPairShape = { first: PendingShape; second: PendingShape };
 
-function savedHeader(mode: "test" | "live", input: Uint8Array) {
+function savedHeader(mode: "test" | "live", input: Uint8Array, single: boolean) {
   if (mode !== "test" || input.byteLength < 76) return;
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
-  const position = view.getUint32(0);
+  const receiptQuery = single && (input[0] === 67 || input[0] === 72);
+  const position = receiptQuery ? view.getUint16(2) : view.getUint32(0);
   const ballot = view.getUint32(68);
   if (position === 0 || position >= 256 || ballot < 4 || ballot > tallyLimit ||
       view.getUint32(72) !== 0x53564231 || 72 + ballot > input.byteLength) return;
   const root = Array.from(input.subarray(4, 36), (b) => b.toString(16).padStart(2, "0")).join("");
-  return { position, root, end: 72 + ballot };
+  return { position, root, end: 72 + ballot, receiptQuery };
 }
 
-function historyShape(saved: { position: number; root: string }, history: Uint8Array) {
+function historyShape(saved: { position: number; root: string; receiptQuery: boolean }, history: Uint8Array) {
   if (history.length < 40 || history.length > tallyLimit ||
       new DataView(history.buffer, history.byteOffset, 4).getUint32(0) !== 0x53564131) return;
-  return { position: saved.position, root: saved.root, size: admissionShape(history).size };
+  return { position: saved.position, root: saved.root, size: admissionShape(history).size, ...(saved.receiptQuery && {receiptQuery: true as const}) };
 }
 
 export function pendingShape(mode: "test" | "live", input: Uint8Array): PendingShape | undefined {
-  const saved = savedHeader(mode, input);
+  const saved = savedHeader(mode, input, true);
   return saved && historyShape(saved, input.subarray(saved.end));
 }
 
 export function pendingPairShape(mode: "test" | "live", input: Uint8Array): PendingPairShape | undefined {
-  const saved = savedHeader(mode, input);
+  const saved = savedHeader(mode, input, false);
   if (!saved || saved.end + 4 > input.length) return;
   const length = new DataView(input.buffer, input.byteOffset + saved.end, 4).getUint32(0);
   const start = saved.end + 4;
@@ -44,7 +45,8 @@ export function pendingPairShape(mode: "test" | "live", input: Uint8Array): Pend
 }
 
 function report(value: unknown, shape: PendingShape): value is Record<string, unknown> {
-  if (!object(value) || Object.keys(value).length !== 6 ||
+  if (!object(value) || Object.keys(value).length !== (shape.receiptQuery ? 7 : 6) ||
+      (shape.receiptQuery && typeof value["confirmed"] !== "boolean") ||
       value["position"] !== shape.position || value["size"] !== shape.size ||
       !within(shape.size, 256) || !digest(value["root"]) ||
       !within(value["revision"], 256) || value["revision"] === 0) return false;

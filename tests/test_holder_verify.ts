@@ -47,13 +47,13 @@ const exact = {
   status: "exact",
   resolution: "seen",
 };
-const first = await timed.checkPending(prior, saved);
-assert.deepEqual(first, pending);
-assert.equal(confirmedTracker(saved, 2, first, "history"), undefined);
-const receipt = await timed.checkPending(current, saved);
+const first = await timed.checkPending(prior, saved, { source: "history", revision: 2 });
+assert.deepEqual(first, { ...pending, confirmed: false });
+assert.equal(confirmedTracker(saved, first), undefined);
+const receipt = await timed.checkPending(current, saved, { source: "cast", revision: 2 });
 assert.equal(timedChecks, 2);
-assert.deepEqual(receipt, exact);
-assert.equal(confirmedTracker(saved, 2, receipt, "cast"), saved.tracker.toString("hex"));
+assert.deepEqual(receipt, { ...exact, confirmed: true });
+assert.equal(confirmedTracker(saved, receipt), saved.tracker.toString("hex"));
 
 // The caller may reuse all of these buffers while the module instantiates.
 const buffers = [pin, code, evidence, submission, saved.tracker, changedEvidence].map((b) =>

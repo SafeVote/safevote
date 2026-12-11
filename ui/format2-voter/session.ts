@@ -279,7 +279,10 @@ export function voterSession(
       const evidence = new Uint8Array(response.buffer, response.byteOffset, length).slice();
       const { pin, code } = assignment.input;
       const report = await verifyCopy(item, (copy) =>
-        ports.client.checkPending({ pin, code, evidence: evidence.slice() }, copy),
+        ports.client.checkPending({ pin, code, evidence: evidence.slice() }, copy, {
+          source: observed ? "history" : "cast",
+          revision,
+        }),
       );
       if (epoch !== generation) return;
       const { position, size, root, status, resolution } = report;
@@ -313,7 +316,7 @@ export function voterSession(
           return;
         }
       }
-      const tracker = confirmedTracker(item, revision, report, observed ? "history" : "cast");
+      const tracker = confirmedTracker(item, report);
       check(tracker !== undefined);
       const verified = {
         pin: assignment.pins.definition,

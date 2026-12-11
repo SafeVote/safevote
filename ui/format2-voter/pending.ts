@@ -4,7 +4,13 @@ export interface Pending {
   tracker: Uint8Array;
 }
 
+export interface ReceiptQuery {
+  source: "cast" | "history";
+  revision: number;
+}
+
 export interface PendingReport {
+  confirmed?: boolean;
   root: string;
   size: number;
   position: number;
@@ -20,23 +26,9 @@ export interface PendingPairReport {
   firstDifference: number | null;
 }
 
-// Lean checks the packet and its saved head. A cast must return that
-// immediate append. Only a separate history read may include later entries.
-export function confirmedTracker(
-  item: Pending,
-  revision: number,
-  report: PendingReport,
-  source: "cast" | "history",
-): string | undefined {
-  if (
-    report.status !== "exact" ||
-    report.resolution !== "seen" ||
-    report.position !== item.head.size ||
-    report.revision !== revision ||
-    !(report.size > report.position) ||
-    (source === "cast" && report.size !== report.position + 1)
-  )
-    return undefined;
+// Keep the saved tracker private. Only Lean can authorize making the receipt.
+export function confirmedTracker(item: Pending, report: PendingReport): string | undefined {
+  if (report.confirmed !== true) return undefined;
   return Array.from(item.tracker, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -47,7 +39,12 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 // Fixed-width framing includes only the expected head, tracker and packet.
 // Do not serialize an arbitrary caller object or any extra properties.
-function encode(value: Pending, history?: Uint8Array, second?: Uint8Array): Bytes {
+function encode(
+  value: Pending,
+  history?: Uint8Array,
+  second?: Uint8Array,
+  query?: ReceiptQuery,
+): Bytes {
   if (!value?.head) throw Error("retry-invalid");
   const { head, tracker, submission } = value;
   const { size, root } = head;
@@ -72,7 +69,21 @@ function encode(value: Pending, history?: Uint8Array, second?: Uint8Array): Byte
     (second === undefined ? 0 : 4 + second.length);
   const bytes = new Uint8Array(length);
   const view = new DataView(bytes.buffer);
-  view.setUint32(0, size);
+  if (query) {
+    if (
+      second !== undefined ||
+      (query.source !== "cast" && query.source !== "history") ||
+      !Number.isInteger(query.revision) ||
+      query.revision < 1 ||
+      query.revision > 256
+    )
+      throw Error("invalid-format2-input");
+    bytes[0] = query.source === "cast" ? 67 : 72;
+    bytes[1] = query.revision - 1;
+    view.setUint16(2, size);
+  } else {
+    view.setUint32(0, size);
+  }
   for (let i = 0; i < 32; i++) bytes[4 + i] = Number.parseInt(root.slice(i * 2, i * 2 + 2), 16);
   bytes.set(tracker, 36);
   let offset = header;
@@ -99,11 +110,16 @@ export function pack(value: Pending): Bytes {
 
 // Write the saved packet and the witnessed histories directly into the final
 // evidence buffer. The last history occupies the remainder of the frame.
-export function pendingEvidence(saved: Pending, history: Uint8Array, second?: Uint8Array): Bytes {
+export function pendingEvidence(
+  saved: Pending,
+  history: Uint8Array,
+  second?: Uint8Array,
+  query?: ReceiptQuery,
+): Bytes {
   const histories = second === undefined ? [history] : [history, second];
   for (const h of histories) {
     if (!(h instanceof Uint8Array) || !h.byteLength || h.byteLength > limit)
       throw Error("invalid-format2-input");
   }
-  return encode(saved, history, second);
+  return encode(saved, history, second, query);
 }

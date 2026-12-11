@@ -310,8 +310,9 @@ async function exercise(
   const checked = await holderVerify(readFileSync("build/wasm/format2.wasm")).checkPending(
     { pin: Buffer.from(pins.definition, "hex"), code: Buffer.from(pins.election, "hex"), evidence },
     saved,
+    { source: "cast", revision: 1 },
   );
-  assert(confirmedTracker(saved, 1, checked, "cast"), "Receipt verification failed");
+  assert(confirmedTracker(saved, checked), "Receipt verification failed");
   const latest = { size: checked.size, root: checked.root };
   const retry = cast(head, saved.submission);
   const altered = Buffer.from(item(ballots, 1 - winner).submission);
@@ -781,9 +782,12 @@ async function growing(
     code = Buffer.from(pins.election, "hex");
   async function check({ before, after, evidence, ballot }: Receipt) {
     const saved = { head: before, ...ballot };
-    const report = await verifier.checkPending({ pin, code, evidence }, saved);
+    const report = await verifier.checkPending({ pin, code, evidence }, saved, {
+      source: "cast",
+      revision: 1,
+    });
     assert(
-      confirmedTracker(saved, 1, report, "cast") === ballot.tracker.toString("hex") &&
+      confirmedTracker(saved, report) === ballot.tracker.toString("hex") &&
         report.size === after.size &&
         report.root === after.root,
       "New ballot receipt mismatch",

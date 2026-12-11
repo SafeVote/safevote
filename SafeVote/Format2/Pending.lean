@@ -15,11 +15,20 @@ namespace SafeVote.Format2.Pending
 open Profile
 open Lean (Json toJson)
 
+inductive ReceiptSource where
+  | cast | history
+  deriving DecidableEq
+
+structure ReceiptQuery where
+  source : ReceiptSource
+  revision : Nat
+
 structure Saved where
   position : Nat
   root : Digest
   tracker : Digest
   ballot : SubmissionWire.Input
+  query : Option ReceiptQuery := none
 
 inductive Status where
   | pending | exact | occupied
@@ -650,55 +659,84 @@ theorem Checked.changed_ineligible (r : Checked pin code x s) (hit : resolve r =
   rw [same]
   exact candidate.transition.2.1.symm
 
+/-- A receipt attests the exact saved ballot at its original position.
+    An independently read history may have grown since that append. -/
+private def ReceiptQuery.decision (q : ReceiptQuery) (status : Status)
+    (revision position size : Nat) : Bool :=
+  decide (status = .exact ∧ revision = q.revision ∧ (q.source = .cast → size = position + 1))
+
+def confirms (r : Checked pin code x s) (q : ReceiptQuery) : Bool :=
+  q.decision (classify x s) r.header.revision.toNat s.position r.audit.timeline.checkpoint.checkpoint.size
+
+theorem confirms_iff (r : Checked pin code x s) (q : ReceiptQuery) :
+    confirms r q = true ↔ Matches x s ∧ r.header.revision.toNat = q.revision ∧
+      (q.source = .cast → r.audit.timeline.checkpoint.checkpoint.size = s.position + 1) := by
+  simp only [confirms, ReceiptQuery.decision, decide_eq_true_eq, r.classification.2.1]
+
+theorem confirms_receipt (r : Checked pin code x s) (q : ReceiptQuery) (yes : confirms r q = true) :
+    resolve r = .seen ∧ ∃ kept, r.audit.receipts[bodyIndex x s.position]? =
+      some ⟨s.position, s.tracker, r.header, kept⟩ := by
+  have hit := r.classification.2.1.mpr ((confirms_iff r q).mp yes).1
+  exact ⟨r.exact_seen hit, r.exact_receipt hit⟩
+
 def maxBytes : Nat := 72 + SubmissionWire.maxBytes + DefinitionWire.maxBytes
 
 def maxPairBytes : Nat := maxBytes + 4 + DefinitionWire.maxBytes
 
 -- Both forms start with the same saved position, root, tracker and SVB1.
 -- Bound all packet lengths before invoking any of the evidence readers.
-private def readStart (input : Bytes) (limit : Nat) :
-    Check (Nat × Digest × Digest × Bytes × PacketReader.Cursor) := do
+private def readStart (input : Bytes) (limit : Nat) (single : Bool) :
+    Check (Nat × Option ReceiptQuery × Digest × Digest × Bytes × PacketReader.Cursor) := do
   require (input.size ≤ limit) "limits.exceeded"
   require (72 ≤ input.size) "invalid-wire"
-  let n := HistoryWire.word input 0
+  -- A legacy position is u32. A single-source receipt query uses C or H,
+  -- a zero-based revision byte, and a u16 position in that same slot.
+  let tag := input[0]!
+  let source : Option ReceiptSource := if single && tag == 67 then some .cast
+    else if single && tag == 72 then some .history else none
+  let query := source.map fun src => (⟨src, input[1]!.toNat + 1⟩ : ReceiptQuery)
+  let n := if query.isSome then input[2]!.toNat * 256 + input[3]!.toNat else HistoryWire.word input 0
   require (n ≤ 256) "limits.exceeded"
   require (0 < n) "invalid-wire"
   let root ← DefinitionReport.digest (input.extract 4 36)
   let tracker ← DefinitionReport.digest (input.extract 36 68)
   let (raw,cursor) ← (PacketReader.frame SubmissionWire.maxBytes).run
     {input, pos := 68, remaining := SubmissionWire.maxBytes}
-  return (n,root,tracker,raw,cursor)
+  return (n,query,root,tracker,raw,cursor)
 
 /-- The complete SVA1 occupies the remainder of a single-source request. -/
 def read (input : Bytes) : Check (Saved × AdmissionWire.Input) := do
-  let (n,root,tracker,raw,cursor) ← readStart input maxBytes
+  let (n,query,root,tracker,raw,cursor) ← readStart input maxBytes true
   require (input.size - cursor.pos ≤ DefinitionWire.maxBytes) "limits.exceeded"
   let ballot ← SubmissionWire.read raw
   let history ← AdmissionWire.read (input.extract cursor.pos input.size)
-  return (⟨n,root,tracker,ballot⟩,history)
+  return (⟨n,root,tracker,ballot,query⟩,history)
 
 /-- In a pair the first SVA1 is framed and the second occupies the remainder.
     Each of the three packets has its own independent 16 MiB allowance. -/
 def readPair (input : Bytes) : Check (Saved × AdmissionWire.Input × AdmissionWire.Input) := do
-  let (n,root,tracker,raw,cursor) ← readStart input maxPairBytes
+  let (n,_,root,tracker,raw,cursor) ← readStart input maxPairBytes false
   let (first,last) ← (PacketReader.frame DefinitionWire.maxBytes false).run cursor
   require (input.size - last.pos ≤ DefinitionWire.maxBytes) "limits.exceeded"
   require (0 < raw.size && 0 < first.size && last.pos < input.size) "invalid-wire"
   let ballot ← SubmissionWire.read raw
   let x ← AdmissionWire.read first
   let y ← AdmissionWire.read (input.extract last.pos input.size)
-  return (⟨n,root,tracker,ballot⟩,x,y)
+  return (⟨n,root,tracker,ballot,none⟩,x,y)
 
 def reportJson (r : Checked pin code x s) : Json :=
   let checkpoint := r.audit.timeline.checkpoint.checkpoint
-  let status := match classify x s with
+  let classified := classify x s
+  let status := match classified with
     | .pending => "pending"
     | .exact => "exact"
     | .occupied => "occupied"
-  Json.mkObj [("status",toJson status), ("resolution",toJson (resolve r).name),
+  let outcome := s.query.toList.map fun q =>
+    ("confirmed", toJson (q.decision classified r.header.revision.toNat s.position checkpoint.size))
+  Json.mkObj (outcome ++ [("status",toJson status), ("resolution",toJson (resolve r).name),
     ("position",toJson s.position),
     ("revision",toJson r.header.revision.toNat), ("size",toJson checkpoint.size),
-    ("root",toJson (Hash.Sha256.Hex.encode checkpoint.root))]
+    ("root",toJson (Hash.Sha256.Hex.encode checkpoint.root))])
 
 def report (r : Checked pin code x s) : String := (reportJson r).compress
 

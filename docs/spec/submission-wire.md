@@ -211,11 +211,15 @@ Use the same independently obtained pins as for `check-submission`. The request 
 
 | Offset | Field | Encoding |
 | ---: | --- | --- |
-| 0 | Saved history size | Unsigned 32-bit big-endian integer from 1 through 256 |
+| 0 | Saved history size and optional receipt query | Four bytes, as specified below |
 | 4 | Saved history root | 32 raw bytes |
 | 36 | Saved ballot tracker | 32 raw bytes |
 | 68 | Signed candidate | Four-byte big-endian length followed by the exact SVB1 bytes |
 | 72 + candidate length | Current witnessed history | SVA1 through EOF |
+
+For an ordinary inspection, encode the saved size as a big-endian u32 from 1 through 256. To request a receipt decision, set byte 0 to ASCII `C` for the response to the cast or `H` for a separately retrieved service history. Set byte 1 to the expected revision minus one (revisions 1 through 256). Bytes 2 and 3 hold the saved size as a big-endian u16 with the same bounds. The two-history comparison accepts only an ordinary position.
+
+A successful receipt query adds the boolean `confirmed` to the inspection report. Lean returns true when the saved entry and ballot body match at the saved position and the authenticated revision matches the request. For a cast response the checkpoint must end at that append. A service history can contain later entries. The caller may issue the receipt when it receives `confirmed: true`. A refusal carries no report.
 
 Each packet has a separate 16 MiB limit. The complete request is at most 33,554,504 bytes. Lean verifies the current history and checks that its first `position` entries hash to the saved root. It authenticates the candidate and tracker under the credential and definition in force at that boundary, even when another entry took the slot.
 
@@ -223,7 +227,7 @@ Even for an exact match, the saved prefix plus the candidate must fit the [audit
 
 For an exact match under the current definition, Lean can use the account transition it already checked in the full history. The signed entry and the complete ballot body must match at the saved position, and the ordered definition amendment IDs through that position must equal the final list. Later credential changes are allowed. All other cases replay the earlier history and check the candidate separately. The [authorization proof](../../SafeVote/Format2/Pending.lean) requires the same evidence on both paths.
 
-Success returns one JSON line with six fields. The witnessed history supplies `size` and `root` (lowercase hex). The zero-based `position` equals the saved size, even if the ballot appears later. The signed candidate supplies `revision`.
+An ordinary inspection returns one JSON line with six fields. The witnessed history supplies `size` and `root` (lowercase hex). The zero-based `position` equals the saved size, even if the ballot appears later. The signed candidate supplies `revision`.
 
 **What occupies the saved position?** The `status` field describes only that position.
 
@@ -244,7 +248,7 @@ Success returns one JSON line with six fields. The witnessed history supplies `s
 
 A shorter history, a fork before the saved position or a boundary before the lock gives `refuse log.consistency`. A different saved tracker gives `refuse row.id`. Malformed framing gives `refuse invalid-wire` and exceeding a wire limit gives `refuse limits.exceeded`. An invalid witness or candidate propagates its verification error. A refusal yields no finding. Keep the saved packet if the check fails or the position does not match exactly.
 
-All findings concern the supplied history. Even `exact` with `seen` can describe a recorded ballot that a later reissue voided. Freshness and final counting require separate evidence. The [24 shared cases](../../tests/pending-fixture.ts) cover 17 signed reports and seven refusals, including all four resolutions for `occupied`. The [native tests](../../tests/test_pending.ts) also check amended histories and wire limits.
+All findings concern the supplied history. Even `exact` with `seen` can describe a recorded ballot that a later reissue voided. Freshness and final counting require separate evidence. The [24 shared cases](../../tests/pending-fixture.ts) cover 26 reports and nine refusals. They include all four resolutions for `occupied`, a later history presented as an immediate cast reply, and a valid ballot presented with the wrong expected revision. The [native tests](../../tests/test_pending.ts) also check amended histories and wire limits.
 
 ## Compare two histories after an interrupted submission
 

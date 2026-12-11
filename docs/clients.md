@@ -127,8 +127,11 @@ Handle `refuse <code>` before parsing JSON. A successful reply contains
   voter’s revision, `changed` if the voter’s current credential differs,
   or `unresolved` if none applies. The verifier checks in that order.
 
-Only `exact` with `seen` confirms the saved submission at its expected
-position. A later admission or a new signature on the same statement can
+To issue a receipt, request the [receipt decision](spec/submission-wire.md#check-an-interrupted-submission)
+with the expected revision and the source of the evidence. Lean returns
+`confirmed: true` for the exact saved ballot at that revision. A cast
+response must cover precisely one append. A separately retrieved service
+history can have grown past it. A later admission or a new signature on the same statement can
 produce `occupied` with `seen`. Keep the private packet whenever the check
 does not confirm an exact match, including refusals and interruptions.
 A later reissue can restore the original credential. A used revision stays
@@ -136,8 +139,8 @@ used in every valid extension of this history.
 
 Check the [final record](#check-final-ballot-status) to learn whether the ballot
 counted. The [client tests](../scripts/check-clients.sh) run the same
-[24 cases](../tests/pending-fixture.ts) across all five bindings, with
-17 signed reports and seven refusals.
+[35 cases](../tests/pending-fixture.ts) across all five bindings, with
+26 reports and nine refusals.
 
 ### Compare two histories for the same saved ballot
 

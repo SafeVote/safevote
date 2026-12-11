@@ -205,9 +205,9 @@ export function createJourney(request: Request) {
       const evidence = decode(reply["history"]);
       const { pin, code: election } = input;
       const recorded = await verify(() =>
-        client.checkPending({ pin, code: election, evidence }, item),
+        client.checkPending({ pin, code: election, evidence }, item, { source: "cast", revision }),
       );
-      const tracker = confirmedTracker(item, revision, recorded, "cast");
+      const tracker = confirmedTracker(item, recorded);
       check(tracker !== undefined, "receipt-position");
       const receipt = { tracker, revision };
       run.saved.push({ receipt, position: recorded.position, mark });

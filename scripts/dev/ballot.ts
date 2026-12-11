@@ -11,6 +11,7 @@ import {
   pendingEvidence,
   type Pending,
   type PendingReport,
+  type ReceiptQuery,
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
 import type { ReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
@@ -74,7 +75,11 @@ export interface BallotClient {
   checkReissue(
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
   ): Promise<Uint8Array>;
-  checkPending(input: Evidence, saved: Pending): Promise<Reports["checkPending"]>;
+  checkPending(
+    input: Evidence,
+    saved: Pending,
+    query?: ReceiptQuery,
+  ): Promise<Reports["checkPending"]>;
   checkPendingPair(input: Evidence, saved: Pending, second: Uint8Array): Promise<PendingPairReport>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
   verifyReceiptLookup(
@@ -215,8 +220,9 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
     input: Evidence,
     saved: Pending,
     second?: Uint8Array,
+    query?: ReceiptQuery,
   ): Promise<Reports[K]> {
-    const evidence = pendingEvidence(saved, input.evidence, second);
+    const evidence = pendingEvidence(saved, input.evidence, second, query);
     try {
       return await replay(kind, { pin: input.pin, code: input.code, evidence });
     } finally {
@@ -240,8 +246,8 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
       if (!checked.ok) throw Error(checked.error);
       return checked.presentation;
     },
-    checkPending(input, saved) {
-      return replaySaved("checkPending", input, saved);
+    checkPending(input, saved, query) {
+      return replaySaved("checkPending", input, saved, undefined, query);
     },
     checkPendingPair(input, saved, second) {
       return replaySaved("checkPendingPair", input, saved, second);

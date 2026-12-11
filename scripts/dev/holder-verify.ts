@@ -4,6 +4,7 @@ import {
   pendingEvidence,
   type Pending,
   type PendingReport,
+  type ReceiptQuery,
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
 import { createFormat2 } from "../../wasm/format2.ts";
@@ -30,10 +31,11 @@ export function holderVerify(
     input: Evidence,
     saved: Pending,
     second?: Uint8Array,
+    query?: ReceiptQuery,
   ): Promise<Reports[K]> {
     const pin = snapshot(input.pin, 32);
     const code = snapshot(input.code, 32);
-    const packet = pendingEvidence(saved, input.evidence, second);
+    const packet = pendingEvidence(saved, input.evidence, second, query);
     try {
       const start = measured ? performance.now() : 0;
       const core = await createFormat2(wasm);
@@ -53,8 +55,8 @@ export function holderVerify(
     observerContinuity: continuityCheck(() => createFormat2(wasm)),
     verifyObserverApproval: approvalCheck(() => createFormat2(wasm)),
     assessObserverHistory: observerCheck(() => createFormat2(wasm)),
-    checkPending(input, saved) {
-      return replay("checkPending", input, saved);
+    checkPending(input, saved, query) {
+      return replay("checkPending", input, saved, undefined, query);
     },
     checkPendingPair(input, saved, second) {
       return replay("checkPendingPair", input, saved, second);

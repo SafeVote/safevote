@@ -613,7 +613,7 @@ afterward and clear the caller’s temporary input. The bridge clears its
 input buffers but cannot guarantee erasure of every browser or runtime copy.
 
 Handle a UTF-8 `refuse <code>` reply before parsing JSON. On success the
-six fields are `position`, `revision`, `size`, `root`, `status` and `resolution`.
+ordinary report contains `position`, `revision`, `size`, `root`, `status` and `resolution`.
 The saved position can be `pending` (the history ends just before it),
 `exact` (the signed submission matches there) or `occupied` (something
 else took it).
@@ -624,12 +624,14 @@ different current credential for that voter (`changed`). Otherwise it
 returns `unresolved`. An `occupied` position can have any of these four
 results. For example, the tracker may appear one entry later.
 
-Only `exact` with `seen` confirms the saved submission at that position.
-Keep the saved packet for other results, including `pending` with
-`unresolved` and refusals. The check sends no ballot and establishes
+To issue a receipt, pass the expected revision and the evidence source
+with the [tagged request](../docs/spec/submission-wire.md#check-an-interrupted-submission).
+Lean adds a `confirmed` boolean. An immediate cast response must end at
+the matching append. A separately retrieved service history may include
+later entries. Keep the packet until Lean confirms the receipt. The check sends no ballot and establishes
 neither freshness nor final counting. The [offline test](test-pending.ts)
-compares direct and worker replies for the same [24 cases](../tests/pending-fixture.ts)
-as the native clients, including 17 signed reports and seven refusals.
+compares direct and worker replies for the same [35 cases](../tests/pending-fixture.ts)
+as the native clients, including 26 reports and nine refusals.
 
 ### Authenticate an observer’s copy
 
