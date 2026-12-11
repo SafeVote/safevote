@@ -4,7 +4,7 @@
 
 Save your receipt. It gives you a tracking code for your ballot. When the results come in, you can look up that code and see whether your vote counted. You can even check the whole election on your own computer.
 
-[Try the demo](../README.md#try-it-locally) · [Check two sample receipts](#6-check-your-own-receipt-offline)
+[The idea in five steps](in-short.md) · [Try the demo](../README.md#try-it-locally) · [Check two sample receipts](#6-check-your-own-receipt-offline)
 
 <a id="the-journey-at-a-glance"></a>
 <a id="1-check-that-you-have-the-right-election"></a>
@@ -90,4 +90,4 @@ With mail tracking you can follow an envelope to the election office. SafeVote�
 
 **The copy you check.** Get the election codes from a source you trust, separately from the results. The checker can verify the file in front of you. To know that everyone saw the same final result, voters and observers need independent copies they can compare.
 
-[Glossary](glossary.md) · [Run a poll](organizer.md) · [What the proofs cover](assurance.md) · [Read the Format 2 specification](spec/README.md)
+[Glossary](glossary.md) · [SafeVote in short](in-short.md) · [Run a poll](organizer.md) · [What the proofs cover](assurance.md) · [Read the Format 2 specification](spec/README.md)

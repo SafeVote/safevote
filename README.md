@@ -1,6 +1,7 @@
 ![SafeVote. A private ballot from home. A count anyone can check.](docs/screenshots/safevote.svg)
 
 <p align="center">
+  <a href="docs/in-short.md"><strong>The idea in short</strong></a> ·
   <a href="docs/how-it-works.md"><strong>How it works, step by step</strong></a> ·
   <a href="#try-it-locally"><strong>Try the demo</strong></a> ·
   <a href="#what-can-you-check"><strong>What you can check</strong></a> ·
@@ -17,6 +18,18 @@ https://github.com/user-attachments/assets/dd598447-97bb-4034-9284-2815b684b33f
 Vote from home and save your receipt. When the results come in, use its tracking code to see whether your ballot counted. Your choice stays off the receipt.
 
 SafeVote is open source. Anyone can [recount the election](docs/how-it-works.md#6-check-your-own-receipt-offline) on their own computer, even offline.
+
+## How it works
+
+1. **Your ballot is sealed before it leaves your phone.** Your phone encrypts your choices, and you sign the sealed ballot with your own voting key. A ballot that is changed on the way fails the signature check.
+2. **Every ballot proves that it is valid.** A proof travels with the ballot. Anyone can check that it holds at most one answer to each question, and the proof shows nothing about the answer.
+3. **Ballots are counted without being opened.** The encryption lets sealed ballots be added together. The election's key holders, called guardians, open only the totals and prove that they opened them correctly.
+4. **Anyone can recount the election.** Everything needed to recheck the count is in one signed public file: the rules, the sealed ballots and the proofs. Download it and recount on your own computer. The code that seals and recounts is written in Lean 4, and a machine rechecks the proofs about the count on every change.
+5. **You can see that your ballot counted.** Your receipt holds a tracking code and nothing about your choice. When the results come in, look it up in the public file.
+
+Checking the count takes an ordinary computer, with no blockchain and no special hardware. [SafeVote in short](docs/in-short.md) answers the questions people ask first, such as who can read a ballot and what a quantum computer would change.
+
+The demo below plays every role on one computer with public test keys. [What a real election needs](#what-it-takes-to-run-a-real-election)
 
 ## Try it locally
 

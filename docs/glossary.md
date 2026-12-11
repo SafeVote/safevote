@@ -2,7 +2,7 @@
 
 **Did my ballot arrive?** Look for **Ballot recorded** and save your receipt. **Did it count?** Use that receipt to [check the result](#the-count) when voting ends.
 
-[Find a code](#four-codes-and-when-to-use-them) · [Follow your ballot](#from-assignment-to-receipt) · [Meet the organizers](#who-does-what) · [Look up technical terms](#technical-reference)
+[Find a code](#four-codes-and-when-to-use-them) · [Follow your ballot](#from-assignment-to-receipt) · [Meet the organizers](#who-does-what) · [Look up technical terms](#technical-reference) · [SafeVote in short](in-short.md)
 
 ## What a voter sees
 
@@ -68,6 +68,17 @@ A public voter handle links successive ballots. Enough guardians together can de
 | **Guardian** | A participant who helps create the election key and contributes a verifiable share to decrypt the totals. |
 
 ## Technical reference
+
+### Ideas behind the design
+
+[SafeVote in short](in-short.md) puts these together in five steps.
+
+| Term | Definition |
+| --- | --- |
+| **Sealed ballot** | A ballot your device has encrypted. It travels and is stored in that form. |
+| **Zero-knowledge proof** | A proof that shows a statement is true and reveals nothing else. Each sealed ballot carries one showing that it follows the rules, such as at most one answer to a question. |
+| **Homomorphic encryption** | Encryption that lets sealed values be combined without opening them. SafeVote adds sealed ballots into a sealed total. |
+| **Threshold** | The number of guardians who must work together to open the totals. Fewer than that can open nothing. |
 
 ### Files, keys and identifiers
 

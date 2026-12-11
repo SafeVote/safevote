@@ -1,6 +1,6 @@
 # Contributing to SafeVote
 
-SafeVote is research software for verifiable remote voting. A change is ready for review when it meets every point below. Read [How it works](docs/how-it-works.md) first and use the [glossary](docs/glossary.md) for terms.
+SafeVote is research software for verifiable remote voting. A change is ready for review when it meets every point below. Read [SafeVote in short](docs/in-short.md) and [How it works](docs/how-it-works.md) first and use the [glossary](docs/glossary.md) for terms.
 
 ## Before you start
 

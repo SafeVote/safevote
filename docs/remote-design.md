@@ -10,6 +10,8 @@ There’s a tension here. Election officials need to know who may vote and wheth
 
 ## What you can try today
 
+For the idea in five steps, read [SafeVote in short](in-short.md).
+
 [Follow one voter through the library vote](how-it-works.md). The voter gets a replacement key and votes again. You can [check both receipts offline](how-it-works.md#try-both-receipts-yourself) using the [saved election](../examples/sv2/rehearsal/). Both tracking codes appear in the record. Only the second ballot contributes to the total.
 
 For a guided run, [try the demo](../README.md#try-it-locally). To see how the work is divided, [run the complete poll](organizer.md#run-a-complete-format-2-test-election). One organizer approves the question and registrations. A different account closes voting.

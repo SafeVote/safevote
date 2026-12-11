@@ -1,5 +1,8 @@
 # SafeVote format 2 (`sv2`) — normative specification
 
+New to SafeVote? [SafeVote in short](../in-short.md) gives the idea in five
+steps and maps each part to its chapter here.
+
 **Status — partially implemented draft.** Format 2 is the running format for
 the developer rehearsal (`make dev`), the [two-site test election](../organizer.md#run-a-complete-format-2-test-election)
 and the default `safevote` verifier. The [test definition](../../SafeVote/Format2/TestDefinition.lean)

@@ -1,6 +1,6 @@
 # SafeVote master plan
 
-**SafeVote's goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use.** Address the weaknesses of a ballot in the mail as well as software can. A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Build accessible clients on an independently auditable Lean 4 core. [How it works, step by step](docs/how-it-works.md) · [Glossary](docs/glossary.md)
+**SafeVote's goal is the most secure way to vote remotely: more secure than a mail-in ballot, understandable, and easy to use.** Address the weaknesses of a ballot in the mail as well as software can. A voter must be able to cast a secret ballot from home and verify it without visiting a polling place or returning paper. Build accessible clients on an independently auditable Lean 4 core. [SafeVote in short](docs/in-short.md) · [How it works, step by step](docs/how-it-works.md) · [Glossary](docs/glossary.md)
 
 ## Product priorities
 

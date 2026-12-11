@@ -1,5 +1,7 @@
 # Assurance and election scope
 
+New to SafeVote? Read [SafeVote in short](in-short.md) first. It gives the idea in five steps and says what each property rests on.
+
 The [default executable](../Main.lean), voter and organizer use the [Format 2 integer profile](spec/README.md) for synthetic elections. Run `make verify` to replay the [signed example](../examples/sv2/rehearsal/) and check its two receipts. The [counted set](#authenticated-counted-set), [ballot dispositions and record comparison](#agreement-between-completed-records) and [hosted service tests](#what-the-hosted-service-tests-establish) describe different parts of that journey.
 
 The proof library also includes historical protocols and separate research models. The [import check](../scripts/check-format2-imports.lean) guards the Format 2 entry points against the legacy record reader. [Command tests](../tests/test_reference_cli.py) check the separation between the default executable, diagnostics and the Format 1 checker. `make reference-cli` builds the Format 1 checker separately.

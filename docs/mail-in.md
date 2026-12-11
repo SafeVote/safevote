@@ -36,6 +36,6 @@ Keep your assignment and receipt private. The record can link a ballot to its re
 
 You rely on your device to seal the answer you reviewed and on the organizers to [check who can vote](organizer.md#voter-lists-and-invitations). Get your **definition pin** and **election code** from a trusted source independent of the result. The checker can verify the copy you received. It can’t tell you whether everyone received the same one.
 
-[How the checks work](assurance.md) · [Privacy and other limits](how-it-works.md#what-this-design-does-not-solve) · [Key recovery and open work](open-work.md) · [Arrival data and privacy](open-work.md#intake-and-services) · [Counting time](benchmark.md)
+[SafeVote in short](in-short.md) · [How the checks work](assurance.md) · [Privacy and other limits](how-it-works.md#what-this-design-does-not-solve) · [Key recovery and open work](open-work.md) · [Arrival data and privacy](open-work.md#intake-and-services) · [Counting time](benchmark.md)
 
 Mail voting procedures vary by jurisdiction. The comparison draws on the [CISA mail-in voting risk assessment](https://www.cisa.gov/sites/default/files/publications/cisa-mail-in-voting-infrastructure-risk-assessment_508.pdf).
