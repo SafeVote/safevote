@@ -70,6 +70,8 @@ Work in this order when goals compete.
 
 **Completed-record comparison.** [CLOSE-02](docs/open-work.md#close-02) lets a voter bring two separately obtained signed deliveries into the offline checker. The page verifies the election, source keys, challenges and signing times against the independently retained request.
 
+**Changes to closing time.** [CORE-05](docs/open-work.md#core-05) now includes a [signed schedule review](docs/spec/schedule-amendments.md) under the original election pins. The hosted poll still needs safe installation across restart and delivery of the revised hours to voters.
+
 **Reservation at closing.** [CORE-04](docs/open-work.md#core-04) records which clock governs the preview and what the public signatures show. SQLite and PostgreSQL both completed a reservation made before the cutoff and refused a new submission after it.
 
 **Admission capacity.** [SHARED-07](docs/open-work.md#shared-07) records how the preview handles a valid ballot that would exceed the available history space. Both client transports receive the same refusal before the recorder reserves a position or calls a signer. The voter keeps the signed packet and can contact the organizer.

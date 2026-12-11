@@ -328,6 +328,8 @@ Success returns the authenticated checkpoint `root` (64 lowercase hex digits), i
 - For any other locked interval the [window reader](../../SafeVote/Format2/VerifiedWindow.lean) requires **no definition amendments**, even if an amendment leaves both times unchanged. It returns `class.unsupported` for such a history. A credential reissue is a roll change and is allowed. A closing time over `9007199254740991` gives `limits.exceeded`.
 - For a scheduled poll, `window` is an object such as `{"closes":200,"opens":100}`. Use these authenticated times for clock decisions. The command does not return or enforce retention deadlines.
 
+Voters and observers can also [review a signed closing-time extension](schedule-amendments.md) on a witnessed history. This separate check reports the hours by log position.
+
 ### Check a clock observation
 
 For `clock-decision`, stdin is exactly 33 **unframed** bytes. Byte 0 selects the action. At offsets 1, 9, 17 and 25 supply `opens`, `closes`, the previously persisted maximum observation `high` and the current observation `now`. Each is an unsigned 64-bit big-endian Unix second in `0..9007199254740991`. Short input, an unknown tag, an out-of-range second or `opens ≥ closes` gives `invalid-wire`. Longer input gives `limits.exceeded`.

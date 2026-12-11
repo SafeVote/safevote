@@ -90,7 +90,11 @@ const practiceReissue = options.length === 1 && options[0] === "--practice-reiss
 const freshEmpty = options.length === 1 && options[0] === "--fresh-empty";
 const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--fresh-recording");
 const recordingStages = options.length === 1 && options[0] === "--recording-stages";
+const hoursExample = options.length === 2 && options[0] === "--schedule-example";
+if (hoursExample)
+  assert(["extension", "shortening", "uncited", "wrong-signer"].includes(options[1] ?? ""));
 const amendedAudit =
+  hoursExample ||
   recordingStages ||
   freshRecording ||
   practiceReissue ||
@@ -200,7 +204,7 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
-if (scheduledDistricts) {
+if (scheduledDistricts || hoursExample) {
   // Sign the same window as the scheduled recorder tests before computing the election code.
   definition[4] = arrayAt(definition, 4).with(3, "unspecified").with(4, 100n).with(5, 200n);
   definition[11] = arrayAt(definition, 11).with(10, [300n, 400n]);
@@ -1295,7 +1299,10 @@ if (amendments) {
     await emitFields(fields);
     process.exit(0);
   }
-  const second = definition.with(3, [2n, [pin]]).with(8, [corrected]);
+  const linked = definition.with(3, [2n, [pin]]);
+  const second = hoursExample
+    ? linked.with(4, arrayAt(linked, 4).with(5, options[1] === "shortening" ? 175n : 250n))
+    : linked.with(8, [corrected]);
   const v2 = bytes(second);
   const reversed = corrected.with(9, arrayAt(corrected, 9).toReversed());
   const v3 = bytes(second.with(3, [3n, [sha256(v2)]]).with(8, [reversed]));
@@ -1303,7 +1310,16 @@ if (amendments) {
     second.with(10, arrayAt(second, 10).with(0, keys(reviewer)).with(1, keys(issuer))),
   );
   const correction = [["correction", "Test notice 12", []]];
-  const title = amend(1n, pin, v2, "count", correction);
+  const title = hoursExample
+    ? amend(
+        1n,
+        pin,
+        v2,
+        null,
+        options[1] === "uncited" ? [] : [["official-act", "Rehearsal notice 12", []]],
+        options[1] === "wrong-signer" ? [issuer.record, authority.record] : undefined,
+      )
+    : amend(1n, pin, v2, "count", correction);
   const optionsChanged = amend(2n, sha256(v2), v3, "void", []);
   const state1 = digest("state", hk, title.id);
   const state2 = digest("state", state1, optionsChanged.id);
