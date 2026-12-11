@@ -23,7 +23,6 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import {
-  consumeDevice,
   createSigningCheckpoint,
   readSigningCheckpoint,
   readVault,
@@ -89,6 +88,7 @@ async function exercise(
     run: (prompt: Prompt) => Promise<T>,
     expectedError = "",
     withCheckpoint = lostReply && mode !== "--recover",
+    crashBeforeSave = false,
   ) {
     // No key process or draft worker may run during keyless recovery.
     const guard =
@@ -103,6 +103,25 @@ async function exercise(
     `),
           ]
         : [];
+    // The marker distinguishes this precise interruption from a timeout.
+    const cut = join(root, "retry-cut");
+    if (crashBeforeSave)
+      guard.push(
+        "--import",
+        "data:text/javascript," +
+          encodeURIComponent(`
+      import { StatementSync } from "node:sqlite";
+      import { writeFileSync } from "node:fs";
+      const run = StatementSync.prototype.run;
+      StatementSync.prototype.run = function (...args) {
+        if (this.sourceSQL.startsWith("UPDATE retry SET pending=? ")) {
+          writeFileSync(${JSON.stringify(cut)}, "", { flag: "wx", mode: 0o600 });
+          process.kill(process.pid, "SIGKILL");
+        }
+        return run.apply(this, args);
+      };
+    `),
+      );
     const child = spawn(
       process.execPath,
       [...guard, script, mode, ...(withCheckpoint ? ["--checkpoint"] : []), folder],
@@ -129,7 +148,11 @@ async function exercise(
     }
     try {
       const result = await run(prompt);
-      assert.equal(await done, expectedError ? 1 : 0);
+      if (crashBeforeSave) {
+        assert.equal(await done, null);
+        assert.equal(child.signalCode, "SIGKILL");
+        assert(existsSync(cut));
+      } else assert.equal(await done, expectedError ? 1 : 0);
       assert((await lines.next()).done, "unexpected terminal output");
       assert(errors === expectedError, "unexpected terminal error");
       return result;
@@ -415,10 +438,23 @@ async function exercise(
         assert.equal(calls.length, count);
         assert(isDeepStrictEqual(snapshot(), before), "recovery changed retained files");
       }
+      async function approve(prompt: Prompt) {
+        await resume(prompt);
+        await prompt("Voter site", site.origin);
+        await prompt("Election " + JSON.stringify(proposal.title));
+        await prompt("Question " + JSON.stringify(proposal.question));
+        await prompt('yes  "Yes"');
+        await prompt('no  "No"');
+        await prompt("skip  Leave this question blank");
+        await prompt("Choose yes, no or skip", "no");
+        await prompt('Your choice "No"');
+        await prompt("Type cast to approve", "cast");
+      }
       if (scenario === "spent-before-save") {
-        // Model the gap after the vault commit and before a signed packet
-        // reaches retry.sqlite. A restart cannot infer whether signing ran.
-        consumeDevice(folder, unlock, readVault(folder));
+        await terminal("--resume", approve, "", false, true);
+        assert(calls.length > 0 && calls.every((path) => path === "/api/head"));
+        assert.equal(submissions.length, 0);
+        calls.length = 0;
         await refuse(resume, keyError);
         await recoveryError(empty);
         assert.throws(() => readVault(folder), /device-vault-spent/);
@@ -442,16 +478,7 @@ async function exercise(
       // cases apart, and must leave the unused key available for --resume.
       if (scenario === "resume") await recoveryError(empty);
       await terminal("--resume", async (prompt) => {
-        await resume(prompt);
-        await prompt("Voter site", site.origin);
-        await prompt("Election " + JSON.stringify(proposal.title));
-        await prompt("Question " + JSON.stringify(proposal.question));
-        await prompt('yes  "Yes"');
-        await prompt('no  "No"');
-        await prompt("skip  Leave this question blank");
-        await prompt("Choose yes, no or skip", "no");
-        await prompt('Your choice "No"');
-        await prompt("Type cast to approve", "cast");
+        await approve(prompt);
         if (lostReply) {
           await pendingDialog(prompt, "stop");
           await prompt("Stopped. Keep the private folder if a ballot is still unconfirmed.");
@@ -476,7 +503,14 @@ async function exercise(
         const offlineKey = join(root, "offline-device");
         renameSync(current, offlineKey);
         await refuse(handoff, savedBallot);
-        renameSync(offlineKey, current);
+        // Only the closed retry store and original assignment survive on
+        // this replacement terminal. Keep the old files out of its folder.
+        const previous = join(root, "previous");
+        renameSync(folder, previous);
+        mkdirSync(folder, { mode: 0o700 });
+        copyFileSync(join(previous, "retry.sqlite"), join(folder, "retry.sqlite"));
+        const recovered = await readRetry();
+        assert(recovered && bytes.equals(recovered.submission));
         const moved = join(root, "offline");
         renameSync(unlock, moved);
         const away = join(root, "offline-checkpoint");
@@ -493,6 +527,8 @@ async function exercise(
         assert(!existsSync(checkpoint));
         assert.deepEqual(calls, ["/api/head"]);
         assert.equal(submissions.length, 1);
+        assert.deepEqual(readdirSync(folder).toSorted(), ["receipt.json", "retry.sqlite"]);
+        renameSync(offlineKey, current);
         renameSync(moved, unlock);
         renameSync(away, checkpoint);
       }

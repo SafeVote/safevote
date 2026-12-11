@@ -268,6 +268,8 @@ Otherwise enter the **Unlock folder** path, the **Checkpoint folder** path if pr
 
 #### Recover a saved terminal ballot
 
+If you lose the voting device after sending, a separately retained copy of the closed `retry.sqlite` and the original assignment file and code can recover the receipt. Put the database in a private folder and use `--recover`. Choose `check` to look for the saved ballot without signing again. If the device stopped before saving a packet, the retry folder alone cannot tell you what happened.
+
 If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code. You can type `quit` while a check is running. This stops local work. A ballot already sent may still be recorded.
 
 If `check` finds a signed history that leaves the ballot unconfirmed, you can compare it with a second copy on your device. Choose the command that matches the file you received.
