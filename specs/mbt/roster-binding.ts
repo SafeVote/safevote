@@ -1,0 +1,252 @@
+// Replay the two commits of bindRosterPoll separately. ITF leaves out
+// denied arguments, so each scenario names the concrete calls to try.
+import assert from "node:assert/strict";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { mock } from "node:test";
+import { openAccessCheckpoint } from "../../remote/organizer/access-checkpoint.ts";
+import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
+import {
+  importRosterCheckpoint,
+  openRosterGroup,
+} from "../../remote/organizer/roster-authority.ts";
+import {
+  bindRosterPoll,
+  inspectRosterEnrollment,
+  inspectRosterPoll,
+} from "../../remote/organizer/roster-enrollment.ts";
+import { item } from "../../tests/helpers.ts";
+import { account, prepareBinding, reference } from "../../tests/roster-enrollment-fixture.ts";
+import { trace } from "./trace.ts";
+
+const runs = [
+  "inspectionTest",
+  "interruptedTest",
+  "restoreTest",
+  "accessTest",
+  "staleClaimTest",
+  "withdrawnTest",
+  "priorTest",
+  "localOnlyTest",
+  "fullRollbackTest",
+];
+const integer = (n: number) => ({ "#bigint": String(n) });
+const denied = /^(roster\.unavailable|access-checkpoint-mismatch|approval-mismatch)$/;
+type Poll = "X" | "Y";
+
+async function replay(dir: string, name: string) {
+  const states = trace(dir, "roster-binding", "rosterBinding", name, "b");
+  const path = join(dir, name);
+  const { stage, corrected, id, plans, poll } = await prepareBinding(path);
+  const independent = path + ".authority";
+  const polls = { X: poll, Y: { ...poll, operator: Buffer.alloc(32, 9).toString("base64url") } };
+  const access = {
+    X: openAccessCheckpoint(path + ".access", false),
+    Y: openAccessCheckpoint(path + ".other", true),
+  };
+  access.Y.initialize(polls.Y);
+  copyFileSync(path, path + ".local");
+  copyFileSync(independent, path + ".prior");
+  let pin: ReturnType<typeof importRosterCheckpoint> | undefined;
+  let requested = "";
+  let index = 0;
+  const labels = new Map<string, Poll>();
+  const history: Poll[] = [];
+  function label(digest?: string) {
+    if (!digest) return "";
+    const value = labels.get(digest);
+    assert(value);
+    return value;
+  }
+
+  // Observe committed state through separate handles, even when the
+  // reviewer would refuse to open the restored custodian for any operation.
+  function compare(event: string, writing = false) {
+    const disk = openRosterGroup(independent, plans, { id });
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const head = item(disk.checkpoint(), 0);
+      const marker = db.prepare("SELECT poll_bound FROM approvals").get()?.["poll_bound"];
+      const operators = db.prepare("SELECT operator FROM poll_bindings").all();
+      assert(marker === 0 || marker === 1);
+      assert(operators.length <= 1);
+      const journal = operators.length
+        ? Object.entries(polls).find(
+            ([, value]) => value.operator === operators[0]?.["operator"],
+          )?.[0]
+        : "";
+      const observed = {
+        custodian: label(head.pollDigest),
+        journal,
+        marker: marker === 1,
+        writing,
+        floor: label(pin?.prior[0]?.pollDigest),
+        term: integer(head.term),
+        revision: integer(head.revision),
+        revoked: access.X.revoked(polls.X, "operator"),
+        event,
+        history,
+        requested,
+      };
+      const expected = item(states, index++);
+      if (name === "localOnlyTest" && index === states.length) {
+        // A real inspection must stop exactly where the local-only rule succeeds.
+        assert.equal(expected["event"], "before");
+        assert.equal(event, "denied");
+        assert.deepEqual(observed, { ...expected, event });
+      } else assert.deepEqual(observed, expected, name + " state " + index);
+    } finally {
+      db.close();
+      disk.close();
+    }
+  }
+
+  // Open fresh handles each time. The prior is mandatory on all operations
+  // once the reviewer has retained it, including after a paired restore.
+  function attempt(
+    action: "bind" | "read" | "before" | "correct" | "withdraw" | "pin",
+    target: Poll = "X",
+    mode: "match" | "wrong" | "stop" | "revoke" = "match",
+  ) {
+    const stop = Error("interrupted");
+    try {
+      const group = openRosterGroup(independent, plans, pin ?? { id });
+      const db = openApprovalStore(path, false, stage.policy);
+      try {
+        const authority = group.authority(reference);
+        const active = access[mode === "wrong" ? "Y" : target];
+        switch (action) {
+          case "pin": {
+            const { bytes, digest } = group.exportCheckpoint();
+            pin = importRosterCheckpoint(bytes, plans, { id, digest });
+            break;
+          }
+          case "before":
+            inspectRosterEnrollment(db, account, authority);
+            break;
+          case "withdraw":
+            authority.change(authority.latest(), null);
+            break;
+          case "correct":
+            authority.update(authority.latest(), 2, corrected.policy.roster);
+            break;
+          case "read":
+            inspectRosterPoll(db, account, authority, active, polls[target]);
+            requested = target;
+            break;
+          case "bind":
+            bindRosterPoll(
+              {
+                checkRosterPoll(candidate, head, kind, confirm) {
+                  db.checkRosterPoll(candidate, head, kind, () => {
+                    const ok = confirm();
+                    if (kind === "bind") {
+                      const digest = authority.latest().pollDigest;
+                      assert(digest && !labels.has(digest));
+                      labels.set(digest, target);
+                      history.push(target);
+                      requested = target;
+                      compare("bind", true);
+                      if (mode === "stop") throw stop;
+                      if (mode === "revoke") {
+                        active.revoke(candidate, "operator");
+                        compare("revoke", true);
+                      }
+                    }
+                    return ok;
+                  });
+                  if (kind === "bind") compare("save");
+                },
+              },
+              account,
+              authority,
+              active,
+              polls[target],
+            );
+            return;
+        }
+        compare(action);
+      } finally {
+        db.close();
+        group.close();
+      }
+    } catch (error) {
+      if (error === stop) return;
+      assert(error instanceof Error && denied.test(error.message), String(error));
+      compare("denied");
+    }
+  }
+
+  try {
+    compare("start");
+    if (name === "accessTest") {
+      attempt("bind", "X", "wrong");
+      attempt("bind", "X", "revoke");
+    } else if (name === "staleClaimTest") {
+      attempt("correct");
+      attempt("bind");
+    } else {
+      attempt("bind", "X", name === "interruptedTest" ? "stop" : "match");
+      if (name === "inspectionTest" || name === "interruptedTest") {
+        compare("restart");
+        attempt("bind");
+        if (name === "interruptedTest") attempt("before");
+        attempt("read");
+        if (name === "inspectionTest") attempt("read", "Y");
+      } else if (name === "withdrawnTest") {
+        attempt("withdraw");
+        attempt("read");
+      } else if (name === "restoreTest" || name === "localOnlyTest") {
+        if (name === "restoreTest") {
+          const db = new DatabaseSync(path);
+          try {
+            db.exec("UPDATE approvals SET poll_bound=0");
+          } finally {
+            db.close();
+          }
+          compare("marker");
+          attempt("before");
+        }
+        copyFileSync(path + ".local", path);
+        compare("local");
+        attempt("before");
+        if (name === "restoreTest") {
+          attempt("correct");
+          attempt("bind", "Y");
+        }
+      } else {
+        attempt("pin");
+        assert(pin);
+        copyFileSync(path + ".local", path);
+        copyFileSync(path + ".prior", independent);
+        assert.throws(
+          () => openRosterGroup(independent, plans, pin ?? { id }),
+          /roster\.unavailable/,
+        );
+        // The weakened trace also loses the independently retained review.
+        if (name === "fullRollbackTest") pin = undefined;
+        compare("pair");
+        attempt("before");
+        attempt("bind", "Y", "stop");
+      }
+    }
+    assert.equal(index, states.length, name);
+    return index;
+  } finally {
+    access.X.close();
+    access.Y.close();
+  }
+}
+
+const dir = mkdtempSync(join(tmpdir(), "sv-roster-binding-"));
+mock.method(Date, "now", () => 1_800_000_007_000);
+try {
+  let total = 0;
+  for (const name of runs) total += await replay(dir, name);
+  console.log(`Compared ${total} roster binding states across ${runs.length} traces.`);
+} finally {
+  mock.reset();
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -207,6 +207,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/management.ts
 	node specs/mbt/roster-approval.ts
 	node specs/mbt/roster-recovery.ts
+	node specs/mbt/roster-binding.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/retention.ts

@@ -363,6 +363,14 @@ Run `node specs/check.ts roster-binding` for nine scenarios and simulation,
 then `node specs/check.ts verify roster-binding` for exhaustive checks and
 both weaker rules.
 
+Run `node specs/mbt/roster-binding.ts` after building the verifier. The
+[replay](mbt/roster-binding.ts) compares 55 states across all nine traces
+using a signed synthetic claim and separate SQLite stores. It observes the
+custodian’s commit before the local write, interrupts the caller or withdraws
+access at that boundary, and tests restored files. The real guard refuses
+where the local-only rule reopens enrollment. The custodian accepts a second
+binding in the paired restore test that also discards the reviewer’s checkpoint.
+
 ### Organizer access
 
 The [management model](management.qnt) covers two roles and one supervised restart, with at most one lookup and one running callback per role. A request can keep its old grant across the restart. A lookup can resolve to the wrong role, or finish after access has been withdrawn. The model assumes synchronous directory checks and an authenticated caller. It does not model the loss of the supervisor or a compromised directory.

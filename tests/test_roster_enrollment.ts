@@ -2,7 +2,7 @@
 // round, even when the local journal still shows it as available.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, hash, sign } from "node:crypto";
+import { hash } from "node:crypto";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,44 +25,18 @@ import {
 } from "../remote/organizer/roster-enrollment.ts";
 import type { RosterStage } from "../remote/organizer/roster-recovery.ts";
 import { killAtCommit } from "./recorder-crash.ts";
+import {
+  account,
+  approve,
+  nonce,
+  prepareBinding,
+  reference,
+  registrar,
+  synthetic,
+} from "./roster-enrollment-fixture.ts";
 
-const account = Buffer.alloc(32, 4).toString("base64url");
-const reference = hash("sha256", "town");
-const nonce = Buffer.alloc(32, 6);
 const denied = /roster\.unavailable|enrollment-unavailable/;
 const noPoll = /roster\.unavailable|approval-mismatch/;
-
-function registrar() {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const { x } = publicKey.export({ format: "jwk" });
-  assert(x);
-  return {
-    issuer: Buffer.from(x, "base64url").toString("hex"),
-    async approve({ policy, scope }: RosterStage) {
-      const request = await requestRosterApproval(policy, scope);
-      const signature = sign(null, request.statement, privateKey);
-      return { signature, grant: await request.verify(signature) };
-    },
-  };
-}
-
-function approve(path: string, stage: RosterStage) {
-  const db = openApprovalStore(path, true, stage.policy);
-  db.stage(stage.id, account, stage.scope);
-  db.approve(stage.id, account, stage.scope);
-  return db;
-}
-
-function synthetic(issuer: string) {
-  const policy = { issuer, reference, roster: hash("sha256", "register"), revision: 1 };
-  const scope = {
-    definition: hash("sha256", "d"),
-    roll: hash("sha256", "r"),
-    code: hash("sha256", "c"),
-  };
-  const stage = { policy, scope, id: "first" };
-  return { stage, plans: [{ original: policy, reviews: [stage] }] };
-}
 
 // Kill on either side of the *local* commit, with the independent claim
 // already durable. Only the parent process has the registrar's private key.
@@ -187,31 +161,12 @@ function roster(proposal: TestProposal) {
 // The independent close of enrollment must survive a local rollback. The
 // second reviewed revision is otherwise eligible for a pre-poll correction.
 async function bindingGap(path: string) {
-  const key = registrar();
-  const { stage } = synthetic(key.issuer);
-  const corrected = {
-    id: "second",
-    policy: { ...stage.policy, revision: 2, roster: hash("sha256", "new") },
-    scope: { ...stage.scope, code: hash("sha256", "second") },
-  };
-  const plans = [{ original: stage.policy, reviews: [stage, corrected] }];
-  const group = openRosterGroup(path + ".authority", plans, "create");
-  const journal = approve(path, stage);
-  const access = openAccessCheckpoint(path + ".access", true);
-  const poll = {
-    id: stage.id,
-    scope: stage.scope,
-    issuer: "https://example.org",
-    registrar: account,
-    operator: Buffer.alloc(32, 7).toString("base64url"),
-    body: Buffer.of(1),
-    credential: Buffer.of(2),
-  };
+  const { id, stage, corrected, plans, poll } = await prepareBinding(path);
+  const group = openRosterGroup(path + ".authority", plans, { id });
+  const journal = openApprovalStore(path, false, stage.policy);
+  const access = openAccessCheckpoint(path + ".access", false);
   try {
-    access.initialize(poll);
     const authority = group.authority(reference);
-    const { grant } = await key.approve(stage);
-    rosterEnrollmentClaim(journal, account, authority, stage.id, grant)(stage.scope, nonce);
     const prior = authority.latest();
     const local = new DatabaseSync(path);
     try {
