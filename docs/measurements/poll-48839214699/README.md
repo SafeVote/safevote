@@ -62,7 +62,7 @@ and [diagnostic change](https://github.com/SafeVote/safevote/commit/2b8ff045409e
 peak and sampled process-tree RSS peaks. Those peaks carry no journal
 timestamps. For both stores on the same two-second workload, sample the
 resident bytes of the independent proposal child and the poll's cgroup
-memory while its checked history waits for reservation. Align samples
+memory while its checked history waits for reservation. Select `24-arrivals-pair` in the [container workflow](../../../.github/workflows/container.yml) to repeat both schedules on SQLite and PostgreSQL. Its report links aggregate memory to the journal stages and reads each winning proposal process at reservation. Align samples
 with proposal-ready, committed reservation and proposal-finish times.
 Compare that interval with the matching serial-proposal baseline to
 measure how much additional memory is resident and for how long.

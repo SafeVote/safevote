@@ -11,7 +11,7 @@
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
 // Keep HTTP clients, public checks and the RSS sampler outside the timed tree.
 import assert from "node:assert/strict";
-import { execFile, fork } from "node:child_process";
+import { execFile, execFileSync, fork } from "node:child_process";
 import { hash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -27,6 +27,7 @@ import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
 import { checkedPreparations } from "./measure-poll-mixed.ts";
+import { collectSlotMemory, type MemoryRead } from "./measure-poll-memory.ts";
 import { admissionDiagnostic } from "./measure-poll-slots.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
@@ -277,6 +278,7 @@ interface Sampling {
   admissionFaults?: () => Promise<unknown>;
   storageFrom?: number;
   mixed: boolean;
+  scheduled?: boolean;
   mark?: (phase: Phase) => Promise<void>;
 }
 
@@ -870,6 +872,7 @@ async function growing(
   const finishInterval = sample && pollInterval(sample);
   sampling.mixed = true;
   const start = performance.now();
+  sampling.scheduled = Boolean(intervalMs);
   const schedule = intervalMs
     ? await fixedRate(start, count, 1000 / intervalMs, 3, offer).catch(async (error: unknown) => {
         // All offers have settled. Keep the original failure even if the
@@ -882,6 +885,7 @@ async function growing(
         throw error;
       })
     : undefined;
+  sampling.scheduled = false;
   const verifyStart = performance.now();
   const scheduled = receipts.length;
   if (schedule) {
@@ -1118,6 +1122,12 @@ export async function measurePoll(
   const memoryEnabled = (fresh && workload.uploads) || process.env["SV_LOAD_MEMORY"] === "1";
   const binarySha256 = binaryDigest();
   const group = fresh && process.env["SV_LOAD_QUOTA"] === "1" ? prepareLoadGroup() : undefined;
+  const measuredArrivals = group && fresh && Boolean(workload.intervalMs);
+  const mode = process.env["SV_LOAD_PROPOSAL"];
+  assert(!mode || (measuredArrivals && (mode === "parallel" || mode === "serial")));
+  const measurementRevision = measuredArrivals
+    ? execFileSync("git", ["rev-parse", "--verify", "HEAD"], { encoding: "utf8" }).trim()
+    : undefined;
   const child = fork(
     new URL("./measure-poll-service.ts", import.meta.url),
     [
@@ -1125,6 +1135,8 @@ export async function measurePoll(
       ...(profiling ? ["--profile"] : []),
       ...(fresh && workload.mixed ? [workload.mixed === "full" ? "--mixed-full" : "--mixed"] : []),
       ...(fresh && workload.intervalMs ? ["--arrivals"] : []),
+      ...(measuredArrivals ? ["--proposal-rss"] : []),
+      ...(mode === "serial" ? ["--serial-proposal"] : []),
       ...(memoryEnabled ? ["--memory"] : []),
       ...(fresh ? ["--new", String(count)] : []),
     ],
@@ -1169,7 +1181,8 @@ export async function measurePoll(
         | "beginMixed"
         | "finishMixed"
         | number
-        | { storageFrom: number },
+        | { storageFrom: number }
+        | { scheduled: number; reads: MemoryRead[] },
     ) {
       if (!child.connected) throw Error("Missing poll diagnostic");
       const reply = once(child, "message", {
@@ -1200,6 +1213,7 @@ export async function measurePoll(
             peakChildren: 0,
           }
         : undefined;
+    const reads: MemoryRead[] | undefined = group && fresh && workload.intervalMs ? [] : undefined;
     let mixedPeakBytes = 0;
     let peak = idle.poll,
       databasePeak = idle.database,
@@ -1207,6 +1221,8 @@ export async function measurePoll(
       samples = 1;
     const sampler = async () => {
       while (!stop.signal.aborted) {
+        if (group && reads && sampling.scheduled)
+          collectSlotMemory(reads, () => group.currentMemory(fixture.pid));
         const inBatch = sampling.mixed;
         const inWave = mixed?.measuring;
         const sample = await memory(fixture.pid, postgres?.pid, !fresh);
@@ -1248,7 +1264,11 @@ export async function measurePoll(
     // Split the supervisor's durations at the verified number of scheduled winners.
     const pendingSlots =
       "newBallots" in result && result.newBallots.arrivals
-        ? await diagnostic(result.newBallots.arrivals.completed)
+        ? await diagnostic(
+            reads
+              ? { scheduled: result.newBallots.arrivals.completed, reads }
+              : result.newBallots.arrivals.completed,
+          )
         : undefined;
     let admissionSignerStorage;
     if (fresh) {
@@ -1270,6 +1290,7 @@ export async function measurePoll(
       JSON.stringify(
         {
           binarySha256,
+          measurementRevision,
           host: {
             os: process.platform,
             arch: process.arch,

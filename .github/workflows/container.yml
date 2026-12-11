@@ -9,7 +9,7 @@ on:
       new_ballots:
         description: Distinct ballots per store under poll limits (sequential, three-way race, stage profile, concurrent uploads, mixed refusals or fixed arrivals)
         type: choice
-        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile", "8-uploads", "16-uploads", "8-mixed", "24-arrivals", "24-arrivals-2s"]
+        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile", "8-uploads", "16-uploads", "8-mixed", "24-arrivals", "24-arrivals-2s", "24-arrivals-pair"]
         default: "off"
       compare_images:
         description: Also rebuild and compare the poll and provision images twice
@@ -150,14 +150,16 @@ jobs:
           COUNT: ${{ inputs.new_ballots }}
         run: |
           memory=0
+          checks=()
+          validate="$COUNT"
           case "$COUNT" in
             8|16) workload=(--new "$COUNT") ;;
             8-race|16-race) workload=(--new "${COUNT%-race}" --race 3) ;;
             8-profile|16-profile) workload=(--new "${COUNT%-profile}" --profile); memory=1 ;;
             8-uploads|16-uploads) workload=(--new "${COUNT%-uploads}" --uploads); memory=1 ;;
             8-mixed) workload=(--new 8 --mixed-full); memory=1 ;;
-            24-arrivals) workload=(--new 24 --arrivals 4000) ;;
-            24-arrivals-2s) workload=(--new 24 --arrivals 2000) ;;
+            24-arrivals) workload=(--new 24 --arrivals 4000); checks=(--require-slot-memory) ;;
+            24-arrivals-2s|24-arrivals-pair) validate=24-arrivals-2s; workload=(--new 24 --arrivals 2000); checks=(--require-slot-memory) ;;
             *) exit 2 ;;
           esac
           test "$(id -u)" -ne 0
@@ -170,19 +172,36 @@ jobs:
             if [ "$backend" = postgres ]; then
               command=(/bin/sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts)
             fi
-            if sudo -n systemd-run --quiet --wait --collect --pipe \
-              --unit="safevote-load-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$backend" \
-              --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
-              -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver \
-              -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 --setenv="SV_LOAD_MEMORY=$memory" \
-              --setenv="PATH=$PATH" --setenv="PG_BINDIR=$PG_BINDIR" \
-              "${command[@]}" "${workload[@]}" > "$reports/$backend.tmp" &&
-              node tests/check-poll-load.ts "$backend" "$COUNT" < "$reports/$backend.tmp" &&
-              mv "$reports/$backend.tmp" "$reports/$backend.json"; then
-              cat "$reports/$backend.json"
-            else
-              echo "::error::Missing or invalid $backend poll measurement"
-              failed=1
+            arms=(default)
+            if [ "$COUNT" = 24-arrivals-pair ]; then
+              arms=(serial parallel)
+              if [ "$backend" = postgres ]; then arms=(parallel serial); fi
+            fi
+            for arm in "${arms[@]}"; do
+              label="$backend"
+              config=()
+              if [ "$arm" != default ]; then
+                label="$arm-$backend"
+                config=(--setenv="SV_LOAD_PROPOSAL=$arm")
+              fi
+              if sudo -n systemd-run --quiet --wait --collect --pipe \
+                --unit="safevote-load-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$label" \
+                --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
+                -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver \
+                -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 --setenv="SV_LOAD_MEMORY=$memory" \
+                --setenv="PATH=$PATH" "${config[@]}" --setenv="PG_BINDIR=$PG_BINDIR" \
+                "${command[@]}" "${workload[@]}" > "$reports/$label.tmp" &&
+                node tests/check-poll-load.ts "$backend" "$validate" "${checks[@]}" < "$reports/$label.tmp" &&
+                mv "$reports/$label.tmp" "$reports/$label.json"; then
+                cat "$reports/$label.json"
+              else
+                echo "::error::Missing or invalid $label poll measurement"
+                failed=1
+              fi
+            done
+            if [ "$COUNT" = 24-arrivals-pair ]; then
+              node tests/check-poll-load.ts "$backend" 24-arrivals-pair \
+                "$reports/serial-$backend.json" "$reports/parallel-$backend.json" || failed=1
             fi
           done
           exit "$failed"
@@ -191,9 +210,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: poll-load-${{ inputs.new_ballots }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/poll-load/sqlite.json
-            ${{ runner.temp }}/poll-load/postgres.json
+          path: ${{ runner.temp }}/poll-load/*.json
           retention-days: 14
           if-no-files-found: warn
 

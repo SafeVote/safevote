@@ -1,5 +1,6 @@
 // Synthetic Linux host files. No Docker daemon, privileges or poll required.
-import { checkPollLoad } from "./check-poll-load.ts";
+import { collectSlotMemory, maxSlotSamples, type MemoryRead } from "./measure-poll-memory.ts";
+import { checkArrivalPair, checkPollLoad } from "./check-poll-load.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { pollInterval, pollUsage, prepareLoadGroup } from "./poll-container.ts";
@@ -80,6 +81,7 @@ for (const backend of ["sqlite", "postgres"]) {
     [proc, "0::" + parent + "/poll\n"],
     [root + "/poll/cpu.stat", cpu],
     [root + "/poll/memory.peak", "1392640"],
+    [root + "/poll/memory.current", "1282048"],
     [root + "/poll/memory.events", memory],
     [root + "/poll/pids.events", "max 3"],
   ]);
@@ -107,6 +109,20 @@ for (const backend of ["sqlite", "postgres"]) {
   assert.equal(limited.launcher.at(-1), root + "/poll");
   assert.equal(host.read(root + "/cgroup.subtree_control"), "+cpu +memory +pids");
   assert.deepEqual(limited.sample(pid), sample(group));
+  const current = root + "/poll/memory.current";
+  assert.equal(limited.currentMemory(pid), 1282048);
+  for (const bad of ["0", "-1", "missing", String(2 ** 53)]) {
+    files.set(current, bad);
+    assert.throws(() => limited.currentMemory(pid));
+  }
+  files.delete(current);
+  assert.throws(() => limited.currentMemory(pid));
+  files.set(current, "1282048");
+  const bounded = Array<MemoryRead>(maxSlotSamples);
+  assert.throws(
+    () => collectSlotMemory(bounded, () => assert.fail("read beyond limit")),
+    /Too many/,
+  );
   const finish = pollInterval(() => limited.sample(pid));
   files.set(
     root + "/poll/cpu.stat",
@@ -132,6 +148,7 @@ for (const backend of ["sqlite", "postgres"]) {
   assert.throws(reset, /taskMaxEvents/);
   assert.equal(limited.sample(pid)["peakMemoryBytes"], 8388608);
   files.set(proc, "0::" + parent + "/driver\n");
+  assert.throws(() => limited.currentMemory(pid));
   assert.throws(() => limited.sample(pid));
   files.set(proc, "0::" + parent + "/poll\n");
   for (const [file, value] of Object.entries({
@@ -143,6 +160,7 @@ for (const backend of ["sqlite", "postgres"]) {
     const path = root + "/poll/" + file;
     assert.equal(host.read(path), value);
     files.set(path, "max");
+    if (file === "memory.max") assert.throws(() => limited.currentMemory(pid));
     assert.throws(() => limited.sample(pid), { message: new RegExp(file) });
     files.set(path, value);
   }
@@ -599,11 +617,93 @@ for (const backend of ["sqlite", "postgres"]) {
     serial: preparedSlot(standard.serial),
   };
   checkArrival({}, prepared);
+  const one = { samples: 1, minBytes: 4096, maxBytes: 4096 };
+  const none = { samples: 0, minBytes: null, maxBytes: null };
+  const measured = {
+    outsideReservation: one,
+    waitingForNote: one,
+    confirmationToWinner: none,
+    winnerToAck: none,
+    crossedBoundary: none,
+  };
+  const childReport = {
+    mode: "parallel",
+    observations: 17,
+    minRssBytes: 4096,
+    maxRssBytes: 8192,
+    readyToReserveMs: 8,
+  };
+  const revision = "1".repeat(64);
+  const checkedMemory = (raw: unknown) =>
+    checkPollLoad(
+      {
+        ...report({}, { ...prepared, memory: raw, proposalChild: childReport }),
+        measurementRevision: revision,
+      },
+      backend,
+      "24-arrivals",
+      true,
+    );
+  checkedMemory(measured);
+  assert.throws(() => checkPollLoad(report({}, prepared), backend, "24-arrivals", true));
+  for (const bad of [
+    { ...measured, outsideReservation: none },
+    { ...measured, waitingForNote: none },
+    { ...measured, waitingForNote: { ...one, samples: maxSlotSamples } },
+    { ...measured, waitingForNote: { ...one, minBytes: 0 } },
+    { ...measured, waitingForNote: { ...one, maxBytes: 8192 } },
+    { ...measured, waitingForNote: { samples: 1, minBytes: 2 ** 31, maxBytes: 2 ** 31 } },
+    { ...measured, winnerToAck: { ...none, maxBytes: 0 } },
+    { ...measured, records: [] },
+  ])
+    assert.throws(() => checkedMemory(bad));
   assert.throws(() => checkArrival({}, { ...standard, serial: prepared.serial }));
   assert.throws(() => checkArrival({}, { ...prepared, serial: standard.serial }));
   // Both schedules reconcile internally. A report from one cannot satisfy the other.
   const fast = { intervalMs: 2000, offeredPerSecond: 0.5, windowMs: 48000, endToEndMs: 77201 };
   const fastReport = report(fast, standard, 68900);
+  function arm(mode: string) {
+    return {
+      ...report(
+        fast,
+        { ...prepared, memory: measured, proposalChild: { ...childReport, mode } },
+        68900,
+      ),
+      measurementRevision: revision,
+      binarySha256: "2".repeat(64),
+      host: { os: "linux", arch: "x64", release: "test", node: "v24", parallelism: 4 },
+      openingBytes: 190374,
+      committedBytes: 388735,
+      postgres: { version: "17.1" },
+      admissionSignerStorage: { files: 24, logicalBytes: 24 * 12288, fileChanges: 24 * 7 },
+    };
+  }
+  const firstArm = arm("serial"),
+    secondArm = arm("parallel");
+  checkArrivalPair(firstArm, secondArm, backend);
+  assert.throws(() => checkArrivalPair(secondArm, firstArm, backend));
+  for (const diff of [
+    { measurementRevision: "3".repeat(40) },
+    { binarySha256: "3".repeat(64) },
+    { openingBytes: 190373 },
+    { committedBytes: 388736 },
+    { host: { ...secondArm.host, node: "v25" } },
+    { pendingSlots: { ...prepared, memory: measured } },
+    ...[
+      { observations: 16 },
+      { minRssBytes: 0 },
+      { maxRssBytes: 4097 },
+      { mode: "serial" },
+      { pid: 1234 },
+    ].map((override) => ({
+      pendingSlots: {
+        ...prepared,
+        memory: measured,
+        proposalChild: Object.assign({}, childReport, override),
+      },
+    })),
+  ])
+    assert.throws(() => checkArrivalPair(firstArm, { ...secondArm, ...diff }, backend));
   checkPollLoad(fastReport, backend, "24-arrivals-2s");
   assert.throws(() => checkPollLoad(report({}), backend, "24-arrivals-2s"));
   assert.throws(() => checkPollLoad(fastReport, backend, "24-arrivals"));

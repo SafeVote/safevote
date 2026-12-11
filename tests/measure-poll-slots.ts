@@ -1,8 +1,11 @@
 // Development-only observation of the independent journal shared by the two
 // primary stores. Only a successful journal write advances a timing boundary.
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { type ChildReport, type PreparationMode } from "./measure-proposal-child.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterReserve as stages, observeVerifier } from "./measure-poll-profile.ts";
+import { monotonicMs, slotMemory, type JournalWindow } from "./measure-poll-memory.ts";
 import type { CustodyAction } from "../remote/format2/reservation-custody.ts";
 import { failure } from "../remote/format2/routes.ts";
 import { fieldsOf, item } from "./helpers.ts";
@@ -38,7 +41,12 @@ export function admissionDiagnostic(value: unknown): string {
   return "Scheduled admission totals " + JSON.stringify(safe);
 }
 
-type Span = { pending: number; toWinner: number; durations: number[] };
+type Span = JournalWindow & {
+  child?: { rss: number; wait: number };
+  pending: number;
+  toWinner: number;
+  durations: number[];
+};
 
 interface SlotSummary {
   beforeWinnerMs: Record<string, number>;
@@ -82,13 +90,22 @@ function summary(spans: readonly Span[]): SlotSummary {
 
 export function pendingSlots(
   count: number,
-  now: () => number = () => performance.now(),
+  now: () => number = monotonicMs,
+  probe?: { mode: PreparationMode; rss: (child: ChildProcess) => number },
 ): {
   cast<T>(work: () => Promise<T>): Promise<T>;
   sign<T>(role: "intake" | "witness", work: () => Promise<T>): Promise<T>;
   observe(kind: CustodyAction["kind"]): void;
   diagnostic(): Record<string, number>;
-  report(scheduled: number): { scheduled: SlotSummary; serial: SlotSummary };
+  report(
+    scheduled: number,
+    reads?: unknown,
+  ): {
+    scheduled: SlotSummary;
+    serial: SlotSummary;
+    memory?: ReturnType<typeof slotMemory>;
+    proposalChild?: ChildReport;
+  };
 } {
   assert(Number.isInteger(count) && count >= 2 && count <= 24);
   // One live slot. Keep bounded durations, never actions, positions or requests.
@@ -97,11 +114,20 @@ export function pendingSlots(
   let start: number | undefined;
   let winner: number | undefined;
   let invalid = false;
-  type Attempt = { proposed: boolean; prepared: boolean; early: boolean };
+  type Attempt = {
+    child?: ChildProcess;
+    readyAt?: number;
+    wrongOrder?: boolean;
+    proposed: boolean;
+    prepared: boolean;
+    early: boolean;
+  };
   const context = new AsyncLocalStorage<Attempt>();
   let owner: Attempt | undefined;
   let durations: number[] = [];
+  let measuredChild: Span["child"];
   let active = false;
+  let confirm: number | undefined;
   function invalidate() {
     invalid = true;
   }
@@ -112,6 +138,7 @@ export function pendingSlots(
     }
     active = true;
     const at = now();
+    if (name === "recording-stream-confirm") confirm = at;
     return () => {
       active = false;
       durations.push(now() - at);
@@ -128,13 +155,22 @@ export function pendingSlots(
           if (name === "proposal-stream-finish") token.early = true;
           return () => {
             if (name === "recording-stream-proposal-only") token.proposed = true;
-            if (name === "proposal-stream-prepare-only") token.prepared = true;
+            if (name === "proposal-stream-prepare-only") {
+              token.prepared = true;
+              token.readyAt = now();
+            }
           };
         },
         () => {
           if (owner === token) invalidate();
         },
         () => context.getStore() === token,
+        probe &&
+          ((child) => {
+            if (token.child || (probe.mode === "serial") !== token.proposed)
+              token.wrongOrder = true;
+            token.child = child;
+          }),
       );
       try {
         return await context.run(token, work);
@@ -172,6 +208,23 @@ export function pendingSlots(
         start = time;
         owner = context.getStore();
         if (!owner?.proposed || !owner.prepared || owner.early) invalidate();
+        if (probe) {
+          // Both streams are verified here, the slot has the independent
+          // reservation, and the signer has not received ballot bytes.
+          try {
+            assert(
+              owner?.child &&
+                owner.readyAt !== undefined &&
+                !owner.wrongOrder &&
+                !owner.early &&
+                owner.prepared &&
+                owner.proposed,
+            );
+            measuredChild = { rss: probe.rss(owner.child), wait: time - owner.readyAt };
+          } catch {
+            invalidate(); // Fail at report, never throw through a journal write.
+          }
+        }
       } else if (
         kind === "retain" &&
         start !== undefined &&
@@ -186,11 +239,22 @@ export function pendingSlots(
         kind === "acknowledge" &&
         start !== undefined &&
         winner !== undefined &&
+        confirm !== undefined &&
         time >= winner
       ) {
-        spans.push({ pending: time - start, toWinner: winner - start, durations });
+        spans.push({
+          ...(measuredChild && { child: measuredChild }),
+          reserve: start,
+          confirm,
+          winner,
+          ack: time,
+          pending: time - start,
+          toWinner: winner - start,
+          durations,
+        });
+        measuredChild = undefined;
         durations = [];
-        start = winner = undefined;
+        start = confirm = winner = undefined;
       } else invalid = true; // Refuse the report, never interrupt a transaction.
     },
     diagnostic() {
@@ -201,11 +265,29 @@ export function pendingSlots(
         ...counts,
       };
     },
-    report(scheduled) {
+    report(scheduled, reads) {
       assert(!invalid && start === undefined && spans.length === count, "Incomplete slot timings");
       assert(Number.isInteger(scheduled) && scheduled > 0 && scheduled <= count);
+      const offered = spans.slice(0, scheduled);
+      const children =
+        probe &&
+        offered.map((span) => {
+          assert(span.child);
+          return span.child;
+        });
       return {
-        scheduled: summary(spans.slice(0, scheduled)),
+        ...(probe &&
+          children && {
+            proposalChild: {
+              mode: probe.mode,
+              observations: children.length,
+              minRssBytes: Math.min(...children.map((c) => c.rss)),
+              maxRssBytes: Math.max(...children.map((c) => c.rss)),
+              readyToReserveMs: round(children.reduce((sum, c) => sum + c.wait, 0)),
+            },
+          }),
+        ...(reads !== undefined && { memory: slotMemory(reads, offered) }),
+        scheduled: summary(offered),
         serial: summary(spans.slice(scheduled)),
       };
     },

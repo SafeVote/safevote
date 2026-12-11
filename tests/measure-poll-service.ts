@@ -16,6 +16,7 @@ import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
+import { liveProposalRss, serialPreparation } from "./measure-proposal-child.ts";
 import { pendingSlots } from "./measure-poll-slots.ts";
 import { signerStorage } from "./measure-poll-storage.ts";
 import { measurePreparations } from "./measure-poll-mixed.ts";
@@ -66,7 +67,16 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
   try {
     const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest, ballots } = fixture;
     const profile = process.argv.includes("--profile") ? new AdmissionProfile(count) : undefined;
-    const slots = process.argv.includes("--arrivals") ? pendingSlots(count) : undefined;
+    const serial = process.argv.includes("--serial-proposal");
+    const slots = process.argv.includes("--arrivals")
+      ? pendingSlots(
+          count,
+          undefined,
+          process.argv.includes("--proposal-rss")
+            ? { mode: serial ? "serial" : "parallel", rss: liveProposalRss }
+            : undefined,
+        )
+      : undefined;
     const timing = slots ?? profile;
     const measured: PollBackend = timing
       ? {
@@ -114,7 +124,10 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
         full || process.argv.includes("--mixed")
           ? measurePreparations(poll.witness, undefined, full ? 8 : 6)
           : undefined;
-      const { voter } = electionService(poll.store, mixed?.witness ?? poll.witness);
+      const { voter } = electionService(
+        poll.store,
+        serial ? serialPreparation(poll.witness) : (mixed?.witness ?? poll.witness),
+      );
       const site = await startVoterServer({
         pins,
         voter: timing
@@ -140,6 +153,15 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
             } else if (request === "report" && profile) process.send?.(profile.report());
             else if (request === "admissionFaults" && slots) process.send?.(slots.diagnostic());
             else if (typeof request === "number" && slots) process.send?.(slots.report(request));
+            else if (
+              slots &&
+              request &&
+              typeof request === "object" &&
+              "scheduled" in request &&
+              typeof request.scheduled === "number" &&
+              "reads" in request
+            )
+              process.send?.(slots.report(request.scheduled, request.reads));
             else if (
               count &&
               request &&

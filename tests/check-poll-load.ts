@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkedPreparations } from "./measure-poll-mixed.ts";
+import { checkChildReport } from "./measure-proposal-child.ts";
+import { checkSlotMemory } from "./measure-poll-memory.ts";
 import { checkedStorage } from "./measure-poll-storage.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 
@@ -274,7 +276,10 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown, intervalMs
   const serial = count("serialCasts");
   assert.equal(accepted + serial, 24);
   const slots = fieldsOf(raw);
-  assert.equal(Object.keys(slots).length, 2);
+  assert.equal(
+    Object.keys(slots).length,
+    2 + Number("memory" in slots) + Number("proposalChild" in slots),
+  );
   const components = fieldsOf(fieldsOf(slots["scheduled"])["beforeWinnerMs"]);
   const signer =
     "proposal-stream-finish" in components ? "proposal-stream-finish" : "propose-recording";
@@ -300,10 +305,16 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown, intervalMs
   assert(Math.abs(metric("endToEndMs") - verified) <= 5 * 0.005 + 1e-8);
 }
 
-export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
+export function checkPollLoad(
+  raw: unknown,
+  backend: string,
+  workload: string,
+  requireSlotMemory = false,
+): void {
   assert.match(backend, /^(sqlite|postgres)$/);
   assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|8-mixed|24-arrivals(?:-2s)?)$/);
   const [count, mode] = workload.split("-");
+  if (requireSlotMemory) assert.equal(mode, "arrivals");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
   // Historical reports predate stopped signer file accounting.
@@ -328,6 +339,17 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   const timed = fieldsOf(result["pollCgroup"]);
   const peak = lifetime["peakMemoryBytes"];
   assert(typeof peak === "number" && Number.isSafeInteger(peak) && peak > 0);
+  if (mode === "arrivals") {
+    const slots = fieldsOf(report["pendingSlots"]);
+    if (requireSlotMemory || "memory" in slots) checkSlotMemory(slots["memory"], peak);
+    if (requireSlotMemory || "proposalChild" in slots) {
+      assert(
+        typeof report["measurementRevision"] === "string" &&
+          /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(report["measurementRevision"]),
+      );
+      checkChildReport(slots["proposalChild"], Number(fieldsOf(slots["scheduled"])["count"]));
+    }
+  }
   const extra =
     mode === "uploads"
       ? checkUploads(report, peak)
@@ -367,9 +389,61 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   }
 }
 
+// Both arms run in distinct validated quota groups on the same runner.
+// Fresh synthetic elections vary in their keys. Check the encoded workload
+// shape, both receipt/slot populations, and the executable and host identity.
+export function checkArrivalPair(serial: unknown, parallel: unknown, backend: string): void {
+  function arm(raw: unknown, mode: string) {
+    checkPollLoad(raw, backend, "24-arrivals-2s", true);
+    const report = fieldsOf(raw);
+    const slots = fieldsOf(report["pendingSlots"]);
+    assert.equal(fieldsOf(slots["proposalChild"])["mode"], mode);
+    const host = fieldsOf(report["host"]);
+    assert.equal(host["os"], "linux");
+    for (const key of ["node", "arch", "release"])
+      assert(typeof host[key] === "string" && host[key].length);
+    assert(
+      typeof host["parallelism"] === "number" &&
+        Number.isSafeInteger(host["parallelism"]) &&
+        host["parallelism"] > 0,
+    );
+    const binary = report["binarySha256"];
+    assert(typeof binary === "string" && /^[0-9a-f]{64}$/.test(binary));
+    const opening = report["openingBytes"],
+      committed = report["committedBytes"];
+    assert(typeof opening === "number" && Number.isSafeInteger(opening) && opening > 0);
+    assert(typeof committed === "number" && Number.isSafeInteger(committed) && committed > opening);
+    if (backend === "postgres") assert(typeof fieldsOf(report["postgres"])["version"] === "string");
+    checkedStorage(report["admissionSignerStorage"], 24);
+    return {
+      host,
+      binary,
+      revision: report["measurementRevision"],
+      opening,
+      committed,
+      postgres: backend === "postgres" && fieldsOf(report["postgres"])["version"],
+    };
+  }
+  assert.deepEqual(arm(serial, "serial"), arm(parallel, "parallel"), "Incompatible arrival runs");
+}
+
+function reportFile(i: number) {
+  return parse(readFileSync(item(process.argv, i), "utf8"));
+}
+
 if (import.meta.main) {
   try {
-    checkPollLoad(parse(readFileSync(0, "utf8")), item(process.argv, 2), item(process.argv, 3));
+    const backend = item(process.argv, 2),
+      workload = item(process.argv, 3);
+    if (workload === "24-arrivals-pair") {
+      assert.equal(process.argv.length, 6);
+
+      checkArrivalPair(reportFile(4), reportFile(5), backend);
+    } else {
+      const flags = process.argv.slice(4);
+      assert(!flags.length || (flags.length === 1 && flags[0] === "--require-slot-memory"));
+      checkPollLoad(parse(readFileSync(0, "utf8")), backend, workload, flags.length > 0);
+    }
   } catch {
     // A parser or assertion diagnostic could quote the rejected input.
     console.error("Invalid poll measurement");

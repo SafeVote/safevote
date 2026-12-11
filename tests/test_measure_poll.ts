@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { item } from "./helpers.ts";
 import type { Witness } from "../remote/format2/coordinator.ts";
 import { checkedPreparations, measurePreparations } from "./measure-poll-mixed.ts";
+import { liveProposalRss, serialPreparation } from "./measure-proposal-child.ts";
 import { admissionDiagnostic, pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import {
@@ -266,6 +267,58 @@ assert.throws(() =>
 // Simulate spawn and close with a deterministic clock. Neither streams nor
 // any caller-provided argument may appear as a stage in the report.
 let now = 0;
+{
+  const child = Object.assign(new ChildProcess(), { pid: 1234 });
+  const status = `Pid: 1234\nPPid: ${process.pid}\nVmRSS: 6 kB\n`;
+  assert.equal(
+    liveProposalRss(child, (path) => {
+      assert.equal(path, "/proc/1234/status");
+      return status;
+    }),
+    6144,
+  );
+  for (const bad of [
+    status.replace("1234", "12345"),
+    status.replace("PPid:", "Spid:"),
+    status.replace("6 kB", "0 kB"),
+    "",
+    status.replace("kB", "MB"),
+  ])
+    assert.throws(() => liveProposalRss(child, () => bad));
+  const events: string[] = [];
+  const original: Witness = () => {
+    events.push("unexpected");
+    return Promise.reject(Error("Unexpected one-shot signing"));
+  };
+  original.prepareBallot = () => {
+    events.push("start");
+    return {
+      ready: Promise.resolve(),
+      active() {
+        events.push("active");
+      },
+      witness: (text) => {
+        events.push("sign");
+        return Promise.resolve(text);
+      },
+      close() {
+        events.push("close");
+        return Promise.resolve();
+      },
+    };
+  };
+  const control = serialPreparation(original);
+  assert(typeof control.prepareBallot === "function");
+  await control.prepareBallot(Buffer.alloc(1)).close();
+  const prepared = control.prepareBallot(Buffer.alloc(1));
+  assert.deepEqual(events, []);
+  await prepared.ready;
+  await prepared.ready;
+  prepared.active();
+  await prepared.witness(Buffer.alloc(1));
+  await prepared.close();
+  assert.deepEqual(events, ["start", "active", "sign", "close"]);
+}
 const profile = new AdmissionProfile(3, () => now);
 const spawnEvent = channel("tracing:child_process.spawn:start");
 const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
@@ -331,10 +384,11 @@ function expectedStages(count: number, other: number) {
     final = "confirm",
   ) {
     await meter.cast(async () => {
-      const signer = stream("proposal-stream");
+      const earlySigner = final === "serial" ? undefined : stream("proposal-stream");
       const recorder = stream("recording-stream");
       now += 50;
       recorder.ready();
+      const signer = earlySigner ?? stream("proposal-stream");
       if (final !== "late-ready") signer.ready();
       if (final === "early") signer.dispatch();
       meter.observe("reserve");
@@ -369,7 +423,55 @@ function expectedStages(count: number, other: number) {
     });
     assert(!spawnEvent.hasSubscribers);
   }
+  for (const mode of ["serial", "parallel"] as const) {
+    for (const proper of [false, true]) {
+      const meter = pendingSlots(2, () => now, {
+        mode,
+        rss(child) {
+          assert.equal(child.spawnargs[1], "proposal-stream");
+          return 6144;
+        },
+      });
+      for (let n = 0; n < 2; n++)
+        await sample(meter, 10, (mode === "serial") === proper ? "serial" : "confirm");
+      if (proper)
+        assert.deepEqual(meter.report(1).proposalChild, {
+          mode,
+          observations: 1,
+          minRssBytes: 6144,
+          maxRssBytes: 6144,
+          readyToReserveMs: 0,
+        });
+      else assert.throws(() => meter.report(1));
+    }
+  }
+  const first = now;
   for (const duration of [12, 6, 30]) await sample(slots, duration);
+  // The first journal reserves at +50, the recorder receives the note
+  // at +52.75, retains at +60, and acknowledges at +62.
+  const read = (from: number, to: number, bytes: number) => ({
+    from: first + from,
+    to: first + to,
+    bytes,
+  });
+  const reads = [
+    read(1, 2, 90),
+    read(49, 50, 120),
+    read(50, 51, 150),
+    read(51, 52, 180),
+    read(53, 54, 160),
+    read(60, 61, 130),
+    read(62, 63, 110),
+  ];
+  assert.deepEqual(slots.report(1, reads).memory, {
+    outsideReservation: { samples: 2, minBytes: 90, maxBytes: 110 },
+    waitingForNote: { samples: 2, minBytes: 150, maxBytes: 180 },
+    confirmationToWinner: { samples: 1, minBytes: 160, maxBytes: 160 },
+    winnerToAck: { samples: 1, minBytes: 130, maxBytes: 130 },
+    crossedBoundary: { samples: 1, minBytes: 120, maxBytes: 120 },
+  });
+  for (const bad of [[], [read(2, 1, 10)], [read(1, 2, 0)], reads.toReversed()])
+    assert.throws(() => slots.report(1, bad));
   assert.deepEqual(slots.report(2), {
     scheduled: {
       beforeWinnerMs: expectedStages(2, 10),

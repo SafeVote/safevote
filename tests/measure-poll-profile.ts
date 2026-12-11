@@ -114,6 +114,7 @@ export function observeVerifier(
   begin: (name: string) => () => void,
   invalidate: () => void,
   include: () => boolean = () => true,
+  proposalChild?: (child: ChildProcess) => void,
 ): () => void {
   // Never throw from a diagnostics subscriber or let an argument become
   // a report key. Reject unknown or overlapping work at the cast boundary.
@@ -131,6 +132,7 @@ export function observeVerifier(
     const child = event.process;
     const name = child.spawnargs?.[1];
     if (child.spawnfile !== verifier || !name) return invalidate();
+    if (name === "proposal-stream") proposalChild?.(child);
     if (name === "recording-stream" || name === "proposal-stream")
       return observeStream(child, name === "proposal-stream", begin, invalidate);
     if (!commands.has(name)) return invalidate();

@@ -102,10 +102,14 @@ export function prepareLoadGroup(
     create: (path: string) => mkdirSync(path),
     write: (path: string, value: string) => writeFileSync(path, value),
   },
-): { launcher: string[]; sample: (pid: number) => Record<string, number> } {
+): {
+  launcher: string[];
+  sample: (pid: number) => Record<string, number>;
+  currentMemory: (pid: number) => number;
+} {
   assert(host.uid, "The load driver must run as an ordinary user");
   const parent =
-    /^0::(\/system\.slice\/safevote-load-\d+-\d+-(?:sqlite|postgres)\.service)\/driver\n?$/.exec(
+    /^0::(\/system\.slice\/safevote-load-\d+-\d+-(?:(?:serial|parallel)-)?(?:sqlite|postgres)\.service)\/driver\n?$/.exec(
       host.read("/proc/self/cgroup"),
     )?.[1];
   assert(parent, "Expected the delegated SafeVote load service");
@@ -122,6 +126,15 @@ export function prepareLoadGroup(
   for (const [file, value] of Object.entries(limits)) host.write(join(group, file), value);
   return {
     launcher: ["/bin/sh", "-ec", 'echo $$ > "$1/cgroup.procs"; shift; exec "$@"', "poll", group],
+    currentMemory(pid) {
+      assert(Number.isSafeInteger(pid) && pid > 0);
+      const member = () => host.read(`/proc/${pid}/cgroup`).trimEnd();
+      assert.equal(member(), "0::" + relative);
+      assert.equal(host.read(join(group, "memory.max")).trim(), limits["memory.max"]);
+      const bytes = integer(host.read(join(group, "memory.current")).trim());
+      assert(bytes > 0 && member() === "0::" + relative);
+      return bytes;
+    },
     sample(pid) {
       for (const [file, value] of Object.entries(limits))
         assert.equal(host.read(join(group, file)).trim(), value, file);
