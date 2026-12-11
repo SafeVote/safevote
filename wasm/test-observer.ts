@@ -34,7 +34,7 @@ const historical = observerCases(true, rotation);
 const recency = observerRecencyCases(rotation);
 const approvals = observerApprovalCases(rotation);
 const historyLimit = 32 + 8 + 8192 + 16 * 1024 * 1024;
-const continuity = await continuityCases(approvals);
+const continuity = await continuityCases(approvals, rotation.original);
 const receipts = await receiptCases();
 const checks = [
   { method: "observerContinuity", cases: continuity, limit: 9216 },

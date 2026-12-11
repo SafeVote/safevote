@@ -621,7 +621,11 @@ export async function runDevBrowser(options: DevOptions = {}): Promise<void> {
     const beforeRecounts = workers;
     await button(page, "Close and verify").click();
     await stage(page, "Verified by Lean in your browser Only your replacement counted.");
-    assert.equal(workers - beforeRecounts, 2, "each Lean verification gets a fresh worker");
+    assert.equal(
+      workers - beforeRecounts,
+      4,
+      "the public recount, both private receipt lookups and the altered record each get a fresh worker",
+    );
     await checkProgress(seen, ["/api/finish"], en["progress.close"]);
     await page.getByRole("heading", { name: "Changed record rejected", exact: true }).waitFor();
     assert.equal(await page.getByRole("alert").count(), 0);

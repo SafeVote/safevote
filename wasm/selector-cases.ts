@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { approvalReport } from "../clients/typescript/observer-input.ts";
 import {
+  labelPacket,
   prepareApprovalPacket,
   preparedApproval,
   savedApprovalPacket,
@@ -68,7 +69,7 @@ export async function receiptCases(): Promise<Case[]> {
   return cases;
 }
 
-export async function continuityCases(approvals: Case[]): Promise<Case[]> {
+export async function continuityCases(approvals: Case[], authenticated: Buffer): Promise<Case[]> {
   const { definition, election } = item(approvals, 0);
   const ref = (i: number) => {
     const test = item(approvals, i);
@@ -96,6 +97,23 @@ export async function continuityCases(approvals: Case[]): Promise<Case[]> {
     cases.push({ label, mode: "test", definition, election, input, reply });
     return bytes;
   }
+  // The history matrix authenticates this exact signed packet first.
+  const labels = first.approval.expected;
+  const valid = labelPacket(labels, authenticated);
+  await assess("authenticated labels", valid, "match");
+  await assess(
+    "different observer",
+    labelPacket({ ...labels, identity: "other" }, authenticated),
+    "conflict",
+  );
+  await assess(
+    "different source",
+    labelPacket({ ...labels, source: "other" }, authenticated),
+    "conflict",
+  );
+  const malformed = valid.slice();
+  malformed[malformed.length - 1] = 0;
+  await assess("malformed signed envelope", malformed, "refuse observer.attestation");
   const saved = preparedApproval(
     await assess("derive stored approval", prepareApprovalPacket(first), "prepared"),
   ).saved;
