@@ -134,6 +134,27 @@ of replacement. A counted ballot contributes only to contests on its style.
 The report omits voter handles and marks. This test command does not
 establish that a supplied record is the latest one.
 
+## Planned dispute report for a witnessed admission
+
+The proposed command is `verify-admission-dispute test PIN CODE`. The reviewer supplies both pins independently. Standard input contains, in order, a zero-based position `p` (u32 big-endian), the expected tracker (32 raw bytes), the expected revision (u32 big-endian), a length-framed SVA1 saved at admission, and an ordinary final SVT1 through EOF. Both packets must be nonempty and at most 16 MiB each. Bound the full input at 33,554,476 bytes (44 bytes of framing and selector plus two 16 MiB packets) and check both packet lengths before copying. Each packet reader must consume its entire packet. The tracker, position and revision stay off the command line.
+
+1. Independently authenticate the entire SVA1 with `AdmissionReport.verify` (pre-close) and the entire SVT1 with `TallyReport.read` under the same test mode, definition pin and election code. Require byte equality of the original locked definitions. In the verified SVA1 receipts, require exactly one ballot at `p` whose header entry ID equals the supplied tracker and whose signed header revision equals the supplied revision. An invalid input, definition mismatch or failed selection produces only `refuse <reason>` and exit 1. [Admission replay](../../SafeVote/Format2/AdmissionReport.lean) · [Final replay](../../SafeVote/Format2/TallyReport.lean)
+2. Let `A` be all original SVA1 log-entry bytes in order. Let `n` be the size in the authenticated SVT1 voting-close body. Let `F` be the first `n` original SVT1 log entries. The voting-close entry itself sits at position `n`. The checked lifecycle binds the voting root to `F`. Compare raw entries at indices less than `min(A.length, n)`. [Voting boundary](../../SafeVote/Format2/Lifecycle.lean)
+
+Compute `history` from the first applicable row. The private index counts from zero.
+
+| Condition | `history` | First differing or excess index |
+| --- | --- | --- |
+| Entries differ anywhere in the overlap | `divergent` | Earliest unequal index |
+| All overlapping entries agree and `A.length > n` | `extends-past-close` | `n` |
+| All entries of `A` agree and `A.length ≤ n` | `consistent` | `null` |
+
+Compute `ballot` separately. If `p ≥ n`, return `outside-close`. If `p < n` and the original entries at `p` differ, return `slot-conflict`, even if the trackers match. Otherwise require the final disposition at that position to match the tracker and revision, then return `counted` or `excluded` from its verified selection bit. A later divergence can therefore coexist with a counted ballot. [Disposition and its source](../../SafeVote/Format2/Disposition.lean)
+
+On a completed comparison, exit 0 and emit one JSON object containing only `definitionPin`, `electionCode`, `history` and `ballot`. Appending `--private` after `CODE` additionally returns `firstDifference`, `admissionSha256` and `finalSha256`. Hash the same packet bytes passed to verification, excluding the selector and outer framing. Use lowercase hex. The admission digest or index may help someone link the case to a voter. The field allowlists exclude the tracker, selector, handle, marks, totals, signatures, times and file paths. Freshness, identity, intent and fault attribution require separate evidence.
+
+Acceptance cases must cover equal and shorter matching admissions, a longer matching admission with the selected ballot before, at and after `n`, and a fork before, at and after the selected slot. Include a fork with equal totals, renewed witnesses over identical entries, a wrong selector, a forged admission note and a damaged final tally. Require exact private hashes on verified inputs, the default field allowlist, and refusal without a finding or hash whenever either verification fails.
+
 ## Check the organizer’s approved record
 
 Run `.lake/build/bin/safevote verify-operation test PIN CODE < packet.svt`.

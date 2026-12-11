@@ -26,6 +26,21 @@ To see both outcomes from the library vote in the terminal, run `make verify`.
 
 **What if two copies of the record disagree?** Keep each copy separately and note where and when you obtained it. Ask an independent reviewer to [compare both signed records](spec/tally-wire.md#compare-two-completed-records) using the same definition pin and election code. Two different histories can give the same total. New witness signatures can change a file’s hash even when the history stays the same. Even if both copies agree, a newer record may exist.
 
+## Which older dispute checks does Format 2 cover?
+
+The [voter app](../ui/format2-voter/session.ts) verifies the witnessed recording before offering a receipt download. The downloaded JSON contains only the definition pin, election code, tracker and revision. It carries no signature, log position or checkpoint. Keep any separately obtained recording evidence if you need to dispute what happened at intake.
+
+| Question from the [Format 1 dispute tests](../tests/test_evidence.ts) | What Format 2 checks today |
+| --- | --- |
+| Did this ballot count? Was it replaced? | The [receipt cases](../tests/format2-receipt-cases.ts) check both revisions against a signed tally, a canvass that counted neither, an unknown tracker, mismatched revisions and invalid records. The [disposition test](../tests/test_disposition.ts) also checks log positions. An excluded ballot alone gives no reason for its exclusion. |
+| Did the recorder accept a ballot at a particular position? | With separate witnessed recording evidence, the [recording and extension tests](../tests/test_recorded.ts) verify each revision at its own position and reject a rollback or divergent extension. They compare two recording histories. The offline receipt checker cannot establish a signed omission from a missing tracker. |
+| Can two verified records disagree despite equal totals? | The [agreement tests](../tests/test_tally.ts) detect a different voting close with the same totals, a different canvass, and reordered count rows. Renewed witness signatures can agree on the same history. A damaged second record fails verification before it can establish a conflict. |
+| Can I identify the exact file or share a private incident report? | The [poll archive test](../tests/test_poll_archive.ts) checks an exact record against a separately retained summary for the single-question poll. The [browser test](../ui/receipt/test-browser.ts) checks local use without network requests. Neither provides the older redacted dispute report. |
+
+**Still needed before retiring the older tests.** Preserve a way to compare a voter’s independently saved, witnessed admission against a completed record. Test both a signed position beyond the voting close and a different entry occupying the signed position. A tracker lookup cannot distinguish those cases. A replacement incident report needs tests for redaction, exact file hashes, the optional private receipt hash and how to report a verified contradiction alongside an unreadable second file.
+
+Keep the [two-history privacy test](private-replacement.md#what-the-current-public-record-reveals) until the corresponding Format 2 scenario is covered. A public handle still links revisions. The old test also distinguishes what a receipt holder, an issuer, a backup holder and a person watching the screen can learn. Its backup result depends on the Format 1 key file.
+
 ## Historical Format 1 tickets
 
 Use this section only if you have a signed `sv-box-1` ticket and a newline-delimited final record. These older tickets carry a signature confirming that the ballot was accepted. The commands and exit codes below apply only to Format 1.
