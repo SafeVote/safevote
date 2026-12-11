@@ -138,7 +138,7 @@ class ChangeTests(unittest.TestCase):
         self.details.write_bytes(canonical(dict(DETAILS, tests=["different result"])))
         self.cli(error="stale")
 
-    def review_fixture(self):
+    def review_fixture(self, *, installed=False):
         self.fixture()
         self.kit = self.root / "kit"
         self.manifest = self.root / "manifest.json"
@@ -150,7 +150,11 @@ class ChangeTests(unittest.TestCase):
         self.inventory.unlink()
         inventory_digest = kit_inventory.write(self.kit, self.candidate)
         self.manifest.write_bytes(encode(dict(json.loads(raw), commit=self.candidate)))
-        shutil.rmtree(built)  # Independent review needs no builder working tree.
+        if installed:
+            self.installed = self.root / "installed"
+            built.rename(self.installed)
+        else:
+            shutil.rmtree(built)  # Independent review needs no builder working tree.
         self.git("tag", "poll-1")
         digest = self.cli("create")
         self.configuration = self.root / "private-effective.cfg"
@@ -187,6 +191,55 @@ class ChangeTests(unittest.TestCase):
 
     def verify(self, error=None):
         return self.cli("verify-reviews", *self.names, *self.options, error=error)
+
+    def inspect_installation(self, error=None):
+        return self.cli("verify-installed", *self.names, *self.options, "--installed", self.installed,
+                        error=error)
+
+    def test_installed_files_after_review(self):
+        self.review_fixture(installed=True)
+        self.assertEqual(json.loads(self.inspect_installation()), dict(
+            format="safevote-installed-1", manifest_sha256=self.inputs["manifest_sha256"],
+            statement_sha256=hashlib.sha256(self.statement).hexdigest(),
+            files=sum(len(part) for part in json.loads(self.manifest.read_bytes())["files"].values())))
+        for group in json.loads(self.manifest.read_bytes())["files"].values():
+            path = self.installed / next(iter(group))
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            self.inspect_installation("installed artifact SHA-256 mismatch")
+            path.write_bytes(original)
+        binary = self.installed / ".lake/build/bin/safevote"
+        binary.unlink()
+        self.inspect_installation("missing installed artifact")
+        # Checking the proposal alone does not claim the files are installed.
+        self.assertEqual(self.verify(), hashlib.sha256(self.statement).hexdigest())
+        (self.root / "reviewer.sig").unlink()
+        self.inspect_installation("invalid approval file")
+
+    def test_installed_tree_must_be_exact(self):
+        self.review_fixture(installed=True)
+        extra = self.installed / "build/unlisted"
+        extra.touch()
+        self.inspect_installation("unexpected installed path")
+        extra.unlink()
+        extra.mkdir()
+        self.inspect_installation("unexpected installed path")
+        extra.rmdir()
+        binary = self.installed / ".lake/build/bin/safevote"
+        target = self.root / "outside"
+        binary.rename(target)
+        binary.symlink_to(target)
+        self.inspect_installation("regular artifact")
+        binary.unlink()
+        os.link(target, binary)
+        self.inspect_installation("regular artifact")
+        target.unlink()
+        for path in (self.installed / "build/web", self.installed / ".lake", self.installed):
+            path.rename(target)
+            path.symlink_to(target, target_is_directory=True)
+            self.inspect_installation("real installation directory")
+            path.unlink()
+            target.rename(path)
 
     def test_review_binds_proposal(self):
         self.review_fixture()

@@ -2,7 +2,7 @@
 
 Suppose a narrow screen cuts off part of a ballot signing request’s digest. A reviewer wants to see what changed, which build contains the fix and whether voters can still check receipts issued before the change. This guide follows that example from a Git diff to a decision about resuming voting.
 
-The project can record a change request, check build evidence and verify two signed reviews of a fixed proposal. The operational approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
+The project can record a change request, check build evidence, verify two signed reviews of a fixed proposal and compare a stopped installation with that proposal. The operational approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
 
 ## Record the change
 
@@ -65,7 +65,7 @@ Prepare `$REVIEW/baseline.json` outside the checkout and the kit from independen
 
 Set `KIT` to the [complete retained kit](release-kit.md#retain-a-mirror-and-rehearse-recovery) outside the checkout. Run on the kit’s operating system and CPU architecture. Set `MANIFEST` to an exact copy of the agreed [build manifest](release-kit.md#build-and-compare-offline), for example `$REVIEW/manifest.json`. Keep this regular file outside the kit and checkout, without links. Use the original bytes, including the final newline. The inventory limit is 8 MiB and the manifest limit is 1 MiB.
 
-Both commands compare `$KIT/inventory.json` and `$MANIFEST` with the separately retained digests. They check the kit’s files and directories, reconstruct its source commit and tree, and validate the manifest’s platform, tools and list of artifacts against that kit. The source, manifest and tag must identify the candidate. Keep the evidence stable while the commands run. A reviewer can repeat these checks without either builder’s working tree.
+The statement and verification commands compare `$KIT/inventory.json` and `$MANIFEST` with the separately retained digests. They check the kit’s files and directories, reconstruct its source commit and tree, and validate the manifest’s platform, tools and list of artifacts against that kit. The source, manifest and tag must identify the candidate. Keep the evidence stable while the commands run. A reviewer can repeat these checks without either builder’s working tree.
 
 Save the effective configuration as `$REVIEW/effective-config` outside the checkout and kit. Include the infrastructure settings, migration versions and resolved feature flags. Keep secrets out of the file. Use a regular file with no hard links or symbolic link at the filename, from 1 byte through 1 MiB (1,048,576 bytes). Keep it stable during each check.
 
@@ -105,7 +105,27 @@ python3 -IB scripts/kit_change.py verify-reviews "$BASE" "$CANDIDATE" \
 
 Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, changed configuration bytes, a substituted kit or manifest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
 
-This check establishes which proposal those keys reviewed and whether the supplied evidence matches. Run the separate [builder comparison](release-kit.md#compare-signed-results-from-two-builders) to verify who signed the manifest. Review verification does not rehash installed artifacts, discover omitted settings or observe the running service. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
+This check establishes which proposal those keys reviewed and whether the supplied evidence matches. Run the separate [builder comparison](release-kit.md#compare-signed-results-from-two-builders) to verify who signed the manifest. The `verify-reviews` command checks the supplied proposal without reading installed files. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
+
+## Check installed files before activation
+
+Use `verify-installed` when the operator has prepared the files but has **not started the service**. Keep the installation stopped and prevent changes throughout inspection and until activation. This is a static comparison. It runs no installed program and makes no deployment decision.
+
+Set `INSTALLED` to the root of a tree containing only the files named by the agreed manifest, with their exact relative paths. The verifier belongs at `$INSTALLED/.lake/build/bin/safevote`. The native libraries, web bundles and, on macOS, the practice desk app belong under `$INSTALLED/build/`. Keep the manifest, configuration, policies, signatures and logs outside this directory. A full build tree contains additional files and will fail this check.
+
+```sh
+python3 -IB scripts/kit_change.py verify-installed "$BASE" "$CANDIDATE" \
+  "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+  --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
+  --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
+  --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \
+  --installed "$INSTALLED"
+```
+
+The command repeats the review checks, including both signatures, before inspecting the installation. It hashes each regular file and rejects missing or changed bytes, extra files or directories, symbolic links, hard-linked files and special files. A mismatch stops the check without a success report. On success, save the JSON report with the number of files, `manifest_sha256` and `statement_sha256` alongside the independent deployment observations.
+
+The manifest binds file names and bytes. Check ownership, permissions (including executable bits), access controls and other metadata separately. The report cannot show which files a process later loaded, what a browser received or whether the supplied configuration captured every active setting. After installation repeat the [served-file check](reproducible-builds.md#check-a-running-service) from an independent machine.
 
 ## Proposed approval and release freeze
 

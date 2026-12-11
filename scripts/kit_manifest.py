@@ -114,6 +114,39 @@ def _hash(path):
     return digest.hexdigest()
 
 
+def verify_installed(directory: Path, files: dict) -> int:
+    """Compare a stopped, artifact-only tree with an already verified manifest.
+
+    Discover paths on disk rather than opening names supplied in the report.
+    The build tree may contain unrelated products. An installation may not.
+    """
+    expected = {Path(name): digest for part in files.values() for name, digest in part.items()}
+    folders = {parent for name in expected for parent in name.parents}
+    count = len(expected)
+    pending = [Path(".")]
+    while pending:
+        relative = pending.pop()
+        folder = directory / relative
+        if not stat.S_ISDIR(folder.lstat().st_mode):
+            raise ValueError("expected a real installation directory")
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                name = relative / entry.name
+                if name in folders:
+                    pending.append(name)
+                    continue
+                if name not in expected:
+                    raise ValueError("unexpected installed path")
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError(f"expected a single-link regular artifact: {name}")
+                if _hash(directory / name) != expected.pop(name):
+                    raise ValueError(f"installed artifact SHA-256 mismatch: {name}")
+    if expected:
+        raise ValueError(f"missing installed artifact: {min(expected)}")
+    return count
+
+
 def _artifacts(built, files):
     # Walk only known output roots. Reject symbolic links at every level,
     # including the intermediate .lake and build directories.

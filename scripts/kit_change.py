@@ -1,4 +1,4 @@
-"""Reconstruct a change request or check two reviews of a fixed proposal."""
+"""Reconstruct a change request, verify two reviews or check a stopped installation."""
 import argparse
 import hashlib
 import json
@@ -206,11 +206,14 @@ def _review_statement(args, root, data):
     # The same validation as the builder comparison ties the supplied bytes
     # to the host, kit tree, archived source and complete release profile.
     validate_release(kit, baseline["inventory_sha256"], manifest)
-    if json.loads(manifest)["commit"] != args.candidate:
+    report = json.loads(manifest)
+    if report["commit"] != args.candidate:
         raise ValueError("release evidence does not identify the candidate")
-    return dict(format="safevote-change-review-v1", baseline=baseline, tag_object=oid,
-                base=args.base, candidate=args.candidate, request_sha256=hashlib.sha256(data).hexdigest(),
-                authority=identities[0], reviewer=identities[1])
+    statement = dict(format="safevote-change-review-v1", baseline=baseline, tag_object=oid,
+                     base=args.base, candidate=args.candidate,
+                     request_sha256=hashlib.sha256(data).hexdigest(),
+                     authority=identities[0], reviewer=identities[1])
+    return statement, report["files"]
 
 
 def _verify_reviews(args, root, message):
@@ -233,13 +236,14 @@ def _verify_reviews(args, root, message):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("create", "check", "statement", "verify-reviews"):
+    review_commands = ("statement", "verify-reviews", "verify-installed")
+    for name in ("create", "check", *review_commands):
         cmd = commands.add_parser(name, allow_abbrev=False)
         cmd.add_argument("base", help="full base commit ID")
         cmd.add_argument("candidate", help="full candidate commit ID")
         cmd.add_argument("details", type=Path, help="review details JSON")
         cmd.add_argument("record", type=Path, help="change request JSON")
-        if name in ("statement", "verify-reviews"):
+        if name in review_commands:
             cmd.add_argument("--baseline", type=Path, required=True, help="expected release inputs")
             cmd.add_argument("--kit", type=Path, required=True, help="complete offline release kit directory")
             cmd.add_argument("--manifest", type=Path, required=True, help="agreed release manifest file")
@@ -247,9 +251,12 @@ def main():
                              help="effective configuration file outside the checkout (1 byte to 1 MiB)")
             for role in ("authority", "reviewer"):
                 cmd.add_argument(f"--{role}-identity", required=True)
-                if name == "verify-reviews":
+                if name != "statement":
                     cmd.add_argument(f"--{role}-allowed-signers", type=Path, required=True)
                     cmd.add_argument(f"--{role}-signature", type=Path, required=True)
+            if name == "verify-installed":
+                cmd.add_argument("--installed", type=Path, required=True,
+                                 help="stopped installation containing only the manifest artifacts")
     args = parser.parse_args()
     try:
         data = request(args.base, args.candidate, args.details)
@@ -266,13 +273,22 @@ def main():
                 stream.write(data)
         elif _read(args.record, MAX_REQUEST) != data:
             raise ValueError("stale or mismatched change request")
-        if args.command in ("statement", "verify-reviews"):
+        if args.command in review_commands:
             root = Path(_git("rev-parse", "--show-toplevel").decode().removesuffix("\n"))
-            data = _canonical(_review_statement(args, root, data))
+            statement, files = _review_statement(args, root, data)
+            data = _canonical(statement)
             if args.command == "statement":
                 sys.stdout.buffer.write(data)
                 return
             _verify_reviews(args, root, data)
+            if args.command == "verify-installed":
+                # Use the exact in-memory file set authenticated above.
+                count = kit_manifest.verify_installed(args.installed, files)
+                result = dict(format="safevote-installed-1", files=count,
+                              manifest_sha256=statement["baseline"]["manifest_sha256"],
+                              statement_sha256=hashlib.sha256(data).hexdigest())
+                sys.stdout.buffer.write(_canonical(result))
+                return
         print(hashlib.sha256(data).hexdigest())
     except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
