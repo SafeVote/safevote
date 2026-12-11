@@ -2,6 +2,7 @@
 // handoff. Only the authenticated presentation may determine the ballot.
 import type { BallotClient, BallotInput, Evidence } from "../../scripts/dev/ballot.ts";
 import type { Head, Pins } from "./transport.ts";
+import { observerInput } from "./observer.ts";
 import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
 import type { Retry, Pending } from "./retry.ts";
 import { readPresentation } from "../draft/session.ts";
@@ -39,6 +40,7 @@ export interface State {
         second: "exact" | PendingReport["resolution"];
       };
   comparisonFailed?: true;
+  observer?: "authenticated" | "unavailable";
   recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
@@ -58,6 +60,7 @@ export interface Actions {
   retry(): void;
   checkRecording(): void;
   compareHistory(file: File): void;
+  compareObserver(file: File, code: string): void;
   saveCheckpoints(): void;
   disputedHistory(this: void): Uint8Array | undefined;
   reset(): void;
@@ -69,8 +72,12 @@ export interface Assignment {
   retry: Retry;
 }
 interface CommonPorts {
-  client: Pick<BallotClient, "prepare" | "checkPending" | "checkPendingPair">;
+  client: Pick<
+    BallotClient,
+    "prepare" | "checkPending" | "checkPendingPair" | "verifyObserverHistory"
+  >;
   history(file: File): Promise<Uint8Array>;
+  observer(file: File): Promise<Uint8Array>;
   present(input: BallotInput, nextEvidence?: Uint8Array): Promise<Uint8Array>;
   open(file: File, expected: string): Promise<Assignment>;
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
@@ -326,6 +333,86 @@ export function voterSession(
     shown = presentation;
     set({ ...initial, phase: "choose", title: ballot.title, question: contest.title, options });
   }
+  function compare(file: File, observer?: { code: string }) {
+    const base = baseline;
+    if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
+    const previous = state;
+    run(async (epoch) => {
+      try {
+        let history: Uint8Array;
+        if (observer) {
+          const input = await observerInput(observer.code, () => ports.observer(file));
+          if (generation !== epoch) return;
+          // Only public election pins and the observer packet reach the
+          // witness check. The saved ballot stays with the local comparison.
+          const { pin, code } = base.input;
+          await ports.client.verifyObserverHistory(
+            { pin: new Uint8Array(pin), code: new Uint8Array(code) },
+            input.packet,
+          );
+          history = input.history;
+        } else {
+          const copy = await ports.history(file);
+          if (generation !== epoch) return;
+          check(copy instanceof Uint8Array && copy.length > 0 && copy.length <= 16 * 1024 * 1024);
+          history = new Uint8Array(copy);
+        }
+        if (generation !== epoch) return;
+        const pair = await ports.client.checkPendingPair(
+          structuredClone(base.input),
+          structuredClone(base.saved),
+          history,
+        );
+        if (generation !== epoch) return;
+        const { first, second, relation, firstDifference } = pair;
+        const original = base.report;
+        // The pair must describe exactly what was already shown, even if
+        // a new checkpoint has appeared since the voter opened this screen.
+        check(
+          first.position === original.position &&
+            first.revision === original.revision &&
+            first.size === original.size &&
+            first.root === original.root &&
+            first.status === original.status &&
+            first.resolution === original.resolution &&
+            second.position === original.position &&
+            second.revision === original.revision,
+        );
+        const references = {
+          first: checkpointReference(first),
+          second: checkpointReference(second),
+        };
+        // Comparing records can never authorize another cast or a receipt.
+        // A fork stays visible until reset. A later file cannot hide it.
+        discard();
+        checkpoints = references;
+        if (relation === "fork") disputed = base.input.evidence;
+        else baseline = base;
+        set({
+          ...initial,
+          phase: "conflict",
+          ...(previous.conflict && { conflict: previous.conflict }),
+          ...(previous.recordingCheck && { recordingCheck: previous.recordingCheck }),
+          ...(previous.outsideWindow && { outsideWindow: true }),
+          ...(observer && { observer: "authenticated" }),
+          comparison: {
+            relation,
+            firstDifference,
+            second: second.status === "exact" ? "exact" : second.resolution,
+          },
+        });
+      } catch {
+        if (generation !== epoch) return;
+        const failed: State =
+          previous.comparison && previous.comparison !== "unavailable"
+            ? { ...previous, comparisonFailed: true }
+            : { ...previous, comparison: "unavailable" };
+        if (observer) failed.observer = "unavailable";
+        else if (failed.observer === "unavailable") delete failed.observer;
+        set(failed);
+      }
+    });
+  }
   set(initial);
   return {
     open(file, expected) {
@@ -493,65 +580,10 @@ export function voterSession(
         );
     },
     compareHistory(file) {
-      const base = baseline;
-      if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
-      const previous = state;
-      run(async (epoch) => {
-        try {
-          const copy = await ports.history(file);
-          if (generation !== epoch) return;
-          check(copy instanceof Uint8Array && copy.length > 0 && copy.length <= 16 * 1024 * 1024);
-          const pair = await ports.client.checkPendingPair(
-            structuredClone(base.input),
-            structuredClone(base.saved),
-            new Uint8Array(copy),
-          );
-          if (generation !== epoch) return;
-          const { first, second, relation, firstDifference } = pair;
-          const original = base.report;
-          // The pair must describe exactly what was already shown, even if
-          // a new checkpoint has appeared since the voter opened this screen.
-          check(
-            first.position === original.position &&
-              first.revision === original.revision &&
-              first.size === original.size &&
-              first.root === original.root &&
-              first.status === original.status &&
-              first.resolution === original.resolution &&
-              second.position === original.position &&
-              second.revision === original.revision,
-          );
-          const references = {
-            first: checkpointReference(first),
-            second: checkpointReference(second),
-          };
-          // Comparing records can never authorize another cast or a receipt.
-          // A fork stays visible until reset. A later file cannot hide it.
-          discard();
-          checkpoints = references;
-          if (relation === "fork") disputed = base.input.evidence;
-          else baseline = base;
-          set({
-            ...initial,
-            phase: "conflict",
-            ...(previous.conflict && { conflict: previous.conflict }),
-            ...(previous.recordingCheck && { recordingCheck: previous.recordingCheck }),
-            ...(previous.outsideWindow && { outsideWindow: true }),
-            comparison: {
-              relation,
-              firstDifference,
-              second: second.status === "exact" ? "exact" : second.resolution,
-            },
-          });
-        } catch {
-          if (generation !== epoch) return;
-          set(
-            previous.comparison && previous.comparison !== "unavailable"
-              ? { ...previous, comparisonFailed: true }
-              : { ...previous, comparison: "unavailable" },
-          );
-        }
-      });
+      compare(file);
+    },
+    compareObserver(file, code) {
+      compare(file, { code });
     },
     reset() {
       discard();

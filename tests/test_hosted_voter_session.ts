@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import type { BallotClient } from "../scripts/dev/ballot.ts";
+import { observerLimit, readObserver } from "../ui/format2-voter/observer.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
 import { onBackground } from "../wasm/draft-lifecycle.ts";
@@ -41,7 +42,7 @@ const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
-type Step = (typeof steps)[number] | "history" | "pair";
+type Step = (typeof steps)[number] | "history" | "pair" | "observer" | "authenticate";
 type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
@@ -62,6 +63,7 @@ function harness(pause?: Step) {
   const casts: unknown[] = [];
   const checks: Pending[] = [];
   const histories: File[] = [];
+  const authentications: Parameters<BallotClient["verifyObserverHistory"]>[] = [];
   const pairs: Parameters<BallotClient["checkPendingPair"]>[] = [];
   const gate = Promise.withResolvers<void>();
   const host: {
@@ -130,6 +132,10 @@ function harness(pause?: Step) {
           }
         );
       },
+      async observer(selected) {
+        await step("observer");
+        return host.localBytes ?? readObserver(selected);
+      },
       async history(selected) {
         histories.push(selected);
         await step("history");
@@ -194,6 +200,14 @@ function harness(pause?: Step) {
           host.verdict = verdict;
           return verdict;
         },
+        async verifyObserverHistory(scope, bytes) {
+          authentications.push(structuredClone([scope, bytes]));
+          await step("authenticate");
+          // The verifier may transfer or recycle its arguments.
+          scope.pin.fill(0);
+          scope.code.fill(0);
+          bytes.fill(0);
+        },
         async checkPendingPair(first, expected, second) {
           pairs.push(structuredClone([first, expected, second]));
           await step("pair");
@@ -257,6 +271,7 @@ function harness(pause?: Step) {
     casts,
     checks,
     histories,
+    authentications,
     pairs,
     host,
   };
@@ -835,6 +850,162 @@ function assertPrivate(run: ReturnType<typeof harness>) {
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
 }
 
+// The file carries the attestation and one exact history. The observer code
+// and the private pending ballot arrive by separate routes.
+const observerBytes = Buffer.concat([
+  Buffer.from("SVJ1"),
+  Buffer.from([0, 0, 0, 2, 6, 7]),
+  sample.evidence,
+]);
+const observerFile = new File([observerBytes], "observer.svj");
+{
+  const run = await checkedRecord("pending", "authenticate");
+  const padded = Buffer.concat([Buffer.of(99), observerBytes, Buffer.of(99)]);
+  run.host.localBytes = padded.subarray(1, -1);
+  const start = run.events.length;
+  run.actions.compareObserver(observerFile, digest);
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.equal(run.current().phase, "busy");
+  assert.deepEqual(run.events.slice(start), ["observer", "authenticate"]);
+  assert.deepEqual(run.authentications, [
+    structuredClone([
+      { pin: sample.pin, code: sample.code },
+      Buffer.concat([Buffer.from(digest, "hex"), observerBytes]),
+    ]),
+  ]);
+  padded.fill(0);
+  run.gate.resolve();
+  await setImmediate();
+  assert.deepEqual(run.pairs, [
+    structuredClone([
+      { pin: sample.pin, code: sample.code, evidence: sample.changedEvidence },
+      packet,
+      sample.evidence,
+    ]),
+  ]);
+  const checked = run.current();
+  assert.deepEqual(checked, {
+    ...run.before,
+    phase: "conflict",
+    observer: "authenticated",
+    comparison: { relation: "same", firstDifference: null, second: "unresolved" },
+  });
+  delete run.host.localBytes;
+  run.host.failure = "history";
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...checked, comparisonFailed: true });
+  for (const problem of ["observer", "authenticate", "pair"] as const) {
+    run.host.failure = problem;
+    const count = run.events.length;
+    run.actions.compareObserver(observerFile, different);
+    await setImmediate();
+    assert.deepEqual(run.current(), {
+      ...checked,
+      comparisonFailed: true,
+      observer: "unavailable",
+    });
+    const checks = ["observer", "authenticate", "pair"];
+    assert.deepEqual(run.events.slice(count), checks.slice(0, checks.indexOf(problem) + 1));
+  }
+  run.actions.saveCheckpoints();
+  assert.deepEqual(run.downloads.pop(), {
+    name: "checkpoint-references.json",
+    bytes: Buffer.from(JSON.stringify({ first: head, second: head })),
+  });
+  run.actions.retry();
+  run.actions.checkRecording();
+  assertPrivate(run);
+  delete run.host.failure;
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.equal(run.current().observer, undefined);
+  assert.equal(run.current().comparisonFailed, undefined);
+  assertPrivate(run);
+}
+
+{
+  const run = await checkedRecord("changed");
+  const failed = { ...run.before, comparison: "unavailable", observer: "unavailable" };
+  const calls = run.events.length;
+  for (const invalid of [
+    "",
+    digest.toUpperCase(),
+    digest.slice(1),
+    digest + "0",
+    digest + "\n",
+    "g".repeat(64),
+  ]) {
+    run.actions.compareObserver(observerFile, invalid);
+    await setImmediate();
+    assert.deepEqual(run.current(), failed);
+  }
+  assert.equal(run.events.length, calls);
+  const overlong = Buffer.alloc(10 + 16 * 1024 * 1024 + 1);
+  observerBytes.copy(overlong);
+  for (const bytes of [
+    new Uint8Array(),
+    observerBytes.subarray(0, 7),
+    observerBytes.subarray(0, 10),
+    Buffer.from(observerBytes).fill(0, 0, 1),
+    Buffer.from(observerBytes).fill(0, 4, 8),
+    Buffer.from(observerBytes).fill(255, 4, 8),
+    Buffer.concat([
+      Buffer.from("SVJ1"),
+      Buffer.of(0, 0, 32, 1),
+      Buffer.alloc(8193),
+      sample.evidence,
+    ]),
+    Buffer.from(observerBytes).fill(0, 10, 11),
+    overlong,
+    new Uint8Array(observerLimit + 1),
+  ]) {
+    run.host.localBytes = bytes;
+    run.actions.compareObserver(observerFile, digest);
+    await setImmediate();
+    assert.deepEqual(run.current(), failed);
+  }
+  assert.deepEqual(run.authentications, []);
+  assert.deepEqual(run.histories, []);
+  assert.deepEqual(run.pairs, []);
+  assertPrivate(run);
+  delete run.host.localBytes;
+  run.actions.compareHistory(file);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...run.before, comparison: "unavailable" });
+  run.pair.relation = "fork";
+  run.pair.firstDifference = size;
+  run.pair.second.root = "ac".repeat(32);
+  run.actions.compareObserver(observerFile, digest);
+  await setImmediate();
+  assert.deepEqual(run.current(), {
+    ...run.before,
+    observer: "authenticated",
+    comparison: { relation: "fork", firstDifference: size, second: "changed" },
+  });
+  const before = run.events.length;
+  run.actions.compareObserver(observerFile, different);
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.equal(run.events.length, before);
+  assert.deepEqual(run.actions.disputedHistory(), Uint8Array.from(sample.changedEvidence));
+  assertPrivate(run);
+  run.actions.reset();
+  assert.equal(run.actions.disputedHistory(), undefined);
+  assert.equal(run.current().observer, undefined);
+}
+
+{
+  const inconsistent = new File([observerBytes], "wrong-size");
+  Object.defineProperty(inconsistent, "size", { value: observerBytes.length - 1 });
+  await assert.rejects(readObserver(inconsistent), /observer/);
+  const oversized = new File([], "oversized");
+  Object.defineProperty(oversized, "size", { value: observerLimit + 1 });
+  Object.defineProperty(oversized, "arrayBuffer", { value: () => assert.fail("over-limit read") });
+  await assert.rejects(readObserver(oversized), /observer/);
+}
+
 for (const [finding, relation, second] of [
   ["pending", "first-shorter", "exact"],
   ["unresolved", "second-shorter", "unresolved"],
@@ -1084,7 +1255,13 @@ for (const action of ["retry", "checkRecording"] as const) {
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
 }
 
-for (const stage of ["history", "pair"] as const) {
+for (const [stage, signed] of [
+  ["history", false],
+  ["pair", false],
+  ["observer", true],
+  ["authenticate", true],
+  ["pair", true],
+] as const) {
   for (const reject of [false, true]) {
     const run = await checkedRecord(stage === "history" ? "pending" : "changed", stage);
     if (stage === "pair") {
@@ -1092,7 +1269,8 @@ for (const stage of ["history", "pair"] as const) {
       run.pair.firstDifference = size;
       run.pair.second.root = "ac".repeat(32);
     }
-    run.actions.compareHistory(otherFile);
+    if (signed) run.actions.compareObserver(observerFile, digest);
+    else run.actions.compareHistory(otherFile);
     await setImmediate();
     assert.equal(run.events.at(-1), stage);
     assert.equal(run.current().phase, "busy");
@@ -1109,7 +1287,7 @@ for (const stage of ["history", "pair"] as const) {
     await setImmediate();
     assert.equal(run.screens.length, shown);
     assert.equal(run.events.length, calls);
-    assert.equal(run.pairs.length, stage === "history" ? 0 : 1);
+    assert.equal(run.pairs.length, stage === "pair" ? 1 : 0);
     run.actions.saveCheckpoints();
     assert.deepEqual(run.downloads, []);
     assert.equal(run.actions.disputedHistory(), undefined);

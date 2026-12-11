@@ -26,6 +26,7 @@ import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
+import { observerFixture } from "./observer-fixture.ts";
 import { badWitness } from "./pending-fixture.ts";
 import { decode } from "./reference/cbor.ts";
 import { readNote, treeHash } from "./reference/log.ts";
@@ -85,13 +86,14 @@ async function retrySlot(folder: string, create = false) {
 
 const checkedPending = "The checked history ends before the saved ballot.";
 type Interrupt = "queued" | "receipt" | { reading: Promise<void> };
+type Command =
+  | "check"
+  | "retry"
+  | "stop"
+  | { compare: string }
+  | { observer: string; code: string };
 
-async function recover(
-  folder: string,
-  origin: string,
-  commands: ("check" | "retry" | "stop" | { compare: string })[],
-  interrupt?: Interrupt,
-) {
+async function recover(folder: string, origin: string, commands: Command[], interrupt?: Interrupt) {
   // Fail if recovery starts a device or a draft worker. For the publication
   // test, hold the real write's reply until the terminal has handled SIGINT.
   const guard =
@@ -141,21 +143,35 @@ async function recover(
     await answer("Assignment code", expected);
     await answer("Voter site", origin);
     const notices: string[] = [];
-    let comparing = false;
+    let previous: Command | undefined;
     for (const action of commands) {
       const notice = await line();
       notices.push(notice);
-      if (comparing) assert.equal(await line(), "The second history could not be checked.");
       assert.match(await line(), /^Check the history, retry the exact saved ballot/);
-      const choice = typeof action === "string" ? action : "compare";
+      if (typeof previous === "object")
+        assert.equal(
+          await line(),
+          "observer" in previous
+            ? "The observer check failed. Check the code and bundle and try again."
+            : "The second history could not be checked.",
+        );
+      if (notice === checkedPending) assert.match(await line(), /^Use compare .*observer .*\.svj/);
+      const choice =
+        typeof action === "string" ? action : "compare" in action ? "compare" : "observer";
       await answer(
         notice === checkedPending
-          ? "Choose check, retry, compare or stop"
+          ? "Choose check, retry, compare, observer or stop"
           : "Choose check, retry or stop",
         interrupt === "queued" ? choice + "\nquit" : choice,
       );
-      comparing = typeof action === "object";
-      if (typeof action === "object") await answer("Second voting history file", action.compare);
+      previous = action;
+      if (typeof action === "object") {
+        if ("compare" in action) await answer("Second voting history file", action.compare);
+        else {
+          await answer("Observer code from a separate source", action.code);
+          await answer("Observer history bundle file", action.observer);
+        }
+      }
     }
     if (typeof interrupt === "object") {
       await Promise.race([interrupt.reading, done]);
@@ -166,8 +182,8 @@ async function recover(
       assert.equal(await line(), "Interrupted before publication");
     else if (commands.at(-1) === "stop")
       assert.match(await line(), /^Stopped\. Keep the private folder/);
-    else if (comparing) {
-      for (let i = 0; i < 4; i++) notices.push(await line());
+    else if (typeof previous === "object") {
+      for (let i = 0; i < 5; i++) notices.push(await line());
     } else if (!interrupt) assert.equal(await line(), "Receipt " + join(folder, "receipt.json"));
     assert.equal(await done, 0, errors);
     assert.equal(errors, "");
@@ -227,6 +243,17 @@ async function exercise() {
     writeFileSync(damaged, badWitness(recorded), { mode: 0o600, flag: "wx" });
     writeFileSync(observer, recorded, { mode: 0o600, flag: "wx" });
     await retrySlot(review, true);
+    const findings = (source: string) => [
+      pending,
+      checkedPending,
+      checkedPending,
+      checkedPending,
+      "From the voting service — This record ends just before your ballot’s expected position.",
+      "From your file — Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
+      source,
+      "The second record adds entries after the end of the first.",
+      "Keep your private folder and contact the organizer for help. Do not send your private files.",
+    ];
     assert.deepEqual(
       await recover(review, site.origin, [
         "check",
@@ -234,22 +261,41 @@ async function exercise() {
         { compare: damaged },
         { compare: observer },
       ]),
-      [
-        pending,
-        checkedPending,
-        checkedPending,
-        checkedPending,
-        "From the voting service — This record ends just before your ballot’s expected position.",
-        "From your file — Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
-        "The second record adds entries after the end of the first.",
-        "Keep your private folder and contact the organizer for help. Do not send your private files.",
-      ],
+      findings("The source of this file is unconfirmed."),
     );
     assert.deepEqual(calls, ["/api/head"]);
     assert.equal(notes, 0);
     assert.deepEqual(await retrySlot(review), saved);
     assert.deepEqual(readdirSync(review), ["retry.sqlite"]);
     assert(readFileSync(observer).equals(recorded));
+    calls.length = 0;
+
+    // Keep the witnessed history intact. A different code or an edit to
+    // the signed collection time must fail without falling back to raw compare.
+    const { bundle, code, collectedAt } = observerFixture(pins, recorded);
+    const bundleFile = join(root, "observer.svj");
+    const alteredFile = join(root, "altered.svj");
+    const altered = Buffer.from(bundle);
+    const time = altered.indexOf(collectedAt);
+    assert(time >= 0);
+    altered.write("2025", time);
+    writeFileSync(bundleFile, bundle, { mode: 0o600, flag: "wx" });
+    writeFileSync(alteredFile, altered, { mode: 0o600, flag: "wx" });
+    const wrongCode = (code.startsWith("0") ? "1" : "0") + code.slice(1);
+    assert.deepEqual(
+      await recover(review, site.origin, [
+        "check",
+        { observer: bundleFile, code: wrongCode },
+        { observer: alteredFile, code },
+        { observer: bundleFile, code },
+      ]),
+      findings("The observer signature matches the code you supplied."),
+    );
+    assert.deepEqual(calls, ["/api/head"]);
+    assert.equal(notes, 0);
+    assert.deepEqual(await retrySlot(review), saved);
+    assert.deepEqual(readdirSync(review), ["retry.sqlite"]);
+    assert(readFileSync(bundleFile).equals(bundle));
     calls.length = 0;
 
     assert.deepEqual(await retrySlot(folder, true), saved);
@@ -338,5 +384,5 @@ try {
   rmSync(root, { force: true, recursive: true });
 }
 console.log(
-  "Keyless holder recovery: lost reply, protected receipt, local comparison and exact retry",
+  "Keyless holder recovery: lost reply, protected receipt, raw and signed observer comparisons, exact retry",
 );

@@ -50,7 +50,7 @@ function BallotIllustration(): JSX.Element {
 
 function Pick(
   props: Localized & {
-    id: "assignment" | "signature" | "compare-history";
+    id: "assignment" | "signature" | "compare-history" | "compare-observer";
     hint: string;
     invalid?: boolean;
     choose: (file: File) => void;
@@ -63,7 +63,13 @@ function Pick(
       <Input
         id={props.id}
         type="file"
-        accept={props.id === "compare-history" ? ".sva" : undefined}
+        accept={
+          props.id === "compare-history"
+            ? ".sva"
+            : props.id === "compare-observer"
+              ? ".svj"
+              : undefined
+        }
         data-testid={props.id}
         aria-invalid={props.invalid || undefined}
         aria-describedby={props.hint}
@@ -80,7 +86,21 @@ function Pick(
 
 function HistoryPicker(props: Localized & { state: State; actions: VoterActions }): JSX.Element {
   const t = translator(props);
-  const failed = () => props.state.comparison === "unavailable" || !!props.state.comparisonFailed;
+  const observerFailed = () => props.state.observer === "unavailable";
+  const failed = () =>
+    !observerFailed() &&
+    (props.state.comparison === "unavailable" || !!props.state.comparisonFailed);
+  let code: HTMLTextAreaElement | undefined;
+  onCleanup(() => {
+    if (code) code.value = "";
+    code = undefined;
+  });
+  function compare(file: File) {
+    if (!code) return;
+    const expected = code.value;
+    code.value = "";
+    props.actions.compareObserver(file, expected);
+  }
   return (
     <div class="voter-file border-t border-border pt-4">
       <Pick
@@ -99,6 +119,68 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
           <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
         </p>
       </Show>
+      <details
+        class="mt-2"
+        open={observerFailed()}
+        onToggle={(event) => {
+          if (!event.currentTarget.open && code) code.value = "";
+        }}
+      >
+        <summary class="py-2" data-testid="observer-options">
+          {t("observerOptions")}
+        </summary>
+        <div class="voter-file pt-2">
+          <p id="observer-help">{t("observerHelp")}</p>
+          <Show when={observerFailed()}>
+            <p
+              class="voter-warning"
+              id="observer-error"
+              role="alert"
+              data-testid="observer-unavailable"
+            >
+              {t("observerUnavailable")}
+              <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
+            </p>
+          </Show>
+          <label for="observer-code">{t("observerCode")}</label>
+          <textarea
+            ref={(element) => {
+              code = element;
+            }}
+            id="observer-code"
+            data-testid="observer-code"
+            // Tabbing into an expanded disclosure can leave the lower
+            // lines of a partly visible textarea outside a phone viewport.
+            onFocus={(event) => event.currentTarget.scrollIntoView({ block: "center" })}
+            rows={3}
+            dir="ltr"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck={false}
+            required
+            aria-invalid={observerFailed() || undefined}
+            aria-describedby={
+              observerFailed()
+                ? "observer-error observer-help observer-code-help"
+                : "observer-help observer-code-help"
+            }
+          />
+          <p class="voter-note" id="observer-code-help">
+            {t("codeHelp")}
+          </p>
+          <Pick
+            messages={props.messages}
+            id="compare-observer"
+            hint={observerFailed() ? "observer-error observer-privacy" : "observer-privacy"}
+            invalid={observerFailed()}
+            choose={compare}
+          />
+          <p class="voter-note" id="observer-privacy">
+            {t("observerPrivacy")}
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
@@ -126,9 +208,14 @@ function Findings(props: Localized & { state: State }): JSX.Element {
               data-testid={`comparison-${result.relation}`}
               tabIndex={-1}
               aria-describedby={
-                result.relation === "fork" && result.firstDifference !== null
-                  ? "comparison-difference"
-                  : undefined
+                [
+                  result.relation === "fork" &&
+                    result.firstDifference !== null &&
+                    "comparison-difference",
+                  props.state.observer === "authenticated" && "observer-result",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
               }
             >
               {t(`compared.${result.relation}` as const)}
@@ -140,7 +227,14 @@ function Findings(props: Localized & { state: State }): JSX.Element {
                 {t("zeroBased")}
               </span>
             </Show>
-            <p>{t("compareLimits")}</p>
+            <Show
+              when={props.state.observer === "authenticated"}
+              fallback={<p>{t("compareLimits")}</p>}
+            >
+              <p id="observer-result" data-testid="observer-authenticated">
+                <strong>{t("observerVerified")}</strong> {t("observerLimits")}
+              </p>
+            </Show>
           </div>
         )}
       </Show>
@@ -281,6 +375,7 @@ export function Voter(
           // A rejected file leaves any earlier result on screen. Return to
           // the picker so the next keystroke cannot activate a retry.
           const target =
+            page?.querySelector<HTMLElement>('#observer-code[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>('#compare-history[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>("#comparison-result") ??
             page?.querySelector("h1");

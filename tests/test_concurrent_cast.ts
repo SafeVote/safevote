@@ -25,6 +25,7 @@ import type { State } from "../ui/format2-voter/session.ts";
 import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
+import { observerFixture } from "./observer-fixture.ts";
 
 async function switchLanguage(
   page: Page,
@@ -322,9 +323,10 @@ async function race(
       }
       await tabTo("compare-history");
       const conflict = first.locator('main[data-phase="conflict"]');
-      async function choose(buffer: Buffer) {
-        assert.equal(await picker.getAttribute("accept"), ".sva");
-        await focused("compare-history");
+      async function choose(buffer: Buffer, ext: ".sva" | ".svj" = ".sva") {
+        const control = ext === ".sva" ? "compare-history" : "compare-observer";
+        assert.equal(await first.getByTestId(control).getAttribute("accept"), ext);
+        await focused(control);
         const prior = choosers;
         const [chooser] = await Promise.all([
           first.waitForEvent("filechooser"),
@@ -333,7 +335,7 @@ async function race(
         assert.equal(choosers, prior + 1);
         assert.equal(chooser.isMultiple(), false);
         await chooser.setFiles({
-          name: "independent.sva",
+          name: "independent" + ext,
           mimeType: "application/octet-stream",
           buffer,
         });
@@ -369,7 +371,12 @@ async function race(
         assert(await conflict.getByTestId("second-" + secondFinding).isVisible());
         assert.equal(await first.getByTestId("retry").count(), 0);
         assert.equal(await first.getByTestId("check-recording").count(), 0);
-        assert.equal(await first.getByTestId("comparison-unavailable").count(), 0);
+        for (const id of [
+          "comparison-unavailable",
+          "observer-authenticated",
+          "observer-unavailable",
+        ])
+          assert.equal(await first.getByTestId(id).count(), 0);
         // The optional file identifies exactly these two verified checkpoints.
         // No tracker, personal result, source filename or ballot bytes cross over.
         assert.equal(await references.isVisible(), false);
@@ -394,6 +401,7 @@ async function race(
         if (relation === "fork") {
           assert.equal(await position.textContent(), String(opening.size));
           assert.equal(await picker.count(), 0);
+          assert.equal(await first.getByTestId("observer-options").count(), 0);
           assert.equal(await download.isVisible(), false);
           assert.equal(
             await conflict.getByTestId("comparison-fork").getAttribute("aria-describedby"),
@@ -444,6 +452,83 @@ async function race(
         if (!retry) assert(await conflict.getByTestId("conflict-" + original).isVisible());
         await unchanged();
       }
+      async function compareObserver() {
+        const { code, bundle, identity, source, collectedAt } = observerFixture(
+          pins,
+          opening.history,
+        );
+        const wrong = (code[0] === "0" ? "1" : "0") + code.slice(1);
+        const input = first.getByTestId("observer-code");
+        const result = first.getByTestId("observer-authenticated");
+        const failure = first.getByTestId("observer-unavailable");
+        await tabTo("observer-options");
+        await first.keyboard.press("Space");
+        await tabTo("observer-code");
+        await checkPage(first, "observer code entry");
+        async function select(expected: string, file: Buffer) {
+          await input.fill(expected);
+          await tabTo("compare-observer");
+          await choose(file, ".svj");
+        }
+        async function rejected(expected: string, file: Buffer) {
+          await select(expected, file);
+          await failure.waitFor();
+          await focused("observer-code");
+          assert.equal(await input.inputValue(), "");
+          assert.equal(await input.getAttribute("aria-invalid"), "true");
+          assert.equal(await picker.getAttribute("aria-invalid"), null);
+          assert.equal(await first.getByTestId("comparison-unavailable").count(), 0);
+          assert.equal(await result.count(), 0);
+          await unchanged();
+        }
+
+        // No file, including a genuine standalone history with a misleading
+        // extension, can bypass the separate observer code or signature.
+        await rejected(code + "\n", bundle);
+        await rejected(wrong, bundle);
+        // A valid witnessed history inside a tampered attestation must
+        // never be accepted as a plain comparison instead.
+        const edited = Buffer.from(bundle);
+        const timestamp = edited.indexOf(collectedAt);
+        assert(timestamp >= 0);
+        edited.write(collectedAt[3] === "0" ? "1" : "0", timestamp + 3, "ascii");
+        await rejected(code, edited);
+        await rejected(code, opening.history);
+        assert.equal(await options.count(), 0);
+        assert(await first.getByTestId("retry").isVisible());
+        await checkPage(first, "observer file rejected");
+        await select(code, bundle);
+        await result.waitFor();
+        await focused("comparison-second-shorter");
+        const heading = conflict.getByTestId("comparison-second-shorter");
+        assert.equal(await heading.getAttribute("aria-describedby"), "observer-result");
+        assert(await conflict.getByTestId("second-unresolved").isVisible());
+        assert.equal(await first.getByTestId("retry").count(), 0);
+        assert.equal(await input.inputValue(), "");
+        assert.equal(await input.isVisible(), false);
+        for (const value of [code, identity, source, "independent.svj"])
+          assert(!(await conflict.innerText()).includes(value));
+        await unchanged();
+        await switchLanguage(first, "es", "conflict");
+        assert((await result.innerText()).includes(voterCatalogues.es.observerVerified));
+        await checkPage(first, "Spanish authenticated observer comparison");
+        await tabTo("checkpoint-options");
+        await tabTo("compare-history");
+        await tabTo("observer-options");
+        await first.keyboard.press("Space");
+        await tabTo("observer-code");
+        await rejected(wrong, bundle);
+        assert((await failure.innerText()).includes(voterCatalogues.es.compareKept));
+        assert(await heading.isVisible());
+        assert(await options.isVisible());
+        await checkPage(first, "Spanish observer retry with previous result");
+        await switchLanguage(first, "en", "conflict");
+        await first.keyboard.press(tab);
+        assert(await first.locator("#language-es").evaluate((el) => el.matches(":focus")));
+        await tabTo("checkpoint-options");
+        await tabTo("compare-history");
+      }
+
       if (initial === "displaced") {
         await invalid();
         assert.equal(await options.count(), 0);
@@ -461,12 +546,16 @@ async function race(
         assert.notEqual(fork.root, recorded.root);
         await compare({ ...fork, size: fork.position + 1 }, "fork", "exact");
       } else {
-        if (initial === "occupied") await invalid();
+        if (initial === "occupied") {
+          await invalid();
+          await compareObserver();
+        }
         await compare(
           initial === "pending" ? recorded : service,
           initial === "pending" ? "first-shorter" : "same",
           original,
         );
+        await tabTo("observer-options");
       }
       await tabTo("reset");
       await first.keyboard.press("Enter");

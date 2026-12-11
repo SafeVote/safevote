@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, open, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { TestDevice } from "../../remote/format2/device.ts";
+import { readObserver, observerLimit } from "../../ui/format2-voter/observer.ts";
 import { voterSession, type HolderPorts, type State } from "../../ui/format2-voter/session.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
 import { holderDraft } from "./holder-draft.ts";
@@ -89,6 +90,7 @@ export async function runHolderVote(options: Options): Promise<void> {
   const draft = device ? holderDraft(await moduleBytes("draft"), signal) : undefined;
   const ports: HolderPorts = {
     ...service,
+    observer: readObserver,
     history: async (copy) => new Uint8Array(await copy.arrayBuffer()),
     open: (source, code) => openHolderAssignment(source, code, folder, !!device),
     present: (input, nextEvidence) => {
@@ -126,14 +128,19 @@ export async function runHolderVote(options: Options): Promise<void> {
       wake = undefined;
     });
   }
-  async function compare() {
-    const path = await terminal.secondHistory();
+  async function compare(action: "compare" | "observer") {
+    const observer = action === "observer" ? await terminal.observerFiles() : undefined;
+    const path = observer ? observer.path : await terminal.secondHistory();
     signal.throwIfAborted();
     // Give the session an empty file on a failed read. Its normal refusal
     // path keeps the first finding available for a corrected file.
-    const bytes = await readRequestFile(path, 16 * 1024 * 1024).catch(() => new Uint8Array());
-    const copy = new File([Uint8Array.from(bytes)], "history.sva");
-    return next(() => session.compareHistory(copy));
+    const bytes = await readRequestFile(path, observer ? observerLimit : 16 * 1024 * 1024).catch(
+      () => new Uint8Array(),
+    );
+    const copy = new File([Uint8Array.from(bytes)], observer ? "history.svj" : "history.sva");
+    return next(() =>
+      observer ? session.compareObserver(copy, observer.code) : session.compareHistory(copy),
+    );
   }
   function cancel() {
     session.reset();
@@ -159,8 +166,8 @@ export async function runHolderVote(options: Options): Promise<void> {
           const action = await terminal.retry(state);
           if (action === "stop") return terminal.declined();
           state =
-            action === "compare"
-              ? await compare()
+            action === "compare" || action === "observer"
+              ? await compare(action)
               : await next(() => (action === "check" ? session.checkRecording() : session.retry()));
           break;
         }
@@ -168,8 +175,8 @@ export async function runHolderVote(options: Options): Promise<void> {
           return terminal.receipt(files.receipt);
         case "conflict": {
           const action = await terminal.conflict(state);
-          if (action === "compare") {
-            state = await compare();
+          if (action === "compare" || action === "observer") {
+            state = await compare(action);
             break;
           }
           const first = session.disputedHistory();

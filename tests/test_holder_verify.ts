@@ -13,7 +13,11 @@ import { treeHash } from "./reference/log.ts";
 const binary = readFileSync("build/wasm/format2.wasm");
 const verifier = holderVerify(binary);
 binary.fill(0);
-assert.deepEqual(Object.keys(verifier).toSorted(), ["checkPending", "checkPendingPair"]);
+assert.deepEqual(Object.keys(verifier).toSorted(), [
+  "checkPending",
+  "checkPendingPair",
+  "verifyObserverHistory",
+]);
 const { pin, code, submission, review, presentation, evidence, changedEvidence } = draftFixture();
 const { size, root } = readPresentation(presentation);
 const saved = { head: { size, root }, submission, tracker: review.subarray(4, 36) };

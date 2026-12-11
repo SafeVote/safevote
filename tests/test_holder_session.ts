@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { voterSession, type State, type HolderPorts } from "../ui/format2-voter/session.ts";
+import { readObserver } from "../ui/format2-voter/observer.ts";
 import type { Pending, PendingPairReport } from "../ui/format2-voter/pending.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { fieldsOf, parse } from "./helpers.ts";
@@ -11,6 +12,8 @@ import { fieldsOf, parse } from "./helpers.ts";
 const fixture = draftFixture();
 const file = new File([], "test");
 const digest = "aa".repeat(32);
+const bundle = Buffer.concat([Buffer.from("SVJ1"), Buffer.from([0, 0, 0, 1, 9]), fixture.evidence]);
+const signedCopy = new File([bundle], "observer.svj");
 const pins = { definition: fixture.pin.toString("hex"), election: fixture.code.toString("hex") };
 const view = fieldsOf(parse(fixture.presentation.toString()));
 const roots = ["01".repeat(32), "02".repeat(32)];
@@ -100,6 +103,10 @@ function run(
       }
       return { head: head(expected), history: history(expected) };
     },
+    async observer(selected) {
+      events.push("observer");
+      return readObserver(selected);
+    },
     async history(selected) {
       events.push("file");
       return new Uint8Array(await selected.arrayBuffer());
@@ -125,12 +132,18 @@ function run(
         assert.deepEqual(Buffer.from(signature), fixture.signature);
         return { submission: Uint8Array.of(5), tracker: new Uint8Array(32) };
       },
+      async verifyObserverHistory(input, packet) {
+        events.push("authenticate");
+        assert.deepEqual(input, structuredClone({ pin: fixture.pin, code: fixture.code }));
+        if (!Buffer.from(packet).equals(Buffer.concat([Buffer.from(digest, "hex"), bundle])))
+          throw Error("observer");
+      },
       async checkPendingPair(input, item, second) {
         events.push("pair");
         assert(comparison);
         assert.deepEqual(input.evidence, history(expected));
         assert.deepEqual(item, pending);
-        if (second[0] !== 3) throw Error("invalid-wire");
+        if (second[0] !== 3 && !fixture.evidence.equals(second)) throw Error("invalid-wire");
         return comparison;
       },
       async checkPending(_input, item) {
@@ -267,7 +280,12 @@ for (const failure of ["head", "signature", "rollback", "closed", "pause"] as co
 }
 // Reopen the interrupted vote without a key. A local file may corroborate
 // or contradict the service, but cannot authorize a receipt or a new cast.
-for (const fork of [false, true]) {
+for (const [fork, authenticated] of [
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+] as const) {
   const test = run("lost");
   await test.start();
   const saved = structuredClone(test.pending());
@@ -284,6 +302,7 @@ for (const fork of [false, true]) {
   const start = test.events.length;
   const other = new File([Uint8Array.of(3)], "observer.sva");
   test.actions.compareHistory(other);
+  test.actions.compareObserver(signedCopy, digest);
   assert.equal(test.events.length, start);
   test.actions.checkRecording();
   await setImmediate();
@@ -295,10 +314,20 @@ for (const fork of [false, true]) {
   await setImmediate();
   assert.deepEqual(test.state(), { ...first, comparison: "unavailable" });
   assert.deepEqual(test.pending(), saved);
-  test.actions.compareHistory(other);
+  if (authenticated) {
+    test.actions.compareObserver(signedCopy, "bb".repeat(32));
+    await setImmediate();
+    assert.deepEqual(test.state(), {
+      ...first,
+      observer: "unavailable",
+      comparison: "unavailable",
+    });
+    test.actions.compareObserver(signedCopy, digest);
+  } else test.actions.compareHistory(other);
   await setImmediate();
   assert.deepEqual(test.state(), {
     ...first,
+    ...(authenticated && { observer: "authenticated" }),
     phase: "conflict",
     comparison: {
       relation: fork ? "fork" : "first-shorter",
@@ -307,7 +336,10 @@ for (const fork of [false, true]) {
     },
   });
   assert.deepEqual(test.actions.disputedHistory(), fork ? history(2) : undefined);
-  if (fork) test.actions.compareHistory(other);
+  if (fork) {
+    test.actions.compareHistory(other);
+    test.actions.compareObserver(signedCopy, digest);
+  }
   test.actions.retry();
   test.actions.checkRecording();
   test.actions.receipt();
@@ -321,7 +353,7 @@ for (const fork of [false, true]) {
     ...(fork ? ["close"] : []),
     "file",
     "pair",
-    "file",
+    ...(authenticated ? ["observer", "authenticate", "observer", "authenticate"] : ["file"]),
     "pair",
     ...(fork ? [] : ["close"]),
   ]);

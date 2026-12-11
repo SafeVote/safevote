@@ -9,15 +9,18 @@ export interface HolderBallot {
   readonly options: readonly { readonly id: "yes" | "no"; readonly label: string }[];
 }
 type Choice = "yes" | "no" | "skip";
+type ComparisonAction = "compare" | "observer" | "stop";
+type ComparisonState = Pick<State, "comparison" | "observer">;
 interface HolderTerminal {
   choose(ballot: HolderBallot): Promise<Choice>;
   approve(ballot: HolderBallot, choice: Choice): Promise<boolean>;
   retry(
-    state: Pick<State, "outsideWindow" | "recordingCheck" | "comparison">,
-  ): Promise<"check" | "retry" | "compare" | "stop">;
+    state: Pick<State, "outsideWindow" | "recordingCheck"> & ComparisonState,
+  ): Promise<"check" | "retry" | ComparisonAction>;
   retryRead(): Promise<boolean>;
-  conflict(state: State): Promise<"compare" | "stop">;
+  conflict(state: State): Promise<ComparisonAction>;
   secondHistory(): Promise<string>;
+  observerFiles(): Promise<{ path: string; code: string }>;
   savedDispute(path: string): void;
   receipt(path: string): void;
   refreshed(): void;
@@ -47,6 +50,14 @@ export function holderTerminal(
   prompt: (question: string) => Promise<string>,
   show: (line: string) => void,
 ): HolderTerminal {
+  function comparisonOptions({ comparison, observer }: ComparisonState) {
+    if (observer === "unavailable")
+      show("The observer check failed. Check the code and bundle and try again.");
+    else if (comparison === "unavailable") show("The second history could not be checked.");
+    show(
+      "Use compare for a voting history (.sva) or observer for a signed bundle (.svj) with a code you got separately. Both checks run on this device.",
+    );
+  }
   return {
     async choose(ballot) {
       const { title, question, options } = render(ballot);
@@ -66,7 +77,8 @@ export function holderTerminal(
       show("Your choice " + label);
       return (await prompt("Type cast to approve")) === "cast";
     },
-    async retry({ outsideWindow, recordingCheck, comparison }) {
+    async retry(state) {
+      const { outsideWindow, recordingCheck, comparison } = state;
       if (outsideWindow)
         show(
           "Voting is outside the scheduled window. Only a request already reserved can still finish.",
@@ -88,17 +100,17 @@ export function holderTerminal(
       const compare =
         (recordingCheck === "pending" || recordingCheck === "occupied") &&
         (!comparison || comparison === "unavailable");
-      if (comparison === "unavailable") show("The second history could not be checked.");
       show(
-        compare
-          ? "Check the history, retry the exact saved ballot, compare a separate history on this device, or stop and keep the private folder for recovery."
-          : "Check the history, retry the exact saved ballot, or stop and keep the private folder for recovery.",
+        "Check the history, retry the exact saved ballot, or stop and keep the private folder for recovery.",
       );
+      if (compare) comparisonOptions(state);
       for (;;) {
         const answer = await prompt(
-          compare ? "Choose check, retry, compare or stop" : "Choose check, retry or stop",
+          compare
+            ? "Choose check, retry, compare, observer or stop"
+            : "Choose check, retry or stop",
         );
-        if (compare && answer === "compare") return answer;
+        if (compare && (answer === "compare" || answer === "observer")) return answer;
         if (answer === "check" || answer === "retry" || answer === "stop") return answer;
       }
     },
@@ -106,7 +118,8 @@ export function holderTerminal(
       show("The voter site didn’t respond. Your key is still here. Stopping now will discard it.");
       return (await prompt("Type retry to check the record again")) === "retry";
     },
-    async conflict({ conflict, recordingCheck, comparison }) {
+    async conflict(state) {
+      const { conflict, recordingCheck, comparison, observer } = state;
       const first = conflict
         ? en[`conflict.${conflict}`]
         : recordingCheck === "pending" || recordingCheck === "occupied"
@@ -115,6 +128,11 @@ export function holderTerminal(
       show(en.compareFirst + " — " + first);
       if (comparison && comparison !== "unavailable") {
         show(en.compareSecond + " — " + en[`conflict.${comparison.second}`]);
+        show(
+          observer === "authenticated"
+            ? "The observer signature matches the code you supplied."
+            : "The source of this file is unconfirmed.",
+        );
         show(en[`compared.${comparison.relation}`]);
         const position = comparison.firstDifference;
         if (comparison.relation === "fork" && position !== null && Number.isSafeInteger(position))
@@ -124,15 +142,19 @@ export function holderTerminal(
         "Keep your private folder and contact the organizer for help. Do not send your private files.",
       );
       if (comparison && comparison !== "unavailable") return "stop";
-      if (comparison === "unavailable") show("The second history could not be checked.");
-      show(en.compareHelp);
+      comparisonOptions(state);
       for (;;) {
-        const answer = await prompt("Choose compare or stop");
-        if (answer === "compare" || answer === "stop") return answer;
+        const answer = await prompt("Choose compare, observer or stop");
+        if (answer === "compare" || answer === "observer" || answer === "stop") return answer;
       }
     },
     async secondHistory() {
       return prompt("Second voting history file");
+    },
+    async observerFiles() {
+      const code = await prompt("Observer code from a separate source");
+      const path = await prompt("Observer history bundle file");
+      return { path, code };
     },
     savedDispute(path) {
       show("First voting history " + printable(path));

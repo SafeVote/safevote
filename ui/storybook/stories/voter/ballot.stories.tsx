@@ -28,6 +28,7 @@ function Sample(props: { state: State; locale?: string }): JSX.Element {
     },
     checkRecording: intent("checkRecording"),
     compareHistory: intent("compareHistory"),
+    compareObserver: intent("compareObserver"),
     retry: intent("retry"),
     reset: intent("reset"),
   };
@@ -115,6 +116,24 @@ export const ComparisonUnavailable: Story = {
     phase: "retry",
     recordingCheck: "pending",
     comparison: "unavailable",
+  }),
+};
+export const ObserverUnavailable: Story = {
+  args: sample({
+    ...initial,
+    phase: "retry",
+    recordingCheck: "occupied",
+    comparison: "unavailable",
+    observer: "unavailable",
+  }),
+};
+export const ObserverVerified: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    conflict: "displaced",
+    comparison: { relation: "same", firstDifference: null, second: "displaced" },
+    observer: "authenticated",
   }),
 };
 export const SameEntries: Story = {

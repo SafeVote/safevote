@@ -50,7 +50,10 @@ A message about voting hours can’t tell you whether an earlier attempt arrived
 
 ### Compare another record
 
-If **Check the record** verifies a history but can’t confirm your exact ballot, you can choose **Compare another record (optional)**. Select a witnessed voting history (`.sva`) for this election that you obtained separately. The comparison stays on your device.
+If **Check the record** verifies a history but can’t confirm your exact ballot, you can compare a second copy on your device. Keep your ballot and tracker private.
+
+- For a witnessed voting history (`.sva`), choose **Compare another record (optional)** and select the file.
+- For a signed observer file (`.svj`), get the observer code through a separate trusted channel. Open **Compare an observer’s signed record**, paste all 64 lowercase hexadecimal characters into **Observer code**, then choose the file. A match means the key identified by that code signed this history. If the check fails, confirm both the code and the file with the observer.
 
 The page shows what each record says about your ballot. The first comes from the voting service and the second from your file. Their entries can match, or one record can continue where the other ends. If entries at the same position differ, you’ll see **The signed records disagree**. Note the first differing position before leaving the screen. Positions start at zero. A disagreement stops further file selection on this screen.
 

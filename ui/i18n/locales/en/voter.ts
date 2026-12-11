@@ -59,6 +59,17 @@ export const en = {
   "compare-history": "Compare another record (optional)",
   compareHelp:
     "Choose a witnessed voting history (.sva) you obtained separately. This comparison runs on your device and sends nothing.",
+  observerOptions: "Compare an observer’s signed record",
+  observerHelp:
+    "Get the observer code through a trusted channel separate from the file. Paste the code first, then choose the signed file.",
+  observerCode: "Observer code",
+  "compare-observer": "Choose the observer’s file (.svj)",
+  observerPrivacy: "This check stays on your device. Keep your ballot and tracker private.",
+  observerUnavailable:
+    "We couldn’t verify this record with that code. Check the code and file with the observer, then try again.",
+  observerVerified: "The observer’s signature matches the code you entered.",
+  observerLimits:
+    "The signature alone can’t tell you whether the observer is independent or the record is up to date.",
   compareUnavailable: "We couldn’t compare that file. Check the file and try again.",
   compareKept: "The previous comparison is still shown.",
   compareFirst: "From the voting service",

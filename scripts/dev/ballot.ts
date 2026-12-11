@@ -13,6 +13,7 @@ import {
   type PendingReport,
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
+import { observerCheck } from "./observer-check.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
 
@@ -47,6 +48,7 @@ interface Reports {
   verifyTally: TallyReport;
 }
 export interface BallotClient {
+  verifyObserverHistory(input: Pick<Evidence, "pin" | "code">, packet: Uint8Array): Promise<void>;
   prepare(
     input: BallotInput,
     choice: "yes" | "no" | null,
@@ -171,6 +173,9 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
 
   return {
     prepare: prepareCity(draft, draftThread),
+    verifyObserverHistory: observerCheck(() =>
+      createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
+    ),
     async checkReissue(input) {
       const checked = await checkReissue(draft, draftThread, input);
       if (!checked.ok) throw Error(checked.error);

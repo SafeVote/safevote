@@ -73,7 +73,12 @@ async function recover(first: Buffer, displaced: boolean) {
   const lines: string[] = [];
   const prompts = [
     ["Choose check, retry or stop", "check"],
-    [displaced ? "Choose compare or stop" : "Choose check, retry, compare or stop", "compare"],
+    [
+      displaced
+        ? "Choose compare, observer or stop"
+        : "Choose check, retry, compare, observer or stop",
+      "compare",
+    ],
     ["Second voting history file", observer],
   ] as const;
   let index = 0;
@@ -110,11 +115,12 @@ async function recover(first: Buffer, displaced: boolean) {
   const info = lstatSync(path);
   assert(info.isFile());
   assert.equal(info.mode & 0o777, 0o600);
-  assert.deepEqual(lines.slice(-6), [
+  assert.deepEqual(lines.slice(-7), [
     displaced
       ? "From the voting service — In this record, a different ballot has already used your ballot number. Your saved ballot can never be accepted as this record grows."
       : "From the voting service — A different entry appears where your ballot was expected.",
     "From your file — Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
+    "The source of this file is unconfirmed.",
     "The signed records disagree.",
     "First difference at position 7. Positions start at zero.",
     "Keep your private folder and contact the organizer for help. Do not send your private files.",

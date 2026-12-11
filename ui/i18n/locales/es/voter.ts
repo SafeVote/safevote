@@ -64,6 +64,18 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   "compare-history": "Comparar con otro registro (opcional)",
   compareHelp:
     "Elige un historial de votación firmado por testigos (.sva) que hayas obtenido por separado. La comparación se realiza en este dispositivo sin enviar datos.",
+  observerOptions: "Comparar un registro firmado por un observador",
+  observerHelp:
+    "Pide el código del observador por un canal de confianza, por separado del archivo. Pega primero el código y luego elige el archivo firmado.",
+  observerCode: "Código del observador",
+  "compare-observer": "Elegir el archivo del observador (.svj)",
+  observerPrivacy:
+    "La verificación se realiza en este dispositivo. Mantén en privado tu voto y tu código de seguimiento.",
+  observerUnavailable:
+    "No pudimos verificar este registro con ese código. Confirma el código y el archivo con el observador y vuelve a intentarlo.",
+  observerVerified: "La firma del observador coincide con el código que ingresaste.",
+  observerLimits:
+    "La firma por sí sola no indica si el observador es independiente ni si el registro está actualizado.",
   compareUnavailable: "No pudimos comparar ese archivo. Revísalo y vuelve a intentarlo.",
   compareKept: "La comparación anterior sigue en pantalla.",
   compareFirst: "Registro del servicio de votación",
