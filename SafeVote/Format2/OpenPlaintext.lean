@@ -273,6 +273,27 @@ theorem row_at {code root keys threshold stage layout tables bodies}
     exact ⟨⟨quorum.1.2,rows,atChunk,row,atRow,wide.1,chunks,selected,guardians,hs,ballotOk⟩⟩
   next => cases rowChecked
 
+/-- The signed row reports all contests, with precisely the declared number
+of mark columns for each. -/
+theorem RowAt.markWidths {code root keys stage layout tables k r ballot}
+    (e : RowAt code root keys stage layout tables k r ballot) :
+    ballot.marks.val.map (fun ms => ms.val.length) = layout.map Contest.markColumns := by
+  have ok := e.checked
+  unfold checkBallot at ok
+  obtain ⟨_,len,tail⟩ := Profile.Checked.bind_ok.mp ok
+  have count := eq_of_beq (Profile.Checked.require_ok.mp len)
+  obtain ⟨_,allContests,_⟩ := Profile.Checked.bind_ok.mp tail
+  apply List.ext_getElem (by simpa using count)
+  intro i left right
+  simp only [List.length_map] at left right
+  have here : layout[i]? = some layout[i] := List.getElem?_eq_getElem right
+  obtain ⟨_,_,one⟩ := walk_at allContests here
+  simp only [Nat.zero_add] at one
+  unfold visitContest at one
+  simp only [List.getElem?_toArray,List.getElem?_eq_getElem left] at one
+  obtain ⟨_,width,_⟩ := Profile.Checked.bind_ok.mp one
+  simpa only [List.getElem_map] using eq_of_beq (Profile.Checked.require_ok.mp width)
+
 def RowAt.mark {code root keys stage layout tables k r ballot}
     (e : RowAt code root keys stage layout tables k r ballot) {i j : Nat} {c : Contest}
     {marks : BallotsRow.Items UInt64 0} {m : UInt64} (contestAt : layout[i]? = some c)
