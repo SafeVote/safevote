@@ -59,7 +59,40 @@ def function(text, host, name, *, tail=False):
     return start, calls
 
 
-def trace(host, disassemble, *, public_member=False):
+def commitment_path(host, disassemble, prefix):
+    """Trace the two reconstructed guardian commitments in the linked CLI.
+
+    Each selected native product needs both powers. The selector also
+    retains portable alternatives. This checks the native arm's presence.
+    """
+    profile = prefix + "lp_safevote_SafeVote_Profile_"
+    public = profile + "PublicProof_"
+    chain = [
+        ("SumShares.Scope.challenge", prefix + "lp_safevote_SafeVote_Format2_SumShares_Scope_challenge", 1),
+        ("PublicProof.commitments", public + "commitments", 2),
+        ("PublicProof.selected", public + "selected", 1),
+        ("PublicProof.product", public + "product", 2),
+        ("Profile.power", profile + "power", 1),
+        (NAT, prefix + NAT, 0),
+    ]
+    entry = None
+    path = []
+    for (label, caller, count), (_, target, _) in zip(chain, chain[1:]):
+        tail = target == prefix + NAT
+        start, calls = function(disassemble(caller), host, caller, tail=tail)
+        if entry is not None and start != entry:
+            raise ValueError(f"call target does not match {caller}")
+        hits = [(site, address) for site, address, name in calls if name == target]
+        if (len(hits) != count or len({site for site, _ in hits}) != count or
+                len({address for _, address in hits}) != 1):
+            raise ValueError(f"expected {count} direct transfers from {label} to {target}")
+        entry = hits[0][1]
+        sites = ", ".join(f"{site:#x}" for site, _ in hits)
+        path.append(f"{label} {'transfer' if tail else 'call'} at {sites}")
+    return entry, path
+
+
+def trace(host, disassemble, *, public_member=False, public_commitments=False):
     if host not in (MAC, LINUX):
         raise ValueError(f"unsupported target {' '.join(host)}")
     prefix = "_" if host == MAC else ""
@@ -68,8 +101,7 @@ def trace(host, disassemble, *, public_member=False):
     selector = prefix + SELECTOR
     member = prefix + MEMBER
     caller = selector if public_member else prefix + NAT
-    entry = None
-    path = []
+    entry, path = commitment_path(host, disassemble, prefix) if public_commitments else (None, [])
     while True:
         start, calls = function(disassemble(caller), host, caller, tail=caller == selector)
         if entry is not None and start != entry:
@@ -97,11 +129,13 @@ def trace(host, disassemble, *, public_member=False):
         operation = "transfer" if caller == selector else "call"
         path.append(f"{label} {operation} at {site:#x}")
         if callee.endswith("@plt"):
+            if public_commitments:
+                raise ValueError("expected the CLI to contain its GMP implementation")
             return " -> ".join([*path, f"{callee} at {entry:#x} (import, provider unchecked)"])
         caller = callee
 
 
-def inspect(binary, *, public_member=False):
+def inspect(binary, *, public_member=False, public_commitments=False):
     host = platform.system(), platform.machine()
     path = binary.resolve(strict=True)
     before = path.stat()
@@ -118,7 +152,8 @@ def inspect(binary, *, public_member=False):
             text=True, timeout=60,
         )
 
-    evidence = trace(host, disassemble, public_member=public_member)
+    evidence = trace(host, disassemble, public_member=public_member,
+                     public_commitments=public_commitments)
     after = path.stat()
     if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
         raise ValueError("binary changed during inspection")
@@ -129,10 +164,14 @@ def inspect(binary, *, public_member=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, nargs="?", default=Path(".lake/build/bin/safevote"))
-    parser.add_argument("--public-member", action="store_true",
-                        help="start at the compiled public subgroup selector in the SafeVote CLI")
+    roots = parser.add_mutually_exclusive_group()
+    roots.add_argument("--public-member", action="store_true",
+                       help="start at the compiled public subgroup selector in the SafeVote CLI")
+    roots.add_argument("--public-commitments", action="store_true",
+                       help="trace both public guardian commitments to in-image GMP in the CLI")
     args = parser.parse_args()
     try:
-        inspect(args.binary, public_member=args.public_member)
+        inspect(args.binary, public_member=args.public_member,
+                public_commitments=args.public_commitments)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         sys.exit(f"Native arithmetic check failed: {error}")

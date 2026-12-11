@@ -111,9 +111,22 @@ The same selector contains the portable path. Static inspection shows
 the native path is present. It cannot tell which branch ran for a given
 input or establish timing safety.
 
+For the server CLI, run
+`python3 -IB scripts/check-native-arithmetic.py --public-commitments`.
+The core and container jobs apply this check to the built and packaged
+executables respectively. Starting at the [guardian proof challenge](../SafeVote/Format2/SumShares.lean),
+it checks both calls from `PublicProof.commitments` to the selector,
+the native branch to `PublicProof.product` and both of its calls to
+`Profile.power`. It follows the power function through Lean to a GMP
+implementation defined in the same executable. Each target address must
+match its named entry. This checks one public verification path. It cannot
+establish that other callers never supply secrets.
+
 The [native client library](../scripts/build-native.sh) ships with Lean’s
-shared runtime. Run the same check on `build/libleanshared.so` on Linux
-or `build/libleanshared.dylib` on macOS. Both shared runtimes from the
+shared runtime. For that file, omit the CLI-specific flags and run
+`python3 -IB scripts/check-native-arithmetic.py build/libleanshared.so`
+on Linux or substitute `build/libleanshared.dylib` on macOS.
+Both shared runtimes from the
 [pinned release](../lean-toolchain.sha256) contain direct calls through
 `lean::mpz::powm` to ordinary GMP. These are the inspected files.
 

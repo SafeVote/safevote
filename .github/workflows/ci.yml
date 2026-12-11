@@ -175,7 +175,7 @@ jobs:
       - name: Check the CLI and shared Lean runtime call paths to ordinary GMP
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: |
-          python3 -IB scripts/check-native-arithmetic.py
+          python3 -IB scripts/check-native-arithmetic.py --public-commitments
           python3 -IB scripts/check-native-arithmetic.py build/libleanshared.so
           if ! python3 -IB scripts/check-native-arithmetic.py --public-member; then
             for name in PublicProof_selectedMember member; do

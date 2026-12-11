@@ -62,7 +62,78 @@ GNU_MEMBER = GNU + """
 """
 
 
+# The platform selector keeps other arms. Only the direct call to product
+# is the expected native arm. Both commitments use that same selector.
+GNU_CHALLENGE = """
+0000000000d3e270 <lp_safevote_SafeVote_Format2_SumShares_Scope_challenge>:
+  d3e270: push %rbp
+  d3e329: call c53730 <lp_safevote_SafeVote_Profile_PublicProof_commitments>
+0000000000c53730 <lp_safevote_SafeVote_Profile_PublicProof_commitments>:
+  c53730: push %r15
+  c53748: call c53580 <lp_safevote_SafeVote_Profile_PublicProof_selected>
+  c5377d: call c53580 <lp_safevote_SafeVote_Profile_PublicProof_selected>
+0000000000c53580 <lp_safevote_SafeVote_Profile_PublicProof_selected>:
+  c53580: push %r15
+  c535a0: jmp c53250 <lp_safevote_SafeVote_Profile_PublicProof_joint>
+  c53602: call c53330 <lp_safevote_SafeVote_Profile_PublicProof_publicProduct>
+  c5364e: call c532a0 <lp_safevote_SafeVote_Profile_PublicProof_product>
+0000000000c532a0 <lp_safevote_SafeVote_Profile_PublicProof_product>:
+  c532a0: push %r15
+  c532b0: call c0aae0 <lp_safevote_SafeVote_Profile_power>
+  c532be: call c0aae0 <lp_safevote_SafeVote_Profile_power>
+0000000000c0aae0 <lp_safevote_SafeVote_Profile_power>:
+  c0aae0: mov 0x451b3a1(%rip),%rdx
+  c0aae7: jmp 401000 <lean_nat_powmod>
+"""
+APPLE_CHALLENGE = """
+000000010013f920 <_lp_safevote_SafeVote_Format2_SumShares_Scope_challenge>:
+10013f920: stp x28, x27, [sp, #-0x60]!
+10013f9ec: bl 0x100052538 <_lp_safevote_SafeVote_Profile_PublicProof_commitments>
+0000000100052538 <_lp_safevote_SafeVote_Profile_PublicProof_commitments>:
+100052538: stp x24, x23, [sp, #-0x40]!
+100052560: bl 0x1000522fc <_lp_safevote_SafeVote_Profile_PublicProof_selected>
+100052594: bl 0x1000522fc <_lp_safevote_SafeVote_Profile_PublicProof_selected>
+00000001000522fc <_lp_safevote_SafeVote_Profile_PublicProof_selected>:
+1000522fc: stp x22, x21, [sp, #-0x30]!
+100052414: bl 0x100051fa4 <_lp_safevote_SafeVote_Profile_PublicProof_product>
+0000000100051fa4 <_lp_safevote_SafeVote_Profile_PublicProof_product>:
+100051fa4: stp x22, x21, [sp, #-0x30]!
+100051fbc: bl 0x10000c2c0 <_lp_safevote_SafeVote_Profile_power>
+100051fcc: bl 0x10000c2c0 <_lp_safevote_SafeVote_Profile_power>
+000000010000c2c0 <_lp_safevote_SafeVote_Profile_power>:
+10000c2c0: adrp x8, 0x10486a000
+10000c2c8: b 0x1041d50b8 <_lean_nat_powmod>
+"""
+
+
 class NativeArithmeticTests(unittest.TestCase):
+    def test_both_public_commitments(self):
+        for host, text in ((MAC, APPLE + APPLE_CHALLENGE), (LINUX, GNU + GNU_CHALLENGE)):
+            result = trace(host, lambda _: text, public_commitments=True)
+            self.assertTrue(result.startswith("SumShares.Scope.challenge call at "))
+            for operation in ("PublicProof.commitments", "PublicProof.product"):
+                self.assertRegex(result, operation + r" call at 0x[0-9a-f]+, 0x[0-9a-f]+ -> ")
+            self.assertTrue(result.endswith(trace(host, lambda _: text)))
+
+    def test_incomplete_guardian_routes(self):
+        for bad in (
+            GNU_MEMBER,
+            DIRECT + GNU_CHALLENGE,  # The server CLI needs an in-image provider.
+            GNU + GNU_CHALLENGE.replace("c53730 <", "c53731 <", 1),
+            GNU + GNU_CHALLENGE.replace("c53748: call", "c53748: lea"),
+            GNU + GNU_CHALLENGE.replace("c5377d:", "c53748:"),
+            GNU + GNU_CHALLENGE.replace("c5377d:", "c53775: call c53580 "
+                                        "<lp_safevote_SafeVote_Profile_PublicProof_selected>\n  c5377d:"),
+            GNU + GNU_CHALLENGE.replace("c53580 <", "c53581 <", 1),
+            GNU + GNU_CHALLENGE.replace("c5364e: call", "c5364e: je"),
+            GNU + GNU_CHALLENGE.replace("c532b0: call", "c532b0: jmp"),
+            GNU + GNU_CHALLENGE.replace("c532be: call c0aae0", "c532be: call c0aaf0"),
+            GNU + GNU_CHALLENGE.replace("c0aae7: jmp 401000", "c0aae7: jmp 401001"),
+            GNU + GNU_CHALLENGE.replace("c0aae7: jmp", "c0aae7: call *"),
+        ):
+            with self.subTest(disassembly=bad), self.assertRaises(ValueError):
+                trace(LINUX, lambda _: bad, public_commitments=True)
+
     def test_public_membership_path(self):
         for host, text in ((MAC, APPLE_MEMBER), (LINUX, GNU_MEMBER)):
             result = trace(host, lambda _: text, public_member=True)
