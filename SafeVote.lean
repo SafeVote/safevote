@@ -36,6 +36,7 @@ import SafeVote.Format2.Nonce
 import SafeVote.Format2.HeaderCommand
 import SafeVote.Format2.BallotPart
 import SafeVote.Format2.WriteInChunks
+import SafeVote.Format2.WriteInOpening
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof

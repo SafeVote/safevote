@@ -97,7 +97,7 @@ theorem bind_unique {shape l digest raw chunks} (ok : bind shape l digest raw = 
 
 /-- One slot in full. A missing discrete log in 0..65535, bad padding or
 ill-formed text makes just this name undecodable. Empty text is some "". -/
-private def name? (limit : Nat) (words : List (Option UInt16)) : Option String := do
+def decodeName (limit : Nat) (words : List (Option UInt16)) : Option String := do
   let mut padded := false
   let mut data := ByteArray.empty
   for word in words do
@@ -117,7 +117,7 @@ private def names (width limit : Nat) (words : List (Option UInt16)) :
     Nat → List (Option String) → List (Option String)
   | 0, acc => acc.reverse
   | slots + 1, acc =>
-    names width limit (words.drop width) slots (name? limit (words.take width) :: acc)
+    names width limit (words.drop width) slots (decodeName limit (words.take width) :: acc)
 
 /-- Reject a missing, repeated, swapped or foreign assignment before opening
 any slot. The quantity paired with each ciphertext is supplied by the caller

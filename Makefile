@@ -160,8 +160,9 @@ engine-test: build node_modules/.safevote-stamp
 	node tests/test_cbor.ts
 	node tests/test_entry.ts
 	node tests/test_header.ts
-	"$(LAKE)" build SafeVote.Format2.WriteInChunks
+	"$(LAKE)" build SafeVote.Format2.WriteInOpening
 	"$(LAKE)" env lean --run tests/Parts.lean
+	"$(LAKE)" env lean --run tests/WriteInOpening.lean
 	node tests/fuzz_cbor.ts --cases 20000
 	"$(LAKE)" build SafeVote.Log.Exchange
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/C2SPExchange.lean

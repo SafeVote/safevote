@@ -242,6 +242,19 @@ ciphertexts. A future counter or open tally must authenticate positions in its f
 shuffled row. Publishing an input ballot-part digest beside opened names
 would link the input to that row and defeat the shuffle.
 
+[WriteInOpening](../../SafeVote/Format2/WriteInOpening.lean) reconstructs one
+integer-suite slot from a supplied final shuffled row. Its caller supplies the
+verified unit, row index, first text position, contest layout, ceremony keys
+and signed guardian rows for that final stage. For each chunk it checks the
+§10.2 `open` challenge at its absolute ciphertext index and combines the
+distinct quorum’s factors. It searches the full 16-bit domain when necessary.
+Lean proves that a miss has no matching word and that a match satisfies the
+decryption equation. With honest shares for the ceremony polynomial, the word
+equals the encrypted value. [Opening vectors](../../tests/WriteInOpening.lean)
+include adjacent slots, a true table miss and a displaced ciphertext moved
+with its original factors. The stage signatures, shuffle proof and audit ID are
+separate checks. The curve-suite text embedding remains unspecified.
+
 ## 6.8 Marks and interpretation
 
 The encrypted ballot records the voter's **marks** (which option is marked, how

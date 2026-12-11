@@ -90,6 +90,8 @@ Work in this order when goals compete.
 
 **Recount soundness.** [GROUP-01](docs/open-work.md#group-01) connects both executable integer sum checks to every published column and the cap on marks across a group. The [proof](SafeVote/Format2/RecountSound.lean) identifies a particular checked selection or guardian challenge when the honest arithmetic conclusion fails.
 
+**Encrypted write-ins.** [WIRE-02](docs/open-work.md#wire-02) now includes a verified [integer opening](SafeVote/Format2/WriteInOpening.lean) for one slot in a supplied final shuffled row. The share challenges bind the unit, row and absolute ciphertext index. Binding that row to a signed, verified shuffle remains open.
+
 **Guardians and count records.** [GROUP-06](docs/open-work.md#group-06) specifies group membership for received elements and derived sums, and proves every accepted integer quorum has distinct positive indices below the group order. [CODEC-03](docs/open-work.md#codec-03) now has disjoint sum and open encodings. Authenticating the curve profile remains open.
 
 **Contest proofs.** [GROUP-05](docs/open-work.md#group-05) connects authenticated ceremony evidence to the key in a ballot proof and covers the exact-count contest rule. The current election profile allows undervotes.
