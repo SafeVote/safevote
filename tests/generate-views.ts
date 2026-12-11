@@ -7,6 +7,7 @@
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
 // --two-contest and --many-contest N receive four public keys on stdin.
+// --populated-count N is used by the optional one-ballot count benchmark.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
@@ -86,7 +87,9 @@ if (
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
 const twoContest = options.length === 1 && options[0] === "--two-contest";
-const manyCount = options[0] === "--many-contest" ? Number(options[1]) : 0;
+const populated = options[0] === "--populated-count";
+const manyCount = populated || options[0] === "--many-contest" ? Number(options[1]) : 0;
+if (populated) assert(options.length === 2 && (options[1] === "1" || options[1] === "8"));
 if (options[0] === "--many-contest")
   assert(
     options.length === 2 &&
@@ -96,15 +99,21 @@ if (options[0] === "--many-contest")
       String(manyCount) === options[1],
     "expected 1 through 256 contests",
   );
-const externalKeys = twoContest || manyCount > 0;
+const externalKeys = twoContest || (manyCount > 0 && !populated);
 const districts = twoContest || (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
 const closed =
   externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
-  options.length === 0 || revisionRivals || witnessedOpening || multi || amendments || scale > 0,
-  "expected --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  options.length === 0 ||
+    populated ||
+    revisionRivals ||
+    witnessedOpening ||
+    multi ||
+    amendments ||
+    scale > 0,
+  "expected --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -451,12 +460,14 @@ function sealParts(args: string[]) {
 }
 const parts = amendments
   ? []
-  : sealParts(
-      scale
-        ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
-        : [...(districts ? ["--districts"] : []), ...hashes],
-    );
-if (!amendments) assert.equal(parts.length, scale || (districts ? 5 : 3));
+  : populated
+    ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
+    : sealParts(
+        scale
+          ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
+          : [...(districts ? ["--districts"] : []), ...hashes],
+      );
+if (!amendments) assert.equal(parts.length, populated ? manyCount : scale || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
   revision: bigint,
@@ -637,6 +648,59 @@ async function emitFields(fields: Uint8Array[]) {
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+if (populated) {
+  const measures = arrayAt(definition, 8).map((c) => {
+    const id = item(arrayAt(c), 0);
+    assert(typeof id === "string");
+    return id;
+  });
+  const refs = parts.map((part, i) => [item(measures, i), sha256(part)]);
+  const cast = header(oldId, 1n, refs, voter, primary, 0n);
+  const entries = [...ceremony, lock, cast].map((r) => r.entry);
+  const voting = close("voting", entries, []);
+  entries.push(voting.entry);
+  const root = treeHash(entries);
+  const canvass = close("canvass", entries, []);
+  entries.push(canvass.entry);
+  const signed = note(entries);
+  const closedPacket = frameTally({
+    definition: raw,
+    canvass: signed,
+    lock: lock.body,
+    head,
+    checkpoint: signed,
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll: [[leaf, oldKey]],
+    changes: [],
+    ballots: [[cast.body, oldKey, parts]],
+    bodies: [voting.body, canvass.body],
+    counts: [],
+  });
+  const answers: Value[] = [];
+  const counts = measures.map((id, i) => {
+    const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
+    const aggregate = columns(item(parts, i), marks, id).flatMap(({ alpha, beta }) => [
+      residue(alpha),
+      residue(beta),
+    ]);
+    const openings = sharesFor(aggregate, root, BigInt(100 + i * 10), id);
+    answers.push([id, [openings]]);
+    const groups = [[[["ward", "voter"]], 1n, marks, openings]];
+    return row("count-row", [id, "sum", groups, []], [id, "sum"], authority.record, hk);
+  });
+  const countedCheckpoint = checkpoint([...entries, ...counts.map((r) => r.entry)]);
+  await emitFields([
+    pin,
+    hk,
+    closedPacket,
+    countedCheckpoint,
+    bytes(answers),
+    ...counts.flatMap(pairBytes),
+  ]);
+  process.exit(0);
 }
 
 // Both practices start with a signed three-person roll and no votes.

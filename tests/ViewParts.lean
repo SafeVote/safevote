@@ -15,6 +15,15 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let ["--populated-count", n, hash] := args then
+    let some count := n.toNat? | throw (IO.userError "invalid contest count")
+    unless count == 1 || count == 8 do throw (IO.userError "expected 1 or 8 contests")
+    for i in [:count] do
+      let name := "measure-" ++ toString (i + 1)
+      if valid : Cbor.isToken name then
+        part ⟨name, valid⟩ hash 1 (if i % 2 == 0 then [1,0] else [0,1])
+      else throw (IO.userError "invalid synthetic contest id")
+    return
   if let "--scale" :: hashes := args then
     unless 1 ≤ hashes.length && hashes.length ≤ 64 do
       throw (IO.userError "expected 1 to 64 ballot hashes")

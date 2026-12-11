@@ -32,8 +32,23 @@ For N contests, checking each growing prefix visits N(N+1)/2 rows before the com
 
 On the development Mac, the two-contest medians were 1.58 seconds with growing prefixes and 1.08 seconds using one session, including the proposal. With an interruption after the first row, those times were 2.06 and 1.58 seconds. The proposal alone took 0.55 seconds. These numbers measure verifier time on this fixture.
 
-To time more contests, run `node tests/benchmark_count_scale.ts` after `make poll-cli`. The [scale benchmark](../tests/benchmark_count_scale.ts) creates signed elections with 1, 8 and 28 contests. Pass `--100` or `--256` for the larger runs, or `--smoke` for the one-contest CI check. Each contest has two options and no ballots. The test compares each returned statement with the original and checks the final checkpoint. It measures signed rows and session overhead. Add nonempty turnout and guardian opening work before using these results to size an election service.
+To time more contests, run `node tests/benchmark_count_scale.ts` after `make poll-cli`. The [scale benchmark](../tests/benchmark_count_scale.ts) creates signed elections with 1, 8 and 28 contests. Pass `--100` or `--256` for the larger runs, or `--smoke` for the one-contest CI check. Each contest has two options and no ballots. The test compares each returned statement with the original and checks the final checkpoint. It measures signed rows and session overhead. The populated benchmark below also exercises guardian openings.
 
 On the development Mac the eight-contest stream plus proposal took 0.97 seconds. Checking growing prefixes and proposing took 3.54 seconds on the same election. At 28 contests the stream plus proposal took 2.36 seconds. At 100 contests it took 6.01 seconds, after 58.18 seconds to prepare the fixture, sign and generate the reference checkpoint. At the 256-contest limit, the fixture held 5,058,344 bytes of framed signed rows. Stream checking took 7.35 seconds and the complete proposal took 7.19 seconds, after 135.14 seconds of fixture preparation. Each size is timed once, separately from the two-contest medians.
 
 Run `node tests/benchmark_count_ledger.ts` to isolate [SQLite ledger costs](../tests/benchmark_count_ledger.ts). It appends 1, 28, 100 and 256 synthetic pairs of 20 KiB each, checks the saved prefix, reopens the file and replaces the rows with a single batch. The reported file sizes include pages that SQLite retains for reuse. Logical compaction can increase the file size. This test uses dummy bytes and measures no election verification or external signing.
+
+### Count verification with turnout
+
+Run `make poll-cli && node tests/benchmark_count_populated.ts` for one contest and eight contests, or pass `1` or `8` to choose a single size. Each election has one counted ballot that marks an option in every contest. The fixture checks the option totals in order, alternating between `[1, 0]` and `[0, 1]`, and verifies both guardians’ opening proofs for each contest. The count authority signs each row containing those proofs. [Signed fixture](../tests/populated-count-fixture.ts)
+
+The benchmark times one fresh native stream and one complete native proposal. It checks each streamed statement byte for byte against the one derived from the guardian responses and compares the proposal with the fixture’s checkpoint. Each timer includes process startup, transport and comparison. Fixture generation, signing and the initial guardian checks have a separate timer. [Benchmark runner](../tests/benchmark_count_populated.ts)
+
+One run on a shared Apple M5 Max workstation with Node 24.24.0 produced the following wall-clock times, rounded to milliseconds.
+
+| Contests | Counted ballots | Framed count row bytes | Fixture (ms) | Stream (ms) | Full proposal (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 22,121 | 4,289 | 339 | 335 |
+| 8 | 1 | 176,968 | 8,526 | 908 | 894 |
+
+Increasing the number of contests keeps turnout fixed at one. The table has one sample per size and covers local verification through the proposal. A service capacity measurement would also need higher turnout, concurrent work, durable writes and witness latency.
