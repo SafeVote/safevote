@@ -1,0 +1,2264 @@
+{
+  "sourceCommit": "d5a2f39594aee35e7a7c9b5935f390a99e3130d4821bae7adcc0593c38685ceb",
+  "run": 48874941681,
+  "attempt": 1,
+  "runnerImage": "20261129.15.1",
+  "checkerArchiveSha256": "70a287e3c0b595d644b146357b5f1b0d352ae5cd9c3cd8b2796a829afa583cf8",
+  "jobs": [
+    {
+      "id": 150301041646,
+      "name": "Build the checker",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150301041646",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:01:55Z",
+      "completed_at": "2026-12-11T21:12:01Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:01:56Z",
+          "completed_at": "2026-12-11T21:01:57Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:01:57Z",
+          "completed_at": "2026-12-11T21:02:00Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:02:00Z",
+          "completed_at": "2026-12-11T21:02:05Z"
+        },
+        {
+          "name": "Run make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:02:05Z",
+          "completed_at": "2026-12-11T21:02:06Z"
+        },
+        {
+          "name": "Run python3 -IB .github/scripts/veil-trial.py install \"$RUNNER_TEMP/trial-home\"",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:02:06Z",
+          "completed_at": "2026-12-11T21:11:30Z"
+        },
+        {
+          "name": "Retain the complete checked toolchain",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:11:30Z",
+          "completed_at": "2026-12-11T21:11:48Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:11:48Z",
+          "completed_at": "2026-12-11T21:11:55Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:11:55Z",
+          "completed_at": "2026-12-11T21:11:55Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:11:55Z",
+          "completed_at": "2026-12-11T21:11:56Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:11:56Z",
+          "completed_at": "2026-12-11T21:11:56Z"
+        }
+      ]
+    },
+    {
+      "id": 150307193903,
+      "name": "fresh group 2",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307193903",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:12:04Z",
+      "completed_at": "2026-12-11T21:46:46Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:04Z",
+          "completed_at": "2026-12-11T21:12:08Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:08Z",
+          "completed_at": "2026-12-11T21:12:15Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:15Z",
+          "completed_at": "2026-12-11T21:12:19Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:19Z",
+          "completed_at": "2026-12-11T21:12:20Z"
+        },
+        {
+          "name": "Fresh installation and checker control",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:20Z",
+          "completed_at": "2026-12-11T21:20:13Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:20:13Z",
+          "completed_at": "2026-12-11T21:46:40Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:40Z",
+          "completed_at": "2026-12-11T21:46:42Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:42Z",
+          "completed_at": "2026-12-11T21:46:42Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:42Z",
+          "completed_at": "2026-12-11T21:46:42Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:42Z",
+          "completed_at": "2026-12-11T21:46:42Z"
+        }
+      ]
+    },
+    {
+      "id": 150307193904,
+      "name": "fresh group 1",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307193904",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:12:03Z",
+      "completed_at": "2026-12-11T21:46:21Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:03Z",
+          "completed_at": "2026-12-11T21:12:05Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:05Z",
+          "completed_at": "2026-12-11T21:12:08Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:08Z",
+          "completed_at": "2026-12-11T21:12:12Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:12Z",
+          "completed_at": "2026-12-11T21:12:13Z"
+        },
+        {
+          "name": "Fresh installation and checker control",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:13Z",
+          "completed_at": "2026-12-11T21:20:20Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:20:20Z",
+          "completed_at": "2026-12-11T21:46:15Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:15Z",
+          "completed_at": "2026-12-11T21:46:16Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:16Z",
+          "completed_at": "2026-12-11T21:46:16Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:16Z",
+          "completed_at": "2026-12-11T21:46:16Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:46:16Z",
+          "completed_at": "2026-12-11T21:46:16Z"
+        }
+      ]
+    },
+    {
+      "id": 150307193999,
+      "name": "restored group 3",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307193999",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:13:29Z",
+      "completed_at": "2026-12-11T21:45:05Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:30Z",
+          "completed_at": "2026-12-11T21:13:31Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:31Z",
+          "completed_at": "2026-12-11T21:13:37Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:37Z",
+          "completed_at": "2026-12-11T21:13:41Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:41Z",
+          "completed_at": "2026-12-11T21:13:43Z"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:43Z",
+          "completed_at": "2026-12-11T21:14:33Z"
+        },
+        {
+          "name": "Check digest and validate restored checker",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:14:33Z",
+          "completed_at": "2026-12-11T21:14:47Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:14:47Z",
+          "completed_at": "2026-12-11T21:44:58Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:44:58Z",
+          "completed_at": "2026-12-11T21:45:00Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:45:00Z",
+          "completed_at": "2026-12-11T21:45:00Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:45:00Z",
+          "completed_at": "2026-12-11T21:45:00Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:45:00Z",
+          "completed_at": "2026-12-11T21:45:00Z"
+        }
+      ]
+    },
+    {
+      "id": 150307194019,
+      "name": "restored group 2",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307194019",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:12:42Z",
+      "completed_at": "2026-12-11T21:52:00Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:42Z",
+          "completed_at": "2026-12-11T21:12:43Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:43Z",
+          "completed_at": "2026-12-11T21:12:47Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:47Z",
+          "completed_at": "2026-12-11T21:12:51Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:51Z",
+          "completed_at": "2026-12-11T21:12:53Z"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:53Z",
+          "completed_at": "2026-12-11T21:13:08Z"
+        },
+        {
+          "name": "Check digest and validate restored checker",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:08Z",
+          "completed_at": "2026-12-11T21:13:22Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:22Z",
+          "completed_at": "2026-12-11T21:51:56Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:51:56Z",
+          "completed_at": "2026-12-11T21:51:56Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:51:56Z",
+          "completed_at": "2026-12-11T21:51:57Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:51:57Z",
+          "completed_at": "2026-12-11T21:51:57Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:51:57Z",
+          "completed_at": "2026-12-11T21:51:57Z"
+        }
+      ]
+    },
+    {
+      "id": 150307194065,
+      "name": "fresh group 3",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307194065",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:12:04Z",
+      "completed_at": "2026-12-11T21:41:20Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:04Z",
+          "completed_at": "2026-12-11T21:12:08Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:08Z",
+          "completed_at": "2026-12-11T21:12:15Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:15Z",
+          "completed_at": "2026-12-11T21:12:19Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:19Z",
+          "completed_at": "2026-12-11T21:12:20Z"
+        },
+        {
+          "name": "Fresh installation and checker control",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:12:20Z",
+          "completed_at": "2026-12-11T21:20:16Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:20:16Z",
+          "completed_at": "2026-12-11T21:41:14Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:41:14Z",
+          "completed_at": "2026-12-11T21:41:16Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:41:16Z",
+          "completed_at": "2026-12-11T21:41:16Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:41:16Z",
+          "completed_at": "2026-12-11T21:41:16Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:41:16Z",
+          "completed_at": "2026-12-11T21:41:16Z"
+        }
+      ]
+    },
+    {
+      "id": 150307194073,
+      "name": "restored group 1",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150307194073",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:13:28Z",
+      "completed_at": "2026-12-11T21:54:03Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:29Z",
+          "completed_at": "2026-12-11T21:13:30Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:31Z",
+          "completed_at": "2026-12-11T21:13:34Z"
+        },
+        {
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:34Z",
+          "completed_at": "2026-12-11T21:13:38Z"
+        },
+        {
+          "name": "Run test -n \"$IMAGE\" && test \"$IMAGE\" = \"$ImageVersion\" && make specs/node_modules/.safevote-stamp",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:38Z",
+          "completed_at": "2026-12-11T21:13:40Z"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:13:40Z",
+          "completed_at": "2026-12-11T21:15:33Z"
+        },
+        {
+          "name": "Check digest and validate restored checker",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:15:33Z",
+          "completed_at": "2026-12-11T21:15:46Z"
+        },
+        {
+          "name": "Check every assigned model",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:15:46Z",
+          "completed_at": "2026-12-11T21:53:57Z"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:53:57Z",
+          "completed_at": "2026-12-11T21:53:58Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:53:58Z",
+          "completed_at": "2026-12-11T21:53:58Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:53:58Z",
+          "completed_at": "2026-12-11T21:53:59Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:53:59Z",
+          "completed_at": "2026-12-11T21:53:59Z"
+        }
+      ]
+    },
+    {
+      "id": 150332009124,
+      "name": "report",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48874941681/job/150332009124",
+      "conclusion": "success",
+      "started_at": "2026-12-11T21:54:06Z",
+      "completed_at": "2026-12-11T21:54:16Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:06Z",
+          "completed_at": "2026-12-11T21:54:08Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:08Z",
+          "completed_at": "2026-12-11T21:54:12Z"
+        },
+        {
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:12Z",
+          "completed_at": "2026-12-11T21:54:13Z"
+        },
+        {
+          "name": "Run python3 -IB .github/scripts/test-veil-trial.py",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:13Z",
+          "completed_at": "2026-12-11T21:54:13Z"
+        },
+        {
+          "name": "Reconcile all groups and compare runner time",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:13Z",
+          "completed_at": "2026-12-11T21:54:14Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:14Z",
+          "completed_at": "2026-12-11T21:54:14Z"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "started_at": "2026-12-11T21:54:14Z",
+          "completed_at": "2026-12-11T21:54:14Z"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "group": 1,
+      "freshCheckerSeconds": 1554.4175957609998,
+      "restoredCheckerSeconds": 2291.0638044919997,
+      "outcomes": [
+        [
+          "typecheck frozen-count-handoff",
+          null
+        ],
+        [
+          "typecheck append-winner",
+          null
+        ],
+        [
+          "typecheck voter-signing",
+          null
+        ],
+        [
+          "typecheck device-grants",
+          null
+        ],
+        [
+          "typecheck signer-provisioning",
+          null
+        ],
+        [
+          "typecheck count-prefix-ack",
+          null
+        ],
+        [
+          "typecheck guarded-close",
+          null
+        ],
+        [
+          "typecheck guardian-exchange",
+          null
+        ],
+        [
+          "typecheck clock-retention",
+          null
+        ],
+        [
+          "typecheck clock-repair",
+          null
+        ],
+        [
+          "typecheck reissue",
+          null
+        ],
+        [
+          "typecheck roster-approval",
+          null
+        ],
+        [
+          "typecheck roster-recovery",
+          null
+        ],
+        [
+          "typecheck roster-enrollment",
+          null
+        ],
+        [
+          "typecheck roster-binding",
+          null
+        ],
+        [
+          "typecheck release",
+          null
+        ],
+        [
+          "test frozenCountHandoff",
+          null
+        ],
+        [
+          "test frozenPrimaryLoss",
+          null
+        ],
+        [
+          "test countPrefixAck",
+          null
+        ],
+        [
+          "test guardedClose",
+          null
+        ],
+        [
+          "test signerProvisioning",
+          null
+        ],
+        [
+          "test guardianExchange",
+          null
+        ],
+        [
+          "test clockRetention",
+          null
+        ],
+        [
+          "test clockRepair",
+          null
+        ],
+        [
+          "test voterSigning",
+          null
+        ],
+        [
+          "test deviceGrants",
+          null
+        ],
+        [
+          "test appendWinner",
+          null
+        ],
+        [
+          "test release",
+          null
+        ],
+        [
+          "test rosterApproval",
+          null
+        ],
+        [
+          "test rosterEnrollment",
+          null
+        ],
+        [
+          "test rosterBinding",
+          null
+        ],
+        [
+          "test rosterRecovery",
+          null
+        ],
+        [
+          "test reissue",
+          null
+        ],
+        [
+          "every state of rosterBinding step: 7 invariants",
+          502
+        ],
+        [
+          "every state of rosterBinding stepLocal: 6 invariants",
+          526
+        ],
+        [
+          "reached in rosterBinding stepLocal: reopened",
+          null
+        ],
+        [
+          "every state of rosterBinding stepRollback: 5 invariants",
+          2209
+        ],
+        [
+          "reached in rosterBinding stepRollback: replaced",
+          null
+        ],
+        [
+          "every state of rosterBinding stepLive: 6 invariants",
+          754
+        ],
+        [
+          "reached in rosterBinding stepLive: liveOnly",
+          null
+        ],
+        [
+          "reached in rosterBinding stepLive: copiedReview",
+          null
+        ],
+        [
+          "every state of rosterEnrollment step: 5 invariants",
+          241
+        ],
+        [
+          "every state of rosterEnrollment stepLocalFirst: 4 invariants",
+          252
+        ],
+        [
+          "reached in rosterEnrollment stepLocalFirst: orphanedLocal",
+          null
+        ],
+        [
+          "every state of rosterEnrollment stepEarly: 4 invariants",
+          255
+        ],
+        [
+          "reached in rosterEnrollment stepEarly: unrecordedDispatch",
+          null
+        ],
+        [
+          "every state of rosterRecovery step: 8 invariants",
+          2379
+        ],
+        [
+          "every state of rosterRecovery stepCached: 7 invariants",
+          2823
+        ],
+        [
+          "reached in rosterRecovery stepCached: oldDispatch",
+          null
+        ],
+        [
+          "every state of rosterRecovery stepReset: 7 invariants",
+          2728
+        ],
+        [
+          "reached in rosterRecovery stepReset: resetFloor",
+          null
+        ],
+        [
+          "every state of rosterRecovery stepRollback: 3 invariants",
+          43671
+        ],
+        [
+          "reached in rosterRecovery stepRollback: repeatedClaim",
+          null
+        ],
+        [
+          "reached in rosterRecovery stepRollback: revivedKey",
+          null
+        ],
+        [
+          "every state of rosterApproval step: 5 invariants",
+          305
+        ],
+        [
+          "every state of rosterApproval stepCached: 4 invariants",
+          356
+        ],
+        [
+          "reached in rosterApproval stepCached: staleRevision",
+          null
+        ],
+        [
+          "reached in rosterApproval stepCached: equalRevision",
+          null
+        ],
+        [
+          "every state of rosterApproval stepUnpinned: 4 invariants",
+          335
+        ],
+        [
+          "reached in rosterApproval stepUnpinned: policySwap",
+          null
+        ],
+        [
+          "reached in rosterApproval stepUnpinned: unsignedAlias",
+          null
+        ],
+        [
+          "every state of rosterApproval stepClock: 4 invariants",
+          320
+        ],
+        [
+          "reached in rosterApproval stepClock: expiredGrant",
+          null
+        ],
+        [
+          "every state of rosterApproval stepLate: 2 invariants",
+          860
+        ],
+        [
+          "reached in rosterApproval stepLate: lostRetry",
+          null
+        ],
+        [
+          "every state of signerProvisioning step: 8 invariants",
+          998
+        ],
+        [
+          "every state of signerProvisioning stepEmpty: 5 invariants",
+          3379
+        ],
+        [
+          "reached in signerProvisioning stepEmpty: reusedEmpty",
+          null
+        ],
+        [
+          "reached in signerProvisioning stepEmpty: secondIdentity",
+          null
+        ],
+        [
+          "every state of signerProvisioning stepLate: 6 invariants",
+          2258
+        ],
+        [
+          "reached in signerProvisioning stepLate: lateDecision",
+          null
+        ],
+        [
+          "reached in signerProvisioning stepLate: secondIdentity",
+          null
+        ],
+        [
+          "every state of signerProvisioning stepCached: 7 invariants",
+          1016
+        ],
+        [
+          "reached in signerProvisioning stepCached: revokedPublication",
+          null
+        ],
+        [
+          "reached in signerProvisioning stepCached: revokedUse",
+          null
+        ],
+        [
+          "every state of signerProvisioning stepRollback: 6 invariants",
+          8710
+        ],
+        [
+          "reached in signerProvisioning stepRollback: unanchoredRival",
+          null
+        ],
+        [
+          "reached in signerProvisioning stepRollback: secondIdentity",
+          null
+        ],
+        [
+          "every state of frozenCountHandoff step: 6 invariants",
+          1908
+        ],
+        [
+          "every state of frozenCountHandoff stepEarly: 5 invariants",
+          2058
+        ],
+        [
+          "reached in frozenCountHandoff stepEarly: earlyActivation",
+          null
+        ],
+        [
+          "every state of frozenCountHandoff stepHeadOnly: 5 invariants",
+          2114
+        ],
+        [
+          "reached in frozenCountHandoff stepHeadOnly: forkTransferred",
+          null
+        ],
+        [
+          "reached in frozenCountHandoff stepHeadOnly: middleTransferred",
+          null
+        ],
+        [
+          "every state of frozenCountHandoff stepAnyCount: 5 invariants",
+          3326
+        ],
+        [
+          "reached in frozenCountHandoff stepAnyCount: emptyApproved",
+          null
+        ],
+        [
+          "reached in frozenCountHandoff stepAnyCount: completeApproved",
+          null
+        ],
+        [
+          "every state of frozenPrimaryLoss stepLoss: 10 invariants",
+          850
+        ],
+        [
+          "every state of frozenPrimaryLoss stepWriterOnly: 8 invariants",
+          1570
+        ],
+        [
+          "reached in frozenPrimaryLoss stepWriterOnly: bothDatabasesUsed",
+          null
+        ],
+        [
+          "every state of frozenPrimaryLoss stepFrozenHead: 9 invariants",
+          850
+        ],
+        [
+          "reached in frozenPrimaryLoss stepFrozenHead: admissionLost",
+          null
+        ],
+        [
+          "reached in frozenPrimaryLoss stepFrozenHead: guardianChanged",
+          null
+        ],
+        [
+          "every state of countPrefixAck step: 5 invariants",
+          105
+        ],
+        [
+          "every state of countPrefixAck stepScalar: 4 invariants",
+          123
+        ],
+        [
+          "reached in countPrefixAck stepScalar: staleSlotReturned",
+          null
+        ],
+        [
+          "every state of countPrefixAck stepLast: 4 invariants",
+          108
+        ],
+        [
+          "reached in countPrefixAck stepLast: forkAcknowledged",
+          null
+        ],
+        [
+          "every state of countPrefixAck stepNoPhase: 4 invariants",
+          107
+        ],
+        [
+          "reached in countPrefixAck stepNoPhase: lostCompaction",
+          null
+        ],
+        [
+          "every state of countPrefixAck stepEarlyAck: 3 invariants",
+          108
+        ],
+        [
+          "reached in countPrefixAck stepEarlyAck: prematureAppend",
+          null
+        ],
+        [
+          "reached in countPrefixAck stepEarlyAck: prematureCompaction",
+          null
+        ],
+        [
+          "every state of guardedClose step: 7 invariants",
+          372
+        ],
+        [
+          "every state of guardedClose stepNoIntent: 6 invariants",
+          419
+        ],
+        [
+          "reached in guardedClose stepNoIntent: missingIntent",
+          null
+        ],
+        [
+          "reached in guardedClose stepNoIntent: rivalRelease",
+          null
+        ],
+        [
+          "every state of guardedClose stepTrustReply: 6 invariants",
+          430
+        ],
+        [
+          "reached in guardedClose stepTrustReply: badWinner",
+          null
+        ],
+        [
+          "every state of guardedClose stepHeadOnly: 6 invariants",
+          378
+        ],
+        [
+          "reached in guardedClose stepHeadOnly: lostWinner",
+          null
+        ],
+        [
+          "reached in guardedClose stepHeadOnly: substitutedWinner",
+          null
+        ],
+        [
+          "every state of guardianExchange step: 6 invariants",
+          2002
+        ],
+        [
+          "every state of guardianExchange stepDuplicates: 4 invariants",
+          24910
+        ],
+        [
+          "reached in guardianExchange stepDuplicates: duplicateSubstitution",
+          null
+        ],
+        [
+          "every state of guardianExchange stepEarly: 4 invariants",
+          9298
+        ],
+        [
+          "reached in guardianExchange stepEarly: signedWithoutOpening",
+          null
+        ],
+        [
+          "every state of clockRetention step: 6 invariants",
+          25
+        ],
+        [
+          "every state of clockRetention stepPrimaryFirst: 3 invariants",
+          47
+        ],
+        [
+          "reached in clockRetention stepPrimaryFirst: lostCutoff",
+          null
+        ],
+        [
+          "every state of clockRetention stepHeadOnly: 3 invariants",
+          30
+        ],
+        [
+          "reached in clockRetention stepHeadOnly: ignoredCutoff",
+          null
+        ],
+        [
+          "every state of clockRepair step: 6 invariants",
+          152
+        ],
+        [
+          "every state of clockRepair stepHistory: 5 invariants",
+          243
+        ],
+        [
+          "reached in clockRepair stepHistory: missingSlot",
+          null
+        ],
+        [
+          "reached in clockRepair stepHistory: otherSignature",
+          null
+        ],
+        [
+          "every state of clockRepair stepStale: 5 invariants",
+          159
+        ],
+        [
+          "reached in clockRepair stepStale: reusedReview",
+          null
+        ],
+        [
+          "every state of clockRepair stepRewind: 3 invariants",
+          224
+        ],
+        [
+          "reached in clockRepair stepRewind: erasedCutoff",
+          null
+        ],
+        [
+          "every state of deviceGrants step: 6 invariants",
+          246
+        ],
+        [
+          "every state of deviceGrants stepRestore: 3 invariants",
+          722
+        ],
+        [
+          "reached in deviceGrants stepRestore: doubleUse",
+          null
+        ],
+        [
+          "every state of deviceGrants stepCheckpoint: 8 invariants",
+          1304
+        ],
+        [
+          "every state of deviceGrants stepCheckpointRestore: 4 invariants",
+          3840
+        ],
+        [
+          "reached in deviceGrants stepCheckpointRestore: doubleUse",
+          null
+        ],
+        [
+          "every state of voterSigning step: 8 invariants",
+          78
+        ],
+        [
+          "every state of voterSigning stepLate: 4 invariants",
+          324
+        ],
+        [
+          "reached in voterSigning stepLate: unspentSignature",
+          null
+        ],
+        [
+          "reached in voterSigning stepLate: doubleUse",
+          null
+        ],
+        [
+          "every state of voterSigning stepSplit: 6 invariants",
+          213
+        ],
+        [
+          "reached in voterSigning stepSplit: doubleUse",
+          null
+        ],
+        [
+          "every state of voterSigning stepRestore: 5 invariants",
+          247
+        ],
+        [
+          "reached in voterSigning stepRestore: doubleUse",
+          null
+        ],
+        [
+          "every state of voterSigning stepSend: 7 invariants",
+          96
+        ],
+        [
+          "reached in voterSigning stepSend: lostPacket",
+          null
+        ],
+        [
+          "every state of appendWinner step: 6 invariants",
+          173
+        ],
+        [
+          "every state of appendWinner stepSerial: 5 invariants",
+          263
+        ],
+        [
+          "reached in appendWinner stepSerial: overwritten",
+          null
+        ],
+        [
+          "every state of appendWinner stepRepeat: 5 invariants",
+          237
+        ],
+        [
+          "reached in appendWinner stepRepeat: calledAgain",
+          null
+        ],
+        [
+          "every state of appendWinner stepUnchecked: 5 invariants",
+          207
+        ],
+        [
+          "reached in appendWinner stepUnchecked: unverified",
+          null
+        ],
+        [
+          "every state of appendWinner stepHead: 5 invariants",
+          257
+        ],
+        [
+          "reached in appendWinner stepHead: changedCredential",
+          null
+        ],
+        [
+          "reached in appendWinner stepHead: changedNote",
+          null
+        ],
+        [
+          "every state of appendWinner stepStale: 4 invariants",
+          211
+        ],
+        [
+          "reached in appendWinner stepStale: fencedSave",
+          null
+        ],
+        [
+          "reached in appendWinner stepStale: carriedPending",
+          null
+        ],
+        [
+          "every state of release step: 6 invariants",
+          525
+        ],
+        [
+          "every state of reissue stepReissue: 11 invariants",
+          43038
+        ]
+      ],
+      "freshArtifact": {
+        "id": 16571704030,
+        "archiveDigest": "sha256:f1fb91214da4ad8a7de912659f2eb3d031d8953872ec76d3f1831542054d74c0",
+        "recordSha256": "b7ebf93703b43c12b8a666059bffd634c8d1a56dad93e6f3e3a2228c5275137d"
+      },
+      "restoredArtifact": {
+        "id": 16572584955,
+        "archiveDigest": "sha256:89f165ff3856885e6b87c2efd8254cf06706185669180a2220d90c81a2746196",
+        "recordSha256": "4b5c93f160c7495906756f36ed2305915d5ee01ed493e9f84d36cea52ef330b7"
+      }
+    },
+    {
+      "group": 2,
+      "freshCheckerSeconds": 1587.4462157199998,
+      "restoredCheckerSeconds": 2313.705907678,
+      "outcomes": [
+        [
+          "typecheck guarded-tally",
+          null
+        ],
+        [
+          "typecheck checkpoint-signer",
+          null
+        ],
+        [
+          "typecheck count-signer-fence",
+          null
+        ],
+        [
+          "typecheck close-binding",
+          null
+        ],
+        [
+          "typecheck admission-window",
+          null
+        ],
+        [
+          "typecheck primary-loss",
+          null
+        ],
+        [
+          "typecheck recording",
+          null
+        ],
+        [
+          "typecheck displacement-approval",
+          null
+        ],
+        [
+          "typecheck displacement-cases",
+          null
+        ],
+        [
+          "typecheck assignment-recovery",
+          null
+        ],
+        [
+          "typecheck access-withdrawal",
+          null
+        ],
+        [
+          "typecheck management",
+          null
+        ],
+        [
+          "test countSignerFence",
+          null
+        ],
+        [
+          "test guardedTally",
+          null
+        ],
+        [
+          "test closeBinding",
+          null
+        ],
+        [
+          "test checkpointSigner",
+          null
+        ],
+        [
+          "test admissionWindow",
+          null
+        ],
+        [
+          "test primaryLoss",
+          null
+        ],
+        [
+          "test displacementApproval",
+          null
+        ],
+        [
+          "test displacementHandoff",
+          null
+        ],
+        [
+          "test displacementCases",
+          null
+        ],
+        [
+          "test assignmentRecovery",
+          null
+        ],
+        [
+          "test assignmentSigner",
+          null
+        ],
+        [
+          "test accessWithdrawal",
+          null
+        ],
+        [
+          "test management",
+          null
+        ],
+        [
+          "test recording",
+          null
+        ],
+        [
+          "every state of checkpointSigner step: 9 invariants",
+          279
+        ],
+        [
+          "every state of checkpointSigner stepDrift: 7 invariants",
+          1289
+        ],
+        [
+          "reached in checkpointSigner stepDrift: resampled",
+          null
+        ],
+        [
+          "reached in checkpointSigner stepDrift: substituted",
+          null
+        ],
+        [
+          "reached in checkpointSigner stepDrift: changedIntake",
+          null
+        ],
+        [
+          "every state of checkpointSigner stepRetry: 7 invariants",
+          992
+        ],
+        [
+          "reached in checkpointSigner stepRetry: repeatedWitness",
+          null
+        ],
+        [
+          "every state of checkpointSigner stepCached: 8 invariants",
+          283
+        ],
+        [
+          "reached in checkpointSigner stepCached: fencedUse",
+          null
+        ],
+        [
+          "reached in checkpointSigner stepCached: fencedRelease",
+          null
+        ],
+        [
+          "every state of checkpointSigner stepUnchecked: 7 invariants",
+          453
+        ],
+        [
+          "reached in checkpointSigner stepUnchecked: invalidIntake",
+          null
+        ],
+        [
+          "reached in checkpointSigner stepUnchecked: earlyRelease",
+          null
+        ],
+        [
+          "every state of countSignerFence step: 5 invariants",
+          286
+        ],
+        [
+          "every state of countSignerFence stepCachedPermit: 4 invariants",
+          289
+        ],
+        [
+          "reached in countSignerFence stepCachedPermit: cachedPermitUsed",
+          null
+        ],
+        [
+          "every state of countSignerFence stepTrustLocal: 4 invariants",
+          468
+        ],
+        [
+          "reached in countSignerFence stepTrustLocal: staleReopen",
+          null
+        ],
+        [
+          "every state of countSignerFence stepEarlyFence: 4 invariants",
+          318
+        ],
+        [
+          "reached in countSignerFence stepEarlyFence: fenceBeforeResolution",
+          null
+        ],
+        [
+          "every state of countSignerFence stepResign: 4 invariants",
+          382
+        ],
+        [
+          "reached in countSignerFence stepResign: repeatedKeyCall",
+          null
+        ],
+        [
+          "every state of guardedTally step: 7 invariants",
+          425
+        ],
+        [
+          "every state of guardedTally stepOnce: 6 invariants",
+          440
+        ],
+        [
+          "reached in guardedTally stepOnce: fencedCall",
+          null
+        ],
+        [
+          "reached in guardedTally stepOnce: redundantCall",
+          null
+        ],
+        [
+          "every state of guardedTally stepOverwrite: 6 invariants",
+          593
+        ],
+        [
+          "reached in guardedTally stepOverwrite: overwritten",
+          null
+        ],
+        [
+          "every state of guardedTally stepPartial: 6 invariants",
+          453
+        ],
+        [
+          "reached in guardedTally stepPartial: partialWinner",
+          null
+        ],
+        [
+          "every state of guardedTally stepStale: 6 invariants",
+          431
+        ],
+        [
+          "reached in guardedTally stepStale: losingCheckpoint",
+          null
+        ],
+        [
+          "every state of guardedTally stepEarly: 6 invariants",
+          427
+        ],
+        [
+          "reached in guardedTally stepEarly: earlyTally",
+          null
+        ],
+        [
+          "every state of closeBinding step: 6 invariants",
+          174
+        ],
+        [
+          "every state of closeBinding stepRebind: 5 invariants",
+          220
+        ],
+        [
+          "reached in closeBinding stepRebind: rebound",
+          null
+        ],
+        [
+          "every state of closeBinding stepCached: 5 invariants",
+          206
+        ],
+        [
+          "reached in closeBinding stepCached: staleAcknowledgment",
+          null
+        ],
+        [
+          "every state of closeBinding stepSubstitute: 5 invariants",
+          178
+        ],
+        [
+          "reached in closeBinding stepSubstitute: wrongLedger",
+          null
+        ],
+        [
+          "every state of closeBinding stepUnfenced: 5 invariants",
+          178
+        ],
+        [
+          "reached in closeBinding stepUnfenced: fencedUse",
+          null
+        ],
+        [
+          "every state of admissionWindow step: 7 invariants",
+          500
+        ],
+        [
+          "every state of admissionWindow stepDispatchOnly: 4 invariants",
+          1604
+        ],
+        [
+          "reached in admissionWindow stepDispatchOnly: lateReservation",
+          null
+        ],
+        [
+          "every state of admissionWindow stepLostLatch: 5 invariants",
+          940
+        ],
+        [
+          "reached in admissionWindow stepLostLatch: reopenedAfterRollback",
+          null
+        ],
+        [
+          "every state of primaryLoss step: 6 invariants",
+          44
+        ],
+        [
+          "every state of primaryLoss stepPrefixOnly: 2 invariants",
+          48
+        ],
+        [
+          "reached in primaryLoss stepPrefixOnly: rivalAfterLoss",
+          null
+        ],
+        [
+          "reached in primaryLoss stepPrefixOnly: staleAfterLoss",
+          null
+        ],
+        [
+          "reached in primaryLoss stepPrefixOnly: reopenedAfterLoss",
+          null
+        ],
+        [
+          "every state of displacementApproval step: 13 invariants",
+          8728
+        ],
+        [
+          "every state of displacementCases step: 4 invariants",
+          640
+        ],
+        [
+          "every state of displacementCases stepCaseOnly: 3 invariants",
+          880
+        ],
+        [
+          "reached in displacementCases stepCaseOnly: freshDuplicate",
+          null
+        ],
+        [
+          "every state of displacementCases stepBytesOnly: 3 invariants",
+          648
+        ],
+        [
+          "reached in displacementCases stepBytesOnly: aliasRelease",
+          null
+        ],
+        [
+          "every state of displacementApproval stepAbsence: 12 invariants",
+          14668
+        ],
+        [
+          "reached in displacementApproval stepAbsence: absenceApproved",
+          null
+        ],
+        [
+          "reached in displacementApproval stepAbsence: forkApproved",
+          null
+        ],
+        [
+          "every state of displacementApproval stepCached: 11 invariants",
+          36126
+        ],
+        [
+          "reached in displacementApproval stepCached: doubleUse",
+          null
+        ],
+        [
+          "reached in displacementApproval stepCached: staleReview",
+          null
+        ],
+        [
+          "every state of displacementApproval stepSubstitute: 12 invariants",
+          22638
+        ],
+        [
+          "reached in displacementApproval stepSubstitute: changedPacket",
+          null
+        ],
+        [
+          "every state of displacementApproval stepJournal: 12 invariants",
+          9784
+        ],
+        [
+          "reached in displacementApproval stepJournal: lostDecision",
+          null
+        ],
+        [
+          "every state of displacementApproval stepTime: 11 invariants",
+          8798
+        ],
+        [
+          "reached in displacementApproval stepTime: expiredReview",
+          null
+        ],
+        [
+          "reached in displacementApproval stepTime: inheritedTime",
+          null
+        ],
+        [
+          "reached in displacementApproval stepTime: manualExpiryIgnored",
+          null
+        ],
+        [
+          "every state of displacementApproval stepFrozen: 12 invariants",
+          9475
+        ],
+        [
+          "reached in displacementApproval stepFrozen: frozenApproval",
+          null
+        ],
+        [
+          "reached in displacementApproval stepFrozen: frozenBallot",
+          null
+        ],
+        [
+          "every state of displacementApproval stepEarlyFreeze: 12 invariants",
+          11388
+        ],
+        [
+          "reached in displacementApproval stepEarlyFreeze: frozePending",
+          null
+        ],
+        [
+          "every state of displacementApproval stepUnfenced: 12 invariants",
+          13181
+        ],
+        [
+          "reached in displacementApproval stepUnfenced: retiredFinish",
+          null
+        ],
+        [
+          "reached in displacementApproval stepUnfenced: retiredReturn",
+          null
+        ],
+        [
+          "every state of displacementApproval stepEarlyRelease: 12 invariants",
+          8888
+        ],
+        [
+          "reached in displacementApproval stepEarlyRelease: unacknowledgedReturn",
+          null
+        ],
+        [
+          "every state of displacementApproval stepCommittedTransfer: 12 invariants",
+          9603
+        ],
+        [
+          "reached in displacementApproval stepCommittedTransfer: transferredCommit",
+          null
+        ],
+        [
+          "every state of displacementApproval stepUncheckedAck: 12 invariants",
+          11218
+        ],
+        [
+          "reached in displacementApproval stepUncheckedAck: uncheckedRecovery",
+          null
+        ],
+        [
+          "every state of displacementHandoff stepReplacement: 7 invariants",
+          180
+        ],
+        [
+          "every state of displacementHandoff stepTrustBackup: 6 invariants",
+          228
+        ],
+        [
+          "reached in displacementHandoff stepTrustBackup: lostSignerTransfer",
+          null
+        ],
+        [
+          "reached in displacementHandoff stepTrustBackup: lostNoteTransfer",
+          null
+        ],
+        [
+          "every state of displacementHandoff stepIgnoreSuccessor: 6 invariants",
+          181
+        ],
+        [
+          "reached in displacementHandoff stepIgnoreSuccessor: missingSuccessorCommit",
+          null
+        ],
+        [
+          "every state of assignmentRecovery step: 7 invariants",
+          9064
+        ],
+        [
+          "every state of assignmentSigner stepSigner: 4 invariants",
+          46
+        ],
+        [
+          "every state of assignmentSigner stepRolesOnly: 3 invariants",
+          66
+        ],
+        [
+          "reached in assignmentSigner stepRolesOnly: successorWithoutSigner",
+          null
+        ],
+        [
+          "every state of accessWithdrawal step: 4 invariants",
+          942
+        ],
+        [
+          "every state of accessWithdrawal stepSerial: 2 invariants",
+          942
+        ],
+        [
+          "reached in accessWithdrawal stepSerial: revived",
+          null
+        ],
+        [
+          "every state of accessWithdrawal stepRollback: 2 invariants",
+          5025
+        ],
+        [
+          "reached in accessWithdrawal stepRollback: revived",
+          null
+        ],
+        [
+          "every state of management step: 5 invariants",
+          1460
+        ],
+        [
+          "every state of recording step: 7 invariants",
+          5243
+        ]
+      ],
+      "freshArtifact": {
+        "id": 16572633848,
+        "archiveDigest": "sha256:fee983ee0cf1309eb16c0291b8f16669915831f9713c255bad63969e8ab9a3b4",
+        "recordSha256": "612441ec81c8c3aa03f42511b228fa105847d7dde4049d791d0cf88253802300"
+      },
+      "restoredArtifact": {
+        "id": 16573150922,
+        "archiveDigest": "sha256:0cbc17d2d4783813e5f97bb822f9dd035bb617c5ae493c7fcf1e052416d00b61",
+        "recordSha256": "36979606f58330edb061ba80cf1bab38dbeb15fcf1a1dc2a5441a5b9d6b4659b"
+      }
+    },
+    {
+      "group": 3,
+      "freshCheckerSeconds": 1257.919274743,
+      "restoredCheckerSeconds": 1811.401759241,
+      "outcomes": [
+        [
+          "typecheck witness",
+          null
+        ],
+        [
+          "typecheck observer-review",
+          null
+        ],
+        [
+          "typecheck observer-distribution",
+          null
+        ],
+        [
+          "typecheck observer-pause",
+          null
+        ],
+        [
+          "typecheck admission-signer",
+          null
+        ],
+        [
+          "typecheck append-ack",
+          null
+        ],
+        [
+          "typecheck guarded-canvass",
+          null
+        ],
+        [
+          "typecheck voting-signer",
+          null
+        ],
+        [
+          "typecheck guarded-freeze",
+          null
+        ],
+        [
+          "typecheck reservation-journal",
+          null
+        ],
+        [
+          "typecheck freeze",
+          null
+        ],
+        [
+          "typecheck retention",
+          null
+        ],
+        [
+          "typecheck writer-transfer",
+          null
+        ],
+        [
+          "test guardedCanvass",
+          null
+        ],
+        [
+          "test votingSigner",
+          null
+        ],
+        [
+          "test canvassSigner",
+          null
+        ],
+        [
+          "test admissionSigner",
+          null
+        ],
+        [
+          "test guardedFreeze",
+          null
+        ],
+        [
+          "test reservationJournal",
+          null
+        ],
+        [
+          "test writerTransfer",
+          null
+        ],
+        [
+          "test retention",
+          null
+        ],
+        [
+          "test appendAck",
+          null
+        ],
+        [
+          "test observerReview",
+          null
+        ],
+        [
+          "test observerDistribution",
+          null
+        ],
+        [
+          "test observerPause",
+          null
+        ],
+        [
+          "test freeze",
+          null
+        ],
+        [
+          "test witness",
+          null
+        ],
+        [
+          "test witnessTwoFaulty",
+          null
+        ],
+        [
+          "every state of observerPause step: 4 invariants",
+          36
+        ],
+        [
+          "reached in observerPause step: beforeCommit",
+          null
+        ],
+        [
+          "every state of observerPause stepCached: 2 invariants",
+          44
+        ],
+        [
+          "reached in observerPause stepCached: lostStop",
+          null
+        ],
+        [
+          "every state of observerPause stepRollback: 2 invariants",
+          56
+        ],
+        [
+          "reached in observerPause stepRollback: lostStop",
+          null
+        ],
+        [
+          "every state of observerDistribution step: 5 invariants",
+          34
+        ],
+        [
+          "every state of observerDistribution stepLocal: 2 invariants",
+          67
+        ],
+        [
+          "reached in observerDistribution stepLocal: lostPause",
+          null
+        ],
+        [
+          "reached in observerDistribution stepLocal: missingEvidence",
+          null
+        ],
+        [
+          "reached in observerDistribution stepLocal: staleHandout",
+          null
+        ],
+        [
+          "every state of observerDistribution stepRollback: 3 invariants",
+          91
+        ],
+        [
+          "reached in observerDistribution stepRollback: lostPause",
+          null
+        ],
+        [
+          "reached in observerDistribution stepRollback: staleHandout",
+          null
+        ],
+        [
+          "every state of observerReview step: 5 invariants",
+          203
+        ],
+        [
+          "reached in observerReview step: hiddenSibling",
+          null
+        ],
+        [
+          "reached in observerReview step: hiddenUpdate",
+          null
+        ],
+        [
+          "every state of observerReview stepRevision: 3 invariants",
+          339
+        ],
+        [
+          "reached in observerReview stepRevision: switched",
+          null
+        ],
+        [
+          "every state of observerReview stepDigest: 4 invariants",
+          239
+        ],
+        [
+          "reached in observerReview stepDigest: substituted",
+          null
+        ],
+        [
+          "every state of admissionSigner stepAdmission: 14 invariants",
+          439
+        ],
+        [
+          "every state of admissionSigner stepSerial: 12 invariants",
+          489
+        ],
+        [
+          "reached in admissionSigner stepSerial: replacedFile",
+          null
+        ],
+        [
+          "reached in admissionSigner stepSerial: splitResume",
+          null
+        ],
+        [
+          "every state of admissionSigner stepGrant: 12 invariants",
+          1756
+        ],
+        [
+          "reached in admissionSigner stepGrant: repeatedWitness",
+          null
+        ],
+        [
+          "every state of admissionSigner stepFence: 12 invariants",
+          442
+        ],
+        [
+          "reached in admissionSigner stepFence: fencedUse",
+          null
+        ],
+        [
+          "reached in admissionSigner stepFence: staleSave",
+          null
+        ],
+        [
+          "every state of admissionSigner stepEarly: 13 invariants",
+          503
+        ],
+        [
+          "reached in admissionSigner stepEarly: earlyRetirement",
+          null
+        ],
+        [
+          "every state of votingSigner step: 6 invariants",
+          238
+        ],
+        [
+          "every state of votingSigner stepRetry: 4 invariants",
+          638
+        ],
+        [
+          "reached in votingSigner stepRetry: reopenedGrant",
+          null
+        ],
+        [
+          "reached in votingSigner stepRetry: doubleIssue",
+          null
+        ],
+        [
+          "every state of votingSigner stepCached: 5 invariants",
+          244
+        ],
+        [
+          "reached in votingSigner stepCached: fencedCall",
+          null
+        ],
+        [
+          "reached in votingSigner stepCached: fencedReply",
+          null
+        ],
+        [
+          "every state of votingSigner stepEarly: 4 invariants",
+          320
+        ],
+        [
+          "reached in votingSigner stepEarly: unretainedReply",
+          null
+        ],
+        [
+          "every state of canvassSigner stepCanvass: 7 invariants",
+          1507
+        ],
+        [
+          "every state of canvassSigner stepHeadOnly: 6 invariants",
+          1515
+        ],
+        [
+          "reached in canvassSigner stepHeadOnly: otherWinner",
+          null
+        ],
+        [
+          "reached in canvassSigner stepHeadOnly: wrongStatement",
+          null
+        ],
+        [
+          "reached in canvassSigner stepHeadOnly: unacknowledged",
+          null
+        ],
+        [
+          "every state of guardedCanvass step: 6 invariants",
+          829
+        ],
+        [
+          "every state of guardedCanvass stepRival: 5 invariants",
+          839
+        ],
+        [
+          "reached in guardedCanvass stepRival: wrongVotingRow",
+          null
+        ],
+        [
+          "reached in guardedCanvass stepRival: wrongCanvassRow",
+          null
+        ],
+        [
+          "every state of guardedCanvass stepCached: 5 invariants",
+          889
+        ],
+        [
+          "reached in guardedCanvass stepCached: lostRace",
+          null
+        ],
+        [
+          "reached in guardedCanvass stepCached: uncheckedRetry",
+          null
+        ],
+        [
+          "every state of guardedCanvass stepSkip: 5 invariants",
+          839
+        ],
+        [
+          "reached in guardedCanvass stepSkip: absentCanvass",
+          null
+        ],
+        [
+          "every state of guardedCanvass stepEarly: 5 invariants",
+          837
+        ],
+        [
+          "reached in guardedCanvass stepEarly: prematureClose",
+          null
+        ],
+        [
+          "every state of guardedFreeze step: 9 invariants",
+          1737
+        ],
+        [
+          "every state of guardedFreeze stepIgnoreIntent: 8 invariants",
+          1831
+        ],
+        [
+          "reached in guardedFreeze stepIgnoreIntent: rivalReservation",
+          null
+        ],
+        [
+          "every state of guardedFreeze stepIgnoreGap: 8 invariants",
+          1809
+        ],
+        [
+          "reached in guardedFreeze stepIgnoreGap: brokenClock",
+          null
+        ],
+        [
+          "every state of guardedFreeze stepEarly: 8 invariants",
+          1743
+        ],
+        [
+          "reached in guardedFreeze stepEarly: prematureClose",
+          null
+        ],
+        [
+          "every state of guardedFreeze stepUnfenced: 8 invariants",
+          1743
+        ],
+        [
+          "reached in guardedFreeze stepUnfenced: retiredClose",
+          null
+        ],
+        [
+          "every state of reservationJournal step: 6 invariants",
+          351
+        ],
+        [
+          "every state of reservationJournal stepHeadOnly: 4 invariants",
+          707
+        ],
+        [
+          "reached in reservationJournal stepHeadOnly: rivalAfterRestore",
+          null
+        ],
+        [
+          "every state of reservationJournal stepUnfenced: 5 invariants",
+          355
+        ],
+        [
+          "reached in reservationJournal stepUnfenced: retiredCommit",
+          null
+        ],
+        [
+          "every state of reservationJournal stepOffline: 5 invariants",
+          355
+        ],
+        [
+          "reached in reservationJournal stepOffline: offlineSignature",
+          null
+        ],
+        [
+          "every state of writerTransfer step: 6 invariants",
+          515
+        ],
+        [
+          "every state of retention step: 6 invariants",
+          5750
+        ],
+        [
+          "every state of appendAck step: 5 invariants",
+          31
+        ],
+        [
+          "every state of appendAck stepHeadOnly: 4 invariants",
+          47
+        ],
+        [
+          "reached in appendAck stepHeadOnly: alteredSlot",
+          null
+        ],
+        [
+          "every state of appendAck stepEarly: 4 invariants",
+          36
+        ],
+        [
+          "reached in appendAck stepEarly: missingRetention",
+          null
+        ],
+        [
+          "every state of appendAck stepStale: 4 invariants",
+          34
+        ],
+        [
+          "reached in appendAck stepStale: fencedAck",
+          null
+        ],
+        [
+          "every state of freeze stepFreeze: 11 invariants",
+          26281
+        ],
+        [
+          "every state of witness step: 11 invariants",
+          66744
+        ],
+        [
+          "every state of witnessHonest step: 10 invariants",
+          2598416
+        ],
+        [
+          "reached in witnessTwoFaulty step: twoClosesCertified",
+          null
+        ],
+        [
+          "reached in witness stepRollback: twoClosesCertified",
+          null
+        ],
+        [
+          "reached in witness stepRollback: forkedPrefixesCertified",
+          null
+        ],
+        [
+          "reached in witness stepRollback: reopenedAfterClose",
+          null
+        ],
+        [
+          "proof for every size: oneCertifiedClose, certifiedPrefixesOrdered, closeExtendsCertifiedPrefixes",
+          null
+        ]
+      ],
+      "freshArtifact": {
+        "id": 16572012598,
+        "archiveDigest": "sha256:2f0e0c8f9b219bb0b1c2ae7edaec1665f8f0d72e533fbf68b05feec024d48bcd",
+        "recordSha256": "e53d5229672485345090f0cdf313a85ec13e9ba324174ec8cec61c22072bbcde"
+      },
+      "restoredArtifact": {
+        "id": 16571948134,
+        "archiveDigest": "sha256:a06716b5a906e8ca83367fdb133f9bd2821d8fbe9a8c63215505e17b961a5ca9",
+        "recordSha256": "b540bf5a499c6d6683101c69aa3c7d3b592cbc93dce6de4724ce9f273c4b876c"
+      }
+    }
+  ],
+  "uploadedCheckerArtifact": {
+    "id": 16568623849,
+    "name": "checker-1",
+    "digest": "sha256:766360ac257c96c7a0b3c4a3ccf3f5b1befb7e617eb22c5dffe8a5d9176c50a4",
+    "size_in_bytes": 1394639095
+  }
+}

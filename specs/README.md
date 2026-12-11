@@ -1492,7 +1492,7 @@ The other three writer transfer scenarios run in Quint only. Separate PostgreSQL
 
 Run the [manual toolchain comparison](../.github/workflows/model-toolchains.yml) on the revision under review. One runner installs the locked Quint checker and packages its complete managed toolchain. Three fresh runners each install their own checker. Three matching runners verify the producer’s archive digest before unpacking it. An individual [checker control](../.github/scripts/veil-trial.qnt) must both prove that a two-state model stays in bounds and find a counterexample to a false invariant. The restored controls and all six model-group runs execute with only private loopback available.
 
-The report compares the names of all checks and their explored state counts for each pair on the same source commit and runner image. It records model-checking seconds, total runner minutes for each job, and the separate cost of preparing the transferred checker. Rerun the whole workflow to obtain a new paired sample. Each result artifact contains the check list and state counts for one group and installation method.
+The report compares the names of all checks and their explored state counts for each pair on the same source commit and runner image. It records model-checking seconds, total runner minutes for each job, and the separate cost of preparing the transferred checker. Rerun the whole workflow to obtain a new paired sample. Each result artifact contains the check list and state counts for one group and installation method. The [first completed comparison](../docs/measurements/model-toolchains-48874941681/README.md) preserved the same 409 outcomes on both paths. The ordinary model jobs continue to use fresh installations.
 
 ## Generated files
 
