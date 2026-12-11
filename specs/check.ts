@@ -105,6 +105,15 @@ const prefixAckSafety = [
   "ackHashes",
   "ackPhase",
 ];
+const provisioningSafety = [
+  "neverIssued",
+  "beforeRequest",
+  "claimFirst",
+  "sameIdentity",
+  "activeWriter",
+  "completePair",
+  "requestFirst",
+];
 const checkpointSafety = [
   "boundRequest",
   "exactRetry",
@@ -185,6 +194,34 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "signer-provisioning",
+    step: "step",
+    holds: provisioningSafety,
+    simulate: ["signerProvisioning", 1000, 40],
+    enumerate: ["signerProvisioning"],
+  },
+  {
+    file: "signer-provisioning",
+    step: "stepEmpty",
+    holds: without(provisioningSafety, "neverIssued", "claimFirst", "sameIdentity"),
+    reaches: ["reusedEmpty", "secondIdentity"],
+    enumerate: ["signerProvisioning"],
+  },
+  {
+    file: "signer-provisioning",
+    step: "stepLate",
+    holds: without(provisioningSafety, "claimFirst", "sameIdentity"),
+    reaches: ["lateDecision", "secondIdentity"],
+    enumerate: ["signerProvisioning"],
+  },
+  {
+    file: "signer-provisioning",
+    step: "stepCached",
+    holds: without(provisioningSafety, "activeWriter"),
+    reaches: ["revokedPublication", "revokedUse"],
+    enumerate: ["signerProvisioning"],
+  },
   {
     file: "checkpoint-signer",
     step: "step",
@@ -836,6 +873,7 @@ const tests = [
   ["voting-signer", "votingSigner"],
   ["voting-signer", "canvassSigner"],
   ["checkpoint-signer", "checkpointSigner"],
+  ["signer-provisioning", "signerProvisioning"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
@@ -859,6 +897,7 @@ const tests = [
 const groups: [string[], string[], string[]] = [
   [
     "frozen-count-handoff",
+    "signer-provisioning",
     "count-prefix-ack",
     "guarded-close",
     "guardian-exchange",
