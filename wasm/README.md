@@ -86,7 +86,9 @@ The browser and [Node terminal](../scripts/dev/holder-draft.ts) use the
 same [host bridge](draft-worker.ts). It copies inputs synchronously and
 transfers those copies to a fresh worker. It clears copies left behind if
 validation, startup or transfer fails, and discards malformed or late
-replies. Callers own their original buffers and successful results, including
+replies. If the host cannot allocate the reply copy, it rejects the request,
+stops the worker and clears the received bytes. Callers own their original
+buffers and successful results, including
 the tracker and signing input returned by a direct review.
 
 The shared [ballot helper](../scripts/dev/ballot.ts) clears its seed,

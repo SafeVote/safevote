@@ -99,6 +99,28 @@ for (const late of [false, true]) {
   assert.equal(host.stopped(), 1);
 }
 
+// Deliver outside postMessage so an allocation failure in the listener
+// cannot be caught by the original send. The caller must still settle.
+{
+  const host = transport(() => undefined);
+  const pending = presentDraft(binary, host.source, input);
+  const reply = new Uint8Array(original.presentation);
+  const Bytes = Uint8Array;
+  try {
+    globalThis.Uint8Array = new Proxy(Bytes, {
+      construct() {
+        throw RangeError("allocation failed");
+      },
+    });
+    host.reply({ kind: "present", reply });
+  } finally {
+    globalThis.Uint8Array = Bytes;
+  }
+  assert.equal(host.stopped(), 1);
+  await assert.rejects(pending, /wasm-worker/);
+  cleared(reply);
+}
+
 // Once finish has posted, a valid but cancelled submission must also be discarded.
 {
   const controller = new AbortController();

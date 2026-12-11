@@ -216,9 +216,13 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
         stop(Error("wasm-reply"));
         return;
       }
+      const copy = new Uint8Array(reply);
       clearTimeout(pending.timer);
-      pending.resolve(new Uint8Array(reply));
+      pending.resolve(copy);
       pending = undefined;
+    } catch {
+      // A failed allocation in a message listener cannot reject send() by itself.
+      stop(Error("wasm-worker"));
     } finally {
       clear(reply);
     }
