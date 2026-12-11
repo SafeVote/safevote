@@ -29,7 +29,7 @@ The [native build](../scripts/build-native.sh) links the C bridge with the objec
 
 At `b99a5d2`, two clean Linux builds matched. The [Full CI comparison](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496450) found different web outputs on macOS and Linux. The raw Wasm hashes also differed. The two host SDKs shipped `libc++abi.a` with different build paths embedded by `__FILE__`. Replacing only `private_typeinfo.cpp.o` in the macOS archive reproduced the Linux hashes for both modules.
 
-Both hosts now use the same [pinned WASI sysroot](../wasm/README.md#pinned-inputs-and-attribution) for target headers and libraries. Each still uses its own host compiler. Relinking the original macOS object files against this shared archive also reproduced both Linux hashes. A fresh comparison of the complete web builds is pending.
+Both hosts now use the same [pinned WASI sysroot](../wasm/README.md#pinned-inputs-and-attribution) for target headers and libraries. Each still uses its own host compiler. Relinking the original macOS object files against this shared archive also reproduced both Linux hashes. On `13eb4d0`, [macOS arm64 and Linux x86-64](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243897) reproduced the same 37 web files, including both Wasm modules.
 
 ## Historical comparisons
 
@@ -148,7 +148,9 @@ Limits:
 
 The Linux bridge compiles against system C headers, including `pthread.h`. The default link uses the compiler, linker, startup objects and glibc link inputs in the [pinned Lean distribution](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/script/prepare-llvm-linux.sh#L42-L82). An explicit `CC` selects the caller’s toolchain for both steps. The host still provides its C headers and runtime.
 
-The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496441) differed only in `libsafevote.so`. Both clean builds ran on Ubuntu image `20261207.23.1`. The offline build ran on `20261129.15.1` and matched the library from a [previous build on that image](https://github.com/SafeVote/safevote/actions/runs/48739204369). The manifests identify the changed file. They lack the ELF sections needed to attribute that difference to a particular input. A local cross-link of the C bridge, 169 Lean modules and nine hash modules for Linux x86-64 produced identical bytes under two installation paths. Repeat the full comparison across Linux runner images and run the library there.
+The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496441) differed only in `libsafevote.so`. Both clean builds ran on Ubuntu image `20261207.23.1`. The offline build ran on `20261129.15.1` and matched the library from a [previous build on that image](https://github.com/SafeVote/safevote/actions/runs/48739204369). The manifests identify the changed file. They lack the ELF sections needed to attribute that difference to a particular input. A local cross-link of the C bridge, 169 Lean modules and nine hash modules for Linux x86-64 produced identical bytes under two installation paths.
+
+On `13eb4d0`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149846392163) and a [separate offline kit replay](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243736) produced identical manifests for all 40 files. Both jobs used Ubuntu 26.04 image `20261129.15.1`. Repeat across different runner images and run the library there.
 
 The library uses `$ORIGIN` to find `libleanshared.so`. The [relocation test](../tests/test_core.py) moves the pair into a fresh directory and verifies a Format 2 ballot disposition through the Python binding without loader search paths. On Linux it also checks the loaded runtime in the new process's memory map. Ship both files in a directory protected against modification.
 
