@@ -30,6 +30,8 @@ cleanup. Callers and signing platforms remain responsible for their own copies.
 
 The running format has one Lean ballot and recount implementation. No host can select an alternative ballot or recount algorithm. Keep independent specification vectors and expected results. Native and Wasm parity tests cover adapters, compilation and arithmetic differences. A shared protocol error can pass both.
 
+The [browser inventory](measurements/shared-browser-8a158337.md) and [native and hosted inventory](measurements/shared-native-8a158337.md) trace protocol decisions to their callers and tests. [SHARED-11](open-work.md#shared-11) lists the remaining decisions to move into Lean. The calling app retains the voter’s private tracker for comparison with an authenticated recording.
+
 ## One protocol, different arithmetic backends
 
 **Decision, 10 December 2026.** Implement the voting rules once in Lean.
