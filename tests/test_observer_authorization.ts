@@ -308,6 +308,15 @@ async function checkRegister(old: string[], current: string[]) {
     "--second",
   ];
   run([...pause, ...first, ...register]);
+  const inspect = [...pause.with(0, "check-pause"), ...candidate(old, "fork"), ...register];
+  const pauseReport = (status: string, ...recordedBy: string[]) =>
+    canonical({ status, recordedBy, revision: 2 }).trimEnd();
+  // Every run of a read-only command checks the entire directory inventory.
+  run(inspect, undefined, pauseReport("no-record"));
+  usageRefusal(inspect);
+  run([...pause.with(0, "check-pause"), ...first, ...register]);
+  run(inspect.with(inspect.indexOf("--pause-id") + 1, "0".repeat(64)));
+  run(inspect.with(inspect.indexOf("fork"), "second")); // Wrong key for the second approval.
   usageRefusal(approved);
   usageRefusal([...approved, "--register", path]);
   usageRefusal([...approved, "--reviewer", join("independent", path)]);
@@ -339,6 +348,9 @@ async function checkRegister(old: string[], current: string[]) {
       secondSha256: digest("fork"),
     }).trimEnd(),
   );
+  const complete = pauseReport("complete", "interlock", "pause-store", "reviewer", "register");
+  run(inspect, undefined, complete);
+  run(inspect.with(inspect.indexOf("second"), "resigned")); // Valid signatures, different conflict.
   run(handout);
   run(check); // Paused at the exact pinned approval.
   usageRefusal(approved);
@@ -350,10 +362,12 @@ async function checkRegister(old: string[], current: string[]) {
   // Restore the distributor to the active copy at this very same revision.
   // The independently retained pause must still block all three operations.
   writeFileSync(join(cwd, path), beforePause);
+  run(inspect, undefined, pauseReport("partial", "interlock", "pause-store", "reviewer"));
   run(handout);
   run(check);
   // Even rolling back both matching mirrors cannot erase the independent stop.
   writeFileSync(join(cwd, reviewer), beforeReview);
+  run(inspect, undefined, pauseReport("partial", "interlock", "pause-store"));
   run(handout);
   run(check);
   run(approve(current, "2", "office", winner), "next", "Approved revision 3 with SHA-256 DIGEST.");
@@ -378,6 +392,11 @@ async function checkRegister(old: string[], current: string[]) {
       firstSha256: digest("second"),
       secondSha256: digest("resigned"),
     }).trimEnd(),
+  );
+  run(
+    [...pause.with(0, "check-pause"), ...candidate(current, "resigned"), ...alternative],
+    undefined,
+    complete,
   );
   run(advance(current, "second", digest("second"), alternative));
 }

@@ -17,6 +17,7 @@ from observer_history import DIGEST, MAX_PUBLIC_KEY, check_notice, notice_fields
 
 NAMESPACE = "safevote-observer-authorization-v1"
 MAX_REVISION = 2**53 - 1
+COMPARISONS = ("compare", "pause", "check-pause")
 
 
 def revision(text):
@@ -128,7 +129,7 @@ def checked(args, directory):
         verify(approval, fields, signature, office_key, policy)
         return approval, fields
 
-    if args.operation in ("compare", "pause"):
+    if args.operation in COMPARISONS:
         first, left = candidate(*args.first)
         second, right = candidate(*args.second)
         # A different valid SSH encoding can change the next link without
@@ -154,26 +155,26 @@ def main(argv):
     operations = parser.add_subparsers(dest="operation", required=True)
     approve = operations.add_parser("approve", allow_abbrev=False)
     review = operations.add_parser("review", allow_abbrev=False)
-    compare = operations.add_parser("compare", allow_abbrev=False)
+    comparisons = tuple(operations.add_parser(name, allow_abbrev=False) for name in COMPARISONS)
     distribute = operations.add_parser("distribute", allow_abbrev=False)
     initialize = operations.add_parser("initialize", allow_abbrev=False)
     advance = operations.add_parser("advance", allow_abbrev=False)
-    pause = operations.add_parser("pause", allow_abbrev=False)
+    _, pause, check_pause = comparisons
     check_register = operations.add_parser("check-register", allow_abbrev=False)
     check_copy = operations.add_parser("check-copy", allow_abbrev=False)
     pinned = (distribute, initialize, check_register, check_copy)
-    for command in (approve, review, compare, advance, pause, *pinned):
+    for command in (approve, review, advance, *comparisons, *pinned):
         for field in ("definition", "election", "identity", "source"):
             command.add_argument(field)
-        if command not in (compare, pause):
+        if command not in comparisons:
             for field in ("observer_key", "notice", "bundle"):
                 command.add_argument(field)
         command.add_argument("office_key")
-    for command in (compare, pause):
+    for command in comparisons:
         for side in ("--first", "--second"):
             command.add_argument(side, nargs=4, required=True,
                                  metavar=("OBSERVER_KEY", "NOTICE", "BUNDLE", "APPROVAL"))
-    for command in (approve, review, compare, advance, pause):
+    for command in (approve, review, advance, *comparisons):
         command.add_argument("--prior-revision", required=True, help="last trusted revision")
         command.add_argument("--prior-authorization", help="previously verified approval")
         command.add_argument("--prior-digest", help="independently retained approval SHA-256")
@@ -183,7 +184,7 @@ def main(argv):
     for command in pinned:
         command.add_argument("--current-revision", required=True)
         command.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
-    for command in (initialize, advance, pause, check_register, distribute):
+    for command in (initialize, advance, pause, check_pause, check_register, distribute):
         command.add_argument("--register", required=True)
         command.add_argument("--reviewer", required=True)
         command.add_argument("--pause-store", required=True,
@@ -197,11 +198,13 @@ def main(argv):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             number, output = checked(args, Path(tmp))
-        if args.operation in ("advance", "pause", "check-register", "distribute"):
+        if args.operation in ("advance", "pause", "check-pause", "check-register", "distribute"):
             registers = args.register, args.reviewer, args.pause_store, args.pause_id
-        if args.operation in ("compare", "pause"):
+        if args.operation in COMPARISONS:
             if args.operation == "pause":
                 observer_register.pause(*registers, json.loads(output))
+            elif args.operation == "check-pause":
+                output = _json(observer_register.check_pause(*registers, json.loads(output)))
             sys.stdout.buffer.write(output)
             return 0
         if args.operation == "initialize":

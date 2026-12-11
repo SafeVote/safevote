@@ -56,14 +56,21 @@ def _create(path, pair, role, pause_id, digest):
         publish(path, fresh.read_bytes())
 
 
-def _active(db, role, pause_id):
-    row = db.execute("SELECT body,checksum FROM observer_register WHERE id=1 "
-                     "AND length(body) BETWEEN 1 AND 524288 AND length(checksum)=32").fetchone()
-    if not row or hashlib.sha256(row[0]).digest() != row[1]:
+def _record(db, role, pause_id, expected=None):
+    rows = db.execute("SELECT id,substr(body,1,524289),substr(checksum,1,33) "
+                      "FROM observer_register LIMIT 2").fetchall()
+    if len(rows) != 1 or rows[0][0] != 1:
+        raise ValueError("invalid register")
+    _, body, checksum = rows[0]
+    if (not isinstance(body, bytes) or len(body) > 524288
+            or hashlib.sha256(body).digest() != checksum):
         raise ValueError("damaged register")
-    data = json.loads(row[0])
-    if not isinstance(data, dict) or data.get("pause") is not None:
-        raise ValueError("paused or invalid register")
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("invalid register")
+    # Only check_pause supplies a verified conflict. All normal operations
+    # continue to require the exact unpaused representation.
+    stop = expected if data.get("pause") is not None else None
     pair = data.get("pair")
     if not isinstance(pair, str) or not DIGEST.fullmatch(pair) or data.get("role") != role:
         raise ValueError("unexpected register identity")
@@ -71,15 +78,16 @@ def _active(db, role, pause_id):
     if (not isinstance(history, list) or not 1 <= len(history) <= LIMIT
             or not all(isinstance(x, str) and DIGEST.fullmatch(x) for x in history)
             or len(set(history)) != len(history)
-            or _row(pair, role, pause_id, history)[0] != row[0]):
+            or _row(pair, role, pause_id, history, stop)[0] != body):
         raise ValueError("paused or invalid register")
-    return pair, history
+    return (pair, history), stop is not None
 
 
 @contextmanager
 def _locked(path, role, pause_id, reader):
     with locked_store(path, SCHEMA, write=not reader) as db:
-        yield db, _active(db, role, pause_id)
+        state, _ = _record(db, role, pause_id)
+        yield db, state
 
 
 def _paired(path, reviewer, pause_store, pause_id, work, *, reader=False):
@@ -116,13 +124,35 @@ def advance(path, reviewer, pause_store, pause_id, number, prior, digest):
     _paired(path, reviewer, pause_store, pause_id, commit)
 
 
-def pause(path, reviewer, pause_store, pause_id, report):
+def _on_chain(history, report):
     # The signed pair can surface after the reviewer advanced past its parent.
+    previous = report["revision"] - 2
+    if (report["result"] not in ("signed-disagreement", "same-statement")
+            or not 0 <= previous < len(history) or history[previous] != report["previousSha256"]):
+        raise ValueError("no conflicting pair on this chain")
+
+
+def check_pause(path, reviewer, pause_store, pause_id, report):
+    """Compare one reverified conflict without repairing or granting anything."""
+    _separate(path, reviewer, pause_store)
+    with locked_store(path, SCHEMA, write=False) as desk:
+        state, distributed = _record(desk, "distribution", pause_id, report)
+        with locked_store(reviewer, SCHEMA, write=False) as other:
+            retained, reviewed = _record(other, "reviewer", pause_id, report)
+            if state != retained:
+                raise ValueError("registers disagree")
+            pair, history = state
+            _on_chain(history, report)
+            interlock, authority = observer_pause.check_pause(pause_store, pause_id, pair, history[0], report)
+    copies = {"interlock": interlock, "pause-store": authority, "reviewer": reviewed, "register": distributed}
+    recorded = [name for name, present in copies.items() if present]
+    status = "complete" if all(copies.values()) else "partial" if recorded else "no-record"
+    return dict(status=status, recordedBy=recorded, revision=report["revision"])
+
+
+def pause(path, reviewer, pause_store, pause_id, report):
     def commit(history):
-        previous = report["revision"] - 2
-        if (report["result"] not in ("signed-disagreement", "same-statement")
-                or not 0 <= previous < len(history) or history[previous] != report["previousSha256"]):
-            raise ValueError("no conflicting pair on this chain")
+        _on_chain(history, report)
         return history, report
     _paired(path, reviewer, pause_store, pause_id, commit)
 

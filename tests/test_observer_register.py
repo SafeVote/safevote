@@ -60,9 +60,71 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 49)
         self.assertIsNone(stored(self.path)["pause"])
         self.assertEqual(stored(self.reviewer)["pause"], CONFLICT)
+        self.assertEqual(store.check_pause(*self.registers, CONFLICT),
+                         dict(status="partial", recordedBy=["interlock", "pause-store", "reviewer"], revision=2))
         with self.assertRaises(ValueError):
             store.distribute(*self.registers, 1, self.copy, FIRST)
         self.assertFalse(self.copy.exists())
+
+    def test_inspect_interlock_before_sql(self):
+        # The exact report survived, but no SQL file has changed.
+        before = [p.read_bytes() for p in self.files]
+        marker = Path(str(self.authority) + ".interlock")
+        initial = marker.read_bytes()
+        stop = observer_pause._stop
+
+        def interrupt(*args):
+            stop(*args)
+            raise OSError("power lost after durable interlock")
+
+        with patch.object(observer_pause, "_stop", interrupt), self.assertRaises(OSError):
+            store.pause(*self.registers, CONFLICT)
+        stopped = marker.read_bytes()
+        self.assertNotEqual(initial, stopped)
+        self.assertEqual(store.check_pause(*self.registers, CONFLICT),
+                         dict(status="partial", recordedBy=["interlock"], revision=2))
+        self.assertEqual(before, [p.read_bytes() for p in self.files])
+        self.assertEqual(marker.read_bytes(), stopped)
+        with self.assertRaises(ValueError):
+            store.check_pause(*self.registers, dict(CONFLICT, firstSha256="a" * 64))
+        store.pause(*self.registers, CONFLICT)
+        marker.write_bytes(initial)  # Even an earlier valid copy cannot clear the SQL evidence.
+        self.assertEqual(store.check_pause(*self.registers, CONFLICT),
+                         dict(status="partial", recordedBy=["pause-store", "reviewer", "register"], revision=2))
+
+    def test_inspect_requires_all_files(self):
+        store.pause(*self.registers, CONFLICT)
+        for path in (*self.files, Path(str(self.authority) + ".interlock")):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.unlink()
+                with self.assertRaises((OSError, sqlite3.Error)):
+                    store.check_pause(*self.registers, CONFLICT)
+                self.assertFalse(path.exists())
+                path.write_bytes(b"damaged")
+                path.chmod(0o600)
+                with self.assertRaises((ValueError, sqlite3.Error)):
+                    store.check_pause(*self.registers, CONFLICT)
+                self.assertEqual(path.read_bytes(), b"damaged")
+                path.write_bytes(original)
+        with self.assertRaises(ValueError):
+            store.check_pause(*self.registers, dict(CONFLICT, revision=3))
+
+    def test_inspect_pins_and_locks(self):
+        read = observer_pause._read
+
+        def competing_writer(path):
+            for database in self.files:
+                self.assert_locked(database)
+            return read(path)
+
+        with patch.object(observer_pause, "_read", competing_writer):
+            self.assertEqual(store.check_pause(*self.registers, CONFLICT)["status"], "no-record")
+        backup = self.path.read_bytes()
+        store.advance(*self.registers, 2, ROOT, NEXT)
+        self.path.write_bytes(backup)
+        with self.assertRaises(ValueError):
+            store.check_pause(*self.registers, CONFLICT)
 
     def test_substitution(self):
         # Other valid reviewers of the same root are not this register's peer.

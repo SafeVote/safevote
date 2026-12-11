@@ -94,22 +94,31 @@ def create(path, pair, root):
     return row[1].hex()
 
 
+def _stored(db, expected, pair, root):
+    # Even when the row has changed, its original active form must match
+    # the independent pin. The caller checks the exact observed body.
+    rows = db.execute("SELECT id,substr(body,1,2049),substr(checksum,1,33) "
+                      "FROM observer_pause LIMIT 2").fetchall()
+    if len(rows) != 1 or rows[0][0] != 1 or not _digest(expected):
+        raise ValueError("invalid pause store")
+    _, body, checksum = rows[0]
+    if (not isinstance(body, bytes) or not isinstance(checksum, bytes) or len(body) > 2048
+            or hashlib.sha256(body).digest() != checksum):
+        raise ValueError("damaged pause authority")
+    state = json.loads(body)
+    nonce = state.get("nonce") if isinstance(state, dict) else None
+    active, pin = _row(pair, root, nonce)
+    if pin.hex() != expected:
+        raise ValueError("wrong pause authority")
+    return body, active, nonce
+
+
 @contextmanager
 def _locked(path, expected, pair, root, *, write):
     with locked_store(path, SCHEMA, write=write, exclusive=write) as db:
-        # Bound reads even when a damaged database violates its own constraints.
-        rows = db.execute("SELECT id,substr(body,1,2049),substr(checksum,1,33) "
-                          "FROM observer_pause LIMIT 2").fetchall()
-        if len(rows) != 1 or rows[0][0] != 1 or not _digest(expected):
-            raise ValueError("invalid pause store")
-        _, body, checksum = rows[0]
-        if (not isinstance(body, bytes) or not isinstance(checksum, bytes) or len(body) > 2048
-                or checksum.hex() != expected or hashlib.sha256(body).digest() != checksum):
+        body, active, nonce = _stored(db, expected, pair, root)
+        if body != active:
             raise ValueError("paused or mismatched authority")
-        state = json.loads(body)
-        nonce = state.get("nonce") if isinstance(state, dict) else None
-        if (body, checksum) != _row(pair, root, nonce):
-            raise ValueError("wrong pause authority")
         if not write and _read(_interlock(path)) != body:
             raise ValueError("paused or mismatched interlock")
         yield db, nonce
@@ -122,8 +131,7 @@ def active(path, expected, pair, root):
         yield
 
 
-def pause(path, expected, pair, root, report):
-    """Caller verifies signatures and predecessor under both register locks."""
+def _conflict(root, report):
     fields = {"revision", "previousSha256", "firstSha256", "secondSha256", "result"}
     if (not isinstance(report, dict) or set(report) != fields
             or report["result"] not in ("same-statement", "signed-disagreement")
@@ -132,6 +140,23 @@ def pause(path, expected, pair, root, report):
             or report["firstSha256"] == report["secondSha256"]
             or (report["revision"] == 2 and report["previousSha256"] != root)):
         raise ValueError("expected verified conflict")
+
+
+def check_pause(path, expected, pair, root, report):
+    """Read both records under the same lock a pause writer needs exclusively."""
+    _conflict(root, report)
+    with locked_store(path, SCHEMA, write=False) as db:
+        body, active, nonce = _stored(db, expected, pair, root)
+        stopped, _ = _row(pair, root, nonce, report)
+        interlock = _read(_interlock(path))
+        if body not in (active, stopped) or interlock not in (active, stopped):
+            raise ValueError("unexpected pause evidence")
+        return interlock == stopped, body == stopped
+
+
+def pause(path, expected, pair, root, report):
+    """Caller verifies signatures and predecessor under both register locks."""
+    _conflict(root, report)
     with _locked(path, expected, pair, root, write=True) as (db, nonce):
         stopped = _row(pair, root, nonce, report)
         _stop(_interlock(path), _row(pair, root, nonce)[0], stopped[0])

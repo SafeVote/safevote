@@ -281,14 +281,34 @@ command exits before its first database commit. It then commits the pause
 database, the reviewer’s register and the distributor’s register, in that
 order. Only then does it return the comparison report.
 
-If the reply is lost, **keep distribution suspended**. An interruption
-before the interlock is durable can leave all four files active. Repeat
-`pause` with the same signed evidence in the same order. If the interlock
-alone recorded the stop, this can finish the database writes. Once the
-pause database has committed, the command refuses another pause. Neither
-a refusal nor a successful register check clears an incident.
+If the reply is lost, **keep distribution suspended**. To inspect the
+surviving evidence, run the command above with `check-pause` in place of
+`pause`. Keep the two approvals in their original order and use the
+independently retained prior and pause ID. The check verifies both signed
+inputs again and reads the four files under lock. It issues no handout,
+makes no repair and accepts no output path.
 
-To check the four files without issuing a handout, supply the latest
+For example, this report says only the interlock holds the exact decision
+for revision 2.
+
+```json
+{"recordedBy":["interlock"],"revision":2,"status":"partial"}
+```
+
+| Status | What the reviewer found |
+| --- | --- |
+| `complete` | The interlock, pause database (`pause-store`), reviewer and distributor (`register`) all record this stop. |
+| `partial` | Only the files in `recordedBy` record it. A crash or a restore can leave this pattern. |
+| `no-record` | None records it. The command may have stopped before the first durable write, or all copies of the stop may have been lost. |
+
+A missing, damaged or mismatched file, differing register histories or a
+different recorded decision causes refusal without a report. **No result
+clears an incident.** If only the interlock recorded the stop, repeating
+`pause` with the same evidence in the same order can finish the database
+writes. Once the pause database has committed, it refuses another pause.
+
+To check whether both registers still match an approval and the pause
+records are active, use `check-register` with the latest
 signed approval, revision and digest retained independently by the reviewer.
 
 ```sh
