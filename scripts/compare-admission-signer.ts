@@ -55,11 +55,11 @@ export async function compareAdmissionSigner(
   state: CustodyState,
   history: Buffer,
   text: Buffer,
-): Promise<SignerComparison> {
+): Promise<{ check: SignerComparison; assembled?: Buffer }> {
   const { signer, winner } = state;
   match(signer);
   const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info) return "missing";
+  if (!info) return { check: "missing" };
   const file = stoppedSQLite(path);
   match(info.nlink === 1 && !(info.mode & 0o077));
   const keys = await enrolled(state.pins, opening);
@@ -73,8 +73,8 @@ export async function compareAdmissionSigner(
     db.close();
   }
   file.check();
-  if (saved === undefined) return "different";
-  if (!saved) return "matching"; // provisioned, no time or key operation
+  if (saved === undefined) return { check: "different" };
+  if (!saved) return { check: "matching" }; // provisioned, no time or key operation
   const { signedAt, signatures } = saved;
   const plan = await prepareCheckpointPorts({
     mode: "test",
@@ -83,13 +83,15 @@ export async function compareAdmissionSigner(
     intake: { signer: keys.intake, signedAt },
     witnesses: [{ signer: keys.witness, name: keys.name, signedAt }],
   });
-  if (saved.requestDigest !== admissionRequestDigest(scope, plan.digest)) return "different";
+  if (saved.requestDigest !== admissionRequestDigest(scope, plan.digest))
+    return { check: "different" };
   if (signatures.length === plan.length) {
     const note = await plan.finish(signatures);
-    if (winner && !winner.note.equals(note)) return "different";
-  } else {
-    for (const [index, signature] of signatures.entries()) await plan.verify(index, signature);
+    file.check();
+    if (winner && !winner.note.equals(note)) return { check: "different" };
+    return { check: "matching", assembled: note };
   }
+  for (const [index, signature] of signatures.entries()) await plan.verify(index, signature);
   file.check();
-  return saved.pending ? "unresolved" : "matching";
+  return { check: saved.pending ? "unresolved" : "matching" };
 }

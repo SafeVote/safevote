@@ -21,6 +21,8 @@ import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
+import { definitionLines } from "./definition-fixture.ts";
+import { item } from "./helpers.ts";
 import { draftFixture } from "./draft-fixture.ts";
 
 const { pin, code, evidence, changedEvidence, submission } = draftFixture();
@@ -34,7 +36,7 @@ const primary = "private #1.sqlite";
 const retained = "private #2.sqlite";
 const args = [definition, election, opening, primary, retained];
 const usage =
-  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL [--signer SIGNER]]\n" +
+  "Usage: node scripts/dev/compare-poll.ts DEFINITION ELECTION OPENING PRIMARY RETAINED [--reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]\n" +
   "Read-only comparison of stopped copies. Authority unknown. No restore.\n";
 const failed =
   "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.\n";
@@ -153,6 +155,58 @@ try {
       }) + "\n",
     );
   }
+  // An independent note can attest the journal request even if the
+  // primary is missing it. A different statement must never be adopted.
+  const witnessed = [...guarded.with(3, earlier), "--witness", "independent.note"];
+  const note = join(cwd, "independent.note");
+  writeFileSync(note, winner.note, { flag: "wx", mode: 0o600 });
+  const verified =
+    JSON.stringify({
+      ...matching,
+      pending: false,
+      reservation: {
+        primary: "missing",
+        checkpoint: "none",
+        winner: true,
+        fenced: true,
+        witness: "same",
+      },
+    }) + "\n";
+  check(witnessed, "", verified);
+  const file = join(cwd, "independent.sva");
+  const packet = [...guarded.with(3, earlier), "--witness-history", file];
+  writeFileSync(file, changedEvidence, { flag: "wx", mode: 0o600 });
+  check(packet, "", verified);
+  check([...packet, "--witness", note], usage);
+  check([...guarded, "--witness-history"], usage);
+  check([...args, "--witness-history", file], usage);
+  // The embedded note is still the exact authenticated winner. Reject the
+  // packet if another byte changed, even outside the framed definition.
+  const changed = Buffer.from(changedEvidence);
+  changed.writeUInt8(changed.readUInt8(changed.length - 1) ^ 1, changed.length - 1);
+  for (const bad of [
+    changed,
+    Buffer.concat([changedEvidence, Buffer.of(0)]),
+    evidence,
+    changedEvidence.subarray(0, 21),
+  ]) {
+    writeFileSync(file, bad);
+    check(packet, failed);
+  }
+  truncateSync(file, 16 * 1024 * 1024 + 1);
+  check(packet, failed);
+  check([...args, "--witness", note], usage);
+  check([...guarded, "--witness"], usage);
+  check([...guarded, "--witness", "absent"], failed);
+  // A valid note for the preceding size-12 checkpoint, under the same pins.
+  writeFileSync(note, item(definitionLines("tests/fixtures/amended-audit.txt"), 47));
+  check(witnessed, failed);
+  const alteredNote = Buffer.from(winner.note);
+  alteredNote[alteredNote.length - 2] = 0;
+  writeFileSync(note, alteredNote);
+  check(witnessed, failed);
+  truncateSync(note, 1024 * 1024 + 1);
+  check(witnessed, failed);
   compare(primaryPath, "exact");
   compare(earlier, "missing");
   const altered = join(cwd, "altered.sqlite");

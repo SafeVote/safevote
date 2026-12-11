@@ -246,6 +246,12 @@ If the journal records a signing step, you can also check a stopped copy of the 
 
 The new `reservation.signer` field reports `missing` for an absent file and `different` for a different checkpoint or signed request. A matching copy reports `unresolved` if a grant lacks a saved reply and `matching` otherwise. Matching only describes the reported step. For example, `provisioned` has no signatures yet. A malformed file, invalid signature or absent journal checkpoint stops the comparison without a report.
 
+If a custodian kept the complete signed checkpoint note separately, append `--witness NOTE` after `--reservation JOURNAL` and any `--signer SIGNER`. Supply the unmodified note bytes in a regular file up to 1 MiB. The rehearsal does not archive this extra copy automatically. Lean must confirm the exact pending ballot or credential change as one witnessed extension of the approved history. A bad signature or a note for another request stops the comparison.
+
+If the custodian saved the full [signed history](spec/admission-wire.md), keep that original file. Use `--witness-history HISTORY` in place of `--witness NOTE`. Supply the SVA1 packet for the checkpoint immediately after the pending request, up to 16 MiB. The comparison reads its embedded note and requires Lean to reconstruct every byte of the supplied history, including all voter and credential attachments. An earlier or later checkpoint cannot substitute for this one. The command leaves the file untouched and prints no note or ballot bytes.
+
+The `reservation.witness` field compares the verified note with the journal’s winner, or with a complete note reconstructed from a matching signer copy when the journal has no winner. It reports `same` or `different` for the original bytes. Different signatures can attest the same extension. If neither local note is available the field reads `verified`. A separately held note cannot settle an unresolved grant, establish when the host received a reply or replace a missing local record.
+
 Even an exact match cannot establish that the copies are current or that another writer has stopped. Keep signing paused and follow the [admission recovery rules](recovery.md#resume-an-admission-signature). The report still says `"authority":"unknown"`.
 
 ## Format 2 service roles

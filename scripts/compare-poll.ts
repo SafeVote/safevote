@@ -15,6 +15,28 @@ type ReadPrimary = (
   capture?: (copy: PendingCopy) => void,
 ) => Promise<PrimarySnapshot>;
 
+function field(packet: Buffer, offset: number) {
+  const start = offset + 4;
+  const end = start + packet.readUInt32BE(offset);
+  if (end > packet.length) throw Error("invalid-wire");
+  return packet.subarray(start, end);
+}
+
+// Locate a candidate only. SVA1 starts with the framed SVD1 after its
+// four header words. The fourth field after the five SVD1 header words is
+// the note. Lean must reconstruct the entire supplied packet byte for byte.
+function readWitness(path: string, fromHistory: boolean) {
+  const limit = 1024 * 1024;
+  if (!fromHistory) return { note: readBoundedFile(path, limit) };
+  const history = readBoundedFile(path, historyLimit);
+  const rules = field(history, 16);
+  let offset = 20;
+  for (let i = 0; i < 3; i++) offset += 4 + field(rules, offset).length;
+  const note = field(rules, offset);
+  if (!note.length || note.length > limit) throw Error("invalid-wire");
+  return { note, history };
+}
+
 function fail() {
   console.error(
     "Comparison failed. Check the pins, opening and stopped copies. Authority unknown.",
@@ -34,9 +56,13 @@ export async function comparePoll(
   const count = needsPath ? 5 : 4;
   const journal = args[count] === "--reservation" ? args[count + 1] : undefined;
   const signer = journal && args[count + 2] === "--signer" ? args[count + 3] : undefined;
+  const next = count + (journal ? 2 : 0) + (signer ? 2 : 0);
+  const fromHistory = args[next] === "--witness-history";
+  const witness =
+    journal && (args[next] === "--witness" || fromHistory) ? args[next + 1] : undefined;
   const pin = /^[0-9a-f]{64}$/;
   if (
-    args.length !== count + (journal ? 2 : 0) + (signer ? 2 : 0) ||
+    args.length !== next + (witness ? 2 : 0) ||
     !definition ||
     !pin.test(definition) ||
     !election ||
@@ -46,7 +72,11 @@ export async function comparePoll(
     (needsPath && !primary) ||
     !retained
   ) {
-    console.error("Usage: " + usage + " [--reservation JOURNAL [--signer SIGNER]]");
+    console.error(
+      "Usage: " +
+        usage +
+        " [--reservation JOURNAL [--signer SIGNER] [--witness NOTE | --witness-history HISTORY]]",
+    );
     console.error("Read-only comparison of stopped copies. Authority unknown. No restore.");
     process.exitCode = 1;
     return;
@@ -76,6 +106,7 @@ export async function comparePoll(
         current,
         copy,
         signer ? { path: signer, opening: initial } : undefined,
+        witness ? readWitness(witness, fromHistory) : undefined,
       );
       Object.assign(report, { reservation });
     }

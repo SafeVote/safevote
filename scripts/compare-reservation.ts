@@ -47,12 +47,14 @@ export async function compareReservation(
   primary: PrimarySnapshot,
   copy: PendingCopy,
   inspect?: { path: string; opening: Buffer },
+  evidence?: { note: Buffer; history?: Buffer },
 ): Promise<{
   primary: "missing" | "different" | "exact";
   checkpoint: (typeof checkpoints)[number] | "none";
   winner: boolean;
   fenced: boolean;
   signer?: SignerComparison;
+  witness?: "same" | "different" | "verified";
 }> {
   const file = stoppedSQLite(path);
   const info = lstatSync(file.file);
@@ -76,24 +78,24 @@ export async function compareReservation(
   // Check the independent journal's request, even when the primary has
   // lost or substituted its slot. Never submit the journal to the primary.
   const { payload, credential, position } = pending;
-  if (winner) {
-    const { note } = winner;
+  const witness = evidence?.note;
+  async function verifyNote(note: Buffer, packet?: Buffer) {
     const next = credential.length
       ? await checkReissue(pins, history, payload, credential, note)
       : await checkRecording(pins, history, payload, note);
-    match(
-      next.position === position &&
-        sameWinner(
-          winner,
-          witnessWinner(primary, note, {
-            size: position + 1,
-            root: next.root,
-            history: next.history,
-          }),
-        ),
-    );
+    match(next.position === position && (!packet || next.history.equals(packet)));
+    return witnessWinner(primary, note, {
+      size: position + 1,
+      root: next.root,
+      history: next.history,
+    });
   }
-  let result: SignerComparison | undefined;
+  const sameNote = witness && winner?.note.equals(witness);
+  if (winner)
+    match(
+      sameWinner(winner, await verifyNote(winner.note, sameNote ? evidence?.history : undefined)),
+    );
+  let result: Awaited<ReturnType<typeof compareAdmissionSigner>> | undefined;
   if (!winner || inspect) {
     const proposal = credential.length
       ? await proposeReissue(pins, history, payload, credential)
@@ -109,6 +111,10 @@ export async function compareReservation(
         proposal.checkpoint,
       );
   }
+  // A fresh signature can attest the same exact extension. Verify the
+  // external packet independently unless the identical winner already passed.
+  const local = winner?.note ?? result?.assembled;
+  if (witness && !sameNote) await verifyNote(witness, evidence?.history);
   const { slot } = copy;
   const checkpoint = signer ? checkpoints[signer.revision] : "none";
   match(checkpoint);
@@ -124,6 +130,7 @@ export async function compareReservation(
     checkpoint,
     winner: !!winner,
     fenced: state.fenced,
-    ...(result && { signer: result }),
+    ...(result && { signer: result.check }),
+    ...(witness && { witness: !local ? "verified" : local.equals(witness) ? "same" : "different" }),
   };
 }

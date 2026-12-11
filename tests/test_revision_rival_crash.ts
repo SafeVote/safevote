@@ -7,6 +7,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { prepareCheckpointPorts } from "../remote/format2/checkpoint-ports.ts";
 import type { Slot } from "../remote/format2/persistence.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
 import { checkRecording, verifyHead, type Pins } from "../remote/format2/recording.ts";
@@ -32,20 +33,54 @@ function stop(): never {
 }
 
 async function writer(folder: string, cut: Cut, backend: PollBackend) {
-  const { intake, witness, voting, canvass, signedAt, fields, opening, pins, initial, a, b, head } =
-    await guardedRivalFixture();
+  const {
+    intake,
+    witness,
+    voting,
+    canvass,
+    signedAt,
+    fields,
+    opening,
+    pins,
+    initial,
+    a,
+    b,
+    head,
+    right,
+  } = await guardedRivalFixture();
   writeFileSync(
     join(folder, "public.txt"),
     [intake.publicKey, witness.publicKey, voting, canvass, opening, ...fields]
       .map((bytes) => Buffer.from(bytes).toString("base64"))
       .join("\n"),
   );
+  const replies: Buffer[] = [];
+  const chosen = cut === "witness" ? b : a;
+  // Separate test custodian observes the two actual replies before the
+  // supervisor can save the second. Never call either key a second time.
+  const plan =
+    cut === "witness"
+      ? await prepareCheckpointPorts({
+          mode: "test",
+          origin: checkpointNames.origin,
+          text: right.checkpoint,
+          intake: { signer: intake, signedAt: signedAt + 1 },
+          witnesses: [{ signer: witness, name: checkpointNames.name, signedAt: signedAt + 1 }],
+        })
+      : undefined;
+  function keep(note: Uint8Array) {
+    writeFileSync(join(folder, "independent.note"), note, { mode: 0o600, flag: "wx" });
+  }
   function key(role: "intake" | "witness") {
     const owner = role === "intake" ? intake : witness;
     return {
       publicKey: owner.publicKey,
       async sign(message: Uint8Array) {
         const signature = await owner.sign(message);
+        if (plan) {
+          replies.push(Buffer.from(signature));
+          if (role === "witness") keep(await plan.finish(replies));
+        }
         // The grant is durable, the key ran, but the signer has no reply.
         writeSync(1, role + "\n");
         if (role === cut) stop();
@@ -76,11 +111,11 @@ async function writer(folder: string, cut: Cut, backend: PollBackend) {
     hash("sha256", canvass),
     { ...checkpointNames, intake: key("intake"), witness: key("witness"), now: () => signedAt + 1 },
   );
-  const chosen = cut === "witness" ? b : a;
   await poll.store.record(head, chosen.submission, async (text) => {
     const note = await poll.witness(text);
-    // Pass only a digest to the test observer. Recovery must find the
-    // original signatures in the supervisor's own journals.
+    keep(note);
+    // Only the stopped comparison sees this copy. Restart must still find
+    // the original signatures in the supervisor's own journals.
     writeSync(1, hash("sha256", note));
     stop();
   });
@@ -180,7 +215,12 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
   writeFileSync(opening, initial, { mode: 0o600, flag: "wx" });
   const signer = join(folder, `admission-${head.size}-signer.sqlite`);
   const original = readFileSync(signer);
-  function compare(path: string, expected: "unresolved" | "matching" | "different" | "missing") {
+  const independent = join(folder, "independent.sva");
+  function compare(
+    path: string,
+    expected: "unresolved" | "matching" | "different" | "missing",
+    packet = false,
+  ) {
     const report = spawnSync(
       process.execPath,
       [
@@ -194,6 +234,11 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
         join(folder, "reservation.sqlite"),
         "--signer",
         path,
+        ...(packet
+          ? ["--witness-history", independent]
+          : cut === "intake"
+            ? []
+            : ["--witness", join(folder, "independent.note")]),
       ],
       { encoding: "utf8", timeout: 30000 },
     );
@@ -220,6 +265,7 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
             winner: false,
             fenced: false,
             signer: expected,
+            ...(cut !== "intake" && { witness: expected === "matching" ? "same" : "verified" }),
           },
         }) +
           "\n",
@@ -227,10 +273,20 @@ async function restart(folder: string, cut: Cut, backend: Primary, trace: string
     );
   }
   compare(signer, cut === "assembled" ? "matching" : "unresolved");
+  if (cut === "witness") {
+    // A separate custodian can supply the complete signed history. Even
+    // an exact verified extension cannot settle the unsaved local reply.
+    const note = readFileSync(join(folder, "independent.note"));
+    const next = await checkRecording(pins, initial, chosen.submission, note);
+    writeFileSync(independent, next.history, { mode: 0o600, flag: "wx" });
+    compare(signer, "unresolved", true);
+    rmSync(independent);
+  }
   if (cut === "assembled") {
     compare(join(folder, "older.sqlite"), "different");
     compare(join(folder, "missing.sqlite"), "missing");
   }
+  if (cut !== "intake") rmSync(join(folder, "independent.note"));
   assert(original.equals(readFileSync(signer)));
   assert.deepEqual(snapshot(), prior);
   assert.deepEqual(prior.head, head);

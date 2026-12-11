@@ -21,9 +21,15 @@ import {
   createAdmissionSigner,
 } from "../remote/format2/admission-signer.ts";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
+import { signWithCheckpointPorts } from "../remote/format2/checkpoint-ports.ts";
 import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
 import { openPrefix } from "../remote/format2/prefix.ts";
-import { proposeReissue, verifyHead, type Reissued } from "../remote/format2/recording.ts";
+import {
+  checkReissue,
+  proposeReissue,
+  verifyHead,
+  type Reissued,
+} from "../remote/format2/recording.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { provisionTestElection, type CheckpointKeys } from "../remote/format2/setup.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
@@ -175,6 +181,7 @@ function compare(
   checkpoint: string,
   signer: "matching" | "different" | "refused" = "matching",
   fenced = false,
+  alternate?: "note" | "history",
 ) {
   const result = spawnSync(
     process.execPath,
@@ -190,6 +197,11 @@ function compare(
       join(folder, "reservation.sqlite"),
       "--signer",
       file,
+      ...(alternate === "history"
+        ? ["--witness-history", join(dir, "renewed.sva")]
+        : alternate
+          ? ["--witness", join(dir, "renewed.note")]
+          : []),
     ],
     { encoding: "utf8", timeout: 30000 },
   );
@@ -220,6 +232,7 @@ function compare(
           winner: checkpoint === "both-saved",
           fenced,
           signer,
+          ...(alternate && { witness: "different" }),
         },
       }) +
         "\n",
@@ -265,6 +278,26 @@ async function invalidIntake(folder: string, path: string) {
 }
 
 async function stopped() {
+  // Different signatures and a different time on exactly the same proposed
+  // extension. Prepare this independent control before starting the recorder.
+  const { checkpoint } = await proposeReissue(pins, history, reissue, replacement.credential);
+  const { origin, intake, witness, name } = checkpointKeys;
+  const renewed = await signWithCheckpointPorts({
+    mode: "test",
+    origin,
+    text: checkpoint,
+    intake: { signer: intake, signedAt: start + 7 },
+    witnesses: [{ signer: witness, name, signedAt: start + 7 }],
+  });
+  writeFileSync(join(dir, "renewed.note"), renewed, { flag: "wx", mode: 0o600 });
+  const issued = await checkReissue(
+    pins,
+    history,
+    reissue,
+    replacement.credential,
+    Buffer.from(renewed),
+  );
+  writeFileSync(join(dir, "renewed.sva"), issued.history, { flag: "wx", mode: 0o600 });
   for (const pause of [1, 2, "winner"] as const) {
     const folder = join(dir, "stopped-" + pause);
     const { keys, calls } = await instrument();
@@ -284,6 +317,8 @@ async function stopped() {
     const path = join(folder, `admission-${head.size}-signer.sqlite`);
     if (pause === "winner") {
       compare(folder, path, "both-saved", "matching", true);
+      compare(folder, path, "both-saved", "matching", true, "note");
+      compare(folder, path, "both-saved", "matching", true, "history");
       const changed = path + ".changed";
       copyFileSync(path, changed);
       const db = new DatabaseSync(changed);
