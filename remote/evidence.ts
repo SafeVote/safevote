@@ -1,16 +1,11 @@
-// Feed Lean and SHA-256 from the same open descriptor and the same chunks.
-// A private receipt is a separate stdin prefix, never an argv value or a part
-// of the public archive's fingerprint. No files are written by this module.
+// Stream a historical Format 1 record and optional private ticket to the reference verifier.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import type { ReceiptOutcome, RecountSummary } from "./recount.ts";
 
-/** Lean's summary of a complete Format 1 record from the reference verifier. */
-export type Recount = RecountSummary;
 const outcomes: readonly ReceiptOutcome[] = [
   "not-requested",
   "counted",
@@ -18,8 +13,6 @@ const outcomes: readonly ReceiptOutcome[] = [
   "outside-close",
   "slot-conflict",
 ];
-export type AuditedRecord = { sha256: string; result: Recount };
-export type ReceiptFile = { ticket: unknown; sha256: string };
 const exe = fileURLToPath(new URL("../.lake/build/bin/safevote-reference", import.meta.url));
 const hex = (s: unknown, n: number): s is string =>
   typeof s === "string" && s.length === n && /^[0-9a-f]+$/.test(s);
@@ -40,7 +33,7 @@ function answerOf(text: string): Answer {
   const { ok, error, result } = value;
   return { ok: Boolean(ok), error, result };
 }
-function isRecount(value: unknown): value is Recount {
+function isRecount(value: unknown): value is RecountSummary {
   if (!isRecord(value)) return false;
   const { check, electionPin, close, admissions, turnout, totals, receipt } = value;
   return (
@@ -98,30 +91,6 @@ async function unchanged(fd: FileHandle, before: FileIdentity): Promise<void> {
     throw Error("input-changed");
 }
 
-export async function readReceipt(file: string): Promise<ReceiptFile> {
-  const { fd, info } = await regularFile(file);
-  try {
-    if (info.size < 1 || info.size > 4096) throw Error("invalid-receipt");
-    const bytes = Buffer.alloc(Number(info.size));
-    let position = 0;
-    while (position < bytes.length) {
-      // Each read starts where the previous one ended.
-      const { bytesRead } = await fd.read(bytes, position, bytes.length - position, position);
-      if (!bytesRead) throw Error("input-changed");
-      position += bytesRead;
-    }
-    await unchanged(fd, info);
-    try {
-      const ticket: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-      return { ticket, sha256: createHash("sha256").update(bytes).digest("hex") };
-    } catch {
-      throw Error("invalid-receipt");
-    }
-  } finally {
-    await fd.close();
-  }
-}
-
 // Both a bad claimant signature and a bad receipt inside a cast row can yield
 // invalid-receipt. Test the external receipt in isolation only on that error.
 // It uses the already parsed, pinned header from this very same input stream.
@@ -154,7 +123,7 @@ export async function auditRecord(
   pin: string,
   file: string,
   ticket?: unknown,
-): Promise<AuditedRecord> {
+): Promise<RecountSummary> {
   validatePin(pin);
   const prefix = ticket === undefined ? undefined : ticketLine(pin, ticket);
   const { fd, info } = await regularFile(file);
@@ -174,7 +143,6 @@ export async function auditRecord(
       child.once("error", () => resolve(null));
       child.once("close", (status) => resolve(status));
     });
-    const hash = createHash("sha256");
     const header = prefix ? Buffer.allocUnsafe(1048576) : undefined;
     let used = 0,
       complete = false,
@@ -183,7 +151,6 @@ export async function auditRecord(
       if (prefix) yield prefix;
       while (position < Number(info.size)) {
         const bytes = Buffer.allocUnsafe(Math.min(65536, Number(info.size) - position));
-        // One ordered stream feeds Lean and the hash.
         const count = await fd.read(bytes, 0, bytes.length, position).then(
           (r) => r.bytesRead,
           () => 0,
@@ -194,7 +161,6 @@ export async function auditRecord(
         }
         const chunk = bytes.subarray(0, count);
         position += count;
-        hash.update(chunk);
         if (header && !complete) {
           const end = chunk.indexOf(10);
           used += chunk.copy(header, used, 0, end < 0 ? count : end);
@@ -203,8 +169,7 @@ export async function auditRecord(
         yield chunk;
       }
     }
-    // A verifier may reject an early row and close its input. Preserve Lean's
-    // reason in that case, but never return a fingerprint of a partial stream.
+    // A verifier may reject an early row and close its input. Preserve Lean's reason.
     const [sent, status] = await Promise.all([
       pipeline(source(), child.stdin).then(
         () => true,
@@ -238,7 +203,7 @@ export async function auditRecord(
       (result.receipt === "not-requested") !== (prefix === undefined)
     )
       throw Error("verifier-unavailable");
-    return { sha256: hash.digest("hex"), result };
+    return result;
   } finally {
     await fd.close();
   }

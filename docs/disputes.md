@@ -93,73 +93,17 @@ A structured report exits 0 even when neither copy verifies or the two verified 
 
 ## Which older dispute checks does Format 2 cover?
 
-| Question from the [Format 1 dispute tests](../tests/test_evidence.ts) | What Format 2 checks today |
+| Question from the historical [signed-ticket cases](../tests/test_box.ts) | What Format 2 checks today |
 | --- | --- |
 | Did this ballot count? Was it replaced? | The [receipt cases](../tests/format2-receipt-cases.ts) check both revisions against a signed tally, a canvass that counted neither, an unknown tracker, mismatched revisions and invalid records. The [disposition test](../tests/test_disposition.ts) also checks log positions. An excluded ballot alone gives no reason for its exclusion. |
 | Did the recorder accept a ballot at a particular position? | The [admission comparison](#compare-a-witnessed-admission-with-the-voting-close) authenticates a retained SVA1 and distinguishes a ballot outside the final voting close from a different entry at the same position. The [recording and extension checks](../tests/test_recorded.ts) verify continuity between two recording histories. |
 | Can two verified records disagree despite equal totals? | The [agreement tests](../tests/test_tally.ts) detect a different voting close with the same totals, a different canvass, and reordered count rows. Renewed witness signatures can agree on the same history. A damaged second record fails verification before it can establish a conflict. |
 | Can I identify the exact file or share a private incident report? | The [admission report](#read-the-report) can include hashes of both verified packets for a private reviewer. The [poll archive test](../tests/test_poll_archive.ts) separately checks an exact final record against a retained summary. |
 
-The [two-source comparison](#check-final-copies-from-two-sources) retains a verified contradiction alongside a second source’s invalid or unavailable status. Preserve the signed originals and the source notes for any subsequent incident review.
-
-Keep the [two-history privacy test](private-replacement.md#what-the-current-public-record-reveals) until the corresponding Format 2 scenario is covered. A public handle still links revisions. The old test also distinguishes what a receipt holder, an issuer, a backup holder and a person watching the screen can learn. Its backup result depends on the Format 1 key file.
+The [two-source comparison](#check-final-copies-from-two-sources) preserves a verified contradiction alongside an invalid or unavailable second copy. For incident review, retain the signed originals, election notice, source notes, verifier version and time of the check. Share them through a confidential channel with an independent reviewer who can repeat the check.
 
 ## Historical Format 1 tickets
 
-Use this section only if you have a signed `sv-box-1` ticket and a newline-delimited final record. These older tickets carry a signature confirming that the ballot was accepted. The commands and exit codes below apply only to Format 1.
+Each `sv-box-1` intake ticket carried an intake signature over its election, position, time and tracker. The [reference recount cases](../tests/test_box.ts) check those tickets against the historical record and distinguish a later revision, a position beyond close and a conflicting slot. The [signature and privacy cases](../tests/test_evidence.ts) check a forged claimant ticket separately from a forged signature inside the record. They also preserve what could be learned from signed intake times, an encrypted Format 1 backup and watching a voter mark a replacement. [Privacy experiment](private-replacement.md#what-the-current-public-record-reveals)
 
-If you never received a signed ticket, keep any pending return on the original device. Ask the election team to check its status privately. A screenshot or timeout alone cannot show that an accepted ballot was left out.
-
-### Run a check
-
-Get the software independently. Find the election fingerprint on the election notice and confirm it through a separate trusted channel. The fingerprint has 64 lowercase hexadecimal characters.
-
-Run `make reference-cli` from the repository root. You can then work offline with Node. Use a private directory and neutral filenames because paths can appear in shell history or process listings.
-
-Enter the fingerprint when `read` waits for input. Run the first check for one complete record. Use the second if you also have a copy from an independent archive.
-
-```sh
-read -r PIN
-node scripts/check-evidence.ts "$PIN" private/receipt.json private/first.ndjson
-node scripts/check-evidence.ts "$PIN" private/receipt.json private/first.ndjson private/second.ndjson
-```
-
-To try both outcomes, run these commands with the sample fingerprint. The first receipt should give `counted` and the second `superseded`. Use this fingerprint only for the exercise.
-
-```sh
-SAMPLE=examples/box-1
-PIN=$(cat "$SAMPLE/fingerprint.txt")
-node scripts/check-evidence.ts "$PIN" "$SAMPLE/counted.json" "$SAMPLE/record.ndjson"
-node scripts/check-evidence.ts "$PIN" "$SAMPLE/superseded.json" "$SAMPLE/record.ndjson"
-```
-
-### Interpret the finding
-
-The report lists the records in input order. A verified entry has a file SHA-256, a witnessed close digest and a receipt status. The close commits to the history of signed admissions. Different final files can authenticate the same history, for example when different pairs of guardians provide valid proofs.
-
-| Finding | Exit | What to do |
-| --- | --- | --- |
-| `counted` | 0 | The receipt matches a ballot included in the verified tally. Keep it until review ends. |
-| `superseded` | 0 | A later signed return under the same voting key counted. Check your newer receipt. If you did not replace your ballot, report an unexpected replacement privately. |
-| `outside-close` | 2 | The signed receipt names a position beyond the last admission in a verified record. Preserve both artifacts and escalate. |
-| `slot-conflict` | 2 | A different signed admission occupies the position on the receipt. Preserve both artifacts and escalate. |
-| `conflicting-witnessed-closes` | 2 | Two complete records verify against the same fingerprint but have different witnessed histories. Escalate even if the receipt counted in both or the totals agree. |
-| `invalid-pin`, `invalid-receipt`, `invalid-arguments` | 1 | Check the election notice, input order and original signed receipt. A wrong election can cause this failure. |
-| `incomplete-record`, `invalid-record` | 1 | Request a complete, unmodified copy and retain the failed copy separately. A failed recount alone does not establish omission. An `invalid-record-receipt` reason concerns a signature inside the record. |
-| `input-unavailable`, `input-changed`, `verifier-unavailable` | 1 | Check read access, obtain a stable local copy or restore the trusted verifier. No conclusion follows from a tool failure. |
-
-A verified contradiction takes priority over an unreadable second file. Otherwise, an invalid or incomplete comparison prevents an overall success. Inspect each entry. A `superseded` result establishes use of the key, without establishing who used it. A conflict establishes inconsistent signed statements, without identifying the responsible party. The tool cannot select a winning history, change the count, establish voter intent or resolve an incident.
-
-### Preserve evidence without identifying a voter
-
-1. Preserve the exact original receipt, each complete record, the authenticated election notice and the source and acquisition time of each copy. Avoid opening and resaving the files in an editor. Keep restricted originals read-only and work on separate copies. Record the verifier version and the time of the check.
-2. Compare the record SHA-256s with independently retained copies. A matching digest identifies identical bytes. It cannot authenticate the source. If a copy fails verification, preserve it unchanged even though the checker withholds its verified fingerprint.
-3. Keep the report and case log private. The standard report omits filenames, tracker, position, timestamps, signatures, keys, ballot selections and totals. If an authorized custodian needs a receipt file fingerprint, place `--private-receipt-hash` before the pin. It adds the SHA-256 of the original receipt file after at least one successful recount. **Keep that digest restricted.** An observer could hash published tickets and find a match. Even a status alone may identify someone in a small group.
-4. Use an independently authenticated, confidential incident channel. Give an authorized reviewer the original signed evidence if needed. Never publish a voter’s receipt, forward a signing key, share a recovery file or submit choices to a help desk. Record who received each copy, when and how, separately from the public tally.
-5. Have an independent reviewer rerun the checks from the preserved copies. Ask the responsible operators to retain their witness state, archived versions and intake evidence before investigating any discrepancy. Preserve both branches if two closes conflict. No automatic remedy or public allegation follows from this report.
-
-### Technical boundary
-
-The [streaming helper](../remote/evidence.ts) reads the private receipt once with a 4 KiB input limit. It sends a canonical ticket as the first line of the Lean `recount-with-receipt` stdin stream. The ticket stays outside the file digest, public history and process arguments. The checker feeds the exact subsequent archive chunks to SHA-256 and Lean from one open file, checks for source changes and emits a fingerprint only after successful consumption and verification. It holds a bounded header and transfer buffers. The [Lean recount](../SafeVote/Box/Recount.lean) maintains the public roll and latest ballot per participating key as described in the [wire format](box-wire.md). The tool writes no evidence files and makes no network requests.
-
-Run `node tests/test_evidence.ts` after building. The [synthetic test](../tests/test_evidence.ts) forks a local rehearsal before close, including its test signing state. It demonstrates two valid conflicting closes with identical totals and the same counted receipt, valid alternative proofs for a single close, a signed omission, a conflicting slot, forged signatures and incomplete records.
+A current Format 2 receipt JSON supplies a tracker and revision for the [offline receipt checker](#check-a-format-2-receipt). To establish that a ballot occupied a particular position before close, use the separately retained [witnessed admission](#compare-a-witnessed-admission-with-the-voting-close). Its signed history supplies that evidence.

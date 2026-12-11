@@ -83,7 +83,7 @@ try {
   );
   const result = await tally(pin, sealed, final, factors);
   assert.deepEqual(result.totals, [0, 0, 0]);
-  assert.deepEqual((await auditRecord(pin, final)).result, result);
+  assert.deepEqual(await auditRecord(pin, final), result);
   assert.deepEqual(publish(intake, final), result);
   // Replay the published copy after removing the proposed file. Split the
   // record across the one-MiB boundary to exercise the streaming adapter.
@@ -98,7 +98,7 @@ try {
 
   unlinkSync(join(intake, "box.sqlite"));
   await assert.rejects(openIntake(intake), /missing-database/);
-  assert.deepEqual((await auditRecord(pin, published)).result, result);
+  assert.deepEqual(await auditRecord(pin, published), result);
   console.log(
     "Separate operator files, pinned delivery, offline publication, >1 MiB replay and database-loss refusal passed.",
   );

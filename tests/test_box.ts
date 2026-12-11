@@ -304,7 +304,7 @@ async function exercise(): Promise<void> {
     [r2, "counted"],
     [r3, "counted"],
   ] as const) {
-    const { result } = await auditRecord(pin, final, r);
+    const result = await auditRecord(pin, final, r);
     assert.equal(result.receipt, status);
     assert.deepEqual(streamTicket(JSON.stringify(r) + "\n" + record)["result"], result);
     assert.deepEqual(await streamed(pin, record, r), result);
@@ -323,7 +323,7 @@ async function exercise(): Promise<void> {
       fake,
       signature(intakeKey, await B.message(e, position, t, fake)),
     ];
-    assert.equal((await auditRecord(pin, final, signed)).result.receipt, status);
+    assert.equal((await auditRecord(pin, final, signed)).receipt, status);
     assert.equal((await streamed(pin, record, signed)).receipt, status);
   }
   await assert.rejects(
