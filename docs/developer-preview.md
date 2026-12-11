@@ -29,6 +29,14 @@ For the [two-account poll](organizer.md), run `make run-election`. The registrar
 - **Evidence.** The [assurance notes](assurance.md#signed-integer-tallies) distinguish Lean proofs from tests of the compiled verifier, browser and storage adapters. Native and browser replay share the Lean implementation. Agreement can miss an error common to both.
 - **Limits.** The rehearsal runs several roles under one operator. It cannot establish a voter’s eligibility, independent witness oversight, device integrity or protection from coercion. SafeVote has had no independent security review or approval for binding elections. Read the [trust assumptions](spec/13-trust.md), [open work](open-work.md) and [reporting policy](../SECURITY.md).
 
+## Last clean checkout rehearsal
+
+On 11 December 2026, a clean checkout of `584c8b8f` on macOS arm64 built the browser pages with networking disabled. The machine already had Lean 4.36.0, Node 24.24.0, the pinned Wasm inputs and a populated npm cache. The run covered `make web`, `make served-test` and `make verify`. `make dev`, `make run-election` and [`make review-election`](organizer.md) served their pages locally and released their ports after shutdown.
+
+In Brave 158, the [one-voter test](../tests/test_dev.ts) saved both receipts, confirmed the replacement and rejected a changed record. In the [supervised SQLite poll](../tests/test_poll.ts), the registrar and operator completed voting. The dashboard, native recount and offline checker agreed on **0 Yes, 2 No**. Both counted ballots and the excluded original had matching receipts. After shutdown, recovery reproduced the same signed record byte for byte.
+
+Repeat the walkthrough on the exact release candidate, including a fresh dependency install on a separate host.
+
 ## Before tagging
 
 These are checks for the proposed release. Record the outcome for the exact candidate.
