@@ -12,6 +12,7 @@ import type {
   Transaction,
 } from "./persistence.ts";
 import {
+  activeHead,
   isSchedulePayload,
   checkSchedule,
   type ActiveSchedule,
@@ -323,7 +324,11 @@ export interface CustodyDispatch {
   release(head: Snapshot): void;
 }
 
-export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDispatch {
+export function custodyDispatch(
+  pins: Pins,
+  binding: CustodyBinding,
+  installed?: ActiveSchedule,
+): CustodyDispatch {
   const id = bindingId(binding);
   const { writer, authority } = binding;
   const bound = { writer, authority };
@@ -406,7 +411,12 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
       return Buffer.from(head.history);
     }, retain);
     if (typeof before === "string") throw Error(before);
-    const { size, root, window } = await verifiedWindowHead(pins, before);
+    // The active interval came from the locked primary installation. Authenticate
+    // the freeze head against it, then require both durable clocks at its cutoff
+    // before every change to the independent intent or either frozen marker.
+    const { size, root, window } = installed
+      ? { ...(await activeHead(pins, installed, before)), window: installed }
+      : await verifiedWindowHead(pins, before);
     if (!same(expected, { size, root })) throw Error("damaged-history");
     const checked = { size, root, history: before };
 

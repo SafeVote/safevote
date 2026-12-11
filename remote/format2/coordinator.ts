@@ -137,7 +137,7 @@ export function recordingStore(
   installed?: ActiveSchedule,
 ): RecordingStore {
   const pins = { ...trusted };
-  const dispatch = custody === undefined ? undefined : custodyDispatch(pins, custody);
+  const dispatch = custody === undefined ? undefined : custodyDispatch(pins, custody, installed);
   return openView(pins, db, scheduled, undefined, dispatch, undefined, undefined, installed);
 }
 

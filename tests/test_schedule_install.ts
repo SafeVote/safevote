@@ -16,6 +16,7 @@ import {
 } from "../remote/format2/store.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-custody.ts";
+import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openPrefix, type PrefixStore } from "../remote/format2/prefix.ts";
 import {
   frame,
@@ -115,6 +116,7 @@ let recover = (
 ) => recoverSQLiteAcknowledgment(join(folder, "record.sqlite"), pins, binding, prefix, prior);
 let loseWinner = false;
 let loseAck = false;
+let interruptFreeze = false;
 let finish = async () => {};
 if (process.argv[2]) {
   const { install, connect } = await import("../deploy/postgres/transfer-fixture.ts");
@@ -171,6 +173,10 @@ async function open(initial?: Buffer) {
   const journal = await openPrefix(join(folder, "prefix.sqlite"), pins, initial);
   const prefix = {
     ...journal,
+    async freeze(expected: Parameters<PrefixStore["freeze"]>[0]) {
+      if (interruptFreeze) throw Error("retained-freeze-offline");
+      await journal.freeze(expected);
+    },
     async retain(history: Buffer) {
       if (interruptRetention) throw Error("retention-interrupted");
       return journal.retain(history);
@@ -249,6 +255,11 @@ try {
       message: "stale-head",
     });
     await assert.rejects(poll.store.head(), { message: "class.unsupported" });
+    await assert.rejects(poll.store.freeze({ size: result.position + 1, root: result.root }), {
+      message: "class.unsupported",
+    });
+    assert.equal(poll.authority.snapshot().freeze, "open");
+    assert.equal((await poll.prefix.state()).frozen, false);
     assert.equal(poll.authority.snapshot().serial, serial);
     assert.deepEqual(calls, [origin, name]);
     const marker = { size: 9, digest: hash("sha256", after) };
@@ -326,6 +337,9 @@ try {
   try {
     const latest = await poll.store.head();
     assert.deepEqual(latest.history, item(prefixes, 2));
+    await assert.rejects(poll.store.freeze(latest), { message: "still-open" });
+    assert.equal(poll.authority.snapshot().freeze, "open");
+    assert.equal((await poll.prefix.state()).frozen, false);
     await setTime(250);
     await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
       message: "outside-window",
@@ -334,12 +348,44 @@ try {
     await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
       message: "outside-window",
     });
+    await setTime(250);
+    await assert.rejects(poll.store.freeze({ ...latest, root: "00".repeat(32) }), {
+      message: "stale-head",
+    });
+    interruptFreeze = true;
+    await assert.rejects(poll.store.freeze(latest), { message: "retained-freeze-offline" });
+    assert.equal(poll.authority.snapshot().freeze, "intent");
+    assert.equal((await poll.store.state()).frozen, true);
+    assert.equal((await poll.prefix.state()).frozen, false);
+    poll.close();
+    poll = await open();
+    interruptFreeze = false;
+    await setTime(249);
+    await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
+      message: "recording-frozen",
+    });
+    const frozen = await poll.store.freeze(latest);
+    assert.deepEqual(frozen.history, latest.history);
+    assert.equal((await poll.prefix.state()).frozen, true);
+    assert.equal(poll.authority.snapshot().freeze, "frozen");
+    poll.close();
+    poll = await open();
+    assert.deepEqual((await poll.store.freeze(latest)).history, latest.history);
+    assert.equal((await poll.store.state()).frozen, true);
+    assert(poll.store.bindClose);
+    const ledger = openSqliteCloseCustody(join(folder, "close.sqlite"), pins, poll.authority, true);
+    try {
+      await assert.rejects(poll.store.bindClose(latest, ledger), { message: "class.unsupported" });
+      assert.equal(poll.authority.closeBinding(), null);
+    } finally {
+      ledger.close();
+    }
     assert.deepEqual(calls, [origin, name, origin, name]);
   } finally {
     poll.close();
   }
   console.log(
-    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and refused 250 and clock rollback after reopening.",
+    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and recovered the exact guarded freeze across the retained-marker outage at cutoff.",
   );
 } finally {
   await finish();
