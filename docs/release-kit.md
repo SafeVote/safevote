@@ -10,7 +10,7 @@ Run every command from the root of an **independently trusted checkout** contain
 
 - Both machines need Python 3.9 or later and Git. Collection also uses curl and HTTPS access to the upstream repositories and package registries.
 - The builder needs a shell, Make, Python 3, Git, tar with gzip support, standard system utilities and native development headers. On macOS it also needs the selected Apple SDK, Swift compiler and code signing tools. The builder uses the kit’s Node, npm, Lean and Lake directly. It needs no installed Elan toolchain or zstd command.
-- The optional Veil check compiles the cvc5 C++17 interface. It needs a system Clang with libc++ headers. On macOS select the developer tools and SDK. On Linux install Clang, the libc++ development headers and `unzip`. The runner exposes only `lean`, `lake` and `leanc` from the pinned model toolchain on its search path so the direct `clang` call reaches the host compiler.
+- The optional Veil check compiles the cvc5 C++17 interface. By default it uses a system Clang with libc++ headers. On macOS select the developer tools and SDK. On Linux install Clang, the libc++ development headers and `unzip`. The retained-header option below also supplies the compiler for this step on macOS arm64.
 - Signature approval requires OpenSSH `ssh-keygen` with `-Y sign` and `-Y verify`. Builder attestations also use `-Y check-novalidate` and `-O print-pubkey`. Digest verification alone needs no signing key.
 - Allow space for compressed inputs, unpacked compilers, two Git source snapshots and build outputs. A comparison keeps two complete working trees. Use private, writable storage that permits running the extracted tools.
 
@@ -35,6 +35,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
 | `veil/` (optional) | One self-contained Git pack for each of the 12 Veil dependencies and their reviewed origins and commits |
 | `veil-downloads/` (with Veil) | Host cvc5 and Zipperposition archives and the Zipperposition notice |
+| `veil-cvc5-sdk/` (optional, private macOS arm64 kit) | Pinned SDK headers for compiling the lean-cvc5 interface |
 | `widgets/` (with Veil) | The Veil and ProofWidgets npm inventories and 436 distinct tarballs |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Lean and Lean VIR Git packs, archives for the host WASI SDK, shared WASI sysroot and HACL* source, and an inventory of the pins |
@@ -79,6 +80,23 @@ python3 -IB scripts/release-kit.py create "$KIT"
 Use a fresh kit directory. The [collector](../scripts/kit_veil.py) requires all 12 clean checkouts at the pinned revisions and never fetches missing repositories. Each pack includes one commit and its tracked tree. The original Git configuration, history and ignored build products stay behind. Without the variable, collection skips the packs.
 
 For a kit with `veil/`, offline verification reconstructs every checkout and checks the Git objects. Each build restores a fresh `veil/` beside `source/` with the reviewed HTTPS origins, the three workspace files and the Quint Lean library from the verified npm archive. The builder needs no original package cache. Keep the approved inventory digest to detect removal of the optional directory.
+
+On macOS arm64, an operator with authorized access to Xcode 27.2 (27B52) can also retain the macOS 27.2 SDK headers (SDK build 26B118) before running `create`:
+
+```sh
+export SAFEVOTE_KIT_CVC5_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+```
+
+The collector packages `SDKSettings.json` and regular files from `usr/include`, including libc++ and in-tree header aliases. It checks the [reviewed archive digest](../scripts/kit_cvc5_sdk.sha256). Keep this private component in the operator’s authorized kit and follow the Apple SDK license for any copying or transfer. A mismatched SDK stops collection. For this profile, the Veil runner invokes Clang from the pinned Lean 4.35.0 archive, disables default include paths, and targets macOS 14 using the retained headers. It compiles the Lean binding against the separately pinned cvc5 1.3.2 static release. The upstream solver library itself is supplied in that ZIP.
+
+To exercise just this path from a kit with the header archive, run the following in a network-isolated environment. It restores fresh tools and sources, builds the upstream `ffi.o` target, checks the compiler’s dependency list for unexpected host paths, runs the upstream test library, and prints the object digest. The host supplies Python, Git and tar with gzip support.
+
+```sh
+/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+  python3 -IB tests/replay_kit_cvc5.py "$KIT" --digest "$DIGEST"
+```
+
+Two clean macOS arm64 runs on one host, in different directories with the network disabled, built the same `ffi.o` (SHA-256 `36d6488b4b036409ef11f7ad74d8f0fc12511fc190c23907402ce36966e05a36`) and compiled the upstream solver tests. The compiler reported 846 input paths, including 812 from the restored SDK. This covers compilation of the binding on this host. Linux headers, upstream solver source reproduction and bootstrapping tar and gzip remain separate.
 
 The optional profile installs [Lean 4.35.0](../scripts/kit_veil_lean.sha256) in `toolchain/veil-lean` and keeps `toolchain/lean` on the SafeVote version. If you set `SAFEVOTE_KIT_DOWNLOADS`, include that second compiler archive and the two [native downloads](../scripts/kit_veil_downloads.sha256) for your host. Lake uses a [local adapter](../scripts/kit_veil_downloads.py) that accepts just the two pinned requests and verifies the saved bytes. Both Zipperposition archives contain x86-64 executables. Extracting the archive on ARM does not establish that the solver runs there. Review the [redistribution notes](../third_party/README.md) before sharing a kit.
 

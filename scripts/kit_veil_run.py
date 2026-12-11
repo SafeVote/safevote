@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import subprocess
 
+import kit_cvc5_sdk
+
 
 def _digest(workspace, names):
     # Quint 0.35.0 dist/src/veil.js hashes each relative name then its bytes.
@@ -72,11 +74,12 @@ def run(source: Path, kit: Path, work: Path, env: dict[str, str], *, full: bool 
         raise ValueError("Veil bootstrap did not install Elan")
     # cvc5 invokes clang by name with -stdlib=libc++. Lean's bundled clang
     # lacks the host C++ headers. Expose only the pinned Lean entry points
-    # here so that the FFI build finds the system clang and its headers.
+    # here. The optional SDK lane adds a pinned clang wrapper for the FFI.
     commands = home / "lean-bin"
     commands.mkdir(mode=0o700)
     for name in ("lean", "lake", "leanc"):
         (commands / name).symlink_to(lean / name)
+    kit_cvc5_sdk.prepare(source, kit, work, commands)
     child["PATH"] = os.pathsep.join([str(curl.parent), str(commands), str(node),
                                      str(elan / "bin"), child["PATH"]])
     subprocess.run([node / "node", quint / "cli.js", "veil", "install"],
