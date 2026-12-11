@@ -45,6 +45,7 @@ import SafeVote.Format2.RecordedResponse
 import SafeVote.Format2.ReviewContinuity
 import SafeVote.Format2.RecordingPrefix
 import SafeVote.Format2.FinalResponse
+import SafeVote.Format2.ReviewedTotal
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete
