@@ -1,7 +1,14 @@
 // Opt-in rehearsal only. Custody is a separate commit domain. Never infer
 // a missing reservation or acknowledgement from the other database.
 import type { PrefixStore } from "./prefix.ts";
-import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
+import type {
+  CloseBinding,
+  Persistence,
+  RetainClock,
+  Slot,
+  Snapshot,
+  Transaction,
+} from "./persistence.ts";
 import {
   verifyAdmissionPrefix,
   verifiedWindowHead,
@@ -29,6 +36,8 @@ export interface CustodyBinding {
   authority: {
     readonly id: string;
     snapshot(): CustodyState;
+    closeBinding?(): { binding: CloseBinding; acknowledged: boolean } | null;
+    bindClose?(binding: CloseBinding, acknowledged: boolean): void;
     change(prior: CustodyState, action: CustodyAction): CustodyState;
   };
 }
@@ -109,6 +118,7 @@ export async function checkCustodyStartup(
 }
 
 export interface CustodyDispatch {
+  readonly binding: CustodyBinding;
   protect(db: Persistence, clockReady: boolean): Persistence;
   inspect(db: Persistence, prefix?: PrefixStore): Promise<{ row: Snapshot; frozen: boolean }>;
   freeze(
@@ -317,5 +327,5 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     }
     release(latest);
   }
-  return { protect, inspect, freeze, signing, replay, release };
+  return { binding: bound, protect, inspect, freeze, signing, replay, release };
 }

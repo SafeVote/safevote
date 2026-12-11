@@ -6,10 +6,12 @@ import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { statement } from "../sqlite.ts";
+import type { CloseBinding } from "./persistence.ts";
 import type { Head, Pins } from "./recording.ts";
 import {
   advanceCustody,
   copyCustody,
+  guardFreeze,
   initialCustody,
   sameCustody,
   type CustodyAction,
@@ -20,6 +22,8 @@ export interface SQLiteCustody {
   readonly id: string;
   snapshot(): CustodyState;
   change(prior: CustodyState, action: CustodyAction): CustodyState;
+  closeBinding(): { binding: CloseBinding; acknowledged: boolean } | null;
+  bindClose(binding: CloseBinding, acknowledged: boolean): void;
   close(): void;
 }
 
@@ -32,11 +36,13 @@ const schema = `
     serial INTEGER NOT NULL, fenced INTEGER NOT NULL CHECK(fenced IN (0,1)),
     freeze TEXT NOT NULL CHECK(freeze IN ('open','intent','frozen')),
     size INTEGER NOT NULL, root TEXT NOT NULL, retired TEXT NOT NULL,
-    position INTEGER, payload BLOB, credential BLOB, checksum TEXT NOT NULL,
+    position INTEGER, payload BLOB, credential BLOB,
+    close_id TEXT, close_history TEXT, close_ack INTEGER CHECK(close_ack IN (0,1)),
+    checksum TEXT NOT NULL,
     CHECK ((position IS NULL) = (payload IS NULL) AND (position IS NULL) = (credential IS NULL))
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=3`;
+  PRAGMA user_version=4`;
 
 interface Row extends Head {
   authority_id: string;
@@ -50,10 +56,24 @@ interface Row extends Head {
   position: number | null;
   payload: Uint8Array | null;
   credential: Uint8Array | null;
+  close_id: string | null;
+  close_history: string | null;
+  close_ack: number | null;
   checksum: string;
 }
 
-function values(s: CustodyState, id: string) {
+// The existing row already binds the reservation ID, both pins and the
+// immutable frozen head. Pin the original close journal and exact SVA1 here.
+interface ClosePin {
+  id: string;
+  historyDigest: string;
+  acknowledged: boolean;
+}
+function digest(input: unknown): input is string {
+  return typeof input === "string" && /^[0-9a-f]{64}$/.test(input);
+}
+
+function values(s: CustodyState, id: string, pin: ClosePin | null) {
   const fields = [
     s.pins.definition,
     s.pins.election,
@@ -66,7 +86,7 @@ function values(s: CustodyState, id: string) {
     JSON.stringify(s.retired),
     s.pending?.position ?? null,
   ];
-  const hash = createHash("sha256").update("SVRC3\0").update(id).update(JSON.stringify(fields));
+  const hash = createHash("sha256").update("SVRC4\0").update(id).update(JSON.stringify(fields));
   if (s.pending) {
     const { payload, credential } = s.pending;
     hash
@@ -74,14 +94,27 @@ function values(s: CustodyState, id: string) {
       .update(payload)
       .update(credential);
   }
-  const checksum = hash.digest("hex");
+  const close = [
+    pin?.id ?? null,
+    pin?.historyDigest ?? null,
+    pin ? Number(pin.acknowledged) : null,
+  ];
+  const base = hash.copy().digest("hex");
+  const checksum = hash.update(JSON.stringify(close)).digest("hex");
   return {
-    args: [...fields, s.pending?.payload ?? null, s.pending?.credential ?? null, checksum],
+    args: [
+      ...fields,
+      s.pending?.payload ?? null,
+      s.pending?.credential ?? null,
+      ...close,
+      checksum,
+    ],
     checksum,
+    base,
   };
 }
 
-function decode(row: Row): CustodyState {
+function decode(row: Row) {
   let retired: unknown;
   try {
     retired = JSON.parse(row.retired);
@@ -114,8 +147,20 @@ function decode(row: Row): CustodyState {
     head: { size: row.size, root: row.root },
     pending,
   });
-  if (values(state, row.authority_id).checksum !== row.checksum) throw Error("invalid-custody");
-  return state;
+  let pin: ClosePin | null = null;
+  if (row.close_id !== null || row.close_history !== null || row.close_ack !== null) {
+    if (
+      state.freeze !== "frozen" ||
+      !digest(row.close_id) ||
+      !digest(row.close_history) ||
+      (row.close_ack !== 0 && row.close_ack !== 1)
+    )
+      throw Error("invalid-custody");
+    pin = { id: row.close_id, historyDigest: row.close_history, acknowledged: row.close_ack === 1 };
+  }
+  const { checksum, base } = values(state, row.authority_id, pin);
+  if (checksum !== row.checksum) throw Error("invalid-custody");
+  return { state, pin, checksum, base };
 }
 
 /** Creation is explicit and exclusive. Reopening never seeds a missing file. */
@@ -155,7 +200,7 @@ export function openSqliteCustody(
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
     const columns =
-      "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,checksum";
+      "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,close_id,close_history,close_ack,checksum";
     const params = columns
       .split(",")
       .map(() => "?")
@@ -165,31 +210,37 @@ export function openSqliteCustody(
       db.exec("BEGIN IMMEDIATE;" + schema);
       db.prepare(`INSERT INTO custody (id,authority_id,${columns}) VALUES(1,?,${params})`).run(
         created,
-        ...values(seed, created).args,
+        ...values(seed, created, null).args,
       );
       db.exec("COMMIT");
     }
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
-    // Earlier journals did not bind freeze state. They cannot attest to an
-    // open election, even when the stored head and writer still match.
+    // Earlier schemas cannot establish whether a close ledger was already chosen.
+    const layout = statement<{ names: string }>(
+      db,
+      `SELECT group_concat(name, ',' ORDER BY cid) AS names FROM pragma_table_info('custody')
+      WHERE (name <> 'freeze' OR (type='TEXT' AND "notnull"=1))
+        AND (name NOT IN ('close_id','close_history') OR type='TEXT')
+        AND (name <> 'close_ack' OR type='INTEGER')`,
+    );
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 3)
+      if (
+        app.get()?.application_id !== application ||
+        version.get()?.user_version !== 4 ||
+        layout.get()?.names !== "id,authority_id," + columns
+      )
         throw Error("invalid-custody");
     }
     checkVersion();
-    if (
-      !db
-        .prepare(`SELECT 1 FROM pragma_table_info('custody')
-      WHERE name='freeze' AND type='TEXT' AND "notnull"=1`)
-        .get()
-    )
-      throw Error("invalid-custody");
     const row = statement<Row>(
       db,
       `SELECT authority_id,${columns}
       FROM custody WHERE id=1 AND (SELECT count(*) FROM custody)=1
       AND length(CAST(authority_id AS BLOB))=64
+      AND (close_id IS NULL OR length(CAST(close_id AS BLOB))=64)
+      AND (close_history IS NULL OR length(CAST(close_history AS BLOB))=64)
+      AND (close_ack IS NULL OR close_ack IN (0,1))
       AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
       AND instr(writer,char(0))=0 AND instr(retired,char(0))=0
       AND freeze IN ('open','intent','frozen') AND instr(freeze,char(0))=0
@@ -200,66 +251,119 @@ export function openSqliteCustody(
       AND (payload IS NULL OR length(payload) BETWEEN 1 AND 16777216)
       AND (credential IS NULL OR length(credential)<=1048576) AND length(CAST(checksum AS BLOB))=64`,
     );
-    const id =
+    const storedId =
       created ??
       db
         .prepare(
           "SELECT authority_id FROM custody WHERE id=1 AND length(CAST(authority_id AS BLOB))=64",
         )
         .get()?.["authority_id"];
-    if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) throw Error("invalid-custody");
+    if (!digest(storedId)) throw Error("invalid-custody");
+    const id = storedId;
     const write = db.prepare(
-      `UPDATE custody SET (${columns})=(${params}) WHERE id=1 AND authority_id=?`,
+      `UPDATE custody SET (${columns})=(${params}) WHERE id=1 AND authority_id=? AND checksum=?`,
     );
     // Read back the exact row, including NULLs and the credential boundary,
     // before returning an acknowledgement to the controller.
     const matches = db.prepare(`SELECT 1 FROM custody WHERE id=1 AND (${columns}) IS (${params})
       AND authority_id=? AND (SELECT count(*) FROM custody)=1`);
-    let seen: { serial: number; checksum: string } | undefined;
-    function snapshot(): CustodyState {
+    // Binding changes leave the admission serial untouched. Remember both
+    // orders so another handle may advance the pin but never erase or replace it.
+    let seen: { serial: number; base: string; pin: ClosePin | null } | undefined;
+    function observe() {
       if (!db.isOpen) throw Error("custody-closed");
       checkFile();
       checkVersion();
       const stored = row.get();
       if (!stored) throw Error("invalid-custody");
       const current = decode(stored);
+      const { state, pin, base } = current;
       if (
         stored.authority_id !== id ||
-        current.pins.definition !== trusted.definition ||
-        current.pins.election !== trusted.election ||
+        state.pins.definition !== trusted.definition ||
+        state.pins.election !== trusted.election ||
         (seen &&
-          (current.serial < seen.serial ||
-            (current.serial === seen.serial && stored.checksum !== seen.checksum)))
+          (state.serial < seen.serial || (state.serial === seen.serial && base !== seen.base))) ||
+        (seen?.pin &&
+          (pin?.id !== seen.pin.id ||
+            pin.historyDigest !== seen.pin.historyDigest ||
+            (seen.pin.acknowledged && !pin.acknowledged)))
       )
         throw Error("custody-mismatch");
-      seen = { serial: current.serial, checksum: stored.checksum };
+      seen = { serial: state.serial, base, pin };
       return current;
     }
-    snapshot();
+    type Entry = { state: CustodyState; pin: ClosePin | null };
+    function update(change: (prior: Entry) => Entry) {
+      if (!db.isOpen) throw Error("custody-closed");
+      checkFile();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const prior = observe();
+        const next = change(prior);
+        const { state, pin } = next;
+        const data = values(state, id, pin);
+        if (
+          next !== prior &&
+          (write.run(...data.args, id, prior.checksum).changes !== 1 ||
+            !matches.get(...data.args, id))
+        )
+          throw Error("invalid-custody");
+        checkFile();
+        checkVersion();
+        db.exec("COMMIT");
+        seen = { serial: state.serial, base: data.base, pin };
+        return state;
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    observe();
     return Object.freeze<SQLiteCustody>({
       id,
-      snapshot,
+      snapshot: () => observe().state,
       change(prior, action) {
-        if (!db.isOpen) throw Error("custody-closed");
         const expected = copyCustody(prior);
-        checkFile();
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          const current = snapshot();
-          if (!sameCustody(current, expected)) throw Error("custody-mismatch");
-          const next = advanceCustody(current, action);
-          const data = values(next, id);
-          if (write.run(...data.args, id).changes !== 1 || !matches.get(...data.args, id))
-            throw Error("invalid-custody");
-          checkFile();
-          checkVersion();
-          db.exec("COMMIT");
-          seen = { serial: next.serial, checksum: data.checksum };
-          return next;
-        } catch (error) {
-          if (db.isTransaction) db.exec("ROLLBACK");
-          throw error;
-        }
+        return update(({ state, pin }) => {
+          if (!sameCustody(state, expected)) throw Error("custody-mismatch");
+          return { state: advanceCustody(state, action), pin };
+        });
+      },
+      closeBinding() {
+        const { state, pin } = observe();
+        if (!pin) return null;
+        return {
+          binding: {
+            id: pin.id,
+            reservationId: id,
+            historyDigest: pin.historyDigest,
+            head: state.head,
+            pins: state.pins,
+          },
+          acknowledged: pin.acknowledged,
+        };
+      },
+      bindClose(binding, acknowledged) {
+        if (!binding || typeof acknowledged !== "boolean") throw Error("invalid-custody");
+        const { id: ledger, reservationId, historyDigest, pins: scope, head } = binding;
+        if (!digest(ledger) || !digest(reservationId) || !digest(historyDigest))
+          throw Error("invalid-custody");
+        if (reservationId !== id) throw Error("custody-mismatch");
+        update((prior) => {
+          const { state, pin } = prior;
+          guardFreeze(state, scope, state.writer, head, "frozen");
+          if (pin) {
+            if (
+              pin.id !== ledger ||
+              pin.historyDigest !== historyDigest ||
+              (pin.acknowledged && !acknowledged)
+            )
+              throw Error("custody-mismatch");
+            if (acknowledged === pin.acknowledged) return prior;
+          } else if (acknowledged) throw Error("custody-mismatch");
+          return { state, pin: { id: ledger, historyDigest, acknowledged } };
+        });
       },
       close() {
         if (db.isOpen) db.close();

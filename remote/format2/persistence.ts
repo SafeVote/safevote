@@ -1,4 +1,12 @@
-import type { Head } from "./recording.ts";
+import type { Head, Pins } from "./recording.ts";
+import type { ClosePair, ClosePrimary, CloseStage } from "./close-custody.ts";
+export interface CloseBinding {
+  readonly id: string;
+  readonly reservationId: string;
+  readonly historyDigest: string;
+  readonly head: Head;
+  readonly pins: Pins;
+}
 export type Snapshot = Head & { history: Uint8Array };
 export interface Slot {
   position: number;
@@ -21,6 +29,9 @@ export interface Transaction {
   freeze(head: Head): Promise<boolean>;
   // Guarded writes require an independently committed cutoff and intent.
   freezeGuarded?(head: Head): Promise<void>;
+  bindClose?(binding: CloseBinding): Promise<void>;
+  closeRows?(binding: CloseBinding): Promise<ClosePrimary>;
+  saveClose?(binding: CloseBinding, stage: CloseStage, pair: ClosePair): Promise<void>;
   reserve(position: number, payload: Buffer, credential: Buffer): Promise<boolean>;
   commit(
     position: number,

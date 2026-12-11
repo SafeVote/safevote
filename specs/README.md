@@ -26,6 +26,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [clock-retention.qnt](clock-retention.qnt) | [Keeping a cutoff across a restore](#retaining-the-clock-across-a-restore) when the witnessed ballot history stays the same | One scheduled poll, one writer transaction at a time and a retained clock that cannot roll back. |
 | [reservation-journal.qnt](reservation-journal.qnt) | [Keeping an unsigned reservation](#retaining-a-reservation-across-a-restore) independently of the signed history and checking which writer may finish it | Experimental policy. One slot, two possible packets and one writer change. The journal cannot roll back. |
 | [guarded-freeze.qnt](guarded-freeze.qnt) | [Extending custody through freeze](#extending-custody-through-freeze) to the first permitted close-signing request | One writer, one freeze target and at most one new ballot. The independent journal and retained copy survive a primary restore. |
+| [close-binding.qnt](close-binding.qnt) | [Binding one close ledger](#binding-one-close-ledger) to a frozen recorder before signing | One writer and two competing ledger identities at the same frozen head. The independent authority survives primary rollback. |
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
@@ -51,6 +52,7 @@ Each file describes its assumptions. The models include the following failures.
 | clockRetention | A retained write can fail, a transaction can stop between the two commits, or an older primary can return with exactly the same witnessed ballots. |
 | reservationJournal | A backup at the same signed head lacks a pending reservation, the journal goes offline, or a reply arrives after a writer change. |
 | guardedFreeze | A reservation can win the race to freeze. Either independent store can become unavailable. The writer can be fenced or lose its transaction, and an older primary can return at the same head. |
+| closeBinding | A rival ledger can be offered, a writer can lose its transaction or be fenced, and a same-head backup can lack the binding before or after acknowledgment. |
 | guardedClose | A writer can stop after a request, a signature or a write. The primary can lose a row or hold a different valid response. An outage, a fence or a missing freeze can interrupt the signer. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
@@ -213,6 +215,22 @@ For scheduled voting, a separate transaction first records the cutoff in the ret
 
 Run `node specs/check.ts guarded-freeze` for twelve scenarios and simulation, then `node specs/check.ts verify guarded-freeze` for the five relations and four [expected violations](#expected-violations). The model covers a single writer, an opening head and two rival requests for one position. It treats a verified append and its custody acknowledgment as one step. It assumes serialized changes, a working fence and independently durable stores. It checks permission to request a signature. Key custody, clock accuracy, promotion and eventual recovery are outside the bound.
 
+### Binding one close ledger
+
+A backup can have the right ballots and freeze marker but predate the choice of close ledger. The [binding model](close-binding.qnt) asks when the recorder may still install that choice. Ledgers `A` and `B` have distinct identities. Everything else agrees, including the reservation authority, writer, election pins, frozen head and exact history digest.
+
+1. Record the chosen ledger with the independent authority under the election lock. A crash before primary commit permits a retry with that same ledger only.
+2. Commit the binding in the primary. In a new transaction, read the committed binding under lock before the authority acknowledges it.
+3. Recheck the acknowledged choice, primary binding and writer before using the ledger. If a restore erased an acknowledged binding, stop. Even the original ledger cannot rebind the backup.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `immutableChoice`, `intentBeforeCommit` | The authority keeps its first choice. Every primary commit names that ledger. |
+| `freshAcknowledgment`, `rollbackStops` | A cached read cannot establish that the binding still exists. A lost acknowledged binding stays missing and blocks close work. |
+| `exactLedger`, `currentWriter` | Only the authorized writer may use the exact ledger acknowledged by the authority and present in the primary. |
+
+Run `node specs/check.ts close-binding` for ten scenarios and simulation, then `node specs/check.ts verify close-binding` for all five relations and four [expected violations](#expected-violations). The model starts with an acknowledged freeze and two unused ledgers. It assumes serialized authority writes, an effective fence and an authority that survives primary rollback. It ends at permission to use the ledger. The next model covers the signing requests.
+
 ### Choosing a voting close response
 
 Two valid signatures on the same voting close can produce different row bytes. The next statement depends on the chosen row. The [guarded close model](guarded-close.qnt) follows the first two journal stages in [finalization](../remote/format2/finalize.ts) and adds an independent copy of each request and its verified response.
@@ -362,7 +380,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All twenty-one files typecheck. The 158 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 13 for guarded close, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All twenty-two files typecheck. The 168 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -380,6 +398,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `clockRetention` | `step` | 1000 | 30 | 6 |
 | `reservationJournal` | `step` | 1000 | 30 | 6 |
 | `guardedFreeze` | `step` | 1000 | 30 | 8 |
+| `closeBinding` | `step` | 1000 | 30 | 6 |
 | `guardedClose` | `step` | 1000 | 30 | 7 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
@@ -393,7 +412,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, guarded close, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -476,6 +495,10 @@ These are searched for, and the check fails if one is not found.
 | Both clocks agree before freeze intent | `stepIgnoreGap` of guardedFreeze | `brokenClock` records an intent after only the retained clock reached cutoff. |
 | The journal acknowledges both freezes before signing | `stepEarly` of guardedFreeze | `prematureClose` requests a signature before the independent acknowledgment. |
 | The signer checks the writer again | `stepUnfenced` of guardedFreeze | `retiredClose` lets the fenced writer use a prior acknowledgment. |
+| An acknowledged binding cannot be recreated | `stepRebind` of closeBinding | `rebound` lets an older primary bind the same ledger again and proceed after losing the acknowledged row. |
+| A fresh locked read precedes acknowledgment | `stepCached` of closeBinding | `staleAcknowledgment` confirms a binding that disappeared after an earlier read. |
+| Compare the ledger identity on every use | `stepSubstitute` of closeBinding | `wrongLedger` uses a different ledger with the same election and frozen head. |
+| The writer must still be active | `stepUnfenced` of closeBinding | `fencedUse` lets a retired writer use the acknowledged binding. |
 | Signers require the exact durable request | `stepNoIntent` of guardedClose | `missingIntent` releases a request before it is saved. `rivalRelease` releases a different request despite an existing intent. |
 | The authority validates a reply before retaining it | `stepTrustReply` of guardedClose | `badWinner` stores an invalid voting response. The subsequent independent check still blocks installation. |
 | Advancement compares the full acknowledged response | `stepHeadOnly` of guardedClose | `lostWinner` advances after primary rollback. `substitutedWinner` advances with a different valid signature in the primary. |
@@ -546,7 +569,7 @@ node specs/check.ts verify handoff stepClone   # one step relation of one model
 ./deploy/test-postgres.sh specs/mbt/handoff.ts
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 62 exhaustive checks and 48 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 67 exhaustive checks and 52 searches for observations, then checks the witness proof. The largest visits about ten million states. Allow half an hour, and more on a busy machine.
 
 One check by hand, from `specs/`:
 

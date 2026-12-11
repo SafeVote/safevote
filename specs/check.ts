@@ -158,6 +158,14 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const bindingSafety = [
+  "immutableChoice",
+  "intentBeforeCommit",
+  "freshAcknowledgment",
+  "rollbackStops",
+  "exactLedger",
+  "currentWriter",
+];
 const closeSafety = [
   "currentWriter",
   "exactIntent",
@@ -186,6 +194,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "close-binding",
+    step: "step",
+    holds: bindingSafety,
+    simulate: ["closeBinding", 1000, 30],
+    enumerate: ["closeBinding"],
+  },
+  {
+    file: "close-binding",
+    step: "stepRebind",
+    holds: without(bindingSafety, "rollbackStops"),
+    reaches: ["rebound"],
+    enumerate: ["closeBinding"],
+  },
+  {
+    file: "close-binding",
+    step: "stepCached",
+    holds: without(bindingSafety, "freshAcknowledgment"),
+    reaches: ["staleAcknowledgment"],
+    enumerate: ["closeBinding"],
+  },
+  {
+    file: "close-binding",
+    step: "stepSubstitute",
+    holds: without(bindingSafety, "exactLedger"),
+    reaches: ["wrongLedger"],
+    enumerate: ["closeBinding"],
+  },
+  {
+    file: "close-binding",
+    step: "stepUnfenced",
+    holds: without(bindingSafety, "currentWriter"),
+    reaches: ["fencedUse"],
+    enumerate: ["closeBinding"],
+  },
   {
     file: "guarded-close",
     step: "step",
@@ -676,6 +719,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["close-binding", "closeBinding"],
   ["guarded-close", "guardedClose"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
@@ -698,6 +742,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "close-binding",
   "guarded-close",
   "guarded-freeze",
   "reservation-journal",

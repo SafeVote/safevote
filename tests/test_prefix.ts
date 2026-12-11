@@ -181,8 +181,11 @@ async function freezing() {
   const expected = { ...head(8), history: opening };
   const writer = await openPrefix(file, pins, opening);
   const supervisor = await openPrefix(file, pins);
+  const confirm = supervisor.confirmFrozen?.bind(supervisor);
   try {
     assert.deepEqual(await supervisor.state(), { ...expected, frozen: false });
+    assert(confirm);
+    assert.throws(() => confirm(expected), /stale-prefix/);
     await assert.rejects(readFrozenPrefix(file, pins), /stale-prefix/);
     await assert.rejects(supervisor.freeze({ ...expected, root: head(12).root }), /stale-prefix/);
     await assert.rejects(supervisor.freeze({ ...expected, size: 12 }), /stale-prefix/);
@@ -194,6 +197,21 @@ async function freezing() {
       supervisor.freeze(expected),
     ]);
     assert.deepEqual(await writer.state(), { ...expected, frozen: true });
+    assert.equal(confirm(expected), undefined);
+    assert.throws(() => confirm({ ...expected, size: 12 }), /stale-prefix/);
+    assert.throws(() => confirm({ ...expected, root: head(12).root }), /stale-prefix/);
+    const detached = await supervisor.state();
+    detached.history.fill(0);
+    assert.throws(() => confirm(detached), /stale-prefix/);
+    confirm(expected);
+
+    // Another connection restores identical content. The synchronous guard
+    // must still refuse until the async reader verifies the new revision.
+    edit(file, "PRAGMA user_version=1; PRAGMA user_version=3");
+    assert.throws(() => confirm(expected), /stale-prefix/);
+    assert.throws(() => confirm(expected), /stale-prefix/);
+    assert.deepEqual(await supervisor.state(), { ...expected, frozen: true });
+    confirm(expected);
     await supervisor.freeze(expected);
     await writer.freeze(expected);
     assert.deepEqual(await writer.retain(opening), head(8));
@@ -201,6 +219,24 @@ async function freezing() {
   } finally {
     writer.close();
     supervisor.close();
+  }
+
+  assert.throws(() => confirm(expected), /prefix-closed/);
+
+  const moved = join(dir, "moved-frozen.sqlite");
+  const replacement = join(dir, "replacement.sqlite");
+  copyFileSync(file, replacement);
+  const live = await openPrefix(replacement, pins);
+  try {
+    const checkLive = live.confirmFrozen?.bind(live);
+    assert(checkLive);
+    checkLive(expected);
+    renameSync(replacement, moved);
+    assert.throws(() => checkLive(expected), /ENOENT/);
+    copyFileSync(moved, replacement);
+    assert.throws(() => checkLive(expected), /invalid-prefix/);
+  } finally {
+    live.close();
   }
 
   assert.deepEqual(await readFrozenPrefix(file, pins), expected);

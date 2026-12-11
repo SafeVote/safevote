@@ -83,7 +83,7 @@ try {
     copyFileSync(path, previous);
     edit(previous, "ALTER TABLE custody DROP COLUMN freeze; PRAGMA user_version=2");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
-    edit(previous, "PRAGMA user_version=3");
+    edit(previous, "PRAGMA user_version=4");
     assert.throws(() => openSqliteCustody(previous, pins), invalid);
 
     const opening = first.snapshot();
