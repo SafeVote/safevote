@@ -168,3 +168,4 @@ import SafeVote.Format2.PendingLimits
 import SafeVote.Format2.TallySound
 import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource
+import SafeVote.Format2.IntakeReply

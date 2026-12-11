@@ -94,12 +94,14 @@ const revisionRivals =
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
+const intakeReplies = options.length === 1 && options[0] === "--intake-replies";
 const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
 const witnessedOpening =
   enrollmentTransition ||
   enrollmentPolicy ||
   independentOpening ||
   openingSignatures ||
+  intakeReplies ||
   (options.length === 1 && options[0] === "--witnessed-opening");
 const scanPolicy = options[0] === "--scan-policy" ? item(options, 1) : undefined;
 if (scanPolicy !== undefined)
@@ -230,7 +232,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -782,6 +784,29 @@ if (openRoles) {
   } finally {
     for (const holder of Object.values(openRoles)) holder.close();
   }
+  process.exit(0);
+}
+if (intakeReplies) {
+  const { signedIntakeReplies } = await import("./intake-reply-fixture.ts");
+  const entries = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+  const history = frameDefinition({
+    locked: Buffer.from(raw),
+    head: Buffer.from(head),
+    lock: Buffer.from(lock.body),
+    note: Buffer.from(note(entries)),
+    entries,
+    ceremony: ceremony.map((r) => Buffer.from(r.body)),
+    prior: [],
+    changes: [],
+  });
+  const subject = sha256(Buffer.from("intake reply test subject"));
+  await emitFields([
+    pin,
+    hk,
+    subject,
+    history,
+    ...signedIntakeReplies(hk, hd, subject, intake, reviewer.row),
+  ]);
   process.exit(0);
 }
 if (witnessedOpening) {
