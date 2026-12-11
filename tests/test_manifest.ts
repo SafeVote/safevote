@@ -14,6 +14,7 @@ import {
   sha256,
   type Manifest,
 } from "../scripts/manifest.ts";
+import { webFiles } from "../scripts/web-inventory.ts";
 
 const tool = resolve(import.meta.dirname, "../scripts/manifest.ts");
 const root = mkdtempSync(join(tmpdir(), "sv-manifest-"));
@@ -87,6 +88,14 @@ try {
   assert.throws(() => hashParts(root, ["web"], "linux-x64"), /link\.js is not a regular file/);
   rmSync(join(root, "build/web/link.js"));
 
+  // Replace the discovery fixtures with the complete release inventory.
+  for (const folder of ["web", "format2-voter", "organizer-review"])
+    rmSync(join(root, "build", folder), { recursive: true });
+  for (const path of webFiles) put(path, path);
+  const voter = "build/format2-voter/index.html";
+  const offline = "build/web/remote/offline.html";
+  assert(webFiles.has(voter) && webFiles.has(offline));
+
   // The bytes of a manifest do not depend on the order its parts were gathered in.
   const manifest: Manifest = {
     format: "safevote-build-1",
@@ -116,7 +125,7 @@ try {
   assert.deepEqual(parse(text), manifest);
   assert.throws(() => parse(text.replace("safevote-build-1", "safevote-build-0")), /format/);
   assert.throws(() => parse(text.replace('"web"', '"other"')), /unknown part/);
-  assert.throws(() => parse(text.replace(`"${hex("b")}"`, "7")), /no text/);
+  assert.throws(() => parse(text.replace(`"${hex(voter)}"`, "7")), /no text/);
 
   // A difference is named: the file, and what each build has.
   assert.deepEqual(differences(manifest, parse(text)), []);
@@ -130,13 +139,14 @@ try {
   ]);
   const other = parse(text);
   other.tools["node"] = "v26.12.1";
-  (other.files.web ?? {})["build/web/b.js"] = hex("changed");
-  delete (other.files.web ?? {})["build/web/Z.html"];
+  assert(other.files.web);
+  other.files.web[offline] = hex("changed");
+  delete other.files.web[voter];
   (other.files.native ?? {})["build/extra.so"] = hex("extra");
   assert.deepEqual(differences(manifest, other), [
     "differs: tool node\n    first  v24.24.0\n    second v26.12.1",
-    "only in the first build: build/web/Z.html",
-    `differs: build/web/b.js\n    first  ${hex("b")}\n    second ${hex("changed")}`,
+    `only in the first build: ${voter}`,
+    `differs: ${offline}\n    first  ${hex(offline)}\n    second ${hex("changed")}`,
     "only in the second build: build/extra.so",
   ]);
   // Between two platforms only the commit and the named parts count.
@@ -165,12 +175,53 @@ try {
   assert(first && second && changed && spaced);
   const same = run("compare", first, second);
   assert.equal(same.code, 0, same.err);
-  assert.match(same.out, /same bytes: 8 files of web, verifier, native\./);
+  assert.match(same.out, /same bytes: 36 files of web, verifier, native\./);
   const differing = run("compare", first, changed);
   assert.equal(differing.code, 1);
-  assert.match(differing.err, /differs: build\/web\/b\.js/);
-  assert.match(differing.err, /only in the first build: build\/web\/Z\.html/);
+  assert.match(differing.err, /differs: build\/web\/remote\/offline\.html/);
+  assert.match(differing.err, /only in the first build: build\/format2-voter\/index\.html/);
   assert.equal(run("compare", first, changed, "verifier").code, 0);
+  // Cross-platform checks ignore tool and platform differences. A common
+  // omission or addition still fails, including when the count stays the same.
+  const entries = manifest.files.web;
+  assert(entries);
+  const mac = {
+    ...manifest,
+    platform: "darwin-arm64",
+    tools: { node: "v26.12.1" },
+    files: { web: entries },
+  };
+  put("second.json", serialize(mac));
+  const cross = run("compare", first, second, "web");
+  assert.equal(cross.code, 0, cross.err);
+  assert.match(cross.out, /33 files of web/);
+  assert.equal(run("compare", first, second).code, 1);
+  put("second.json", serialize({ ...mac, commit: "d".repeat(64) }));
+  assert.equal(run("compare", first, second, "web").code, 1);
+  const absent = { ...entries };
+  delete absent[offline];
+  const extra = { "build/web/unexpected.js": hex("extra") };
+  for (const [files, diagnostic] of [
+    [absent, /Missing web file/],
+    [{ ...entries, ...extra }, /Unexpected web file/],
+    [{ ...absent, ...extra }, /Missing web file/],
+    [{ ...entries, [offline]: "invalid" }, /Invalid web SHA-256/],
+    [{}, /Missing web file/],
+  ] as const) {
+    put("second.json", serialize({ ...mac, files: { web: files } }));
+    const invalid = run("compare", second, second, "web");
+    assert.equal(invalid.code, 1);
+    assert.match(invalid.err, diagnostic);
+    assert.equal(run("compare", second, second).code, 1);
+    assert.equal(run("compare", first, second, "web").code, 1);
+  }
+  const duplicate = serialize(mac).replace(
+    `"${offline}":`,
+    `"${offline}": "ignored", "${offline}":`,
+  );
+  put("second.json", duplicate);
+  assert.match(run("compare", first, second, "web").err, /canonical/);
+
   // The same build written another way is still not the same file.
   const rewritten = run("compare", first, spaced);
   assert.equal(rewritten.code, 1);

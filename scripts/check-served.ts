@@ -5,46 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { get as http, type IncomingMessage } from "node:http";
 import { get as https } from "node:https";
 import { parse, serialize } from "./manifest.ts";
-import { coreNotices } from "./web-notices.ts";
-
-type Routes = [path: string, file: string][];
-const direct = (folder: string, names: readonly string[]): Routes =>
-  names.map((name) => ["/" + name, folder + "/" + name]);
-
-// These are the fixed public paths of the three Format 2 services. No
-// request is derived from a manifest key, API path, session or election.
-const voter: Routes = [
-  ["/", "format2-voter/index.html"],
-  ...direct("format2-voter", ["app.js", "style.css", ...coreNotices, "shadcn-solid-LICENSE.md"]),
-];
-const organizer: Routes = [
-  ["/", "organizer-review/index.html"],
-  ["/register", "organizer-review/index.html"],
-  ...direct("organizer-review", ["organizer.js", "organizer.css", "sans.woff2", "serif.woff2"]),
-];
-const rehearsal: Routes = [
-  ["/", "web/scripts/dev/index.html"],
-  ...direct("web", [
-    "scripts/dev/style.css",
-    "scripts/dev/app.js",
-    "ui/web/fonts/source-sans-3.woff2",
-    "ui/web/fonts/stix-two-text.woff2",
-  ]),
-];
-
-// A mirror publishes the three trees relative to build/, with no aliases.
-const fontNotices = ["source-sans-3-LICENSE.txt", "stix-two-text-LICENSE.txt"];
-const files = new Set([
-  ...[...voter, ...organizer, ...rehearsal].map(([, file]) => file),
-  "web/remote/offline.html",
-  "web/ui/web/shadcn-solid-LICENSE.md",
-  "organizer-review/shadcn-solid-LICENSE.md",
-  ...fontNotices.map((name) => "web/ui/web/fonts/" + name),
-  ...fontNotices.map((name) => "organizer-review/" + name),
-  ...coreNotices.map((name) => "web/licenses/" + name),
-]);
-const mirror: Routes = [...files].map((file) => ["/" + file, file]);
-const allowed = new Set([...files].map((file) => "build/" + file));
+import { serviceRoutes, webInventoryError, type Routes } from "./web-inventory.ts";
 
 function plan(path: string, service: string): Routes {
   const info = statSync(path);
@@ -53,16 +14,8 @@ function plan(path: string, service: string): Routes {
   const manifest = parse(text);
   const web = manifest.files.web;
   // Canonical bytes also reject duplicate JSON keys. Never use manifest names as URLs.
-  if (!web || Object.keys(web).length !== allowed.size || serialize(manifest) !== text)
-    throw Error();
-  for (const [file, digest] of Object.entries(web))
-    if (!allowed.has(file) || !/^[0-9a-f]{64}$/.test(digest)) throw Error();
-  const routes = new Map<string, Routes>([
-    ["voter", voter],
-    ["organizer", organizer],
-    ["rehearsal", rehearsal],
-    ["mirror", mirror],
-  ]).get(service);
+  if (!web || webInventoryError(web) || serialize(manifest) !== text) throw Error();
+  const routes = serviceRoutes.get(service);
   if (!routes) throw Error();
   return routes.map(([route, file]) => {
     const expected = web["build/" + file];

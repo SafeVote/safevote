@@ -18,6 +18,7 @@ on:
       - specs/package*.json
       - tests/package*.json
       - scripts/manifest.ts
+      - scripts/web-inventory.ts
       - scripts/build-native.sh
       - scripts/check-format2-imports.lean
       - scripts/build-current-web.ts

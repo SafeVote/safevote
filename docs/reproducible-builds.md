@@ -57,6 +57,8 @@ A manifest also names the tools. Two builds made with different tools differ in 
 node scripts/manifest.ts compare mine.json theirs.json web
 ```
 
+Use the comparison tool from the revision you are checking. The current [inventory](../scripts/web-inventory.ts) lists all 33 web files, including the offline page and license notices. Both manifest generation and comparison check that list. Two builders omitting the same file now fail the check. The [served-file checker](../scripts/check-served.ts) uses that same inventory for a mirror. A match covers the named files at the stated commit. Independent control of the builders and the origin of the manifests need separate evidence.
+
 To check a source archive in place of a clone, unpack it twice and run `COMMIT=<id> scripts/reproduce.sh <folder> <folder>`. `make manifest` builds the current checkout once and writes `build/manifest.json`. It says so in the commit line when the checkout has uncommitted changes.
 
 ## The manifest

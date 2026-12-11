@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { webInventoryError } from "./web-inventory.ts";
 
 /** What a build ships, in the order of the build. The macOS app embeds the standalone Format 2 practice page. */
 export const parts = ["web", "verifier", "native", "desk"] as const;
@@ -199,6 +200,11 @@ export function differences(
     else if (b) found.push(`only in the second build: part ${part}`);
     else if (only.length > 0) found.push(`in neither build: part ${part}`);
   }
+  // Once the two web maps agree, the same inventory check applies to both.
+  if (!found.length && (only.length === 0 || only.includes("web")) && first.files.web) {
+    const issue = webInventoryError(first.files.web);
+    if (issue) found.push(issue);
+  }
   return found;
 }
 
@@ -274,6 +280,10 @@ function write(file: string, commit: string | undefined, named: Part[]): void {
     tools: toolsOf(root, wanted, platform),
     files: hashParts(root, wanted, platform),
   };
+  if (manifest.files.web) {
+    const issue = webInventoryError(manifest.files.web);
+    if (issue) throw Error(issue);
+  }
   mkdirSync(dirname(resolve(file)), { recursive: true });
   writeFileSync(file, serialize(manifest));
   console.log(
@@ -301,8 +311,16 @@ function compare(first: string, second: string, named: Part[]): boolean {
   // Two manifests of the same build must also be the same bytes.
   if (found.length === 0 && named.length === 0 && a !== b)
     found.push("The two manifests list the same build but are not the same bytes.");
+  // Canonical text also excludes duplicate JSON keys lost during parsing.
+  if (
+    !found.length &&
+    (named.length === 0 || named.includes("web")) &&
+    manifest.files.web &&
+    (a !== serialize(manifest) || b !== serialize(other))
+  )
+    found.push("Expected canonical web manifests.");
   if (found.length > 0) {
-    console.error(`${first} and ${second} differ:`);
+    console.error(`${first} and ${second} failed comparison:`);
     for (const line of found) console.error("  " + line);
     return false;
   }
