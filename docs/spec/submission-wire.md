@@ -342,6 +342,21 @@ The reply contains `high = max(high, now)` and a Boolean `allowed`. For example,
 
 The [decision](../../SafeVote/Format2/AdmissionWindow.lean) takes no pins, history or database state. The caller must use the verified window, check the head, vacancy and frozen state under lock and persist the observation atomically. The command neither samples the clock nor authenticates the time source.
 
+### Which clock decides whether a ballot is on time?
+
+In the scheduled developer preview, the deciding time is the recorder’s whole Unix second under the election lock when it reserves the exact submission. SQLite reads the service host’s clock. PostgreSQL reads the database host’s `clock_timestamp()` after taking the lock. The coordinator checks at dispatch and again after verifying the ballot or credential reissue. Only a committed reservation can be completed later. Sending a ballot, reaching the HTTP service or starting a database transaction before close does not reserve a place. Stale heads and competing requests still record the observation. Exact committed retries can return the original evidence without a new reservation. Manual rehearsals skip the time check. [SQLite clock](../../remote/format2/store.ts) · [PostgreSQL clock](../../deploy/postgres/002_format2.sql) · [PostgreSQL verifier adapter](../../deploy/postgres/format2.ts)
+
+**Clock tolerance.** The preview grants zero seconds of grace at either end of the signed interval. A backward step below the highest previously observed second also blocks new work until the clock catches up. The maximum starts at zero. There is no independently verified bound on the host’s offset from UTC. A fast clock can close voting early in actual UTC, and a slow clock can leave it open late. In a supervised poll, every primary transaction compares the maximum with a separate clock row in the prefix file under the election lock. Each advance commits to the prefix file first. A missing clock or a mismatch stops the transaction for operator review. Restoring both to the same older state can go undetected.
+
+These examples use the signed interval **[100, 200)**.
+
+| What happened | What the voter or observer can establish |
+| --- | --- |
+| A ballot passes the locked check at 199 and its reservation commits. The witness is unavailable. After restart, intake and witness sign the checkpoint at 201. | The voter can run `check-pending` to verify that the witnessed history contains the exact saved ballot at the reserved position. An observer with the history and independent pins can verify the signed schedule and checkpoint. The two signatures authenticate the signers’ claimed time of 201. The public evidence does not establish the recorder’s earlier reading of 199. |
+| Another voter’s valid ballot first reaches intake at 201, with no existing reservation for it. | Intake refuses `outside-window` and the head stays unchanged. The same cutoff applies at exactly 200, including to a request queued before 200 whose reservation lock becomes available at 200. The refusal supplies no signed arrival time and makes no claim about copies sent elsewhere. |
+
+The voter’s local clock is unnecessary for either verification. The preview returns a witnessed history on successful recording and does not issue the separate pre-entry signed `received` promise described in [§7.5](07-log.md#75-receipts). Timeliness of the reservation therefore rests on the recorder enforcing its clock rule. The [SQLite and PostgreSQL ballot examples](../../tests/recording-window.ts) use real signatures with controlled clocks. The [queued PostgreSQL example](../../deploy/postgres/test-window.ts) holds the actual election lock across closing.
+
 ## Local test storage
 
 [openRecordingStore](../../remote/format2/store.ts) creates a database exclusively when given an initial verified SVA1. Reopening requires the same definition pin and election code. The host snapshots the submitted bytes before doing asynchronous work.
@@ -372,12 +387,6 @@ tracks the signer’s identity, revision and state digest at the same
 reservation serial. The checkpoint survives note selection and clears
 only on acknowledgment. Ordinary recorder callbacks and the opening
 checkpoint do not use this per-position signer.
-
-For a scheduled poll the coordinator checks time at dispatch and again under the reservation lock after proposal verification. Both ballots and credential reissues must pass the second check. A time denial gives `outside-window` when no other refusal takes precedence. Stale heads and competing pending requests still record the observation. Exact pending retries can finish after cutoff, and committed retries can return their original evidence without making a new reservation.
-
-[SQLite](../../remote/format2/store.ts) uses the host clock in whole seconds. [PostgreSQL](../../deploy/postgres/002_format2.sql) samples its own clock under lock and the [adapter](../../deploy/postgres/format2.ts) checks the same sample and decision with Lean before commit. The maximum starts at zero. Restoring an earlier primary can lose that maximum. Neither store establishes clock accuracy or protects against a false time supplied by its clock operator. Manual rehearsals skip the time check.
-
-In a supervised scheduled poll, every primary transaction compares the maximum with a separate clock row in the prefix file under the election lock. Each advance commits to the prefix file first. A missing clock or a mismatch stops the transaction, including after a crash between commits. An operator must investigate the two copies before resuming. Restoring both to the same older state can go undetected.
 
 Both supervised polls also keep a [separate local copy](../../remote/format2/prefix.ts)
 of the witnessed history. The [retention adapter](../../remote/format2/retained-store.ts)

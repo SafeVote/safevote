@@ -5,14 +5,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { checkPending } from "../clients/typescript/safevote.ts";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
+import { createCheckpointSigner, signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
 import { freshTestProposal, openTestRoll } from "../remote/format2/enrollment.ts";
-import { verifiedWindow, type Pins } from "../remote/format2/recording.ts";
+import { propose, verifiedWindow, verifyHead, type Pins } from "../remote/format2/recording.ts";
 import { provisionTestElection, type PublicElection } from "../remote/format2/setup.ts";
 import { openRecordingStore, type RecordingStore } from "../remote/format2/store.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
+import { parse } from "./helpers.ts";
+import { pendingInput } from "./pending-fixture.ts";
 import { readNote } from "./reference/log.ts";
+import { contestFixture } from "./two-contest-fixture.ts";
 
 type Open = (pins: Pins, initial?: Buffer) => Promise<RecordingStore>;
 
@@ -103,11 +108,104 @@ async function pendingFreeze(open: Open, setTime: (now: number) => Promise<void>
   }
 }
 
+// The signed schedule and ballots are genuine. The test controls the recorder
+// clock separately from the times in the intake and witness signatures.
+async function ballotDeadline(open: Open, setTime: (now: number) => Promise<void>) {
+  const intake = createCheckpointSigner();
+  const witness = createCheckpointSigner();
+  let signedAt = 100;
+  const origin = "log.example/lock";
+  const name = "witness.example/review";
+  const { pins, history, submissions, operators } = await contestFixture(
+    "scheduled-districts",
+    undefined,
+    {
+      intakeKey: intake.publicKey,
+      witnessKey: witness.publicKey,
+      witness: (text) =>
+        signWithCheckpointPorts({
+          mode: "test",
+          origin,
+          text,
+          intake: { signer: intake, signedAt },
+          witnesses: [{ name, signer: witness, signedAt }],
+        }),
+    },
+  );
+  assert(submissions);
+  assert.deepEqual(await verifiedWindow(pins, history), { opens: 100, closes: 200 });
+  const before = await verifyHead(pins, history);
+  const expected = await propose(pins, history, submissions.original);
+  await setTime(199);
+  const first = await open(pins, history);
+  try {
+    await assert.rejects(
+      first.record(before, submissions.original, async (text) => {
+        assert.deepEqual(text, expected.checkpoint);
+        throw Error("witness-offline");
+      }),
+      /witness-offline/,
+    );
+    assert.deepEqual((await first.head()).history, history);
+  } finally {
+    first.close();
+  }
+
+  await setTime(201);
+  signedAt = 201;
+  const resumed = await open(pins);
+  try {
+    const receipt = await resumed.resume(async (text) => {
+      assert.deepEqual(text, expected.checkpoint);
+      const note = await operators.witness(text);
+      assert.deepEqual(
+        readNote(note).lines.map((line) => Buffer.from(line.signature).readBigUInt64BE()),
+        [201n, 201n],
+      );
+      return note;
+    });
+    assert(receipt && "tracker" in receipt);
+    assert.equal(receipt.position, before.size);
+    assert.equal(receipt.tracker, expected.tracker);
+    const tip = await verifyHead(pins, receipt.history);
+    assert.deepEqual(tip, { size: before.size + 1, root: receipt.root });
+    const report = await checkPending(
+      ".lake/build/bin/safevote",
+      "test",
+      Buffer.from(pins.definition, "hex"),
+      Buffer.from(pins.election, "hex"),
+      pendingInput(
+        before,
+        Buffer.from(expected.tracker, "hex"),
+        submissions.original,
+        receipt.history,
+      ),
+    );
+    assert.deepEqual(parse(Buffer.from(report).toString()), {
+      ...tip,
+      position: before.size,
+      revision: expected.revision,
+      status: "exact",
+      resolution: "seen",
+    });
+
+    // This other voter's signed ballot is admissible against the new head.
+    // Its first request reaches this recorder after close, so no slot is saved.
+    assert.equal((await propose(pins, receipt.history, submissions.east)).position, tip.size);
+    await assert.rejects(resumed.record(tip, submissions.east, unexpected), /outside-window/);
+    assert.equal(await resumed.resume(unexpected), undefined);
+    assert.deepEqual((await resumed.head()).history, receipt.history);
+  } finally {
+    resumed.close();
+  }
+}
+
 export async function checkWindow(
   open: Open,
   setTime: (now: number) => Promise<void>,
 ): Promise<PublicElection> {
   await manualBallot(open);
+  await ballotDeadline(open, setTime);
   await pendingFreeze(open, setTime);
   const election = await scheduledElection();
   const { pins, history, reissue, replacement, operators } = election;

@@ -70,6 +70,8 @@ Work in this order when goals compete.
 
 **Completed-record comparison.** [CLOSE-02](docs/open-work.md#close-02) lets a voter bring two separately obtained signed deliveries into the offline checker. The page verifies the election, source keys, challenges and signing times against the independently retained request.
 
+**Reservation at closing.** [CORE-04](docs/open-work.md#core-04) records which clock governs the preview and what the public signatures show. SQLite and PostgreSQL both completed a reservation made before the cutoff and refused a new submission after it.
+
 **Admission capacity.** [SHARED-07](docs/open-work.md#shared-07) records how the preview handles a valid ballot that would exceed the available history space. Both client transports receive the same refusal before the recorder reserves a position or calls a signer. The voter keeps the signed packet and can contact the organizer.
 
 **Connected signing and receipts.** [SHARED-09](docs/open-work.md#shared-09) enforces the [office freshness policy](docs/open-work.md#voter-05) in the opt-in browser and terminal rehearsal. Its [native receipt checker](ui/receipt/README.md#compare-two-witnessed-voting-histories-in-a-terminal) reports each source’s tracker evidence independently. The operator confirms the office fingerprint through a separate channel and supplies a trusted clock.
