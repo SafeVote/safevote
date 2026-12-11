@@ -65,7 +65,7 @@ def arguments(argv):
         if name in ("mirror", "build", "reproduce"):
             cmd.add_argument("--output", type=Path, required=True)
         if name in ("build", "reproduce"):
-            cmd.add_argument("--checks", action="store_true", help="also replay Lean proofs and Quint simulations")
+            cmd.add_argument("--checks", action="store_true", help="also replay Lean proofs, Quint simulations and the clock model when Veil is included")
     args = parser.parse_args(argv)
     if getattr(args, "digest", None) is not None and not re.fullmatch("[0-9a-f]{64}", args.digest):
         parser.error("--digest must be a lowercase SHA-256 digest")

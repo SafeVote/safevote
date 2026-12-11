@@ -1,6 +1,7 @@
 """Exercise the optional Veil worker contract without running a toolchain."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,7 @@ class VeilRunTests(unittest.TestCase):
                          "Quint.lean", "Quint/T.lean"):
                 (folder / name).write_bytes(b"fixture")
         for name in ("elan-init", "node/bin/node", "node/bin/npm", "veil-lean/bin/lean",
-                     "veil-lean/bin/lake"):
+                     "veil-lean/bin/lake", "veil-lean/bin/leanc", "veil-lean/bin/clang"):
             self.executable(self.tools / name)
         self.curl = self.work / "veil-downloads/curl"
         self.executable(self.curl)
@@ -67,8 +68,15 @@ class VeilRunTests(unittest.TestCase):
                                         "--default-toolchain", "none"])
                 self.executable(elan / "elan")
             else:
-                self.assertEqual(env["PATH"].split(os.pathsep)[:4], list(map(str, [
-                    self.curl.parent, self.tools / "veil-lean/bin", self.tools / "node/bin", elan])))
+                commands = self.work / "veil-home/lean-bin"
+                path = env["PATH"]
+                self.assertEqual(path.split(os.pathsep)[:4], list(map(str, [
+                    self.curl.parent, commands, self.tools / "node/bin", elan])))
+                for name in ("lean", "lake", "leanc"):
+                    selected = Path(shutil.which(name, path=path))
+                    self.assertEqual(selected.resolve(strict=True), self.tools / "veil-lean/bin" / name)
+                self.assertEqual(shutil.which("clang", path=path),
+                                 shutil.which("clang", path="/usr/bin:/bin:/usr/sbin:/sbin"))
                 self.assertEqual(argv[0], self.tools / "node/bin/node")
                 if len(calls) == 1:
                     self.assertEqual(argv[1:], [self.quint / "cli.js", "veil", "install"])
@@ -88,6 +96,12 @@ class VeilRunTests(unittest.TestCase):
             self.start()
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.env, before)
+
+    def test_missing_leanc_does_not_fall_back_to_elan(self):
+        (self.tools / "veil-lean/bin/leanc").unlink()
+        with patch("subprocess.run", side_effect=AssertionError("unexpected launch")):
+            with self.assertRaisesRegex(ValueError, "Missing Veil tool: .*leanc"):
+                self.start()
 
     def test_missing_build_marker_stops_before_check(self):
         with patch("subprocess.run", side_effect=lambda *a, **kw:

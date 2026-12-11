@@ -28,7 +28,7 @@ def run(source: Path, kit: Path, work: Path, env: dict[str, str]) -> None:
             or not (workspace / ".lake/packages").is_dir() or not cache.is_dir()
             or env.get("CURL") != str(curl) or env.get("npm_config_cache") != str(cache)):
         raise ValueError("Expected the prepared offline Veil profile")
-    for exe in (init, curl, node / "node", node / "npm", lean / "lean", lean / "lake"):
+    for exe in (init, curl, node / "node", node / "npm", lean / "lean", lean / "lake", lean / "leanc"):
         if not exe.is_file() or not os.access(exe, os.X_OK):
             raise ValueError(f"Missing Veil tool: {exe}")
     marker = workspace / ".quint-built"
@@ -70,7 +70,14 @@ def run(source: Path, kit: Path, work: Path, env: dict[str, str]) -> None:
     binary = elan / "bin/elan"
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Veil bootstrap did not install Elan")
-    child["PATH"] = os.pathsep.join([str(curl.parent), str(lean), str(node),
+    # cvc5 invokes clang by name with -stdlib=libc++. Lean's bundled clang
+    # lacks the host C++ headers. Expose only the pinned Lean entry points
+    # here so that the FFI build finds the system clang and its headers.
+    commands = home / "lean-bin"
+    commands.mkdir(mode=0o700)
+    for name in ("lean", "lake", "leanc"):
+        (commands / name).symlink_to(lean / name)
+    child["PATH"] = os.pathsep.join([str(curl.parent), str(commands), str(node),
                                      str(elan / "bin"), child["PATH"]])
     subprocess.run([node / "node", quint / "cli.js", "veil", "install"],
                    cwd=specs, env=child, check=True)
