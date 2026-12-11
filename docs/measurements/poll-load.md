@@ -350,6 +350,26 @@ database server.
 
 ## Resource boundaries
 
+To catch brief memory spikes in the Node supervisor, prefix either driver
+command with `SV_LOAD_MEMORY=1`. For example, run
+`SV_LOAD_MEMORY=1 node tests/measure-poll.ts --new 4`. The optional
+`supervisorMaxRssBytes` fields report the OS peak resident set since
+process start, converted from Node’s KiB readings. The driver reads it
+at readiness, before and after the timed batch, before and after the
+16 MiB upload probe, and after recovery. The reads run outside the HTTP
+and batch timers. A flat reading means an earlier peak still stands. The
+counter cannot show how much memory was released. It includes setup and
+excludes device processes, native verifiers and PostgreSQL.
+Keep it separate from the tree samples and Linux cgroup counters.
+
+On 11 December 2026, `SV_LOAD_MEMORY=1 node tests/measure-poll.ts --new 2 --profile`
+verified both SQLite receipts on macOS arm64 with Node 24.24.0 and the
+[same native verifier](#where-admission-time-goes) as the clock reuse run.
+The supervisor peak rose from 130,351,104 bytes before the 16 MiB upload
+probe to 356,040,704 bytes afterward. That 215 MiB increase in the high-water
+mark warrants tracing the request copies and decoding work. It cannot
+identify which allocations were live together or retained after recovery.
+
 The driver takes a process table snapshot with `ps`, follows parent IDs
 from the supervisor and waits 40 ms between samples. This includes the
 three remaining device children and live native verifiers. Sampling can miss brief peaks and RSS can count shared pages

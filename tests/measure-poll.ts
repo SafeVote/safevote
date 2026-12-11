@@ -2,6 +2,7 @@
 // --new N (2..64) supplies N independently signed ballots from the scale
 // fixture. Add --race W to compete in waves of up to W packets (2..8).
 // Or use --new N --profile to time sequential service admission stages.
+// SV_LOAD_MEMORY=1 adds cumulative supervisor RSS high-water marks.
 // Run after make poll-cli wasm with lake and Node on PATH. The
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
 // Keep HTTP clients, public checks and the RSS sampler outside the timed tree.
@@ -228,11 +229,57 @@ function exact(reply: Reply, expected: Reply) {
   return round(reply.ms);
 }
 
+// Node normalizes the OS high-water mark to KiB on macOS and Linux.
+// These lifetime readings are not additive, or a peak for the entire tree.
+const phases = [
+  "ready",
+  "beforeBatch",
+  "afterBatch",
+  "beforeUpload",
+  "afterUpload",
+  "recovered",
+] as const;
+type Phase = (typeof phases)[number];
+interface Sampling {
+  mixed: boolean;
+  mark?: (phase: Phase) => Promise<void>;
+}
+
+export function supervisorMemory(read: () => Promise<unknown>): {
+  mark: (phase: Phase) => Promise<void>;
+  report: () => Record<string, number>;
+} {
+  const bytes: Record<string, number> = {};
+  let last = 0;
+  let index = 0;
+  return {
+    async mark(phase) {
+      assert.equal(phase, phases[index], "Unexpected memory phase");
+      const kib = await read();
+      assert(
+        typeof kib === "number" &&
+          Number.isSafeInteger(kib) &&
+          kib > 0 &&
+          kib >= last &&
+          Number.isSafeInteger(kib * 1024),
+        "Invalid supervisor maxRSS",
+      );
+      bytes[phase] = kib * 1024;
+      last = kib;
+      index++;
+    },
+    report() {
+      assert.equal(index, phases.length, "Incomplete memory report");
+      return bytes;
+    },
+  };
+}
+
 async function exercise(
   fixture: LoadFixture,
   concurrency: number,
   rounds: number,
-  sampling: { mixed: boolean },
+  sampling: Sampling,
   rate: number | undefined,
 ) {
   const { pins, ballots } = fixture;
@@ -288,6 +335,7 @@ async function exercise(
   async function run() {
     while (next < rounds * 3) await dispatch(next++);
   }
+  if (sampling.mark) await sampling.mark("beforeBatch");
   sampling.mixed = true;
   const start = performance.now();
   const arrivals = rate
@@ -296,6 +344,7 @@ async function exercise(
   if (!rate) await Promise.all(Array.from({ length: concurrency }, run));
   const elapsed = performance.now() - start;
   sampling.mixed = false;
+  if (sampling.mark) await sampling.mark("afterBatch");
 
   return {
     openingBytes: initial.length,
@@ -314,7 +363,7 @@ async function exercise(
       refused: summarize(times.refused),
       head: summarize(times.head),
     },
-    ...(await pressure(client, latest, current, retry, won)),
+    ...(await pressure(client, latest, current, retry, won, sampling)),
   };
 }
 
@@ -324,8 +373,10 @@ async function pressure(
   current: Reply,
   retry: string,
   won: Reply,
+  sampling: Sampling,
 ) {
   const { open, send, cast } = client;
+  if (sampling.mark) await sampling.mark("beforeUpload");
   // Hold a maximum decoded upload after the server has accepted its headers.
   // A chunked request reserves the route maximum, exceeding the combined cap.
   const large = cast(latest, Buffer.alloc(16 * 1024 * 1024));
@@ -352,6 +403,7 @@ async function pressure(
   // Also observe socket failure if the competing probes fail first.
   const [byteLimit] = await Promise.all([upload(), full.reply]).finally(() => full.req.destroy());
 
+  if (sampling.mark) await sampling.mark("afterUpload");
   // Fill all eight slots with individually small, incomplete uploads.
   const held = Array.from({ length: 8 }, () => open(true, retry.length));
   let castBusyMs, headBusyMs;
@@ -450,7 +502,7 @@ export async function raceWinner(
 async function growing(
   fixture: LoadFixture,
   count: number,
-  sampling: { mixed: boolean },
+  sampling: Sampling,
   width = 1,
   sample?: () => Record<string, number>,
 ) {
@@ -497,6 +549,7 @@ async function growing(
     staleHead = 0;
   let latest = opening;
   let first: Reply | undefined, current: Reply | undefined;
+  if (sampling.mark) await sampling.mark("beforeBatch");
   const finishInterval = sample && pollInterval(sample);
   sampling.mixed = true;
   const start = performance.now();
@@ -536,6 +589,7 @@ async function growing(
   const elapsed = performance.now() - start;
   sampling.mixed = false;
   const pollCgroup = finishInterval?.();
+  if (sampling.mark) await sampling.mark("afterBatch");
   assert(first && current);
   if (width === 1) for (const receipt of receipts) await check(receipt);
   const order = receipts.map(({ ballot }) => ballot.tracker.toString("hex"));
@@ -559,7 +613,7 @@ async function growing(
   assert(stale.status === 409 && stale.text === '{"error":"stale-head"}');
   const retry = cast(opening, item(receipts, 0).ballot.submission);
   const duplicateMs = exact(await send(retry), first);
-  const overload = await pressure(client, latest, current, retry, first);
+  const overload = await pressure(client, latest, current, retry, first, sampling);
   const { cast200, refused409, ...other } = client.totals;
   const refusals = { refused409: refused409 - conflicts.length, ...other };
   // A duplicate before and after disconnect, and two distinct 422 probes.
@@ -657,6 +711,7 @@ export async function measurePoll(
   const fresh = "count" in workload;
   const count = fresh ? workload.count : 0;
   const profiling = fresh && workload.profile;
+  const memoryEnabled = process.env["SV_LOAD_MEMORY"] === "1";
   const binarySha256 = binaryDigest();
   const group = fresh && process.env["SV_LOAD_QUOTA"] === "1" ? prepareLoadGroup() : undefined;
   const child = fork(
@@ -664,6 +719,7 @@ export async function measurePoll(
     [
       ...(postgres ? ["--postgres"] : []),
       ...(profiling ? ["--profile"] : []),
+      ...(memoryEnabled ? ["--memory"] : []),
       ...(fresh ? ["--new", String(count)] : []),
     ],
     {
@@ -698,7 +754,20 @@ export async function measurePoll(
     const samplePoll = group && (() => group.sample(fixture.pid));
     samplePoll?.();
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
-    const sampling = { mixed: false };
+    // Only one request is outstanding at a time, outside every timed interval.
+    async function diagnostic(kind: "memory" | "report") {
+      const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
+      child.send(kind);
+      return Promise.race([
+        reply,
+        stopped.then(() => {
+          throw Error("Missing poll diagnostic");
+        }),
+      ]);
+    }
+    const highWater = memoryEnabled ? supervisorMemory(() => diagnostic("memory")) : undefined;
+    await highWater?.mark("ready");
+    const sampling: Sampling = { mixed: false, ...(highWater && { mark: highWater.mark }) };
     let mixedPeakBytes = 0;
     let peak = idle.poll,
       databasePeak = idle.database,
@@ -726,17 +795,8 @@ export async function measurePoll(
       }),
       sampler(),
     ]);
-    let admissionProfile: unknown;
-    if (profiling) {
-      const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
-      child.send("report");
-      admissionProfile = await Promise.race([
-        reply,
-        stopped.then(() => {
-          throw Error("Missing admission profile");
-        }),
-      ]);
-    }
+    await highWater?.mark("recovered");
+    const admissionProfile = profiling ? await diagnostic("report") : undefined;
     const pollCgroupBeforeShutdown = samplePoll?.();
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
@@ -765,6 +825,7 @@ export async function measurePoll(
           },
           pollCgroupBeforeShutdown,
           admissionProfile,
+          supervisorMaxRssBytes: highWater?.report(),
           sampledTreeRss: {
             idle: idle.poll,
             mixedPeakBytes: mixedPeakBytes || null,

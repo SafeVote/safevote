@@ -98,7 +98,12 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       try {
         assert(process.send && process.connected);
         const done = once(process, "disconnect");
-        if (profile) process.once("message", () => process.send?.(profile.report()));
+        if (profile || process.argv.includes("--memory"))
+          process.on("message", (request: unknown) => {
+            if (request === "memory") process.send?.(process.resourceUsage().maxRSS);
+            else if (request === "report" && profile) process.send?.(profile.report());
+            else throw Error("Unknown measurement request");
+          });
         process.send({
           pid: process.pid,
           origin: site.origin,

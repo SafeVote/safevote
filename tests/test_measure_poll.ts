@@ -5,7 +5,7 @@ import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { fileURLToPath } from "node:url";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
-import { countNewAdmissions, pollWorkload, raceWinner } from "./measure-poll.ts";
+import { countNewAdmissions, pollWorkload, raceWinner, supervisorMemory } from "./measure-poll.ts";
 
 for (const count of [2, 3, 64]) assert.deepEqual(pollWorkload(["--new", String(count)]), { count });
 assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
@@ -165,4 +165,30 @@ assert.deepEqual(totals.secondHalf["propose-recording"], { calls: 4, wallMs: 10 
 assert.deepEqual(totals.secondHalf["verify-window"], { calls: 0, wallMs: 0 });
 assert.deepEqual(totals.secondHalf["other"], { calls: 2, wallMs: 16 });
 assert(!JSON.stringify(totals).includes("omitted"));
-console.log("Poll workload bounds, admission stages, head races and ordered history checked.");
+
+// The OS counter is a lifetime high-water mark. A phase can match a prior
+// peak, and its reading must never be summed with an earlier reading.
+let kib: unknown = 12;
+const memory = supervisorMemory(() => Promise.resolve(kib));
+await assert.rejects(memory.mark("beforeBatch"), /Unexpected memory phase/);
+await memory.mark("ready");
+assert.throws(() => memory.report(), /Incomplete memory report/);
+for (kib of [0, -1, "12", 11, 12.5, NaN, Number.MAX_SAFE_INTEGER])
+  await assert.rejects(memory.mark("beforeBatch"), /Invalid supervisor maxRSS/);
+kib = 12;
+await memory.mark("beforeBatch");
+kib = 16;
+await memory.mark("afterBatch");
+await memory.mark("beforeUpload");
+kib = 80;
+await memory.mark("afterUpload");
+await memory.mark("recovered");
+assert.deepEqual(memory.report(), {
+  ready: 12288,
+  beforeBatch: 12288,
+  afterBatch: 16384,
+  beforeUpload: 16384,
+  afterUpload: 81920,
+  recovered: 81920,
+});
+console.log("Poll workload bounds, stage timing, memory, head races and ordered history checked.");
