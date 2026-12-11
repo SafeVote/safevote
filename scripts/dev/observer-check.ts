@@ -4,6 +4,7 @@ import {
   approvalReport,
   observerRecencyLimit,
 } from "../../clients/typescript/observer-input.ts";
+import { continuityInputLimit } from "../../clients/typescript/observer-continuity.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import type { BallotClient } from "./ballot.ts";
 
@@ -61,6 +62,30 @@ export function approvalCheck(
     try {
       const reply = await core.verifyObserverApproval("test", pin, code, packet);
       return approvalReport(reply, fingerprint);
+    } finally {
+      core.close?.();
+    }
+  };
+}
+
+export function continuityCheck(
+  open: () => Promise<{
+    observerContinuity(
+      mode: "test",
+      pin: Uint8Array,
+      code: Uint8Array,
+      packet: Uint8Array,
+    ): Uint8Array | Promise<Uint8Array>;
+    close?(): void;
+  }>,
+): BallotClient["observerContinuity"] {
+  return async (input, packet) => {
+    const pin = snapshot(input.pin, 32);
+    const code = snapshot(input.code, 32);
+    const bytes = snapshot(packet, continuityInputLimit);
+    const core = await open();
+    try {
+      return await core.observerContinuity("test", pin, code, bytes);
     } finally {
       core.close?.();
     }

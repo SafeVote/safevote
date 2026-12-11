@@ -4,8 +4,20 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
+import {
+  labelPacket,
+  prepareApprovalPacket,
+  savedApprovalPacket,
+  type ApprovalRef,
+  type SavedDecision,
+} from "../clients/typescript/observer-continuity.ts";
 import type { BallotClient } from "../scripts/dev/ballot.ts";
-import { observerLimit, readNotice, readObserver } from "../ui/format2-voter/observer.ts";
+import {
+  observerInput,
+  observerLimit,
+  readNotice,
+  readObserver,
+} from "../ui/format2-voter/observer.ts";
 import type { ConnectedSigning } from "../ui/format2-voter/signing-freshness.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
@@ -17,6 +29,12 @@ import { fieldsOf, parse } from "./helpers.ts";
 const sample = draftFixture();
 type Approval = Awaited<ReturnType<BallotClient["verifyObserverApproval"]>>;
 const officeReplies = new Map<string, Approval>();
+// Script the worker's exact request/reply pairs. This session test exercises
+// storage, delivery and reset with a fixed verdict for each supplied packet.
+const continuityReplies = new Map<string, string>();
+function replyFor(packet: Uint8Array, answer: { check: string; index?: string; saved?: string }) {
+  continuityReplies.set(hash("sha256", packet), JSON.stringify(answer));
+}
 const { root, size } = readPresentation(sample.presentation);
 const file = new File([], "test");
 const digest = hash("sha256", new Uint8Array());
@@ -61,7 +79,8 @@ type Step =
   | "observer"
   | "authenticate"
   | "remember"
-  | "lookup";
+  | "lookup"
+  | "labels";
 type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
@@ -229,6 +248,13 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
         return sample.signature;
       },
       client: {
+        async observerContinuity(scope, wire) {
+          assert.deepEqual(scope, structuredClone({ pin: input.pin, code: input.code }));
+          if (wire[4] === 3) await step("labels");
+          const reply = continuityReplies.get(hash("sha256", wire));
+          assert(reply, "unexpected observer-continuity request");
+          return Buffer.from(reply);
+        },
         async verifyObserverApproval(_scope, fingerprint, bytes) {
           assert.equal(hash("sha256", bytes), fingerprint);
           const result = officeReplies.get(fingerprint);
@@ -1136,7 +1162,23 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
     officeKey = approval.officeKey,
     labels = expected,
   ) {
-    officeReplies.set(hash("sha256", text), { expected: labels, revision, previous, officeKey });
+    const fingerprint = hash("sha256", text);
+    const verified = { expected: labels, revision, previous, officeKey };
+    const current = { fingerprint, approval: verified };
+    officeReplies.set(fingerprint, verified);
+    const index = hash(
+      "sha256",
+      JSON.stringify([
+        "SafeVote/observer-approval/v1",
+        pins.definition,
+        pins.election,
+        labels.identity,
+        labels.source,
+      ]),
+    );
+    const saved = JSON.stringify([revision, fingerprint, hash("sha256", officeKey)]);
+    replyFor(prepareApprovalPacket(current), { check: "prepared", index, saved });
+    replyFor(savedApprovalPacket(current, null), { check: "first" });
   }
   allow(first, 1);
   for (const revision of [2, 3, 4]) allow(rotated(revision), revision, hash("sha256", first));
@@ -1151,6 +1193,24 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
     ...expected,
     identity: "two@example.test",
   });
+  function ref(handout: string): ApprovalRef {
+    const fingerprint = hash("sha256", handout);
+    const verified = officeReplies.get(fingerprint);
+    assert(verified);
+    return { fingerprint, approval: verified };
+  }
+  function compared(current: string, prior: string, check: SavedDecision) {
+    const a = ref(prior);
+    const saved = JSON.stringify([
+      a.approval.revision,
+      a.fingerprint,
+      hash("sha256", a.approval.officeKey),
+    ]);
+    replyFor(savedApprovalPacket(ref(current), saved), { check });
+  }
+  compared(first, first, "same");
+  compared(rotated(2), first, "next");
+  compared(rotated(3, next), rotated(2), "next");
   const valid = asFile(first);
   const fingerprint = hash("sha256", first);
   const envelope = Buffer.from(
@@ -1167,6 +1227,12 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
   );
 
   const memory = localMemory();
+  const signed = await observerInput(expected.observerCode, () => readObserver(bundle));
+  replyFor(labelPacket(expected, signed.packet), { check: "match" });
+  replyFor(labelPacket({ ...expected, identity: "two@example.test" }, signed.packet), {
+    check: "conflict",
+  });
+  replyFor(labelPacket({ ...expected, source: "east" }, signed.packet), { check: "conflict" });
   async function review(text: string) {
     const voter = await withoutService(memory);
     voter.actions.reviewNotice(asFile(text), hash("sha256", text));
@@ -1209,6 +1275,7 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
   assert.equal((await review(first)).current().approvalMemory, "same");
   const fork = rotated(2).replace("YWJj", "ZGVm");
   allow(fork, 2, hash("sha256", first));
+  compared(fork, first, "next");
   const rival = await review(fork);
   assert.equal(rival.current().approvalMemory, "next");
   const successor = await review(rotated(2));
@@ -1229,6 +1296,7 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
       "conflict",
     ],
   ] as const) {
+    compared(text, rotated(2), reason);
     const stopped = await review(text);
     assert.equal(stopped.current().handoutFailed, reason);
     assert.equal(stopped.current().notice, undefined);
@@ -1384,7 +1452,14 @@ const serialize = (fields: object) => JSON.stringify(fields) + "\n";
   assert.equal(shared.current().observerOnly?.finding, "exact");
   assert.equal(shared.current().observerRevision, 2);
   assertPrivate(shared);
-  for (const stop of ["notice", "digest", "approved", "observer", "authenticate"] as const) {
+  for (const stop of [
+    "notice",
+    "digest",
+    "approved",
+    "observer",
+    "authenticate",
+    "labels",
+  ] as const) {
     const run = await withoutService();
     if (stop !== "approved") run.pauseAt(stop);
     run.actions.reviewNotice(valid, fingerprint);

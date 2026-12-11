@@ -1,4 +1,11 @@
 import {
+  type ContinuityCheck,
+  prepareApprovalPacket,
+  preparedApproval,
+  savedApprovalPacket,
+  savedDecision,
+} from "../../clients/typescript/observer-continuity.ts";
+import {
   type VerifiedApproval,
   approvalFileLimit,
   observerCodeBytes,
@@ -51,28 +58,6 @@ export async function readNotice(file: File): Promise<Uint8Array> {
   return new Uint8Array(bytes);
 }
 
-function hex(bytes: Uint8Array) {
-  if (bytes.length !== 32) throw Error("observer");
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function fields(bytes: Uint8Array) {
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== "object" || !("identity" in value) || !("source" in value))
-    throw Error("observer");
-  return { text, value };
-}
-
-// Lean has authenticated this exact envelope, including its canonical JSON.
-// Bind the labels the voter approved to the signed fields as well as the code.
-export function checkObserverLabels(packet: Uint8Array, notice: ObserverNotice): void {
-  const offset = observerHistoryOffset(packet);
-  if (offset === undefined) throw Error("observer");
-  const { value } = fields(packet.subarray(observerCodeBytes + 8, offset));
-  if (value.identity !== notice.identity || value.source !== notice.source) throw Error("observer");
-}
-
 export interface ApprovalSnapshot {
   readonly generation: string;
   readonly saved: string | null;
@@ -104,56 +89,22 @@ export async function reviewApproval(
   pin: Uint8Array,
   code: Uint8Array,
   fingerprint: string,
-  digest: (bytes: Uint8Array) => Promise<string>,
+  decide: ContinuityCheck,
   memory: ApprovalMemory,
 ): Promise<ApprovalReview | "older" | "conflict" | "gap" | "storage"> {
-  const { expected, revision, officeKey, previous } = approval;
-  const text = new TextEncoder();
-  const index = await digest(
-    text.encode(
-      JSON.stringify([
-        "SafeVote/observer-approval/v1",
-        hex(pin),
-        hex(code),
-        expected.identity,
-        expected.source,
-      ]),
-    ),
-  );
-  const office = await digest(text.encode(officeKey));
-  if (!/^[a-f0-9]{64}$/.test(index) || !/^[a-f0-9]{64}$/.test(office)) return "storage";
+  const { expected, revision } = approval;
+  const current = { fingerprint, approval };
+  const scope = () => ({ pin: new Uint8Array(pin), code: new Uint8Array(code) });
+  const { index, saved } = preparedApproval(await decide(scope(), prepareApprovalPacket(current)));
   let before: ApprovalSnapshot;
-  let continuity: ApprovalReview["continuity"] = "first";
+  let continuity: ApprovalReview["continuity"];
   try {
     before = await memory.read(index);
-    if (before.saved !== null) {
-      if (before.saved.length > 160) return "storage";
-      const value: unknown = JSON.parse(before.saved);
-      if (!Array.isArray(value) || value.length !== 3) return "storage";
-      const tuple: unknown[] = value;
-      const [savedRevision, prior, key] = tuple;
-      if (
-        typeof savedRevision !== "number" ||
-        !Number.isSafeInteger(savedRevision) ||
-        savedRevision < 1 ||
-        typeof prior !== "string" ||
-        !/^[a-f0-9]{64}$/.test(prior) ||
-        typeof key !== "string" ||
-        !/^[a-f0-9]{64}$/.test(key) ||
-        JSON.stringify(tuple) !== before.saved
-      )
-        return "storage";
-      if (savedRevision > revision) return "older";
-      if (office !== key) return "conflict";
-      if (savedRevision === revision) {
-        if (fingerprint !== prior) return "conflict";
-        continuity = "same";
-      } else {
-        if (revision !== savedRevision + 1) return "gap";
-        if (previous !== prior) return "conflict";
-        continuity = "next";
-      }
-    }
+    const decision = savedDecision(
+      await decide(scope(), savedApprovalPacket(current, before.saved)),
+    );
+    if (decision !== "first" && decision !== "same" && decision !== "next") return decision;
+    continuity = decision;
   } catch {
     return "storage";
   }
@@ -165,7 +116,7 @@ export async function reviewApproval(
       return memory.confirm(
         index,
         before,
-        remember && continuity !== "same" ? JSON.stringify([revision, fingerprint, office]) : null,
+        remember && continuity !== "same" ? saved : null,
         active,
       );
     },

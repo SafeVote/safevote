@@ -16,7 +16,8 @@ import {
 import type { ReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
 import { receiptEvidence } from "../../ui/receipt/request.ts";
 import { withDraftSeed } from "./draft-seed.ts";
-import { approvalCheck, observerCheck } from "./observer-check.ts";
+import { approvalCheck, continuityCheck, observerCheck } from "./observer-check.ts";
+import type { ContinuityCheck } from "../../clients/typescript/observer-continuity.ts";
 import type { VerifiedApproval } from "../../clients/typescript/observer-input.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
@@ -54,6 +55,7 @@ interface Reports {
 }
 export type ObserverRecency = "recent" | "outside-window";
 export interface BallotClient {
+  observerContinuity: ContinuityCheck;
   verifyObserverApproval(
     input: Pick<Evidence, "pin" | "code">,
     fingerprint: string,
@@ -224,6 +226,9 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
 
   return {
     prepare: prepareCity(draft, draftThread),
+    observerContinuity: continuityCheck(() =>
+      createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
+    ),
     verifyObserverApproval: approvalCheck(() =>
       createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 }),
     ),

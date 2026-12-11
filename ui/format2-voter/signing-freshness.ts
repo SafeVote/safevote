@@ -1,12 +1,16 @@
 // Connected rehearsal only. The current office confirmation is a separate
 // host trust input. Neither the observer bundle nor the ballot service supplies it.
-import {
-  observerRecencyPacket,
-  type VerifiedApproval,
-} from "../../clients/typescript/observer-input.ts";
+import { observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
 import type { BallotClient, BallotInput } from "../../scripts/dev/ballot.ts";
 import { readPresentation } from "../draft/session.ts";
-import { approvalLimit, checkObserverLabels, observerInput } from "./observer.ts";
+import { approvalLimit, observerInput } from "./observer.ts";
+import {
+  type ApprovalRef,
+  labelDecision,
+  labelPacket,
+  signingApprovalPacket,
+  signingDecision,
+} from "../../clients/typescript/observer-continuity.ts";
 import type { Head } from "./transport.ts";
 
 export const observerMaxAge = 300;
@@ -48,12 +52,16 @@ export interface ConnectedSigning {
 
 export function connectedSigning(
   sources: SigningSources,
-  client: Pick<BallotClient, "verifyObserverApproval" | "assessObserverHistory">,
+  client: Pick<
+    BallotClient,
+    "verifyObserverApproval" | "assessObserverHistory" | "observerContinuity"
+  >,
 ): ConnectedSigning {
   const now = trustedObserverClock(() => sources.nowSeconds());
-  let last: { fingerprint: string; approval: VerifiedApproval } | undefined;
+  let last: ApprovalRef | undefined;
   return {
     async check(input, readRecorder, present) {
+      const previous = last;
       const fingerprint = await sources.currentApproval();
       requireFresh(typeof fingerprint === "string" && /^[0-9a-f]{64}$/.test(fingerprint));
       const files = await sources.files();
@@ -67,15 +75,12 @@ export function connectedSigning(
       const observer = files.observer;
       const scope = () => ({ pin: new Uint8Array(input.pin), code: new Uint8Array(input.code) });
       const approval = await client.verifyObserverApproval(scope(), fingerprint, handout);
-      const rotated = !!last && last.fingerprint !== fingerprint;
-      if (last && rotated)
-        requireFresh(
-          approval.officeKey === last.approval.officeKey &&
-            approval.expected.identity === last.approval.expected.identity &&
-            approval.expected.source === last.approval.expected.source &&
-            approval.revision === last.approval.revision + 1 &&
-            approval.previous === last.fingerprint,
-        );
+      const current = { fingerprint, approval };
+      const continuity = signingDecision(
+        await client.observerContinuity(scope(), signingApprovalPacket(current, previous)),
+      );
+      requireFresh(continuity !== "conflict");
+      const rotated = continuity === "next";
       const { packet, history } = await observerInput(
         approval.expected.observerCode,
         async () => observer,
@@ -102,6 +107,7 @@ export function connectedSigning(
       // window contained in the policy window throughout the next operation.
       // Stop if we cannot establish currency before the checked interval ends.
       let budget = 0;
+      let labelsChecked = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const at = now();
         requireFresh(budget <= observerMaxAge);
@@ -112,16 +118,25 @@ export function connectedSigning(
           packet,
         );
         requireFresh((await client.assessObserverHistory(scope(), evidence)) === "recent");
+        if (!labelsChecked) {
+          requireFresh(
+            labelDecision(
+              await client.observerContinuity(scope(), labelPacket(approval.expected, packet)),
+            ) === "match",
+          );
+          labelsChecked = true;
+        }
         const end = now();
         if (end <= at + budget) {
-          checkObserverLabels(packet, approval.expected);
-          last = { fingerprint, approval };
+          // A concurrent check can advance the approval during any verifier call.
+          requireFresh(last === previous);
+          last = current;
           return {
             latest: longer,
             agree,
             rotated,
             current() {
-              requireFresh(now() <= at + budget);
+              requireFresh(last?.fingerprint === fingerprint && now() <= at + budget);
             },
           };
         }

@@ -1,3 +1,4 @@
+import { labelDecision, labelPacket } from "../../clients/typescript/observer-continuity.ts";
 import type { RuleList } from "../draft/rules.ts";
 // The host supplies an independently delivered assignment and the device
 // handoff. Only the authenticated presentation may determine the ballot.
@@ -11,7 +12,6 @@ import type {
 import type { ConnectedSigning } from "./signing-freshness.ts";
 import type { Head, Pins } from "./transport.ts";
 import {
-  checkObserverLabels,
   observerInput,
   approvalLimit,
   reviewApproval,
@@ -504,7 +504,14 @@ export function voterSession(
             packet,
           );
           check(assessment === "recent" || assessment === "outside-window");
-          if (review) checkObserverLabels(input.packet, review.expected);
+          if (review) {
+            check(!ports.holder);
+            const labels = await ports.client.observerContinuity(
+              { pin: new Uint8Array(pin), code: new Uint8Array(code) },
+              labelPacket(review.expected, input.packet),
+            );
+            check(labelDecision(labels) === "match");
+          }
           history = input.history;
         } else {
           const copy = await ports.history(file);
@@ -850,7 +857,7 @@ export function voterSession(
             scope.pin,
             scope.code,
             digest,
-            (value) => ports.digest(value),
+            (pins, packet) => ports.client.observerContinuity(pins, packet),
             ports.approvals,
           );
           if (generation !== epoch) return;

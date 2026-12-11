@@ -34,22 +34,29 @@ for (const bad of [NaN, 1.5, 99, Number.MAX_SAFE_INTEGER + 1]) {
   const input = { pin, code, handle, credential, evidence };
   const pins = { definition: pin.toString("hex"), election: code.toString("hex") };
   const observer = observerFixture(pins, next, "2027-01-15T08:00:11Z");
-  const office = observerHandout(pins, observer);
+  const replacement = observerFixture(pins, next, "2027-01-15T08:00:11Z");
+  const successor = observerHandout(pins, replacement, observer);
+  assert(successor.previous);
+  const firstOffice = successor.previous;
+  let current = { office: firstOffice, observer };
   const draft = holderDraft(readFileSync("build/wasm/draft.wasm"));
   let time = 1800000012;
   const gate = connectedSigning(
     {
-      currentApproval: async () => office.digest,
-      files: async () => ({ approval: office.handout, observer: observer.bundle }),
+      currentApproval: async () => current.office.digest,
+      files: async () => ({ approval: current.office.handout, observer: current.observer.bundle }),
       nowSeconds: () => time,
     },
     holderVerify(readFileSync("build/wasm/format2.wasm")),
   );
-  const checkHistory = async (history: Buffer) => {
+  const checkHistory = async (history: Buffer, recorded?: () => Promise<void>) => {
     const head = await verifyHead(pins, history);
     return gate.check(
       input,
-      async () => ({ head, history }),
+      async () => {
+        await recorded?.();
+        return { head, history };
+      },
       (original, later) => draft.present(original, later),
     );
   };
@@ -59,8 +66,28 @@ for (const bad of [NaN, 1.5, 99, Number.MAX_SAFE_INTEGER + 1]) {
   const caughtUp = await checkHistory(next);
   assert.equal(caughtUp.agree, true);
   caughtUp.current();
-  time += 301;
+  // Keep an older recheck in progress across the valid successor. It cannot
+  // reinstate the former office approval when its awaited log read returns.
+  const paused = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const oldCheck = checkHistory(next, () => {
+    paused.resolve();
+    return resume.promise;
+  });
+  await paused.promise;
+  current = { office: successor, observer: replacement };
+  const rotated = await checkHistory(next);
+  assert.equal(rotated.rotated, true);
+  rotated.current();
   assert.throws(() => caughtUp.current(), { message: "signing-freshness" });
+  resume.resolve();
+  await assert.rejects(oldCheck, { message: "signing-freshness" });
+  current = { office: firstOffice, observer };
+  await assert.rejects(checkHistory(next), { message: "signing-freshness" });
+  rotated.current();
+  time += 301;
+  assert.throws(() => rotated.current(), { message: "signing-freshness" });
+  current = { office: successor, observer: replacement };
   await assert.rejects(checkHistory(next), { message: "signing-freshness" });
 }
 

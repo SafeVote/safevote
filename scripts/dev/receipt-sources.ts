@@ -7,12 +7,14 @@ import {
   verifyAmendedReceipt,
   verifyObserverApproval,
   assessObserverHistory,
+  observerContinuity,
   verifyObserverHistory,
 } from "../../clients/typescript/safevote.ts";
 import { approvalReport, observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
 import { digest, object } from "../../clients/typescript/admission-response.ts";
 import { verifyAdmissionPrefix, type Pins } from "../../remote/format2/recording.ts";
-import { observerInput, checkObserverLabels } from "../../ui/format2-voter/observer.ts";
+import { labelDecision, labelPacket } from "../../clients/typescript/observer-continuity.ts";
+import { observerInput } from "../../ui/format2-voter/observer.ts";
 import {
   observerMaxAge,
   observerFutureSkew,
@@ -73,7 +75,14 @@ async function authenticate(
   const { packet, history } = await observerInput(expected.observerCode, async () => input.bundle);
   const proof = await verifyObserverHistory(executable, "test", pin, code, packet);
   if (Buffer.from(proof).toString() !== '{"check":"authenticated"}') return undefined;
-  checkObserverLabels(packet, expected);
+  const labels = await observerContinuity(
+    executable,
+    "test",
+    pin,
+    code,
+    labelPacket(expected, packet),
+  );
+  if (labelDecision(labels) !== "match") return undefined;
   let size: number,
     receipt: Inclusion = "unknown";
   if (saved) {
