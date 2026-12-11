@@ -14,6 +14,7 @@
 // --mix-opening appends two signed mix stages and both guardian openings to that election.
 // --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
 // --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
+// --open-empty closes the same contest without a cast and signs both zero-turnout count rows.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -213,6 +214,7 @@ const districts =
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
+const openEmpty = options.length === 1 && options[0] === "--open-empty";
 const openUnit = substitutedUnit || (options.length === 1 && options[0] === "--open-unit");
 const openPlaintext = options.length === 1 && options[0] === "--open-plaintext";
 const witnessedShuffle =
@@ -235,6 +237,7 @@ const multi =
   (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 ||
+    openEmpty ||
     scanPolicy !== undefined ||
     guardianTransport ||
     populated ||
@@ -321,7 +324,7 @@ if (trialProfile)
     0,
     trialProfile === "reissue" ? "reissue" : "last-counts",
   );
-if (openUnit)
+if (openUnit || openEmpty)
   definition[8] = [
     arrayAt(definition, 8, 0).with(12, "open").with(13, ["city-mix"]).with(14, ["tw-rows"]),
   ];
@@ -901,7 +904,7 @@ function scalePartFlag() {
   return otherTallyKey ? "--scale-key" : "--scale";
 }
 const parts =
-  amendments || privacyWorlds || scanPolicy || trialProfile
+  openEmpty || amendments || privacyWorlds || scanPolicy || trialProfile
     ? []
     : populated
       ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -931,7 +934,7 @@ if (blankColumn) {
     parts[0] = Buffer.from(bytes(part.with(3, [proof.with(0, changedBranch)])));
   }
 }
-if (!amendments && !privacyWorlds && !scanPolicy && !trialProfile)
+if (!openEmpty && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
   assert.equal(parts.length, populated ? manyCount : scaledCasts.length || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
@@ -1121,6 +1124,65 @@ async function emitFields(fields: Uint8Array[]) {
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+if (openEmpty) {
+  assert.equal(leaves.length, 1);
+  const throughLock = [...ceremony, lock];
+  const entries = throughLock.map((r) => r.entry);
+  const stream = [...throughLock.flatMap(pairBytes), raw, head, leaf, oldKey];
+  const closingBodies: Uint8Array[] = [];
+  for (const phase of ["voting", "canvass"] as const) {
+    const end = close(phase, entries, fingerprints(stream));
+    entries.push(end.entry);
+    stream.push(...pairBytes(end));
+    closingBodies.push(end.body);
+  }
+  const witnessed = note(entries);
+  const closedPacket = frameTally({
+    definition: raw,
+    canvass: witnessed,
+    checkpoint: witnessed,
+    lock: lock.body,
+    head,
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll: [[leaf, oldKey]],
+    changes: [],
+    ballots: [],
+    bodies: closingBodies,
+    counts: [],
+  });
+  const sum = row(
+    "count-row",
+    ["city", "sum", [], fingerprints(stream)],
+    ["city", "sum"],
+    authority.record,
+    hk,
+  );
+  const prints = fingerprints([...stream, ...pairBytes(sum)]);
+  const openCount = (totals: bigint[]) =>
+    row(
+      "count-row",
+      ["city", "open", totals, [], [], prints],
+      ["city", "open"],
+      authority.record,
+      hk,
+    );
+  const good = openCount([0n, 0n]),
+    bad = openCount([1n, 0n]);
+  const recordNote = (count: Signed) => note([...entries, sum.entry, count.entry]);
+  await emitFields([
+    pin,
+    hk,
+    closedPacket,
+    ...pairBytes(sum),
+    ...pairBytes(good),
+    recordNote(good),
+    ...pairBytes(bad),
+    recordNote(bad),
+  ]);
+  process.exit(0);
 }
 
 if (trialProfile) {
