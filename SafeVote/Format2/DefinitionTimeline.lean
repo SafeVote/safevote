@@ -118,6 +118,20 @@ private def inspectOther (withRoll throughCanvass : Bool) (entry : LogEntry) : C
   else if t == "decision" then throw "class.unsupported"
   else if entry.critical then throw "row.unknown-critical"
 
+/-- An entry outside the amendment interval is still subject to the
+    ordinary entry/body binding checks before the close-order refusal. -/
+private def amendmentPosition (closed : Bool) (code : Digest) (entry : LogEntry) (body : Bytes) :
+    Check Unit := do
+  if closed then
+    let _ ← DefinitionAmendment.bind 1 code entry body
+    throw "close.order"
+
+private def isCanvassAt (e : LogEntry) (pos : Nat) : Bool :=
+  e.rowType.val == "close-row" && e.critical && e.version == 1 && match e.publicFields with
+    | [.text kind, .uint size, .bytes root] =>
+      kind == "canvass" && size.toNat == pos && root.size == 32
+    | _ => false
+
 def scan (start : Epoch mode) (code : Digest) (first : Nat)
     (entries : List Bytes) (changes : List (Bytes × Bytes)) (withRoll : Bool := false)
     (throughCanvass : Bool := false) : Check (View mode) := do
@@ -132,11 +146,13 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
     let mut report := []
     let mut headers := []
     let mut successors := []
+    let mut canvassSeen := false
     for raw in entries, pos in [first:first + entries.length] do
       let entry ← LogEntry.decodeRow ⟨16,Log.maxEntryBytes⟩ raw
       let t := entry.rowType.val
       if t == "definition-amend" then
         let (body, definition) :: rest := remaining | throw "row.missing"
+        amendmentPosition (throughCanvass && canvassSeen) code entry body
         remaining := rest
         let step ← advance a valid code current ids.length entry body definition
         ids := ids ++ [entry.id]
@@ -153,6 +169,9 @@ def scan (start : Epoch mode) (code : Digest) (first : Nat)
         headers := (pos,entry) :: headers
       else
         inspectOther withRoll throughCanvass entry
+        -- A close fixes the legal log order. Its own signatures, claimed
+        -- position, root and fingerprints are checked by Lifecycle.
+        canvassSeen := canvassSeen || (throughCanvass && isCanvassAt entry pos)
     require remaining.isEmpty "invalid-wire"
     return ⟨current, ids, report.reverse, headers.reverse, successors.reverse⟩
 
@@ -205,7 +224,7 @@ inductive Trace (a : Authorities.Block) (code : Digest) :
 
 private abbrev LoopState (mode : Definition.Mode) :=
   Epoch mode × List Digest × List (Bytes × Bytes) × List Change ×
-    List (Nat × LogEntry) × List (Epoch mode) × Std.Legacy.Range
+    List (Nat × LogEntry) × List (Epoch mode) × Bool × Std.Legacy.Range
 
 variable {start : Epoch mode} {code : Digest} {first : Nat} {entries : List Bytes}
   {changes : List (Bytes × Bytes)} {view : View mode} {withRoll throughCanvass : Bool}
@@ -222,7 +241,7 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
   obtain ⟨_, empty, done⟩ := Profile.Checked.bind_ok.mp finish
   rw [← Profile.Checked.pure_ok.mp done]
   have last := Profile.Checked.forIn_ok (inv := fun rows (s : LoopState mode) =>
-    let rg := s.2.2.2.2.2.2
+    let rg := s.2.2.2.2.2.2.2
     rg.stop - rg.start = rows.length ∧ rg.step = 1 ∧
     ∀ final ids report headers successors,
       Trace start.checked.election.authorities code rg.start s.1 s.2.1 rows s.2.2.1
@@ -236,7 +255,7 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     ?_ ?_ entries _ out ?_ loop
   · exact last (Profile.Checked.require_ok.mp empty)
   · intro raw rows s result inv step
-    obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := s
+    obtain ⟨current, ids, remaining, report, headers, successors, canvassSeen, rg⟩ := s
     obtain ⟨length, stride, ih⟩ := inv
     dsimp only [List.length_cons] at length stride ih step
     have next : Std.Stream.next? rg = some (rg.start, { rg with start := rg.start + rg.step }) :=
@@ -250,6 +269,7 @@ theorem scan_trace (ok : scan start code first entries changes withRoll throughC
     next amend =>
       split at step
       next body definition rest =>
+        obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
         obtain ⟨link, advanced, step⟩ := Profile.Checked.bind_ok.mp step
         rw [← Profile.Checked.pure_ok.mp step]
         refine ⟨len, stride, ?_⟩
@@ -316,11 +336,11 @@ private theorem extend_loop {β : Type} {f : Bytes → β → Check (ForInStep �
     exact ih checked align
 
 private noncomputable def growRange (s : LoopState mode) : LoopState mode :=
-  let (current, ids, remaining, report, headers, successors, rg) := s
-  (current, ids, remaining, report, headers, successors, { rg with stop := rg.stop + 1 })
+  let (current, ids, remaining, report, headers, successors, canvassSeen, rg) := s
+  (current, ids, remaining, report, headers, successors, canvassSeen, { rg with stop := rg.stop + 1 })
 
 private def alignedRange (stop n : Nat) (s : LoopState mode) : Prop :=
-  let rg := s.2.2.2.2.2.2
+  let rg := s.2.2.2.2.2.2.2
   rg.start + n = stop ∧ rg.stop = stop ∧ rg.step = 1
 
 /-- Continue only the common scan whose amendment attachments have all
@@ -355,7 +375,7 @@ theorem scan_append (ok : scan start code first entries changes true false = .ok
   have app := extend_loop growRange (alignedRange (first + entries.length)) raw loop
     ⟨rfl, rfl, rfl⟩ (by
       intro row s result n inv step
-      obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := s
+      obtain ⟨current, ids, remaining, report, headers, successors, canvassSeen, rg⟩ := s
       dsimp only [alignedRange] at inv
       obtain ⟨len, stop, stride⟩ := inv
       have next : Std.Stream.next? rg = some (rg.start, { rg with start := rg.start + rg.step }) :=
@@ -374,10 +394,12 @@ theorem scan_append (ok : scan start code first entries changes true false = .ok
       next amend =>
         split at step
         next body definition rest =>
+          obtain ⟨_, _, step⟩ := Profile.Checked.bind_ok.mp step
           obtain ⟨link, advanced, step⟩ := Profile.Checked.bind_ok.mp step
           rw [← Profile.Checked.pure_ok.mp step]
           refine ⟨_, rfl, ⟨length, stop, stride⟩, ?_⟩
-          simp only [Bind.bind, Except.bind, amend, ↓reduceIte, advanced]
+          simp only [Bind.bind, Except.bind, amend, ↓reduceIte, Bool.false_and, amendmentPosition,
+            Bool.false_eq_true, advanced]
           rfl
         next => cases step
       next other =>
@@ -405,7 +427,7 @@ theorem scan_append (ok : scan start code first entries changes true false = .ok
   simp only [List.length_append, List.length_singleton, ← Nat.add_assoc] at replay ⊢
   erw [replay]
 
-  obtain ⟨current, ids, remaining, report, headers, successors, rg⟩ := out
+  obtain ⟨current, ids, remaining, report, headers, successors, canvassSeen, rg⟩ := out
   have none := List.isEmpty_iff.mp (Profile.Checked.require_ok.mp empty)
   dsimp only at none
   subst remaining

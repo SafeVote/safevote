@@ -54,6 +54,7 @@ import {
 } from "../remote/format2/close.ts";
 import { G, P, Q, pow } from "./reference/group.ts";
 import { bigEndian, fromBigEndian, hex } from "./sig/harness.ts";
+import { frameAmendedCanvass } from "./closed-amended-fixture.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
 import {
   checkEmptyTally,
@@ -100,8 +101,12 @@ const amendedAudit =
   practiceReissue ||
   amendedClose ||
   (options.length === 1 && options[0] === "--amended-audit");
+const amendmentBoundaries = options.length === 1 && options[0] === "--amendment-boundaries";
 const amendments =
-  mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
+  amendmentBoundaries ||
+  mixed ||
+  amendedAudit ||
+  (options.length === 1 && options[0] === "--definition-amend");
 const guardedScale = options[0] === "--guarded-scale";
 const scaledRun = options[0] === "--scale" || laterLock || guardedScale;
 const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
@@ -158,7 +163,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -343,11 +348,12 @@ if (openingQuorum) {
 // Keep v1 outside the SVT1 packet, as optional history (§4.8).
 const previousDefinition = bytes(definition);
 const corrected = arrayAt(definition, 8, 0).with(2, [["en", "Corrected measure"]]);
-if (laterLock) {
+if (laterLock || amendmentBoundaries) {
   definition[3] = [2n, [sha256(previousDefinition)]];
-  definition[8] = [corrected];
+  if (amendmentBoundaries) definition[4] = arrayAt(definition, 4).with(0, "locked-town");
+  else definition[8] = [corrected];
 }
-const raw = laterLock ? bytes(definition) : previousDefinition;
+const raw = laterLock || amendmentBoundaries ? bytes(definition) : previousDefinition;
 const pin = sha256(raw);
 const suite = Buffer.from(
   "78293530609732cecdf5c3e2af41b187ed3a7482fa40541eb860dffd1d20ad13",
@@ -1121,6 +1127,82 @@ if (amendments) {
       version,
     );
   };
+  if (amendmentBoundaries) {
+    // Build each order from scratch: both signed closes cover their actual
+    // predecessors, and the intake and witness cover the entire resulting log.
+    const next = definition.with(3, [3n, [pin]]);
+    const policy = arrayAt(next, 11);
+    const retention = bytes(next.with(11, policy.with(10, [31n, 41n])));
+    const immutable = bytes(next.with(4, arrayAt(next, 4).with(0, "town")));
+    const evidence = [["official-act", "Test retention extension", []]];
+    function branch(
+      at: "before-lock" | "before-voting-close" | "before-canvass-close" | "after-canvass-close",
+      successor: Uint8Array,
+      amendment: Signed,
+      attachment: Uint8Array | null = amendment.body,
+    ) {
+      const entries = ceremony.map((r) => r.entry);
+      const stream: Uint8Array[] = ceremony.flatMap(pairBytes);
+      function add(r: Signed, ...attachments: Uint8Array[]) {
+        entries.push(r.entry);
+        stream.push(...pairBytes(r), ...attachments);
+      }
+      if (at === "before-lock") add(amendment, successor);
+      add(lock, raw, head, leaf, oldKey);
+      if (at === "before-voting-close") add(amendment, successor);
+      const voting = close("voting", entries, fingerprints(stream));
+      add(voting);
+      if (at === "before-canvass-close") add(amendment, successor);
+      const canvass = close("canvass", entries, fingerprints(stream));
+      add(canvass);
+      if (at === "after-canvass-close") add(amendment, successor);
+      return frameAmendedCanvass(
+        {
+          rules: {
+            locked: Buffer.from(raw),
+            head: Buffer.from(head),
+            lock: Buffer.from(lock.body),
+            note: Buffer.from(note(entries)),
+            prior: [Buffer.from(previousDefinition)],
+            entries: entries.map((v) => Buffer.from(v)),
+            ceremony: ceremony.map((r) => Buffer.from(r.body)),
+            changes: attachment ? [[Buffer.from(attachment), Buffer.from(successor)]] : [],
+          },
+          replacements: [],
+          ballots: [],
+          leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+        },
+        [Buffer.from(voting.body), Buffer.from(canvass.body)],
+      );
+    }
+    const extend = amend(1n, pin, retention, null, evidence);
+    const rename = amend(1n, pin, immutable, null, evidence);
+    const foreign = amend(1n, pin, immutable, null, evidence, [authority.record, reviewer.record]);
+    const future = amend(1n, pin, retention, null, evidence, undefined, 2n);
+    const badEvidence = amend(1n, pin, retention, null, [["reserved", "Test", []]]);
+    const city = arrayAt(next, 8, 0);
+    const rearranged = bytes(next.with(8, [city.with(9, arrayAt(city, 9).toReversed())]));
+    const keep = amend(1n, pin, rearranged, "count", []);
+    await emitFields([
+      pin,
+      hk,
+      branch("before-lock", retention, extend),
+      branch("before-voting-close", retention, extend),
+      branch("before-canvass-close", retention, extend),
+      branch("after-canvass-close", retention, extend),
+      branch("after-canvass-close", immutable, rename),
+      branch("before-voting-close", immutable, rename),
+      branch("before-canvass-close", immutable, rename),
+      branch("before-canvass-close", immutable, foreign),
+      branch("before-canvass-close", retention, future),
+      branch("before-canvass-close", retention, badEvidence),
+      branch("after-canvass-close", immutable, rename, extend.body),
+      branch("after-canvass-close", immutable, rename, null),
+      branch("before-voting-close", rearranged, keep),
+      branch("before-canvass-close", rearranged, keep),
+    ]);
+    process.exit(0);
+  }
   if (mixed) {
     assert(extra);
     const { quiet, active } = extra;

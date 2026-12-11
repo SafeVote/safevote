@@ -1,11 +1,13 @@
 // Check final selected headers in registration order. Definition effects
 // can remove all contest parts without removing the selected header.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { parseDefinitionLines } from "./definition-fixture.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode } from "./reference/cbor.ts";
 import { treeHash } from "./reference/log.ts";
 import { closedAmendedFixture, frameAmendedCanvass } from "./closed-amended-fixture.ts";
-import { item, parse } from "./helpers.ts";
+import { fieldsOf, item, parse } from "./helpers.ts";
 
 const f = closedAmendedFixture();
 const { pin, election, view, valid, bodies } = f;
@@ -74,3 +76,43 @@ for (const offset of [4, 8]) {
 console.log(
   "Verified both signed closes, three canvass outcomes and amendment fingerprint refusals.",
 );
+
+// Every branch has real issuer/reviewer signatures, signed closes over the
+// exact preceding rows and a fresh witnessed checkpoint. The retention
+// change carries evidence. Each prefix also authenticates a pre-lock change
+// of election ID through its version-two lock and the linked first draft.
+const [pinBytes, codeBytes, ...branches] = parseDefinitionLines(
+  execFileSync(process.execPath, ["tests/generate-views.ts", "--amendment-boundaries"], {
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+  }),
+);
+assert(pinBytes && codeBytes);
+const branchPins = ["test", pinBytes.toString("hex"), codeBytes.toString("hex")];
+const results = [
+  "lock.order", // amendment between the ceremony and the lock
+  undefined, // after the lock, immediately before the signed voting close
+  undefined, // after the voting close, immediately before the signed canvass close
+  "close.order", // same permitted change immediately after the canvass close
+  "close.order", // after canvass, even a signed change of immutable election ID is too late
+  "amend.field", // immutable election ID before the voting close
+  "amend.field", // same change between closes
+  "amend.signature", // wrong issuer on the same forbidden change
+  "row.unknown-critical", // reserved amendment version between closes
+  "encoding.shape", // reserved evidence kind between closes
+  "row.body-digest", // wrong attachment on the out-of-order row
+  "row.missing", // missing attachment on the out-of-order row
+  "amend.contests", // reordering options requires void before the voting close
+  "amend.contests", // the same effect rule applies between closes
+];
+assert.equal(branches.length, results.length);
+for (const [index, reason] of results.entries()) {
+  const report = run(item(branches, index), reason, branchPins);
+  if (!reason) {
+    const result = fieldsOf(parse(report));
+    assert.equal(result["state"], 1);
+    assert.equal(result["size"], 10);
+    assert.deepEqual(result["selected"], []);
+  }
+}
+console.log("Replayed signed amendment permissions at the lock, voting close and canvass close.");

@@ -48,3 +48,9 @@ remains selected but its only part is void. Rejecting West's second
 revision leaves just East's empty list. The audit checks election-record
 evidence through canvass. It does not decrypt the tally, verify a private
 eligibility file or establish that the checkpoint is fresh.
+
+## Amendment boundaries in the preview
+
+A version linked before the lock may change the election ID. The signed lock fixes the ID for every later version. A signed `definition-amend` belongs after the lock and before the canvass close. The voting close alone does not end that interval. For example, a signed retention extension with evidence can follow the voting close and enter the canvass fingerprint. These boundaries use witnessed row order. The civil-time permissions at opening and the jurisdiction-specific requirements for evidence still need the decision in [§4.10](04-definition-policy.md#410-what-may-change-and-when).
+
+The [signed replay test](../../tests/test_amended_close.ts) moves the same retention amendment immediately before and after each close. The verifier returns `amend.field` for a signed attempt to restore the earlier election ID between closes. Once the canvass has closed, it returns `close.order` for the same change. The entry still needs its exact amendment body. A missing or substituted body produces `row.missing` or `row.body-digest` respectively.
