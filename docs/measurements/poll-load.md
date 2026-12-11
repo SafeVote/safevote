@@ -847,8 +847,9 @@ The two schedules used the same native executable on separate runners.
 
 [Four local pairs](poll-signer-pairs/README.md) then compared the
 serial and parallel independent checks. Median cast time fell in every
-pair. Poll CPU rose in three. The two-second Linux schedule measures
-whether faster individual casts reduce the number of retries.
+pair. Poll CPU rose in three. In the [Linux repeat](poll-48832375542/README.md), SQLite retries fell
+from seven to one. PostgreSQL returned HTTP 500 during the scheduled
+arrivals, leaving that comparison open.
 
 ### One recorder process per ballot
 
