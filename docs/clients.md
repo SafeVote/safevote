@@ -491,6 +491,21 @@ inspects storage before release and checks that shared bytes survive.
 The [Python lifetime tests](../clients/python/test_draft_cleanup.py)
 use a simulated library to check cleanup on errors and interruptions.
 
+### Inspect the Swift and Kotlin bridges
+
+After building the native library, run the two host probes with a signed test ballot.
+
+```sh
+./scripts/check-draft-clients.sh swift-cleanup kotlin-cleanup
+```
+
+Add `--private-hacl` before the probe names to use the [private desktop build](shared-core.md#try-the-private-arithmetic-in-the-desktop-library). Each probe recompiles a test bridge and inspects its allocations immediately before release. Each also runs a deliberately incomplete clear and requires the observer to catch it.
+
+- The [Swift test](../tests/clients/SwiftDraftTest.swift) keeps the original review buffer alive past the draft handle’s release. The [observer](../tests/clients/swift-cleanup.c) checks the handle and the full reply allocations, including completion, cancellation and review allocation failure.
+- The [Kotlin test](../tests/clients/JniCleanup.kt) checks caller arrays while the [JNI observer](../tests/clients/jni-cleanup.c) inspects the native copies. It injects allocation failures at all seven selection inputs and four finish inputs.
+
+The probes cover the instrumented host bridges. Swift and JVM copies, other runtime storage and physical phone builds require separate checks.
+
 ## Private session bindings
 
 Run `make draft-clients` to build the native library and run the same

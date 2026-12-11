@@ -103,6 +103,34 @@ struct SwiftDraftTest {
             try Draft.select(definitionPin: pin, electionCode: code, handle: handle,
                              credential: credential, seed: seed, selection: bytes, evidence: evidence)
         }
+        #if CHECK_SWIFT_CLEANUP
+        // End the handle and Data lifetimes at distinct function returns,
+        // even in an optimized build. Only the review should still be live.
+        enum End: CaseIterable { case release, cancel, finish }
+        @inline(never) func leaveDraft(_ operation: End) throws -> Data {
+            let active = try start()
+            switch operation {
+            case .release: break
+            case .cancel: try require(try active.cancel() == Data("cancelled".utf8))
+            case .finish: try require(try finish(active) == submission)
+            }
+            return active.review
+        }
+        @inline(never) func inspect(_ operation: End) throws {
+            let kept = try leaveDraft(operation)
+            try require(kept == review)
+            kept.withUnsafeBytes { check_retained_review($0.baseAddress, $0.count) }
+        }
+        for operation in End.allCases {
+            watch_draft(0)
+            try inspect(operation)
+            check_released(operation == .release ? 2 : 3)
+        }
+        // Failing the reply allocation leaves an unpublished handle to clear.
+        watch_draft(2)
+        try transport(4) { _ = try start() }
+        check_released(1)
+        #endif
         guard case .refused(let mismatch) = try select(staleSelection),
               case .ready(let selected) = try select(selection) else {
             throw Failure.mismatch(#line)

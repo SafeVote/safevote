@@ -232,11 +232,12 @@ Start on a host with the [client toolchains](clients.md#host-clients).
 make poll-cli draft-native-test
 ./scripts/check-clients.sh swift kotlin
 ./scripts/check-draft-clients.sh swift kotlin
+./scripts/check-draft-clients.sh swift-cleanup kotlin-cleanup
 ```
 
 The [native cleanup checks](clients.md#what-gets-cleared) inspect selected
-C buffers before release on the host. The signed Swift and Kotlin tests
-also check that caller-owned inputs and retained reviews survive session
+C buffers before release on the host. The [bridge probes](clients.md#inspect-the-swift-and-kotlin-bridges)
+use a signed ballot to check that caller-owned inputs and retained reviews survive session
 cleanup. They do not measure residue on a phone.
 
 Run the [native comparison](../wasm/README.md#compare-hacl-with-the-portable-and-native-builds)
