@@ -35,7 +35,7 @@ structure Metadata where
     the four variable strings from this flat record. Only LF in the OpenSSH
     armor needs escaping. The complete canonical reconstruction below checks
     every byte, including field names, order, escaping and the final LF. -/
-private def metadata (raw : Bytes) : Option Metadata := do
+def metadata (raw : Bytes) : Option Metadata := do
   guard (raw.data.count 44 == 11)
   let text ← String.fromUTF8? raw
   let [_, stamp, _, _, _, who, _, _, _, sig, _, whereFrom] := text.splitOn "," | none
