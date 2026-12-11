@@ -16,7 +16,7 @@ const stages = [
   "witness",
   "verify-checkpoint-part",
   "finish-checkpoint",
-  "check-recording",
+  "recording-stream-confirm",
 ] as const;
 type Span = { pending: number; toWinner: number; durations: number[] };
 
@@ -75,9 +75,9 @@ export function pendingSlots(
   let start: number | undefined;
   let winner: number | undefined;
   let invalid = false;
-  const context = new AsyncLocalStorage<symbol>();
-  let owner: symbol | undefined;
-  let stop: (() => void) | undefined;
+  type Attempt = { proposed: boolean };
+  const context = new AsyncLocalStorage<Attempt>();
+  let owner: Attempt | undefined;
   let durations: number[] = [];
   let active = false;
   function invalidate() {
@@ -97,12 +97,26 @@ export function pendingSlots(
   }
   return {
     async cast(work) {
-      const token = Symbol();
+      const token: Attempt = { proposed: false };
+      // The stream starts before reserve. Observe it in the originating cast
+      // but charge only work inside its own reservation, never a rival's.
+      const stop = observeVerifier(
+        (name) => {
+          if (owner === token) return begin(name);
+          return () => {
+            if (name === "recording-stream-proposal") token.proposed = true;
+          };
+        },
+        () => {
+          if (owner === token) invalidate();
+        },
+        () => context.getStore() === token,
+      );
       try {
         return await context.run(token, work);
       } finally {
+        stop();
         if (owner === token) {
-          stop?.();
           owner = undefined;
           invalidate();
         }
@@ -122,16 +136,13 @@ export function pendingSlots(
       if (kind === "reserve" && start === undefined && spans.length < count) {
         start = time;
         owner = context.getStore();
-        // A competing cast can spawn its own proposal during this interval.
-        if (!owner) invalidate();
-        else stop = observeVerifier(begin, invalidate, () => context.getStore() === owner);
+        if (!owner?.proposed) invalidate();
       } else if (
         kind === "retain" &&
         start !== undefined &&
         time >= start &&
         winner === undefined
       ) {
-        stop?.();
         if (context.getStore() !== owner || active || durations.length !== stages.length)
           invalid = true;
         owner = undefined;

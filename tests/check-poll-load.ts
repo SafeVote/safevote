@@ -18,7 +18,8 @@ function checkProfile(raw: unknown, count: number) {
     "verify-admissions",
     "verify-admission-prefix",
     "propose-recording",
-    "check-recording",
+    "recording-stream-proposal",
+    "recording-stream-confirm",
     "prepare-checkpoint",
     "verify-checkpoint-part",
     "finish-checkpoint",
@@ -39,8 +40,14 @@ function checkProfile(raw: unknown, count: number) {
       if (["cast", "other", "intake", "witness"].includes(name)) assert(calls === perHalf);
       // Every fresh ballot in this sequential workload gets independent
       // service and signer proposals, then one verified confirmation.
-      if (name === "propose-recording") assert.equal(calls, 2 * perHalf);
-      if (name === "check-recording") assert.equal(calls, perHalf);
+      if (
+        ["propose-recording", "recording-stream-proposal", "recording-stream-confirm"].includes(
+          name,
+        )
+      ) {
+        assert.equal(calls, perHalf);
+        assert(ms > 0);
+      }
       if (name === "cast") elapsed = ms;
       else parts += ms;
     }
@@ -130,7 +137,7 @@ function checkSlots(raw: unknown, expected: number, budget: number) {
     "verify-checkpoint-part",
     "witness",
     "finish-checkpoint",
-    "check-recording",
+    "recording-stream-confirm",
     "other",
   ];
   assert.equal(Object.keys(components).length, labels.length);

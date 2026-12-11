@@ -71,6 +71,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "roster",
       "roster-approval",
       "recording",
+      "recording-attempt",
       "retained-store",
       "routes",
       "schedule",

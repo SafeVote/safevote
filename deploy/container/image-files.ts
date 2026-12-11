@@ -18,6 +18,7 @@ const provision = [
   ...[
     "coordinator",
     "recording",
+    "recording-attempt",
     "close-custody",
     "close-dispatch",
     "recorder-close",

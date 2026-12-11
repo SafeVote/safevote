@@ -13,6 +13,7 @@ import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
+import { expectRecordingCalls } from "./recording-calls.ts";
 import { checkRecordingRetries } from "./recording-retries.ts";
 
 const { evidence, submission, changedEvidence, review } = draftFixture();
@@ -330,7 +331,10 @@ try {
     await replaced.recoverPoll(opening, body, credential, unexpected),
     recoveredPoll,
   );
-  await replaced.record(prior, submission, witness);
+  // A fresh ballot without an independent custody journal still uses both checks.
+  await expectRecordingCalls(pins, ["propose-recording", "check-recording"], () =>
+    replaced.record(prior, submission, witness),
+  );
   await replaced.freeze(final);
   replaced.close();
   const closed = await openRecordingStore(pollPath, pins);

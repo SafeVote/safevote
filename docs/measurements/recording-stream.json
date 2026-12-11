@@ -1,0 +1,255 @@
+{
+  "command": "node tests/measure-recording-stream.ts",
+  "sha256": "658b26bb1812b9063644ecd01f3b36b43c398337be79580bcb99cb5ddd79af29",
+  "host": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Max"
+  },
+  "recordingVoters": 24,
+  "warmupPairsPerSize": 1,
+  "timings": [
+    {
+      "ballots": 1,
+      "priorBytes": 190374,
+      "ballotBytes": 8269,
+      "noteBytes": 9227,
+      "samples": [
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 300.98,
+            "confirmationMs": 331.05,
+            "totalMs": 632.03
+          },
+          "streaming": {
+            "proposalMs": 282.86,
+            "confirmationMs": 25.38,
+            "totalMs": 308.23
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 305.45,
+            "confirmationMs": 364.72,
+            "totalMs": 670.17
+          },
+          "streaming": {
+            "proposalMs": 300.46,
+            "confirmationMs": 26.8,
+            "totalMs": 327.26
+          }
+        },
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 270.49,
+            "confirmationMs": 309.11,
+            "totalMs": 579.6
+          },
+          "streaming": {
+            "proposalMs": 273.63,
+            "confirmationMs": 24.49,
+            "totalMs": 298.12
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 285.39,
+            "confirmationMs": 340.77,
+            "totalMs": 626.16
+          },
+          "streaming": {
+            "proposalMs": 331.3,
+            "confirmationMs": 27.24,
+            "totalMs": 358.55
+          }
+        }
+      ]
+    },
+    {
+      "ballots": 8,
+      "priorBytes": 248230,
+      "ballotBytes": 8269,
+      "noteBytes": 9228,
+      "samples": [
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 536.83,
+            "confirmationMs": 565.32,
+            "totalMs": 1102.14
+          },
+          "streaming": {
+            "proposalMs": 557.54,
+            "confirmationMs": 29.93,
+            "totalMs": 587.48
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 523.34,
+            "confirmationMs": 548.77,
+            "totalMs": 1072.11
+          },
+          "streaming": {
+            "proposalMs": 514.9,
+            "confirmationMs": 24.83,
+            "totalMs": 539.73
+          }
+        },
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 562.44,
+            "confirmationMs": 595.29,
+            "totalMs": 1157.73
+          },
+          "streaming": {
+            "proposalMs": 530.5,
+            "confirmationMs": 24.31,
+            "totalMs": 554.82
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 566.98,
+            "confirmationMs": 584.13,
+            "totalMs": 1151.11
+          },
+          "streaming": {
+            "proposalMs": 565.73,
+            "confirmationMs": 28.19,
+            "totalMs": 593.91
+          }
+        }
+      ]
+    },
+    {
+      "ballots": 16,
+      "priorBytes": 314350,
+      "ballotBytes": 8269,
+      "noteBytes": 9228,
+      "samples": [
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 845.93,
+            "confirmationMs": 861.23,
+            "totalMs": 1707.16
+          },
+          "streaming": {
+            "proposalMs": 867.06,
+            "confirmationMs": 29.14,
+            "totalMs": 896.19
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 806.94,
+            "confirmationMs": 841.85,
+            "totalMs": 1648.79
+          },
+          "streaming": {
+            "proposalMs": 831.65,
+            "confirmationMs": 29.04,
+            "totalMs": 860.68
+          }
+        },
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 910.7,
+            "confirmationMs": 860.03,
+            "totalMs": 1770.73
+          },
+          "streaming": {
+            "proposalMs": 849.79,
+            "confirmationMs": 27.67,
+            "totalMs": 877.46
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 837.3,
+            "confirmationMs": 860.6,
+            "totalMs": 1697.9
+          },
+          "streaming": {
+            "proposalMs": 862.05,
+            "confirmationMs": 29.53,
+            "totalMs": 891.58
+          }
+        }
+      ]
+    },
+    {
+      "ballots": 24,
+      "priorBytes": 380470,
+      "ballotBytes": 8269,
+      "noteBytes": 9228,
+      "samples": [
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 1080.16,
+            "confirmationMs": 1128.38,
+            "totalMs": 2208.54
+          },
+          "streaming": {
+            "proposalMs": 1082.83,
+            "confirmationMs": 28.35,
+            "totalMs": 1111.17
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 1136.06,
+            "confirmationMs": 1093.76,
+            "totalMs": 2229.82
+          },
+          "streaming": {
+            "proposalMs": 1073.3,
+            "confirmationMs": 28.62,
+            "totalMs": 1101.91
+          }
+        },
+        {
+          "first": "streaming",
+          "ordinary": {
+            "proposalMs": 1055,
+            "confirmationMs": 1132.17,
+            "totalMs": 2187.16
+          },
+          "streaming": {
+            "proposalMs": 1064.82,
+            "confirmationMs": 27.31,
+            "totalMs": 1092.12
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 1111.23,
+            "confirmationMs": 1141.98,
+            "totalMs": 2253.21
+          },
+          "streaming": {
+            "proposalMs": 1094.88,
+            "confirmationMs": 29.26,
+            "totalMs": 1124.14
+          }
+        }
+      ]
+    }
+  ]
+}

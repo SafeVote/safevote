@@ -51,6 +51,7 @@ const custodyImports = [
 const schedule = "remote/format2/schedule.ts";
 const coordinator = "remote/format2/coordinator.ts";
 const recording = "remote/format2/recording.ts";
+const recordingAttempt = "remote/format2/recording-attempt.ts";
 const finalize = "remote/format2/finalize.ts";
 const countStream = "remote/format2/count-stream.ts";
 const close = "remote/format2/close.ts";
@@ -429,7 +430,8 @@ const allowed = new Map<string, readonly string[]>([
   [countStream, ["node:child_process", "node:url", recording]],
   [close, [recording]],
   [sum, [fields, recording]],
-  [recording, [fields, "node:child_process", "node:url"]],
+  [recording, [fields, "node:child_process", "node:url", recordingAttempt]],
+  [recordingAttempt, ["node:child_process"]],
   [fields, []],
 ]);
 

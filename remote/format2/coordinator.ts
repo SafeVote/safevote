@@ -18,6 +18,9 @@ import {
   checkReissue,
   proposeReissue,
   type Reissued,
+  type Proposal,
+  type ReissueProposal,
+  withRecordingAttempt,
   propose,
   verifyAdmissionPrefix,
   verifiedWindowHead,
@@ -233,7 +236,7 @@ function openView(
     const target = { size: expected.size, root: expected.root };
     // Dispatch and reservation both observe the clock, even on a stale
     // request. An exact pending retry drains an existing slot at any time.
-    async function inspect(tx: Transaction, checked?: Snapshot) {
+    async function inspect(tx: Transaction, checked?: Snapshot, active?: () => void) {
       const prior = await tx.existing(payload, credential);
       if (prior?.note) return prior;
       const row = await tx.latest();
@@ -253,87 +256,111 @@ function openView(
         if (prior.position !== row.size) throw Error("damaged-history");
       } else if (!checked) {
         if (!(await tx.observeWindow("reserve", false))) return "outside-window";
-      } else if (!(await tx.reserve(row.size, payload, credential))) return "outside-window";
-      return row;
+      } else {
+        // The stream can fail during the asynchronous snapshot reads.
+        // Once reserve starts, let the transaction finish its custody writes.
+        active?.();
+        if (!(await tx.reserve(row.size, payload, credential))) return "outside-window";
+      }
+      return { snapshot: row, fresh: !prior };
     }
-    const before = await db.atomic((tx) => inspect(tx));
-    if (typeof before === "string") throw Error(before);
-    if ("payload" in before) return replay(before);
+    const initial = await db.atomic((tx) => inspect(tx));
+    if (typeof initial === "string") throw Error(initial);
+    if ("payload" in initial) return replay(initial);
+    const before = initial.snapshot;
     const history = await checkedHistory(before);
-    const proposal = credential.length
+    // Only a new guarded ballot may keep a checked proposal alive across
+    // dispatch. Recovery always rechecks the durable evidence from scratch.
+    if (custody && initial.fresh && !credential.length)
+      return withRecordingAttempt(pins, history, payload, (proposal, confirm, active) =>
+        complete(proposal, (note) => confirm(note, forRetention), active),
+      );
+    const standalone = credential.length
       ? await proposeReissue(pins, history, payload, credential)
       : await propose(pins, history, payload);
-    if (proposal.position !== before.size || proposal.root !== before.root)
-      throw Error("damaged-history");
-    const saved = await db.atomic((tx) => inspect(tx, before));
-    if (typeof saved === "string") throw Error(saved);
-    if ("payload" in saved) return replay(saved);
-    const reservation = { position: before.size, payload, credential };
-    let chosen: Buffer | undefined;
-    if (custody) {
-      // Re-read after COMMIT. The guarded transaction compares the stored
-      // pending bytes with custody, then we compare the proposed request.
-      const latest = await db.atomic((tx) => tx.latest());
-      if (!sameSnapshot(before, latest)) throw Error("custody-mismatch");
-      if (checkRetained && !sameSnapshot(before, await checkRetained(target)))
-        throw Error("stale-prefix");
-      // No asynchronous retention work between this decision and dispatch.
-      chosen = custody.retainedNote(before, reservation);
-      if (!chosen) custody.signing(before, reservation);
-    }
-    // Revalidate a saved note exactly like a fresh response. A delayed
-    // signer cannot replace a winner chosen while it was running.
-    const signed = chosen ?? (await witness(Buffer.from(proposal.checkpoint)));
-    if (
-      !(signed instanceof Uint8Array) ||
-      signed.byteLength > 1048576 ||
-      (custody && !signed.byteLength)
-    )
-      throw Error("limits.exceeded");
-    const note = Buffer.from(signed);
-    if (custody && !chosen) {
-      // A concurrent commit may have rolled back after retaining this
-      // exact note. It can still finish, but no other response can win.
-      const retained = custody.retainedNote(before, reservation);
-      if (retained && !retained.equals(note)) throw Error("custody-mismatch");
-    }
-    const result = await validate(history, payload, credential, note, forRetention);
-    const matches =
-      "tracker" in result
-        ? "tracker" in proposal &&
-          result.tracker === proposal.tracker &&
-          result.revision === proposal.revision
-        : "handle" in proposal &&
-          result.handle === proposal.handle &&
-          result.effect === proposal.effect &&
-          result.oldCredential === proposal.oldCredential &&
-          result.newCredential === proposal.newCredential;
-    if (result.position !== before.size || !matches) throw Error("verifier-failure");
-    // Lean has already authenticated the schedule of these exact next bytes.
-    // Keep the copy private before handing any buffers to persistence or callers.
-    const confirmed = {
-      size: before.size + 1,
-      root: result.root,
-      history: Buffer.from(result.history),
-    };
-    const winner = await db.atomic(async (tx) => {
-      const row = await tx.existing(payload, credential);
-      if (!row || row.position !== before.size) throw Error("damaged-history");
-      if (row.note) return row;
-      if (!sameSnapshot(before, await tx.latest())) throw Error("stale-head");
-      if (await tx.frozen()) throw Error("recording-frozen");
-      await tx.commit(before.size, payload, credential, note, {
+    return complete(standalone, (note) =>
+      validate(history, payload, credential, note, forRetention),
+    );
+
+    async function complete(
+      proposal: Proposal | ReissueProposal,
+      confirm: (note: Buffer) => Promise<Recording | Reissued>,
+      active?: () => void,
+    ): Promise<Recording | Reissued> {
+      if (proposal.position !== before.size || proposal.root !== before.root)
+        throw Error("damaged-history");
+      active?.();
+      const saved = await db.atomic((tx) => inspect(tx, before, active));
+      if (typeof saved === "string") throw Error(saved);
+      if ("payload" in saved) return replay(saved);
+      const reservation = { position: before.size, payload, credential };
+      let chosen: Buffer | undefined;
+      if (custody) {
+        // Re-read after COMMIT. The guarded transaction compares the stored
+        // pending bytes with custody, then we compare the proposed request.
+        const latest = await db.atomic((tx) => tx.latest());
+        if (!sameSnapshot(before, latest)) throw Error("custody-mismatch");
+        if (checkRetained && !sameSnapshot(before, await checkRetained(target)))
+          throw Error("stale-prefix");
+        // No asynchronous retention work between this decision and dispatch.
+        active?.();
+        chosen = custody.retainedNote(before, reservation);
+        if (!chosen) custody.signing(before, reservation);
+      }
+      // Revalidate a saved note exactly like a fresh response. A delayed
+      // signer cannot replace a winner chosen while it was running.
+      const signed = chosen ?? (await witness(Buffer.from(proposal.checkpoint)));
+      if (
+        !(signed instanceof Uint8Array) ||
+        signed.byteLength > 1048576 ||
+        (custody && !signed.byteLength)
+      )
+        throw Error("limits.exceeded");
+      const note = Buffer.from(signed);
+      if (custody && !chosen) {
+        // A concurrent commit may have rolled back after retaining this
+        // exact note. It can still finish, but no other response can win.
+        const retained = custody.retainedNote(before, reservation);
+        if (retained && !retained.equals(note)) throw Error("custody-mismatch");
+      }
+      const result = await confirm(note);
+      const matches =
+        "tracker" in result
+          ? "tracker" in proposal &&
+            result.tracker === proposal.tracker &&
+            result.revision === proposal.revision
+          : "handle" in proposal &&
+            result.handle === proposal.handle &&
+            result.effect === proposal.effect &&
+            result.oldCredential === proposal.oldCredential &&
+            result.newCredential === proposal.newCredential;
+      if (result.position !== before.size || !matches) throw Error("verifier-failure");
+      // Lean has already authenticated the schedule of these exact next bytes.
+      // Keep the copy private before handing any buffers to persistence or callers.
+      const confirmed = {
         size: before.size + 1,
         root: result.root,
-        history: result.history,
+        history: Buffer.from(result.history),
+      };
+      const winner = await db.atomic(async (tx) => {
+        const row = await tx.existing(payload, credential);
+        if (!row || row.position !== before.size) throw Error("damaged-history");
+        if (row.note) return row;
+        if (!sameSnapshot(before, await tx.latest())) throw Error("stale-head");
+        if (await tx.frozen()) throw Error("recording-frozen");
+        await tx.commit(before.size, payload, credential, note, {
+          size: before.size + 1,
+          root: result.root,
+          history: result.history,
+        });
+        return undefined;
       });
-      return undefined;
-    });
-    if (winner) return replay(winner);
-    // Never seed the cache from a proposal, a lost race or a failed commit.
-    // checkedHistory still reads the store and compares every byte on each use.
-    verified = confirmed;
-    return result;
+      if (winner) return replay(winner);
+      // Never seed the cache from a proposal, a lost race or a failed commit.
+      // checkedHistory still reads the store and compares every byte on each use.
+      verified = confirmed;
+      return result;
+    }
   }
   async function recoverPoll(
     initial: Uint8Array,

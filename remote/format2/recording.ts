@@ -2,6 +2,7 @@
 // authenticates both histories and returns the exact next SVA1 bytes.
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { recordingPipe } from "./recording-attempt.ts";
 import { isFields, type Fields } from "../fields.ts";
 
 export interface Pins {
@@ -90,7 +91,9 @@ async function runLine(pins: Pins | undefined, operation: string, input: Buffer)
   });
 }
 async function run(pins: Pins | undefined, operation: string, input: Buffer): Promise<Fields> {
-  const line = await runLine(pins, operation, input);
+  return fields(await runLine(pins, operation, input));
+}
+function fields(line: string): Fields {
   let result: unknown;
   try {
     result = JSON.parse(line);
@@ -341,6 +344,9 @@ export async function operationReport(
 export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
   const r = await run(pins, "propose-recording", Buffer.concat([...framed(history), ballot]));
+  return readProposal(r);
+}
+function readProposal(r: Fields): Proposal {
   return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
 }
 
@@ -413,6 +419,9 @@ export async function checkRecording(
   const trusted = { definition: pins.definition, election: pins.election };
   const input = Buffer.concat([...framed(history), ...framed(ballot), note]);
   const r = await run(trusted, "check-recording", input);
+  return readRecording(r, trusted, input, forRetention);
+}
+function readRecording(r: Fields, trusted: Pins, input: Buffer, forRetention: boolean): Recording {
   const result = slot(r, "recorded");
   confirmedHead(r, result);
   const receipt = { ...result, history: operatorBytes(r["history"], limit) };
@@ -425,6 +434,63 @@ export async function checkRecording(
     });
   }
   return receipt;
+}
+
+/** Own a single proposal through reservation and witness dispatch. Returning
+ * without confirmation abandons the proposal, for example after a lost race.
+ * No deadline on external work. Drain it before reaping the native child. */
+export async function withRecordingAttempt<T>(
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+  work: (
+    proposal: Proposal,
+    confirm: (note: Uint8Array, forRetention?: boolean) => Promise<Recording>,
+    active: () => void,
+  ) => Promise<T>,
+): Promise<T> {
+  const trusted = { definition: pins?.definition, election: pins?.election };
+  if (!digest(trusted.definition) || !digest(trusted.election)) throw Error("invalid-pin");
+  if (!history.length || !ballot.length) throw Error("invalid-wire");
+  const input = Buffer.concat([...framed(history), ...framed(ballot)]);
+  const pipe = recordingPipe(exe, trusted.definition, trusted.election);
+  let confirmation: Promise<Recording> | undefined;
+  let finished = false;
+  try {
+    const initial = fields(await pipe.exchange(input));
+    if (Object.keys(initial).length !== 6) throw Error("verifier-failure");
+    const proposal = readProposal(initial);
+    const { position, tracker, revision } = proposal;
+    async function finish(note: Uint8Array, forRetention: boolean) {
+      if (!note.length) throw Error("invalid-wire");
+      const r = fields(await pipe.exchange(frame(note, 1024 * 1024)));
+      if (
+        Object.keys(r).length !== 7 ||
+        r["position"] !== position ||
+        r["tracker"] !== tracker ||
+        r["revision"] !== revision
+      )
+        throw Error("verifier-failure");
+      const receipt = readRecording(r, trusted, input, forRetention);
+      finished = true;
+      return receipt;
+    }
+    function confirm(note: Uint8Array, forRetention = false) {
+      if (confirmation) return Promise.reject<Recording>(Error("verifier-failure"));
+      confirmation = finish(note, forRetention);
+      // A callback can abandon its in-flight confirmation.
+      void confirmation.catch(() => {});
+      return confirmation;
+    }
+    pipe.active();
+    const value = await work(proposal, confirm, pipe.active);
+    if (confirmation && !finished) throw Error("verifier-failure");
+    pipe.active();
+    return value;
+  } finally {
+    await pipe.close();
+    await confirmation?.catch(() => {});
+  }
 }
 
 interface Change {

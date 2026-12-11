@@ -156,6 +156,10 @@ A refusal ends the attempt with `refuse CODE` and exit status 1. Discard the pro
 
 [RecordingSession.prepare_eq and finish_eq](../../SafeVote/Format2/RecordingSession.lean) prove equality of the Lean results with the ordinary proposal and recording calls. After a successful proposal, the confirmation equation covers any note, including a refusal. The [transport tests](../../tests/test_recording_stream.ts) separately compare actual bytes and exercise framing, truncation and trailing input.
 
+The [host](../../remote/format2/recording.ts) starts this process only for a fresh ballot under [custody](../../remote/format2/coordinator.ts). Each verifier exchange has a two-minute deadline. The host checks that the stream is live before issuing the reservation and again before dispatch to the signer. A lost process after reservation can leave a pending vote. The same signed ballot can resume from the journal. Pending retries, committed receipts, credential changes and ordinary stores use the standalone commands.
+
+The [host tests](../../tests/test_recording_attempt.ts) cover timeouts, refusal, extra output and interrupted callbacks. The [poll tests](../../tests/test_poll_recording.ts) check the separate signer invocation. The service stores a result only after successful verification and a final comparison with the reserved position and prior history.
+
 ## Check an interrupted submission
 
 After a lost reply, retrieve a [witnessed admission history](admission-wire.md) with the public definition pin and election code alone. Compare it locally with the head, tracker and exact signed candidate saved before sending. Keep these three saved values on the device. The [native check](../../SafeVote/Format2/Pending.lean) reads one request from stdin and accepts test elections only.

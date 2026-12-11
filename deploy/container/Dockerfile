@@ -93,7 +93,7 @@ COPY --from=pollpackage /poll/deploy/node_modules ./deploy/node_modules
 COPY --from=pollpackage /poll/deploy/postgres/format2.ts /poll/deploy/postgres/poll-config.ts ./deploy/postgres/
 # The PostgreSQL adapter imports the recording coordinator at module load.
 COPY --from=pollpackage /poll/remote/fields.ts ./remote/
-COPY --from=pollpackage /poll/remote/format2/coordinator.ts /poll/remote/format2/recording.ts \
+COPY --from=pollpackage /poll/remote/format2/coordinator.ts /poll/remote/format2/recording.ts /poll/remote/format2/recording-attempt.ts \
     /poll/remote/format2/close-custody.ts /poll/remote/format2/close-dispatch.ts /poll/remote/format2/recorder-close.ts \
     /poll/remote/format2/retained-store.ts /poll/remote/format2/count-signer-client.ts \
     /poll/remote/format2/custody-dispatch.ts /poll/remote/format2/reservation-custody.ts /poll/remote/format2/recover-ack.ts \

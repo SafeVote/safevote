@@ -13,6 +13,7 @@ import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item } from "./helpers.ts";
+import { expectRecordingCalls } from "./recording-calls.ts";
 import { readNote } from "./reference/log.ts";
 
 interface Primary {
@@ -65,7 +66,7 @@ export async function checkWinnerRestart(
       const prefix = await openPrefix(retained, pins, create ? opening : undefined);
       const db = await open(pins, create ? opening : undefined, { writer, authority });
       const store = withRetention(db.store, pins, prefix);
-      const submit = (sign: Witness) =>
+      const submit = async (sign: Witness) =>
         credential.length
           ? store.reissue(head, payload, credential, sign)
           : store.record(head, payload, sign);
@@ -97,11 +98,20 @@ export async function checkWinnerRestart(
         assert.deepEqual(await store.head(), { ...head, history: before });
         if (!restart) continue;
 
-        const receipt = await store.resume(offline);
+        // A saved winner goes through the original proposal and confirmation
+        // checks on restart. No new streaming attempt or signer is needed.
+        const [propose, check] = credential.length
+          ? (["propose-reissue", "check-reissue"] as const)
+          : (["propose-recording", "check-recording"] as const);
+        const receipt = await expectRecordingCalls(
+          pins,
+          [propose, check, "verify-admission-prefix"],
+          () => store.resume(offline),
+        );
         assert(receipt);
         assert.equal(receipt.position, head.size);
         assert.deepEqual(receipt.history, after);
-        assert.deepEqual(await submit(offline), receipt);
+        assert.deepEqual(await expectRecordingCalls(pins, [check], () => submit(offline)), receipt);
         assert.equal(await store.resume(offline), undefined);
         assert.equal(calls, 1);
         await db.inspect(head.size, note, i + 2);

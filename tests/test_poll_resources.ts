@@ -157,8 +157,9 @@ function half(casts: number, replayCalls: number) {
     "verify-window": stage(replayCalls),
     "verify-admissions": stage(0),
     "verify-admission-prefix": stage(replayCalls),
-    "propose-recording": stage(2 * casts),
-    "check-recording": stage(casts),
+    "propose-recording": stage(casts),
+    "recording-stream-proposal": stage(casts),
+    "recording-stream-confirm": stage(casts),
     "prepare-checkpoint": stage(casts),
     "verify-checkpoint-part": stage(2 * casts),
     "finish-checkpoint": stage(casts),
@@ -330,10 +331,24 @@ for (const backend of ["sqlite", "postgres"]) {
         { "verify-admissions": { calls: 0.5, wallMs: 0 } },
         { "verify-admission-prefix": undefined },
         // Keep durations and total time unchanged to isolate the call-count check.
-        { "propose-recording": { ...secondHalf["propose-recording"], calls: count / 2 } },
+        { "propose-recording": { ...secondHalf["propose-recording"], calls: count } },
+        { "recording-stream-proposal": { ...secondHalf["recording-stream-proposal"], calls: 0 } },
+        {
+          "recording-stream-proposal": { ...secondHalf["recording-stream-proposal"], calls: count },
+        },
         { "propose-recording": { ...secondHalf["propose-recording"], calls: count + 1 } },
-        { "check-recording": { ...secondHalf["check-recording"], calls: count / 2 + 1 } },
-        { "check-recording": { ...secondHalf["check-recording"], payload: "omitted" } },
+        {
+          "recording-stream-confirm": {
+            ...secondHalf["recording-stream-confirm"],
+            calls: count / 2 + 1,
+          },
+        },
+        {
+          "recording-stream-confirm": {
+            ...secondHalf["recording-stream-confirm"],
+            payload: "omitted",
+          },
+        },
       ])
         assert.throws(() => check({ firstHalf, secondHalf: { ...secondHalf, ...bad } }));
     }
@@ -367,7 +382,7 @@ function slots(count: number, ms = 500) {
       "verify-checkpoint-part": 2 * count,
       witness: count,
       "finish-checkpoint": count,
-      "check-recording": count,
+      "recording-stream-confirm": count,
       other: (ms - 9) * count,
     },
     winnerToAckMs: count,

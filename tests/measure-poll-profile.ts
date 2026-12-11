@@ -1,5 +1,5 @@
-// Local load benchmarks only. Observe each asynchronous Lean command
-// from spawn through close without replacing execFile or reading its streams.
+// Local load benchmarks only. Observe the verifier without replacing it.
+// Keep only fixed labels and elapsed times, never command arguments or output.
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
@@ -7,16 +7,16 @@ import { fileURLToPath } from "node:url";
 
 const spawned = channel("tracing:child_process.spawn:start");
 const verifier = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
-const operations = new Set([
+const commands = new Set([
   "verify-window",
   "verify-admissions",
   "verify-admission-prefix",
   "propose-recording",
-  "check-recording",
   "prepare-checkpoint",
   "verify-checkpoint-part",
   "finish-checkpoint",
 ]);
+const operations = [...commands, "recording-stream-proposal", "recording-stream-confirm"];
 type Timing = { calls: number; wallMs: number };
 type Totals = Record<string, Timing>;
 
@@ -41,6 +41,40 @@ function summary(rows: readonly Totals[]) {
   return totals;
 }
 
+// One process waits for the independent signer between exchanges. Time only
+// spawn to the first line ending, then stdin finish to close. The proposal
+// can span several chunks. Leave framing, validation and note writes in other.
+function observeStream(
+  child: ChildProcess,
+  begin: (name: string) => () => void,
+  invalidate: () => void,
+) {
+  const proposed = begin("recording-stream-proposal");
+  let ready = false;
+  let confirmed: (() => void) | undefined;
+  // Diagnostics fires before Node has attached the pipes.
+  child.once("spawn", () => {
+    const { stdin, stdout } = child;
+    if (!stdin || !stdout) return invalidate();
+    function chunk(data: unknown) {
+      if (!Buffer.isBuffer(data)) return invalidate();
+      if (data.at(-1) !== 10) return;
+      stdout?.off("data", chunk);
+      ready = true;
+      proposed();
+    }
+    stdout.on("data", chunk);
+    stdin.once("finish", () => {
+      if (!ready) return invalidate();
+      confirmed = begin("recording-stream-confirm");
+    });
+  });
+  child.once("close", (code) => {
+    if (code !== 0 || !confirmed) return invalidate();
+    confirmed();
+  });
+}
+
 export function observeVerifier(
   begin: (name: string) => () => void,
   invalidate: () => void,
@@ -61,10 +95,9 @@ export function observeVerifier(
     }
     const child = event.process;
     const name = child.spawnargs?.[1];
-    if (child.spawnfile !== verifier || !name || !operations.has(name)) {
-      invalidate();
-      return;
-    }
+    if (child.spawnfile !== verifier || !name) return invalidate();
+    if (name === "recording-stream") return observeStream(child, begin, invalidate);
+    if (!commands.has(name)) return invalidate();
     child.once("close", begin(name));
   };
   spawned.subscribe(observe);
@@ -121,8 +154,9 @@ export class AdmissionProfile {
       const wall = this.now() - start;
       assert(!invalid && !active && measured <= wall, "Incomplete or overlapping admission stages");
       assert(
-        row["propose-recording"] &&
-          row["check-recording"] &&
+        row["recording-stream-proposal"]?.calls === 1 &&
+          row["propose-recording"]?.calls === 1 &&
+          row["recording-stream-confirm"]?.calls === 1 &&
           row["intake"]?.calls === 1 &&
           row["witness"]?.calls === 1,
         "Missing admission stage",

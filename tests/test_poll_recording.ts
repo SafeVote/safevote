@@ -1,8 +1,6 @@
 // Exercise the supervisor's real file layout. Only move stopped databases,
 // after the final SQLite handles have closed and checkpointed their WALs.
 import assert from "node:assert/strict";
-import { ChildProcess } from "node:child_process";
-import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +10,7 @@ import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.t
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
+import { expectRecordingCalls } from "./recording-calls.ts";
 import { scheduledElection } from "./recording-window.ts";
 import { contestFixture } from "./two-contest-fixture.ts";
 
@@ -194,35 +193,21 @@ async function successivePositions() {
     );
   const fresh = await start(false);
   try {
-    const { voter } = electionService(fresh.store, fresh.witness);
+    // Only the recorder shares a process between proposal and confirmation.
+    // The signer must reconstruct its proposal independently under the same pins.
+    const { pins: scope } = election;
+    const { voter } = electionService(fresh.store, (text) =>
+      expectRecordingCalls(scope, ["propose-recording"], () => fresh.witness(text)),
+    );
     const initial = await voter.head();
-    // Only the already-confirmed prefix comparison disappears. The
-    // independent signer still reconstructs its own proposal under its pins.
-    const commands: string[] = [];
-    function observe(event: unknown) {
-      if (
-        event &&
-        typeof event === "object" &&
-        "process" in event &&
-        event.process instanceof ChildProcess
-      ) {
-        const op = event.process.spawnargs[1];
-        if (op && ["propose-recording", "check-recording", "verify-admission-prefix"].includes(op))
-          commands.push(op);
-      }
-    }
-    const channel = "tracing:child_process.spawn:start";
-    subscribe(channel, observe);
-    try {
-      const result = await voter.cast(initial, original);
-      assert.equal(result.position, initial.size);
-      assert.deepEqual(commands, ["propose-recording", "propose-recording", "check-recording"]);
-      commands.length = 0;
-      assert.deepEqual(await voter.cast(initial, original), result);
-      assert.deepEqual(commands, ["check-recording"]);
-    } finally {
-      unsubscribe(channel, observe);
-    }
+    const cast = () => voter.cast(initial, original);
+    const result = await expectRecordingCalls(
+      scope,
+      ["recording-stream", "propose-recording"],
+      cast,
+    );
+    assert.equal(result.position, initial.size);
+    assert.deepEqual(await expectRecordingCalls(scope, ["check-recording"], cast), result);
     assert.deepEqual(calls, ["intake", "witness"]);
   } finally {
     fresh.close();
@@ -238,9 +223,17 @@ async function successivePositions() {
     );
     assert.equal(state.head.size, 8);
     assert.deepEqual(calls, ["intake", "witness"]);
-    const changed = await registrar.replace(state.head, amendment, credential);
+    const replace = () => registrar.replace(state.head, amendment, credential);
+    const changed = await expectRecordingCalls(
+      election.pins,
+      ["propose-reissue", "propose-reissue", "check-reissue", "verify-admission-prefix"],
+      replace,
+    );
     assert.equal(changed.position, state.head.size);
-    assert.deepEqual(await registrar.replace(state.head, amendment, credential), changed);
+    assert.deepEqual(
+      await expectRecordingCalls(election.pins, ["check-reissue"], replace),
+      changed,
+    );
     assert.deepEqual(calls, ["intake", "witness", "intake", "witness"]);
     for (const position of [state.head.size - 1, state.head.size])
       assert(existsSync(join(dir, `admission-${position}-signer.sqlite`)));

@@ -125,11 +125,19 @@ either a repeated prefix check or reuse, so the two paths can be compared.
 Separate [service tests](../../tests/test_poll_recording.ts) check call order
 and the two signing callbacks on each individual cast.
 
-Each asynchronous Lean command runs from process launch through stream
-closure. Each signing callback includes its synchronous `signing-input` call.
-`other` is the remaining service time, including database work, journal writes
-and host code. The profiler rejects overlapping stages. Its output contains
-only fixed operation names, counts and times.
+For a fresh guarded ballot the service uses one `recording-stream` process.
+`recording-stream-proposal` measures launch to the first complete reply line.
+`recording-stream-confirm` measures the interval from the signed note finishing
+its write to the child closing. These are wall times at the host. The child
+can start work before the write finishes. Time waiting for the signer is
+excluded from both phases.
+
+The signer’s independent `propose-recording` check and other one-shot Lean
+commands run from launch through close. Each signing callback includes its
+synchronous `signing-input` call. `other` includes database work, journal
+writes, the note write and remaining host work. The profiler rejects overlaps
+and reports only fixed labels, counts and times. Older runs below measured
+two separate proposals and a one-shot `check-recording` confirmation.
 
 On 11 December 2026 a shared Apple silicon host ran the service at `6d4e348`
 with Node 24.24.0 and native verifier SHA-256
@@ -445,11 +453,12 @@ continuous database lock time.
 Within each group, `beforeWinnerMs` breaks down `reserveToWinnerMs` for
 the winning casts. It times the signer’s independent proposal check,
 checkpoint preparation, intake and witness callbacks, both part checks
-(combined), checkpoint assembly and the final `check-recording` replay.
-Lean timings span process spawn through close. Each key callback includes
-its signing-input check. `other` is the remaining wall time, including
-journal writes and waits. Concurrent proposals have their own contexts
-and do not contribute to the winner’s command totals.
+(combined), checkpoint assembly and `recording-stream-confirm`. Only the
+confirmation phase of the service’s stream falls inside the reservation.
+The earlier measurements below used a separate `check-recording` process.
+Each key callback includes its signing-input check. `other` is the remaining
+wall time, including journal writes and waits. Concurrent proposals have
+their own contexts and do not contribute to the winner’s command totals.
 
 Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
 
@@ -705,10 +714,36 @@ Scheduling and the extra instrumentation affect these measurements.
 
 Ballot 24 has 23 predecessors. Both commands checked them independently.
 A normal guarded service request also asks the signer to reconstruct its
-own proposal. That separate invocation is outside these timings. The next
-experiment keeps one recorder process alive from its proposal through the
-response to that exact request. The signer must continue checking the
-history independently.
+own proposal. That separate invocation is outside these timings. The [new recording path](../spec/submission-wire.md#one-recording-attempt)
+keeps one recorder process alive through the response to that exact
+request. The signer continues checking the history independently. Measure
+the two recorder exchanges separately to avoid charging signer time twice.
+
+### One recorder process per ballot
+
+Keeping the checked prefix alive cut median recorder time by 48–50% on
+a shared Apple M5 Max. At ballot 24, proposal and confirmation together
+took 1.11 seconds. The two standalone commands took 2.22 seconds.
+
+| Ballot | Separate commands, ms | One process, ms |
+| ---: | ---: | ---: |
+| 1 | 629 | 318 |
+| 8 | 1,127 | 571 |
+| 16 | 1,703 | 885 |
+| 24 | 2,219 | 1,107 |
+
+The [11 December 2026 samples](recording-stream.json) record the executable
+digest and host. Run `make poll-cli` then
+`node tests/measure-recording-stream.ts` to [repeat the comparison](../../tests/measure-recording-stream.ts).
+Each row used one warm-up pair and four measured pairs in alternating order.
+The stream was faster in all 16 timed pairs. Both paths returned the exact
+expected bytes and successful exit status for every pair.
+
+Times include process startup and I/O. The benchmark sends a prepared
+signed note as soon as it reads the proposal. A complete cast also includes
+the independent signer, custody journal, storage and transport. Measure
+those costs and peak memory under concurrent arrivals before estimating
+how many voters a poll can serve.
 
 ### 24 arrivals under Linux poll limits
 

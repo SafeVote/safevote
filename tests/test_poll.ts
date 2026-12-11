@@ -118,6 +118,7 @@ for (const name of [
   "schedule.ts",
   "close-custody.ts",
   "close-dispatch.ts",
+  "recording-attempt.ts",
   "count-stream.ts",
   "count-signer-client.ts",
   "count-signer-checkpoint.ts",

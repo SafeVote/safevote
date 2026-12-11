@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
+import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import { pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
@@ -197,6 +198,26 @@ function command(name: string, duration: number) {
   now += duration;
   child.emit("close", 0);
 }
+function stream(ms: number, incomplete = false) {
+  const child = Object.assign(new ChildProcess(), {
+    spawnfile: exe,
+    spawnargs: [exe, "recording-stream", "test", "omitted"],
+  });
+  spawnEvent.publish({ process: child });
+  const stdin = new EventEmitter();
+  const stdout = new EventEmitter();
+  Object.assign(child, { stdin, stdout });
+  child.emit("spawn");
+  stdout.emit("data", Buffer.from("omitted"));
+  now += ms;
+  if (!incomplete) stdout.emit("data", Buffer.from("\n"));
+  return (duration: number, status = 0) => {
+    stdin.emit("finish");
+    now += duration;
+    stdout.emit("data", Buffer.from("omitted reply\n"));
+    child.emit("close", status);
+  };
+}
 function signFor(ms: number) {
   now += ms;
   return Promise.resolve("omitted");
@@ -209,7 +230,7 @@ function expectedStages(count: number, other: number) {
     "verify-checkpoint-part": count * 0.5,
     witness: count * 0.25,
     "finish-checkpoint": count * 0.25,
-    "check-recording": count * 0.25,
+    "recording-stream-confirm": count * 0.25,
     other,
   };
 }
@@ -221,14 +242,14 @@ function expectedStages(count: number, other: number) {
   async function sample(
     meter: ReturnType<typeof pendingSlots>,
     duration: number,
-    final = "check-recording",
+    final = "confirm",
   ) {
     await meter.cast(async () => {
-      command("propose-recording", 50); // Initial service proposal.
+      const confirm = stream(50); // Service proposal precedes reserve.
       meter.observe("reserve");
       meter.observe("checkpoint");
       await meter.cast(() => {
-        command("propose-recording", 1); // A different cast races the signer.
+        stream(0.5)(0.5); // A different cast races the signer.
         return Promise.resolve();
       });
       command("propose-recording", 0.25);
@@ -238,7 +259,8 @@ function expectedStages(count: number, other: number) {
       await meter.sign("witness", () => signFor(0.25));
       command("verify-checkpoint-part", 0.25);
       command("finish-checkpoint", 0.25);
-      command(final, 0.25);
+      if (final === "confirm") confirm(0.25);
+      else command(final, 0.25);
       now += duration - 5;
       meter.observe("retain");
       now += 2;
@@ -310,11 +332,11 @@ function expectedStages(count: number, other: number) {
 }
 
 async function stages(window: boolean) {
-  command("propose-recording", 2);
+  const confirm = stream(2);
   command("propose-recording", 3);
   await profile.sign("intake", () => signFor(4));
   await profile.sign("witness", () => signFor(5));
-  command("check-recording", 6);
+  confirm(6);
   if (window) command("verify-window", 7);
   now += 8;
 }
@@ -340,6 +362,19 @@ await assert.rejects(
   profile.cast(() => Promise.resolve()),
   /Missing admission stage/,
 );
+// An incomplete line or failed child must never count as a successful phase.
+for (const incomplete of [true, false]) {
+  await assert.rejects(
+    profile.cast(async () => {
+      const confirm = stream(2, incomplete);
+      command("propose-recording", 3);
+      await profile.sign("intake", () => signFor(4));
+      await profile.sign("witness", () => signFor(5));
+      confirm(6, incomplete ? 0 : 1);
+    }),
+    /Incomplete/,
+  );
+}
 await profile.cast(() => stages(true));
 assert.throws(() => profile.report());
 await profile.cast(() => stages(false));
@@ -349,7 +384,9 @@ const totals = profile.report();
 assert.deepEqual(totals.firstHalf["cast"], { calls: 1, wallMs: 35 });
 assert.deepEqual(totals.firstHalf["verify-window"], { calls: 1, wallMs: 7 });
 assert.deepEqual(totals.secondHalf["cast"], { calls: 2, wallMs: 56 });
-assert.deepEqual(totals.secondHalf["propose-recording"], { calls: 4, wallMs: 10 });
+assert.deepEqual(totals.secondHalf["recording-stream-proposal"], { calls: 2, wallMs: 4 });
+assert.deepEqual(totals.secondHalf["propose-recording"], { calls: 2, wallMs: 6 });
+assert.deepEqual(totals.secondHalf["recording-stream-confirm"], { calls: 2, wallMs: 12 });
 assert.deepEqual(totals.secondHalf["verify-window"], { calls: 0, wallMs: 0 });
 assert.deepEqual(totals.secondHalf["other"], { calls: 2, wallMs: 16 });
 assert(!JSON.stringify(totals).includes("omitted"));
