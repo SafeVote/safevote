@@ -287,6 +287,7 @@ organizer-session-test:
 .PHONY: hosted-format2-browser-test
 hosted-format2-browser-test: organizer-session-test voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 	node tests/test_voter_retry.ts
+	node tests/test_concurrent_cast.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-origins.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2-browser.ts
 
@@ -315,7 +316,7 @@ browser-engines: browser-install
 # Exercise the voter journeys and organizer approval with a virtual passkey.
 engines-test: poll-cli web review-web hosted-install browser-install
 	for engine in $(ENGINES); do \
-	  for journey in test_voter_retry test_dev test_organizer_review; do \
+	  for journey in test_voter_retry test_concurrent_cast test_dev test_organizer_review; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	done
