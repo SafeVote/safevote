@@ -223,7 +223,7 @@ for (const different of [
   await malformed(packet, different);
 const operation = 4 + 16 + 32,
   count = operation + 1;
-await malformed(change(operation, Buffer.of(2)));
+await malformed(change(operation, Buffer.of(4)));
 await malformed(change(operation, Buffer.of(1))); // a statement cannot be a compaction flag
 await malformed(change(operation, Buffer.of(0), observed));
 await malformed(change(count, word(257), observed));
@@ -256,6 +256,258 @@ for (const bytes of [packet, Buffer.concat([packet, packet])]) {
     sink(),
   );
   assert.equal(signed, bytes.length / packet.length);
+}
+
+// Capture the actual framed requests. Compare the wire independently of
+// decoding, and check that the handler still receives complete requests.
+const baseOffset = count + 4;
+const payload = baseOffset + 32;
+const keyHash = createHash("sha256")
+  .update("SafeVote/test-count-signer-pipe/3\0")
+  .update(word(binding.head.size))
+  .update(Buffer.from(hashes.join(""), "hex"))
+  .digest();
+const idOf = (wire: Buffer) => createHash("sha256").update(wire.subarray(4)).digest();
+function assertWire(wire: Buffer, tag: number, n: number, ...tail: Buffer[]) {
+  const nonce = wire.subarray(4, 20);
+  const expected = framed(Buffer.concat([nonce, keyHash, Buffer.of(tag), word(n), ...tail]));
+  assert(wire.equals(expected), "unexpected count pipe payload, tag " + tag);
+}
+function probe() {
+  const toHost = new PassThrough();
+  const toClient = new PassThrough();
+  let next: Buffer | undefined;
+  toHost.on("data", (bytes: Buffer) => {
+    assert(!next);
+    next = bytes;
+  });
+  const decoded: (CountObservation | CountSignRequest)[] = [];
+  let refuse = false;
+  function record(value: CountObservation | CountSignRequest) {
+    if (refuse) {
+      refuse = false;
+      throw Error("host refusal");
+    }
+    decoded.push(value);
+  }
+  const done = serveCountSignerPipe(
+    binding,
+    {
+      async sign(value) {
+        record(value);
+        return row;
+      },
+      async observe(value) {
+        record(value);
+      },
+    },
+    toHost,
+    toClient,
+  );
+  const remote = countSignerPipeClient(binding.keyDigest, toClient, toHost);
+  function take() {
+    assert(next);
+    const wire = next;
+    next = undefined;
+    return wire;
+  }
+  return {
+    remote,
+    decoded,
+    done,
+    async observe(value: CountObservation) {
+      await remote.observe(value);
+      return take();
+    },
+    async sign(value: CountSignRequest) {
+      assert.deepEqual(await remote.sign(value), row);
+      return take();
+    },
+    async refused(value: CountSignRequest) {
+      refuse = true;
+      await assert.rejects(remote.sign(value), { message: "count-signer-refused" });
+      return take();
+    },
+    async end() {
+      toHost.end();
+      await done;
+    },
+  };
+}
+
+// Inject a bad delta after a known sequence. No handler may see the bad
+// command or the valid full frame following it, even in the same stream.
+async function badDelta(prefix: Buffer[], bad: Buffer, refuseLast = false) {
+  let dispatched = 0;
+  function accept() {
+    dispatched++;
+    if (refuseLast && dispatched === prefix.length) throw Error("host refusal");
+  }
+  await assert.rejects(
+    serveCountSignerPipe(
+      binding,
+      {
+        async sign() {
+          accept();
+          return row;
+        },
+        async observe() {
+          accept();
+        },
+      },
+      Readable.from([...prefix, bad, packet], { objectMode: false }),
+      sink(),
+    ),
+    failed,
+  );
+  assert.equal(dispatched, prefix.length);
+}
+{
+  const pipe = probe();
+  const request = Buffer.alloc(64 * 1024, 0x7a);
+  const one = { binding, request, pairs: prior, compacted: false };
+  const two = { ...observation, request };
+  const signNext = { ...command, request };
+  const previous = Buffer.concat(prior);
+  const appended = Buffer.concat([framed(row.entry), framed(row.body)]);
+  const loose = Buffer.of(0),
+    compact = Buffer.of(1);
+  const original = { ...one, request: Buffer.from(request), pairs: [Buffer.from(previous)] };
+  const opening = pipe.observe(original);
+  original.request.fill(0);
+  original.pairs[0]?.fill(0);
+  const base = await opening;
+  assertWire(base, 1, 1, framed(request), framed(previous), loose);
+  const signed = await pipe.sign(signNext);
+  assertWire(signed, 2, 1, idOf(base), framed(command.statement));
+  const advanced = await pipe.observe(two);
+  assertWire(advanced, 3, 2, idOf(base), framed(appended), loose);
+  const repeated = await pipe.observe(two);
+  assertWire(repeated, 3, 2, idOf(advanced), loose);
+  const compactWire = await pipe.observe({ ...two, compacted: true });
+  assertWire(compactWire, 3, 2, idOf(repeated), compact);
+  assert.deepEqual(pipe.decoded, [one, signNext, two, two, { ...two, compacted: true }]);
+  assert.equal(
+    signed.length + advanced.length + repeated.length + compactWire.length,
+    4 * payload + framed(command.statement).length + framed(appended).length + 3,
+  );
+
+  // After compaction, after refusal, or on a changed batch/prefix, the
+  // original complete request must reach the signer for its own decision.
+  assertWire(await pipe.observe(one), 1, 1, framed(request), framed(previous), loose);
+  const refusedSign = await pipe.refused(signNext);
+  assert.equal(refusedSign[operation], 2);
+  assertWire(
+    await pipe.sign(signNext),
+    0,
+    1,
+    framed(request),
+    framed(previous),
+    framed(command.statement),
+  );
+  await pipe.observe(one);
+  const delivered = pipe.decoded.at(-1);
+  assert(delivered && "pairs" in delivered);
+  delivered.request.fill(0);
+  delivered.pairs[0]?.fill(0);
+  assert.equal((await pipe.sign(signNext))[operation], 2);
+  assert.deepEqual(pipe.decoded.at(-1), signNext);
+  assertWire(
+    await pipe.sign(command),
+    0,
+    1,
+    framed(command.request),
+    framed(previous),
+    framed(command.statement),
+  );
+  const fork = { ...one, pairs: [appended] };
+  assertWire(await pipe.observe(fork), 1, 1, framed(request), framed(appended), loose);
+  assertWire(
+    await pipe.observe({ ...fork, pairs: [appended, previous], compacted: true }),
+    1,
+    2,
+    framed(request),
+    framed(appended),
+    framed(previous),
+    compact,
+  );
+  await pipe.end();
+
+  const rebound = probe();
+  await rebound.observe(one);
+  await Promise.all([
+    assert.rejects(
+      rebound.remote.sign({ ...signNext, binding: { ...binding, closeId: hex(0) } }),
+      failed,
+    ),
+    assert.rejects(rebound.done, failed),
+  ]);
+  assert.deepEqual(rebound.decoded, [one]);
+
+  await malformed(signed);
+  await malformed(advanced);
+  await badDelta([base, signed], advanced, true); // refused sign clears the host base
+  await badDelta([base, advanced], signed, true); // refused append clears it too
+  await badDelta([base, advanced], signed); // stale 1-row base
+  await badDelta([base, advanced, repeated], change(baseOffset, idOf(advanced), compactWire));
+  await badDelta([base, advanced, repeated, compactWire], repeated);
+  for (const bad of [
+    change(baseOffset, Buffer.alloc(32), signed),
+    change(20, Buffer.alloc(32), signed),
+    change(count, word(0), signed),
+    change(count, word(2), signed),
+    change(count, word(3), advanced),
+    change(count, word(1), advanced),
+    change(payload, word(0), signed),
+    change(payload, word(0xffffffff), advanced),
+    change(payload + 4, word(0), advanced),
+    change(advanced.length - 1, compact, advanced),
+    change(advanced.length - 1, Buffer.of(2), advanced),
+    framed(advanced.subarray(4, -1)),
+    framed(Buffer.concat([signed.subarray(4), loose])),
+  ])
+    await badDelta([base], bad);
+}
+
+// The inherited rows consume both count and byte budgets. Check each
+// endpoint independently by replaying the bad delta past the client.
+{
+  const pipe = probe();
+  const pair = Buffer.concat(prior);
+  const before = await pipe.observe({ ...max, pairs: max.pairs.slice(1), compacted: false });
+  const last = await pipe.observe({ ...max, compacted: false });
+  assertWire(last, 3, 256, idOf(before), framed(pair), Buffer.of(0));
+  await assert.rejects(pipe.remote.sign({ ...command, index: 256, prior: max.pairs }), failed);
+  await assert.rejects(
+    pipe.remote.observe({ ...max, compacted: false, pairs: [...max.pairs, pair] }),
+    failed,
+  );
+  await badDelta(
+    [before, last],
+    framed(
+      Buffer.concat([last.subarray(4, count), word(257), idOf(last), framed(pair), Buffer.of(0)]),
+    ),
+  );
+  assertWire(await pipe.observe(max), 3, 256, idOf(last), Buffer.of(1));
+  await pipe.end();
+}
+{
+  const pipe = probe();
+  const small = Buffer.concat(prior);
+  const large = Buffer.alloc(16 * 1024 * 1024 - small.length);
+  large.writeUInt32BE(1);
+  large.writeUInt32BE(large.length - 9, 5); // entry and body frames
+  const base = await pipe.observe({ ...empty, pairs: [large] });
+  const last = await pipe.observe({ ...empty, pairs: [large, small] });
+  assertWire(last, 3, 2, idOf(base), framed(small), Buffer.of(0));
+  await assert.rejects(pipe.remote.observe({ ...empty, pairs: [large, small, small] }), failed);
+  await badDelta(
+    [base, last],
+    framed(
+      Buffer.concat([last.subarray(4, count), word(3), idOf(last), framed(small), Buffer.of(0)]),
+    ),
+  );
+  await pipe.end();
 }
 
 // A nonce binds even an exact retry to this exchange. Truncation, an old
@@ -332,5 +584,5 @@ const broken = countSignerPipeClient(binding.keyDigest, new PassThrough(), writi
 await assert.rejects(broken.sign(command), failed);
 await assert.rejects(broken.sign(command), failed);
 console.log(
-  "Count signer pipe checked signing, prefix and compaction observations, correlated replies and failures.",
+  "Count signer pipe checked full and relative requests, inherited limits, correlated replies and failures.",
 );

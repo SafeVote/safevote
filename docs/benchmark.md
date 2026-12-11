@@ -81,7 +81,7 @@ The baseline at `4964bd7` ran the full native prefix check for every signature. 
 | 28 | Full replay | 3,594 | 43,183 | 33,231 | 2,126 |
 | 28 | One session | 3,565 | 27,882 | 15,683 | 2,537 |
 
-At 28 contests the tally took 15.3 seconds less. The recorder still sends the growing prefix to the signer, which compares the exact bytes with its retained rows. These local runs cover zero turnout and one uninterrupted writer. A capacity estimate needs repeated measurements with populated elections, concurrent writers and network latency.
+At 28 contests the tally took 15.3 seconds less. In those runs the recorder sent the growing prefix to the signer, which compared the exact bytes with its retained rows. These local runs cover zero turnout and one uninterrupted writer. A capacity estimate needs repeated measurements with populated elections, concurrent writers and network latency.
 
 #### What does the growing prefix cost?
 
@@ -109,3 +109,9 @@ Two more passes **after** the tally measure different work on the same signed ro
 - The [verifier replay](../remote/format2/key-verifier.ts) checks the same sequence of prefixes and new rows in a fresh Lean session. Its timer includes process startup and shutdown. Reconstructing the closed election happens before timing starts.
 
 These passes repeat work in isolation. Subtracting them from the live tally would give an unreliable estimate of signing time.
+
+#### Reusing acknowledged rows
+
+The [signer pipe](../remote/format2/count-signer-pipe.ts) can refer to the last list of rows the signer acknowledged. For an uninterrupted replay starting empty, the [wire check](../tests/benchmark_count_pipe.ts) counts 62 bytes plus the initial request, 93 bytes plus each signing statement, 94 bytes plus each new signed pair and a final 90 bytes for compaction. Each figure includes the outer length field. A changed prefix or new connection requires a full message. The signer checks the complete reconstructed input on every call.
+
+The 100-contest replay sent 1,998,950 upstream bytes in total, including the batch request, statements and framing. The earlier encoding would send 200,116,808 bytes for the same message lengths. That estimate adds the repeated requests, statements and framing to the full-prefix baseline above. The difference concerns IPC traffic. The signer still reads saved rows and verifies new signatures.

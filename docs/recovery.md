@@ -252,6 +252,10 @@ Call `retainedStore.prepareTally(head, ledger, guardians, { voting, canvass, wit
 
 The recorder asks the signer to confirm the current list of signed rows, even when empty, and each new append. The signer independently reads the close ledger, compares the exact rows with its saved results and checkpoints that progress. When the recorder replaces the rows with one complete batch, the signer confirms this change separately. The recorder needs that confirmation before requesting the final witness signature or returning a saved tally.
 
+The [local signer pipe](../remote/format2/count-signer-pipe.ts) reuses an acknowledged list on one connection. The first observation sends the full request and all saved rows. After acknowledgment, the recorder checks the frozen election binding, request and every earlier row byte for byte. A matching command can refer to the hash of that observation and send only a statement, a new row or a compaction flag. The signer reconstructs the full input before the regular checks. The limits on row count and total size still apply to the reconstructed list.
+
+A changed prefix reaches the signer in full. A refusal, completed compaction or reconnection discards the saved reference. An invalid or out-of-order reference ends the connection. [Session tests](../tests/count-signer-ack.ts) exercise a competing first row with the same last row, a changed request, rollback after compaction and exact retries. The durable ledger and signer checkpoint remain the sources for recovery.
+
 | When work stops | Recovery in this rehearsal |
 | --- | --- |
 | The signer retained a signature but the recorder lost the reply | Repeat the same call. If the row is still missing, the signer can return its exact saved bytes without using the key again. |

@@ -70,7 +70,7 @@ async function forkControl(dir: string, config: string, first: CountSignRequest,
     ledger.close();
     authority.close();
   }
-  return async (compacted: boolean) => {
+  const refuseFork = async (compacted: boolean) => {
     const saved = readFileSync(file);
     const old = images[Number(compacted)];
     assert(old);
@@ -89,6 +89,7 @@ async function forkControl(dir: string, config: string, first: CountSignRequest,
       writeFileSync(file, saved);
     }
   };
+  return { forked, refuseFork };
 }
 
 export async function recoverCounts({
@@ -103,6 +104,16 @@ export async function recoverCounts({
   const { keyDigest, pins } = second.binding;
   const pairs = [...second.prior, Buffer.concat([frame(retained.entry), frame(retained.body)])];
   const batch = Buffer.concat(pairs);
+  const { forked, refuseFork } = await forkControl(dir, config, first, pairs);
+  const refused = { message: "count-signer-refused" };
+  const partial = {
+    binding: second.binding,
+    request: second.request,
+    pairs: second.prior,
+    compacted: false,
+  };
+  const looseBatch = { ...partial, pairs };
+  const packed = { ...looseBatch, compacted: true };
   async function run(work: (current: Session, client: CountSignerClient) => Promise<void>) {
     const current = await session();
     const endpoint = startTestCountSignerEndpoint(config, keyDigest);
@@ -121,6 +132,23 @@ export async function recoverCounts({
         async sign(command) {
           assert.deepEqual(command, second);
           requests++;
+          // Warm this same child on A before each competing retry. Neither
+          // the current statement nor a pair count identifies its prefix.
+          assert.deepEqual(await client.sign(command), retained);
+          const a = second.prior[0],
+            x = forked[0];
+          assert(a && x && a.length === x.length);
+          const copy = Buffer.from(a);
+          await client.observe({ ...partial, pairs: [copy] });
+          x.copy(copy); // The caller owns its buffers after acknowledgment.
+          await assert.rejects(client.sign({ ...command, prior: [copy] }), refused);
+          const changed = Buffer.from(command.request);
+          await client.observe({ ...partial, request: changed });
+          const offset = changed.indexOf(first.statement);
+          assert(offset >= 0);
+          changed.writeUInt8(changed.readUInt8(offset) ^ 1, offset);
+          await assert.rejects(client.sign({ ...command, request: changed }), refused);
+          await client.observe(partial);
           const row = await client.sign(command);
           assert.deepEqual(row, retained);
           return row;
@@ -137,14 +165,20 @@ export async function recoverCounts({
       { message: "lost-second-ack" },
     );
     assert.equal(requests, 1);
+    // A,B and X,B share the entire last pair. Reject both a fork and
+    // a shorter acknowledged state without poisoning exact retries.
+    await assert.rejects(client.observe({ ...looseBatch, pairs: forked }), refused);
+    await client.observe(looseBatch);
+    await assert.rejects(client.observe(partial), refused);
+    await client.observe(looseBatch);
+    await assert.rejects(client.sign(second), refused);
+    await client.observe(looseBatch);
     assert.deepEqual(current.ledger.snapshot().countPrefix, pairs);
   });
   const ledger = join(dir, "ledger");
   const loose = readFileSync(ledger);
-  const refuseFork = await forkControl(dir, config, first, pairs);
   await refuseFork(false);
   assert.equal(await backend.read(pins), undefined);
-  const packed = { binding: second.binding, request: second.request, pairs, compacted: true };
 
   // Pause immediately after the ledger compacts the batch. This image has
   // no primary count row or acknowledgment, so direct observation must fail.
@@ -192,6 +226,10 @@ export async function recoverCounts({
         }),
         { message: "interrupted-compaction" },
       );
+      if (deliver) {
+        await assert.rejects(client.observe(looseBatch), refused);
+        await client.observe(packed);
+      }
       assert.equal(resumedLoose, Number(!deliver));
       assert.equal(current.ledger.snapshot()["count-witness"], null);
     });

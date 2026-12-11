@@ -88,7 +88,11 @@ export async function replayPipe(
     await client.observe({ binding, request, pairs, compacted: true });
     const elapsed = performance.now() - start;
     const upstreamBytes = child.stdin.bytesWritten - before;
-    assert(Number.isSafeInteger(upstreamBytes) && upstreamBytes > 0);
+    // One full empty observation, a relative sign and append per contest,
+    // then the relative compaction marker. All sizes include outer framing.
+    const signBytes = statements.reduce((n, s) => n + 93 + s.length, 0);
+    const appendBytes = winners.reduce((n, pair) => n + 94 + pair.length, 0);
+    assert.equal(upstreamBytes, 62 + request.length + signBytes + appendBytes + 90);
     child.stdin.end();
     assert.deepEqual(await exited, [0, null]);
     return { ms: elapsed, upstreamBytes };
