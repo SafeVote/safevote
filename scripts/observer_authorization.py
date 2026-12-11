@@ -5,11 +5,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import observer_register
 from kit_attest import _json, _read, _ssh, signature_key
 from observer_history import DIGEST, MAX_PUBLIC_KEY, check_notice, notice_fields, observer_code, publish, regular
 
@@ -91,7 +93,7 @@ def predecessor(args, directory, number, office_key, policy):
 
 
 def checked(args, directory):
-    distributing = args.operation == "distribute"
+    distributing = args.operation in ("distribute", "initialize")
     number = revision(args.current_revision) if distributing else revision(args.prior_revision) + 1
     if not 1 <= number <= MAX_REVISION:
         raise ValueError("out of range")
@@ -126,7 +128,7 @@ def checked(args, directory):
         verify(approval, fields, signature, office_key, policy)
         return approval, fields, data
 
-    if args.operation == "compare":
+    if args.operation in ("compare", "pause"):
         first, left, _ = candidate(*args.first)
         second, right, _ = candidate(*args.second)
         # A different valid SSH encoding can change the next link without
@@ -143,7 +145,7 @@ def checked(args, directory):
 
     approval, _, data = candidate(args.observer_key, args.notice, args.bundle,
                                   getattr(args, "authorization", None))
-    return number, data if distributing else approval
+    return number, data if args.operation == "distribute" else approval
 
 
 def main(argv):
@@ -153,41 +155,61 @@ def main(argv):
     review = operations.add_parser("review", allow_abbrev=False)
     compare = operations.add_parser("compare", allow_abbrev=False)
     distribute = operations.add_parser("distribute", allow_abbrev=False)
-    for command in (approve, review, compare, distribute):
+    initialize = operations.add_parser("initialize", allow_abbrev=False)
+    advance = operations.add_parser("advance", allow_abbrev=False)
+    pause = operations.add_parser("pause", allow_abbrev=False)
+    for command in (approve, review, compare, distribute, initialize, advance, pause):
         for field in ("definition", "election", "identity", "source"):
             command.add_argument(field)
-        if command is not compare:
+        if command not in (compare, pause):
             for field in ("observer_key", "notice", "bundle"):
                 command.add_argument(field)
         command.add_argument("office_key")
-    for side in ("--first", "--second"):
-        compare.add_argument(side, nargs=4, required=True,
-                             metavar=("OBSERVER_KEY", "NOTICE", "BUNDLE", "APPROVAL"))
-    for command in (approve, review, compare):
+    for command in (compare, pause):
+        for side in ("--first", "--second"):
+            command.add_argument(side, nargs=4, required=True,
+                                 metavar=("OBSERVER_KEY", "NOTICE", "BUNDLE", "APPROVAL"))
+    for command in (approve, review, compare, advance, pause):
         command.add_argument("--prior-revision", required=True, help="last trusted revision")
         command.add_argument("--prior-authorization", help="previously verified approval")
         command.add_argument("--prior-digest", help="independently retained approval SHA-256")
-    review.add_argument("--authorization", required=True)
     approve.add_argument("--signing-key", required=True)
-    distribute.add_argument("--current-revision", required=True)
-    distribute.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
-    distribute.add_argument("--authorization", required=True)
+    for command in (review, advance, distribute, initialize):
+        command.add_argument("--authorization", required=True)
+    for command in (distribute, initialize):
+        command.add_argument("--current-revision", required=True)
+        command.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
+    for command in (initialize, advance, pause):
+        command.add_argument("--register", required=True)
+    distribute.add_argument("--register")
+    advance.add_argument("--next-digest", required=True, help="independently reviewed successor SHA-256")
     for command in (approve, distribute):
         command.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     try:
         with tempfile.TemporaryDirectory() as tmp:
             number, output = checked(args, Path(tmp))
-        if args.operation == "compare":
+        if args.operation in ("compare", "pause"):
+            if args.operation == "pause":
+                observer_register.pause(args.register, json.loads(output))
             sys.stdout.buffer.write(output)
             return 0
-        if args.operation != "review":
+        if args.operation == "initialize":
+            observer_register.initialize(args.register, number, args.current_digest)
+        elif args.operation == "advance":
+            if hashlib.sha256(output).hexdigest() != args.next_digest:
+                raise ValueError("unexpected successor")
+            observer_register.advance(args.register, number, args.prior_digest, args.next_digest)
+        elif args.operation == "distribute" and args.register is not None:
+            observer_register.distribute(args.register, number, args.current_digest, args.output, output)
+        elif args.operation in ("approve", "distribute"):
             publish(args.output, output)
-    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+    except (OSError, ValueError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("Could not authorize observer notice.", file=sys.stderr)
         return 1
     if args.operation != "distribute":
-        action = "Approved" if args.operation == "approve" else "Verified successor"
+        action = {"approve": "Approved", "review": "Verified successor",
+                  "initialize": "Initialized register at", "advance": "Advanced register to"}[args.operation]
         print(f"{action} revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
     else:
         print(f"Checked distribution copy for revision {number}.")

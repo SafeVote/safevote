@@ -284,11 +284,12 @@ and source stay fixed. Signature, notice and sample checks are abstracted.
   B (`signed-disagreement`) or Alt (`same-statement`). Comparing A with
   itself gives `same-approval`. Only a valid pair from R is classified.
 
-The [office tool](../scripts/observer_authorization.py) checks supplied files.
-The model assumes reviewers [protect the register](../docs/observer-notices.md#review-one-successor-independently),
-serialize its updates and preserve a pause across restarts. The tool does
-none of those jobs. The strict checks still reach `hiddenSibling` and
-`hiddenUpdate`. The distributor can give out A while B or A’s successor
+Reviewers must [protect the register](../docs/observer-notices.md#keep-a-local-review-register),
+serialize its updates and preserve a pause across restarts. The optional
+SQLite register serializes those decisions locally. The model treats detection
+and pausing as a single step. Use `pause` to record a verified conflict.
+The read-only `compare` command cannot suspend distribution by itself.
+The strict checks still reach `hiddenSibling` and `hiddenUpdate`. The distributor can give out A while B or A’s successor
 remains unseen. Neither a conflict resolution policy nor
 a way to learn about every approval follows from the checks.
 
@@ -1213,7 +1214,8 @@ The [signed fixture](../tests/test_observer_authorization.ts) checks all three
 comparison results, invalid pairs and handouts against an exact pin. The office
 signs one decision twice in different envelopes. A successor of the second
 passes review under that envelope and fails under the first. The replay
-supplies the reviewer’s pins. Register updates and pauses remain external.
+supplies the reviewer’s pins. Separate cases race two local updates and
+check that a recorded pause survives reopening.
 
 The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
 

@@ -243,6 +243,7 @@ retention-test: poll-cli
 	node tests/test_export_history.ts
 	node tests/test_observer_history.ts
 	node tests/test_observer_authorization.ts
+	python3 -IB tests/test_observer_register.py
 	node tests/test_reservation_custody.ts
 	node tests/test_sqlite_custody.ts
 	node tests/test_close_binding.ts

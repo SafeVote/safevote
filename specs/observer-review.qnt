@@ -1,7 +1,7 @@
 // One election, office key, observer identity and source. Each name denotes
 // the exact approval bytes. A and Alt sign one decision in different envelopes.
 // All except Bad pass the office, notice, key and signed sample checks.
-// R is authenticated externally. The CLI neither stores nor advances this pin.
+// R is authenticated externally. Manual review does not change this pin.
 module observerReview {
   pure def revision(x: str): int =
     if (x == "R") 1 else if (Set("A","Alt","B","Bad").contains(x)) 2 else 3

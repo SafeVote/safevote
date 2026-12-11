@@ -161,6 +161,57 @@ Only the original checked notice is written to the new handout file.
 The [regression test](../tests/test_observer_authorization.ts) uses two
 observer keys signing the same witnessed history.
 
+## Keep a local review register
+
+For a rehearsal on one machine, a reviewer can keep one approval sequence
+in a private directory with SQLite 3.37 or later. The officer still signs
+approvals separately. The reviewer keeps the signed files and the latest
+trusted revision, digest and pause decision independently of this database.
+Run the registered distribution check under the register owner’s account
+and give the distributor the checked copy. The script does not enforce
+separate officer and reviewer permissions.
+
+Set `REGISTER` to a new file in a dedicated private directory. Initialize
+it once with the first signed approval and its independently confirmed
+digest. Keep this same file across restarts.
+
+```sh
+python3 -IB scripts/observer_authorization.py initialize \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --current-revision 1 --current-digest "$ROOT_DIGEST" \
+  --authorization "$ROOT_FILE" --register "$REGISTER"
+```
+
+After reviewing a successor, set `REVIEWED_DIGEST` to the digest of the
+exact signed approval you chose. Use the prior you reviewed against.
+
+```sh
+python3 -IB scripts/observer_authorization.py advance \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" \
+  --prior-digest "$PRIOR_DIGEST" --authorization "$PROPOSED" \
+  --next-digest "$REVIEWED_DIGEST" --register "$REGISTER"
+```
+
+Only one update can succeed from a given prior. The register keeps up to
+4,096 approval digests. Add `--register "$REGISTER"` to **every** `distribute`
+command and still supply the independently confirmed current revision and
+digest. Both must match the register. The read lock covers publication of
+the checked copy.
+
+For a suspected conflict, stop handouts immediately. Run the `compare`
+example with `pause` in place of `compare` and add `--register "$REGISTER"`.
+A verified `signed-disagreement` or `same-statement` from any recorded prior
+permanently blocks further advances and registered handouts. The command
+saves the comparison report before printing it. Identical approvals or
+invalid inputs leave the register unchanged. Preserve both originals.
+
+If interrupted, keep distribution stopped until the reviewer reconciles
+the retained evidence. A missing reply can follow a committed change.
+Never reset the register to resume. Restoring a stale database can hide
+a pause, and omitting `--register` bypasses the check. This local procedure
+cannot detect withheld approvals or recall copies already handed out.
+
 ## Keep delivery separate
 
 Give voters only the checked notice through an authenticated election-office

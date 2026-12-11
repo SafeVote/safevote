@@ -1,7 +1,7 @@
 // Two genuine observer keys sign the same checkpoint. Only the office's
 // independently retained current decision may be handed to voters.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import {
   lstatSync,
@@ -67,8 +67,10 @@ function inventory() {
 
 function run(args: string[], output = "refused", message?: string) {
   const before = inventory();
-  const readOnly = args[0] === "review" || args[0] === "compare";
-  const destination = readOnly ? [] : ["--output", output];
+  const creates = args[0] === "approve" || args[0] === "distribute";
+  const changesRegister = args[0] === "advance" || args[0] === "pause";
+  const writes = creates || changesRegister || args[0] === "initialize";
+  const destination = creates ? ["--output", output] : [];
   const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
     encoding: "utf8",
@@ -80,11 +82,11 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
     assert.equal(reply.stdout, message.replace("DIGEST", () => digest(output)) + "\n");
-    if (!readOnly) assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
+    if (writes) assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
   assert.deepEqual(
-    inventory().filter((entry) => readOnly || !message || entry.name !== output),
-    before,
+    inventory().filter((entry) => !message || !writes || entry.name !== output),
+    before.filter((entry) => !message || !changesRegister || entry.name !== output),
   );
   return reply.stdout;
 }
@@ -150,6 +152,109 @@ function distribute(inputs: string[], revision: string, file: string, pin = dige
   ];
 }
 
+function race(args: string[]) {
+  return new Promise<string>((resolve, reject) => {
+    execFile(
+      "python3",
+      ["-IB", script, ...args],
+      { cwd, timeout: 120000, encoding: "utf8", maxBuffer: 1024 },
+      (error, stdout, stderr) => {
+        if (error?.code === 1 && !stdout && stderr === "Could not authorize observer notice.\n")
+          resolve("");
+        else if (error || stderr) reject(error ?? Error(stderr));
+        else resolve(stdout);
+      },
+    );
+  });
+}
+
+async function checkRegister(old: string[], current: string[]) {
+  const path = "review.sqlite";
+  const register = ["--register", path];
+  const initial = ["initialize", ...distribute(old, "1", "first").slice(1), ...register];
+  const prior = previous("1", "first");
+  const advance = (files: string[], name: string, expected = digest(name), destination = path) => [
+    "advance",
+    ...review(files, prior, name).slice(1),
+    "--next-digest",
+    expected,
+    "--register",
+    destination,
+  ];
+  run([...distribute(old, "1", "first"), ...register]);
+  run(initial, path, `Initialized register at revision 1 with SHA-256 ${digest("first")}.`);
+  run(initial);
+  run(advance(current, "second", digest("fork")));
+
+  // Two independent reviewers can finish verification before either wins.
+  const replies = await Promise.all([race(advance(current, "second")), race(advance(old, "fork"))]);
+  assert.equal(replies.filter(Boolean).length, 1);
+  const [winner, loser] = replies[0]
+    ? (["second", "fork"] as const)
+    : (["fork", "second"] as const);
+  assert.equal(
+    replies.find(Boolean),
+    `Advanced register to revision 2 with SHA-256 ${digest(winner)}.\n`,
+  );
+  const inputs = (name: string) => (name === "second" ? current : old);
+  const handout = [...distribute(inputs(winner), "2", winner), ...register];
+  run([...distribute(inputs(loser), "2", loser), ...register]);
+  run(advance(inputs(loser), loser));
+  const first = candidate(current, "second");
+  const pause = [
+    "pause",
+    ...current.slice(0, 4),
+    "office.pub",
+    ...prior,
+    "--first",
+    ...first,
+    "--second",
+  ];
+  run([...pause, ...first, ...register]);
+  run(handout, "winner-copy", "Checked distribution copy for revision 2.");
+  assert.deepEqual(read("winner-copy"), read(item(inputs(winner), 5)));
+  run(
+    [...pause, ...candidate(old, "fork"), ...register],
+    path,
+    canonical({
+      result: "signed-disagreement",
+      revision: 2,
+      previousSha256: digest("first"),
+      firstSha256: digest("second"),
+      secondSha256: digest("fork"),
+    }).trimEnd(),
+  );
+  run(handout);
+  run(approve(current, "2", "office", winner), "next", "Approved revision 3 with SHA-256 DIGEST.");
+  run([
+    "advance",
+    ...review(current, previous("2", winner), "next").slice(1),
+    "--next-digest",
+    digest("next"),
+    ...register,
+  ]);
+
+  // A second register latches a different encoding of the same decision too.
+  const other = "paused.sqlite";
+  run(
+    initial.with(initial.length - 1, other),
+    other,
+    `Initialized register at revision 1 with SHA-256 ${digest("first")}.`,
+  );
+  run(
+    [...pause, ...candidate(current, "resigned"), "--register", other],
+    other,
+    canonical({
+      result: "same-statement",
+      revision: 2,
+      previousSha256: digest("first"),
+      firstSha256: digest("second"),
+      secondSha256: digest("resigned"),
+    }).trimEnd(),
+  );
+  run(advance(current, "second", digest("second"), other));
+}
+
 async function exercise() {
   save("history.sva", item(prefixes, 0));
   for (const name of ["office", "old", "new"]) {
@@ -187,6 +292,7 @@ async function exercise() {
   assert.notEqual(digest("second"), digest("resigned"));
 
   if (process.argv[2] === "--model") {
+    await checkRegister(old, current);
     const { replayObserver } = await import("../specs/mbt/observer-review.ts");
     // D links to Alt. A has the identical signed statement but a different
     // signature, so D must fail review under A even at the right revision.
