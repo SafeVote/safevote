@@ -1,0 +1,131 @@
+{
+  "reader": "declared",
+  "width": 1,
+  "backend": "sqlite",
+  "binary": "0b6fb6e62c03331d3851064c17a67dbcaca012cda7bb74f16da833859d3523f6",
+  "host": {
+    "os": "darwin",
+    "arch": "arm64",
+    "release": "27.2.0",
+    "node": "v24.24.0",
+    "parallelism": 18
+  },
+  "database": "sqlite",
+  "receipts": 8,
+  "refusals": 2,
+  "wire": 33554432,
+  "events": [
+    {
+      "id": 1,
+      "phase": "buffer",
+      "rss": 128892928,
+      "high": 142065664,
+      "time": 1978018390978
+    },
+    {
+      "id": 1,
+      "phase": "decode",
+      "rss": 147734528,
+      "high": 147734528,
+      "time": 1978018404306
+    },
+    {
+      "id": 1,
+      "phase": "verify",
+      "rss": 180158464,
+      "high": 180158464,
+      "time": 1978018427934
+    },
+    {
+      "id": 1,
+      "phase": "end",
+      "rss": 243417088,
+      "high": 243417088,
+      "time": 1978018470575
+    },
+    {
+      "id": 2,
+      "phase": "buffer",
+      "rss": 243433472,
+      "high": 243433472,
+      "time": 1978018471937
+    },
+    {
+      "id": 2,
+      "phase": "decode",
+      "rss": 250396672,
+      "high": 250396672,
+      "time": 1978018481079
+    },
+    {
+      "id": 2,
+      "phase": "verify",
+      "rss": 255410176,
+      "high": 255410176,
+      "time": 1978018506145
+    },
+    {
+      "id": 2,
+      "phase": "end",
+      "rss": 255426560,
+      "high": 255426560,
+      "time": 1978018546137
+    }
+  ],
+  "samples": [
+    {
+      "start": 1978018366192,
+      "end": 1978018389204,
+      "bytes": 128843776,
+      "processes": 1
+    },
+    {
+      "start": 1978018389215,
+      "end": 1978018412880,
+      "bytes": 128942080,
+      "processes": 1
+    },
+    {
+      "start": 1978018412885,
+      "end": 1978018435068,
+      "bytes": 169820160,
+      "processes": 1
+    },
+    {
+      "start": 1978018435103,
+      "end": 1978018460064,
+      "bytes": 244269056,
+      "processes": 3
+    },
+    {
+      "start": 1978018460070,
+      "end": 1978018482656,
+      "bytes": 334299136,
+      "processes": 3
+    },
+    {
+      "start": 1978018482662,
+      "end": 1978018506759,
+      "bytes": 250478592,
+      "processes": 1
+    },
+    {
+      "start": 1978018506763,
+      "end": 1978018530168,
+      "bytes": 255574016,
+      "processes": 2
+    },
+    {
+      "start": 1978018530173,
+      "end": 1978018553010,
+      "bytes": 324616192,
+      "processes": 3
+    },
+    {
+      "start": 1978018553016,
+      "end": 1978018574690,
+      "bytes": 255426560,
+      "processes": 1
+    }
+  ]
+}

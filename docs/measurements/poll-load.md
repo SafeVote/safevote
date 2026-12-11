@@ -379,6 +379,8 @@ corresponding JSON on stdin. The downloaded ZIP had SHA-256
 
 ### Concurrent uploads
 
+The [equal-byte comparison](upload-stages-1f82eed4/README.md) ran both readers and both stores on one Mac. It traces buffering, decoding, verification and overlap for the same two 16 MiB requests in sequence and together.
+
 To measure two large requests at the same time, run the following commands
 after setup or select an `-uploads` workload in Container rehearsal. This
 mode replaces the single large upload after the sequential ballot run.
