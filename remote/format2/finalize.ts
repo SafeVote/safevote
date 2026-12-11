@@ -159,7 +159,11 @@ async function signRows(
   return Buffer.concat(fields);
 }
 
-function pairAt(bytes: Buffer, offset: number, max: number) {
+export function pairAt(
+  bytes: Buffer,
+  offset: number,
+  max: number,
+): { entry: Buffer; body: Buffer; next: number } {
   function field(limit: number) {
     if (offset + 4 > bytes.length) throw Error("journal-corrupt");
     const n = bytes.readUInt32BE(offset);

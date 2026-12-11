@@ -96,6 +96,17 @@ const prefixAckSafety = [
   "ackHashes",
   "ackPhase",
 ];
+const checkpointSafety = [
+  "boundRequest",
+  "exactRetry",
+  "currentWriter",
+  "matchingCheckpoint",
+  "grantBeforeUse",
+  "orderedSignatures",
+  "completeNote",
+  "noDoubleIssue",
+  "unresolvedStops",
+];
 const closeSignerSafety = [
   "currentWriter",
   "exactStage",
@@ -165,6 +176,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "checkpoint-signer",
+    step: "step",
+    holds: checkpointSafety,
+    simulate: ["checkpointSigner", 1000, 40],
+    enumerate: ["checkpointSigner"],
+  },
+  {
+    file: "checkpoint-signer",
+    step: "stepDrift",
+    holds: without(checkpointSafety, "boundRequest", "exactRetry"),
+    reaches: ["resampled", "substituted", "changedIntake"],
+    enumerate: ["checkpointSigner"],
+  },
+  {
+    file: "checkpoint-signer",
+    step: "stepRetry",
+    holds: without(checkpointSafety, "noDoubleIssue", "unresolvedStops"),
+    reaches: ["repeatedWitness"],
+    enumerate: ["checkpointSigner"],
+  },
+  {
+    file: "checkpoint-signer",
+    step: "stepCached",
+    holds: without(checkpointSafety, "currentWriter"),
+    reaches: ["fencedUse", "fencedRelease"],
+    enumerate: ["checkpointSigner"],
+  },
+  {
+    file: "checkpoint-signer",
+    step: "stepUnchecked",
+    holds: without(checkpointSafety, "orderedSignatures", "completeNote"),
+    reaches: ["invalidIntake", "earlyRelease"],
+    enumerate: ["checkpointSigner"],
+  },
   {
     file: "voting-signer",
     step: "step",
@@ -737,6 +783,7 @@ const tests = [
   ["guarded-close", "guardedClose"],
   ["voting-signer", "votingSigner"],
   ["voting-signer", "canvassSigner"],
+  ["checkpoint-signer", "checkpointSigner"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
@@ -768,6 +815,7 @@ const groups: [string[], string[], string[]] = [
   ],
   [
     "guarded-tally",
+    "checkpoint-signer",
     "count-signer-fence",
     "close-binding",
     "admission-window",

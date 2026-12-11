@@ -30,7 +30,16 @@ The [launcher](stack.sh) creates fresh credentials inside a private temporary di
 
 The poll uses Linux host networking to preserve the different loopback origins for passkeys and voting. Only the organizer listens on `localhost:9090`. The terminal prints the voter's separate `127.0.0.1` address after approval. The poll runs under your numeric user and group IDs. Host networking does not isolate outbound connections. Use a local Linux daemon. Docker Desktop and remote daemons are outside this rehearsal.
 
-The [poll supervisor](../../scripts/dev/poll-recording.ts) keeps the witnessed history and clock in `prefix.sqlite` and pending work in `reservation.sqlite`. At closing it adds `close.sqlite`, `voting-signer.sqlite`, `voting-checkpoint.sqlite`, `canvass-signer.sqlite` and `canvass-checkpoint.sqlite`. Preserve the [signer files](../../docs/recovery.md#voting-signature-rehearsal) for restart. These private files share the temporary working directory under `build/reviews/<id>/private/`. Restarting the voter site reopens the same files and PostgreSQL writer. The stack offers no database writer handoff. Losing the host can lose all these copies together.
+The [poll supervisor](../../scripts/dev/poll-recording.ts) keeps the witnessed history and clock in `prefix.sqlite`, pending work in `reservation.sqlite` and closing progress in `close.sqlite`. For a voter-site restart, preserve these journals and each [signer pair](../../docs/organizer.md#restart-the-voter-site-during-a-poll) as it appears under `build/reviews/<id>/private/` in the temporary working directory.
+
+| Signing step | Signer file | Checkpoint file |
+| --- | --- | --- |
+| Close voting | `voting-signer.sqlite` | `voting-checkpoint.sqlite` |
+| Close the canvass | `canvass-signer.sqlite` | `canvass-checkpoint.sqlite` |
+| Witness both closes | `close-witness-signer.sqlite` | `close-witness-checkpoint.sqlite` |
+| Witness the final count | `count-witness-signer.sqlite` | `count-witness-checkpoint.sqlite` |
+
+Restarting the voter site reopens the same files and PostgreSQL writer. Each witness pair preserves the original signing time and the signatures already verified for its note. The stack offers no database writer handoff. Losing the host can lose all these copies together.
 
 For [database replay](../postgres/README.md#replay-a-completed-supervised-poll) you need the stopped poll’s three recorder journals, the original database and writer access, plus both approved pins. The stack removes those local stores on exit. Choose the standalone poll from the outset if you need later database replay. Keep private journals off public download sites.
 

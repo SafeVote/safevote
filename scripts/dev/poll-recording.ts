@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
 import { openCanvassSigner } from "../../remote/format2/canvass-signer.ts";
 import { openVotingSigner } from "../../remote/format2/voting-signer.ts";
+import {
+  checkedCheckpointKeys,
+  openWitnessSigner,
+  type WitnessStage,
+} from "../../remote/format2/witness-signer.ts";
+import type { CheckpointKeys } from "../../remote/format2/setup.ts";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
 import type { Operators, Outcome } from "../../remote/format2/operator.ts";
@@ -27,24 +33,9 @@ function exists(file: string) {
   return !!lstatSync(file, { throwIfNoEntry: false });
 }
 
-interface PollRecording {
-  store: RecordingStore;
-  finish(head: Head, operators: Operators): Promise<Outcome>;
-  close(): void;
-}
-
-export async function openPollRecording(
-  folder: string,
-  pins: Pins,
-  history: Buffer,
-  backend: PollBackend,
-  restart: boolean,
-  votingKeyDigest: string,
-  canvassKeyDigest: string,
-): Promise<PollRecording> {
-  const trusted = Object.freeze({ ...pins });
-  const { writer } = backend;
-  const path = join(folder, "close.sqlite");
+// The poll and each attempt to close it have different lifetimes. Each
+// releases the handles it opened in reverse order, including on refusal.
+function handles() {
   const resources: { close(): void }[] = [];
   function own<T extends { close(): void }>(item: T): T {
     resources.push(item);
@@ -59,7 +50,30 @@ export async function openPollRecording(
       close();
     }
   }
+  return { own, close };
+}
 
+interface PollRecording {
+  store: RecordingStore;
+  finish(head: Head, operators: Omit<Operators, "witness">): Promise<Outcome>;
+  close(): void;
+}
+
+export async function openPollRecording(
+  folder: string,
+  pins: Pins,
+  history: Buffer,
+  backend: PollBackend,
+  restart: boolean,
+  votingKeyDigest: string,
+  canvassKeyDigest: string,
+  checkpointKeys: CheckpointKeys,
+): Promise<PollRecording> {
+  const trusted = Object.freeze({ ...pins });
+  const keys = await checkedCheckpointKeys(trusted, history, checkpointKeys);
+  const { writer } = backend;
+  const path = join(folder, "close.sqlite");
+  const { own, close } = handles();
   try {
     // openPrefix verifies the opening before its exclusive creation. Use the
     // same verified bytes for both the reservation head and the primary.
@@ -89,7 +103,7 @@ export async function openPollRecording(
       canvass: { open: openCanvassSigner, keyDigest: canvassKeyDigest },
     };
     type Role = keyof typeof roles;
-    function files(role: Role) {
+    function files(role: Role | WitnessStage) {
       return {
         signerPath: join(folder, role + "-signer.sqlite"),
         checkpointPath: join(folder, role + "-checkpoint.sqlite"),
@@ -97,43 +111,42 @@ export async function openPollRecording(
     }
     // Each pair of files predates that role's first signing request.
     // A missing pair after the request must never authorize a new key call.
-    async function withSigner<T>(
-      role: Role,
-      frozen: Head & { history: Buffer },
+    function signing(
       book: SQLiteCloseCustody,
-      key: Operators[Role],
-      run: (sign: Operators[Role]) => Promise<T>,
+      frozen: Head & { history: Buffer },
       provision: boolean,
-    ): Promise<T> {
-      const { signerPath, checkpointPath } = files(role);
-      const { open, keyDigest } = roles[role];
-      const create =
-        provision && !book.snapshot()[role] && !exists(signerPath) && !exists(checkpointPath);
-      const checkpoint = openCountSignerCheckpoint(checkpointPath, create);
-      try {
-        const signer = await open(
-          signerPath,
-          checkpoint,
-          {
-            authority,
-            ledger: book,
-            writer,
-            pins: trusted,
-            frozen,
-            mode: "rehearsal",
-            keyDigest,
-          },
-          key,
-          create,
-        );
-        try {
-          return await run(signer.sign);
-        } finally {
-          signer.close();
-        }
-      } finally {
-        checkpoint.close();
+    ) {
+      const attempt = handles();
+      const scope = { authority, ledger: book, writer, pins: trusted, frozen };
+      function filesFor(role: Role | WitnessStage) {
+        const { signerPath, checkpointPath } = files(role);
+        const create =
+          provision && !book.snapshot()[role] && !exists(signerPath) && !exists(checkpointPath);
+        const checkpoint = attempt.own(openCountSignerCheckpoint(checkpointPath, create));
+        return { signerPath, checkpoint, create };
       }
+      return {
+        async row(role: Role, key: Operators[Role]) {
+          const { signerPath, checkpoint, create } = filesFor(role);
+          const { open, keyDigest } = roles[role];
+          return attempt.own(
+            await open(
+              signerPath,
+              checkpoint,
+              { ...scope, mode: "rehearsal", keyDigest },
+              key,
+              create,
+            ),
+          ).sign;
+        },
+        async note(role: WitnessStage) {
+          const { signerPath, checkpoint, create } = filesFor(role);
+          return attempt.own(
+            await openWitnessSigner(role, signerPath, checkpoint, { ...scope, keys }, create),
+          ).sign;
+        },
+        close: attempt.close,
+      };
     }
 
     let ledger: SQLiteCloseCustody | undefined;
@@ -147,30 +160,30 @@ export async function openPollRecording(
       else if (ledger.snapshot().serial !== 0) throw Error("custody-mismatch");
     }
 
-    for (const role of ["voting", "canvass"] as const) {
+    for (const role of ["voting", "canvass", "close-witness", "count-witness"] as const) {
       const { signerPath, checkpointPath } = files(role);
       if (!ledger?.snapshot()[role] && !exists(signerPath) && !exists(checkpointPath)) continue;
       if (!ledger || !pin?.acknowledged) throw Error("custody-mismatch");
       const current = await store.state();
       if (!current.frozen) throw Error("custody-mismatch");
       // Validate restart without requesting a signature or creating a file.
-      await withSigner(
-        role,
-        current,
-        ledger,
-        () => {
-          throw Error("custody-mismatch");
-        },
-        async () => undefined,
-        false,
-      );
+      const attempt = signing(ledger, current, false);
+      try {
+        if (role === "close-witness" || role === "count-witness") await attempt.note(role);
+        else
+          await attempt.row(role, () => {
+            throw Error("custody-mismatch");
+          });
+      } finally {
+        attempt.close();
+      }
     }
 
     return {
       store,
       async finish(head, operators) {
         const target = { size: head.size, root: head.root };
-        const { voting, canvass, count, witness } = operators;
+        const { voting, canvass, count } = operators;
         const current = await store.state();
         if (!current.frozen || current.size !== target.size || current.root !== target.root)
           throw Error("stale-head");
@@ -182,33 +195,24 @@ export async function openPollRecording(
         }
         await bindClose(target, ledger);
         const book = ledger;
-        // Only the acknowledged voting row determines the next statement.
-        // Provision the canvass slot before allowing the ledger to request it.
-        return withSigner(
-          "voting",
-          current,
-          book,
-          voting,
-          async (signVoting) => {
-            if (!book.snapshot().canvass)
-              await prepareCanvass(target, book, "rehearsal", signVoting);
-            return withSigner(
-              "canvass",
-              current,
-              book,
-              canvass,
-              (signCanvass) =>
-                prepareTally(target, book, "rehearsal", {
-                  voting: signVoting,
-                  canvass: signCanvass,
-                  count,
-                  witness,
-                }),
-              true,
-            );
-          },
-          true,
-        );
+        const attempt = signing(book, current, true);
+        try {
+          // Only the acknowledged voting row determines the next statement.
+          const signVoting = await attempt.row("voting", voting);
+          if (!book.snapshot().canvass) await prepareCanvass(target, book, "rehearsal", signVoting);
+          const signCanvass = await attempt.row("canvass", canvass);
+          const closeNote = await attempt.note("close-witness");
+          const countNote = await attempt.note("count-witness");
+          return await prepareTally(target, book, "rehearsal", {
+            voting: signVoting,
+            canvass: signCanvass,
+            count,
+            witness: (text) =>
+              book.snapshot()["count-witness"] ? countNote(text) : closeNote(text),
+          });
+        } finally {
+          attempt.close();
+        }
       },
       close,
     };

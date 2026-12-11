@@ -1,0 +1,194 @@
+// One supervisor-provisioned checkpoint signing round. Its scope digest
+// distinguishes close from count, binds the frozen journals and fixes both keys.
+// The orchestrator authenticates the request and verifies each signature in Lean.
+import { createHash, randomBytes } from "node:crypto";
+import { statement } from "../sqlite.ts";
+import {
+  digest,
+  privateFile,
+  sameAnchor,
+  type CountSignerCheckpoint,
+  type SignerAnchor,
+} from "./count-signer-checkpoint.ts";
+
+export interface WitnessState {
+  readonly requestDigest: string;
+  readonly signedAt: number;
+  readonly signatures: readonly Buffer[];
+  readonly pending: boolean;
+}
+
+export interface WitnessStore {
+  snapshot(): WitnessState | null;
+  begin(requestDigest: string, signedAt: number): WitnessState;
+  grant(index: number, authorize: () => void): void;
+  retain(index: number, signature: Buffer): void;
+  close(): void;
+}
+
+const width = 3405;
+const schema = `CREATE TABLE witness(
+  id INTEGER PRIMARY KEY CHECK(id=1), identity TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision BETWEEN 0 AND 5),
+  request_digest TEXT, signed_at INTEGER, signatures BLOB NOT NULL
+) STRICT`;
+
+interface Row {
+  identity: string;
+  revision: number;
+  request_digest: string | null;
+  signed_at: number | null;
+  signatures: Uint8Array;
+}
+
+function match(ok: unknown): asserts ok {
+  if (!ok) throw Error("witness-signer-mismatch");
+}
+function validTime(t: number | null): t is number {
+  return t !== null && Number.isSafeInteger(t) && t >= 0;
+}
+
+// Revision zero is unbound. Revision one fixes the request and time.
+// Each key then has an even pending revision and an odd retained revision.
+function decode(row: Row): WitnessState | null {
+  const { revision, request_digest: requestDigest, signed_at: signedAt, signatures } = row;
+  if (revision === 0) {
+    match(requestDigest === null && signedAt === null && !signatures.length);
+    return null;
+  }
+  match(digest(requestDigest) && validTime(signedAt));
+  const n = Math.floor((revision - 1) / 2);
+  match(signatures.length === n * width);
+  return {
+    requestDigest,
+    signedAt,
+    pending: revision % 2 === 0,
+    signatures: Array.from({ length: n }, (_, i) =>
+      Buffer.from(signatures.subarray(i * width, (i + 1) * width)),
+    ),
+  };
+}
+
+export function openWitnessStore(
+  path: string,
+  checkpoint: CountSignerCheckpoint,
+  scopeDigest: string,
+  create = false,
+): WitnessStore {
+  match(digest(scopeDigest));
+  if (create) match(checkpoint.snapshot() === null);
+  const { db, atomic } = privateFile(path, create, 0x53565753, schema); // SVWS
+  try {
+    const read = statement<Row>(
+      db,
+      `SELECT identity,revision,request_digest,signed_at,signatures FROM witness
+       WHERE id=1 AND (SELECT count(*) FROM witness)=1 AND length(CAST(identity AS BLOB))=64
+         AND revision BETWEEN 0 AND 5 AND length(signatures)<=${2 * width}
+         AND (request_digest IS NULL OR length(CAST(request_digest AS BLOB))=64)
+         AND (signed_at IS NULL OR signed_at BETWEEN 0 AND 9007199254740991)`,
+    );
+    const write = db.prepare("INSERT OR REPLACE INTO witness VALUES(1,?,?,?,?,?)");
+    function anchor(row: Row): SignerAnchor {
+      const { identity, revision, request_digest, signed_at, signatures } = row;
+      match(digest(identity));
+      const hash = createHash("sha256")
+        .update("SafeVote/witness-signer/v1\0")
+        .update(JSON.stringify([scopeDigest, identity, revision, request_digest, signed_at]))
+        .update(signatures)
+        .digest("hex");
+      return { identity, revision, digest: hash };
+    }
+    let seen: SignerAnchor | null = null;
+    function current() {
+      const row = read.get();
+      match(row);
+      const state = decode(row);
+      const saved = anchor(row);
+      match(sameAnchor(saved, checkpoint.snapshot()));
+      if (seen) {
+        match(seen.identity === saved.identity && seen.revision <= saved.revision);
+        if (seen.revision === saved.revision) match(sameAnchor(saved, seen));
+      }
+      seen = saved;
+      return { state, saved };
+    }
+
+    function save(prior: SignerAnchor | null, state: WitnessState | null) {
+      const row = {
+        identity: prior?.identity ?? randomBytes(32).toString("hex"),
+        revision: prior ? prior.revision + 1 : 0,
+        request_digest: state?.requestDigest ?? null,
+        signed_at: state?.signedAt ?? null,
+        signatures: Buffer.concat(state?.signatures ?? []),
+      };
+      const next = anchor(row);
+      write.run(row.identity, row.revision, row.request_digest, row.signed_at, row.signatures);
+      const installed = read.get();
+      match(installed && sameAnchor(anchor(installed), next));
+      // A crash between the independent CAS and SQLite commit leaves a
+      // disagreement. Never complete or repair it by trusting either side.
+      checkpoint.change(prior, next);
+      match(sameAnchor(next, checkpoint.snapshot()));
+      return next;
+    }
+
+    if (create) atomic(() => save(null, null));
+    atomic(current);
+    // A handle can grant only the request it began. Only the live caller
+    // which won that grant can save its result. Reopening cannot adopt it.
+    let begun: SignerAnchor | undefined;
+    let granted: SignerAnchor | undefined;
+    return {
+      snapshot() {
+        return atomic(current).state;
+      },
+      begin(requestDigest, signedAt) {
+        match(digest(requestDigest) && validTime(signedAt));
+        const round = atomic(() => {
+          const { state, saved } = current();
+          if (state) {
+            match(state.requestDigest === requestDigest);
+            return { state, saved };
+          }
+          const fresh = { requestDigest, signedAt, signatures: [], pending: false };
+          return { state: fresh, saved: save(saved, fresh) };
+        });
+        begun = round.saved;
+        seen = round.saved;
+        return round.state;
+      },
+      grant(index, authorize) {
+        const next = atomic(() => {
+          const { state, saved } = current();
+          match(state && begun && index === state.signatures.length && index < 2);
+          if (state.pending) throw Error("witness-signer-unresolved");
+          match(sameAnchor(begun, saved) && authorize() === undefined);
+          return save(saved, { ...state, pending: true });
+        });
+        // No key dispatch until both commits and a fresh authorization.
+        match(sameAnchor(next, atomic(current).saved) && authorize() === undefined);
+        granted = next;
+      },
+      retain(index, signature) {
+        match(Buffer.isBuffer(signature) && signature.length === width);
+        const copy = Buffer.from(signature);
+        begun = atomic(() => {
+          const { state, saved } = current();
+          match(
+            state?.pending &&
+              granted &&
+              sameAnchor(granted, saved) &&
+              index === state.signatures.length,
+          );
+          return save(saved, { ...state, pending: false, signatures: [...state.signatures, copy] });
+        });
+        seen = begun;
+        granted = undefined;
+      },
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}

@@ -11,8 +11,16 @@ import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { scheduledElection } from "./recording-window.ts";
 
-const { pins, history, operators, reissue, replacement, votingKeyDigest, canvassKeyDigest } =
-  await scheduledElection();
+const {
+  pins,
+  history,
+  operators,
+  reissue,
+  replacement,
+  votingKeyDigest,
+  canvassKeyDigest,
+  checkpointKeys,
+} = await scheduledElection();
 const key = replacement.credential;
 const folder = mkdtempSync(join(tmpdir(), "sv-poll-recording-"));
 const primary = join(folder, "primary.sqlite");
@@ -21,13 +29,22 @@ const ledger = join(folder, "close.sqlite");
 const mismatch = { message: "custody-mismatch" };
 let now = 150;
 const backend = sqlitePollBackend(primary, () => now);
-const open = (restart = true) =>
-  openPollRecording(folder, pins, history, backend, restart, votingKeyDigest, canvassKeyDigest);
+const open = (restart = true, keys = checkpointKeys) =>
+  openPollRecording(
+    folder,
+    pins,
+    history,
+    backend,
+    restart,
+    votingKeyDigest,
+    canvassKeyDigest,
+    keys,
+  );
 
 function unexpected(): never {
   assert.fail("unexpected signature request");
 }
-const blocked = { voting: unexpected, canvass: unexpected, count: unexpected, witness: unexpected };
+const blocked = { voting: unexpected, canvass: unexpected, count: unexpected };
 
 // A fresh, valid journal for the same election and writer cannot take the
 // place of a missing one. The failed restart must not create a replacement.
@@ -123,8 +140,12 @@ try {
   const recovered = await recoverReplacement();
   const { head } = recovered;
   now = 200;
-  const closing = await open();
-  let checkpoint: Buffer | undefined;
+  const closing = await open(true, {
+    ...checkpointKeys,
+    now() {
+      throw Error("clock-offline");
+    },
+  });
   try {
     assert.deepEqual(await closing.store.recoverPoll(history, reissue, key, unexpected), recovered);
     await closing.store.freeze(head);
@@ -133,17 +154,12 @@ try {
         ...blocked,
         voting: operators.voting,
         canvass: operators.canvass,
-        witness(statement) {
-          checkpoint = Buffer.from(statement);
-          throw Error("close-witness-offline");
-        },
       }),
-      /close-witness-offline/,
+      /clock-offline/,
     );
   } finally {
     closing.close();
   }
-  assert(checkpoint);
   await substitute(ledger, () => {
     const authority = openSqliteCustody(reservation, pins);
     try {
@@ -153,7 +169,7 @@ try {
     }
   });
 
-  for (const role of ["voting", "canvass"]) {
+  for (const role of ["voting", "canvass", "close-witness"]) {
     const signing = [
       join(folder, role + "-signer.sqlite"),
       join(folder, role + "-checkpoint.sqlite"),
@@ -171,9 +187,12 @@ try {
     [canvassKeyDigest, canvassKeyDigest],
     [votingKeyDigest, votingKeyDigest],
   ] as const)
-    await assert.rejects(openPollRecording(folder, pins, history, backend, true, first, second), {
-      message: "row.signature",
-    });
+    await assert.rejects(
+      openPollRecording(folder, pins, history, backend, true, first, second, checkpointKeys),
+      {
+        message: "row.signature",
+      },
+    );
   for (const path of [primary, ledger]) copyFileSync(path, path + ".earlier");
   const restart = await open();
   let outcome;
@@ -191,15 +210,7 @@ try {
       ...operators,
       voting: unexpected,
       canvass: unexpected,
-      witness(statement) {
-        if (checkpoint) {
-          assert.deepEqual(statement, checkpoint);
-          checkpoint = undefined;
-        }
-        return operators.witness(statement);
-      },
     });
-    assert.equal(checkpoint, undefined);
     assert(outcome.closed.length && outcome.tally.length);
   } finally {
     restart.close();
@@ -208,7 +219,19 @@ try {
   // either alone would lose already acknowledged close stages.
   await refuseRollback(primary);
   await refuseRollback(ledger);
-  const replay = await open();
+  const disabled = {
+    ...checkpointKeys,
+    now: unexpected,
+    intake: { publicKey: checkpointKeys.intake.publicKey, sign: unexpected },
+    witness: { publicKey: checkpointKeys.witness.publicKey, sign: unexpected },
+  };
+  for (const changed of [
+    { ...disabled, origin: "log.example/other" },
+    { ...disabled, name: "witness.example/other" },
+    { ...disabled, intake: disabled.witness, witness: disabled.intake },
+  ])
+    await assert.rejects(open(true, changed), { message: "witness-signer-mismatch" });
+  const replay = await open(true, disabled);
   try {
     assert.deepEqual(await replay.finish(head, blocked), outcome);
   } finally {

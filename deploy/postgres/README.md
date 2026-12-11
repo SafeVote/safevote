@@ -4,7 +4,16 @@ To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-
 
 ## Install a fresh test database
 
-The organizer, packaged poll and Compose stack run **guarded polls**. The [supervisor](../../scripts/dev/poll-recording.ts) provisions the primary with the identifier of a separate reservation journal. It reopens the same journal after a restart, even when the latest ballot and clock have not changed. Keep the poll’s private directory with the database. Once closing starts, a live restart also checks [the original voting and canvass signers and their checkpoints](../../docs/recovery.md#voting-signature-rehearsal). A fresh journal with the same election and writer cannot replace the original.
+The organizer, packaged poll and Compose stack run **guarded polls**. The [supervisor](../../scripts/dev/poll-recording.ts) provisions the primary with the identifier of a separate reservation journal. It reopens the same journal after a restart, even when the latest ballot and clock have not changed. Keep the poll’s private directory with the database. A fresh journal with the same election and writer cannot replace the original.
+
+For a live restart, preserve each [signer and checkpoint pair](../../docs/organizer.md#restart-the-voter-site-during-a-poll) under `build/reviews/<id>/private/` as the supervisor creates it. PostgreSQL holds the completed stage replies. The local files also track work that began before a reply reached PostgreSQL.
+
+| Signing step | Signer file | Checkpoint file |
+| --- | --- | --- |
+| Close voting | `voting-signer.sqlite` | `voting-checkpoint.sqlite` |
+| Close the canvass | `canvass-signer.sqlite` | `canvass-checkpoint.sqlite` |
+| Witness both closes | `close-witness-signer.sqlite` | `close-witness-checkpoint.sqlite` |
+| Witness the final count | `count-witness-signer.sqlite` | `count-witness-checkpoint.sqlite` |
 
 The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal.
 
@@ -71,7 +80,9 @@ After `bindClose`, call `prepareTally(head, ledger, guardians, ops)` on the reta
 
 The [count rehearsal](../../tests/guarded-canvass.ts) continues with three journal entries. The first retains the verified guardian response. The second retains every contest’s signed count in a single batch. The third retains the witness note for that batch. Lean checks the complete count before a witness is requested. The call returns `{ closed, tally }` only after the final note has been checked and acknowledged.
 
-**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Before requesting the next count signature, the coordinator verifies the signed rows in order and saves them in the independent close ledger. On restart, Lean checks those rows against the original statements. The interactive poll uses signing callbacks. A callback may receive another request if the process is interrupted before the ledger commit. The separate [local count signer](../../docs/spec/count-signer-fencing.md) reuses its retained signature and stops on an unresolved grant. The recorder reuses each committed row. The coordinator checks authority before and after each callback. Fencing stops the next request but cannot cancel a signature already in flight.
+**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Before requesting the next count signature, the coordinator verifies the signed rows in order and saves them in the independent close ledger. On restart, Lean checks those rows against the original statements. The interactive poll’s ordinary contest-count callback may receive another request if interrupted before the ledger commit. The separate [local count signer](../../docs/spec/count-signer-fencing.md) reuses its retained signature and stops on an unresolved grant. The recorder reuses each committed row. The coordinator checks authority before and after each callback. Fencing stops the next request but cannot cancel a signature already in flight.
+
+For the two closing rows and both checkpoint notes, the supervisor reuses verified signatures saved before the ledger commit. The [PostgreSQL interruption test](test-voting-signer.ts) interrupts all four saves in turn and finishes with every signing callback disabled. Each note keeps its original time. If the recorder stopped after saving the intake signature and before authorizing the witness, only the witness still needs to sign. If a key operation is pending with no verified result, stop and preserve the original files.
 
 The [two-contest recovery test](test-count-recovery.ts) checks that PostgreSQL receives only one complete `counts` row. No partial signatures, extra tables or new writer grants are needed there. Use a fresh version 4 close ledger for a new rehearsal. The earlier version 3 ledger cannot record individual signatures. Preserve it for inspection. Never replace an existing poll’s ledger with an empty file.
 

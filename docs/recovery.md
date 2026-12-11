@@ -94,13 +94,32 @@ The [SQLite test](../tests/test_recorder_signature_crash.ts) signs once and term
 | After the primary commit, before the ledger acknowledgement | The primary contains the exact winning pair. Reverify it, reread the committed bytes and acknowledge them without inserting a second row. |
 | After the ledger acknowledgement, before returning the statement | Both copies agree. Replay returns the same unsigned canvass statement without changing either copy. |
 
-The [PostgreSQL test](../deploy/postgres/test-voting-signer.ts) interrupts two ledger writes in succession. A new connection recovers the voting response with the voting key disabled. The same process then stops after saving the canvass signature. A third connection completes the zero-turnout election with both keys disabled. Offline replay reproduces the verified tally.
-
 The [rollback test](../tests/test_recorder_close.ts) restores an earlier primary that lacks the acknowledged voting row. Replay stops and leaves the row missing. These checks exercise process termination with the files intact. They do not establish recovery after a disk failure or loss of one of the independent journals.
 
 Replay also stops if the primary contains an unchosen or conflicting response, the mode changes, the writer is fenced or the frozen head differs. The [bounded model](../specs/guarded-close.qnt) explores interruption and competing replies under an independently preserved authority. The [ledger tests](../tests/test_close_custody.ts) compare all 22 ledger states with all 128 subsets of the seven primary rows. The [canvass model](../specs/README.md#releasing-a-verified-close) follows the winning rows through witness acknowledgment.
 
 The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live callers. Both derive the same canvass statement from the winning signed entry. In a separate run, a database trigger changes an inserted row. Reading the row back catches the change before commit. A retry uses the independently retained winner.
+
+### Recovering a partly signed checkpoint
+
+The supervised poll needs two signatures on each of two notes. The `close-witness` note covers the voting and canvass rows. The `count-witness` note covers the final count. At each stage the [signer](../remote/format2/witness-signer.ts) checks the enrolled keys and reconstructs the checkpoint from the frozen history and acknowledged rows. It saves one timestamp for that stage, then calls the intake key and the witness key in order.
+
+If the close is unconfirmed, choose **Retry the same request** at the frozen head. If you need to [restart the voter site](organizer.md#restart-the-voter-site-during-a-poll), keep the terminal running and preserve the four witness files [listed below](#connecting-the-recorder-to-the-close-ledger). Each signer file has a separate checkpoint file that records its identity, revision and state digest.
+
+| What survived | What a retry can do |
+| --- | --- |
+| The request and timestamp, before either key was granted work | Start with the intake key at the saved time. |
+| A verified intake signature, before the witness grant | Recheck the saved signature and ask only the witness to sign at the original time. |
+| Both verified signatures | Rebuild the identical note without either key call or a new clock reading. |
+| A grant for either key without its verified result | Stop. Even if the stores reopen, `witness-signer-unresolved` blocks signing. A crash just before using a key looks like a lost reply just afterward. |
+
+A [missing file or changed roster](../tests/test_poll_recording.ts) or a mismatch between the [signer store and its checkpoint](../tests/test_witness_store.ts) also stops recovery. Preserve the originals. If the writer loses authority during a call, the signer can [retain a verified reply](../tests/test_witness_signer.ts) but must withhold the note.
+
+The [SQLite test](../tests/test_poll_witness.ts) forces four process exits. At each stage it stops after saving the intake signature and, on a separate copy, just after granting the witness operation. The first path reuses the original signature bytes and timestamp. The second stays blocked.
+
+The [PostgreSQL test](../deploy/postgres/test-voting-signer.ts) aborts four writes to the separate SQLite close ledger, one for each close signature and one for each completed note. Each restart uses a new database connection. With all signing callbacks disabled, the last restart finishes the zero-turnout tally. Offline replay returns the same bytes.
+
+The [Quint model](../specs/README.md#recovering-checkpoint-signatures) covers one note at a time and assumes an independently preserved checkpoint. The local tests keep the keys available outside the interrupted recorder. The files cannot restore a lost key or detect a coordinated rollback of every copy.
 
 ### Connecting the recorder to the close ledger
 
@@ -115,8 +134,12 @@ The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder
 | `voting-checkpoint.sqlite` | The expected signer identity, revision and digest of the bound state |
 | `canvass-signer.sqlite` | The canvass signer’s identity, pending grant or verified signed row |
 | `canvass-checkpoint.sqlite` | The identity, revision and digest bound to the acknowledged voting response |
+| `close-witness-signer.sqlite` | The close checkpoint request digest, timestamp, pending grant and any verified signatures |
+| `close-witness-checkpoint.sqlite` | The expected identity, revision and state digest for the close note signer |
+| `count-witness-signer.sqlite` | The count checkpoint request digest, timestamp, pending grant and any verified signatures |
+| `count-witness-checkpoint.sqlite` | The expected identity, revision and state digest for the count note signer |
 
-Only the first three files and the primary are needed for [read-only export](organizer.md#recover-the-signed-record-after-closing) after a completed count. The last four files protect signing during live recovery.
+Only the first three files and the primary are needed for [read-only export](organizer.md#recover-the-signed-record-after-closing) after a completed count. The other eight files protect signing during live recovery.
 
 Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` explicitly. Once acknowledged, create a [close ledger](../remote/format2/sqlite-close-custody.ts) against that authority. Keep the original ledger for every retry.
 
@@ -222,4 +245,4 @@ Keep the count paused if the primary is lost, a key operation is unresolved, the
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The supervisor enforces the voting and canvass signers’ bindings. The optional local count signer has its own writer and freeze checks. Each key used for a witness note still needs durable protection across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The supervisor checks the voting and canvass signers and [both checkpoint signers](#recovering-a-partly-signed-checkpoint). The optional local count signer has its own writer and freeze checks. The checkpoint procedure covers the two closing notes only. Opening and ballot admission still need separate protection against lost signing replies. Keep the poll paused if custody or the latest signed history is uncertain.

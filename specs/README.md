@@ -30,6 +30,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
 | [voting-signer.qnt](voting-signer.qnt) | [Recovering a voting or canvass signature](#recovering-a-voting-close-signature) before the recorder saves it | One writer generation and one independently checkpointed key operation per role. The canvass signer also binds the acknowledged voting row. |
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
+| [checkpoint-signer.qnt](checkpoint-signer.qnt) | [Recovering checkpoint signatures](#recovering-checkpoint-signatures) between the intake and witness calls | One close or count checkpoint, two keys in order, one writer generation and an independent record of signer progress. |
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | One fixed election and request, one signing slot and a trusted outside checkpoint. |
 | [count-prefix-ack.qnt](count-prefix-ack.qnt) | [Acknowledging a count prefix](#acknowledging-a-count-prefix) after a row append or final compaction | Two ordered rows and a separate durable observation of the recorder’s progress. |
@@ -58,6 +59,7 @@ Each file describes its assumptions. The models include the following failures.
 | votingSigner | A writer can lose authority between the grant, the key call and the reply. A crash can lose the signature before the signer saves it or lose the reply before the recorder saves it. |
 | canvassSigner | A restored ledger can show an unacknowledged voting row, a different valid signature on the same voting close or a canvass statement derived from the wrong row. |
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
+| checkpointSigner | The signer can stop during a key operation or between the two signatures. A competing request, a changed timestamp, a stale signer database or withdrawal of the writer’s authority can interrupt a retry. |
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
 | countSignerFence | The writer can lose authority after its request was sent. The signer can lose contact or crash before retaining a result, and a restore can shorten the local prefix at the same serial or roll all local state back together. |
 | countPrefixAck | A recorder can stop between appending, recording an independent observation and replying. A restored copy can keep the same serial or final row while changing earlier progress. |
@@ -289,6 +291,30 @@ The independent authority has already chosen voting row `X` or `Y`. With `X`, th
 
 Run `node specs/check.ts guarded-canvass` for twelve scenarios and simulation, then `node specs/check.ts verify guarded-canvass` for five relations and six [expected violations](#expected-violations). The model holds the writer, freeze, binding and guardian mode fixed. It assumes the authority survives primary loss and treats matching bytes and successful verification as exact. It ends before guardian requests and tallying.
 
+### Recovering checkpoint signatures
+
+The signer stops after saving the intake signature. Can it ask just the witness to finish the note? The [checkpoint signer model](checkpoint-signer.qnt) checks this case for one `close-witness` or `count-witness` request at a time. The [rehearsal signer](../remote/format2/witness-signer.ts) uses the same order at both stages.
+
+| Revision | What the signer has saved | What a restart permits |
+| --- | --- | --- |
+| 0 | An empty slot for this stage and signer | Bind the authorized request and the first timestamp. |
+| 1 | The exact request digest and timestamp | Grant the intake operation. |
+| 2 | A pending intake operation | Stop. The signer cannot tell whether the key ran. |
+| 3 | The verified intake signature | Recheck the saved signature and grant only the witness operation. |
+| 4 | A pending witness operation | Stop. The signer cannot safely repeat the call. |
+| 5 | Both verified signatures in order | Recheck and assemble the note using the original timestamp. |
+
+The [store](../remote/format2/witness-store.ts) compares its state with a separate checkpoint. A mismatch stops work. A fence during a call permits the signer to save a verified reply, but blocks the next grant and release of the note.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `boundRequest`, `exactRetry` | Preserve the first authorized request, timestamp and exact saved signatures across restarts. |
+| `currentWriter`, `matchingCheckpoint` | Check the writer at each grant, key call and release. Never resume work from mismatched copies. |
+| `grantBeforeUse`, `orderedSignatures`, `completeNote` | Record a pending operation before using each key. Verify and save the intake signature before calling the witness, then verify and save both before release. |
+| `noDoubleIssue`, `unresolvedStops` | Each key runs at most once. A lost or invalid result leaves its operation unresolved. |
+
+Run `node specs/check.ts checkpoint-signer` for eighteen scenarios and a seeded simulation, then `node specs/check.ts verify checkpoint-signer` for five relations and eight [expected violations](#expected-violations). The model fixes the pins, frozen history, writer generation, enrolled keys and journal identities. The request represents the stage, checkpoint text and exact acknowledged predecessors. The model assumes independent checkpoint retention and abstracts signature verification. It covers neither simultaneous rollback of all copies nor progress after an unresolved grant.
+
 ### Signing a complete count batch
 
 When a recorder stops between two count signatures, the next caller can reuse the first row. The [tally model](guarded-tally.qnt) follows the last three stages of [finalization](../remote/format2/finalize.ts) from the verified close to the witnessed tally.
@@ -450,7 +476,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 23 files define 194 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 24 files define 212 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -473,6 +499,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `votingSigner` | `step` | 1000 | 40 | 6 |
 | `canvassSigner` | `stepCanvass` | 1000 | 40 | 7 |
 | `guardedCanvass` | `step` | 1000 | 30 | 6 |
+| `checkpointSigner` | `step` | 1000 | 40 | 9 |
 | `guardedTally` | `step` | 1000 | 40 | 7 |
 | `countSignerFence` | `step` | 1000 | 40 | 5 |
 | `countPrefixAck` | `step` | 1000 | 40 | 5 |
@@ -532,6 +559,11 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `guardedCanvass` | `stepCached` | 889 | All except `revalidated` |
 | `guardedCanvass` | `stepSkip` | 839 | All except `currentRows` |
 | `guardedCanvass` | `stepEarly` | 837 | All except `completeClose` |
+| `checkpointSigner` | `step` | 279 | All 9 |
+| `checkpointSigner` | `stepDrift` | 1,289 | All except `boundRequest` and `exactRetry` |
+| `checkpointSigner` | `stepRetry` | 992 | All except `noDoubleIssue` and `unresolvedStops` |
+| `checkpointSigner` | `stepCached` | 283 | All except `currentWriter` |
+| `checkpointSigner` | `stepUnchecked` | 453 | All except `orderedSignatures` and `completeNote` |
 | `guardedTally` | `step` | 425 | All 7 |
 | `guardedTally` | `stepOnce` | 440 | All except `eachCall` |
 | `guardedTally` | `stepOverwrite` | 593 | All except `prefixPreserved` |
@@ -602,6 +634,10 @@ These are searched for, and the check fails if one is not found.
 | Recheck the exact winner | `stepCached` of guardedCanvass | `lostRace` installs a different winner using the local candidate’s check. `uncheckedRetry` installs a response after restart without checking it again. |
 | Confirm every acknowledged predecessor | `stepSkip` of guardedCanvass | `absentCanvass` sends a witness request after the primary loses its acknowledged canvass row. |
 | Wait for witness acknowledgment | `stepEarly` of guardedCanvass | `prematureClose` releases the verified close after the primary write but before the independent acknowledgment. |
+| Preserve the request, timestamp and intake signature between key calls | `stepDrift` of checkpointSigner | `resampled` changes the time. `substituted` changes the request. `changedIntake` replaces a saved intake signature with a different valid one. |
+| Refuse an unresolved operation | `stepRetry` of checkpointSigner | `repeatedWitness` invokes the witness key twice. |
+| Recheck the writer before use and release | `stepCached` of checkpointSigner | `fencedUse` calls a key after withdrawal. `fencedRelease` returns a complete note to a fenced writer. |
+| Verify and save each signature in order | `stepUnchecked` of checkpointSigner | `invalidIntake` grants witness work after an invalid intake reply. `earlyRelease` returns the note before the witness signature is durable. |
 | Guard both callbacks | `stepOnce` of guardedTally | `fencedCall` dispatches the second callback after a fence. `redundantCall` signs the first row again after a restart despite its saved signature. |
 | Compare the exact prior before every append | `stepOverwrite` of guardedTally | `overwritten` lets a delayed caller replace the first signature after its rival has committed. |
 | Validate and retain the whole batch | `stepPartial` of guardedTally | `partialWinner` accepts one row as the winner in a two-contest election. |
@@ -652,7 +688,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 70 exhaustive checks and 63 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 75 exhaustive checks and 71 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
@@ -663,7 +699,7 @@ The first split and the preceding serial run checked the same 22 models and 165 
 | [Serial](https://github.com/SafeVote/safevote/actions/runs/48715119031) | 34m 47s | 34m 47s | 6m 53s |
 | [Three groups](https://github.com/SafeVote/safevote/actions/runs/48718119122) | 23m 57s | 63m 36s | 25m 54s |
 
-Both runs passed. Group 1 took 23m 57s, group 2 took 19m 41s and group 3 took 19m 58s. The current suite also checks voting and canvass signer recovery, so use a fresh baseline when comparing toolchain installation changes.
+Both runs passed. Group 1 took 23m 57s, group 2 took 19m 41s and group 3 took 19m 58s. The current suite also checks voting, canvass and checkpoint signer recovery, so use a fresh baseline when comparing toolchain installation changes.
 
 To run individual checks from `specs/`, use
 
@@ -717,6 +753,8 @@ The [guarded close replay](mbt/guarded-close.ts) compares 125 states across elev
 The [voting signer replay](mbt/voting-signer.ts) compares 41 observable states across six traces with the signer, checkpoint, authority and SQLite recorder. The traces cover lost replies, interrupted key use and withdrawal of the writer’s authority. The test injects exceptions and reopens the files. One further model step leaves the state unchanged inside a single API call. The replay checks that step separately. The [process test](../tests/test_recorder_signature_crash.ts) covers forced termination.
 
 The [canvass replay](mbt/guarded-canvass.ts) compares 43 states across three traces with `prepareClosed`, Lean, a SQLite close ledger and fresh test signatures. In the successful trace, a competing caller wins both rows and the witness note. After a lost witness reply, the replay reopens the ledger and checks the exact verified close against the winning rows and note. Losing an acknowledged canvass row stops a retry. Dropping the final acknowledgment blocks the early release allowed by the weaker model. The primary and frozen reservation are simulated, and callbacks control the races. Run `node specs/mbt/guarded-canvass.ts` to repeat it.
+
+The [checkpoint signer replay](mbt/checkpoint-signer.ts) compares 103 states across twelve traces with the [SQLite signer store](../remote/format2/witness-store.ts) and its separate checkpoint. It reopens both files and compares the request digest, original timestamp, pending grant and exact saved signature bytes. Seven traces run to completion. In five weakened traces the replay stops at the first difference. The store preserves the original time and intake signature, refuses a different request and an unresolved witness retry, and rechecks authority after committing the grant. The test supplies clock readings, authorization decisions and signature-sized byte strings. Key calls, cryptographic verification and release of the assembled note are symbolic. Run `node specs/mbt/checkpoint-signer.ts` to repeat it.
 
 The [tally replay](mbt/guarded-tally.ts) compares 95 states across five traces through `prepareGuardedTally`. It uses Lean, a SQLite ledger and a fresh [two-contest election](../tests/two-contest-fixture.ts) with zero turnout and an external guardian callback. Reopening the ledger after each append still takes just two count calls in total. In a separate race, the stale append fails and the next caller completes the tally using the competing first signature. A fence stops the second call and a dropped witness acknowledgment blocks release. The primary and frozen reservation are simulated. Run `node specs/mbt/guarded-tally.ts` to repeat it.
 

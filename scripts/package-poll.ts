@@ -50,6 +50,8 @@ export function copyPollFiles(
       "voting-signer",
       "canvass-signer",
       "close-signer",
+      "witness-signer",
+      "witness-store",
       "custody-dispatch",
       "reservation-custody",
       "sqlite-custody",
@@ -209,7 +211,8 @@ To recover the final record after shutdown, use the same database writer.
 Set PIN and CODE to the saved definition pin and election code. Set PREFIX
 to the path of build/reviews/<id>/private/prefix.sqlite for this poll.
 For a live restart preserve voting-signer.sqlite, voting-checkpoint.sqlite,
-canvass-signer.sqlite and canvass-checkpoint.sqlite once created.
+canvass-signer.sqlite and canvass-checkpoint.sqlite once created. Keep both
+signer and checkpoint files for close-witness and count-witness as well.
 Keep reservation.sqlite and close.sqlite beside prefix.sqlite in that
 private directory. These journals record reservations and acknowledged
 closing steps separately from PostgreSQL. Keep all three original files

@@ -139,10 +139,16 @@ If you see **Signing paused**, a key replacement or freeze may already have take
 | `voting-checkpoint.sqlite` | The signer identity and state required for [safe recovery](recovery.md#voting-signature-rehearsal). |
 | `canvass-signer.sqlite` | The pending canvass operation or its verified signature for the acknowledged voting row. |
 | `canvass-checkpoint.sqlite` | The canvass signer’s identity and latest state. |
+| `close-witness-signer.sqlite` | The signing time, pending operation and verified signatures for the note covering both closes. |
+| `close-witness-checkpoint.sqlite` | The identity and latest state of the signer for that note. |
+| `count-witness-signer.sqlite` | The signing time, pending operation and verified signatures for the note covering the count. |
+| `count-witness-checkpoint.sqlite` | The identity and latest state of the signer for the final note. |
 
 The supervisor lets active requests finish and remembers the last record’s size, root and freeze status. It checks the opening, the saved history and the original reservation journal before resuming any pending request. A missing reservation matters even if the ballot history and clock still match.
 
 **After a confirmed freeze**, restart restores the dashboard and any completed key replacement through read-only checks. Voting and key changes stay closed. The active operator can repeat the close at the same head to finish an interrupted count or download the same completed tally. Keep the terminal running until the count finishes.
+
+If the recorder stops after saving the intake signature but before authorizing the witness, retrying the same close reuses that signature and its original time. Only the witness still needs to sign. A completed note can be recovered without either key signing again. If a key operation started but its result is unknown, leave the poll paused and preserve the files for review.
 
 If a required file is missing or the copies disagree, stop and preserve them. Never edit a clock or recreate a journal from the database it checks. Restoring every copy to the same earlier state can hide lost work. These files cannot restore signing keys.
 
@@ -171,7 +177,7 @@ Follow the [same two-account steps](#run-a-complete-format-2-test-election). Bot
 
 ## Recover the signed record after closing
 
-After a **completed count**, stop the poll cleanly with `quit`. Leave all writers stopped during export. You need the original primary database and three files together in the poll’s private directory. Preserve `prefix.sqlite`, `reservation.sqlite` and `close.sqlite`. For SQLite, leave `test.sqlite` there too.
+After a **completed count**, stop the poll cleanly with `quit`. Leave all writers stopped during export. You need the original primary database and three files together in the poll’s private directory. Preserve `prefix.sqlite`, `reservation.sqlite` and `close.sqlite`. For SQLite, leave `test.sqlite` there too. This read-only export checks the completed record without opening the signer files or calling any key.
 
 If a `-wal`, `-shm` or `-journal` file remains beside any of those databases, replay stops. Don’t delete it to force an export.
 
