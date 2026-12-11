@@ -68,7 +68,7 @@ The **registrar** approves the question and voter list and can replace a voting 
 2. Choose **Yes**, **No** or **Leave blank**. Select **Review answer**, then **Seal ballot for signing** and **Download signing request**. Keep the voter page visible while signing. Hiding it clears the draft.
 3. In the running poll terminal, type `primary`, a space and the full path to the downloaded request. Include any spaces in the path. Leave out quotes and shell escapes.
 4. Compare the entire SHA-256 digest on the voter page with the one in the terminal. This time you’re checking the signing request. Only type `sign` if the two match. A match identifies the file but can’t tell you how the device interpreted your choice.
-5. Select **Choose signature file and submit** and open the signature file named by the terminal. This sends the ballot immediately. When **Ballot recorded** appears, select **Save receipt**, then **Finish and clear this screen**. Keep each receipt private.
+5. Select **Choose signature file and submit** and open the signature file named by the terminal. This sends the ballot immediately. When **Ballot recorded** appears, select **Save receipt**. If you want a witnessed copy for offline review, [save it and note the ballot position](../ui/format2-voter/README.md#keep-evidence-for-a-dispute) before selecting **Finish and clear this screen**. Keep each receipt private.
 
 **Replace the key and vote again**
 

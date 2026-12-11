@@ -14,7 +14,7 @@ import { bindLifecycle } from "../remote/organizer/lifecycle.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { electionService } from "../remote/format2/service.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
-import type { Head, Pins } from "../remote/format2/recording.ts";
+import { frame, type Head, type Pins } from "../remote/format2/recording.ts";
 import { provisionTestElection } from "../remote/format2/setup.ts";
 import { createProposalSlot } from "../remote/format2/proposal.ts";
 import { bindProposal, type ProposalBinding } from "../remote/organizer/proposal.ts";
@@ -331,7 +331,7 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
             assert(!roll.primary.publicKey.equals(roll.replacement.publicKey));
             assert(!election.primary.handle.equals(election.second.handle));
             const refused = { message: "Invalid test signing input" };
-            const { head, trackers, receipts } = await voteWithReplacement(
+            const { head, trackers, receipts, admissions } = await voteWithReplacement(
               voters,
               site.origin,
               {
@@ -475,6 +475,29 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                 position: voteBeforeReplacement ? 7 + 2 * i : 8,
                 revision: i + 1,
                 counted: i === ballots.length - 1,
+              });
+              // Use the saved SVA1 and on-screen position with the ordinary receipt
+              // and the organizer's downloaded final SVT1. Supply the setup pins.
+              const { history, position } = item(admissions, i);
+              const receipt = fieldsOf(parse(item(receipts, i).toString()));
+              const selector = Buffer.alloc(40);
+              selector.writeUInt32BE(position);
+              Buffer.from(textOf(receipt["tracker"]), "hex").copy(selector, 4);
+              const revision = receipt["revision"];
+              assert(typeof revision === "number");
+              selector.writeUInt32BE(revision, 36);
+              const dispute = runPublicVerifier(
+                ".lake/build/bin/safevote",
+                ["verify-admission-dispute", "test", pins.definition, pins.election],
+                Buffer.concat([selector, frame(history), tally]),
+                4096,
+              );
+              assert.equal(dispute.status, 0, dispute.stdout.toString());
+              assert.deepEqual(parse(dispute.stdout.toString()), {
+                definitionPin: pins.definition,
+                electionCode: pins.election,
+                history: "consistent",
+                ballot: i === ballots.length - 1 ? "counted" : "excluded",
               });
             }
             await checkReceipts(

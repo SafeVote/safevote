@@ -1,6 +1,7 @@
 import {
   createEffect,
   createMemo,
+  createSignal,
   For,
   Match,
   on,
@@ -16,6 +17,10 @@ import { Input } from "../components/input.tsx";
 import { Masthead } from "../components/masthead.tsx";
 import { createI18n } from "../i18n/index.ts";
 import type { Actions, State } from "./session.ts";
+
+export type VoterActions = Omit<Actions, "admission"> & {
+  saveAdmission(): number | undefined;
+};
 
 // Keep locale selection independent of the browser's stored preferences.
 const { t } = createI18n(
@@ -73,6 +78,14 @@ const { t } = createI18n(
       tracker: "Your ballot tracker",
       save: "Keep this receipt private. Use it with the offline checker after the results are available.",
       download: "Save receipt",
+      evidence: "Keep evidence for a dispute",
+      evidenceHelp:
+        "If your ballot is missing, a reviewer can compare this witnessed copy with the final record. Saving it also shows your ballot’s position on this screen.",
+      evidencePrivacy:
+        "Keeping this copy may link you to your ballot. The public test keys can reveal your choice. The file stays in Downloads after you clear this screen.",
+      evidenceSave: "Save witnessed record",
+      evidencePosition: "Your ballot’s position in the record",
+      evidenceKeep: "Keep this number with the file and your receipt. Positions start at zero.",
       error:
         "Recording hasn’t been confirmed. Check your files and ask the organizer for help if you already submitted a ballot.",
       reset: "Start over",
@@ -126,7 +139,7 @@ function Pick(props: {
 }
 
 // A textarea wraps the full code and preserves pasted line breaks for validation.
-function Assignment(props: { actions: Actions }): JSX.Element {
+function Assignment(props: { actions: VoterActions }): JSX.Element {
   let code: HTMLTextAreaElement | undefined;
   onCleanup(() => {
     if (code) code.value = "";
@@ -170,7 +183,48 @@ function Assignment(props: { actions: Actions }): JSX.Element {
   );
 }
 
-export function Voter(props: { state: State; actions: Actions }): JSX.Element {
+function AdmissionDownload(props: { save: VoterActions["saveAdmission"] }): JSX.Element {
+  const [position, setPosition] = createSignal<number>();
+  return (
+    <details
+      class="border-t border-border pt-2"
+      onToggle={(event) => {
+        if (!event.currentTarget.open) setPosition(undefined);
+      }}
+    >
+      <summary class="py-2" data-testid="admission-options">
+        {t("evidence")}
+      </summary>
+      <div class="grid gap-3 pt-2">
+        <p>{t("evidenceHelp")}</p>
+        <p class="voter-warning" id="evidence-privacy">
+          {t("evidencePrivacy")}
+        </p>
+        <Button
+          variant="outline"
+          data-testid="admission-download"
+          aria-describedby="evidence-privacy"
+          onClick={() => setPosition(props.save())}
+        >
+          {t("evidenceSave")}
+        </Button>
+        <output aria-atomic="true">
+          <Show when={position() !== undefined}>
+            <span class="voter-answer">
+              <span>{t("evidencePosition")}</span>
+              <strong data-testid="admission-position" dir="ltr">
+                {position()}
+              </strong>
+              <span>{t("evidenceKeep")}</span>
+            </span>
+          </Show>
+        </output>
+      </div>
+    </details>
+  );
+}
+
+export function Voter(props: { state: State; actions: VoterActions }): JSX.Element {
   const phase = createMemo(() => props.state.phase);
   const answer = () =>
     props.state.choice === null
@@ -318,6 +372,7 @@ export function Voter(props: { state: State; actions: Actions }): JSX.Element {
               <Button data-testid="receipt" onClick={() => props.actions.receipt()}>
                 {t("download")}
               </Button>
+              <AdmissionDownload save={() => props.actions.saveAdmission()} />
             </Match>
             <Match when={phase() === "error"}>
               <p role="alert">{t("error")}</p>

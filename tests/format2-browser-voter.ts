@@ -65,12 +65,21 @@ export async function voteWithReplacement(
   primary: Sign | undefined,
   replace: (expected: Head) => Promise<VoterView & { sign: Sign }>,
   voter: ElectionService["voter"],
-): Promise<{ head: Head; trackers: string[]; receipts: Buffer[] }> {
+): Promise<{
+  head: Head;
+  trackers: string[];
+  receipts: Buffer[];
+  admissions: { position: number; history: Buffer }[];
+}> {
   const page = await browser.newPage({ viewport: { width: 375, height: 760 } });
   page.setDefaultTimeout(60000);
   try {
     const unexpected: string[] = [];
     const apiRequests: string[] = [];
+    let networkRequests = 0;
+    page.context().on("request", (request) => {
+      if (/^https?:/.test(request.url())) networkRequests++;
+    });
     page.on("pageerror", () => unexpected.push("page error"));
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -88,6 +97,14 @@ export async function voteWithReplacement(
     const response = await page.goto(origin + "/");
     assert(response?.ok() && page.url() === origin + "/");
     const field = (id: string) => page.getByTestId(id);
+    async function download(id: string, name: string) {
+      const event = page.waitForEvent("download");
+      await field(id).click();
+      const saved = await event;
+      assert.equal(saved.suggestedFilename(), name);
+      return readFileSync(await saved.path());
+    }
+
     const phase = async (name: string) => {
       await page.locator('main[data-phase="' + name + '"]').waitFor();
       await checkPage(page, "voter " + name);
@@ -149,9 +166,7 @@ export async function voteWithReplacement(
       await phase("review");
       await field("prepare").click();
       await phase("sign");
-      const download = page.waitForEvent("download");
-      await field("request").click();
-      const request = readFileSync(await (await download).path());
+      const request = await download("request", "safevote-test-request.bin");
       assert.equal(await field("request-digest").textContent(), digest(request));
       await upload("signature", Buffer.from(await sign(request)));
       await phase("retry");
@@ -174,7 +189,14 @@ export async function voteWithReplacement(
       }
       await openAssignment(assignment);
       await phase("retry");
-      for (const id of ["receipt", "request", "signature", "prepare"])
+      for (const id of [
+        "receipt",
+        "request",
+        "signature",
+        "prepare",
+        "admission-options",
+        "admission-position",
+      ])
         assert.equal(await field(id).count(), 0);
       assert.deepEqual(apiRequests.slice(start), ["/api/head", "/api/cast"]);
       await field("retry").click();
@@ -185,15 +207,32 @@ export async function voteWithReplacement(
       assert.deepEqual(await voter.head(), committed);
       const { root, size } = committed;
       assert.equal(size, original ? 8 : 8 + revision);
-      const ticket = page.waitForEvent("download");
-      await field("receipt").click();
-      const receipt = readFileSync(await (await ticket).path());
-      assert.deepEqual(JSON.parse(receipt.toString()), {
+      const receiptName = "receipt-" + revision + ".json";
+      const receipt = await download("receipt", receiptName);
+      assert.deepEqual(parse(receipt.toString()), {
         pin: election.pins.definition,
         code: election.pins.election,
         tracker,
         revision,
       });
+      assert.equal(await field("admission-download").isVisible(), false);
+      assert.equal(await field("admission-position").count(), 0);
+      const beforeDownload = networkRequests;
+      await page.context().setOffline(true);
+      await field("admission-options").click();
+      assert.equal(await field("admission-position").count(), 0);
+      const history = await download("admission-download", "witnessed-admission.sva");
+      assert.deepEqual(history, committed.history);
+      const shown = await field("admission-position").textContent();
+      assert.equal(shown, String(size - 1));
+      const position = Number(shown);
+      // The optional disclosure clears its private position on close.
+      await field("admission-options").click();
+      await field("admission-options").click();
+      assert.equal(await field("admission-position").count(), 0);
+      assert.deepEqual(await download("receipt", receiptName), receipt);
+      assert.equal(networkRequests, beforeDownload);
+      await page.context().setOffline(false);
       // After verification the saved packet must be gone. Reopening now
       // fetches the current history, whose next revision no longer matches.
       await field("reset").click();
@@ -206,7 +245,7 @@ export async function voteWithReplacement(
         "/api/head",
       ]);
       assert.equal(await field("retry").count(), 0);
-      return { head: { root, size }, tracker, receipt };
+      return { head: { root, size }, tracker, receipt, admission: { history, position } };
     }
     const first = primary ? await cast(election, primary, true, 1) : undefined;
     const next = await replace(first?.head ?? (await voter.head()));
@@ -220,6 +259,7 @@ export async function voteWithReplacement(
       head: replacement.head,
       trackers: ballots.map(({ tracker }) => tracker),
       receipts: ballots.map(({ receipt }) => receipt),
+      admissions: ballots.map(({ admission }) => admission),
     };
   } finally {
     await page.close();

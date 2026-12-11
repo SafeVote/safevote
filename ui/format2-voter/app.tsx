@@ -6,7 +6,7 @@ import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
 import { readAssignment } from "./assignment.ts";
 import { readHead, castBallot, decode } from "./transport.ts";
 import { voterSession, type State } from "./session.ts";
-import { Voter } from "./view.tsx";
+import { Voter, type VoterActions } from "./view.tsx";
 
 declare const SV_DRAFT_CORE: string,
   SV_PUBLIC_CORE: string,
@@ -20,7 +20,24 @@ const client = createBallotClient({
   publicThread: SV_PUBLIC_THREAD,
 });
 const [state, setState] = createSignal<State>();
-const actions = voterSession(
+// Keep the URL only while the browser picks up the local file.
+function download(request: Uint8Array, name: string) {
+  const url = URL.createObjectURL(
+    new Blob([new Uint8Array(request)], { type: "application/octet-stream" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  const revoke = () => URL.revokeObjectURL(url);
+  const timer = setTimeout(revoke, 30000);
+  return () => {
+    clearTimeout(timer);
+    revoke();
+  };
+}
+
+const { admission, ...session } = voterSession(
   {
     client,
     async present(input, nextEvidence) {
@@ -33,16 +50,7 @@ const actions = voterSession(
     open: readAssignment,
     current: readHead,
     cast: castBallot,
-    download(request, name) {
-      const url = URL.createObjectURL(
-        new Blob([new Uint8Array(request)], { type: "application/octet-stream" }),
-      );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    },
+    download,
     async digest(bytes) {
       const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
       return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -54,6 +62,22 @@ const actions = voterSession(
   },
   setState,
 );
+let clearDownload: (() => void) | undefined;
+const actions: VoterActions = {
+  ...session,
+  saveAdmission() {
+    const copy = admission();
+    if (!copy) return undefined;
+    clearDownload?.();
+    clearDownload = download(copy.evidence, "witnessed-admission.sva");
+    return copy.position;
+  },
+  reset() {
+    clearDownload?.();
+    clearDownload = undefined;
+    session.reset();
+  },
+};
 onBackground(() => actions.reset());
 const root = document.getElementById("app");
 if (!root) throw Error("missing-root");

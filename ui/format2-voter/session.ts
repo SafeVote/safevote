@@ -29,6 +29,10 @@ export interface State {
   requestDigest: string;
   outsideWindow?: true;
 }
+interface WitnessedAdmission {
+  readonly evidence: Uint8Array;
+  readonly position: number;
+}
 export interface Actions {
   open(file: File, expected: string): void;
   select(choice: Choice): void;
@@ -38,6 +42,7 @@ export interface Actions {
   request(): void;
   sign(file: File): void;
   receipt(): void;
+  admission(this: void): WitnessedAdmission | undefined;
   retry(): void;
   reset(): void;
 }
@@ -77,6 +82,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   let head: Head | undefined;
   let expectedRevision: number | undefined;
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
+  let admission: WitnessedAdmission | undefined;
   let pending: Pending | undefined;
   let handoff:
     | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
@@ -92,6 +98,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     active?.retry.close();
     active = undefined;
     ticket = undefined;
+    admission = undefined;
     pending = undefined;
     head = undefined;
     expectedRevision = undefined;
@@ -111,28 +118,39 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       revision = expectedRevision;
     check(item && assignment && revision !== undefined);
     try {
-      const evidence = await ports.cast(assignment.pins, item.head, item.submission);
+      const response = await ports.cast(assignment.pins, item.head, item.submission);
       if (epoch !== generation) return;
-      const receipt = await ports.client.verifyRecording(
-        { ...assignment.input, evidence },
+      // Keep exactly the byte range replayed by the local verifier, even if the
+      // transport reuses its buffer while verification or retry cleanup awaits.
+      check(response instanceof Uint8Array);
+      const length = response.byteLength;
+      check(length > 0 && length <= 16 * 1024 * 1024);
+      const evidence = new Uint8Array(response.buffer, response.byteOffset, length).slice();
+      const { pin, code } = assignment.input;
+      const {
+        position,
+        size,
+        revision: recordedRevision,
+        tracker,
+      } = await ports.client.verifyRecording(
+        { pin, code, evidence: evidence.slice() },
         item.tracker,
       );
       check(
-        receipt.position === item.head.size &&
-          receipt.size === item.head.size + 1 &&
-          receipt.revision === revision,
+        position === item.head.size && size === item.head.size + 1 && recordedRevision === revision,
       );
       if (epoch !== generation) return;
       await assignment.retry.clear(item);
       if (epoch !== generation) return;
       discard();
+      admission = { evidence, position };
       ticket = {
         pin: assignment.pins.definition,
         code: assignment.pins.election,
-        tracker: receipt.tracker,
-        revision: receipt.revision,
+        tracker,
+        revision,
       };
-      set({ ...initial, phase: "recorded", tracker: receipt.tracker });
+      set({ ...initial, phase: "recorded", tracker });
     } catch (error) {
       // A server time refusal cannot prove the fate of an earlier attempt.
       // Keep the exact packet and require witnessed evidence to clear it.
@@ -273,6 +291,10 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
           new TextEncoder().encode(JSON.stringify(ticket)),
           "receipt-" + ticket.revision + ".json",
         );
+    },
+    admission() {
+      if (state.phase !== "recorded" || !admission) return undefined;
+      return { evidence: admission.evidence.slice(), position: admission.position };
     },
     retry() {
       if (state.phase === "retry") run(submit);

@@ -1,15 +1,15 @@
 import { onCleanup, type JSX } from "solid-js";
 import { createJSXDecorator, type Meta, type StoryObj } from "storybook-solidjs-vite";
 import { action } from "storybook/actions";
-import type { Actions, State } from "../../../format2-voter/session.ts";
-import { Voter } from "../../../format2-voter/view.tsx";
+import type { State } from "../../../format2-voter/session.ts";
+import { Voter, type VoterActions } from "../../../format2-voter/view.tsx";
 import style from "../../../format2-voter/style.css?inline";
 
 // Only the action name enters the story log. Never read a file or record a choice.
 function Sample(props: { state: State }): JSX.Element {
   const send = action("send");
-  const intent = (name: keyof Actions) => () => void send(name);
-  const actions: Actions = {
+  const intent = (name: keyof VoterActions) => () => void send(name);
+  const actions: VoterActions = {
     open: intent("open"),
     select: intent("select"),
     review: intent("review"),
@@ -18,6 +18,10 @@ function Sample(props: { state: State }): JSX.Element {
     request: intent("request"),
     sign: intent("sign"),
     receipt: intent("receipt"),
+    saveAdmission() {
+      send("saveAdmission");
+      return 7;
+    },
     retry: intent("retry"),
     reset: intent("reset"),
   };

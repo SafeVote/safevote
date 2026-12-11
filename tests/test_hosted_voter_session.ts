@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
+import type { Recording } from "../scripts/dev/ballot.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
+import { onBackground } from "../wasm/draft-lifecycle.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { fieldsOf, parse } from "./helpers.ts";
@@ -61,6 +63,9 @@ function harness(pause?: Step) {
     failure?: Failure;
     primary?: boolean;
     sameHistory?: boolean;
+    castReply?: Uint8Array;
+    verified?: Uint8Array;
+    verdict?: Recording;
     assignedRevision?: number;
     displayedRevision?: number;
     revision?: number;
@@ -117,7 +122,7 @@ function harness(pause?: Step) {
         casts.push(structuredClone({ scope, expected, submission }));
         await step("cast");
         if (host.failure === "outside-window") throw Error("outside-window");
-        return sample.evidence;
+        return host.castReply ?? sample.evidence;
       },
       download(bytes, name) {
         downloads.push({ name, bytes: Buffer.from(bytes) });
@@ -144,16 +149,19 @@ function harness(pause?: Step) {
           await step("finish");
           return { submission: sample.submission, tracker };
         },
-        async verifyRecording(_, expected) {
+        async verifyRecording({ evidence }, expected) {
           checks.push(Uint8Array.from(expected));
           await step("verify");
-          return {
+          host.verified = evidence;
+          const verdict = {
             root,
             size: host.failure === "wrong-size" ? size + 2 : size + 1,
             position: host.failure === "wrong-position" ? size - 1 : size,
             revision: host.revision ?? (host.failure === "wrong-revision" ? 1 : 2),
             tracker: receipt.tracker,
           };
+          host.verdict = verdict;
+          return verdict;
         },
         async verifyDisposition() {
           throw Error("unexpected");
@@ -346,6 +354,7 @@ for (const stage of steps) {
     else run.gate.resolve();
     await setImmediate();
     assert.equal(run.screens.length, shown, stage);
+    assert.equal(run.actions.admission(), undefined, stage);
     assert.deepEqual(
       run.events.slice(before),
       stage === "open" && !reject ? ["close:test"] : [],
@@ -382,6 +391,7 @@ for (const stage of [...opening, ...sealing]) {
   await run.begin();
   await run.submit();
   assert.deepEqual(run.current(), { ...run.screens[0], phase: "retry", outsideWindow: true });
+  assert.equal(run.actions.admission(), undefined);
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
   delete run.host.failure;
   run.actions.retry();
@@ -400,6 +410,7 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
   await run.submit();
   const attempts = fault === "cast" ? ["cast"] : fault === "clear" ? sending : ["cast", "verify"];
   assert.deepEqual(run.events, [...opening, ...sealing, ...attempts]);
+  assert.equal(run.actions.admission(), undefined, fault);
   assert.deepEqual(run.current(), { ...run.screens[0], phase: "retry" });
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
   run.actions.receipt();
@@ -544,6 +555,123 @@ for (const revision of [1, 2]) {
   ]);
 }
 
+// An exact retry may return an earlier witnessed packet after the live head
+// has advanced. Save the verifier's own input only after the retry is cleared.
+for (const pause of ["verify", "clear"] as const) {
+  const run = harness(pause);
+  run.host.sameHistory = true;
+  run.host.failure = "cast";
+  await run.begin();
+  await run.submit();
+  assert.equal(run.current().phase, "retry");
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  assert.equal(run.actions.admission(), undefined);
+
+  run.actions.reset();
+  // A replay must succeed without contacting the current-head service.
+  run.host.failure = "current";
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  const original = sample.changedEvidence;
+  const transport = Buffer.concat([Buffer.of(42), original, Buffer.of(43)]);
+  run.host.castReply = transport.subarray(1, -1);
+  run.actions.retry();
+  await setImmediate();
+  assert.equal(run.events.at(-1), pause);
+  assert.equal(run.actions.admission(), undefined);
+  transport.fill(0);
+  if (pause === "clear") {
+    // The verifier can reuse both its input and its reply after returning.
+    // The pending clear must hold onto the bytes and position it checked.
+    const { verified, verdict } = run.host;
+    assert(verified && verdict);
+    assert.deepEqual(Buffer.from(verified), original);
+    assert.equal(verdict.position, head.size);
+    verified.fill(42);
+    verdict.position = head.size - 1;
+  }
+  run.gate.resolve();
+  await setImmediate();
+
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.saved.size, 0);
+  assert.deepEqual(run.downloads, []);
+  if (pause === "verify") assert.deepEqual(Buffer.from(run.host.verified ?? []), original);
+  const first = run.actions.admission();
+  assert(first);
+  assert.deepEqual(Object.keys(first).toSorted(), ["evidence", "position"]);
+  assert.equal(first.position, head.size);
+  assert.deepEqual(Buffer.from(first.evidence), original);
+  first.evidence.fill(1);
+  const second = run.actions.admission();
+  assert(second);
+  assert.deepEqual(Buffer.from(second.evidence), original);
+  assert.equal(second.position, head.size);
+  assert.deepEqual(run.downloads, []);
+  run.actions.receipt();
+  assert.deepEqual(run.downloads, [
+    { name: "receipt-2.json", bytes: Buffer.from(JSON.stringify(receipt)) },
+  ]);
+  run.actions.reset();
+  assert.equal(run.actions.admission(), undefined);
+}
+
+// Exercise the same background handler as the hosted app at both awaits and
+// on the recorded screen. A late completion must never resurrect evidence.
+{
+  const tab = Object.assign(new EventTarget(), { hidden: true });
+  const windowEvents = new EventTarget();
+  Object.defineProperty(globalThis, "document", { configurable: true, value: tab });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: windowEvents });
+  try {
+    for (const [pause, target, event] of [
+      ["verify", tab, "visibilitychange"],
+      ["clear", windowEvents, "pagehide"],
+      [undefined, tab, "freeze"],
+    ] as const) {
+      const run = harness(pause);
+      const detach = onBackground(() => run.actions.reset());
+      try {
+        await run.begin();
+        await run.submit();
+        if (pause) {
+          assert.equal(run.events.at(-1), pause);
+          assert.equal(run.actions.admission(), undefined);
+        } else {
+          assert.equal(run.current().phase, "recorded");
+          assert(run.actions.admission());
+        }
+        target.dispatchEvent(new Event(event));
+        assert.equal(run.current().phase, "start");
+        assert.equal(run.actions.admission(), undefined);
+        run.gate.resolve();
+        await setImmediate();
+        assert.equal(run.current().phase, "start");
+        assert.equal(run.actions.admission(), undefined);
+        run.actions.receipt();
+        assert.deepEqual(run.downloads, []);
+      } finally {
+        detach();
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(globalThis, "document");
+    Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+for (const length of [0, 16 * 1024 * 1024 + 1]) {
+  const run = harness();
+  run.host.castReply = new Uint8Array(length);
+  await run.begin();
+  await run.submit();
+  assert.equal(run.current().phase, "retry");
+  assert.equal(run.actions.admission(), undefined);
+  assert.equal(run.checks.length, 0);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+}
+
 console.log(
-  "Hosted ballot session checked reset and reopen, explicit blanks, exact retries and receipt validation.",
+  "Hosted ballot session checked exact retries, admission evidence copies, background resets and receipt validation.",
 );
