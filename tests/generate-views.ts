@@ -12,6 +12,7 @@
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // --mix-opening appends two signed mix stages and both guardian openings to that election.
+// --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --refusal-sections checks signed SVT1 refusal precedence.
 // node tests/generate-views.ts --districts > build/districts.txt
@@ -208,7 +209,8 @@ const districts =
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
-const mixOpening = options.length === 1 && options[0] === "--mix-opening";
+const witnessedShuffle = options.length === 1 && options[0] === "--witnessed-shuffle-opening";
+const mixOpening = witnessedShuffle || (options.length === 1 && options[0] === "--mix-opening");
 const closed =
   externalKeys ||
   districts ||
@@ -2991,17 +2993,22 @@ if (extra) {
       const signers = guardians.map((guardian) => guardian.keys.row);
       const polynomial = (i: bigint) =>
         guardians.reduce((sum, { coeff }) => sum + item(coeff, 0) + i * item(coeff, 1), 0n);
-      const { mixRowVectors } = await import("./mix-row-vectors.ts");
+      const { mixRowVectors, signedShuffleChain } = await import("./mix-row-vectors.ts");
       const { openRowVectors } = await import("./open-row-vectors.ts");
-      const stages = mixRowVectors(hk, signers, polynomial, "valid-chain");
+      const canvassPrefix = prefix(voting);
+      const canvassRoot = treeHash(canvassPrefix);
+      const chain = witnessedShuffle
+        ? await signedShuffleChain(hk, signers, polynomial, canvassRoot)
+        : undefined;
+      const stages = chain?.stages ?? mixRowVectors(hk, signers, polynomial, "valid-chain");
       const finalStage = decode(limits, item(stages, 4));
       assert(finalStage.ok);
       const finalStageId = item(arrayAt(finalStage.value), 3);
       assert(finalStageId instanceof Uint8Array);
-      const canvassPrefix = prefix(voting);
       const openings = openRowVectors(hk, signers, polynomial, {
-        canvassRoot: treeHash(canvassPrefix),
+        canvassRoot,
         finalStageId,
+        ...(chain ? { finalRows: chain.finalRows } : {}),
       });
       const closedEntries = [...canvassPrefix, canvass.entry];
       const mix0 = item(stages, 0),
@@ -3018,6 +3025,7 @@ if (extra) {
         note([...closedEntries, mix1, mix0, open1, open2]),
         ...stages,
         ...openings,
+        ...(chain ? [chain.original] : []),
       ]);
       process.exit(0);
     }

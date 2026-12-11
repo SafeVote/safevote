@@ -116,16 +116,21 @@ export function mixRowVectors(
   ];
 }
 
-export async function shuffleChainVectors(
+export async function signedShuffleChain(
   code: Uint8Array,
   signers: ReturnType<typeof fixtureKey>[],
   polynomial: (i: bigint) => bigint,
-): Promise<Uint8Array[]> {
+  canvassRoot: Uint8Array,
+): Promise<{
+  original: Uint8Array;
+  stages: Uint8Array[];
+  finalRows: Row<bigint>[];
+  substituteProof(): Uint8Array[];
+}> {
   const { encodeRows, shuffleInputs, shuffleVector } =
     await import("./shuffle-transcript-vector.ts");
   const key = pow(G, polynomial(0n)),
-    unit = Buffer.alloc(32, 3),
-    canvassRoot = Buffer.alloc(32, 2);
+    unit = Buffer.alloc(32, 3);
   const original = shuffleInputs(key);
   async function prove(index: number, input: Uint8Array, rows: readonly Row<bigint>[]) {
     const mixer = index + 1;
@@ -143,11 +148,20 @@ export async function shuffleChainVectors(
   }
   const first = await prove(0, firstInput(code, unit), original);
   const last = await prove(1, first.signed.id, first.outputs);
-  const substituted = signedStage({ ...last.stage, proof: first.stage.proof }, item(signers, 1));
-  return [
-    bytes(encodeRows(original)),
-    ...first.signed.attachment,
-    ...last.signed.attachment,
-    ...substituted.attachment,
-  ];
+  return {
+    original: bytes(encodeRows(original)),
+    stages: [...first.signed.attachment, ...last.signed.attachment],
+    finalRows: last.outputs,
+    substituteProof: () =>
+      signedStage({ ...last.stage, proof: first.stage.proof }, item(signers, 1)).attachment,
+  };
+}
+
+export async function shuffleChainVectors(
+  code: Uint8Array,
+  signers: ReturnType<typeof fixtureKey>[],
+  polynomial: (i: bigint) => bigint,
+): Promise<Uint8Array[]> {
+  const chain = await signedShuffleChain(code, signers, polynomial, Buffer.alloc(32, 2));
+  return [chain.original, ...chain.stages, ...chain.substituteProof()];
 }

@@ -1,6 +1,7 @@
-// Independent signed opening factors. The final ciphertext matrix is supplied
-// directly, without a shuffle proof. Polynomial and randomness are public.
+// Independent guardian openings of the supplied final ciphertexts.
+// The standalone regression uses an explicit public test polynomial and matrix.
 import assert from "node:assert/strict";
+import type { Row } from "../engine/shuffle.ts";
 import { item } from "./helpers.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { G, Q, pow } from "./reference/group.ts";
@@ -22,19 +23,29 @@ export function openRowVectors(
   code: Uint8Array,
   signers: ReturnType<typeof fixtureKey>[],
   polynomial: (i: bigint) => bigint,
-  anchor?: { canvassRoot: Uint8Array; finalStageId: Uint8Array },
+  anchor?: {
+    canvassRoot: Uint8Array;
+    finalStageId: Uint8Array;
+    finalRows?: readonly Row<bigint>[];
+  },
 ): Uint8Array[] {
   const root = anchor?.canvassRoot ?? Buffer.alloc(32, 2),
     unit = Buffer.alloc(32, 3),
     final = anchor?.finalStageId ?? Buffer.alloc(32, 4);
   function factors(i: bigint, r: number, t: number, bad: boolean) {
     const exponent = 11n + 2n * BigInt(r) + BigInt(t);
-    const a = pow(G, exponent),
-      secret = polynomial(i);
     const mark = t === 0 ? 1n : BigInt(65 + r) * 256n;
-    const ct = [point(a), point(pow(G, polynomial(0n) * exponent + mark))];
+    const [a, b] = anchor?.finalRows
+      ? item(item(anchor.finalRows, r), t)
+      : [pow(G, exponent), pow(G, polynomial(0n) * exponent + mark)];
+    const secret = polynomial(i);
+    const ct = [point(a), point(b)];
     const f = point(pow(a, secret));
-    const w = 101n * i + exponent;
+    const w = anchor?.finalRows
+      ? fromBigEndian(
+          sha256(message("test-open-share-mask", [code, root, final, i, BigInt(r), BigInt(t)])),
+        ) % Q
+      : 101n * i + exponent;
     const fields = [
       code,
       root,
