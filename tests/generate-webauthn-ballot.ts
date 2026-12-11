@@ -85,28 +85,34 @@ try {
       },
       { rp, id, challenge, uv },
     );
-  const good = await get(tracker);
-  const other = await get([...new Uint8Array(32)]);
-  await page.goto("https://other." + rp);
-  const foreign = await get(tracker);
-  await page.goto("https://" + rp);
-  const second = await register();
-  const secondSig = await get(tracker, "required", second.id);
-  await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
-  const noUV = await get(tracker, "discouraged");
-  assert.equal(noUV[0]?.[32], 1);
-  assert.equal(credential.pk.length, 65);
-  for (const bytes of [
-    tracker,
-    credential.pk,
-    ...good,
-    ...other,
-    ...foreign,
-    ...noUV,
-    second.pk,
-    ...secondSig,
-  ])
-    console.log(Buffer.from(bytes).toString("base64"));
+  if (process.argv[2] === "--enrollment" && process.argv.length === 3) {
+    const { enrollmentVectors } = await import("./webauthn-enrollment-vectors.ts");
+    await enrollmentVectors(rp, credential.pk, get);
+  } else {
+    assert.equal(process.argv.length, 2);
+    const good = await get(tracker);
+    const other = await get([...new Uint8Array(32)]);
+    await page.goto("https://other." + rp);
+    const foreign = await get(tracker);
+    await page.goto("https://" + rp);
+    const second = await register();
+    const secondSig = await get(tracker, "required", second.id);
+    await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
+    const noUV = await get(tracker, "discouraged");
+    assert.equal(noUV[0]?.[32], 1);
+    assert.equal(credential.pk.length, 65);
+    for (const bytes of [
+      tracker,
+      credential.pk,
+      ...good,
+      ...other,
+      ...foreign,
+      ...noUV,
+      second.pk,
+      ...secondSig,
+    ])
+      console.log(Buffer.from(bytes).toString("base64"));
+  }
 } finally {
   await browser.close();
 }

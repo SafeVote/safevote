@@ -25,7 +25,7 @@ private def labelOK (s : String) : Bool :=
   0 < s.utf8ByteSize && s.utf8ByteSize ≤ 63 && alnum s.front && alnum s.back &&
     s.all (fun c => alnum c || c == '-')
 
-private def rpOK (s : String) : Bool :=
+def validRp (s : String) : Bool :=
   if s.utf8ByteSize > 253 then false else
     let labels := s.splitOn "."
     labels.length ≥ 2 && labels.all labelOK && labels.getLast!.all Char.isLower
@@ -48,7 +48,7 @@ def verify (trustedRp : String) (credentialId tracker : Digest) (credential asse
     Check Unit := do
   require (credential.size ≤ 256 && assertion.size ≤ 4213) "limits.exceeded"
   require (sha credential == credentialId.val) "row.body-digest"
-  require (rpOK trustedRp) "credential.webauthn"
+  require (validRp trustedRp) "credential.webauthn"
   let .ok (kind, key, some declaredRp, ()) := credentialCodec.decode ⟨4,256⟩ credential
     | throw "credential.webauthn"
   let .ok (auth, client, der, ()) := assertionCodec.decode ⟨4,4213⟩ assertion

@@ -79,9 +79,15 @@ const revisionRivals =
   displacementCases ||
   guardedRivals ||
   (options.length === 1 && options[0] === "--revision-rivals");
+// The caller supplies test policy references before the ceremony and lock are signed.
+const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
+const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
 const witnessedOpening =
-  openingSignatures || (options.length === 1 && options[0] === "--witnessed-opening");
+  enrollmentTransition ||
+  enrollmentPolicy ||
+  openingSignatures ||
+  (options.length === 1 && options[0] === "--witnessed-opening");
 const laterLock = options[0] === "--scale-v2";
 const disputes =
   options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
@@ -350,6 +356,8 @@ if (openingQuorum) {
 }
 // A pre-lock change binds the new ceremony and all later signatures to v2.
 // Keep v1 outside the SVT1 packet, as optional history (§4.8).
+if (enrollmentPolicy) definition[12] = options.slice(1).map((marker) => ["other", marker]);
+if (enrollmentTransition && options[1] !== "-") definition[12] = [["other", item(options, 1)]];
 const previousDefinition = bytes(definition);
 const corrected = arrayAt(definition, 8, 0).with(2, [["en", "Corrected measure"]]);
 if (laterLock || amendmentBoundaries) {
@@ -504,6 +512,38 @@ if (externalKeys) {
 
 // A complete roll and witnessed lock, then two readiness statements with
 // a canvass report between them. The report covers the first ready guardian.
+if (enrollmentTransition) {
+  const next = bytes(definition.with(3, [2n, [pin]]).with(12, [["other", item(options, 2)]]));
+  const id = sha256(next);
+  const change = row(
+    "definition-amend",
+    [1n, pin, id, [], []],
+    [1n, id],
+    [issuer.record, reviewer.record],
+    hk,
+  );
+  const entries = [...ceremony, lock, change].map((r) => Buffer.from(r.entry));
+  await emitFields([
+    pin,
+    hk,
+    frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        note: Buffer.from(note(entries)),
+        prior: [],
+        entries,
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        changes: [[Buffer.from(change.body), Buffer.from(next)]],
+      },
+      leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+      replacements: [],
+      ballots: [],
+    }),
+  ]);
+  process.exit(0);
+}
 if (witnessedOpening) {
   const { readinessVectors } = await import("./readiness-vectors.ts");
   const [first, firstBody, second, secondBody] = readinessVectors(
