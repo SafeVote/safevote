@@ -22,7 +22,7 @@ def archive(names: tuple[str, ...], compressed: bool) -> bytes:
     with tarfile.open(fileobj=data, mode="w:gz" if compressed else "w") as tar:
         for name in names:
             script = f"#!/bin/sh\necho kit-{name}\n".encode()
-            info = tarfile.TarInfo(f"release/bin/{name}")
+            info = tarfile.TarInfo(name if name == "elan-init" else f"release/bin/{name}")
             info.mode = 0o755
             info.size = len(script)
             tar.addfile(info, io.BytesIO(script))
@@ -112,6 +112,55 @@ class ToolchainTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected toolchain"):
                 tools.verify(self.root, self.kit)
 
+    def add_veil(self):
+        (self.kit / "veil").mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts/kit_veil.json", self.root / "scripts/kit_veil.json")
+        url = list(tools._releases(ROOT, veil=True))[-1]
+        name = Path(url).name
+        data = archive(("lean", "lake", "veil-only"), False)
+        (self.cache / name).write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        (self.root / "scripts/kit_veil_lean.sha256").write_text(f"{digest}  {url}\n")
+        return self.directory / name
+
+    def test_offline_model_compiler_is_separate(self):
+        archive_path = self.add_veil()
+        self.acquire()
+        shutil.rmtree(self.cache)
+        tools.verify(self.root, self.kit)
+        env = tools.prepare(self.root, self.kit, self.work)
+        model = self.work.resolve() / "toolchain/veil-lean/bin"
+        self.assertTrue((model / "veil-only").is_file())
+        self.assertTrue(os.access(self.work / "toolchain/elan-init", os.X_OK))
+        self.assertTrue((model / "lake").is_file())
+        self.assertEqual(shutil.which("lean", path=env["PATH"]),
+                         str(self.work.resolve() / "toolchain/lean/bin/lean"))
+        self.assertNotIn(str(model), env["PATH"].split(os.pathsep))
+        self.assertIn(archive_path.name, (self.directory / "SHA256SUMS").read_text())
+        (self.kit / "veil").rmdir()
+        with self.assertRaisesRegex(ValueError, "Unexpected toolchain"):
+            tools.verify(self.root, self.kit)
+
+    def test_missing_or_substituted_model_compiler_blocks_extraction(self):
+        model = self.add_veil()
+        self.acquire()
+        model.write_bytes(self.lean.read_bytes())
+        with patch("subprocess.run", side_effect=AssertionError("unexpected extraction")):
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                tools.prepare(self.root, self.kit, self.work)
+        model.unlink()
+        with self.assertRaisesRegex(ValueError, "Unexpected toolchain"):
+            tools.verify(self.root, self.kit)
+
+    def test_mismatched_model_workspace_pins(self):
+        self.add_veil()
+        pins = self.root / "scripts/kit_veil.json"
+        before = pins.read_text()
+        for version in ("0.35.0", "4.35.0"):
+            pins.write_text(before.replace(version, "9.99.0"))
+            with self.assertRaisesRegex(ValueError, "Veil Lean release"):
+                self.acquire()
+
     def test_quint_upgrade_requires_review(self):
         (self.root / "specs/package.json").write_text(
             '{"devDependencies":{"@informalsystems/quint":"0.36.0"}}')
@@ -164,6 +213,10 @@ class PlatformTests(unittest.TestCase):
                     cpu = "x86_64" if machine == "x86_64" else "aarch64"
                     target = "apple-darwin" if system == "Darwin" else "unknown-linux-gnu"
                     self.assertTrue(elan.endswith(f"/v4.2.4/elan-{cpu}-{target}.tar.gz"))
+                    *base, model = tools._releases(ROOT, veil=True)
+                    self.assertEqual(base, [node, lean, elan])
+                    self.assertTrue(model.endswith(
+                        f"/v4.35.0/lean-4.35.0-{system.lower()}{lean_arch}.tar.zst"))
         with patch("platform.machine", return_value="unsupported"):
             with self.assertRaises(ValueError):
                 tools._releases(ROOT)

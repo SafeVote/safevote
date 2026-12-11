@@ -26,7 +26,7 @@ def _pin(path: Path, url: str) -> str:
     return matches[0]
 
 
-def _releases(root: Path) -> dict[str, str]:
+def _releases(root: Path, *, veil: bool = False) -> dict[str, str]:
     system = platform.system().lower()
     machine = platform.machine().lower()
     if system not in ("darwin", "linux") or machine not in ("x86_64", "arm64", "aarch64"):
@@ -49,11 +49,32 @@ def _releases(root: Path) -> dict[str, str]:
     target = "apple-darwin" if system == "darwin" else "unknown-linux-gnu"
     triple = f"{'aarch64' if arm else 'x86_64'}-{target}"
     elan_url = f"https://github.com/leanprover/elan/releases/download/v4.2.4/elan-{triple}.tar.gz"
-    return {
+    releases = {
         node_url: _pin(root / "node-toolchain.sha256", node_url),
         lean_url: _pin(root / "lean-toolchain.sha256", lean_url),
         elan_url: _pin(root / "scripts/kit_elan.sha256", elan_url),
     }
+    if veil:
+        pins = json.loads((root / "scripts/kit_veil.json").read_text(encoding="utf-8"))
+        if (not isinstance(pins, dict) or pins.get("quint") != deps["@informalsystems/quint"]
+                or pins.get("lean") != "leanprover/lean4:v4.35.0"):
+            raise ValueError("Review the Veil Lean release for the pinned Quint workspace")
+        version = pins["lean"].removeprefix("leanprover/lean4:v")
+        name = f"lean-{version}-{system}{'_aarch64' if arm else ''}.tar.zst"
+        url = f"https://github.com/leanprover/lean4/releases/download/v{version}/{name}"
+        if url == lean_url:
+            raise ValueError("Review shared toolchain handling before merging the Lean releases")
+        releases[url] = _pin(root / "scripts/kit_veil_lean.sha256", url)
+    return releases
+
+
+def _kit_releases(root: Path, kit: Path) -> dict[str, str]:
+    # The approved directory inventory determines the profile on every replay.
+    # Never consult the collector's environment when verifying or preparing it.
+    workspace = kit / "veil"
+    if workspace.is_symlink() or (workspace.exists() and not workspace.is_dir()):
+        raise ValueError("Expected a Veil kit directory")
+    return _releases(root, veil=workspace.is_dir())
 
 
 def _provenance(releases: dict[str, str]) -> bytes:
@@ -70,7 +91,7 @@ def _check(path: Path, expected: str) -> None:
 
 
 def acquire(root: Path, kit: Path) -> None:
-    releases = _releases(root)
+    releases = _kit_releases(root, kit)
     directory = kit / "toolchain"
     directory.mkdir(parents=True)
     cache = os.environ.get("SAFEVOTE_KIT_DOWNLOADS")
@@ -92,7 +113,7 @@ def acquire(root: Path, kit: Path) -> None:
 
 
 def _checked(root: Path, kit: Path, stage: Path = None) -> list[Path]:
-    releases = _releases(root)
+    releases = _kit_releases(root, kit)
     directory = kit / "toolchain"
     expected = {Path(url).name for url in releases} | {"SHA256SUMS"}
     if directory.is_symlink() or {p.name for p in directory.iterdir()} != expected:
@@ -123,20 +144,30 @@ def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     node, lean = tools / "node", tools / "lean"
     with tempfile.TemporaryDirectory(dir=tools) as stage:
         # Verify and retain Elan for Veil. The core build uses Lean directly.
-        node_tar, lean_tar, _ = _checked(root, kit, Path(stage))
+        node_tar, lean_tar, elan_tar, *veil = _checked(root, kit, Path(stage))
         node.mkdir()
-        lean.mkdir()
         options = ["--strip-components", "1", "--no-same-owner"]
         subprocess.run(["tar", "-xzf", node_tar, "-C", node, *options], check=True)
-        with subprocess.Popen(["zstd", "-dc", lean_tar], stdout=subprocess.PIPE) as decoder:
-            with decoder.stdout as stream:
-                subprocess.run(["tar", "-xf", "-", "-C", lean, *options], stdin=stream, check=True)
-            if decoder.wait():
-                raise ValueError("Could not decompress the Lean release")
-    node_bin, lean_bin = node / "bin", lean / "bin"
-    for program in (node_bin / "node", node_bin / "npm", lean_bin / "lean", lean_bin / "lake"):
+        compilers = [(lean_tar, lean)]
+        if veil:
+            compilers.append((veil[0], tools / "veil-lean"))
+        programs = [node / "bin/node", node / "bin/npm"]
+        if veil:
+            subprocess.run(["tar", "-xzf", elan_tar, "-C", tools, "--no-same-owner", "elan-init"], check=True)
+            programs.append(tools / "elan-init")
+        for archive, destination in compilers:
+            destination.mkdir()
+            with subprocess.Popen(["zstd", "-dc", archive], stdout=subprocess.PIPE) as decoder:
+                with decoder.stdout as stream:
+                    subprocess.run(["tar", "-xf", "-", "-C", destination, *options], stdin=stream, check=True)
+                if decoder.wait():
+                    raise ValueError(f"Could not decompress {archive.name}")
+            programs.extend([destination / "bin/lean", destination / "bin/lake"])
+    for program in programs:
         if not program.is_file() or not os.access(program, os.X_OK):
             raise ValueError(f"Missing toolchain executable: {program}")
+    # All SafeVote production targets and proof checks use the core compiler.
+    node_bin, lean_bin = node / "bin", lean / "bin"
     return {
         "PATH": os.pathsep.join((str(node_bin), str(lean_bin), os.environ["PATH"])),
         "LAKE": str(lean_bin / "lake"),

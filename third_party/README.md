@@ -73,3 +73,17 @@ The same file includes examples from the C2SP authors’ `signed-note`, `tlog-ch
 ## Published test vectors for signature verification
 
 [tests/sig/vectors](../tests/sig/vectors/) holds test cases converted from NIST (ACVP-Server release v1.1.0.44, CAVP and the example values), Project Wycheproof (commit `c0cfeee0654850a5f407628a00381e6e685227cd`), ed25519-speccheck and RFC 10073. The [manifest](../tests/sig/vectors/manifest.json) gives the address, version and SHA-256 of every source file and of each converted file after decompression. The [notice](../tests/sig/vectors/NOTICE.txt) keeps the NIST software notice, the Apache 2.0 attribution and the legend of the IETF Trust. [convert.py](../tests/sig/vectors/convert.py) reads the sources as data and changes no value. No SafeVote program executes anything from them.
+
+## Veil native downloads
+
+The optional Veil kit retains [pinned archives](../scripts/kit_veil_downloads.sha256)
+for cvc5 and [Zipperposition 2.1](https://github.com/sneeuwballen/zipperposition/releases/tag/2.1).
+The Zipperposition ZIP contains only the executable. Keep the separate
+[license](Zipperposition-LICENSE) from the [release commit](https://github.com/sneeuwballen/zipperposition/blob/1051eaafb0040262f1e9acd338e0f605cd2d8c17/LICENSE)
+with the binary. Before redistributing a kit, review the libraries bundled
+in both upstream releases and any additional notice or source obligations.
+The Zipperposition license alone covers only that project.
+
+The pinned lean-auto build selects Zipperposition by OS. Both release
+executables are x86-64, even when the host is arm64. Extracting the file
+does not establish that it can run on the host.

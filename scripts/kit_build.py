@@ -16,6 +16,10 @@ import kit_manifest
 import kit_npm
 import kit_source
 import kit_toolchain
+import kit_veil
+import kit_veil_downloads
+import kit_veil_run
+import kit_widgets
 import kit_wasm
 
 
@@ -24,7 +28,7 @@ def check(kit: Path, digest: str, work: Path):
     if kit_source.verify(work, kit) != commit:
         raise ValueError("source and inventory name different commits")
     source = kit_source.prepare(work, kit, work)
-    for component in (kit_toolchain, kit_wasm, kit_npm, kit_android):
+    for component in (kit_toolchain, kit_wasm, kit_npm, kit_android, kit_veil, kit_veil_downloads, kit_widgets):
         component.verify(source, kit)
     return source, commit
 
@@ -63,13 +67,18 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool):
     tools = kit_toolchain.prepare(source, kit, output)
     os.environ.update(tools)
     native = native_inputs(Path(tools["LAKE"]).parent.parent)
-    for component in (kit_npm, kit_wasm, kit_android):
+    for component in (kit_npm, kit_wasm, kit_android, kit_veil):
         os.environ.update(component.prepare(source, kit, output))
+    # Keep Lake's download adapter and widget policy out of the core environment.
+    model_env = kit_veil_downloads.prepare(source, kit, output)
+    model_env.update(kit_widgets.prepare(source, kit, output))
     print(f"Building {commit} offline in {source}", flush=True)
     targets = ["manifest", "verify"]
     if checks:
         targets.extend(["proofs", "spec"])
     subprocess.run(["make", *targets, "COMMIT=" + commit], cwd=source, check=True)
+    if checks and (kit / "veil").is_dir():
+        kit_veil_run.run(source, kit, output, model_env)
     if kit_source.verify(output, kit, built=source) != commit:
         raise ValueError("source commit changed during build")
     manifest = source / "build/manifest.json"

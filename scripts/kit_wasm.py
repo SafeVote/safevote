@@ -83,7 +83,7 @@ def _git(repo, *args, objects=None, network=False, **kwargs):
     except subprocess.CalledProcessError as error:
         if args[0] == "grep" and error.returncode == 1:
             return b""
-        raise ValueError(f"Cannot {args[0]} Wasm source in {repo}") from error
+        raise ValueError(f"Cannot {args[0]} Git source in {repo}") from error
 
 
 def _init(repo):
@@ -91,16 +91,16 @@ def _init(repo):
     _git(repo, "init", "--quiet", "--template=")
 
 
-def _collect(info, variable, pack):
+def collect_git(info, pack, source):
     commit = info["commit"]
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"
         _init(repo)
         objects = None
-        if variable in os.environ:
-            source = Path(os.environ[variable]).resolve()
+        if source is not None:
+            source = Path(source).resolve()
             if _git(source, "rev-parse", "--verify", "HEAD").strip().decode() != commit:
-                raise ValueError(f"Wrong revision in {variable}")
+                raise ValueError(f"Wrong revision in {source}")
             _git(source, "diff-index", "--cached", "--quiet", commit, "--")
             common = _git(source, "rev-parse", "--git-common-dir").strip()
             objects = (source / os.fsdecode(common) / "objects").resolve()
@@ -110,7 +110,7 @@ def _collect(info, variable, pack):
             (repo / ".git/HEAD").write_text(commit + "\n")
             if _git(repo, f"--work-tree={source}", "status", "--porcelain",
                     objects=objects):
-                raise ValueError(f"Dirty checkout in {variable}")
+                raise ValueError(f"Dirty checkout in {source}")
         else:
             _git(repo, "fetch", "--quiet", "--no-tags", "--depth=1", info["url"],
                  commit, network=True)
@@ -122,7 +122,7 @@ def _collect(info, variable, pack):
                  input=(commit + "\n").encode(), stdout=stream)
 
 
-def _checkout(base, info, repo):
+def checkout_git(base, info, repo, *, directory_link=None):
     _init(repo)
     commit = info["commit"]
     with (base / info["pack"]).open("rb") as stream:
@@ -134,19 +134,22 @@ def _checkout(base, info, repo):
     if (_git(repo, "rev-parse", "HEAD").strip().decode() != commit or
             _git(repo, "fsck", "--full", "--strict", "--unreachable", "--no-reflogs") or
             _git(repo, "status", "--porcelain")):
-        raise ValueError(f"Incomplete or dirty Wasm source: {repo}")
+        raise ValueError(f"Incomplete or dirty Git source: {repo}")
     entries = _git(repo, "ls-files", "-s", "-z").split(b"\0")[:-1]
     modes = {os.fsdecode(entry.split(b"\t", 1)[1]): entry[:6] for entry in entries}
     for name, mode in modes.items():
         if mode == b"160000":
-            raise ValueError(f"External submodule in Wasm source: {name}")
+            raise ValueError(f"External submodule in Git source: {name}")
         if mode == b"120000":
             link = os.readlink(repo / name)
             target = posixpath.normpath(posixpath.join(posixpath.dirname(name), link))
+            if (directory_link == (name, link) and
+                    any(path.startswith(target + "/") for path in modes)):
+                continue
             if modes.get(target) not in (b"100644", b"100755"):
-                raise ValueError(f"External symlink in Wasm source: {name}")
+                raise ValueError(f"External symlink in Git source: {name}")
     if _git(repo, "grep", "--cached", "-Il", "^version https://git-lfs[.]github[.]com/spec/v1$"):
-        raise ValueError("External Git LFS pointer in Wasm source")
+        raise ValueError("External Git LFS pointer in Git source")
 
 
 def _archive(base, info, name):
@@ -166,7 +169,7 @@ def acquire(root: Path, kit: Path) -> None:
     base.mkdir()
     for name, variable in (("lean4", "LEAN4_SRC"), ("lean-vir", "LEAN_VIR_SRC")):
         info = pins["sources"][name]
-        _collect(info, variable, base / info["pack"])
+        collect_git(info, base / info["pack"], os.environ.get(variable))
     for key, name, variable in _ARCHIVES:
         info = pins[key]
         archive = base / info["archive"]
@@ -190,7 +193,7 @@ def _restore(root, kit, work):
         raise ValueError("Unexpected Wasm inventory")
     archives = {key: _archive(base, pins[key], name) for key, name, _ in _ARCHIVES}
     for name, info in pins["sources"].items():
-        _checkout(base, info, work / name)
+        checkout_git(base, info, work / name)
     return archives
 
 

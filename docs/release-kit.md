@@ -32,6 +32,9 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
+| `veil/` (optional) | One self-contained Git pack for each of the 12 Veil dependencies and their reviewed origins and commits |
+| `veil-downloads/` (with Veil) | Host cvc5 and Zipperposition archives and the Zipperposition notice |
+| `widgets/` (with Veil) | The Veil and ProofWidgets npm inventories and 436 distinct tarballs |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Lean and Lean VIR Git packs, archives for the host WASI SDK, shared WASI sysroot and HACL* source, and an inventory of the pins |
 
@@ -57,7 +60,26 @@ The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive 
 
 In `npm/inventory.json`, the `veil` entry lists the separate Lean 4.35.0 toolchain and all 12 Git dependencies by name, repository and exact commit. The [npm collector](../scripts/kit_npm.py) reads the three files Quint uses to identify the workspace from the locked tarball under `dist/src/lean/`. It checks the SHA-256 of `lean-toolchain`, `lakefile.lean` and `lake-manifest.json` and compares the toolchain and each resolved revision against the [reviewed workspace pins](../scripts/kit_veil.json). Collection, offline verification and cache preparation all repeat the comparison without running Quint. For kits made before the `veil` entry was added, use trusted tools from the original revision. Editing a retained inventory changes its approved digest.
 
-Keep the Elan 4.2.4 download separate from the archive used by [the Lean installer](../scripts/install-lean.sh). Their filenames match even when the versions differ. The kit keeps Elan compressed. The core build and `--checks` use the kit’s Lean release directly. Offline `make spec-verify` still needs the Lean 4.35.0 archive, the 12 source trees and any additional downloads their builds require. When changing Quint, review those three files along with the installer version, target names and digests in `dist/src/veil.js` and `dist/src/download.js`. Update the pins and the [bootstrap](../tests/test_kit_toolchain.py) and [workspace](../tests/test_kit_npm.py) tests.
+Keep the Elan 4.2.4 download separate from the archive used by [the Lean installer](../scripts/install-lean.sh). Their filenames match even when the versions differ. The core build uses Lean 4.36.0 directly. Only the optional Veil profile extracts the Elan installer. When changing Quint, review those three files along with the installer version, target names and digests in `dist/src/veil.js` and `dist/src/download.js`. Update the pins and the [bootstrap](../tests/test_kit_toolchain.py) and [workspace](../tests/test_kit_npm.py) tests.
+
+### Include the Veil workspace
+
+To retain the source checkouts too, set `SAFEVOTE_KIT_VEIL_PACKAGES` **before** `create`. Point it at the absolute path to the trusted local Lake packages directory for this Quint version. For example, the current [workspace pins](../scripts/kit_veil.json) select this directory with Quint’s default settings.
+
+```sh
+export SAFEVOTE_KIT_VEIL_PACKAGES="$HOME/.quint/veil/workspace-1f711585ad60c8a2/.lake/packages"
+python3 -IB scripts/release-kit.py create "$KIT"
+```
+
+Use a fresh kit directory. The [collector](../scripts/kit_veil.py) requires all 12 clean checkouts at the pinned revisions and never fetches missing repositories. Each pack includes one commit and its tracked tree. The original Git configuration, history and ignored build products stay behind. Without the variable, collection skips the packs.
+
+For a kit with `veil/`, offline verification reconstructs every checkout and checks the Git objects. Each build restores a fresh `veil/` beside `source/` with the reviewed HTTPS origins, the three workspace files and the Quint Lean library from the verified npm archive. The builder needs no original package cache. Keep the approved inventory digest to detect removal of the optional directory.
+
+The optional profile installs [Lean 4.35.0](../scripts/kit_veil_lean.sha256) in `toolchain/veil-lean` and keeps `toolchain/lean` on the SafeVote version. If you set `SAFEVOTE_KIT_DOWNLOADS`, include that second compiler archive and the two [native downloads](../scripts/kit_veil_downloads.sha256) for your host. On Linux install `unzip`. Lake uses a [local adapter](../scripts/kit_veil_downloads.py) that accepts just the two pinned requests and verifies the saved bytes. Both Zipperposition archives contain x86-64 executables. Extracting the archive on ARM does not establish that the solver runs there. Review the [redistribution notes](../third_party/README.md) before sharing a kit.
+
+The [widget collector](../scripts/kit_widgets.py) reads both npm lockfiles from the pinned Git trees. It checks package identities and integrity, then seeds the isolated offline cache. Preserve the tracked Lake traces for the lockfiles. Collection and offline verification check all 436 distinct archives, including optional platform packages. Three pinned Rollup archives repeat a member with a redundant path component. Both copies must agree byte for byte. One pinned OpenBSD binary has its own size allowance. These exceptions apply only to the exact reviewed archives.
+
+With this profile, `--checks` also [builds the Veil library](../scripts/kit_veil_run.py) and runs `node specs/check.ts verify clock-retention step`. Quint writes its own completion marker after Lake succeeds. The runner checks the marker against the restored library before compiling the checker. Expect six invariants over 25 states. This exercises a single model. The [full verification suite](../specs/README.md) remains a separate run.
 
 ### Android inputs
 
@@ -152,7 +174,7 @@ Before Make runs, the worker hashes `libleanshared` and reads the first version 
 
 After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
 
-`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. It omits the separate Veil verification, model-based integration tests, browser and database suites, and the rest of `make check`.
+`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. Kits with the [optional Veil inputs](#include-the-veil-workspace) add the clock-retention check. Run the other Veil groups, model-based integration tests, browser and database suites and the rest of `make check` separately.
 
 | Command | Manifest paths relative to its output directory |
 | --- | --- |

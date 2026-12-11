@@ -1,0 +1,11 @@
+# Static release used by lean-cvc5 d19a134c237ec7f0cb86c2027062eedeb577a9a9.
+# https://api.github.com/repos/abdoo8080/cvc5/releases/tags/cvc5-1.3.2
+48ba9a122c2f2b2b66c1670b4a0c957f3d92b0014a733d81bac840fd769041a4  https://github.com/abdoo8080/cvc5/releases/download/cvc5-1.3.2/cvc5-Linux-arm64-static.zip
+c58214b797c1f276920e09d873977ecd6e7ec929b08a0c1efe5db0bd1e68fdb2  https://github.com/abdoo8080/cvc5/releases/download/cvc5-1.3.2/cvc5-Linux-x86_64-static.zip
+172b6ff70662184725aedf64b0189a870cc7562aca1bad9cd0ec92f682edb3af  https://github.com/abdoo8080/cvc5/releases/download/cvc5-1.3.2/cvc5-macOS-arm64-static.zip
+21fbaac625771a9f5b3c128de74805702eb95c6513c09c339a44d63e0c6d6bca  https://github.com/abdoo8080/cvc5/releases/download/cvc5-1.3.2/cvc5-macOS-x86_64-static.zip
+# lean-auto 30f46ddb9a68d6878f5a1337eb2565ba4e70126b selects one Zipperposition 2.1 ZIP per OS.
+# GitHub publishes sizes but no asset digests for this release. Hash the actual ZIPs.
+c92e2b2dca8c85a1009320a15a2da4e3552ef6e01037a9599ab17facb40c2cb3  https://github.com/sneeuwballen/zipperposition/releases/download/2.1/zipperposition-bin-macos-big-sur.exe.zip
+e42d4047bc2d1ae07743e2871dfcebebf8e7cf7cf9b2fbf8bd3675a856312ea3  https://github.com/sneeuwballen/zipperposition/releases/download/2.1/zipperposition-bin-ubuntu-latest-4.12.x.exe.zip
+ee7878c33b8f6beaccce5e4de9b686cf9cf9c7161f8279bf8fc3dc0ef7cffebc  https://raw.githubusercontent.com/sneeuwballen/zipperposition/1051eaafb0040262f1e9acd338e0f605cd2d8c17/LICENSE

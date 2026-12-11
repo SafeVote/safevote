@@ -46,14 +46,30 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(cli.kit_source, "acquire", return_value=COMMIT))
         archived = self.root / "archived"
         enter(patch.object(cli.kit_source, "prepare", return_value=archived))
-        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm):
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
+                          cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "acquire"))
             enter(patch.object(component, "verify"))
+        # The optional workspace is determined from verified npm inputs.
+        # Toolchain collection needs to know whether that workspace exists.
+        def workspace(source, stage):
+            cli.kit_npm.verify.assert_called_once_with(source, stage)
+
+        def toolchain(source, stage):
+            for package in (cli.kit_veil, cli.kit_veil_downloads, cli.kit_widgets):
+                package.verify.assert_called_once_with(source, stage)
+                package.acquire.assert_called_once_with(source, stage)
+
+        cli.kit_veil.acquire.side_effect = workspace
+        cli.kit_toolchain.acquire.side_effect = toolchain
         acquire = enter(patch.object(cli.kit_android, "acquire"))
         verify = enter(patch.object(cli.kit_android, "verify", side_effect=ValueError("bad Android pin")))
         with self.assertRaisesRegex(ValueError, "bad Android pin"):
             cli.create(self.output)
         self.assertFalse(self.output.exists())
+        cli.kit_veil.acquire.assert_called_once()
+        self.assertEqual(cli.kit_veil.acquire.call_args_list, cli.kit_veil.verify.call_args_list)
+        self.assertEqual(cli.kit_veil.acquire.call_args.args[0], archived)
         acquire.assert_called_once()
         self.assertEqual(acquire.call_args.args[0], archived)
         self.assertEqual(verify.call_args_list, acquire.call_args_list)
@@ -217,6 +233,9 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(tempfile, "tempdir", None))
         enter(patch.object(os, "umask"))
         enter(patch.object(worker, "isolated_linux", return_value=True))
+        self.kit = self.root / "kit-with-veil"
+        (self.kit / "veil").mkdir(parents=True)
+        self.pin = cli.kit_inventory.write(self.kit, COMMIT)
         enter(patch.object(sys, "argv", [str(SCRIPT), str(self.kit), self.pin, str(self.output), "1", "1"]))
         source_checks = enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
         enter(redirect_stdout(io.StringIO()))
@@ -235,11 +254,15 @@ class KitCliTests(unittest.TestCase):
             return source
 
         enter(patch.object(cli.kit_source, "prepare", side_effect=unpack))
-        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm):
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
+                          cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={"FIRST_BUILD_ONLY": "set"}))
 
         cli.kit_toolchain.prepare.side_effect = lambda root, kit, work: {"LAKE": str(work / "lean/bin/lake")}
+        cli.kit_veil_downloads.prepare.return_value = {"CURL": "pinned-adapter"}
+        cli.kit_widgets.prepare.return_value = {"npm_config_cache": "model-cache"}
+        model = enter(patch.object(worker.kit_veil_run, "run"))
         captures = []
 
         def capture(prefix):
@@ -257,6 +280,12 @@ class KitCliTests(unittest.TestCase):
             self.assertFalse((self.output / "manifest.json").exists())
             if command[0] == "make":
                 self.assertEqual(cwd, trees[-1])
+                self.assertNotIn("CURL", os.environ)
+                self.assertNotIn("npm_config_cache", os.environ)
+                self.assertEqual(model.call_count, len(trees) - 1)
+                cli.kit_veil.verify.assert_called_with(cwd, self.kit)
+                for package in (cli.kit_veil, cli.kit_veil_downloads, cli.kit_widgets):
+                    package.prepare.assert_called_with(cwd, self.kit, cwd.parent)
                 check_android.assert_called_with(cwd, self.kit)
                 stage_android.assert_called_with(cwd, self.kit, cwd.parent)
                 self.assertIn("COMMIT=" + COMMIT, command)
@@ -274,6 +303,8 @@ class KitCliTests(unittest.TestCase):
         run = enter(patch.object(subprocess, "run", side_effect=simulate))
         worker.main()
         self.assertEqual(run.call_count, 3)
+        model.assert_called_once_with(trees[0], self.kit, trees[0].parent,
+                                      {"CURL": "pinned-adapter", "npm_config_cache": "model-cache"})
         self.assertEqual(len(set(trees)), 2)
         self.assertEqual([call.kwargs["built"] for call in source_checks.call_args_list
                           if "built" in call.kwargs], trees)
