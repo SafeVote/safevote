@@ -171,7 +171,16 @@ function half(casts: number, replayCalls: number) {
 }
 
 for (const backend of ["sqlite", "postgres"]) {
-  for (const workload of ["8", "16", "8-race", "16-race", "8-profile", "16-profile"]) {
+  for (const workload of [
+    "8",
+    "16",
+    "8-race",
+    "16-race",
+    "8-profile",
+    "16-profile",
+    "8-uploads",
+    "16-uploads",
+  ]) {
     const count = Number(workload.split("-")[0]);
     const usage = sample(group);
     const result = {
@@ -197,10 +206,85 @@ for (const backend of ["sqlite", "postgres"]) {
       supervisorMaxRssBytes,
     };
     const profileMode = workload.endsWith("-profile");
-    const report = profileMode ? profiled : base;
+    const uploadMode = workload.endsWith("-uploads");
+    const pollCgroup = {
+      ...result.pollCgroup,
+      beforePeakBytes: 4096,
+      afterPeakBytes: usage["peakMemoryBytes"],
+    };
+    const concurrentUploads = {
+      streams: 2,
+      wireBytes: 32 * 1024 * 1024 - 2,
+      rejected: 2,
+      busyMs: 1,
+      headMs: 2,
+      refusalMs: 3,
+      pollCgroup,
+    };
+    const uploaded = {
+      ...base,
+      supervisorMaxRssBytes,
+      concurrentUploads,
+      probes: { exactDuplicates: 2, refused409: 1, refused422: 3, busy503: 3 },
+      activeLimit: { disconnected: 8 },
+      recovery: { refused: 0, retryMs: 4, headMs: 1, elapsedMs: 5 },
+    };
+    const report = uploadMode ? uploaded : profileMode ? profiled : base;
     checkPollLoad(report, backend, workload);
     assert.throws(() => checkPollLoad(profileMode ? base : profiled, backend, workload));
-    // A stage profile and the supervisor readings always travel together.
+    if (uploadMode) {
+      const check = (patch: Partial<Record<string, unknown>>) =>
+        checkPollLoad({ ...uploaded, ...patch }, backend, workload);
+      const probe = (patch: Partial<Record<string, unknown>>) =>
+        check({ concurrentUploads: { ...concurrentUploads, ...patch } });
+      probe({ wireBytes: 32 * 1024 * 1024, pollCgroup: { ...pollCgroup, afterPeakBytes: 4096 } });
+      check({
+        recovery: { ...uploaded.recovery, refused: 1 },
+        probes: { ...uploaded.probes, busy503: 4 },
+      });
+      for (const bad of [
+        { streams: 1 },
+        { rejected: 1 },
+        { wireBytes: 32 * 1024 * 1024 + 2 },
+        { wireBytes: 1024 },
+        { busyMs: -1 },
+        { headMs: null },
+        { refusalMs: Infinity },
+        { unexpected: "omitted" },
+        { pollCgroup: undefined },
+        ...[
+          { beforePeakBytes: 0 },
+          { afterPeakBytes: 1 },
+          { afterPeakBytes: Number.MAX_SAFE_INTEGER },
+          { periods: -1 },
+          { cpuUsec: Number.MAX_SAFE_INTEGER },
+          { taskMaxEvents: null },
+        ].map((change) => ({ pollCgroup: { ...pollCgroup, ...change } })),
+      ])
+        assert.throws(() => probe(bad));
+      for (const bad of [
+        { supervisorMaxRssBytes: undefined },
+        { byteLimit: {} },
+        { activeLimit: { disconnected: 7 } },
+        { recovery: { ...uploaded.recovery, refused: 4 } },
+        { recovery: { ...uploaded.recovery, retryMs: NaN } },
+        { probes: { ...uploaded.probes, exactDuplicates: 1 } },
+        { probes: { ...uploaded.probes, refused422: 2 } },
+        { probes: { ...uploaded.probes, busy503: 4 } },
+        {
+          newBallots: {
+            ...result,
+            pollCgroup: { ...result.pollCgroup, periods: usage["periods"] },
+          },
+          concurrentUploads: { ...concurrentUploads, pollCgroup: { ...pollCgroup, periods: 1 } },
+        },
+      ])
+        assert.throws(() => check(bad));
+      assert.throws(() =>
+        checkPollLoad({ ...profiled, concurrentUploads }, backend, count + "-profile"),
+      );
+    }
+    // RSS readings are required for both profiles and concurrent uploads.
     assert.throws(() => checkPollLoad({ ...base, supervisorMaxRssBytes }, backend, workload));
     assert.throws(() =>
       checkPollLoad({ ...base, admissionProfile: profiled.admissionProfile }, backend, workload),

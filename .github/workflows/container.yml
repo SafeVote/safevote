@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       new_ballots:
-        description: Distinct ballots per store under poll limits (sequential, three-way race or stage and memory profile)
+        description: Distinct ballots per store under poll limits (sequential, three-way race, stage profile or concurrent uploads)
         type: choice
-        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile"]
+        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile", "8-uploads", "16-uploads"]
         default: "off"
       compare_images:
         description: Also rebuild and compare the poll and provision images twice
@@ -144,6 +144,7 @@ jobs:
             8|16) workload=(--new "$COUNT") ;;
             8-race|16-race) workload=(--new "${COUNT%-race}" --race 3) ;;
             8-profile|16-profile) workload=(--new "${COUNT%-profile}" --profile); memory=1 ;;
+            8-uploads|16-uploads) workload=(--new "${COUNT%-uploads}" --uploads); memory=1 ;;
             *) exit 2 ;;
           esac
           test "$(id -u)" -ne 0

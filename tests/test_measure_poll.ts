@@ -8,6 +8,7 @@ import { AdmissionProfile } from "./measure-poll-profile.ts";
 import { countNewAdmissions, pollWorkload, raceWinner, supervisorMemory } from "./measure-poll.ts";
 
 for (const count of [2, 3, 64]) assert.deepEqual(pollWorkload(["--new", String(count)]), { count });
+assert.deepEqual(pollWorkload(["--new", "2", "--uploads"]), { count: 2, uploads: true });
 assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
 assert.deepEqual(pollWorkload(["--new", "2", "--race", "2"]), { count: 2, race: 2 });
 assert.deepEqual(pollWorkload(["--new", "64", "--race", "8"]), { count: 64, race: 8 });
@@ -22,6 +23,9 @@ for (const args of [
   ["--new", "4", "--race", "2", "--profile"],
   ["--new", "4", "--profile", "--race", "2"],
   ["--new", "4", "--profile", "1"],
+  ["--new", "4", "--uploads", "--profile"],
+  ["--new", "4", "--uploads", "--race", "2"],
+  ["4", "4", "--uploads"],
   ["2", "3", "--profile"],
   ...["1", "02", "9", "2.0"].map((w) => ["--new", "12", "--race", w]),
   ["--new", "2", "--race", "3"],

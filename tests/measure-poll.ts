@@ -2,6 +2,7 @@
 // --new N (2..64) supplies N independently signed ballots from the scale
 // fixture. Add --race W to compete in waves of up to W packets (2..8).
 // Or use --new N --profile to time sequential service admission stages.
+// Use --new N --uploads for two concurrent cast bodies under the same byte budget.
 // SV_LOAD_MEMORY=1 adds cumulative supervisor RSS high-water marks.
 // Run after make poll-cli wasm with lake and Node on PATH. The
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
@@ -367,16 +368,12 @@ async function exercise(
   };
 }
 
-async function pressure(
-  client: ReturnType<typeof loopback>,
+async function singleUpload(
+  { open, send, cast }: ReturnType<typeof loopback>,
   latest: Head,
   current: Reply,
   retry: string,
-  won: Reply,
-  sampling: Sampling,
 ) {
-  const { open, send, cast } = client;
-  if (sampling.mark) await sampling.mark("beforeUpload");
   // Hold a maximum decoded upload after the server has accepted its headers.
   // A chunked request reserves the route maximum, exceeding the combined cap.
   const large = cast(latest, Buffer.alloc(16 * 1024 * 1024));
@@ -401,8 +398,92 @@ async function pressure(
     };
   };
   // Also observe socket failure if the competing probes fail first.
-  const [byteLimit] = await Promise.all([upload(), full.reply]).finally(() => full.req.destroy());
+  const [result] = await Promise.all([upload(), full.reply]).finally(() => full.req.destroy());
+  return result;
+}
 
+async function concurrentUploads(
+  { open, send, cast }: ReturnType<typeof loopback>,
+  latest: Head,
+  current: Reply,
+  retry: string,
+  sample: (() => Record<string, number>) | undefined,
+) {
+  // Each base64 group takes four bytes. Budget the canonical JSON envelope
+  // too, leaving at most three unreserved bytes per stream.
+  const each = 16 * 1024 * 1024;
+  const decoded = 3 * Math.floor((each - cast(latest, Buffer.alloc(0)).length) / 4);
+  const streams = [0, 1].map((fill) => {
+    const body = cast(latest, Buffer.alloc(decoded, fill));
+    assert(body.length <= each && body.length >= each - 3);
+    const { req, reply } = open(true, body.length);
+    return { body, req, reply };
+  });
+  const wireBytes = streams.reduce((sum, s) => sum + s.body.length, 0);
+  const upload = async () => {
+    const beforePeakBytes = sample?.()["peakMemoryBytes"];
+    const finish = sample && pollInterval(sample);
+    // Let both requests drain to their sockets except for the last byte.
+    // The small retry would fit with either upload alone. Its refusal and
+    // the successful head read distinguish byte pressure from a full queue.
+    await Promise.all(
+      streams.map(async ({ req, body }) => {
+        const ready = once(req, "continue");
+        req.flushHeaders();
+        await ready;
+        await new Promise<void>((resolve, reject) =>
+          req.write(body.slice(0, -1), (error) => (error ? reject(error) : resolve())),
+        );
+      }),
+    );
+    assert(wireBytes + retry.length > 2 * each && retry.length <= each);
+    const competing = open(true, retry.length);
+    competing.req.end(retry);
+    const busyMs = busy(await competing.reply);
+    const headMs = exact(await send(), current);
+    const start = performance.now();
+    for (const { req, body } of streams) req.end(body.slice(-1));
+    for (const { reply } of streams) rejected(await reply);
+    const refusalMs = round(performance.now() - start);
+    const pollCgroup = sample &&
+      finish && {
+        ...finish(),
+        beforePeakBytes,
+        afterPeakBytes: sample()["peakMemoryBytes"],
+      };
+    return {
+      streams: streams.length,
+      wireBytes,
+      rejected: streams.length,
+      busyMs,
+      headMs,
+      refusalMs,
+      pollCgroup,
+    };
+  };
+  try {
+    const [result] = await Promise.all([upload(), ...streams.map((s) => s.reply)]);
+    return result;
+  } finally {
+    for (const { req } of streams) req.destroy();
+  }
+}
+
+async function pressure(
+  client: ReturnType<typeof loopback>,
+  latest: Head,
+  current: Reply,
+  retry: string,
+  won: Reply,
+  sampling: Sampling,
+  uploads = false,
+  sample?: () => Record<string, number>,
+) {
+  const { open, send } = client;
+  if (sampling.mark) await sampling.mark("beforeUpload");
+  const limits = uploads
+    ? { concurrentUploads: await concurrentUploads(client, latest, current, retry, sample) }
+    : { byteLimit: await singleUpload(client, latest, current, retry) };
   if (sampling.mark) await sampling.mark("afterUpload");
   // Fill all eight slots with individually small, incomplete uploads.
   const held = Array.from({ length: 8 }, () => open(true, retry.length));
@@ -435,7 +516,7 @@ async function pressure(
   const retryMs = exact(recovered, won);
   const headMs = exact(await send(), current);
   return {
-    byteLimit,
+    ...limits,
     activeLimit: { disconnected: held.length, castBusyMs, headBusyMs },
     recovery: { refused, retryMs, headMs, elapsedMs: round(performance.now() - disconnected) },
   };
@@ -505,6 +586,7 @@ async function growing(
   sampling: Sampling,
   width = 1,
   sample?: () => Record<string, number>,
+  uploads = false,
 ) {
   const { pins, ballots } = fixture;
   assert.equal(ballots.length, count);
@@ -613,14 +695,14 @@ async function growing(
   assert(stale.status === 409 && stale.text === '{"error":"stale-head"}');
   const retry = cast(opening, item(receipts, 0).ballot.submission);
   const duplicateMs = exact(await send(retry), first);
-  const overload = await pressure(client, latest, current, retry, first, sampling);
+  const overload = await pressure(client, latest, current, retry, first, sampling, uploads, sample);
   const { cast200, refused409, ...other } = client.totals;
   const refusals = { refused409: refused409 - conflicts.length, ...other };
-  // A duplicate before and after disconnect, and two distinct 422 probes.
+  // A duplicate before and after disconnect, and one 422 per large upload plus the altered cast.
   assert.equal(cast200, accepted + 2);
   assert.deepEqual(refusals, {
     refused409: 1,
-    refused422: 2,
+    refused422: uploads ? 3 : 2,
     busy503: 3 + overload.recovery.refused,
   });
   return {
@@ -663,7 +745,7 @@ async function growing(
 export function pollWorkload(
   args: readonly string[],
 ):
-  | { count: number; race?: number; profile?: true }
+  | { count: number; race?: number; profile?: true; uploads?: true }
   | { workers: number; rounds: number; rate: number | undefined } {
   const [width = "4", batches = "8", flag, frequency, ...extra] = args;
   const scheduled = flag === "--rate";
@@ -672,6 +754,7 @@ export function pollWorkload(
   const count = fresh ? Number(batches) : 0;
   const racing = flag === "--race";
   const profiling = flag === "--profile";
+  const uploads = flag === "--uploads";
   if (
     fresh
       ? !upTo100.test(batches) ||
@@ -679,7 +762,7 @@ export function pollWorkload(
         count > 64 ||
         (racing
           ? args.length !== 4 || !/^[2-8]$/.test(frequency ?? "") || Number(frequency) > count
-          : args.length !== (profiling ? 3 : 2))
+          : args.length !== (profiling || uploads ? 3 : 2))
       : !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
         (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
         !upTo100.test(batches) ||
@@ -687,10 +770,15 @@ export function pollWorkload(
         extra.length
   )
     throw Error(
-      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile | --uploads], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   return fresh
-    ? { count, ...(racing && { race: Number(frequency) }), ...(profiling && { profile: true }) }
+    ? {
+        count,
+        ...(racing && { race: Number(frequency) }),
+        ...(profiling && { profile: true }),
+        ...(uploads && { uploads: true }),
+      }
     : {
         workers: Number(width),
         rounds: Number(batches),
@@ -711,7 +799,7 @@ export async function measurePoll(
   const fresh = "count" in workload;
   const count = fresh ? workload.count : 0;
   const profiling = fresh && workload.profile;
-  const memoryEnabled = process.env["SV_LOAD_MEMORY"] === "1";
+  const memoryEnabled = (fresh && workload.uploads) || process.env["SV_LOAD_MEMORY"] === "1";
   const binarySha256 = binaryDigest();
   const group = fresh && process.env["SV_LOAD_QUOTA"] === "1" ? prepareLoadGroup() : undefined;
   const child = fork(
@@ -788,7 +876,7 @@ export async function measurePoll(
     };
     const [result] = await Promise.all([
       (fresh
-        ? growing(fixture, count, sampling, workload.race, samplePoll)
+        ? growing(fixture, count, sampling, workload.race, samplePoll, workload.uploads)
         : exercise(fixture, workload.workers, workload.rounds, sampling, workload.rate)
       ).finally(() => {
         stop.abort();

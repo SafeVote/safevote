@@ -64,9 +64,53 @@ function checkSupervisorMemory(raw: unknown) {
   }
 }
 
+function checkUploads(report: Record<string, unknown>, peak: number) {
+  assert(!("byteLimit" in report));
+  const uploads = fieldsOf(report["concurrentUploads"]);
+  assert.equal(Object.keys(uploads).length, 7);
+  assert.equal(uploads["streams"], 2);
+  assert.equal(uploads["rejected"], 2);
+  const bytes = uploads["wireBytes"];
+  const cap = 32 * 1024 * 1024;
+  assert(
+    typeof bytes === "number" &&
+      Number.isInteger(bytes) &&
+      bytes % 2 === 0 &&
+      bytes >= cap - 6 &&
+      bytes <= cap,
+  );
+  const recovery = fieldsOf(report["recovery"]);
+  const refused = recovery["refused"];
+  assert(typeof refused === "number" && Number.isInteger(refused) && refused >= 0 && refused <= 3);
+  const probes = fieldsOf(report["probes"]);
+  assert.equal(probes["exactDuplicates"], 2);
+  assert.equal(probes["refused409"], 1);
+  assert.equal(probes["refused422"], 3);
+  assert.equal(probes["busy503"], 3 + refused);
+  assert.equal(fieldsOf(report["activeLimit"])["disconnected"], 8);
+  for (const ms of [
+    uploads["busyMs"],
+    uploads["headMs"],
+    uploads["refusalMs"],
+    recovery["retryMs"],
+    recovery["headMs"],
+    recovery["elapsedMs"],
+  ])
+    assert(typeof ms === "number" && Number.isFinite(ms) && ms >= 0);
+  const group = fieldsOf(uploads["pollCgroup"]);
+  const before = group["beforePeakBytes"],
+    after = group["afterPeakBytes"];
+  assert(typeof before === "number" && Number.isSafeInteger(before) && before > 0);
+  assert(
+    typeof after === "number" && Number.isSafeInteger(after) && after >= before && after <= peak,
+  );
+  assert.equal(Object.keys(group).length, 10);
+  return group;
+}
+
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
   assert.match(backend, /^(sqlite|postgres)$/);
-  assert.match(workload, /^(8|16)(-(race|profile))?$/);
+  assert.match(workload, /^(8|16)(-(race|profile|uploads))?$/);
   const [count, mode] = workload.split("-");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
@@ -75,17 +119,17 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
   else assert.equal(result["race"], undefined);
-  if (mode === "profile") {
-    checkProfile(report["admissionProfile"], Number(count));
+  if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
+  else assert(!("admissionProfile" in report));
+  if (mode === "profile" || mode === "uploads")
     checkSupervisorMemory(report["supervisorMaxRssBytes"]);
-  } else {
-    assert(!("admissionProfile" in report));
-    assert(!("supervisorMaxRssBytes" in report));
-  }
+  else assert(!("supervisorMaxRssBytes" in report));
+  if (mode !== "uploads") assert(!("concurrentUploads" in report));
   const lifetime = fieldsOf(report["pollCgroupBeforeShutdown"]);
   const timed = fieldsOf(result["pollCgroup"]);
   const peak = lifetime["peakMemoryBytes"];
   assert(typeof peak === "number" && Number.isSafeInteger(peak) && peak > 0);
+  const uploads = mode === "uploads" ? checkUploads(report, peak) : undefined;
   for (const key of [
     "cpuUsec",
     "periods",
@@ -100,6 +144,17 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
       total = lifetime[key];
     assert(typeof delta === "number" && Number.isSafeInteger(delta) && delta >= 0, key);
     assert(typeof total === "number" && Number.isSafeInteger(total) && total >= delta, key);
+    if (uploads) {
+      // Admission and upload samples are disjoint parts of one lifetime.
+      const probe = uploads[key];
+      assert(
+        typeof probe === "number" &&
+          Number.isSafeInteger(probe) &&
+          probe >= 0 &&
+          probe <= total - delta,
+        key,
+      );
+    }
   }
 }
 

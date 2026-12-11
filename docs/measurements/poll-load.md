@@ -215,6 +215,7 @@ choose **Run workflow** and select 8 or 16 distinct ballots. Plain counts
 run sequentially. The `-race` choices use three lanes. Choose `8-profile`
 or `16-profile` for a separate sequential run with [admission stage
 timings](#where-admission-time-goes) and [supervisor memory readings](#resource-boundaries).
+Choose `8-uploads` or `16-uploads` for the [concurrent upload probe](#concurrent-uploads).
 The default is off.
 
 After the image tests, the runner starts one local supervisor
@@ -241,6 +242,46 @@ recovery probes as well. Its peak covers the whole poll cgroup.
 In profile mode, compare `supervisorMaxRssBytes.beforeUpload` and
 `afterUpload` to see if the 16 MiB probe set a new peak in the Node
 supervisor alone. The measurements overlap, so do not add them.
+
+### Concurrent uploads
+
+To measure two large requests at the same time, run the following commands
+after setup or select an `-uploads` workload in Container rehearsal. This
+mode replaces the single large upload after the sequential ballot run.
+It records supervisor memory automatically and leaves stage profiling off.
+
+```sh
+node tests/measure-poll.ts --new 8 --uploads
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 8 --uploads
+```
+
+The driver opens two separate connections. Each declares up to 16 MiB
+of **wire bytes**, including the JSON envelope and base64 text. Their
+combined length is within six bytes of the 32 MiB budget. One synthetic
+submission is filled with `0x00`, the other with `0x01`. Both are invalid
+ballots.
+
+The driver sends all but the last byte of each body. A small retry that
+would fit beside either upload alone must receive 503 with a one-second
+retry interval. A head read must still return the exact current history.
+The driver then completes both uploads and requires two 422 responses.
+After the separate eight-socket disconnect probe, the original receipt
+and current history must match byte for byte, with no new signature.
+
+Compare `supervisorMaxRssBytes.beforeUpload` and `afterUpload` for the Node
+process. Under Linux quotas, `concurrentUploads.pollCgroup` records the
+whole poll’s cumulative peak at each boundary (`beforePeakBytes` and
+`afterPeakBytes`) and counter changes during the probe. Either peak may
+already have been set during setup. These readings overlap and do not
+isolate allocations. The single-upload probe uses fewer wire bytes, so a
+difference between the two modes cannot establish the cost of concurrency
+alone.
+
+On 11 December 2026 UTC, a two-voter smoke run on macOS arm64 with Node
+24.24.0 passed the upload and recovery checks on SQLite and PostgreSQL
+17.12. Both probes held 33,554,430 wire bytes across the two connections.
+The supervisor’s RSS high-water mark rose by 222.4 MiB on SQLite and
+198.4 MiB on PostgreSQL. The host did not enforce Linux poll limits.
 
 ### Eight sequential voters under Linux limits
 
