@@ -38,7 +38,10 @@ for (const name of workflows) {
     );
   for (const [, action = ""] of text.matchAll(/^\s*(?:-\s*)?uses:\s*(.+)$/gm)) {
     // A relative workflow call is pinned to the caller's own commit.
-    if (name === "full.yml" && /^\.\/\.github\/workflows\/[a-z]+\.yml$/.test(action)) {
+    if (
+      (name === "full.yml" && /^\.\/\.github\/workflows\/[a-z]+\.yml$/.test(action)) ||
+      (name === "core-cache.yml" && action === "./.github/workflows/ci.yml")
+    ) {
       const target = action.slice("./.github/workflows/".length);
       assert(workflows.includes(target) && target !== name, action);
       assert.match(read(action), /^  workflow_call:$/m, action);
