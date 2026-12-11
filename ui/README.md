@@ -229,6 +229,18 @@ used the same prebuilt Wasm modules.
 | Practice page | 7,019,991 | `15fcdbdca6a999dff9e0bf4924faf7c0af8327f1dc73111a8ce8261b304502b1` |
 | Unsigned APK | 4,125,023 | `4631c47e1cd8b057d52db0bdb4c67e4319b7a7b6d852e30fb33a4eef45113efa` |
 
+**Current worker.** Two isolated checkouts of `256ca2b` on the same Mac
+each ran all 46 release tasks offline with separate Gradle homes. Both
+used the same prebuilt Wasm inputs. The unsigned APKs each contained 15
+entries. Both and the signed debug APK contained the regenerated practice
+page with exactly one copy of [the inspected draft](../docs/measurements/nonce-reduction.md#checking-the-linked-draft).
+The local SDK and JDK inventories measured stability on this host.
+
+| Artifact | Bytes | SHA-256 for both runs |
+| --- | ---: | --- |
+| Practice page | 7,023,379 | `8d0554b60f9afbec620dcb27fb125fb8a5db310d0275c7b6ca189ba8a3c442b1` |
+| Unsigned APK | 4,125,839 | `525fd054e6adad08842420f28677ab27158f58f4624711cbda22c813b02f5982` |
+
 Repeat from one pinned commit on two independent machines, rebuilding
 the Wasm modules from source on each.
 

@@ -116,7 +116,9 @@ Lean runtime into a fresh directory and starts a clean Python process.
 It looks up three symbols through the host handle. `dladdr` must locate
 `safevote_verify_disposition_v1` in the relocated host and both
 `lean_nat_powmod` and `__gmpz_powm` in the relocated runtime. The process
-then verifies the signed rehearsal record. This checks symbol ownership
+then verifies the signed rehearsal record. The [Linux core job at
+`14bf071`](https://github.com/SafeVote/safevote/actions/runs/48767352864/job/149922435165)
+passed `test_relocated_library` on 11 December 2026. This checks symbol ownership
 in that process. It cannot resolve an import in another executable or
 show which calls ran during verification.
 
