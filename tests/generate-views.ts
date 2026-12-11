@@ -2,6 +2,7 @@
 // node tests/generate-views.ts > build/views.txt
 // --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
+// --privacy-worlds holds the original election and ballots fixed and swaps who returns.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
@@ -30,6 +31,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Operators } from "../remote/format2/operator.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { printCheckpoint, printNote, readNote, sha256, treeHash } from "./reference/log.ts";
@@ -57,6 +59,7 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const privacyWorlds = options.length === 1 && options[0] === "--privacy-worlds";
 const disputeBranches = options.length === 1 && options[0] === "--dispute-branches";
 const revisionRivals = options.length === 1 && options[0] === "--revision-rivals";
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
@@ -110,6 +113,7 @@ const tally = options.length === 1 && options[0] === "--tally";
 const closed =
   externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi =
+  privacyWorlds ||
   disputeBranches ||
   mixed ||
   amendedAudit ||
@@ -123,7 +127,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -186,6 +190,8 @@ if (multi) {
   assert(isArray(caps) && caps[3] === 1n);
   definition[11] = policy.with(11, caps.with(3, 3n));
 }
+// Recasting on the same credential is a signed election policy.
+if (privacyWorlds) definition[11] = arrayAt(definition, 11).with(0, "last-counts");
 if (mixed) {
   const city = arrayAt(definition, 8, 0);
   const library = city.with(0, "library").with(2, [["en", "Library levy"]]);
@@ -248,7 +254,9 @@ if (manyCount) {
 }
 // Bind the same ephemeral log keys used for all subsequent recording attempts.
 const freshLog =
-  freshRecording || disputeBranches ? freshCheckpoints(origin, witnessName) : undefined;
+  freshRecording || disputeBranches || privacyWorlds
+    ? freshCheckpoints(origin, witnessName)
+    : undefined;
 definition[10] = [
   keys(issuer),
   keys(reviewer),
@@ -478,16 +486,18 @@ function sealParts(args: string[]) {
     .split("\n")
     .map((s) => Buffer.from(s, "hex"));
 }
-const parts = amendments
-  ? []
-  : populated
-    ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
-    : sealParts(
-        scale
-          ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
-          : [...(districts ? ["--districts"] : []), ...hashes],
-      );
-if (!amendments) assert.equal(parts.length, populated ? manyCount : scale || (districts ? 5 : 3));
+const parts =
+  amendments || privacyWorlds
+    ? []
+    : populated
+      ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
+      : sealParts(
+          scale
+            ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
+            : [...(districts ? ["--districts"] : []), ...hashes],
+        );
+if (!amendments && !privacyWorlds)
+  assert.equal(parts.length, populated ? manyCount : scale || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
   revision: bigint,
@@ -775,6 +785,43 @@ if (practiceReissue || freshLog) {
     };
     const signCount = (fields: Value[]) =>
       row("count-row", fields, fields.slice(0, 2), authority.record, hk);
+    const branchOperators: Operators = {
+      voting: (message) => signClose("voting", message),
+      canvass: (message) => signClose("canvass", message),
+      count: (message) => signCount(decodeStatement(message)),
+      witness: freshLog.witness,
+    };
+    if (privacyWorlds) {
+      const { buildPrivacyWorlds } = await import("./privacy-worlds.ts");
+      // Both enrolled voters use West's style and their original credential.
+      // ViewParts --scale seals alternating Yes and No in definition order.
+      const voters = [
+        { account: primary, owner: voter, credential: oldKey, id: oldId },
+        { account: quiet, owner: quiet.owner, credential: quiet.credential, id: quiet.id },
+      ];
+      const sealed = sealParts([
+        "--scale",
+        ...voters.flatMap(({ account, id }) => [1n, 2n].map((rev) => ballotHash(account, id, rev))),
+      ]);
+      const prepared = voters.map(({ account, owner, id, credential }, i) => {
+        function cast(revision: 1 | 2) {
+          const part = item(sealed, 2 * i + revision - 1);
+          const signed = ballot(id, BigInt(revision), part, owner, account);
+          return { entry: signed.entry, body: signed.body, id: signed.id, part, credential };
+        }
+        return { handle: account.handle, first: cast(1), second: cast(2) };
+      });
+      await emitFields(
+        await buildPrivacyWorlds(
+          pins,
+          evidence,
+          branchOperators,
+          item(prepared, 0),
+          item(prepared, 1),
+        ),
+      );
+      process.exit(0);
+    }
     if (disputeBranches) {
       const { buildDisputeBranches } = await import("./dispute-branches.ts");
       const first = () => ballot(oldId, 1n, item(parts, 0), voter);
@@ -783,12 +830,7 @@ if (practiceReissue || freshLog) {
         await buildDisputeBranches(
           pins,
           evidence,
-          {
-            voting: (message) => signClose("voting", message),
-            canvass: (message) => signClose("canvass", message),
-            count: (message) => signCount(decodeStatement(message)),
-            witness: freshLog.witness,
-          },
+          branchOperators,
           { original: first(), renewed: first(), credential: oldKey, part: item(parts, 0) },
           {
             original: other(),

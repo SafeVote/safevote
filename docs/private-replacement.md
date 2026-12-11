@@ -23,9 +23,21 @@ In the [Format 2 privacy test](../tests/test_receipt_privacy.ts), a reader with 
 
 The test repeats the lookup against a second signed final that shares the voting history. In one canvass Lean counts the ballots at positions 9 and 10. In the other it counts none. Either final by itself reveals the same replacement and later use, even with the count-status column hidden. A person’s name would require another source linking them to the tracker or handle. Observing choices on a screen or obtaining a credential backup would also require separate evidence. To run the test after `make build`, use `node tests/test_receipt_privacy.ts`.
 
+#### Can the same receipt reveal who voted again?
+
+The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synthetic voters the same ballot style. Its signed definition permits self-service revoting under the [`last-counts` policy](spec/08-lifecycle.md). A and B each vote Yes. Their original admissions at positions 7 and 8 are byte-identical in the two possible histories and share a witnessed checkpoint. In one history A uses the same credential to vote No at position 9. In the other B does. Each signed final counts two ballots, one Yes and one No. The ballot positions and revisions, ordered row types, and intake and witness times at the canvass and final checkpoints also match. Each timestamp applies to a whole checkpoint. [Fixture](../tests/privacy-worlds.ts) · [Checkpoint time report](spec/checkpoint-times.md)
+
+| Evidence available to the observer | What one verified final reveals |
+| --- | --- |
+| Public final only | The handle from position 7 or the handle from position 8 appears again at position 9. The repeated handle identifies which earlier public return was replaced, without an identity lookup or a receipt. |
+| Public final and A’s first receipt | A’s tracker selects position 7. Its handle also appears at position 9 when A votes again. That first return is excluded in this history and counted when B votes again. The handle link works even if the observer ignores the count-status field. |
+| Public final and the registrar’s private assignment of handles to A and B | Using the independently supplied registration mapping, a reader can attach the person’s label to the same public history without any receipt. |
+
+Yes and No are the fixture’s known inputs. The public tally establishes the combined result. Anyone who actually watches a voting session may acquire separate evidence of an individual choice. A backup file may also supply a link, depending on its contents. This test uses public final records and designated registration or receipt inputs for the three observers above. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
+
 #### Format 1 comparison
 
-Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. This controlled swap tests whether the same receipt distinguishes *who* voted again when the public counts and schedule are held fixed. The Format 2 fixtures above instead vary the canvass over the same admissions.
+Run `make reference-cli && node tests/test_evidence.ts`. The [synthetic test](../tests/test_evidence.ts) starts two histories with the same two signed returns. One voter replaces a return in each history. The voter doing so changes between histories. Lean verifies each history separately. Both have two voters, three admissions, the same slots, times and revision numbers, and a 1–1 tally with no blanks. Each observer needs only one history. The controlled Format 2 experiment above reproduces the receipt and registration joins. Format 1 also compares the individually signed admission times, inspects a particular encrypted backup file and records the synthetic marks supplied for a screen observer.
 
 | Observer | What distinguishes the histories |
 | --- | --- |
