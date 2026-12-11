@@ -3,8 +3,8 @@
 The pinned SDK disassembles the exact bytes hashed here. The map is trusted
 build output, not an authenticated symbol table. Check its layout against
 every body before using its input symbols. Checked bodies must call directly.
-This does not trace into the Lean runtime or libc, resolve closure targets,
-or establish reachability, data flow or execution time.
+Check the initial table binding for the scalar byte selector. This does not
+trace dynamic dispatch in Lean, follow libc or establish execution time.
 """
 import argparse
 from collections import Counter
@@ -34,20 +34,21 @@ def uint(data, pos):
     raise ValueError("Invalid Wasm length or index")
 
 
+def section(module, link_map, name, tag):
+    rows = re.findall(rf"(?m)^ *- +([0-9a-f]+) +([0-9a-f]+) {name}$", link_map)
+    require(len(rows) == 1, f"Missing or ambiguous {name} section")
+    offset, size = (int(x, 16) for x in rows[0])
+    length, start = uint(module, offset + 1)
+    require(module[offset] == tag and start + length == offset + size <= len(module),
+            f"Wrong {name} section extent")
+    return start - offset, start, start + length
+
+
 def index(module, link_map):
     require(module[:8] == b"\0asm\x01\0\0\0", "Expected a core Wasm module")
     # LLD's CODE section offset includes the section header, but individual
     # input offsets omit it. Body sizes include each body's own length field.
-    def section(name, tag):
-        rows = re.findall(rf"(?m)^ *- +([0-9a-f]+) +([0-9a-f]+) {name}$", link_map)
-        require(len(rows) == 1, f"Missing or ambiguous {name} section")
-        offset, size = (int(x, 16) for x in rows[0])
-        length, start = uint(module, offset + 1)
-        require(module[offset] == tag and start + length == offset + size <= len(module),
-                f"Wrong {name} section extent")
-        return start - offset, start, start + length
-
-    _, pos, end = section("IMPORT", 2)
+    _, pos, end = section(module, link_map, "IMPORT", 2)
     imports, pos = uint(module, pos)
     for _ in range(imports):
         for _ in range(2):  # module and field name
@@ -56,7 +57,7 @@ def index(module, link_map):
         require(pos < end and module[pos] == 0, "Expected only function imports")
         _, pos = uint(module, pos + 1)
     require(pos == end, "Wrong import count")
-    header, pos, end = section("CODE", 10)
+    header, pos, end = section(module, link_map, "CODE", 10)
     count, pos = uint(module, pos)
     rows = re.findall(r"(?m)^ *- +([0-9a-f]+) +([0-9a-f]+) +.+:\(([^()\n]+)\)$",
                       link_map.split(" CODE\n", 1)[1].split(" DATA\n", 1)[0])
@@ -106,6 +107,8 @@ SUB = scalar("Sub", "subBytes")
 ADD = scalar("Add", "addBytes")
 ROUNDS = scalar("Mul", "rounds")
 MASK = scalar("256", "selected")
+BYTE_MASK = MASK + "___lam__0___boxed"
+ZIP = "l___private_Init_Data_List_Impl_0__List_zipWithTR_go___redArg"
 SUM = "lp_safevote_List_foldl___at___00__private_SafeVote_Format2_ProofAssembly" + CONTEST + "sumC_spec__0"
 MAP = "lp_safevote_List_mapTR_loop___at___00SafeVote_Format2_"
 LOOP = MAP + "SimulationScan_scan_spec__0"
@@ -136,6 +139,8 @@ ROUTES = {
     LOOP: ["lean_uint64_of_big_nat", "lean_uint64_of_big_nat", SCAN + "selectPair"],
     SCAN + "selectPair": [SCALAR + "selectEq"] * 2,
     SCALAR + "selectEq": [MASK],
+    MASK: ["lean_byte_array_data", "lean_array_to_list"] * 2 + [ZIP, "lean_array_mk", "lean_byte_array_mk"],
+    BYTE_MASK: [],
     PROOF + "emit": [PROFILE + "mul", PROOF + "encodeBranch"],
     PROOF + "encodeBranch": [PRODUCT, PROFILE + "point"] * 2 + ["lean_byte_array_copy_slice"],
     RELEASE: ["lp_safevote_SafeVote_Format2_ContestProof_reveal"] * 2,
@@ -290,10 +295,56 @@ def check_body(name, body, names):
     expected = ROUTES[name]
     actual = set(calls) if isinstance(expected, set) else calls
     require(actual == expected, f"Unexpected linked calls in {name}: {calls}")
-    if name == SCALAR + "selectEq":
-        require([op[0] for op in ops] == ["local.get", "local.get", "i64.eq", "local.get",
-                                         "local.get", "call", "end"], "Changed scalar equality scan")
     return [" ".join(op) for op in ops]
+
+
+def mask_slot(module, link_map, names):
+    """Pinned LLD emits one active function-index segment for table 0, starting at 1."""
+    _, pos, end = section(module, link_map, "ELEM", 9)
+    data = module[pos:end]
+    require(data.startswith(bytes.fromhex("01 00 41 01 0b")), "Changed draft element segment")
+    count, pos = uint(data, 5)
+    slots = []
+    for slot in range(1, count + 1):
+        target, pos = uint(data, pos)
+        require(target < len(names), "Invalid draft function index")
+        if names[target] == BYTE_MASK:
+            slots.append(slot)
+    require(pos == len(data) and len(slots) == 1, "Missing or ambiguous byte selector slot")
+    return slots[0]
+
+
+def check_selector(name, ops, module, link_map, names):
+    if name == SCALAR + "selectEq":
+        expected = ["local.get 1", "local.get 0", "i64.eq", "local.get 2", "local.get 3",
+                    f"call {MASK}", "end"]
+    elif name == MASK:
+        # Lean closure with arity three and one captured value (the boxed bit).
+        # Resolve both relocations instead of assuming stable table or data addresses.
+        slot = mask_slot(module, link_map, names)
+        rows = re.findall(rf"(?m)^ *([0-9a-f]+) +[0-9a-f]+ +10 +{MASK}___closed__0_value$", link_map)
+        require(len(rows) == 1, "Missing or ambiguous scalar zip accumulator")
+        expected = [
+            "i32.const 20", "call lean_alloc_object", "local.tee 3", "i32.const 65539", "i32.store 12",
+            "local.get 3", f"i32.const {slot}", "i32.store 8", "local.get 3",
+            "i64.const -792633534417207295", "i64.store 0:p2align=2",
+            "local.get 3", "local.get 0", "i32.const 1", "i32.shl", "i32.const 1", "i32.or",
+            "i32.store 16", "local.get 3", "local.get 1", "call lean_byte_array_data",
+            "call lean_array_to_list", "local.get 2", "call lean_byte_array_data",
+            "call lean_array_to_list", f"i32.const {int(rows[0], 16)}", f"call {ZIP}",
+            "call lean_array_mk", "call lean_byte_array_mk", "end",
+        ]
+    elif name == BYTE_MASK:
+        # After unboxing, combine y & (bit - 1) with x & (0 - bit), then box one byte.
+        expected = [
+            "local.get 2", "i32.const 1", "i32.shr_u", "local.get 0", "i32.const 1", "i32.shr_u",
+            "local.tee 0", "i32.const -1", "i32.add", "i32.and", "local.get 1", "i32.const 1",
+            "i32.shr_u", "i32.const 0", "local.get 0", "i32.sub", "i32.and", "i32.or",
+            "i32.const 1", "i32.shl", "i32.const 510", "i32.and", "i32.const 1", "i32.or", "end",
+        ]
+    else:
+        return
+    require(ops == expected, f"Changed compiled scalar selector in {name}")
 
 
 def check(module, link_map, disassembly):
@@ -310,6 +361,7 @@ def check(module, link_map, disassembly):
         if name in ROUTES:
             end = labels[i + 1].start() if i + 1 < len(labels) else len(disassembly)
             ops = check_body(name, disassembly[label.end():end], names)
+            check_selector(name, ops, module, link_map, names)
             check_frame(name, ops)
             check_cleanup(name, ops)
 

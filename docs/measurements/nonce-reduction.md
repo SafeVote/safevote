@@ -10,7 +10,7 @@ remains an open question.
 
 The [build check](../../wasm/check-draft-routing.py) matches 10,423 function
 bodies to their ranges in the stripped draft’s link map and checks direct
-calls in 39 of them. Two local links on 11 December 2026 produced the same
+calls in 41 of them. Two local links on 11 December 2026 produced the same
 3,954,705 bytes, SHA-256
 `fa4381c6f9c87e82f03a19f73da6cab85c3d0b32bc63343cbd19737052644da5`.
 
@@ -26,9 +26,20 @@ The previous draft at `c72b5ac` had SHA-256
 We compared the routing checker's decoded instructions for its 38 checked
 bodies with their counterparts above. With call indices resolved to names
 and the three new clear sites removed, all 38 instruction lists matched.
-The new helper adds one body. The check ends at the Lean runtime and C
-library boundaries. [Rebuild with the map](../../wasm/README.md#build)
+The new helper added one body. Two more bodies are now checked in
+the same binary. The check ends at the Lean runtime and C library
+boundaries. [Rebuild with the map](../../wasm/README.md#build)
 to repeat the routing check.
+
+In that binary, `selectEq` (1903) compares its two indices with `i64.eq`
+and passes the result and both candidate scalars to `selected` (1886).
+The latter captures the bit in a closure for `List.zipWith`. The check
+resolves its initial table slot 769 to function 1885 and matches the
+straight-line byte mask there. In four separate copies we changed the
+table entry, the slot stored in the closure, a mask subtraction or one
+comparison operand. Node accepted all four as valid Wasm. The routing
+check rejected each against the original symbol layout. This checks the
+initial binding and instructions, leaving dynamic dispatch and timing open.
 
 Earlier controls retained both wrappers but redirected one ciphertext
 power to ordinary arithmetic or replaced a direct call in the word

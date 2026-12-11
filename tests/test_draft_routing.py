@@ -52,6 +52,52 @@ class DraftRoutingTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check(module, stale, text)
 
+    def test_mask_slot_and_capture(self):
+        # The closure stores table slot 2, not the callback's function index 129.
+        names = ["other"] * 129 + [audit["BYTE_MASK"]]
+        table = bytes.fromhex("09 09 01 00 41 01 0b 02 00 81 01")
+        name = audit["MASK"]
+        symbols = f" - 0 b ELEM\n 20 55 10    {name}___closed__0_value\n"
+        body = [
+            "i32.const 20", "call lean_alloc_object", "local.tee 3", "i32.const 65539",
+            "i32.store 12", "local.get 3", "i32.const 2", "i32.store 8", "local.get 3",
+            "i64.const -792633534417207295", "i64.store 0:p2align=2", "local.get 3",
+            "local.get 0", "i32.const 1", "i32.shl", "i32.const 1", "i32.or", "i32.store 16",
+            "local.get 3", "local.get 1", "call lean_byte_array_data", "call lean_array_to_list",
+            "local.get 2", "call lean_byte_array_data", "call lean_array_to_list", "i32.const 32",
+            "call " + audit["ZIP"], "call lean_array_mk", "call lean_byte_array_mk", "end",
+        ]
+        check = audit["check_selector"]
+        check(name, body, table, symbols, names)
+        for wrong in (table[:-2] + b"\x80\x01", table[:-3] + b"\x81\x01\0",
+                      table[:5] + b"\x02" + table[6:], table[:7] + b"\x01" + table[8:]):
+            with self.assertRaises(ValueError):
+                check(name, body, wrong, symbols, names)
+        for i, op in [(3, "i32.const 3"), (6, "i32.const 129"), (12, "local.get 1"),
+                      (17, "i32.store 8"), (22, "local.get 1"), (25, "i32.const 0")]:
+            with self.assertRaisesRegex(ValueError, "scalar selector"):
+                check(name, [*body[:i], op, *body[i + 1:]], table, symbols, names)
+
+    def test_scalar_mask_operations(self):
+        equality = ["local.get 1", "local.get 0", "i64.eq", "local.get 2", "local.get 3",
+                    "call " + audit["MASK"], "end"]
+        mask = [
+            "local.get 2", "i32.const 1", "i32.shr_u", "local.get 0", "i32.const 1", "i32.shr_u",
+            "local.tee 0", "i32.const -1", "i32.add", "i32.and", "local.get 1", "i32.const 1",
+            "i32.shr_u", "i32.const 0", "local.get 0", "i32.sub", "i32.and", "i32.or",
+            "i32.const 1", "i32.shl", "i32.const 510", "i32.and", "i32.const 1", "i32.or", "end",
+        ]
+        check = audit["check_selector"]
+        for name, ops, changes in [
+            (audit["SCALAR"] + "selectEq", equality, [(1, "local.get 1"), (4, "local.get 2")]),
+            (audit["BYTE_MASK"], mask, [(8, "i32.sub"), (10, "local.get 2"), (17, "i32.xor"),
+                                        (20, "i32.const 254"), (21, "br_if 0")]),
+        ]:
+            check(name, ops, b"", "", [])
+            for i, op in changes:
+                with self.assertRaisesRegex(ValueError, "scalar selector"):
+                    check(name, [*ops[:i], op, *ops[i + 1:]], b"", "", [])
+
     def test_cipher_and_both_commitments(self):
         mark = PROFILE + "Scalar256_ofMark___redArg"
         inspect(audit["DRAW"], POWER, mark, PRODUCT)
