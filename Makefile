@@ -800,7 +800,7 @@ poll-cli:
 	"$(LAKE)" build safevote
 
 POLL_PACKAGE ?= $(CURDIR)/build/postgres-poll
-package-poll: poll-cli review-web voter-web
+package-poll: poll-cli review-web dev-cores
 	node scripts/package-poll.ts "$(POLL_PACKAGE)"
 
 verify: poll-cli

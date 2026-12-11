@@ -404,7 +404,7 @@ To check that copies of the approved result agree, use the [local publication wa
 
 ## Package the PostgreSQL poll
 
-Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder refuses to overwrite a directory. It includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
+Run `make package-poll` to create `build/postgres-poll`. To choose another location, set `POLL_PACKAGE` to a new absolute path under an existing directory. The builder creates the voter site directly in the package from the current sources and installed Wasm workers. It checks the file list and refuses to overwrite a directory. If packaging stops partway through, leave the partial directory unused and choose a new path. The finished package includes both sites, their runtime dependencies and a Format 2-only Lean executable. Provision the database separately as above.
 
 Use the same operating system and processor architecture as the build host and Node 24.12 or later. Set the three writer variables above. From a private writable working directory outside the package, run
 

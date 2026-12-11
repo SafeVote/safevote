@@ -211,6 +211,7 @@ const scratch = mkdtempSync(join(tmpdir(), "sv-web-rebuild-"));
 try {
   const skip = new Set(["node_modules", "build", "kotlin", "swift", "storybook"]);
   for (const path of [
+    "LICENSE",
     "package.json",
     "tsconfig.json",
     "scripts",
@@ -280,6 +281,56 @@ try {
     assert.deepEqual(readCoreNotices(join(output, dir)), notices);
   for (const name of stale) assert(!existsSync(join(output, name)), "Stale asset: " + name);
   for (const name of pages) assert(existsSync(join(output, name)), "Missing page: " + name);
+  // An internally consistent stale app must not survive packaging. Replace
+  // its script and update the matching integrity tag, then compare the whole
+  // packaged voter site with the original build from the installed reactors.
+  const voter = join(output, "format2-voter");
+  const expected = new Map(
+    readdirSync(voter).map((name) => [name, readFileSync(join(voter, name))]),
+  );
+  writeFileSync(join(voter, "app.js"), "stale()");
+  writeFileSync(
+    join(voter, "index.html"),
+    withIntegrity(readFileSync(join(scratch, "ui/format2-voter/index.html"), "utf8"), (address) =>
+      readFileSync(join(voter, address)),
+    ),
+  );
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      'import {copyPollFiles} from "./scripts/package-poll.ts"; copyPollFiles("package")',
+    ],
+    { cwd: scratch },
+  );
+  const packaged = join(scratch, "package/build/format2-voter");
+  assert.deepEqual(readdirSync(packaged).toSorted(), [...expected.keys()].toSorted());
+  for (const [name, content] of expected)
+    assert(
+      readFileSync(join(packaged, name)).equals(content),
+      "Wrong packaged voter asset: " + name,
+    );
+
+  // Adding a file to the builder must not silently expand the package.
+  appendFileSync(
+    join(scratch, "scripts/build-voter.ts"),
+    '\nwriteFileSync(join(root, "extra.txt"), "unexpected");\n',
+  );
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          'import {copyPollFiles} from "./scripts/package-poll.ts"; copyPollFiles("extra")',
+        ],
+        { cwd: scratch, stdio: "pipe" },
+      ),
+    /Unexpected voter asset/,
+  );
+
   // Server policy can bundle without Node builtins. Keep it off the dashboard.
   writeFileSync(join(scratch, "remote/organizer/server-only.ts"), "export const policy = 1;");
   appendFileSync(join(scratch, "remote/organizer/organizer.tsx"), '\nimport "./server-only.ts";\n');

@@ -151,8 +151,21 @@ export function copyPollFiles(
   destination: string,
   backend: "sqlite" | "postgres" = "sqlite",
 ): void {
-  for (const path of pollFiles(backend)) copy(destination, path);
-  readCoreNotices(join(destination, "build/format2-voter"));
+  // An old app and its matching integrity tag can agree with each other.
+  // Bundle both workers directly from the current sources and reactor inputs.
+  const voter = "build/format2-voter";
+  const expected = new Set<string>();
+  for (const path of pollFiles(backend)) {
+    if (path.startsWith(voter + "/")) expected.add(path.slice(voter.length + 1));
+    else copy(destination, path);
+  }
+  const output = resolve(destination, voter);
+  execFileSync(process.execPath, ["scripts/build-voter.ts", output], { cwd: source });
+  for (const entry of readdirSync(output, { withFileTypes: true })) {
+    if (!entry.isFile() || !expected.delete(entry.name)) throw Error("Unexpected voter asset");
+  }
+  if (expected.size) throw Error("Missing voter asset");
+  readCoreNotices(output);
   writeFileSync(
     join(destination, "package.json"),
     JSON.stringify(

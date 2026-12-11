@@ -27,6 +27,7 @@ on:
       - scripts/build-current-web.ts
       - scripts/build-organizer-review.ts
       - scripts/build-voter.ts
+      - scripts/package-poll.ts
       - scripts/browser-support.ts
       - scripts/build-dev.ts
       - scripts/wasm-inputs.ts

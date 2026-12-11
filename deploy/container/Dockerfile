@@ -78,7 +78,6 @@ COPY --from=lean /src/.lake/build/bin/safevote ./.lake/build/bin/safevote
 # by the service user while keeping them writable only by root.
 RUN --mount=type=bind,from=reactors,source=/src/build/wasm,target=/app/build/wasm \
     node scripts/build-organizer-review.ts \
- && node scripts/build-voter.ts \
  && node scripts/package-poll.ts /poll \
  && chmod -R a+rX,go-w /poll
 
