@@ -65,6 +65,23 @@ journal also tracks challenges across elections, account approvals and poll
 bindings. Preserve those checks. A single roster checkpoint cannot rebuild
 the whole database or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
 
+### Rehearse a restart
+
+The [local guard](../../remote/organizer/roster-recovery.ts) takes a reviewed
+registrar policy and the approved election stages. Provision the first
+checkpoint once with `initialRosterSnapshot`. On restart, `openRosterRecovery`
+reads the current checkpoint from a separate custodian. It replays up to six
+changes, roster updates and approval claims. A previously trusted checkpoint
+can also require the returned history to extend that exact sequence.
+
+The custodian serializes decisions, authenticates the history and attests
+to the time of each earlier approval. A fresh claim uses the Lean-checked
+approval. If the reply disappears after commit, the claim stays spent.
+Copy the current evidence explicitly after reopening. Permission to contact
+a device exists only in the handle that made the claim and expires on restart.
+The [test](../../specs/mbt/roster-recovery.ts) stops at that decision.
+The live enrollment service still uses its own journal.
+
 The [bounded model](../../specs/README.md#proposed-registrar-rotation-and-journal-recovery)
 covers one successor, two revisions and at most two claims. Restoring both
 copies can revive a withdrawn key or spend a challenge twice. Who authorizes

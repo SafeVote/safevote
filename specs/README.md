@@ -265,6 +265,12 @@ Run `node specs/check.ts roster-approval` for the 14 scenarios and simulation, o
 
 ### Proposed registrar rotation and journal recovery
 
+Run `node specs/mbt/roster-recovery.ts` after building the verifier. The
+[replay](mbt/roster-recovery.ts) compares 142 states across 19 traces with
+the [recovery guard](../remote/organizer/roster-recovery.ts). Separate tests
+exercise a committed claim with a lost reply, competing handles and a
+restored checkpoint behind an independently retained copy.
+
 Can a replacement registrar approve the same revision again? The [current rehearsal](../docs/organizer.md#sign-the-voter-list-and-election-together) starts a separate revision history when the key changes. The [model](roster-recovery.qnt) tests a [proposed custody procedure](../docs/spec/roster-recovery.md). No enrollment route implements these rules.
 
 The proposal pins one stable election reference. An independent authority records the current registrar key, roster revision and digest, and the ordered evidence for every consumed challenge. Withdrawing the key stops new claims and dispatches immediately, even if the local copy is behind. A separately approved successor can take the vacant role once. Changing the key preserves the revision history. After withdrawal of the successor, the role stays vacant.
