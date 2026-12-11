@@ -51,8 +51,11 @@ function signedStage(
   return { id, attachment: [entry, body, ...chunks] };
 }
 
-function firstInput(code: Uint8Array, unit: Uint8Array) {
-  const trackers = [5, 6, 7].map((octet) => Buffer.alloc(32, octet));
+function firstInput(
+  code: Uint8Array,
+  unit: Uint8Array,
+  trackers: readonly Uint8Array[] = [5, 6, 7].map((i) => Buffer.alloc(32, i)),
+) {
   return sha256(message("mix-input", [code, unit, trackers]));
 }
 
@@ -121,6 +124,7 @@ export async function signedShuffleChain(
   signers: ReturnType<typeof fixtureKey>[],
   polynomial: (i: bigint) => bigint,
   canvassRoot: Uint8Array,
+  selected?: { unit: Uint8Array; trackers: Uint8Array[]; rows: Row<bigint>[] },
 ): Promise<{
   original: Uint8Array;
   stages: Uint8Array[];
@@ -130,8 +134,8 @@ export async function signedShuffleChain(
   const { encodeRows, shuffleInputs, shuffleVector } =
     await import("./shuffle-transcript-vector.ts");
   const key = pow(G, polynomial(0n)),
-    unit = Buffer.alloc(32, 3);
-  const original = shuffleInputs(key);
+    unit = selected?.unit ?? Buffer.alloc(32, 3);
+  const original = selected?.rows ?? shuffleInputs(key);
   async function prove(index: number, input: Uint8Array, rows: readonly Row<bigint>[]) {
     const mixer = index + 1;
     const { outputs, proofBytes } = await shuffleVector(
@@ -146,7 +150,7 @@ export async function signedShuffleChain(
     const signed = signedStage(stage, item(signers, index));
     return { outputs, stage, signed };
   }
-  const first = await prove(0, firstInput(code, unit), original);
+  const first = await prove(0, firstInput(code, unit, selected?.trackers), original);
   const last = await prove(1, first.signed.id, first.outputs);
   return {
     original: bytes(encodeRows(original)),

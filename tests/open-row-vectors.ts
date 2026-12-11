@@ -26,11 +26,12 @@ export function openRowVectors(
   anchor?: {
     canvassRoot: Uint8Array;
     finalStageId: Uint8Array;
+    unit?: Uint8Array;
     finalRows?: readonly Row<bigint>[];
   },
 ): Uint8Array[] {
   const root = anchor?.canvassRoot ?? Buffer.alloc(32, 2),
-    unit = Buffer.alloc(32, 3),
+    unit = anchor?.unit ?? Buffer.alloc(32, 3),
     final = anchor?.finalStageId ?? Buffer.alloc(32, 4);
   function factors(i: bigint, r: number, t: number, bad: boolean) {
     const exponent = 11n + 2n * BigInt(r) + BigInt(t);
@@ -62,7 +63,7 @@ export function openRowVectors(
   type Variant = "good" | "wrong-key" | "proof" | "damaged-signature" | "short" | "wrong-public";
   function row(index: number, variant: Variant = "good"): Uint8Array[] {
     const i = BigInt(index);
-    const rows = [0, 1, 2].map((r) =>
+    const rows = Array.from({ length: anchor?.finalRows?.length ?? 3 }, (_, r) =>
       [0, 1].map((t) => factors(i, r, t, variant === "proof" && r === 2 && t === 1)),
     );
     if (variant === "short") item(rows, 1).pop();

@@ -13,6 +13,8 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // --mix-opening appends two signed mix stages and both guardian openings to that election.
 // --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
+// --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
+// --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --refusal-sections checks signed SVT1 refusal precedence.
 // node tests/generate-views.ts --districts > build/districts.txt
@@ -209,7 +211,12 @@ const districts =
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
-const witnessedShuffle = options.length === 1 && options[0] === "--witnessed-shuffle-opening";
+const openUnit = options.length === 1 && options[0] === "--open-unit";
+const openPlaintext = options.length === 1 && options[0] === "--open-plaintext";
+const witnessedShuffle =
+  openUnit ||
+  openPlaintext ||
+  (options.length === 1 && options[0] === "--witnessed-shuffle-opening");
 const mixOpening = witnessedShuffle || (options.length === 1 && options[0] === "--mix-opening");
 const closed =
   externalKeys ||
@@ -312,6 +319,10 @@ if (trialProfile)
     0,
     trialProfile === "reissue" ? "reissue" : "last-counts",
   );
+if (openUnit)
+  definition[8] = [
+    arrayAt(definition, 8, 0).with(12, "open").with(13, ["city-mix"]).with(14, ["tw-rows"]),
+  ];
 const scanRollSize = 32;
 if (multi || scanPolicy) {
   const styles = item(definition, 9);
@@ -583,7 +594,7 @@ function row(
                 [1n, sign(cosigner)],
               ]
             : [[0n, sign(signer)]]
-          : kind === "decision"
+          : kind === "decision" || kind === "ballots-row"
             ? [0n, sign(signer)]
             : sign(signer);
   const body = bytes([...statement, signatures]);
@@ -2983,11 +2994,15 @@ if (extra) {
     fields.push(fullNote(voting, canvass), ...tail.map((r) => r.entry), ...tail.map((r) => r.body));
 
     if (mixOpening) {
-      const closedPacket = frameElection((i) => Buffer.from(item(fields, i)), {
-        canvass: 37,
-        checkpoint: 37,
-        end: [38, 39, 40, 41, 42],
-        bodies: [43, 44, 45, 46, 47],
+      const canvassPrefix = openUnit ? [...after, voting.entry] : prefix(voting);
+      const end = openUnit ? close("canvass", canvassPrefix, []) : canvass;
+      const closedEntries = [...canvassPrefix, end.entry];
+      const closedFields = [...fields, end.entry, end.body, note(closedEntries)];
+      const closedPacket = frameElection((i) => Buffer.from(item(closedFields, i)), {
+        canvass: 50,
+        checkpoint: 50,
+        end: openUnit ? [38, 48] : [38, 39, 40, 41, 42],
+        bodies: openUnit ? [43, 49] : [43, 44, 45, 46, 47],
         counts: [],
       });
       const signers = guardians.map((guardian) => guardian.keys.row);
@@ -2995,10 +3010,22 @@ if (extra) {
         guardians.reduce((sum, { coeff }) => sum + item(coeff, 0) + i * item(coeff, 1), 0n);
       const { mixRowVectors, signedShuffleChain } = await import("./mix-row-vectors.ts");
       const { openRowVectors } = await import("./open-row-vectors.ts");
-      const canvassPrefix = prefix(voting);
       const canvassRoot = treeHash(canvassPrefix);
+      const unit = openUnit
+        ? digest("mix-unit", hk, "city-mix", ["city"], 0n)
+        : Buffer.alloc(32, 3);
+      const fromPart = (part: Uint8Array, marks: bigint[]) =>
+        columns(part, marks).map(({ alpha, beta }): readonly [bigint, bigint] => [alpha, beta]);
+      // East cast at row index 9. West's replacement cast at 10 supersedes row index 7.
+      const selected = openUnit
+        ? {
+            unit,
+            trackers: [third.id, second.id],
+            rows: [fromPart(item(parts, 2), [1n, 0n]), fromPart(item(parts, 1), [0n, 1n])],
+          }
+        : undefined;
       const chain = witnessedShuffle
-        ? await signedShuffleChain(hk, signers, polynomial, canvassRoot)
+        ? await signedShuffleChain(hk, signers, polynomial, canvassRoot, selected)
         : undefined;
       const stages = chain?.stages ?? mixRowVectors(hk, signers, polynomial, "valid-chain");
       const finalStage = decode(limits, item(stages, 4));
@@ -3008,13 +3035,151 @@ if (extra) {
       const openings = openRowVectors(hk, signers, polynomial, {
         canvassRoot,
         finalStageId,
+        unit,
         ...(chain ? { finalRows: chain.finalRows } : {}),
       });
-      const closedEntries = [...canvassPrefix, canvass.entry];
       const mix0 = item(stages, 0),
         mix1 = item(stages, 4);
       const open1 = item(openings, 0),
         open2 = item(openings, 4);
+      const plaintextCases: Uint8Array[] = [];
+      if (openUnit || openPlaintext) {
+        assert(chain);
+        const { encodeRows } = await import("./shuffle-transcript-vector.ts");
+        const output = encodeRows(chain.finalRows);
+        const reports = chain.finalRows.map((cells, i): Value[] => {
+          const marks = openUnit ? (i === 0 ? [1n, 0n] : [0n, 1n]) : [1n];
+          const textName = item(["B", "C", "A"], i);
+          const expected = openUnit ? marks : [...marks, BigInt(textName.charCodeAt(0)) * 256n];
+          cells.forEach(([a, b], j) =>
+            assert.equal(b, (pow(a, jointSecret) * pow(G, item(expected, j))) % P),
+          );
+          return [
+            digest("audit-id", hk, unit, item(output, i)),
+            [marks],
+            openUnit ? [] : [[0n, 0n, [textName]]],
+          ];
+        });
+        const ballotsReport = (chunk: bigint, reported: Value[]) =>
+          row("ballots-row", [unit, chunk, reported], [unit, chunk], authority.row, hk);
+        const b0 = ballotsReport(0n, reports.slice(0, 1)),
+          b1 = ballotsReport(1n, reports.slice(1));
+        const reportedSuffix = [mix0, mix1, open1, open2, b0.entry, b1.entry];
+        const closedStream = [
+          ...votingStream,
+          ...(openUnit ? [voting, end] : tail).flatMap(pairBytes),
+        ];
+        const reportsStream = [...stages, ...openings, ...pairBytes(b0), ...pairBytes(b1)];
+        const countReport = (totals: bigint[], writes: Value[], cert: Value[], prints: Value[]) =>
+          row(
+            "count-row",
+            ["city", "open", totals, writes, cert, prints],
+            ["city", "open"],
+            authority.record,
+            hk,
+          );
+        if (openUnit) {
+          assert(selected);
+          const through = [...closedEntries, ...reportedSuffix];
+          const group = [
+            [
+              [["ward", "voter"]],
+              2n,
+              [1n, 1n],
+              sharesFor(products(item(parts, 1), item(parts, 2)), canvassRoot, 100n),
+            ],
+          ];
+          const sum = row(
+            "count-row",
+            ["city", "sum", group, fingerprints(closedStream)],
+            ["city", "sum"],
+            authority.record,
+            hk,
+          );
+          const prints = fingerprints([...closedStream, ...reportsStream]);
+          const good = countReport([1n, 1n], [], [], prints),
+            bad = countReport([2n, 1n], [], [], prints);
+          const withSum = [...closedEntries, sum.entry, ...reportedSuffix];
+          const crossPrints = fingerprints([...closedStream, ...pairBytes(sum), ...reportsStream]);
+          const cross = countReport([1n, 1n], [], [], crossPrints),
+            wrong = countReport([2n, 1n], [], [], crossPrints);
+          const wrongPrint = countReport([1n, 1n], [], [], [["shake256-48", Buffer.alloc(48)]]);
+          // Fields 0–30 carry the selected ciphertexts, openings and signed reports.
+          // Fields 31–35 change placement or totals. At 36–46 the signed sum
+          // precedes the shuffle, changing both the open fingerprint and checkpoint.
+          await emitFields([
+            pin,
+            hk,
+            closedPacket,
+            note([...closedEntries, mix0, mix1, open1, open2]),
+            note([...through, good.entry]),
+            unit,
+            ...selected.trackers,
+            chain.original,
+            ...stages,
+            ...openings,
+            ...pairBytes(b0),
+            ...pairBytes(b1),
+            ...pairBytes(good),
+            note([...closedEntries, mix0, mix1, open1, open2, b1.entry, b0.entry, good.entry]),
+            note([...closedEntries, mix0, mix1, open1, open2, good.entry, b0.entry, b1.entry]),
+            ...pairBytes(bad),
+            note([...through, bad.entry]),
+            ...pairBytes(sum),
+            ...pairBytes(cross),
+            note([...withSum, cross.entry]),
+            ...pairBytes(wrong),
+            note([...withSum, wrong.entry]),
+            ...pairBytes(wrongPrint),
+            note([...withSum, wrongPrint.entry]),
+          ]);
+          process.exit(0);
+        }
+        const last = item(reports, 2),
+          middle = item(reports, 1);
+        const changed = (updated: Value[]) => pairBytes(ballotsReport(1n, [middle, updated]));
+        const beforeCount = [...closedStream, ...reportsStream];
+        const goodPrints = [...fingerprints(beforeCount), ["z-unknown", Buffer.from([7])]];
+        const writes = [
+          ["A", 1n],
+          ["B", 1n],
+          ["C", 1n],
+        ];
+        const good = countReport([3n], writes, [], goodPrints);
+        // Keep the first 23 fields of --witnessed-shuffle-opening. Six ballots-row
+        // pairs and five count-row pairs follow, then the note and pre-count stream.
+        plaintextCases.push(
+          ...pairBytes(b0),
+          ...pairBytes(b1),
+          ...changed(last.with(1, [[0n]])),
+          ...changed(last.with(2, [[0n, 0n, ["Z"]]])),
+          ...changed(last.with(2, [])),
+          ...changed(
+            last.with(2, [
+              [0n, 0n, ["A"]],
+              [0n, 1n, ["Z"]],
+            ]),
+          ),
+          ...pairBytes(good),
+          ...pairBytes(countReport([2n], writes, [], goodPrints)),
+          ...pairBytes(
+            countReport(
+              [3n],
+              [
+                ["A", 1n],
+                ["B", 1n],
+                ["Z", 1n],
+              ],
+              [],
+              goodPrints,
+            ),
+          ),
+          ...pairBytes(countReport([3n], writes, [Buffer.from([1])], goodPrints)),
+          ...pairBytes(countReport([3n], writes, [], [["shake256-48", Buffer.alloc(48)]])),
+          note([...closedEntries, ...reportedSuffix, good.entry]),
+          Buffer.concat(beforeCount),
+        );
+      }
       // Every order has a valid note over its own tree; refusal must come from the attached rows.
       await emitFields([
         pin,
@@ -3026,6 +3191,7 @@ if (extra) {
         ...stages,
         ...openings,
         ...(chain ? [chain.original] : []),
+        ...plaintextCases,
       ]);
       process.exit(0);
     }
