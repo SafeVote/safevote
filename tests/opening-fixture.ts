@@ -12,7 +12,7 @@ function word(n: number) {
   return bytes;
 }
 
-function opening(admissions: Buffer, bodies: Buffer[]) {
+export function opening(admissions: Buffer, bodies: Buffer[]): Buffer {
   const frame = (bytes: Buffer) => [word(bytes.length), bytes];
   return Buffer.concat([
     Buffer.from("SVO1"),

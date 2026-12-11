@@ -90,10 +90,12 @@ const revisionRivals =
 // The caller supplies test policy references before the ceremony and lock are signed.
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
+const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
 const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
 const witnessedOpening =
   enrollmentTransition ||
   enrollmentPolicy ||
+  independentOpening ||
   openingSignatures ||
   (options.length === 1 && options[0] === "--witnessed-opening");
 const scanPolicy = options[0] === "--scan-policy" ? item(options, 1) : undefined;
@@ -200,7 +202,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -236,6 +238,18 @@ if (guardianApproval) {
 }
 const named = (k: typeof intake) => [k.kind, k.pk];
 const keys = (x: typeof issuer) => [named(x.row), named(x.record)];
+const openRoles = independentOpening
+  ? await (async () => {
+      const { openingHolder } = await import("./opening-holder.ts");
+      return {
+        east: await openingHolder("1"),
+        west: await openingHolder("2"),
+        canvass: await openingHolder("canvass"),
+      };
+    })()
+  : undefined;
+const openingKeys = (k: typeof issuer, holder?: { publicKey: Uint8Array }) =>
+  holder ? [[rowType, holder.publicKey], named(k.record)] : keys(k);
 const origin = "log.example/lock",
   witnessName = "witness.example/review";
 
@@ -375,14 +389,16 @@ definition[10] = [
     votingRoster ? BigInt(item(options, 1)) : quorums ? 2n : 1n,
   ],
   [
-    otherCanvass ? [keys(authority), keys(otherCanvass)] : [keys(authority)],
+    otherCanvass
+      ? [keys(authority), keys(otherCanvass)]
+      : [openingKeys(authority, openRoles?.canvass)],
     keyRoster ? BigInt(item(options, 1)) : 1n,
   ],
   [
     2n,
     [
-      [1n, ...keys(east), "east"],
-      [2n, ...keys(west), "west"],
+      [1n, ...openingKeys(east, openRoles?.east), "east"],
+      [2n, ...openingKeys(west, openRoles?.west), "west"],
     ],
   ],
 ];
@@ -496,7 +512,7 @@ function row(
   kind: string,
   statement: Value[],
   projection: Value[],
-  signer: typeof intake | (typeof intake)[],
+  signer: typeof intake | (typeof intake)[] | Uint8Array,
   scope = hd,
   version = 1n,
 ) {
@@ -508,18 +524,21 @@ function row(
       : kind === "close-row" && statement[0] === "canvass" && keyRoster && options[1] === "2"
         ? otherCanvass?.record
         : undefined;
-  const signatures = Array.isArray(signer)
-    ? signer.map(sign)
-    : kind === "close-row" || kind === "count-row"
-      ? cosigner
-        ? [
-            [0n, sign(signer)],
-            [1n, sign(cosigner)],
-          ]
-        : [[0n, sign(signer)]]
-      : kind === "decision"
-        ? [0n, sign(signer)]
-        : sign(signer);
+  const signatures =
+    signer instanceof Uint8Array
+      ? signer
+      : Array.isArray(signer)
+        ? signer.map(sign)
+        : kind === "close-row" || kind === "count-row"
+          ? cosigner
+            ? [
+                [0n, sign(signer)],
+                [1n, sign(cosigner)],
+              ]
+            : [[0n, sign(signer)]]
+          : kind === "decision"
+            ? [0n, sign(signer)]
+            : sign(signer);
   const body = bytes([...statement, signatures]);
   const id = sha256(msg);
   return { body, id, entry: bytes([kind, version, 1n, id, sha256(body), projection]) };
@@ -548,22 +567,37 @@ async function guardianPackets(): Promise<Buffer[]> {
   return packets;
 }
 const transportPackets = guardianTransport ? await guardianPackets() : undefined;
-const commits = guardians.map(({ i, keys: k, coeff }) => {
-  const cs = coeff.map(point);
-  const transport = transportPackets
-    ? item(transportPackets, Number(i) - 1)
-    : Buffer.alloc(1665, 160 + Number(i));
-  const ws = [40n + i, 50n + i];
-  const c = fromBigEndian(digest("guardian", hd, i, cs, transport, ws.map(point))) % Q;
-  const responses = coeff.map((a, j) => scalar(item(ws, j) - a * c));
-  return row("ceremony-commit", [i, cs, transport, [scalar(c), responses]], [i], k.row);
-});
-const shares = guardians.map(({ i, keys: k }) => {
-  const wrapped = transportPackets
-    ? item(transportPackets, Number(i) + 1)
-    : Uint8Array.of(Number(i));
-  return row("ceremony-share", [i, 3n - i, sha256(wrapped)], [i, 3n - i], k.row);
-});
+async function ceremonyRow(
+  kind: "ceremony-share" | "ceremony-commit",
+  statement: Value[],
+  projection: Value[],
+  signer: typeof intake,
+) {
+  if (!openRoles) return row(kind, statement, projection, signer);
+  const holder = statement[0] === 1n ? openRoles.east : openRoles.west;
+  const signatures = await holder.ask({ kind, context: hd, statement });
+  return row(kind, statement, projection, item(signatures, 0));
+}
+const commits = await Promise.all(
+  guardians.map(({ i, keys: k, coeff }) => {
+    const cs = coeff.map(point);
+    const transport = transportPackets
+      ? item(transportPackets, Number(i) - 1)
+      : Buffer.alloc(1665, 160 + Number(i));
+    const ws = [40n + i, 50n + i];
+    const c = fromBigEndian(digest("guardian", hd, i, cs, transport, ws.map(point))) % Q;
+    const responses = coeff.map((a, j) => scalar(item(ws, j) - a * c));
+    return ceremonyRow("ceremony-commit", [i, cs, transport, [scalar(c), responses]], [i], k.row);
+  }),
+);
+const shares = await Promise.all(
+  guardians.map(({ i, keys: k }) => {
+    const wrapped = transportPackets
+      ? item(transportPackets, Number(i) + 1)
+      : Uint8Array.of(Number(i));
+    return ceremonyRow("ceremony-share", [i, 3n - i, sha256(wrapped)], [i, 3n - i], k.row);
+  }),
+);
 const ids = (rows: typeof commits) => rows.map((r) => r.id);
 const record = digest("guardian-record", hd, ids(commits), ids(shares));
 if (transportPackets) {
@@ -662,6 +696,44 @@ if (enrollmentTransition) {
       ballots: [],
     }),
   ]);
+  process.exit(0);
+}
+if (openRoles) {
+  const { independentOpeningChecks } = await import("./independent-opening.ts");
+  const base = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+  const output = options[1];
+  try {
+    await independentOpeningChecks(
+      pin,
+      hk,
+      openRoles,
+      base,
+      (entries) =>
+        frameAdmissions({
+          rules: {
+            locked: Buffer.from(raw),
+            head: Buffer.from(head),
+            lock: Buffer.from(lock.body),
+            note: Buffer.from(note(entries)),
+            prior: [],
+            entries,
+            ceremony: ceremony.map((r) => Buffer.from(r.body)),
+            changes: [],
+          },
+          leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+          replacements: [],
+          ballots: [],
+        }),
+      output === undefined
+        ? undefined
+        : (packet, reviewed) => {
+            writeFileSync(output, packet, { flag: "wx", mode: 0o600 });
+            console.log(JSON.stringify({ pin: hex(pin), code: hex(hk), ...reviewed }));
+          },
+    );
+  } finally {
+    for (const holder of Object.values(openRoles)) holder.close();
+  }
   process.exit(0);
 }
 if (witnessedOpening) {

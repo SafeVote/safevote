@@ -109,4 +109,70 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
 def reply (mode : UInt32) (input : Bytes) : String :=
   DefinitionReport.respond check mode input
 
+/-- Evidence required by the stopped test rehearsal. Operational permission
+    and whether this head is still current have to be established externally. -/
+structure Complete (r : Checked .test pin code x bodies) : Prop where
+  quorum : r.evidence.ready.quorum = true
+  present : x.rules.entries.length - 1 ∈ r.evidence.zeros
+  covered : sizeAt x.rules.entries (x.rules.entries.length - 1) = .ok (x.rules.entries.length - 1)
+
+def complete (r : Checked .test pin code x bodies) : Check (PLift (Complete r)) :=
+  let last := x.rules.entries.length - 1
+  if q : r.evidence.ready.quorum = true then
+    if p : last ∈ r.evidence.zeros then
+      match hs : sizeAt x.rules.entries last with
+      | .error reason => .error reason
+      | .ok size =>
+        if c : size = last then .ok ⟨⟨q,p,hs.trans (congrArg Except.ok c)⟩⟩
+        else .error "incomplete-zero-coverage"
+    else .error "incomplete-zero-coverage"
+  else .error "insufficient-readiness"
+
+/-- The final signed zero report covers every preceding entry and binds its
+    exact root. In particular an older signed prefix cannot satisfy this gate. -/
+theorem Complete.final_zero {r : Checked .test pin code x bodies} (h : Complete r) :
+    let last := x.rules.entries.length - 1
+    ∃ body ∈ bodies, ∃ z : ZeroReport.Located r.audit.timeline.start.checked.election.authorities
+        1 code x.rules.entries last body,
+      last + 1 = x.rules.entries.length ∧ z.checked.body.size.toNat = last ∧
+      z.checked.body.root.val = Log.mth (x.rules.entries.take last) ∧
+      ∀ raw ∈ x.rules.entries.take last, ∃ e,
+        LogEntry.decode ⟨16, Log.maxEntryBytes⟩ raw = .ok e ∧ e.rowType.val ≠ "ballot-header" := by
+  obtain ⟨body, supplied, z, size, _, inside, root, clear⟩ := r.signed_size h.present
+  have eq := Except.ok.inj (size.symm.trans h.covered)
+  refine ⟨body, supplied, z, by omega, eq, ?_, ?_⟩
+  · simpa only [eq] using root
+  · simpa only [eq] using clear
+
+def startHead (r : Checked .test pin code x bodies) : String :=
+  let checkpoint := r.audit.timeline.checkpoint.checkpoint
+  (Json.mkObj [("root", toJson (Hash.Sha256.Hex.encode checkpoint.root)),
+    ("size", toJson checkpoint.size)]).compress
+
+def checkStart (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definitionPin
+  let code ← DefinitionReport.digest electionCode
+  let (x,bodies) ← read input
+  let r ← verify .test pin code x bodies
+  let _ ← complete r
+  return startHead r
+
+theorem checkStart_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {out : String}
+    (ok : checkStart mode definitionPin electionCode input = .ok out) :
+    mode = 0 ∧ ∃ pin code x bodies,
+      DefinitionReport.digest definitionPin = .ok pin ∧
+      DefinitionReport.digest electionCode = .ok code ∧ read input = .ok (x,bodies) ∧
+      ∃ r : Checked .test pin code x bodies, verify .test pin code x bodies = .ok r ∧
+        Complete r ∧ out = startHead r := by
+  unfold checkStart at ok
+  obtain ⟨_, test, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨pin, pinned, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨code, election, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨⟨x,bodies⟩, parsed, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨r, checked, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨h, _, returned⟩ := Profile.Checked.bind_ok.mp ok
+  exact ⟨eq_of_beq (Profile.Checked.require_ok.mp test), pin, code, x, bodies,
+    pinned, election, parsed, r, checked, h.down, (Profile.Checked.pure_ok.mp returned).symm⟩
+
 end SafeVote.Format2.OpeningReport

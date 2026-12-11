@@ -35,3 +35,17 @@ A successful response is a UTF-8 JSON object. A refusal is `refuse <code>`. The 
 | `zeroReports` | Signed statements in log order. Each `position` is the zero-based index of the statement. Its `size` counts entries from the start of the log covered by the statement. |
 
 A report at position 8 with size 7 covers entries 0 through 6. Entry 7 may already be a ballot. An empty list means there was no supported statement of that kind. The [three signed checkpoints](../../tests/test_opening.ts) show a valid history with no statements, one guardian below threshold, and a quorum with one zero report. A quorum describes the evidence at that checkpoint. The election authority still sets its own opening policy and must establish freshness.
+
+## Stopped test opening review
+
+For the developer rehearsal the start authority supplies the independently reviewed definition pin, election code and **current witnessed size and root**. Confirm that the authority permits starting at precisely that head, with intake still stopped during review. If that decision is unavailable, withdrawn or the head moves, obtain a new decision. Reading the four values from the submitted file cannot establish its currency.
+
+```sh
+node scripts/rehearse-opening.ts current.svo PIN CODE CURRENT_SIZE CURRENT_ROOT --authorize-start
+```
+
+The script calls `safevote check-opening-start test PIN CODE` with the same SVO1 bytes. Lean returns only the authenticated `root` and `size` after the [complete-evidence check](../../SafeVote/Format2/OpeningReport.lean) passes. This check requires the guardian threshold and a signed zero report as the last entry, covering every entry before itself. Thus a valid older zero statement can appear in the public report and still fail this opening review. Success prints a review result and leaves the recorder stopped. Selection of the authority, independent communication, holding intake stopped and the eventual operational start remain external.
+
+To generate a new public test packet, run `node tests/generate-views.ts --independent-opening current.svo` with an unused output filename. It prints the fixture pins and head for comparison. The external start authority must still confirm them.
+
+The [signed rehearsal](../../tests/independent-opening.ts) enrolls distinct row keys held by two guardian processes and a canvass process. Each replays the witnessed admission packet with Lean under its supplied pins and compares the requested head before producing a row. Each guardian independently generates a readiness proof for its fixture share. The canvass producer signs the derived size and root only for a ballot-free history. The coordinator witnesses the assembled entries and checks the final SVO1. The synthetic polynomial is public, and all processes and the simulated authority run on the same machine.

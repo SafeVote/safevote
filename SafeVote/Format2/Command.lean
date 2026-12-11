@@ -44,7 +44,7 @@ private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | results (signed : Bool) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | retention | window | scheduleReview | opening | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
+  | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -83,7 +83,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
-    | .definition | .amendedBallot | .admissions | .opening | .window | .scheduleReview | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
+    | .definition | .amendedBallot | .admissions | .opening | .openingStart | .window | .scheduleReview | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
     | .retention => 8 + TallyWire.maxBytes
     | .disposition | .operation | .tally => TallyWire.maxBytes
     | .admissionPrefix | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
@@ -120,6 +120,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .scheduleAppend propose => ScheduleAppend.check definitionPin electionCode evidence propose
     | .scheduleReview => ScheduleReview.check definitionPin electionCode evidence
     | .window => ClockCommand.window definitionPin electionCode evidence
+    | .openingStart => OpeningReport.checkStart mode definitionPin electionCode evidence
     | .opening => OpeningReport.check mode definitionPin electionCode evidence
     | .admissions => AdmissionReport.check mode definitionPin electionCode evidence
     | .amendedBallot => DefinitionReport.ballot mode definitionPin electionCode evidence
@@ -284,6 +285,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-amended-tally" :: rest := args then return ← verify input rest .amendedTally
   if let "verify-amended-canvass" :: rest := args then return ← verify input rest .amendedCanvass
   if let "verify-admission-prefix" :: rest := args then return ← verify input rest .admissionPrefix
+  if let "check-opening-start" :: rest := args then return ← verify input rest .openingStart
   if let "verify-opening" :: rest := args then return ← verify input rest .opening
   if let "verify-admissions" :: rest := args then return ← verify input rest .admissions
   if let "verify-amended-ballot" :: rest := args then return ← verify input rest .amendedBallot
