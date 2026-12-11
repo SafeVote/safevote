@@ -261,7 +261,10 @@ hosted-install: remote/organizer/node_modules/.safevote-stamp remote/federation/
 
 .PHONY: publication-test
 publication-test: poll-cli
+	"$(LAKE)" build safevote-tiled-log
 	node publication/test.ts
+	node tests/test_tiled_log.ts
+	node tests/test_checkpoint_witness.ts
 
 .PHONY: retention-test hosted-format2-test
 retention-test: poll-cli

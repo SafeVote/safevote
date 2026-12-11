@@ -44,3 +44,7 @@ root = "GuardianApproval"
 name = "test-guardian-transport"
 srcDir = "tests"
 root = "GuardianTransport"
+
+[[lean_exe]]
+name = "safevote-tiled-log"
+root = "TiledLogMain"

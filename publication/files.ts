@@ -40,7 +40,7 @@ export async function withLock<T>(lockPath: string, action: () => Promise<T>): P
   }
 }
 
-async function writeTemporary(path: string, bytes: string): Promise<string> {
+async function writeTemporary(path: string, bytes: string | Uint8Array): Promise<string> {
   const temporary = path + "." + randomBytes(12).toString("hex") + ".tmp";
   const out = await open(temporary, "wx", 0o644);
   try {
@@ -53,7 +53,7 @@ async function writeTemporary(path: string, bytes: string): Promise<string> {
 }
 
 /** Create a synchronized file that must not already exist. Never overwrites. */
-export async function createOnce(path: string, bytes: string): Promise<void> {
+export async function createOnce(path: string, bytes: string | Uint8Array): Promise<void> {
   const temporary = await writeTemporary(path, bytes);
   try {
     await link(temporary, path);
@@ -64,7 +64,7 @@ export async function createOnce(path: string, bytes: string): Promise<void> {
 }
 
 /** Atomically replace a derived file such as an index. */
-export async function replace(path: string, bytes: string): Promise<void> {
+export async function replace(path: string, bytes: string | Uint8Array): Promise<void> {
   const temporary = await writeTemporary(path, bytes);
   try {
     await rename(temporary, path);

@@ -34,6 +34,16 @@ The low-level storage adapters check the public shape and integrity of entries. 
 
 Keep independently controlled copies of the complete evidence. A fingerprint cannot restore lost ballots or establish that every eligible return reached the service. See [publication and privacy requirements](../docs/publication-evidence.md).
 
+## Publish and witness a local tiled log
+
+A local publisher can make each accepted log entry available in the [Format 2 static layout](../docs/spec/07-log.md#76-static-layout). Give `openTiledLog` a public directory for one election log, a private SQLite journal, the log origin and its checkpoint signing callback. Supply that directory as the `log/` directory in the static export. `append(expectedSize, entry)` returns the signed head for that entry. Positions start at zero. Retrying an entry at the same position returns its saved checkpoint. A different entry at an occupied position is refused. [Publisher](tiled-log.ts)
+
+The publisher reserves the entry before calling a signer. Lean checks the last published root and builds the changed tiles, entry bundle and proposed checkpoint. The host installs immutable files, obtains a signed note, saves it in the journal and atomically replaces `checkpoint`. Call `resume()` after interruption to finish the reserved operation. Simultaneous writers that cannot acquire SQLite's write lock can retry. Give the operator exclusive control over its filesystem and keep the journal outside the public tree. [Tile construction](../SafeVote/Log/Publish.lean)
+
+The callback receives the exact checkpoint text and a function that returns a consistency proof for a previous size. Use the configured signing policy to authenticate the complete note before returning it. The [offline witness](checkpoint-witness.ts) uses the existing Format 2 test signing ports. It authenticates the intake signature, checks the proof from its last released size and cosigns. Keep its store and monotone checkpoint under separate custody. After a restart, `lastSize()` gives the released cursor and `resume()` recovers the authorized note if its reply was lost. Rewinding both stores together defeats that custody assumption. [Integrated signing example](../tests/test_tiled_log.ts)
+
+Run `make publication-test` to compare every signed head through the first tile rollover with an independent rebuild and to exercise witness restart and conflicting proposals. [Witness tests](../tests/test_checkpoint_witness.ts)
+
 ## Add a target
 
 1. Create one file here. Define a receipt type extending `PublicationReceipt` with the reference an auditor needs, and a parser that accepts exactly those fields.

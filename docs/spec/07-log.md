@@ -210,6 +210,8 @@ exports/results.json    exports/cvr/…    exports/events.json
 `blob/<definitionDigest>`. The roll is served as tiles but is not a log
 ([§5.1](05-roll-credentials.md)).
 
+The [local publisher and witness](../../publication/README.md#publish-and-witness-a-local-tiled-log) produce the tile, entry-bundle and checkpoint files under `log/`. The witness keeps its last cosigned checkpoint and verifies each extension using a consistency path.
+
 To replay the public entries between two independently authenticated checkpoints of the same log, concatenate the entry bundles from position zero through the newer checkpoint in order and run:
 
 ```sh
