@@ -215,6 +215,15 @@ stops the build before the final inventory comparison. A partial output
 directory can contain a manifest from an earlier step. Require a successful
 exit before using any result.
 
+On 11 December 2026 a network-isolated macOS arm64 build of `3a5da748`
+completed `--models`. The kit inventory SHA-256 was
+`c5cea325bae61a8bee07d86a557b40694e0274b9c8fa367496d3d9a17aa8bd14`.
+Nanoda replayed 3,167 theorem roots and their dependencies. Veil checked
+129 bounded instances, found all 134 expected observations and verified
+the general witness proof. The largest instance visited 2,598,416 states.
+The 44-file manifest matched the two earlier builds of that commit.
+These counts describe that kit. Newer commits have added models and proofs.
+
 With `reproduce --models`, only the first build runs these checks. Both
 builds still produce and compare the release artifacts. Run model-based
 integration tests, browser and database suites and the rest of `make check`
