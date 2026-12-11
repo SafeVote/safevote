@@ -667,11 +667,11 @@ function decision(
   return row("decision", [...projection, reason], projection, signer, hk);
 }
 
-const reissue = (previous = oldId) =>
+const reissue = (previous = oldId, target = handle, next = newId) =>
   row(
     "roll-amend",
-    [handle, previous, newId, "void-earlier", "lost"],
-    [handle, newId, "void-earlier"],
+    [target, previous, next, "void-earlier", "lost"],
+    [target, next, "void-earlier"],
     [issuer.row, reviewer.row],
     hk,
   );
@@ -830,21 +830,52 @@ if (practiceReissue || freshLog) {
       const { buildDisputeBranches } = await import("./dispute-branches.ts");
       const first = () => ballot(oldId, 1n, item(parts, 0), voter);
       const other = () => ballot(active.id, 1n, item(parts, 2), active.owner, active);
-      await emitFields(
-        await buildDisputeBranches(
-          pins,
-          evidence,
-          branchOperators,
-          { original: first(), renewed: first(), credential: oldKey, part: item(parts, 0) },
-          {
-            original: other(),
-            renewed: other(),
-            credential: active.credential,
-            part: item(parts, 2),
-          },
-          pendingBranches,
-        ),
+      const original = first();
+      const competitor = other();
+      const branches = await buildDisputeBranches(
+        pins,
+        evidence,
+        branchOperators,
+        { original, renewed: first(), credential: oldKey, part: item(parts, 0) },
+        {
+          original: competitor,
+          renewed: other(),
+          credential: active.credential,
+          part: item(parts, 2),
+        },
+        pendingBranches,
       );
+      if (pendingBranches) {
+        // Seal an alternative first revision for the original device and
+        // a first revision for its successor. Each uses its own public seed.
+        const more = sealParts(["--scale", ballotHash(primary, newId, 1n), item(hashes, 0)]);
+        const nextPart = item(more, 0);
+        const rivalPart = item(more, 1);
+        const rival = ballot(oldId, 1n, rivalPart, voter);
+        assert.notDeepEqual(rival.id, original.id);
+        const { buildResolutionBranches } = await import("./pending-fixture.ts");
+        branches.push(
+          ...(await buildResolutionBranches(
+            await freshHistory(pins, evidence),
+            async (entries) =>
+              Buffer.from(await freshLog.witness(Buffer.from(checkpoint(entries)))),
+            {
+              original: { ...original, credential: oldKey, part: item(parts, 0) },
+              other: { ...competitor, credential: active.credential, part: item(parts, 2) },
+              rival: { ...rival, credential: oldKey, part: rivalPart },
+              successor: {
+                ...ballot(newId, 1n, nextPart, replacement),
+                credential: newKey,
+                part: nextPart,
+              },
+              change: { ...reissue(), credential: newKey },
+              unrelated: { ...reissue(active.id, active.handle), credential: newKey },
+              restore: { ...reissue(newId, handle, oldId), credential: oldKey },
+            },
+          )),
+        );
+      }
+      await emitFields(branches);
       process.exit(0);
     }
     const finish = async (history: Buffer) => {

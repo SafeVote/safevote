@@ -202,13 +202,14 @@ sys.stdout.buffer.write(api.verify_disposition(
         pin, code, pending, exact = [base64.b64decode(field, validate=True) for field in fields]
         check = self.api.check_pending
         # treeHash over the first 12 and 13 original amended-audit entries.
-        for packet, status, size, root in (
-                (pending, "pending", 12, "f62db870c6f27cf021665ec482f3f013c0284a6cacea0872d0eaaa1d202cc40f"),
-                (exact, "exact", 13, "3d8bbc75bb971f59ca5f088e0c01b6f0e5b923fc5af0e967cb4ffa9fbae7c5ac")):
+        for packet, status, resolution, size, root in (
+                (pending, "pending", "unresolved", 12, "f62db870c6f27cf021665ec482f3f013c0284a6cacea0872d0eaaa1d202cc40f"),
+                (exact, "exact", "seen", 13, "3d8bbc75bb971f59ca5f088e0c01b6f0e5b923fc5af0e967cb4ffa9fbae7c5ac")):
             with self.subTest(status=status):
                 reply = check("test", pin, code, packet)
                 self.assertEqual(json.loads(reply), {
-                    "position": 12, "revision": 2, "root": root, "size": size, "status": status,
+                    "position": 12, "revision": 2, "root": root, "size": size,
+                    "status": status, "resolution": resolution,
                 })
                 self.assertEqual(subprocess.check_output(
                     [CLI, "check-pending", "test", pin.hex(), code.hex()], input=packet),

@@ -42,7 +42,10 @@ export interface DispositionReport extends TallyReport {
   ballots: (Pick<Recording, "position" | "tracker" | "revision"> & { counted: boolean })[];
 }
 interface Reports {
-  checkPending: Omit<Recording, "tracker"> & { status: "pending" | "exact" | "occupied" };
+  checkPending: Omit<Recording, "tracker"> & {
+    status: "pending" | "exact" | "occupied";
+    resolution: "unresolved" | "seen" | "changed" | "displaced";
+  };
   verifyDisposition: DispositionReport;
   verifyAdmissions: {
     root: string;

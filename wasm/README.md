@@ -329,12 +329,24 @@ Keep the saved tracker and signed ballot on the device. Close the worker
 afterward and clear the caller’s temporary input. The bridge clears its
 input buffers but cannot guarantee erasure of every browser or runtime copy.
 
-The UTF-8 reply is a refusal or a JSON report. At the saved position,
-`pending` means the supplied history ends just before the slot, `exact`
-means the saved submission matches, and `occupied` means a different
-record is there. The check neither sends a ballot nor proves the history
-is current. The [offline test](test-pending.ts) uses the same signed
-cases as the native command.
+Handle a UTF-8 `refuse <code>` reply before parsing JSON. On success the
+six fields are `position`, `revision`, `size`, `root`, `status` and `resolution`.
+The saved position can be `pending` (the history ends just before it),
+`exact` (the signed submission matches there) or `occupied` (something
+else took it).
+
+The verifier checks the whole history for the tracker (`seen`), then a
+different ballot using the same voter’s revision (`displaced`), then a
+different current credential for that voter (`changed`). Otherwise it
+returns `unresolved`. An `occupied` position can have any of these four
+results. For example, the tracker may appear one entry later.
+
+Only `exact` with `seen` confirms the saved submission at that position.
+Keep the saved packet for other results, including `pending` with
+`unresolved` and refusals. The check sends no ballot and establishes
+neither freshness nor final counting. The [offline test](test-pending.ts)
+compares direct and worker replies for the same [24 cases](../tests/pending-fixture.ts)
+as the native clients, including 17 signed reports and seven refusals.
 
 ### Verify an amended canvass
 

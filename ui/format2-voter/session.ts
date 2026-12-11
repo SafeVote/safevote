@@ -18,6 +18,7 @@ export interface State {
     | "review"
     | "sign"
     | "retry"
+    | "conflict"
     | "recorded"
     | "mismatch"
     | "error";
@@ -28,6 +29,7 @@ export interface State {
   tracker: string;
   requestDigest: string;
   outsideWindow?: true;
+  conflict?: "seen" | "changed" | "displaced";
   recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
@@ -149,6 +151,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         root,
         revision: recordedRevision,
         status,
+        resolution,
       } = await ports.client.checkPending(
         { pin, code, evidence: evidence.slice() },
         structuredClone(item),
@@ -161,6 +164,15 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
           check(
             status === "pending" ? size === position && root === item.head.root : size > position,
           );
+          if (status === "occupied" && resolution !== "unresolved") {
+            // Close the handle without deleting the encrypted packet. Only
+            // the verified finding reaches the screen.
+            check(resolution === "seen" || resolution === "changed" || resolution === "displaced");
+            discard();
+            set({ ...initial, phase: "conflict", conflict: resolution });
+            return;
+          }
+          check(resolution === "unresolved");
           set({
             ...initial,
             phase: "retry",
@@ -174,7 +186,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         // head read can supply a longer history containing that same entry.
         check(size === position + 1);
       }
-      check(status === "exact" && size > position);
+      check(status === "exact" && resolution === "seen" && size > position);
       const tracker = Array.from(item.tracker, (b) => b.toString(16).padStart(2, "0")).join("");
       await assignment.retry.clear(item);
       if (epoch !== generation) return;

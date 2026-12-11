@@ -18,7 +18,9 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
   snapshot.fill(0);
   for (const forged of [
     { ...saved, position: saved.position + 1 },
-    { ...saved, status: "exact" },
+    { ...saved, status: "exact", resolution: "seen" },
+    { ...saved, resolution: undefined },
+    { ...saved, resolution: "seen" },
     { ...saved, revision: 0 },
     { ...saved, size: saved.size + 1 },
     { ...saved, root: "0".repeat(64) },
@@ -27,6 +29,25 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
     assert.throws(() => pendingResponse(Buffer.from(JSON.stringify(forged)), shape), {
       message: "wasm-reply",
     });
+  }
+
+  const later = item(cases, 1);
+  const exact = later.expected;
+  assert(typeof exact !== "string" && exact.status === "exact");
+  const advanced = pendingInput("test", definition, election, later.input).shape;
+  for (const forged of [
+    { ...exact, resolution: "unresolved" },
+    { ...exact, resolution: "changed" },
+    { ...exact, resolution: "displaced" },
+    { ...exact, status: "occupied", resolution: "unknown" },
+    { ...exact, status: "occupied", resolution: null },
+  ]) {
+    assert.throws(() => pendingResponse(Buffer.from(JSON.stringify(forged)), advanced), {
+      message: "wasm-reply",
+    });
+  }
+  for (const malformed of ["refuse ", "refuse row.id\n", "refuse row.id extra"]) {
+    assert.throws(() => pendingResponse(Buffer.from(malformed), shape), { message: "wasm-reply" });
   }
 
   const replies: string[][] = await page.evaluate(

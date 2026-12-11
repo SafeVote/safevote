@@ -30,15 +30,18 @@ export function pendingResponse(value: unknown, shape: PendingShape | undefined,
         return value;
       const report: unknown = JSON.parse(text);
       if ((status === undefined || status === 0) && shape && object(report) &&
-          Object.keys(report).length === 5 && JSON.stringify(report) === text &&
+          Object.keys(report).length === 6 && JSON.stringify(report) === text &&
           report["position"] === shape.position && report["size"] === shape.size &&
           within(shape.size, 256) && digest(report["root"]) &&
           within(report["revision"], 256) && report["revision"] > 0) {
-        const finding = report["status"];
-        if (finding === "pending" && shape.size === shape.position && report["root"] === shape.root)
-          return value;
-        if ((finding === "exact" || finding === "occupied") && shape.size > shape.position)
-          return value;
+        const finding = report["status"], resolution = report["resolution"];
+        if (finding === "pending" && resolution === "unresolved" &&
+            shape.size === shape.position && report["root"] === shape.root) return value;
+        if (shape.size > shape.position) {
+          if (finding === "exact" && resolution === "seen") return value;
+          if (finding === "occupied" && (resolution === "seen" || resolution === "displaced" ||
+              resolution === "changed" || resolution === "unresolved")) return value;
+        }
       }
     } catch {
       // Never include reply text or ballot inputs in a transport error.

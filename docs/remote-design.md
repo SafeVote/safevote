@@ -20,6 +20,8 @@ For a guided run, [try the demo](../README.md#try-it-locally). To see how the wo
 
 **Did the connection drop?** On the [voter page](../ui/format2-voter/README.md#if-you-lose-your-connection), choose **Check the record**. The browser requests the signed history using only the public election codes and looks for your saved ballot locally. If the history ends just before your expected position, **Retry the same ballot** resends the original without a new signature.
 
+**Does your saved ballot need review?** If another entry occupies the expected position, the browser also checks the signed history for your tracker, ballot number and current voting credential. Follow the [review screen instructions](../ui/format2-voter/README.md#if-your-saved-ballot-needs-review) to keep the saved ballot and ask the organizer for help.
+
 **Is your tracking code missing?** Keep the receipt and record for [review with the organizer](disputes.md). The [offline checker](../ui/receipt/README.md) distinguishes a missing ballot in a verified record from a record it couldn’t verify. In the second case, the ballot’s status is unknown.
 
 ### What the checks establish

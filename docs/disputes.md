@@ -4,6 +4,8 @@
 
 Your receipt gives you a tracking code. The signed record tells you [which ballots counted](spec/tally-wire.md#check-which-ballots-counted). You can check both on your own computer without uploading either file.
 
+**Did submission stop before you got a receipt?** [Check the record on the voter page](../ui/format2-voter/README.md#if-you-lose-your-connection) with the original assignment and browser profile. If you see **Your saved ballot needs review**, tell the organizer what the screen says and choose **Close and keep my saved ballot**. The encrypted ballot stays in the browser. The offline checker below requires a receipt.
+
 ## Check a Format 2 receipt
 
 Keep the original receipts, signed record and election notice. Work on copies. Keep your receipts and any report private. If you need help, never send your voting key, recovery file, passphrase or ballot choices.

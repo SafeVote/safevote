@@ -69,6 +69,7 @@ function harness(pause?: Step) {
     verified?: Uint8Array;
     verdict?: Verdict;
     status?: Verdict["status"];
+    resolution?: Verdict["resolution"];
     reportedHead?: typeof head;
     currentReply?: { head: typeof head; history: Uint8Array };
     checked?: Pending;
@@ -172,6 +173,8 @@ function harness(pause?: Step) {
           host.verified = evidence;
           const verdict: Verdict = {
             status: host.status ?? "exact",
+            resolution:
+              host.resolution ?? (!host.status || host.status === "exact" ? "seen" : "unresolved"),
             root: host.reportedHead?.root ?? root,
             size: host.reportedHead?.size ?? (host.failure === "wrong-size" ? size + 2 : size + 1),
             position: host.failure === "wrong-position" ? size - 1 : size,
@@ -707,6 +710,48 @@ for (const scenario of [
     run.casts,
     Array(2).fill(structuredClone({ scope: pins, expected: head, submission: packet.submission })),
   );
+}
+
+// Reopening must recover the encrypted packet after any conflict.
+for (const conflict of ["seen", "changed", "displaced"] as const) {
+  const run = harness();
+  run.saved.set(file, structuredClone(packet));
+  run.host.currentReply = { head: advanced, history: sample.changedEvidence };
+  run.host.reportedHead = advanced;
+  run.host.status = "occupied";
+  run.host.resolution = conflict;
+  for (let reload = 0; reload < 2; reload++) {
+    run.actions.open(file, digest);
+    await setImmediate();
+    assert.equal(run.current().phase, "retry");
+    run.actions.checkRecording();
+    await setImmediate();
+    assert.deepEqual(run.current(), { ...run.screens[0], phase: "conflict", conflict });
+    const before = run.events.length;
+    run.actions.checkRecording();
+    run.actions.retry();
+    run.actions.prepare();
+    run.actions.receipt();
+    await setImmediate();
+    assert.equal(run.events.length, before);
+    assert.equal(run.actions.admission(), undefined);
+    assert.deepEqual(run.casts, []);
+    assert.deepEqual(run.downloads, []);
+    assert(!run.events.includes("clear"));
+    assert.deepEqual(run.saved.get(file), structuredClone(packet));
+    run.actions.reset();
+    assert.equal(run.current().phase, "start");
+  }
+}
+
+for (const resolution of ["changed", "unresolved", "displaced"] as const) {
+  const run = harness();
+  run.host.resolution = resolution;
+  await run.begin();
+  await run.submit();
+  assert.equal(run.current().phase, "retry");
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  assert(!run.events.includes("clear"));
 }
 
 // Even an exact match cannot clear a different tab's newly saved ballot.

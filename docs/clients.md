@@ -116,11 +116,28 @@ pins as for the admission audit. The combined input limit is 33,554,504
 bytes. The developer profile accepts test mode only. Node returns a promise
 and sends the private packet to the local verifier through standard input.
 
-Only `exact` confirms the signed ballot at its saved position. Keep the saved
-packet for `pending`, `occupied`, a refusal or an interrupted check. A later
-entry can change the count. Use the final election record to check the
-ballot’s disposition. The [client tests](../scripts/check-clients.sh) run
-the same 15 signed cases across all five bindings.
+Handle `refuse <code>` before parsing JSON. A successful reply contains
+`position`, `revision`, `size`, `root` and two findings.
+
+- **What took the saved position?** `status` is `pending` if the history ends
+  just before it, `exact` if the signed submission matches there, or
+  `occupied` if something else took that position.
+- **What happened to the ballot in this history?** `resolution` is `seen` if
+  the tracker appears anywhere, `displaced` if another ballot used the same
+  voter’s revision, `changed` if the voter’s current credential differs,
+  or `unresolved` if none applies. The verifier checks in that order.
+
+Only `exact` with `seen` confirms the saved submission at its expected
+position. A later admission or a new signature on the same statement can
+produce `occupied` with `seen`. Keep the private packet whenever the check
+does not confirm an exact match, including refusals and interruptions.
+A later reissue can restore the original credential. A used revision stays
+used in every valid extension of this history.
+
+Check the [final record](#check-final-ballot-status) to learn whether the ballot
+counted. The [client tests](../scripts/check-clients.sh) run the same
+[24 cases](../tests/pending-fixture.ts) across all five bindings, with
+17 signed reports and seven refusals.
 
 ## Check opening evidence
 

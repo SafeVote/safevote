@@ -1,7 +1,7 @@
 // Compare a saved signed submission locally. No tracker or ballot bytes
 // should be echoed in the report, including on malformed input.
 import assert from "node:assert/strict";
-import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { execFile } from "node:child_process";
 import { frame } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
@@ -13,26 +13,40 @@ import { treeHash } from "./reference/log.ts";
 const { pins, cases } = await pendingFixture();
 const args = ["test", pins.definition, pins.election];
 
-function check(
+async function check(
   input: Buffer,
   expected: PendingCase["expected"],
   parameters = args,
   label = "check-pending",
 ) {
-  const result = runPublicVerifier(
-    ".lake/build/bin/safevote",
-    ["check-pending", ...parameters],
-    input,
+  // Trackers and pending bytes use a pipe on every platform, including macOS.
+  const result = await new Promise<{ status: number | string; stderr: string; stdout: string }>(
+    (resolve, reject) => {
+      const child = execFile(
+        ".lake/build/bin/safevote",
+        ["check-pending", ...parameters],
+        { encoding: "utf8", maxBuffer: 1024, timeout: 60000 },
+        (error, stdout, stderr) => {
+          if (error && error.code !== 1) reject(error);
+          else resolve({ status: error?.code ?? 0, stdout, stderr });
+        },
+      );
+      assert(child.stdin);
+      // Malformed arguments or an oversize input may close stdin early.
+      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE") reject(error);
+      });
+      child.stdin.end(input);
+    },
   );
-  if (result.error) throw result.error;
-  assert.equal(result.stderr.length, 0, label);
+  assert.equal(result.stderr, "", label);
   assert.equal(result.status, typeof expected === "string" ? 1 : 0, label);
-  const reply = result.stdout.toString();
+  const reply = result.stdout;
   assert.match(reply, /^[^\r\n]+\n$/, label);
   if (typeof expected === "string") assert.equal(reply, "refuse " + expected + "\n", label);
   else assert.deepEqual(parse(reply), expected, label);
 }
-for (const test of cases) check(test.input, test.expected, args, test.label);
+for (const test of cases) await check(test.input, test.expected, args, test.label);
 
 // A later amendment and credential change must not change the rules at the
 // saved head. Recheck the first and replacement ballots in the final history.
@@ -57,56 +71,68 @@ const original = Buffer.concat([
   Buffer.from([0, 0, 0, 1]),
   frame(item(parts, 0)),
 ]);
-check(
+await check(
   pendingInput(head(7), Buffer.from(oldTracker), original, valid),
-  { ...head(13), status: "exact", position: 7, revision: 1 },
+  { ...head(13), status: "exact", resolution: "seen", position: 7, revision: 1 },
   changed,
 );
 const draft = draftFixture();
 const replacement = draft.review.subarray(4, 36);
 // An authenticated root alone cannot authorize a future key or a duplicate
 // revision. The submitted bytes are valid only at the intervening boundary.
-check(pendingInput(head(11), replacement, draft.submission, valid), "ballot.credential", changed);
-check(pendingInput(head(13), replacement, draft.submission, valid), "ballot.revision", changed);
-check(pendingInput(head(6), Buffer.from(oldTracker), original, valid), "log.consistency", changed);
-check(
-  pendingInput(head(12), replacement, draft.submission, draft.evidence),
-  { ...head(12), status: "pending", position: 12, revision: 2 },
+await check(
+  pendingInput(head(11), replacement, draft.submission, valid),
+  "ballot.credential",
   changed,
 );
-check(
+await check(
+  pendingInput(head(13), replacement, draft.submission, valid),
+  "ballot.revision",
+  changed,
+);
+await check(
+  pendingInput(head(6), Buffer.from(oldTracker), original, valid),
+  "log.consistency",
+  changed,
+);
+await check(
+  pendingInput(head(12), replacement, draft.submission, draft.evidence),
+  { ...head(12), status: "pending", resolution: "unresolved", position: 12, revision: 2 },
+  changed,
+);
+await check(
   pendingInput(head(12), replacement, draft.submission, valid),
-  { ...head(13), status: "exact", position: 12, revision: 2 },
+  { ...head(13), status: "exact", resolution: "seen", position: 12, revision: 2 },
   changed,
 );
 
 const { input } = item(cases, 0);
-check(input, "invalid-arguments", ["live", pins.definition, pins.election]);
-check(input, "invalid-arguments", ["test", pins.definition]);
-check(input, "row.body-digest", ["test", pins.election, pins.election]);
-check(input, "lock.code", ["test", pins.definition, pins.definition]);
+await check(input, "invalid-arguments", ["live", pins.definition, pins.election]);
+await check(input, "invalid-arguments", ["test", pins.definition]);
+await check(input, "row.body-digest", ["test", pins.election, pins.election]);
+await check(input, "lock.code", ["test", pins.definition, pins.definition]);
 function word(offset: number, value: number) {
   const copy = Buffer.from(input);
   copy.writeUInt32BE(value, offset);
   return copy;
 }
-check(word(0, 0), "invalid-wire");
-check(word(0, 256), "log.consistency");
-check(word(0, 257), "limits.exceeded");
-check(word(68, 0), "invalid-wire");
-check(input.subarray(0, 71), "invalid-wire");
-check(input.subarray(0, 72 + input.readUInt32BE(68)), "invalid-wire");
-check(input.subarray(0, -1), "invalid-wire");
-check(Buffer.concat([input, Buffer.of(0)]), "invalid-wire");
+await check(word(0, 0), "invalid-wire");
+await check(word(0, 256), "log.consistency");
+await check(word(0, 257), "limits.exceeded");
+await check(word(68, 0), "invalid-wire");
+await check(input.subarray(0, 71), "invalid-wire");
+await check(input.subarray(0, 72 + input.readUInt32BE(68)), "invalid-wire");
+await check(input.subarray(0, -1), "invalid-wire");
+await check(Buffer.concat([input, Buffer.of(0)]), "invalid-wire");
 const cap = 16 * 1024 * 1024;
-check(word(68, cap + 1), "limits.exceeded");
+await check(word(68, cap + 1), "limits.exceeded");
 const full = Buffer.alloc(72 + 2 * cap + 1);
 full.writeUInt32BE(7);
 full.writeUInt32BE(cap, 68);
-check(full.subarray(0, -1), "invalid-wire");
-check(full, "limits.exceeded");
+await check(full.subarray(0, -1), "invalid-wire");
+await check(full, "limits.exceeded");
 full.writeUInt32BE(1, 68);
-check(full.subarray(0, 74 + cap), "limits.exceeded");
+await check(full.subarray(0, 74 + cap), "limits.exceeded");
 console.log(
-  "Verified pending, exact and occupied slots across signed forks, later appends, amendments and key replacement.",
+  "Verified pending ballot positions and resolutions across signed forks, rival ballots, amendments and key changes.",
 );

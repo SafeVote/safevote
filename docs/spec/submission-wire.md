@@ -129,15 +129,28 @@ Use the same independently obtained pins as for `check-submission`. The request 
 
 Each packet has a separate 16 MiB limit. The complete request is at most 33,554,504 bytes. Lean verifies the current history and checks that its first `position` entries hash to the saved root. It replays the credential and definition in force at that boundary and authenticates the candidate and tracker, even when another entry took the slot.
 
-Success returns one JSON line. The fields `size` and `root` describe the supplied witnessed history, with the root in lowercase hex. The zero-based `position` equals the saved size. The `revision` comes from the signed candidate. The fifth field, `status`, describes that position only.
+Success returns one JSON line with six fields. The witnessed history supplies `size` and `root` (lowercase hex). The zero-based `position` equals the saved size, even if the ballot appears later. The signed candidate supplies `revision`.
 
-| Status | Meaning in this witnessed history |
+**What occupies the saved position?** The `status` field describes only that position.
+
+| Status | Meaning in this witnessed history | Possible `resolution` |
+| --- | --- | --- |
+| `pending` | The history ends immediately before the saved position. | `unresolved` |
+| `exact` | The saved entry and its ballot body match at that position. Later entries are allowed. | `seen` |
+| `occupied` | A different entry or attachment occupies that position. | Any of the four below |
+
+**What does the whole history establish?** The `resolution` field gives the first matching result in this order.
+
+| Resolution | Check and consequence |
 | --- | --- |
-| `pending` | The history ends immediately before the saved position. |
-| `exact` | The saved entry, header, credential and ordered parts match at that position. Later entries are allowed. |
-| `occupied` | A different entry or attachment occupies that position. A new signature over the same statement can preserve the tracker and still produce this result. |
+| `seen` | An admission receipt carries the saved tracker. The ballot may have appeared later or been signed again over the same statement. Only `exact` establishes an exact match at the saved position. |
+| `displaced` | The tracker is absent and another ballot used the same voter handle and revision. No valid extension of these log entries can admit the saved entry, even after a credential change. |
+| `changed` | Neither match exists and this handle’s current credential ID differs from the saved ballot’s. The saved ballot is ineligible at this checkpoint. A later reissue can restore the original credential. |
+| `unresolved` | None of the checks above matched. For example, another voter took the position and the saved voter’s revision remains unused. This result gives no permission to submit. |
 
-A shorter history, a fork before the saved position or a boundary before the lock gives `refuse log.consistency`. A different saved tracker gives `refuse row.id`. Malformed framing gives `refuse invalid-wire` and exceeding a wire limit gives `refuse limits.exceeded`. An invalid witness or candidate propagates its verification error. A refusal leaves the outcome unresolved. Only `exact` establishes recording at the saved position in this view. It cannot establish freshness or final counting. [Signed regression cases](../../tests/test_pending.ts)
+A shorter history, a fork before the saved position or a boundary before the lock gives `refuse log.consistency`. A different saved tracker gives `refuse row.id`. Malformed framing gives `refuse invalid-wire` and exceeding a wire limit gives `refuse limits.exceeded`. An invalid witness or candidate propagates its verification error. A refusal yields no finding. Keep the saved packet if the check fails or the position does not match exactly.
+
+All findings concern the supplied history. Even `exact` with `seen` can describe a recorded ballot that a later reissue voided. Freshness and final counting require separate evidence. The [24 shared cases](../../tests/pending-fixture.ts) cover 17 signed reports and seven refusals, including all four resolutions for `occupied`. The [native tests](../../tests/test_pending.ts) also check amended histories and wire limits.
 
 ## One witnessed credential reissue
 

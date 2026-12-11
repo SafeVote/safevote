@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { frame, verifyHead, type Head, type Pins } from "../remote/format2/recording.ts";
+import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { sha256 } from "./reference/log.ts";
 
 export interface PendingReport extends Head {
   status: "pending" | "exact" | "occupied";
+  resolution: "unresolved" | "seen" | "displaced" | "changed";
   position: number;
   revision: number;
 }
@@ -18,6 +20,57 @@ export interface PendingCase {
   label: string;
   input: Buffer;
   expected: PendingReport | string;
+}
+
+interface Change {
+  entry: Uint8Array;
+  body: Uint8Array;
+  credential: Uint8Array;
+}
+interface Cast extends Change {
+  part: Buffer;
+}
+
+// Called with the generator's live witness. Lean independently verifies
+// every resulting branch with verify-admissions before the CLI comparison.
+export async function buildResolutionBranches(
+  opening: AdmissionsView,
+  witness: (entries: Buffer[]) => Promise<Buffer>,
+  rows: {
+    original: Cast;
+    other: Cast;
+    rival: Cast;
+    successor: Cast;
+    change: Change;
+    unrelated: Change;
+    restore: Change;
+  },
+): Promise<Buffer[]> {
+  async function history(...events: (Cast | Change)[]) {
+    const entries = [...opening.rules.entries];
+    const replacements: AdmissionsView["replacements"] = [];
+    const ballots: AdmissionsView["ballots"] = [];
+    for (const event of events) {
+      const body = Buffer.from(event.body);
+      const key = Buffer.from(event.credential);
+      if ("part" in event) ballots.push([body, key, [event.part]]);
+      else replacements.push([entries.length, body, key]);
+      entries.push(Buffer.from(event.entry));
+    }
+    const rules = { ...opening.rules, entries, note: await witness(entries) };
+    return frameAdmissions({ ...opening, rules, replacements, ballots });
+  }
+  const { original, other, rival, successor, change, unrelated, restore } = rows;
+  return [
+    await history(change),
+    await history(unrelated),
+    await history(change, restore),
+    await history(rival),
+    await history(change, successor),
+    await history(original, change),
+    await history(other, change),
+    await history(change, restore, original),
+  ];
 }
 
 export function pendingInput(
@@ -61,7 +114,7 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
     { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
   );
   const fields = parseDefinitionLines(stdout);
-  assert.equal(fields.length, 14);
+  assert.equal(fields.length, 22);
   const raw = (i: number) => item(fields, i);
   const pins = { definition: raw(0).toString("hex"), election: raw(1).toString("hex") };
   const first = raw(4),
@@ -85,6 +138,7 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
     label: string,
     history: Buffer,
     status: PendingReport["status"],
+    resolution: PendingReport["resolution"],
     voter: "first" | "second" = "first",
   ) {
     const head = await verifyHead(pins, history);
@@ -92,23 +146,38 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
     cases.push({
       label,
       input: voter === "first" ? a(history) : b(history),
-      expected: { status, ...head, position, revision: 1 },
+      expected: { status, resolution, ...head, position, revision: 1 },
     });
   }
-  await signed("the saved checkpoint", opening, "pending");
-  await signed("lost reply", one, "exact");
-  await signed("later independent append", two, "exact");
-  await signed("later slot before recording", one, "pending", "second");
-  await signed("later slot after recording", two, "exact", "second");
-  await signed("same tracker with a new signature", renewed, "occupied");
+  await signed("the saved checkpoint", opening, "pending", "unresolved");
+  await signed("lost reply", one, "exact", "seen");
+  await signed("later independent append", two, "exact", "seen");
+  await signed("later slot before recording", one, "pending", "unresolved", "second");
+  await signed("later slot after recording", two, "exact", "seen", "second");
+  await signed("same tracker with a new signature", renewed, "occupied", "seen");
   await signed(
     "same tracker with a new signature in the second slot",
     forkAt,
     "occupied",
+    "seen",
     "second",
   );
-  await signed("another voter took the slot", other, "occupied");
-  await signed("the exact ballot appears one slot too late", later, "occupied");
+  await signed("another voter took the slot", other, "occupied", "unresolved");
+  await signed("the exact ballot appears one slot too late", later, "occupied", "seen");
+  const changed = raw(14);
+  await signed("the saved credential was replaced", changed, "occupied", "changed");
+  await signed("only the other voter changed keys", raw(15), "occupied", "unresolved");
+  await signed("the original credential was restored", raw(16), "occupied", "unresolved");
+  await signed("a rival consumed the same revision", raw(17), "occupied", "displaced");
+  await signed("the new credential consumed the revision", raw(18), "occupied", "displaced");
+  await signed("recorded before a voiding reissue", raw(19), "exact", "seen");
+  await signed("reissue after another voter took the slot", raw(20), "occupied", "changed");
+  await signed("recorded after the credential returned", raw(21), "occupied", "seen");
+  cases.push({
+    label: "corrupt witness on the credential change",
+    input: a(badWitness(changed)),
+    expected: "log.signature",
+  });
   cases.push(
     {
       label: "fork before an otherwise identical append",

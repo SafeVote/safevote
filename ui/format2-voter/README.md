@@ -1,6 +1,6 @@
 # How do I know my ballot arrived?
 
-When SafeVote finds your ballot in the signed election record, you’ll see **Ballot recorded**. Select **Save receipt** to [check whether it counted](../receipt/README.md) after the election closes.
+When SafeVote verifies your exact signed ballot at the expected position in the election record, you’ll see **Ballot recorded**. Select **Save receipt** to [check whether it counted](../receipt/README.md) after the election closes.
 
 Lost your connection after submitting? [Check the record without resending your ballot](#if-you-lose-your-connection).
 
@@ -32,10 +32,27 @@ If you left the page, return to the same voter address in the same browser profi
 
 On **Recording unconfirmed**, choose **Check the record**. Your browser sends only the two public election codes to fetch the signed history. It [compares your saved ballot and tracker](../../docs/spec/submission-wire.md#check-an-interrupted-submission) on your device.
 
-- **Ballot recorded** means the exact signed ballot appears at the expected position. Save your receipt.
-- If the record ends just before that position, choose **Retry the same ballot** to resend the original without signing again.
-- If another entry occupies that position, keep the saved ballot and contact the organizer.
-- If the check fails, try again. If you can’t recover your saved ballot, ask the organizer for help before preparing another one.
+| What you see | What to do |
+| --- | --- |
+| **Ballot recorded** | The exact signed ballot appears at the expected position. Save your receipt. |
+| The record ends just before the expected position | Choose **Retry the same ballot** to resend the original without signing again. A newer copy of the record might already include it. |
+| A different entry appears at that position and the screen still says **Recording unconfirmed** | Keep your saved ballot and contact the organizer. This check couldn’t establish what happened to your ballot. |
+| The check couldn’t finish | Try **Check the record** again. If it keeps failing, contact the organizer. |
+| **Your saved ballot needs review** | [Read the finding and keep your saved ballot](#if-your-saved-ballot-needs-review). |
+
+A message about voting hours can’t tell you whether an earlier attempt arrived. You can still check the record. Ask the organizer for help before preparing another ballot if you lose access to the saved one.
+
+### If your saved ballot needs review
+
+A different entry occupies the expected position. SafeVote checks the rest of the signed record too. The screen tells you which of these findings applies.
+
+- **Your tracker appears.** The same tracker can appear later or with a different signature. SafeVote can’t confirm your exact signed ballot at the expected position.
+- **A different ballot used your ballot number.** Your saved ballot can’t be added to this record, even as more entries arrive. Your ballot number counts ballots for your account. The position counts entries across the entire election.
+- **Your voting credential changed.** The saved ballot was signed with an earlier credential. The record checked here requires a different one. A later key change could affect that finding.
+
+Tell the organizer what the screen says. Keep your private files to yourself. Select **Close and keep my saved ballot** to return to the assignment screen. This leaves the encrypted ballot in this browser’s site data. It doesn’t resend the ballot, issue a receipt or download a copy. Reopen the original assignment with its code in the same browser profile to check again. Clearing site data can erase the saved ballot.
+
+These findings describe the signed record you checked. They can’t establish that it’s the latest copy or tell you whether a ballot counted.
 
 ## Sign with the local poll terminal
 

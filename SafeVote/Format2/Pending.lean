@@ -1,12 +1,14 @@
 import SafeVote.Format2.Submission
+import SafeVote.Format2.AmendedSource
 
 /-! # Compare an interrupted submission with one witnessed admission history
 
 The browser saved a head, tracker and signed SVB1 before transmission.
 The current SVA1 authenticates the whole log. Its first n entries must hash
 to the saved root. Recheck the candidate under the rules and credentials at
-that boundary, even when a different entry won the slot. A result describes
-this slot in this view only. It establishes neither freshness nor finality.
+that boundary, even when a different entry won the slot. Separately check
+the entire replay for the tracker, the same handle and revision, and the
+current credential. Neither observation establishes freshness or finality.
 -/
 namespace SafeVote.Format2.Pending
 open Profile
@@ -260,6 +262,253 @@ theorem Checked.exact_receipt (r : Checked pin code x s) (hit : classify x s = .
   simpa only [bodyIndex, Nat.zero_add, r.identified] using
     receiptAt (s := s) r.audit.trace update.checked.1 row body
 
+/-- Unlike the exact slot check, a tracker match includes a new signature
+    on the same statement or an admission later in the witnessed history.
+    A different credential can be replaced again. Only a consumed revision
+    rules the saved ballot out of every legal continuation of this replay. -/
+inductive Resolution where
+  | seen | displaced | changed | unresolved
+  deriving DecidableEq, Repr
+
+def resolve (r : Checked pin code x s) : Resolution :=
+  if r.audit.receipts.any (fun b => b.tracker == s.tracker) then .seen
+  else if r.audit.receipts.any (fun b => b.header.handle == r.header.handle &&
+      b.header.revision == r.header.revision) then .displaced
+  else match r.audit.final[r.header.handle.val]? with
+    | some a => if a.current.id ≠ r.header.credentialId then .changed else .unresolved
+    | none => .unresolved
+
+def Resolution.name : Resolution → String
+  | .seen => "seen"
+  | .displaced => "displaced"
+  | .changed => "changed"
+  | .unresolved => "unresolved"
+
+theorem Checked.seen_iff (r : Checked pin code x s) :
+    resolve r = .seen ↔ s.tracker ∈ r.audit.receipts.map AmendedScan.Receipt.tracker := by
+  simp only [resolve, List.any_eq_true, beq_iff_eq, List.mem_map]
+  split
+  · exact iff_of_true rfl (by assumption)
+  · rename_i missed
+    split <;> simp [missed]
+    split <;> (try split) <;> simp
+
+theorem Checked.exact_seen (r : Checked pin code x s) (hit : classify x s = .exact) :
+    resolve r = .seen := by
+  obtain ⟨kept, found⟩ := r.exact_receipt hit
+  exact r.seen_iff.mpr (List.mem_map.mpr ⟨_, List.mem_iff_getElem?.mpr ⟨_,found⟩, rfl⟩)
+
+private theorem saved_header (r : Checked pin code x s) {rows : List Bytes}
+    (present : s.ballot.entry ∈ rows) : s.ballot.decoded ∈ LockedLog.publicHeaders rows := by
+  exact List.mem_filterMap.mpr ⟨_, present, by simp [s.ballot.parsed, (BallotHeader.bind_ok r.bound).2.1]⟩
+
+/-- An absent tracker excludes the original raw entry everywhere in the
+    witnessed log, including positions later than the interrupted cast. -/
+theorem Checked.absent (r : Checked pin code x s) (miss : resolve r ≠ .seen) :
+    s.ballot.entry ∉ x.rules.entries := by
+  intro present
+  apply miss
+  rw [r.seen_iff, r.audit.trace.consumed.1]
+  exact List.mem_map.mpr ⟨_, saved_header r present, r.identified⟩
+
+theorem Checked.displaced_iff (r : Checked pin code x s) :
+    resolve r = .displaced ↔
+      s.tracker ∉ r.audit.receipts.map AmendedScan.Receipt.tracker ∧
+      ∃ b ∈ r.audit.receipts, b.header.handle = r.header.handle ∧
+        b.header.revision = r.header.revision := by
+  simp only [resolve, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.mem_map]
+  split
+  · simp [*]
+  · rename_i missed
+    split
+    · simp [*]
+    · simp [*]
+      split <;> (try split) <;> simp
+
+theorem Checked.changed_iff (r : Checked pin code x s) :
+    resolve r = .changed ↔
+      s.tracker ∉ r.audit.receipts.map AmendedScan.Receipt.tracker ∧
+      (¬ ∃ b ∈ r.audit.receipts, b.header.handle = r.header.handle ∧
+        b.header.revision = r.header.revision) ∧
+      ∃ a, r.audit.final[r.header.handle.val]? = some a ∧ a.current.id ≠ r.header.credentialId := by
+  simp only [resolve, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.mem_map]
+  split
+  · simp [*]
+  · split
+    · simp [*]
+    · split <;> simp [*]
+
+-- Project only the two public fields whose pair cannot recur. The default
+-- is unreachable on a successful scan, as shown by the equality below.
+private noncomputable def slot (e : LogEntry) : Bytes × UInt64 :=
+  match e.publicFields with
+  | [.bytes handle, _, _, .uint revision] => (handle, revision)
+  | _ => (ByteArray.empty, 0)
+
+private noncomputable def receiptSlot (b : AmendedScan.Receipt) := (b.header.handle.val, b.header.revision)
+
+private theorem bound_slot {version election e body h}
+    (bound : BallotHeader.bind version election e body = .ok h) :
+    slot e = (h.handle.val, h.revision) := by
+  obtain ⟨_,_,_,_,_,_,_,fields⟩ := BallotHeader.bind_ok bound
+  rw [slot, fields]; rfl
+
+private theorem slots {mode c styles} {t : DefinitionTimeline.Result mode}
+    {table final : Audit.Accounts c styles} {pos ids rows items changes receipts}
+    (trace : AmendedScan.Trace t table pos ids rows items changes final receipts) :
+    (LockedLog.publicHeaders rows).map slot = receipts.map receiptSlot ∧
+      (receipts.map receiptSlot).Nodup := by
+  induction trace with
+  | done => simp [LockedLog.publicHeaders]
+  | @ballot _ _ _ _ _ _ _ _ _ _ _ h _ _ decoded _ u _ tail ih =>
+    constructor
+    · simp [LockedLog.publicHeaders, decoded, (BallotHeader.bind_ok u.checked.1).2.1,
+        bound_slot u.checked.1, ← ih.1, receiptSlot]
+    · refine List.nodup_cons.mpr ⟨?_,ih.2⟩
+      intro used
+      obtain ⟨b, mem, eq⟩ := List.mem_map.mp used
+      obtain ⟨i, hit⟩ := List.getElem?_of_mem mem
+      obtain ⟨old, found, _, rev⟩ := tail.accountAt hit
+      have handle : b.header.handle.val = h.handle.val := congrArg Prod.fst eq
+      have same : b.header.revision = h.revision := congrArg Prod.snd eq
+      rw [handle, u.changed] at found
+      cases Option.some.inj found
+      have step := u.checked.2.2.2.2
+      simp only [Admission.step] at step
+      split at step
+      · cases step
+      · split at step
+        · have count := congrArg Admission.State.ballots (Except.ok.inj step)
+          change h.revision.toNat = _ at count
+          rw [same, ← count] at rev
+          omega
+        · cases step
+  | replace decoded kind _ _ _ ih | amend decoded kind _ ih | skip decoded kind _ _ _ ih =>
+    simpa [LockedLog.publicHeaders, decoded, kind] using ih
+
+/-- Every legal continuation of these exact log bytes still excludes the
+    saved entry. Even restoring the original credential cannot reset the
+    revision, and later amendments can change which contest parts survive. -/
+theorem Checked.displaced_excludes (r : Checked pin code x s) (hit : resolve r = .displaced)
+    {y : AdmissionWire.Input} {closed : Bool} (later : AdmissionReport.Checked .test pin code y closed)
+    {extra : List Bytes} (extendsLog : y.rules.entries = x.rules.entries ++ extra) :
+    s.ballot.entry ∉ y.rules.entries := by
+  obtain ⟨_, b, mem, handle, revision⟩ := r.displaced_iff.mp hit
+  have used : (r.header.handle.val, r.header.revision) ∈ (LockedLog.publicHeaders x.rules.entries).map slot := by
+    rw [(slots r.audit.trace).1]
+    exact List.mem_map.mpr ⟨_, mem, by simp [receiptSlot, handle, revision]⟩
+  obtain ⟨eq, unique⟩ := slots later.trace
+  rw [← eq, extendsLog, LockedLog.publicHeaders, List.filterMap_append, List.map_append] at unique
+  rw [extendsLog, List.mem_append]
+  rintro (earlier | appended)
+  · exact r.absent (by simp [hit]) earlier
+  · exact (List.nodup_append.mp unique).2.2 _ used _
+      (List.mem_map.mpr ⟨_, saved_header r appended, bound_slot r.bound⟩) rfl
+
+-- Proof-only projection of the account's current id. The trace supplies
+-- the matching old id. A change for a different handle has no effect.
+private noncomputable def advance (tag : Digest) (key : Option Digest) (ch : Roll.Change) : Option Digest :=
+  if ch.handle = tag ∧ key = some ch.oldId then some ch.newId else key
+
+private theorem keyAtEnd {mode c styles} {t : DefinitionTimeline.Result mode}
+    {table final : Audit.Accounts c styles} {pos ids rows items changes receipts}
+    (trace : AmendedScan.Trace t table pos ids rows items changes final receipts) (tag : Digest) :
+    (final[tag.val]?).map (·.current.id) =
+      changes.foldl (advance tag) ((table[tag.val]?).map (·.current.id)) := by
+  induction trace with
+  | done => rfl
+  | amend _ _ _ ih | skip _ _ _ _ _ ih => exact ih
+  | @ballot _ _ _ _ _ _ _ _ _ _ _ h _ _ _ _ u _ _ ih =>
+    by_cases same : tag = h.handle
+    · rw [ih, same, u.changed, u.found, Option.map_some, Option.map_some, u.checked.2.2.1]
+    · rw [ih, u.unchanged _ (fun eq => same (Subtype.ext eq))]
+  | @replace _ _ _ _ _ _ ch _ _ _ _ _ _ _ _ u _ ih =>
+    rw [ih, List.foldl_cons, advance]
+    by_cases same : tag = ch.handle
+    · have step : ch.oldId = u.old.current.id ∧ u.next.current.id = ch.newId := by
+        have chain := u.checked.2.1
+        generalize u.next.current = next at chain ⊢
+        cases chain with
+        | step valid tail => cases tail; exact ⟨valid.replaces.2, rfl⟩
+      rw [same, u.changed, u.found, Option.map_some, Option.map_some, step.1,
+        step.2, ite_eq_left ⟨rfl,rfl⟩]
+    · rw [u.unchanged _ (fun eq => same (Subtype.ext eq)), ite_eq_right (fun h => same h.1.symm)]
+
+private theorem splitChanges {mode c styles} {t : DefinitionTimeline.Result mode}
+    {table final : Audit.Accounts c styles} {pos ids rows items changes receipts}
+    (trace : AmendedScan.Trace t table pos ids rows items changes final receipts) (n : Nat) :
+    (∀ ch ∈ changes, pos ≤ ch.position.toNat) ∧
+      ∃ later, changes = (changes.filter fun ch => ch.position.toNat < n) ++ later ∧
+        ∀ ch ∈ later, n ≤ ch.position.toNat := by
+  induction trace with
+  | done => exact ⟨by simp, [], by simp⟩
+  | ballot _ _ _ _ _ ih | amend _ _ _ ih | skip _ _ _ _ _ ih =>
+    exact ⟨fun ch mem => Nat.le_of_succ_le (ih.1 ch mem), ih.2⟩
+  | @replace _ i _ _ _ _ ch rest _ _ _ _ _ _ _ u _ ih =>
+    have bound : ∀ a ∈ ch :: rest, i ≤ a.position.toNat := by
+      intro a mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact Nat.le_of_eq u.checked.1.symm
+      · exact Nat.le_of_succ_le (ih.1 a mem)
+    refine ⟨bound, ?_⟩
+    by_cases early : ch.position.toNat < n
+    · obtain ⟨later, eq, ordered⟩ := ih.2
+      exact ⟨later, by simpa [early] using congrArg (List.cons ch) eq, ordered⟩
+    · have after : ∀ a ∈ ch :: rest, n ≤ a.position.toNat :=
+        fun a mem => Nat.le_trans (by have := u.checked.1; omega) (bound a mem)
+      refine ⟨ch :: rest, ?_, after⟩
+      rw [List.filter_eq_nil_iff.mpr (by simpa using after), List.nil_append]
+
+private theorem departure {tag key : Digest} {changes : List Roll.Change}
+    (diff : changes.foldl (advance tag) (some key) ≠ some key) :
+    ∃ ch ∈ changes, ch.handle = tag ∧ ch.oldId = key ∧ ch.newId ≠ key := by
+  induction changes with
+  | nil => exact False.elim (diff rfl)
+  | cons ch rest ih =>
+    by_cases same : advance tag (some key) ch = some key
+    · rw [List.foldl_cons, same] at diff
+      obtain ⟨a, mem, h⟩ := ih diff
+      exact ⟨a, .tail _ mem, h⟩
+    · unfold advance at same
+      split at same
+      · rename_i step
+        exact ⟨ch, .head _, step.1, (Option.some.inj step.2).symm, fun eq => same (congrArg some eq)⟩
+      · exact False.elim (same rfl)
+
+/-- The signed change list actually contains a transition away from the
+    credential that authorized the saved ballot, at or after its slot.
+    The same id could be issued again in a later checkpoint. -/
+theorem Checked.changed_after (r : Checked pin code x s) (hit : resolve r = .changed) :
+    ∃ ch ∈ r.audit.changes, s.position ≤ ch.position.toNat ∧ ch.handle = r.header.handle ∧
+      ch.oldId = r.header.credentialId ∧ ch.newId ≠ r.header.credentialId := by
+  obtain ⟨_, _, account, current, diff⟩ := r.changed_iff.mp hit
+  obtain ⟨_, _, _, _, prior, old, found, credential, _⟩ := r.eligible
+  have earlier := keyAtEnd prior r.header.handle
+  have now := keyAtEnd r.audit.trace r.header.handle
+  obtain ⟨_, later, eq, ordered⟩ := splitChanges r.audit.trace s.position
+  rw [found, Option.map_some, ← credential] at earlier
+  rw [current, Option.map_some, eq, List.foldl_append, ← earlier] at now
+  obtain ⟨ch, mem, h⟩ := departure (tag := r.header.handle) (key := r.header.credentialId)
+    (changes := later) (by rw [← now]; exact fun eq => diff (Option.some.inj eq))
+  exact ⟨ch, by rw [eq]; exact List.mem_append_right _ mem, ordered ch mem, h⟩
+
+/-- The ordinary admission verifier cannot authorize these exact bytes
+    against this checkpoint. No claim is made about a later reissue. -/
+theorem Checked.changed_ineligible (r : Checked pin code x s) (hit : resolve r = .changed) :
+    ¬ Nonempty (Submission.Candidate r.audit s.ballot) := by
+  rintro ⟨candidate⟩
+  obtain ⟨_, _, account, current, diff⟩ := r.changed_iff.mp hit
+  obtain ⟨_,_,_,limit,body,_⟩ := BallotHeader.bind_ok r.bound
+  obtain ⟨_,_,_,_,other,_⟩ := BallotHeader.bind_ok candidate.update.checked.1
+  have same : r.header = candidate.header :=
+    BallotHeader.codec.encode_injective
+      (by rw [← body]; exact Nat.lt_of_le_of_lt limit (by decide)) (body.symm.trans other)
+  rw [same, candidate.update.found] at current
+  cases Option.some.inj current
+  apply diff
+  rw [same]
+  exact candidate.transition.2.1.symm
+
 def maxBytes : Nat := 72 + SubmissionWire.maxBytes + DefinitionWire.maxBytes
 
 /-- u32 size, root, tracker, framed SVB1, then the complete SVA1 remainder.
@@ -285,7 +534,8 @@ def report (r : Checked pin code x s) : String :=
     | .pending => "pending"
     | .exact => "exact"
     | .occupied => "occupied"
-  (Json.mkObj [("status",toJson status), ("position",toJson s.position),
+  (Json.mkObj [("status",toJson status), ("resolution",toJson (resolve r).name),
+    ("position",toJson s.position),
     ("revision",toJson r.header.revision.toNat), ("size",toJson checkpoint.size),
     ("root",toJson (Hash.Sha256.Hex.encode checkpoint.root))]).compress
 

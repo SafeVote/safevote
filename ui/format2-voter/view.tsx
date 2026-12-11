@@ -34,6 +34,7 @@ const { t } = createI18n(
       "phase.review": "Check your answer",
       "phase.sign": "Sign and submit",
       "phase.retry": "Recording unconfirmed",
+      "phase.conflict": "Your saved ballot needs review",
       "phase.recorded": "Ballot recorded",
       "phase.mismatch": "We couldn’t verify this assignment",
       "phase.error": "We couldn’t finish this step",
@@ -79,6 +80,16 @@ const { t } = createI18n(
       "check.unavailable":
         "We couldn’t finish this check. Keep this page open and try again. If it keeps happening, contact the organizer.",
       stay: "To come back later, keep this browser’s site data and reopen the same assignment with its code.",
+      "conflict.seen":
+        "Your tracker appears in the record, but the signed entry at the expected position doesn’t match your saved ballot.",
+      "conflict.changed":
+        "The election record now lists a different voting credential for you. Your saved ballot was signed with an earlier credential.",
+      "conflict.displaced":
+        "A different ballot has already used your ballot number. Your saved ballot can never be accepted in this record, even as new entries are added.",
+      conflictHelp:
+        "Contact the organizer and tell them what this screen says. Don’t send your private files.",
+      conflictKeep: "Keep this browser’s site data. Clearing it can erase your saved ballot.",
+      conflictClose: "Close and keep my saved ballot",
       recorded:
         "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
       tracker: "Your ballot tracker",
@@ -376,6 +387,20 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
                 {t("retry")}
               </Button>
             </Match>
+            <Match when={phase() === "conflict"}>
+              <Show when={props.state.conflict}>
+                {(reason) => (
+                  <output data-testid={`conflict-${reason()}`}>
+                    {t(`conflict.${reason()}` as const)}
+                  </output>
+                )}
+              </Show>
+              <p>{t("conflictHelp")}</p>
+              <p class="voter-warning">{t("conflictKeep")}</p>
+              <Button data-testid="reset" onClick={() => props.actions.reset()}>
+                {t("conflictClose")}
+              </Button>
+            </Match>
             <Match when={phase() === "recorded"}>
               <p>{t("recorded")}</p>
               <div class="voter-answer">
@@ -394,7 +419,14 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <p role="alert">{t("error")}</p>
             </Match>
           </Switch>
-          <Show when={phase() !== "start" && phase() !== "busy" && phase() !== "retry"}>
+          <Show
+            when={
+              phase() !== "start" &&
+              phase() !== "busy" &&
+              phase() !== "retry" &&
+              phase() !== "conflict"
+            }
+          >
             <Button
               data-testid="reset"
               variant={phase() === "error" || phase() === "mismatch" ? "outline" : "link"}

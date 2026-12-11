@@ -88,6 +88,15 @@ export const DifferentEntry: Story = {
 export const RecordUnavailable: Story = {
   args: sample({ ...initial, phase: "retry", recordingCheck: "unavailable", outsideWindow: true }),
 };
+export const TrackerSeen: Story = {
+  args: sample({ ...initial, phase: "conflict", conflict: "seen" }),
+};
+export const CredentialChanged: Story = {
+  args: sample({ ...initial, phase: "conflict", conflict: "changed" }),
+};
+export const BallotNumberUsed: Story = {
+  args: sample({ ...initial, phase: "conflict", conflict: "displaced" }),
+};
 export const Recorded: Story = {
   args: sample({ ...initial, phase: "recorded", tracker: "7dfac42b".repeat(8) }),
 };

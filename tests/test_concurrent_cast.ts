@@ -1,5 +1,6 @@
-// Two separate voter profiles review the same opening. A second voter
-// records while the first voter's signature is still on the signing device.
+// Two browser profiles review the same opening. One casts while the other
+// still holds a signature. Use fresh elections for distinct voters and for
+// two different choices signed by one voter at the same revision.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -22,11 +23,37 @@ function upload(page: Page, id: string, buffer: Buffer) {
     .setInputFiles({ name: id + ".bin", mimeType: "application/octet-stream", buffer });
 }
 
+// Compare the encrypted row across resets without exporting it from the page.
+async function savedDigest(page: Page) {
+  return page.evaluate(async () => {
+    const encrypted = await new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+      const request = indexedDB.open("safevote.format2.retry");
+      request.addEventListener("error", () => reject(Error("retry store unavailable")));
+      request.addEventListener("success", () => {
+        const db = request.result;
+        const read = db.transaction("pending", "readonly").objectStore("pending").getAll();
+        db.close();
+        read.addEventListener("error", () => reject(Error("cannot read retry store")));
+        read.addEventListener("success", () => {
+          const bytes: unknown = read.result[0];
+          if (read.result.length !== 1 || !(bytes instanceof Uint8Array))
+            reject(Error("expected one encrypted retry"));
+          else resolve(new Uint8Array(bytes));
+        });
+      });
+    });
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encrypted)));
+  });
+}
+
+type Device = "primary" | "second";
+
 async function race(
   origin: string,
   election: PublicElection,
   roll: TestRoll,
   voter: ElectionService["voter"],
+  winnerDevice: Device,
 ) {
   const { pins, history } = election;
   const opening = await voter.head();
@@ -39,9 +66,13 @@ async function race(
       const path = new URL(request.url()).pathname;
       if (path.startsWith("/api/")) calls.push(path);
     });
-    async function prepare(page: Page, device: "primary" | "second", choice: "yes" | "no") {
+    function assignment(device: Device) {
       const { handle, credential } = election[device];
-      const bytes = privateAssignment(pins, handle, { history, credential });
+      return privateAssignment(pins, handle, { history, credential });
+    }
+    const primary = assignment("primary");
+    async function prepare(page: Page, device: Device, choice: "yes" | "no") {
+      const bytes = device === "primary" ? primary : assignment(device);
       const code = createHash("sha256").update(bytes).digest("hex");
       async function open() {
         await page.getByTestId("assignment-code").fill(code);
@@ -60,7 +91,7 @@ async function race(
       return { open, submit: () => upload(page, "signature", signature) };
     }
     const delayed = await prepare(first, "primary", "yes");
-    const winner = await prepare(second, "second", "no");
+    const winner = await prepare(second, winnerDevice, "no");
     await winner.submit();
     await second.getByTestId("receipt").waitFor();
     const recorded = await voter.head();
@@ -83,10 +114,19 @@ async function race(
       ]);
       assert.equal(request.method(), "POST");
       assert(request.postData() === JSON.stringify(pins), "check must send only the public pins");
-      await first
-        .locator('main[data-phase="retry"] output')
-        .filter({ hasText: "A different entry appears" })
-        .waitFor();
+      if (winnerDevice === "primary") {
+        const conflict = first.locator('main[data-phase="conflict"]');
+        await conflict.locator('output[data-testid="conflict-displaced"]').waitFor();
+        assert.equal(await first.getByTestId("retry").count(), 0);
+        assert.equal(await first.getByTestId("check-recording").count(), 0);
+        assert.equal(await first.getByRole("button").count(), 1);
+        assert(await first.getByTestId("reset").isVisible());
+      } else {
+        await first
+          .locator('main[data-phase="retry"] output')
+          .filter({ hasText: "A different entry appears" })
+          .waitFor();
+      }
       for (const id of [
         "prepare",
         "request",
@@ -100,48 +140,58 @@ async function race(
     }
 
     const saved = await stale(delayed.submit);
+    const encrypted = await savedDigest(first);
     await checkOccupied();
+    assert.deepEqual(await savedDigest(first), encrypted);
     assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head"]);
     // A new session must recover the encrypted original without starting
-    // over at the now-current head. Check it again before explicit retry.
+    // over at the now-current head. Only the unresolved case can retry.
+    if (winnerDevice === "primary") await first.getByTestId("reset").click();
     await first.reload();
     await delayed.open();
     await first.getByTestId("retry").waitFor();
     await checkOccupied();
-    const replay = await stale(() => first.getByTestId("retry").click());
-    assert(replay === saved, "retry changed the signed submission or expected head");
-    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+    assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head"]);
+    if (winnerDevice === "second") {
+      const replay = await stale(() => first.getByTestId("retry").click());
+      assert(replay === saved, "retry changed the signed submission or expected head");
+      assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+    }
+    assert.deepEqual(await savedDigest(first), encrypted);
+    assert(await second.getByTestId("receipt").isVisible());
     assert.deepEqual(await voter.head(), recorded);
   } finally {
     await browser.close();
   }
 }
 
-const proposal = freshTestProposal();
-const authorities = createTestAuthorities();
-const roll = await openTestRoll(proposal, authorities);
-const dir = mkdtempSync(join(tmpdir(), "sv-concurrent-cast-"));
-try {
-  const election = await provisionTestElection(roll.keys, authorities, proposal);
-  const { pins, operators } = election;
-  await roll.bind(pins.election);
-  const store = await openRecordingStore(join(dir, "recording.sqlite"), pins, election.history);
+for (const winnerDevice of ["second", "primary"] as const) {
+  const proposal = freshTestProposal();
+  const authorities = createTestAuthorities();
+  const roll = await openTestRoll(proposal, authorities);
+  const dir = mkdtempSync(join(tmpdir(), "sv-concurrent-cast-"));
   try {
-    const { voter } = electionService(store, async (note) => operators.witness(note));
-    const site = await startVoterServer({ pins, voter, assets: voterAssets() });
+    const election = await provisionTestElection(roll.keys, authorities, proposal);
+    const { pins, operators } = election;
+    await roll.bind(pins.election);
+    const store = await openRecordingStore(join(dir, "recording.sqlite"), pins, election.history);
     try {
-      await race(site.origin, election, roll, voter);
+      const { voter } = electionService(store, async (note) => operators.witness(note));
+      const site = await startVoterServer({ pins, voter, assets: voterAssets() });
+      try {
+        await race(site.origin, election, roll, voter, winnerDevice);
+      } finally {
+        await site.close();
+      }
     } finally {
-      await site.close();
+      store.close();
     }
   } finally {
-    store.close();
+    await roll.close();
+    rmSync(dir, { recursive: true, force: true });
   }
-} finally {
-  await roll.close();
-  rmSync(dir, { recursive: true, force: true });
 }
 console.log(
   chosenEngine() +
-    " verified an occupied first ballot position and retried only the original signed bytes after reload.",
+    " retained both interrupted ballots after reload and offered no retry for a displaced revision.",
 );
