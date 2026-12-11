@@ -20,6 +20,8 @@ All numbers are unsigned 32-bit big-endian words. Each frame starts with one wor
 
 The [Lean reader](../../SafeVote/Format2/OpeningReport.lean) checks the admission snapshot against both pins. It derives the roster, ceremony keys and statement positions from that snapshot. The [scan](../../SafeVote/Format2/OpeningEvidence.lean) pairs each statement with its entry, checks the signatures and checks the proofs or covered prefix. It refuses missing or extra bodies, duplicate entries and trailing bytes. Reaching the guardian threshold never stops the scan.
 
+[Lean proves](../../SafeVote/Format2/OpeningExact.lean) that any nonempty suffix on an accepted packet forces refusal under the same mode and pins, even below quorum. The [CLI test](../../tests/test_report_suffix.ts) repeats an entire readiness frame with the declared count unchanged. The binary reply gives `invalid-wire` up to 16 MiB and `limits.exceeded` above it.
+
 ## Reading the result
 
 A successful response is a UTF-8 JSON object. A refusal is `refuse <code>`. The CLI adds a final newline and exits with status 1 on refusal.

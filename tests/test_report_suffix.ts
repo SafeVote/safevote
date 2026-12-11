@@ -8,12 +8,19 @@ import { closedAmendedFixture } from "./closed-amended-fixture.ts";
 import { definitionFixture } from "./definition-fixture.ts";
 import { fieldsOf, parse } from "./helpers.ts";
 import { tallyFixture } from "./tally-fixture.ts";
+import { openingFixture } from "./opening-fixture.ts";
+
+function openingPacket() {
+  const { pin, code, partial } = openingFixture();
+  return { pin: pin.toString("hex"), election: code.toString("hex"), valid: partial };
+}
 
 const cap = 16 << 20;
 const prefixBudget = 4 << 20;
 for (const [magic, command, fixture, expectedSize] of [
   ["SVD1", "verify-definition", definitionFixture, 10],
   ["SVA1", "verify-admissions", amendedFixture, 13],
+  ["SVO1", "verify-opening", openingPacket, 8],
   ["SVC1", "verify-amended-canvass", closedAmendedFixture, 16],
   ["SVT1", "verify-tally", tallyFixture, 14],
   ["SVX1", "verify-amended-tally", amendedTallyFixture, 17],
@@ -43,6 +50,14 @@ for (const [magic, command, fixture, expectedSize] of [
     assert.equal(run(extended.subarray(0, length), 1), "refuse invalid-wire\n", magic);
   assert.equal(run(extended, 1), "refuse limits.exceeded\n", magic);
 
+  if (magic === "SVO1") {
+    // The single readiness body is complete, but the count is still one.
+    assert.equal(valid.readUInt32BE(4), 1);
+    const body = valid.subarray(12 + valid.readUInt32BE(8));
+    assert.equal(body.readUInt32BE(0), body.length - 4);
+    assert.equal(run(Buffer.concat([valid, body]), 1), "refuse invalid-wire\n");
+  }
+
   if (magic === "SVT1") {
     // The 4 MiB budget charges declared prefix payloads, never trailing
     // bytes. At the very same 16 MiB size, change just the roll head's
@@ -55,5 +70,5 @@ for (const [magic, command, fixture, expectedSize] of [
   }
 }
 console.log(
-  "Verified five signed reports, trailing bytes, the 16 MiB limit and SVT1 prefix budget.",
+  "Verified six signed reports, trailing bytes, the 16 MiB limit and SVT1 prefix budget.",
 );

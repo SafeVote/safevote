@@ -45,6 +45,7 @@ import SafeVote.Format2.SubmissionExact
 import SafeVote.Format2.AdmissionExact
 import SafeVote.Format2.AmendedCanvassExact
 import SafeVote.Format2.TallyExact
+import SafeVote.Format2.OpeningExact
 import SafeVote.Format2.DefinitionWireExact
 import SafeVote.Format2.RecordedResponse
 import SafeVote.Format2.ReviewContinuity
