@@ -1,4 +1,4 @@
-import SafeVote.Reconcile.ChannelInventory
+import SafeVote.Reconcile.PrivateEvidence
 import SafeVote.Format2.TallyReport
 
 /-! Test the private inventory against a signed, closed rehearsal.
@@ -29,10 +29,69 @@ private def nonremote (election person : String) (ch : Channel) (serial : Nat) :
   ⟨⟨election, name ++ "-" ++ toString serial, person, "ward", "west", ch,
     name ++ "-grant", 10, serial, 10 + serial⟩, [⟨Profile.g,mark⟩,⟨Profile.g,1⟩]⟩
 
-private def witness (ch : Channel) (line : String) : IO ChannelInventory.Witness := do
+private def certificate (line : String) : IO (PrivateEvidence.Pin × Profile.Bytes) := do
   let [key,hash,signature] := line.splitOn " " | throw (IO.userError "invalid source")
   let some sig := Hash.Sha256.Hex.decode? signature | throw (IO.userError "invalid signature")
-  return ⟨ch,(← digest key).val,(← digest hash).val,sig⟩
+  return (⟨(← digest key).val,(← digest hash).val⟩,sig)
+
+private def witness (ch : Channel) (line : String) : IO ChannelInventory.Witness := do
+  let (p,sig) ← certificate line
+  return ⟨ch,p.publicKey,p.finalDigest,sig⟩
+
+private def authorities {caps : Definition.Caps} {pin code : Digest} {raw : Profile.Bytes}
+    {d : Definition.Checked caps .test pin raw} {x : Lifecycle.Input}
+    (v : Lifecycle.Checked d code x) (anchor : WitnessedSelection.Head)
+    (offices : List ChannelInventory.Witness) (s : Snapshot) (c : Claim) : IO Unit := do
+  let lines ← IO.FS.lines "tests/fixtures/private-evidence.txt"
+  let [(roll,r),(grants,g),(receipts,t),(swapped,sw),(overlap,ov)] ← lines.toList.mapM certificate
+    | throw (IO.userError "expected five independently signed private books")
+  let pins : PrivateEvidence.Books PrivateEvidence.Pin := ⟨roll,grants,receipts⟩
+  let signatures : PrivateEvidence.Books Profile.Bytes := ⟨r,g,t⟩
+  let run := PrivateEvidence.verify v anchor offices
+  let _ ← checked (run pins signatures s c)
+  let old :: latest :: rest := s.submissions | throw (IO.userError "missing admissions")
+  let a :: b :: gs := s.plan.grants | throw (IO.userError "missing grants")
+  -- Substitute a person consistently in every private association, including
+  -- reviews. The committed roll still identifies the enrolled synthetic voter.
+  let changedPlan := {s.plan with
+    roll := s.plan.roll.map (fun e => {e with person := "different"}),
+    grants := s.plan.grants.map (fun e => {e with person := "different"})}
+  let changed := {s with
+    plan := changedPlan,
+    submissions := s.submissions.map (fun e => {e with row := {e.row with person := "different"}}),
+    reviews := s.reviews.map (fun e => {e with person := "different"})}
+  let _ ← checked (Selection.verify changed {c with inventory := changed})
+  refuse (run pins signatures changed {c with inventory := changed}) "unwitnessed-roll"
+  let relinked := {s with plan := {s.plan with grants := {a with person := "different"} :: b :: gs}}
+  refuse (run pins signatures relinked {c with inventory := relinked}) "unwitnessed-grants"
+  -- Changing only an acceptance time within its grant leaves the ordinary
+  -- result intact. The independent receipt book detects the changed time.
+  let retimed := {s with submissions := {old with row := {old.row with received := 12}} :: latest :: rest}
+  let _ ← checked (ChannelInventory.verify v anchor offices retimed {c with inventory := retimed})
+  refuse (run pins signatures retimed {c with inventory := retimed}) "unwitnessed-receipts"
+  -- Both remote signatures still verify, yet exchanging the grants' intervals
+  -- AND recorded times makes the superseded ciphertext become the winner.
+  let flippedPlan := {s.plan with grants :=
+      {a with since := 15, untilTime := 20} :: {b with since := 10, untilTime := 15} :: gs}
+  let flipped := {s with
+    plan := flippedPlan,
+    submissions := {old with row := {old.row with epoch := 15, received := 16}} ::
+      {latest with row := {latest.row with epoch := 10, received := 11}} :: rest}
+  let falseClaim : Claim := ⟨flipped,[old.row.id],old.vector⟩
+  let _ ← checked (ChannelInventory.verify v anchor offices flipped falseClaim)
+  refuse (run pins signatures flipped falseClaim) "unwitnessed-grants"
+  -- Even a matching issuer signature for the alternate intervals cannot
+  -- override the actual receipt custodian's original acceptance times.
+  refuse (run {pins with grants := swapped} {signatures with grants := sw} flipped falseClaim)
+    "unwitnessed-receipts"
+  let conflict := {s with plan := {s.plan with grants := {a with untilTime := 16} :: b :: gs}}
+  refuse (run {pins with grants := overlap} {signatures with grants := ov} conflict {c with inventory := conflict})
+    "overlapping-credential"
+  refuse (run {pins with grants := roll} signatures s c) "reused-authority-key"
+  refuse (run pins {signatures with receipts := r} s c) "unwitnessed-receipts"
+  refuse (run pins {signatures with roll := t} s c) "unwitnessed-roll"
+  refuse (run pins {signatures with grants := r} s c) "unwitnessed-grants"
+  IO.println "Private roll, interval and receipt evidence detected a changed winner and conflicting grants."
 
 private def cross {caps : Definition.Caps} {pin code : Digest} {raw : Profile.Bytes}
     {d : Definition.Checked caps .test pin raw} {x : Lifecycle.Input}
@@ -66,6 +125,7 @@ private def cross {caps : Definition.Caps} {pin code : Digest} {raw : Profile.By
     let run := ChannelInventory.verify view anchor
     let _ ← checked (run sources s c)
     if i == 0 then
+      authorities view anchor sources s c
       let [old, latest] := remote.submissions | throw (IO.userError "missing remote fixture")
       let [mailOld, mailNew, inPerson, backup, hold] := officeRows
         | throw (IO.userError "missing office fixture")

@@ -14,7 +14,7 @@ def offices : List Channel := [.mail, .inPerson, .backup, .provisional]
 def rows (s : Snapshot) (channel : Channel) : List Submission :=
   s.submissions.filter fun a => a.row.channel == channel
 
-private def channelLabel : Channel → String
+def channelLabel : Channel → String
   | .remote => "remote"
   | .mail => "mail"
   | .inPerson => "in-person"
