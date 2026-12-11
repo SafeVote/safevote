@@ -4,6 +4,12 @@ When SafeVote verifies your exact signed ballot at the expected position in the 
 
 Lost your connection after submitting? [Check the record without resending your ballot](#if-you-lose-your-connection).
 
+## Choose a language
+
+Use **English** or **Español** at the top of the voter page. You can switch languages while voting, signing or checking a saved ballot. The page keeps your progress and starts in English when you reload. The election title, question and answer choices keep their original wording so you can check exactly what the election published.
+
+Selecciona **Español** en la parte superior para ver las instrucciones en español. Puedes cambiar de idioma sin perder lo que llevas hecho. El título de la elección, la pregunta y las opciones conservan el texto original. Si no entiendes la pregunta o las opciones, pide ayuda a quien organiza la elección antes de firmar.
+
 ## From assignment to receipt
 
 Ask the organizer for the voter site address and your [private assignment file](../../scripts/dev/assignment.ts). Get the assignment code separately through a trusted channel. Keep both private and save them for retries.

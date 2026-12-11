@@ -15,7 +15,8 @@ import { Panel } from "../components/card.tsx";
 import { Choice } from "../components/choice.tsx";
 import { Input } from "../components/input.tsx";
 import { Masthead } from "../components/masthead.tsx";
-import { createI18n } from "../i18n/index.ts";
+import { LanguageSwitch } from "../components/language-switch.tsx";
+import { voterCatalogues, type VoterMessages } from "../i18n/voter.ts";
 import type { Actions, State } from "./session.ts";
 
 export type VoterActions = Omit<Actions, "admission" | "disputedHistory"> & {
@@ -23,126 +24,10 @@ export type VoterActions = Omit<Actions, "admission" | "disputedHistory"> & {
   saveAdmission(): number | undefined;
 };
 
-// Keep locale selection independent of the browser's stored preferences.
-const { t } = createI18n(
-  {
-    en: {
-      brand: "SafeVote",
-      badge: "Test only",
-      "phase.start": "Open your test ballot",
-      "phase.busy": "Working on your ballot…",
-      "phase.choose": "Mark your ballot",
-      "phase.review": "Check your answer",
-      "phase.sign": "Sign and submit",
-      "phase.retry": "Recording unconfirmed",
-      "phase.conflict": "Your saved ballot needs review",
-      "phase.recorded": "Ballot recorded",
-      "phase.mismatch": "We couldn’t verify this assignment",
-      "phase.error": "We couldn’t finish this step",
-      start:
-        "Paste the code you received from the organizer through a separate, trusted channel. Then choose your private assignment file.",
-      code: "Assignment code (SHA-256)",
-      codeHelp: "Use exactly 64 characters, only digits 0–9 and lowercase letters a–f.",
-      mismatch:
-        "The code is missing or doesn’t match the file. Paste all 64 characters and choose the original file again. If that fails, contact the organizer.",
-      again: "Try again",
-      assignment: "Open assignment file",
-      private: "Keep this file private. Never select a signing key here.",
-      warning: "Practice only. This election uses public test secrets. Your vote is not private.",
-      choose: "Select one answer or choose “Leave blank”.",
-      blank: "Leave blank",
-      review: "Review answer",
-      answer: "Your answer",
-      edit: "Change answer",
-      prepare: "Seal ballot for signing",
-      before:
-        "Check the question and your answer. Sealing prepares a file for your signing device. Your ballot hasn’t been sent yet.",
-      visible:
-        "Keep this page visible while you sign. Switching tabs or hiding the page can clear your ballot.",
-      requestStep: "1. Sign on your other device",
-      handoff:
-        "Take the request file to your separate test signer. Sign it there, then bring the signature file back here.",
-      request: "Download signing request",
-      digest: "Compare this SHA-256 digest with the signer before approving",
-      signatureStep: "2. Submit your signed ballot",
-      submits:
-        "Choosing the signature file immediately sends your ballot. Keep your private key on the signing device.",
-      signature: "Choose signature file and submit",
-      waiting: "Keep this page open and visible while SafeVote checks your ballot.",
-      retry: "Retry the same ballot",
-      checkRecording: "Check the record",
-      outsideWindow:
-        "The voting service says it’s outside voting hours. Check the schedule with your organizer.",
-      uncertain: "Your ballot may have arrived. Check the signed record without sending it again.",
-      "check.pending":
-        "The record we checked ends just before your ballot’s expected position. You can retry the same signed ballot.",
-      "check.occupied":
-        "A different entry appears where your ballot was expected. Keep your saved ballot and contact the organizer for help.",
-      "check.unavailable":
-        "We couldn’t finish this check. Keep this page open and try again. If it keeps happening, contact the organizer.",
-      stay: "To come back later, keep this browser’s site data and reopen the same assignment with its code.",
-      "compare-history": "Compare another record (optional)",
-      compareHelp:
-        "Choose a witnessed voting history (.sva) you obtained separately. This comparison runs on your device and sends nothing.",
-      compareUnavailable: "We couldn’t compare that file. Check the file and try again.",
-      compareKept: "The previous comparison is still shown.",
-      compareFirst: "From the voting service",
-      compareSecond: "From your file",
-      checkpointOptions: "Identify these records for a private review",
-      checkpointHelp:
-        "Save just the size and root of each record. The first is from the voting service and the second is from your file. A reviewer can use these references to locate the records.",
-      checkpointPrivacy:
-        "Keep the file private. The references may reveal when you voted. The file stays in Downloads after you clear this screen.",
-      checkpointSave: "Save checkpoint references",
-      forkOptions: "Keep both records",
-      forkKeep:
-        "Save the voting service’s record before closing this page. Keep it with the file you chose and note where each came from.",
-      forkPrivacy:
-        "Keep these files private. They contain voting records and may identify your ballot.",
-      forkSave: "Save the first record",
-      "original.pending": "This record ends just before your ballot’s expected position.",
-      "original.occupied": "A different entry appears where your ballot was expected.",
-      "conflict.exact":
-        "Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
-      "conflict.unresolved": "This record doesn’t confirm what happened to your saved ballot.",
-      "compared.same": "Both records have the same entries.",
-      "compared.first-shorter": "The second record adds entries after the end of the first.",
-      "compared.second-shorter": "The first record adds entries after the end of the second.",
-      "compared.fork": "The signed records disagree.",
-      difference: "First difference at position",
-      compareLimits: "Check where each record came from and when it was issued.",
-      zeroBased: "Positions start at zero.",
-      "conflict.seen":
-        "Your tracker appears in the record, but the signed entry at the expected position doesn’t match your saved ballot.",
-      "conflict.changed":
-        "This record lists a different voting credential for you. Your saved ballot was signed with an earlier credential.",
-      "conflict.displaced":
-        "In this record, a different ballot has already used your ballot number. Your saved ballot can never be accepted as this record grows.",
-      conflictHelp:
-        "Contact the organizer and tell them what this screen says. Don’t send your private files.",
-      conflictKeep: "Keep this browser’s site data. Clearing it can erase your saved ballot.",
-      conflictClose: "Close and keep my saved ballot",
-      recorded:
-        "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
-      tracker: "Your ballot tracker",
-      save: "Keep this receipt private. Use it with the offline checker after the results are available.",
-      download: "Save receipt",
-      evidence: "Keep evidence for a dispute",
-      evidenceHelp:
-        "If your ballot is missing, a reviewer can compare this witnessed copy with the final record. Saving it also shows your ballot’s position on this screen.",
-      evidencePrivacy:
-        "Keeping this copy may link you to your ballot. The public test keys can reveal your choice. The file stays in Downloads after you clear this screen.",
-      evidenceSave: "Save witnessed record",
-      evidencePosition: "Your ballot’s position in the record",
-      evidenceKeep: "Keep this number with the file and your receipt. Positions start at zero.",
-      error:
-        "Recording hasn’t been confirmed. Check your files and ask the organizer for help if you already submitted a ballot.",
-      reset: "Start over",
-      done: "Finish and clear this screen",
-    },
-  },
-  { locale: "en" },
-);
+type Localized = { messages: VoterMessages };
+function translator(props: Localized): VoterMessages["t"] {
+  return (key, ...args) => props.messages.t(key, ...args);
+}
 
 function BallotIllustration(): JSX.Element {
   return (
@@ -163,12 +48,15 @@ function BallotIllustration(): JSX.Element {
   );
 }
 
-function Pick(props: {
-  id: "assignment" | "signature" | "compare-history";
-  hint: string;
-  invalid?: boolean;
-  choose: (file: File) => void;
-}): JSX.Element {
+function Pick(
+  props: Localized & {
+    id: "assignment" | "signature" | "compare-history";
+    hint: string;
+    invalid?: boolean;
+    choose: (file: File) => void;
+  },
+): JSX.Element {
+  const t = translator(props);
   return (
     <div class="voter-file">
       <label for={props.id}>{t(props.id)}</label>
@@ -190,11 +78,13 @@ function Pick(props: {
   );
 }
 
-function HistoryPicker(props: { state: State; actions: VoterActions }): JSX.Element {
+function HistoryPicker(props: Localized & { state: State; actions: VoterActions }): JSX.Element {
+  const t = translator(props);
   const failed = () => props.state.comparison === "unavailable" || !!props.state.comparisonFailed;
   return (
     <div class="voter-file border-t border-border pt-4">
       <Pick
+        messages={props.messages}
         id="compare-history"
         hint={failed() ? "compare-error compare-help" : "compare-help"}
         invalid={failed()}
@@ -217,7 +107,8 @@ function comparisonOf(state: State) {
   return state.comparison === "unavailable" ? undefined : state.comparison;
 }
 
-function Findings(props: { state: State }): JSX.Element {
+function Findings(props: Localized & { state: State }): JSX.Element {
+  const t = translator(props);
   const comparison = () => comparisonOf(props.state);
   const first = () => {
     const check = props.state.recordingCheck;
@@ -279,7 +170,8 @@ function Findings(props: { state: State }): JSX.Element {
 }
 
 // A textarea wraps the full code and preserves pasted line breaks for validation.
-function Assignment(props: { actions: VoterActions }): JSX.Element {
+function Assignment(props: Localized & { actions: VoterActions }): JSX.Element {
+  const t = translator(props);
   let code: HTMLTextAreaElement | undefined;
   onCleanup(() => {
     if (code) code.value = "";
@@ -315,7 +207,7 @@ function Assignment(props: { actions: VoterActions }): JSX.Element {
           {t("codeHelp")}
         </p>
       </div>
-      <Pick id="assignment" hint="assignment-help" choose={open} />
+      <Pick messages={props.messages} id="assignment" hint="assignment-help" choose={open} />
       <p class="voter-note" id="assignment-help">
         {t("private")}
       </p>
@@ -323,7 +215,10 @@ function Assignment(props: { actions: VoterActions }): JSX.Element {
   );
 }
 
-function AdmissionDownload(props: { save: VoterActions["saveAdmission"] }): JSX.Element {
+function AdmissionDownload(
+  props: Localized & { save: VoterActions["saveAdmission"] },
+): JSX.Element {
+  const t = translator(props);
   const [position, setPosition] = createSignal<number>();
   return (
     <details
@@ -364,7 +259,14 @@ function AdmissionDownload(props: { save: VoterActions["saveAdmission"] }): JSX.
   );
 }
 
-export function Voter(props: { state: State; actions: VoterActions }): JSX.Element {
+export function Voter(
+  props: Localized & {
+    selectLanguage: (locale: string) => void;
+    state: State;
+    actions: VoterActions;
+  },
+): JSX.Element {
+  const t = translator(props);
   const phase = createMemo(() => props.state.phase);
   const answer = () =>
     props.state.choice === null
@@ -390,7 +292,14 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
   );
   return (
     <>
-      <Masthead class="voter-width" name={t("brand")} badge={t("badge")} />
+      <Masthead class="voter-width max-sm:gap-x-2" name={t("brand")} badge={t("badge")}>
+        <LanguageSwitch
+          catalogues={voterCatalogues}
+          label={t("language")}
+          locale={props.messages.locale}
+          select={props.selectLanguage}
+        />
+      </Masthead>
       <main
         ref={(element) => {
           page = element;
@@ -403,14 +312,14 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
         </Show>
         <Show when={props.state.title && phase() !== "start" && phase() !== "error"}>
           <p class="voter-title">
-            <bdi>{props.state.title}</bdi>
+            <bdi translate="no">{props.state.title}</bdi>
           </p>
         </Show>
         <h1 tabIndex={-1}>{t(`phase.${phase()}` as const)}</h1>
         <Panel class="voter-card">
           <Switch>
             <Match keyed when={props.state.phase === "start" && props.state}>
-              <Assignment actions={props.actions} />
+              <Assignment messages={props.messages} actions={props.actions} />
             </Match>
             <Match when={phase() === "mismatch"}>
               <p role="alert">{t("mismatch")}</p>
@@ -421,7 +330,7 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
             <Match when={phase() === "choose"}>
               <fieldset aria-describedby="choose-help">
                 <legend data-testid="question">
-                  <bdi>{props.state.question}</bdi>
+                  <bdi translate="no">{props.state.question}</bdi>
                 </legend>
                 <p id="choose-help">{t("choose")}</p>
                 <div class="voter-options">
@@ -434,7 +343,7 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
                         checked={props.state.choice === option.id}
                         onChange={() => props.actions.select(option.id)}
                       >
-                        <bdi>{option.label}</bdi>
+                        <bdi translate="no">{option.label}</bdi>
                       </Choice>
                     )}
                   </For>
@@ -459,12 +368,12 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
             </Match>
             <Match when={phase() === "review"}>
               <h2>
-                <bdi>{props.state.question}</bdi>
+                <bdi translate="no">{props.state.question}</bdi>
               </h2>
               <div class="voter-answer">
                 <span>{t("answer")}</span>
                 <strong>
-                  <bdi>{answer()}</bdi>
+                  <bdi translate={props.state.choice === null ? "yes" : "no"}>{answer()}</bdi>
                 </strong>
               </div>
               <p>{t("before")}</p>
@@ -495,6 +404,7 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <h2 class="voter-next">{t("signatureStep")}</h2>
               <p id="signature-help">{t("submits")}</p>
               <Pick
+                messages={props.messages}
                 id="signature"
                 hint="signature-help"
                 choose={(file) => props.actions.sign(file)}
@@ -504,7 +414,7 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <Show when={props.state.outsideWindow}>
                 <p>{t("outsideWindow")}</p>
               </Show>
-              <output>
+              <output data-check={props.state.recordingCheck}>
                 <Show when={props.state.recordingCheck} fallback={t("uncertain")}>
                   {(result) => t(`check.${result()}` as const)}
                 </Show>
@@ -522,11 +432,15 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
                   props.state.recordingCheck === "occupied"
                 }
               >
-                <HistoryPicker state={props.state} actions={props.actions} />
+                <HistoryPicker
+                  messages={props.messages}
+                  state={props.state}
+                  actions={props.actions}
+                />
               </Show>
             </Match>
             <Match when={phase() === "conflict"}>
-              <Findings state={props.state} />
+              <Findings messages={props.messages} state={props.state} />
               <p>{t("conflictHelp")}</p>
               <p class="voter-warning">{t("conflictKeep")}</p>
               <Show when={comparisonOf(props.state)}>
@@ -572,7 +486,11 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
                 </details>
               </Show>
               <Show when={comparisonOf(props.state)?.relation !== "fork"}>
-                <HistoryPicker state={props.state} actions={props.actions} />
+                <HistoryPicker
+                  messages={props.messages}
+                  state={props.state}
+                  actions={props.actions}
+                />
               </Show>
               <Button data-testid="reset" onClick={() => props.actions.reset()}>
                 {t("conflictClose")}
@@ -590,7 +508,10 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <Button data-testid="receipt" onClick={() => props.actions.receipt()}>
                 {t("download")}
               </Button>
-              <AdmissionDownload save={() => props.actions.saveAdmission()} />
+              <AdmissionDownload
+                messages={props.messages}
+                save={() => props.actions.saveAdmission()}
+              />
             </Match>
             <Match when={phase() === "error"}>
               <p role="alert">{t("error")}</p>

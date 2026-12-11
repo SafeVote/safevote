@@ -1,0 +1,117 @@
+export const en = {
+  language: "Language",
+  languageName: "English",
+  pageTitle: "SafeVote · Test ballot",
+  brand: "SafeVote",
+  badge: "Test only",
+  "phase.start": "Open your test ballot",
+  "phase.busy": "Working on your ballot…",
+  "phase.choose": "Mark your ballot",
+  "phase.review": "Check your answer",
+  "phase.sign": "Sign and submit",
+  "phase.retry": "Recording unconfirmed",
+  "phase.conflict": "Your saved ballot needs review",
+  "phase.recorded": "Ballot recorded",
+  "phase.mismatch": "We couldn’t verify this assignment",
+  "phase.error": "We couldn’t finish this step",
+  start:
+    "Paste the code you received from the organizer through a separate, trusted channel. Then choose your private assignment file.",
+  code: "Assignment code (SHA-256)",
+  codeHelp: "Use exactly 64 characters, only digits 0–9 and lowercase letters a–f.",
+  mismatch:
+    "The code is missing or doesn’t match the file. Paste all 64 characters and choose the original file again. If that fails, contact the organizer.",
+  again: "Try again",
+  assignment: "Open assignment file",
+  private: "Keep this file private. Never select a signing key here.",
+  warning: "Practice only. This election uses public test secrets. Your vote is not private.",
+  choose: "Select one answer or choose “Leave blank”.",
+  blank: "Leave blank",
+  review: "Review answer",
+  answer: "Your answer",
+  edit: "Change answer",
+  prepare: "Seal ballot for signing",
+  before:
+    "Check the question and your answer. Sealing prepares a file for your signing device. Your ballot hasn’t been sent yet.",
+  visible:
+    "Keep this page visible while you sign. Switching tabs or hiding the page can clear your ballot.",
+  requestStep: "1. Sign on your other device",
+  handoff:
+    "Take the request file to your separate test signer. Sign it there, then bring the signature file back here.",
+  request: "Download signing request",
+  digest: "Compare this SHA-256 digest with the signer before approving",
+  signatureStep: "2. Submit your signed ballot",
+  submits:
+    "Choosing the signature file immediately sends your ballot. Keep your private key on the signing device.",
+  signature: "Choose signature file and submit",
+  waiting: "Keep this page open and visible while SafeVote checks your ballot.",
+  retry: "Retry the same ballot",
+  checkRecording: "Check the record",
+  outsideWindow:
+    "The voting service says it’s outside voting hours. Check the schedule with your organizer.",
+  uncertain: "Your ballot may have arrived. Check the signed record without sending it again.",
+  "check.pending":
+    "The record we checked ends just before your ballot’s expected position. You can retry the same signed ballot.",
+  "check.occupied":
+    "A different entry appears where your ballot was expected. Keep your saved ballot and contact the organizer for help.",
+  "check.unavailable":
+    "We couldn’t finish this check. Keep this page open and try again. If it keeps happening, contact the organizer.",
+  stay: "To come back later, keep this browser’s site data and reopen the same assignment with its code.",
+  "compare-history": "Compare another record (optional)",
+  compareHelp:
+    "Choose a witnessed voting history (.sva) you obtained separately. This comparison runs on your device and sends nothing.",
+  compareUnavailable: "We couldn’t compare that file. Check the file and try again.",
+  compareKept: "The previous comparison is still shown.",
+  compareFirst: "From the voting service",
+  compareSecond: "From your file",
+  checkpointOptions: "Identify these records for a private review",
+  checkpointHelp:
+    "Save just the size and root of each record. The first is from the voting service and the second is from your file. A reviewer can use these references to locate the records.",
+  checkpointPrivacy:
+    "Keep the file private. The references may reveal when you voted. The file stays in Downloads after you clear this screen.",
+  checkpointSave: "Save checkpoint references",
+  forkOptions: "Keep both records",
+  forkKeep:
+    "Save the voting service’s record before closing this page. Keep it with the file you chose and note where each came from.",
+  forkPrivacy:
+    "Keep these files private. They contain voting records and may identify your ballot.",
+  forkSave: "Save the first record",
+  "original.pending": "This record ends just before your ballot’s expected position.",
+  "original.occupied": "A different entry appears where your ballot was expected.",
+  "conflict.exact":
+    "Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
+  "conflict.unresolved": "This record doesn’t confirm what happened to your saved ballot.",
+  "compared.same": "Both records have the same entries.",
+  "compared.first-shorter": "The second record adds entries after the end of the first.",
+  "compared.second-shorter": "The first record adds entries after the end of the second.",
+  "compared.fork": "The signed records disagree.",
+  difference: "First difference at position",
+  compareLimits: "Check where each record came from and when it was issued.",
+  zeroBased: "Positions start at zero.",
+  "conflict.seen":
+    "Your tracker appears in the record, but the signed entry at the expected position doesn’t match your saved ballot.",
+  "conflict.changed":
+    "This record lists a different voting credential for you. Your saved ballot was signed with an earlier credential.",
+  "conflict.displaced":
+    "In this record, a different ballot has already used your ballot number. Your saved ballot can never be accepted as this record grows.",
+  conflictHelp:
+    "Contact the organizer and tell them what this screen says. Don’t send your private files.",
+  conflictKeep: "Keep this browser’s site data. Clearing it can erase your saved ballot.",
+  conflictClose: "Close and keep my saved ballot",
+  recorded:
+    "SafeVote found your ballot in the verified election record. You can check whether it counted after the results are available.",
+  tracker: "Your ballot tracker",
+  save: "Keep this receipt private. Use it with the offline checker after the results are available.",
+  download: "Save receipt",
+  evidence: "Keep evidence for a dispute",
+  evidenceHelp:
+    "If your ballot is missing, a reviewer can compare this witnessed copy with the final record. Saving it also shows your ballot’s position on this screen.",
+  evidencePrivacy:
+    "Keeping this copy may link you to your ballot. The public test keys can reveal your choice. The file stays in Downloads after you clear this screen.",
+  evidenceSave: "Save witnessed record",
+  evidencePosition: "Your ballot’s position in the record",
+  evidenceKeep: "Keep this number with the file and your receipt. Positions start at zero.",
+  error:
+    "Recording hasn’t been confirmed. Check your files and ask the organizer for help if you already submitted a ballot.",
+  reset: "Start over",
+  done: "Finish and clear this screen",
+} as const;

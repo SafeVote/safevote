@@ -1,0 +1,126 @@
+import type { en } from "../en/voter.ts";
+
+export const es: Readonly<Record<keyof typeof en, string>> = {
+  language: "Idioma",
+  languageName: "Español",
+  pageTitle: "SafeVote · Votación de prueba",
+  brand: "SafeVote",
+  badge: "Solo pruebas",
+  "phase.start": "Abre tu papeleta de prueba",
+  "phase.busy": "Procesando tu voto…",
+  "phase.choose": "Marca tu respuesta",
+  "phase.review": "Revisa tu respuesta",
+  "phase.sign": "Firma y envía tu voto",
+  "phase.retry": "No se ha confirmado el registro de tu voto",
+  "phase.conflict": "Hay que revisar tu voto guardado",
+  "phase.recorded": "Tu voto se registró",
+  "phase.mismatch": "No pudimos verificar tu asignación",
+  "phase.error": "No pudimos completar este paso",
+  start:
+    "Pega el código que te enviaron por separado a través de un canal de confianza. Después, elige tu archivo privado de asignación.",
+  code: "Código de asignación (SHA-256)",
+  codeHelp: "Usa exactamente 64 caracteres, solo dígitos (0–9) y letras minúsculas (a–f).",
+  mismatch:
+    "Falta el código o no coincide con el archivo. Pega los 64 caracteres y vuelve a elegir el archivo original. Si el problema persiste, contacta con quien organiza la elección.",
+  again: "Volver a intentarlo",
+  assignment: "Abrir archivo de asignación",
+  private: "Mantén este archivo en privado. Nunca selecciones aquí una clave de firma.",
+  warning:
+    "Solo para practicar. En este simulacro se publican las claves secretas. Tu voto no es privado.",
+  choose: "Elige una respuesta o selecciona «Dejar en blanco».",
+  blank: "Dejar en blanco",
+  review: "Revisar respuesta",
+  answer: "Tu respuesta",
+  edit: "Cambiar respuesta",
+  prepare: "Sellar el voto para firmarlo",
+  before:
+    "Revisa la pregunta y tu respuesta. Al sellar el voto se prepara un archivo para el dispositivo de firma. Tu voto aún no se ha enviado.",
+  visible:
+    "Mantén esta página visible mientras firmas. Si cambias de pestaña u ocultas la página, podrías perder el voto que estás preparando.",
+  requestStep: "1. Firma en tu otro dispositivo",
+  handoff:
+    "Lleva el archivo de solicitud al dispositivo de firma de prueba. Firma allí la solicitud y trae aquí el archivo de firma.",
+  request: "Descargar solicitud de firma",
+  digest:
+    "Antes de aprobar, compara esta huella SHA-256 con la que aparece en el dispositivo de firma",
+  signatureStep: "2. Envía tu voto firmado",
+  submits:
+    "En cuanto elijas el archivo de firma, se enviará tu voto. Conserva la clave privada en el dispositivo de firma.",
+  signature: "Elegir archivo de firma y enviar",
+  waiting: "Mantén esta página abierta y visible mientras SafeVote verifica tu voto.",
+  retry: "Reenviar el mismo voto",
+  checkRecording: "Verificar el registro",
+  outsideWindow:
+    "El servicio de votación indica que estamos fuera del horario de votación. Consulta el horario con quien organiza la elección.",
+  uncertain:
+    "Es posible que tu voto haya llegado. Verifica el registro firmado sin volver a enviar tu voto.",
+  "check.pending":
+    "El registro que verificamos termina justo antes de la posición prevista para tu voto. Puedes volver a enviar el mismo voto firmado.",
+  "check.occupied":
+    "En la posición prevista para tu voto hay otra entrada. Conserva tu voto guardado y pide ayuda a quien organiza la elección.",
+  "check.unavailable":
+    "No pudimos completar la verificación. Mantén esta página abierta y vuelve a intentarlo. Si el problema persiste, contacta con quien organiza la elección.",
+  stay: "Para volver más tarde, conserva los datos de este sitio en el navegador. Abre el mismo archivo de asignación con su código.",
+  "compare-history": "Comparar con otro registro (opcional)",
+  compareHelp:
+    "Elige un historial de votación firmado por testigos (.sva) que hayas obtenido por separado. La comparación se realiza en este dispositivo sin enviar datos.",
+  compareUnavailable: "No pudimos comparar ese archivo. Revísalo y vuelve a intentarlo.",
+  compareKept: "La comparación anterior sigue en pantalla.",
+  compareFirst: "Registro del servicio de votación",
+  compareSecond: "Registro de tu archivo",
+  checkpointOptions: "Identificar los registros para una revisión privada",
+  checkpointHelp:
+    "Guarda solo el tamaño y la raíz de cada registro. El primero procede del servicio de votación y el segundo, de tu archivo. Estas referencias permiten localizar los registros para revisarlos.",
+  checkpointPrivacy:
+    "Mantén el archivo en privado. Las referencias podrían revelar cuándo votaste. El archivo permanece en Descargas aunque borres los datos de esta pantalla.",
+  checkpointSave: "Guardar referencias de los registros",
+  forkOptions: "Conservar ambos registros",
+  forkKeep:
+    "Guarda el registro del servicio de votación antes de cerrar la página. Consérvalo junto con el archivo que elegiste y anota de dónde procede cada uno.",
+  forkPrivacy:
+    "Mantén estos archivos en privado. Contienen registros de la votación y podrían permitir identificar tu voto.",
+  forkSave: "Guardar el primer registro",
+  "original.pending": "Este registro termina justo antes de la posición prevista para tu voto.",
+  "original.occupied": "En la posición prevista para tu voto hay otra entrada.",
+  "conflict.exact":
+    "Tu voto firmado aparece en la posición prevista. Esta verificación no emite un comprobante ni indica si tu voto se contó.",
+  "conflict.unresolved": "Este registro no permite confirmar qué pasó con tu voto guardado.",
+  "compared.same": "Ambos registros contienen las mismas entradas.",
+  "compared.first-shorter":
+    "El segundo registro contiene todas las entradas del primero y añade otras al final.",
+  "compared.second-shorter":
+    "El primer registro contiene todas las entradas del segundo y añade otras al final.",
+  "compared.fork": "Los registros firmados se contradicen.",
+  difference: "Primera diferencia en la posición",
+  compareLimits: "Comprueba de dónde procede cada registro y cuándo se emitió.",
+  zeroBased: "Las posiciones empiezan en cero.",
+  "conflict.seen":
+    "Tu código de seguimiento aparece en el registro, pero la entrada firmada en la posición prevista no coincide con tu voto guardado.",
+  "conflict.changed":
+    "En este registro figura una credencial de voto distinta para ti. Tu voto guardado se firmó con una credencial anterior.",
+  "conflict.displaced":
+    "En este registro, otro voto ya usó el número de tu voto. Aunque se añadan más entradas, este registro nunca podrá aceptar tu voto guardado.",
+  conflictHelp:
+    "Contacta con quien organiza la elección y cuéntale lo que dice esta pantalla. No envíes tus archivos privados.",
+  conflictKeep:
+    "Conserva los datos de este sitio en el navegador. Si los borras, podrías perder tu voto guardado.",
+  conflictClose: "Cerrar y conservar mi voto guardado",
+  recorded:
+    "SafeVote encontró tu voto en el registro verificado de la elección. Cuando se publiquen los resultados, podrás comprobar si se contó.",
+  tracker: "Código de seguimiento de tu voto",
+  save: "Mantén el comprobante en privado. Cuando se publiquen los resultados, úsalo con el verificador sin conexión.",
+  download: "Guardar comprobante",
+  evidence: "Conservar pruebas para una reclamación",
+  evidenceHelp:
+    "Si falta tu voto, quien revise la reclamación podrá comparar esta copia firmada por testigos con el registro final. Al guardarla también verás en pantalla la posición de tu voto.",
+  evidencePrivacy:
+    "Esta copia podría vincularte con tu voto. Las claves secretas publicadas para este simulacro pueden revelar qué elegiste. El archivo permanece en Descargas aunque borres los datos de esta pantalla.",
+  evidenceSave: "Guardar el registro firmado por testigos",
+  evidencePosition: "Posición de tu voto en el registro",
+  evidenceKeep:
+    "Conserva este número junto con el archivo y el comprobante. Las posiciones empiezan en cero.",
+  error:
+    "No se ha confirmado el registro de tu voto. Revisa tus archivos. Si ya enviaste un voto, pide ayuda a quien organiza la elección.",
+  reset: "Volver a empezar",
+  done: "Finalizar y borrar los datos de esta pantalla",
+};

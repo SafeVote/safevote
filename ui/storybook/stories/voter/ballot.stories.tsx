@@ -1,12 +1,14 @@
-import { onCleanup, type JSX } from "solid-js";
+import { createSignal, onCleanup, type JSX } from "solid-js";
 import { createJSXDecorator, type Meta, type StoryObj } from "storybook-solidjs-vite";
 import { action } from "storybook/actions";
 import type { State } from "../../../format2-voter/session.ts";
+import { voterMessages } from "../../../i18n/voter.ts";
 import { Voter, type VoterActions } from "../../../format2-voter/view.tsx";
 import style from "../../../format2-voter/style.css?inline";
 
 // Only the action name enters the story log. Never read a file or record a choice.
-function Sample(props: { state: State }): JSX.Element {
+function Sample(props: { state: State; locale?: string }): JSX.Element {
+  const [messages, setMessages] = createSignal(voterMessages(props.locale));
   const send = action("send");
   const intent = (name: keyof VoterActions) => () => void send(name);
   const actions: VoterActions = {
@@ -29,7 +31,14 @@ function Sample(props: { state: State }): JSX.Element {
     retry: intent("retry"),
     reset: intent("reset"),
   };
-  return <Voter state={props.state} actions={actions} />;
+  return (
+    <Voter
+      messages={messages()}
+      selectLanguage={(locale) => setMessages(voterMessages(locale))}
+      state={props.state}
+      actions={actions}
+    />
+  );
 }
 
 const meta: Meta<typeof Sample> = {
@@ -153,3 +162,14 @@ export const Recorded: Story = {
   args: sample({ ...initial, phase: "recorded", tracker: "7dfac42b".repeat(8) }),
 };
 export const Error: Story = { args: sample({ ...initial, phase: "error" }) };
+
+// Translated guidance surrounds the same authenticated question and choices.
+export const SpanishBallot: Story = {
+  args: { ...sample({ ...ballot, choice: "yes" }), locale: "es" },
+};
+export const SpanishSigning: Story = {
+  args: {
+    ...sample({ ...initial, phase: "sign", requestDigest: "0123456789abcdef".repeat(4) }),
+    locale: "es",
+  },
+};

@@ -14,6 +14,7 @@ import {
 import { en as devMessages } from "../ui/i18n/locales/en/dev.ts";
 import { en as organizerMessages } from "../ui/i18n/locales/en/organizer.ts";
 import { compareCatalogues, compareMessages } from "../ui/i18n/compare.ts";
+import { voterCatalogues, voterMessages } from "../ui/i18n/voter.ts";
 import { receiptCatalogues, receiptMessages } from "../ui/i18n/receipt.ts";
 
 const en = {
@@ -144,12 +145,13 @@ const marks = (text: string): string[] =>
   (text.match(/\{[^}]*\}|<\/?[A-Za-z][\w-]*>/g) ?? []).toSorted();
 const unpaired = (text: string): boolean =>
   /<\/?[A-Za-z][\w-]*>/.test(text.replace(/<([A-Za-z][\w-]*)>(.*?)<\/\1>/gs, "$2"));
-const offline: Record<string, Record<string, Catalogue> & { en: Catalogue }> = {
+const multilingual: Record<string, Record<string, Catalogue> & { en: Catalogue }> = {
   compare: compareCatalogues,
   receipt: receiptCatalogues,
+  voter: voterCatalogues,
 };
 const shipped: Record<string, Catalogue> = { organizer: organizerMessages, dev: devMessages };
-for (const [surface, catalogues] of Object.entries(offline)) {
+for (const [surface, catalogues] of Object.entries(multilingual)) {
   for (const [locale, catalogue] of Object.entries(catalogues))
     shipped[surface + "-" + locale] = catalogue;
 }
@@ -198,7 +200,7 @@ function catalogueMarks(catalogue: Catalogue) {
     ]),
   );
 }
-for (const [surface, catalogues] of Object.entries(offline)) {
+for (const [surface, catalogues] of Object.entries(multilingual)) {
   const source = catalogueMarks(catalogues.en);
   for (const [locale, catalogue] of Object.entries(catalogues))
     assert.deepEqual(catalogueMarks(catalogue), source, surface + "-" + locale);
@@ -252,6 +254,9 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 try {
+  assert.equal(voterMessages().locale, "en");
+  assert.equal(voterMessages("es-US").locale, "es");
+  assert.equal(voterMessages("en-GB").locale, "en");
   assert.equal(compareMessages().locale, "en");
   assert.equal(compareMessages("es-AR").locale, "es");
   assert.equal(compareMessages("en-GB").locale, "en");

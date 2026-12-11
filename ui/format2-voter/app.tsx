@@ -6,6 +6,7 @@ import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
 import { readAssignment } from "./assignment.ts";
 import { readHead, castBallot, decode } from "./transport.ts";
 import { voterSession, type State } from "./session.ts";
+import { voterMessages, type VoterMessages } from "../i18n/voter.ts";
 import { Voter, type VoterActions } from "./view.tsx";
 
 declare const SV_DRAFT_CORE: string,
@@ -98,4 +99,19 @@ function current(): State {
   if (!value) throw Error("missing-state");
   return value;
 }
-render(() => <Voter state={current()} actions={actions} />, root);
+function translate(locale: string): VoterMessages {
+  const messages = voterMessages(locale);
+  document.title = messages.t("pageTitle");
+  return messages;
+}
+render(() => {
+  const [messages, setMessages] = createSignal(translate("en"));
+  return (
+    <Voter
+      messages={messages()}
+      selectLanguage={(locale) => setMessages(translate(locale))}
+      state={current()}
+      actions={actions}
+    />
+  );
+}, root);

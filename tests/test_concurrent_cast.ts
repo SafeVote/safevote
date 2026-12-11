@@ -20,9 +20,27 @@ import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
+import { voterCatalogues } from "../ui/i18n/voter.ts";
+import type { State } from "../ui/format2-voter/session.ts";
 import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
+
+async function switchLanguage(
+  page: Page,
+  locale: keyof typeof voterCatalogues,
+  phase: State["phase"],
+) {
+  const button = page.locator("#language-" + locale);
+  await button.press("Enter");
+  assert(await button.evaluate((el) => el.matches(":focus")));
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("html").getAttribute("lang"), locale);
+  assert.equal(await page.title(), voterCatalogues[locale].pageTitle);
+  assert.equal(await page.locator("main").getAttribute("data-phase"), phase);
+  assert.equal(await page.locator("h1").innerText(), voterCatalogues[locale][`phase.${phase}`]);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+}
 
 function upload(page: Page, id: string, buffer: Buffer) {
   return page
@@ -106,16 +124,43 @@ async function race(
     async function prepare(page: Page, device: Device, choice: "yes" | "no") {
       const bytes = device === "primary" ? primary : assignment(device);
       const code = createHash("sha256").update(bytes).digest("hex");
-      async function open() {
-        await page.getByTestId("assignment-code").fill(code);
+      async function open(translate = false) {
+        const field = page.getByTestId("assignment-code");
+        await field.fill(code);
+        if (translate) {
+          await switchLanguage(page, "es", "start");
+          assert((await field.inputValue()) === code, "switching cleared the assignment code");
+          await checkPage(page, "Spanish assignment");
+        }
         await upload(page, "assignment", bytes);
       }
       page.setDefaultTimeout(60000);
       await page.goto(origin);
-      await open();
+      await open(page === first);
       await page.getByTestId(choice).check();
+      const signed = page.locator("main bdi");
+      const labels = await signed.allTextContents();
+      if (page === first) {
+        await checkPage(page, "Spanish marked ballot");
+        await switchLanguage(page, "en", "choose");
+        assert(await page.getByTestId(choice).isChecked());
+        assert.deepEqual(await signed.allTextContents(), labels);
+      }
       await page.getByTestId("review").click();
+      if (page === first) {
+        const answer = await signed.allTextContents();
+        await switchLanguage(page, "es", "review");
+        assert.deepEqual(await signed.allTextContents(), answer);
+        await checkPage(page, "Spanish ballot review");
+      }
       await page.getByTestId("prepare").click();
+      if (page === first) {
+        const digest = page.getByTestId("request-digest");
+        const before = await digest.textContent();
+        await checkPage(page, "Spanish signature handoff");
+        await switchLanguage(page, "en", "sign");
+        assert((await digest.textContent()) === before, "signing request changed");
+      }
       const download = page.waitForEvent("download");
       await page.getByTestId("request").click();
       const request = readFileSync(await (await download).path());
@@ -124,10 +169,43 @@ async function race(
     }
     const delayed = await prepare(first, "primary", "yes");
     const winner = await prepare(second, winnerDevice, "no");
-    await winner.submit();
+    // Pause a real cast while changing languages. The only request must
+    // still finish, with the same receipt and witnessed evidence available.
+    const release = Promise.withResolvers<void>();
+    const cast = origin + "/api/cast";
+    let submissions = 0;
+    second.on("request", (request) => {
+      if (request.url() === cast) submissions++;
+    });
+    await second.route(
+      cast,
+      async (route) => {
+        await release.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await Promise.all([second.waitForRequest(cast), winner.submit()]);
+      await switchLanguage(second, "es", "busy");
+    } finally {
+      release.resolve();
+    }
     await second.getByTestId("receipt").waitFor();
     const recorded = await voter.head();
     assert.equal(recorded.size, opening.size + 1);
+    const tracker = await second.getByTestId("tracker").textContent();
+    await second.getByTestId("admission-options").click();
+    const evidence = second.waitForEvent("download");
+    await second.getByTestId("admission-download").click();
+    assert.deepEqual(readFileSync(await (await evidence).path()), recorded.history);
+    await checkPage(second, "Spanish recorded ballot and saved evidence");
+    await switchLanguage(second, "en", "recorded");
+    assert.equal(submissions, 1);
+    assert((await second.getByTestId("tracker").textContent()) === tracker, "tracker changed");
+    const admissionPosition = second.getByTestId("admission-position");
+    assert(await admissionPosition.isVisible());
+    assert.equal(await admissionPosition.textContent(), String(opening.size));
 
     async function stale(send: () => Promise<void>) {
       const [reply] = await Promise.all([first.waitForResponse(origin + "/api/cast"), send()]);
@@ -183,14 +261,11 @@ async function race(
         assert.equal(await first.getByTestId("retry").count(), 0);
         assert.equal(await first.getByTestId("check-recording").count(), 0);
         // The native file picker is also exposed as a button.
-        assert.equal(await first.locator("button").count(), 1);
+        assert.equal(await conflict.locator("button").count(), 1);
         assert(await first.getByTestId("compare-history").isVisible());
         assert(await first.getByTestId("reset").isVisible());
       } else {
-        await first
-          .locator('main[data-phase="retry"] output')
-          .filter({ hasText: "A different entry appears" })
-          .waitFor();
+        await first.locator('main[data-phase="retry"] output[data-check="occupied"]').waitFor();
       }
       for (const id of [
         "prepare",
@@ -206,6 +281,8 @@ async function race(
 
     const saved = await stale(delayed.submit);
     const encrypted = await savedDigest(first);
+    await switchLanguage(first, "es", "retry");
+    assert.deepEqual(await savedDigest(first), encrypted);
     assert.equal(await first.getByTestId("compare-history").count(), 0);
     await checkOccupied();
 
@@ -287,10 +364,7 @@ async function race(
         const finding = conflict.getByTestId("conflict-" + original);
         assert(await finding.isVisible());
         if (retry) {
-          assert.match(
-            await finding.innerText(),
-            initial === "pending" ? /ends just before/ : /A different entry appears/,
-          );
+          assert.equal(await finding.innerText(), voterCatalogues.en[`original.${initial}`]);
         }
         assert(await conflict.getByTestId("second-" + secondFinding).isVisible());
         assert.equal(await first.getByTestId("retry").count(), 0);
@@ -338,6 +412,15 @@ async function race(
           assert.deepEqual(readFileSync(await file.path()), recorded.history);
           assert(await position.isVisible());
           assert.equal(await picker.count(), 0);
+          await switchLanguage(first, "en", "conflict");
+          assert(await references.isVisible());
+          assert(await download.isVisible());
+          assert.equal(await position.textContent(), String(opening.size));
+          await switchLanguage(first, "es", "conflict");
+          await tabTo("checkpoint-options");
+          await tabTo("checkpoint-download");
+          await tabTo("fork-options");
+          await tabTo("fork-download");
         } else {
           await noExport();
           assert.equal(await position.count(), 0);
@@ -402,6 +485,7 @@ async function race(
     // A new session must recover the encrypted original without starting
     // over at the now-current head. Only the unresolved case can retry.
     await first.reload();
+    assert.equal(await first.locator("html").getAttribute("lang"), "en");
     await delayed.open();
     await first.getByTestId("retry").waitFor();
     await checkOccupied();

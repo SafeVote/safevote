@@ -43,7 +43,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 ## User-visible text
 
-- Use the [catalogue for each interface](ui/i18n/README.md). The hosted voter and organizer action panel define their catalogues in the view. Use message keys in the markup.
+- Use the [catalogue for each interface](ui/i18n/README.md). The hosted voter uses [typed messages](ui/i18n/voter.ts) with English and Spanish catalogues. The organizer action panel defines its catalogue in the view. Use message keys in the markup.
 - Write plain, short sentences. Use the public terms in the [glossary](docs/glossary.md), such as "election code".
 - Never tell a voter more than the evidence supports. Accepted, pending, counted and superseded are different states.
 
