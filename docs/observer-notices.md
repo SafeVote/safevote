@@ -208,8 +208,24 @@ invalid inputs leave the register unchanged. Preserve both originals.
 
 If interrupted, keep distribution stopped until the reviewer reconciles
 the retained evidence. A missing reply can follow a committed change.
-Never reset the register to resume. Restoring a stale database can hide
-a pause, and omitting `--register` bypasses the check. This local procedure
+To check for a lost update without making a handout, supply the latest
+signed approval, revision and digest the reviewer retained independently.
+
+```sh
+python3 -IB scripts/observer_authorization.py check-register \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --current-revision "$CURRENT" --current-digest "$DIGEST" \
+  --authorization "$APPROVAL" --register "$REGISTER"
+```
+
+A match confirms the checked approval was at the head of the active
+register when read. A paused register or a different approval fails.
+It writes no handout or register entry and gives no clearance to distribute.
+Check the reviewer’s independent pause decision too. A restore can
+erase a pause without changing the approval digest.
+
+Never reset the register to resume. Omitting `--register` from
+`distribute` bypasses the check. This local procedure
 cannot detect withheld approvals or recall copies already handed out.
 
 ## Keep delivery separate

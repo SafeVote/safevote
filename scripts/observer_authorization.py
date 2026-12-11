@@ -93,8 +93,8 @@ def predecessor(args, directory, number, office_key, policy):
 
 
 def checked(args, directory):
-    distributing = args.operation in ("distribute", "initialize")
-    number = revision(args.current_revision) if distributing else revision(args.prior_revision) + 1
+    pinned = args.operation in ("distribute", "initialize", "check-register")
+    number = revision(args.current_revision) if pinned else revision(args.prior_revision) + 1
     if not 1 <= number <= MAX_REVISION:
         raise ValueError("out of range")
 
@@ -104,7 +104,7 @@ def checked(args, directory):
     office_key = b" ".join(office_bytes.split()[:2])
     policy = directory / "office.allowed"
     policy.write_bytes(f'office namespaces="{NAMESPACE}" '.encode("ascii") + office_key + b"\n")
-    prior = None if distributing else predecessor(args, directory, number, office_key, policy)
+    prior = None if pinned else predecessor(args, directory, number, office_key, policy)
 
     def candidate(public_key, notice_path, bundle, authorization):
         observer, observer_bytes = snapshot(directory, "observer.pub", public_key, MAX_PUBLIC_KEY)
@@ -114,9 +114,9 @@ def checked(args, directory):
         observer_key = b" ".join(observer_bytes.split()[:2])
         previous = prior
         if args.operation != "approve":
-            approval, record = read_approval(authorization, args.current_digest if distributing else None)
-            if distributing:
-                # The distributor already pins the exact current approval.
+            approval, record = read_approval(authorization, args.current_digest if pinned else None)
+            if pinned:
+                # The caller already pins this exact approval independently.
                 previous = record.get("previousSha256")
         fields = statement(number, data, observer_key, office_key, previous)
         if args.operation == "approve":
@@ -158,7 +158,9 @@ def main(argv):
     initialize = operations.add_parser("initialize", allow_abbrev=False)
     advance = operations.add_parser("advance", allow_abbrev=False)
     pause = operations.add_parser("pause", allow_abbrev=False)
-    for command in (approve, review, compare, distribute, initialize, advance, pause):
+    check_register = operations.add_parser("check-register", allow_abbrev=False)
+    pinned = (distribute, initialize, check_register)
+    for command in (approve, review, compare, advance, pause, *pinned):
         for field in ("definition", "election", "identity", "source"):
             command.add_argument(field)
         if command not in (compare, pause):
@@ -174,12 +176,12 @@ def main(argv):
         command.add_argument("--prior-authorization", help="previously verified approval")
         command.add_argument("--prior-digest", help="independently retained approval SHA-256")
     approve.add_argument("--signing-key", required=True)
-    for command in (review, advance, distribute, initialize):
+    for command in (review, advance, *pinned):
         command.add_argument("--authorization", required=True)
-    for command in (distribute, initialize):
+    for command in pinned:
         command.add_argument("--current-revision", required=True)
         command.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
-    for command in (initialize, advance, pause):
+    for command in (initialize, advance, pause, check_register):
         command.add_argument("--register", required=True)
     distribute.add_argument("--register")
     advance.add_argument("--next-digest", required=True, help="independently reviewed successor SHA-256")
@@ -196,6 +198,8 @@ def main(argv):
             return 0
         if args.operation == "initialize":
             observer_register.initialize(args.register, number, args.current_digest)
+        elif args.operation == "check-register":
+            observer_register.check_current(args.register, number, args.current_digest)
         elif args.operation == "advance":
             if hashlib.sha256(output).hexdigest() != args.next_digest:
                 raise ValueError("unexpected successor")
@@ -209,7 +213,8 @@ def main(argv):
         return 1
     if args.operation != "distribute":
         action = {"approve": "Approved", "review": "Verified successor",
-                  "initialize": "Initialized register at", "advance": "Advanced register to"}[args.operation]
+                  "initialize": "Initialized register at", "advance": "Advanced register to",
+                  "check-register": "Register matches"}[args.operation]
         print(f"{action} revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
     else:
         print(f"Checked distribution copy for revision {number}.")

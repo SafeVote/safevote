@@ -105,9 +105,15 @@ def pause(path, report):
     _locked(path, commit)
 
 
-def distribute(path, number, digest, output, notice):
-    def release(_db, history):
+def check_current(path, number, digest, *, on_match=None):
+    def check(_db, history):
         if number != len(history) or digest != history[-1]:
             raise ValueError("stale register")
-        publish(output, notice)
-    _locked(path, release, reader=True)
+        if on_match is not None:
+            on_match()
+    _locked(path, check, reader=True)
+
+
+def distribute(path, number, digest, output, notice):
+    # Publication must stay inside the same read transaction as the check.
+    check_current(path, number, digest, on_match=lambda: publish(output, notice))

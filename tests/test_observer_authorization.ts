@@ -184,6 +184,7 @@ async function checkRegister(old: string[], current: string[]) {
   run([...distribute(old, "1", "first"), ...register]);
   run(initial, path, `Initialized register at revision 1 with SHA-256 ${digest("first")}.`);
   run(initial);
+  save("before.sqlite", read(path));
   run(advance(current, "second", digest("fork")));
 
   // Two independent reviewers can finish verification before either wins.
@@ -198,6 +199,13 @@ async function checkRegister(old: string[], current: string[]) {
   );
   const inputs = (name: string) => (name === "second" ? current : old);
   const handout = [...distribute(inputs(winner), "2", winner), ...register];
+  // Reconcile a lost reply without handing out a copy or changing any file.
+  const check = handout.with(0, "check-register");
+  run(check, undefined, `Register matches revision 2 with SHA-256 ${digest(winner)}.`);
+  run(check.with(check.length - 1, "before.sqlite"));
+  run(check.with(2, "0".repeat(64))); // Wrong election, same approval and register.
+  run(initial.with(0, "check-register")); // Reviewer behind the register.
+  run([...distribute(inputs(loser), "2", loser).with(0, "check-register"), ...register]);
   run([...distribute(inputs(loser), "2", loser), ...register]);
   run(advance(inputs(loser), loser));
   const first = candidate(current, "second");
@@ -225,6 +233,7 @@ async function checkRegister(old: string[], current: string[]) {
     }).trimEnd(),
   );
   run(handout);
+  run(check); // Paused at the exact pinned approval.
   run(approve(current, "2", "office", winner), "next", "Approved revision 3 with SHA-256 DIGEST.");
   run([
     "advance",
