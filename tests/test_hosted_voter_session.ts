@@ -5,7 +5,7 @@ import { hash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { BallotClient } from "../scripts/dev/ballot.ts";
-import { observerLimit, readObserver } from "../ui/format2-voter/observer.ts";
+import { observerLimit, readNotice, readObserver } from "../ui/format2-voter/observer.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
 import { onBackground } from "../wasm/draft-lifecycle.ts";
@@ -50,7 +50,7 @@ const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
-type Step = (typeof steps)[number] | "history" | "pair" | "observer" | "authenticate";
+type Step = (typeof steps)[number] | "history" | "pair" | "notice" | "observer" | "authenticate";
 type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
@@ -148,6 +148,10 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
         );
       },
       nowSeconds: () => host.now ?? 1800000000,
+      async notice(selected) {
+        await step("notice");
+        return readNotice(selected);
+      },
       async observer(selected) {
         await step("observer");
         return host.localBytes ?? readObserver(selected);
@@ -928,6 +932,130 @@ async function withoutService() {
   run.actions.compareHistory(otherFile);
   assert.deepEqual(run.histories, []);
   return run;
+}
+
+const asFile = (raw: string) => new File([raw], "observer.json");
+
+// Notices are trusted only through the voter's independent channel. An
+// approval applies to one file, never to a subsequent check or a new session.
+{
+  const expected = { identity: "one@example.test", source: "west", observerCode: digest };
+  const notice = {
+    ...pins,
+    format: "safevote-observer-notice-v1",
+    identity: expected.identity,
+    mode: "test",
+    observerCode: digest,
+    source: expected.source,
+  };
+  const line = JSON.stringify(notice) + "\n";
+  const valid = asFile(line);
+  const envelope = Buffer.from(
+    JSON.stringify({ identity: expected.identity, source: expected.source }) + "\n",
+  );
+  const bundle = new File(
+    [
+      Buffer.from("SVJ1"),
+      Buffer.of(0, 0, 0, envelope.length),
+      envelope,
+      new Uint8Array(sample.evidence),
+    ],
+    "evidence.svj",
+  );
+
+  const invalid = await withoutService();
+  for (const text of [
+    "",
+    "\ufeff" + line,
+    line.trimEnd(),
+    line.repeat(2),
+    line + " ".repeat(1024),
+    line.replace("{", '{"identity":"other",'),
+    line.replace('"test"', '"live"'),
+    line.replace(pins.definition, different),
+    line.replace(pins.election, different),
+    line.replace(digest, digest.toUpperCase()),
+    line.replace(expected.source, "../west"),
+    line.replace(expected.identity, "a".repeat(256)),
+  ]) {
+    invalid.actions.reviewNotice(asFile(text));
+    await setImmediate();
+    assert.equal(invalid.current().observer, "unavailable");
+    assert.equal(invalid.current().notice, undefined);
+  }
+  invalid.actions.reviewNotice(bundle);
+  await setImmediate();
+  invalid.actions.approveNotice();
+  invalid.actions.compareWithNotice(bundle);
+  assert(!invalid.events.includes("observer"));
+  assertPrivate(invalid);
+
+  for (const state of ["notice", "observer-file"] as const) {
+    const run = await checkedRecord("seen");
+    run.actions.reviewNotice(valid);
+    await setImmediate();
+    assert.deepEqual(run.current(), { ...run.screens[0], phase: "notice", notice: expected });
+    run.actions.compareWithNotice(bundle);
+    if (state === "observer-file") run.actions.approveNotice();
+    run.actions.compareObserver(bundle, different);
+    run.actions.compareHistory(otherFile);
+    run.actions.retry();
+    assert.equal(run.current().phase, state);
+    run.actions.cancelNotice();
+    run.actions.approveNotice();
+    run.actions.compareWithNotice(bundle);
+    assert.deepEqual(run.current(), run.before);
+    assert(!run.events.includes("observer"));
+    assertPrivate(run);
+  }
+  // A signed envelope could authenticate the right code but disagree with
+  // the labels in a misleading notice. No private packet reaches comparison.
+  for (const changed of [line.replace("west", "east"), line.replace("one@", "two@")]) {
+    const run = await withoutService();
+    run.actions.reviewNotice(asFile(changed));
+    await setImmediate();
+    run.actions.approveNotice();
+    run.actions.compareWithNotice(bundle);
+    await setImmediate();
+    assert.equal(run.current().observer, "unavailable");
+    assert.equal(run.authentications.length, 1);
+    assert.equal(run.checks.length, 0);
+    run.actions.compareWithNotice(bundle);
+    assert.equal(run.current().phase, "retry");
+    assertPrivate(run);
+  }
+  for (const stop of ["notice", "approved", "observer", "authenticate"] as const) {
+    const run = await withoutService();
+    if (stop !== "approved") run.pauseAt(stop);
+    run.actions.reviewNotice(valid);
+    await setImmediate();
+    run.actions.approveNotice();
+    if (stop !== "approved") run.actions.compareWithNotice(bundle);
+    await setImmediate();
+    run.actions.reset();
+    run.gate.resolve();
+    await setImmediate();
+    run.actions.compareWithNotice(bundle);
+    assert.deepEqual(run.current(), run.screens[0]);
+    assert.equal(run.checks.length, 0);
+    assertPrivate(run);
+  }
+  const run = await checkedRecord("pending");
+  run.actions.reviewNotice(valid);
+  await setImmediate();
+  run.actions.approveNotice();
+  run.actions.compareWithNotice(bundle);
+  await setImmediate();
+  assert.equal(run.current().observer, "recent");
+  assert.equal(run.current().notice, undefined);
+  assert.equal(run.pairs.length, 1);
+  assert.deepEqual(
+    Buffer.from(run.authentications[0]?.[1].slice(24, 56) ?? []),
+    Buffer.from(digest, "hex"),
+  );
+  run.actions.compareWithNotice(bundle);
+  assert.equal(run.current().phase, "conflict");
+  assertPrivate(run);
 }
 
 for (const finding of ["pending", "exact", "unresolved", "changed", "seen", "displaced"] as const) {

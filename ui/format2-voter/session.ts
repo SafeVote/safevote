@@ -8,7 +8,12 @@ import type {
   ObserverRecency,
 } from "../../scripts/dev/ballot.ts";
 import type { Head, Pins } from "./transport.ts";
-import { observerInput } from "./observer.ts";
+import {
+  checkObserverLabels,
+  observerInput,
+  parseNotice,
+  type ObserverNotice,
+} from "./observer.ts";
 import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
 import type { Retry, Pending } from "./retry.ts";
 import { readPresentation } from "../draft/session.ts";
@@ -25,6 +30,8 @@ export interface State {
     | "choose"
     | "review"
     | "sign"
+    | "notice"
+    | "observer-file"
     | "retry"
     | "conflict"
     | "recorded"
@@ -47,6 +54,7 @@ export interface State {
         second: "exact" | PendingReport["resolution"];
       };
   comparisonFailed?: true;
+  notice?: ObserverNotice;
   observer?: ObserverRecency | "unavailable";
   observerOnly?: {
     recency: ObserverRecency;
@@ -72,6 +80,10 @@ export interface Actions {
   checkRecording(): void;
   compareHistory(file: File): void;
   compareObserver(file: File, code: string): void;
+  reviewNotice(file: File): void;
+  approveNotice(): void;
+  cancelNotice(): void;
+  compareWithNotice(file: File): void;
   saveCheckpoints(): void;
   disputedHistory(this: void): Uint8Array | undefined;
   reset(): void;
@@ -108,6 +120,7 @@ export interface HolderPorts extends CommonPorts {
 interface BrowserPorts extends CommonPorts {
   holder?: never;
   client: BallotClient;
+  notice(file: File): Promise<Uint8Array>;
   download(request: Uint8Array, name: string): void;
   digest(bytes: Uint8Array): Promise<string>;
   signature(file: File): Promise<Uint8Array>;
@@ -169,6 +182,7 @@ export function voterSession(
   // Keep the authenticated first copy private and fixed across file picks.
   // No assignment key or writable retry handle is needed for comparison.
   let baseline: { input: Evidence; report: PendingReport } | undefined;
+  let notice: { expected: ObserverNotice; previous: State } | undefined;
   let handoff:
     | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
     | undefined;
@@ -185,6 +199,7 @@ export function voterSession(
       pending = undefined;
     }
     baseline = keepForComparison;
+    notice = undefined;
     handoff?.reject();
     handoff = undefined;
     active?.retry.close();
@@ -377,23 +392,26 @@ export function voterSession(
     shown = presentation;
     set({ ...initial, phase: "choose", title: ballot.title, question: contest.title, options });
   }
-  function compare(file: File, observer?: { code: string }) {
+  function compare(
+    file: File,
+    observer?: { code: string; notice?: ObserverNotice },
+    previous = state,
+  ) {
     const base = baseline;
     const saved = pending;
-    if (!saved || (state.phase !== "retry" && state.phase !== "conflict")) return;
+    if (!saved || (previous.phase !== "retry" && previous.phase !== "conflict")) return;
     // After a failed service check, only the browser's signed observer
     // import is available. Neither a raw file nor the assignment is a
     // substitute for an authenticated service baseline.
     const independent =
       !ports.holder &&
       observer &&
-      state.phase === "retry" &&
-      state.recordingCheck === "unavailable";
+      previous.phase === "retry" &&
+      previous.recordingCheck === "unavailable";
     const scope = base?.input ?? (independent ? active?.input : undefined);
     if (!scope) return;
     const { pin, code } = scope;
     const revision = expectedRevision;
-    const previous = state;
     run(async (epoch) => {
       try {
         let history: Uint8Array;
@@ -415,6 +433,7 @@ export function voterSession(
             packet,
           );
           check(assessment === "recent" || assessment === "outside-window");
+          if (observer.notice) checkObserverLabels(input.packet, observer.notice);
           history = input.history;
         } else {
           const copy = await ports.history(file);
@@ -673,6 +692,41 @@ export function voterSession(
     },
     compareHistory(file) {
       compare(file);
+    },
+    reviewNotice(file) {
+      if (ports.holder || !pending || (state.phase !== "retry" && state.phase !== "conflict"))
+        return;
+      const scope =
+        baseline?.input ?? (state.recordingCheck === "unavailable" ? active?.input : undefined);
+      if (!scope) return;
+      const previous = state;
+      run(async (epoch) => {
+        try {
+          const bytes = await ports.notice(file);
+          if (generation !== epoch) return;
+          const expected = parseNotice(bytes, scope.pin, scope.code);
+          notice = { expected, previous };
+          set({ ...initial, phase: "notice", notice: { ...expected } });
+        } catch {
+          if (generation === epoch) set({ ...previous, observer: "unavailable" });
+        }
+      });
+    },
+    approveNotice() {
+      if (state.phase !== "notice" || !notice) return;
+      set({ ...initial, phase: "observer-file", notice: { ...notice.expected } });
+    },
+    cancelNotice() {
+      if (!notice) return;
+      const { previous } = notice;
+      notice = undefined;
+      set(previous);
+    },
+    compareWithNotice(file) {
+      if (state.phase !== "observer-file" || !notice) return;
+      const { expected, previous } = notice;
+      notice = undefined;
+      compare(file, { code: expected.observerCode, notice: expected }, previous);
     },
     compareObserver(file, code) {
       compare(file, { code });

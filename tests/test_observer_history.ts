@@ -43,6 +43,17 @@ const scope = [definition, election, identity, source, policy, history];
 const sign = ["sign", ...scope, collectedAt, key, attestation];
 const verify = ["verify", ...scope, attestation, output];
 const bundle = ["bundle", ...scope, attestation, "observer.svj"];
+const check = [
+  "check-notice",
+  definition,
+  election,
+  identity,
+  source,
+  key + ".pub",
+  "notice.json",
+  "observer.svj",
+];
+const checked = "Verified observer notice and signed history.\n";
 const cwd = mkdtempSync(join(tmpdir(), "sv-observer-"));
 const file = (name: string) => join(cwd, name);
 const save = (name: string, bytes: Buffer | string) =>
@@ -73,7 +84,8 @@ function run(args: string[], success?: string) {
   assert.equal(reply.status, success ? 0 : 1);
   assert.equal(reply.stdout, success ?? "");
   assert.equal(reply.stderr, success ? "" : "Could not authenticate observer history.\n");
-  const created = success && args[0] !== "code" ? args.at(-1) : undefined;
+  const created =
+    success && args[0] !== "code" && args[0] !== "check-notice" ? args.at(-1) : undefined;
   assert.deepEqual(
     inventory().filter((entry) => entry.name !== created),
     before,
@@ -114,6 +126,26 @@ function checkCodes() {
   );
   const trusted = expectedCode(identity, source, blob);
   run(code, trusted);
+  const notice = ["notice", definition, election, identity, source, pub, "notice.json"];
+  run(notice, "Created observer notice.\n");
+  assert.equal(
+    readFileSync(file("notice.json"), "utf8"),
+    canonical({
+      format: "safevote-observer-notice-v1",
+      mode: "test",
+      ...pins,
+      identity,
+      source,
+      observerCode: trusted.trimEnd(),
+    }),
+  );
+  run(notice);
+  const invalid = notice.with(6, "invalid.json");
+  run(invalid.with(1, definition + "0"));
+  run(invalid.with(2, election.slice(1)));
+  run(invalid.with(3, "*"));
+  run(invalid.with(4, source + "/"));
+  run(invalid.with(5, key));
   save("comment.pub", keyFile.replace(" test\n", " another comment\n"));
   run(code.with(3, "comment.pub"), trusted);
   run(code.with(1, alias), expectedCode(alias, source, blob));
@@ -141,6 +173,37 @@ function checkCodes() {
   })) {
     save(name + ".pub", value);
     run(code.with(3, name + ".pub"));
+  }
+}
+
+function checkDistribution() {
+  run(check, checked);
+  run(check.with(5, "comment.pub"), checked);
+  const original = readFileSync(file("notice.json"), "utf8");
+  save("extra.json", original + "\n");
+  save("duplicate notice.json", '{"source":"observer-east",' + original.slice(1));
+  save("large notice.json", " ".repeat(1025));
+  symlinkSync("notice.json", file("linked notice"));
+  for (const name of ["extra.json", "duplicate notice.json", "large notice.json", "linked notice"])
+    run(check.with(6, name));
+  run(check.with(7, history)); // No raw history fallback.
+  run(check.with(7, attestation));
+
+  // Even an exact canonical notice under these inputs cannot authorize the
+  // original signed sample under different pins, labels or a replacement key.
+  for (const [i, value] of [
+    election,
+    definition,
+    alias,
+    "observer-east",
+    "unapproved.pub",
+  ].entries()) {
+    const changed = check.with(i + 1, value);
+    run(changed);
+    const other = changed.with(6, "other-" + i + ".json");
+    run(other.slice(0, 7).with(0, "notice"), "Created observer notice.\n");
+    run(other);
+    run(check.with(6, item(other, 6)));
   }
 }
 
@@ -198,6 +261,7 @@ try {
   run(verify);
   run(bundle, "Bundled observer history collected at " + collectedAt + ".\n");
   run(bundle); // Also refuse replacing a prior bundle.
+  checkDistribution();
   const packed = readFileSync(file("observer.svj"));
   assert(packed.subarray(0, 4).equals(Buffer.from("SVJ1")));
   const length = packed.readUInt32BE(4);
@@ -239,6 +303,15 @@ try {
     "Signed observer history.\n",
   );
   rejectBoth(verify.with(7, "substitute.json"));
+  run(
+    bundle.with(5, "other policy").with(7, "substitute.json").with(8, "replacement.svj"),
+    "Bundled observer history collected at " + collectedAt + ".\n",
+  );
+  const replacementCopy = check.with(7, "replacement.svj");
+  run(replacementCopy);
+  // Replacing both distribution files still fails against the original approved key.
+  run(replacementCopy.with(6, "other-4.json"));
+  run(replacementCopy.with(6, "other-4.json").with(5, "unapproved.pub"), checked);
   rejectBoth(verify.with(1, election));
   rejectBoth(verify.with(2, definition));
   run(sign.with(8, "unapproved").with(9, "bad signature.json"));
@@ -275,6 +348,11 @@ try {
   rejectBoth(verify.with(7, "wrong signature.json"));
   save("damaged.json", canonical({ ...altered, signature: signed }));
   rejectBoth(verify.with(6, "damaged.sva").with(7, "damaged.json"));
+  save(
+    "damaged.svj",
+    Buffer.concat([Buffer.from("SVJ1"), frame(readFileSync(file("damaged.json"))), damaged]),
+  );
+  run(check.with(7, "damaged.svj"));
 
   linkSync(file(attestation), file("second link"));
   rejectBoth(verify);

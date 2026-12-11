@@ -50,7 +50,7 @@ A message about voting hours can’t tell you whether an earlier attempt arrived
 
 ### If the service check can’t finish
 
-With the page still open, choose **Check a signed copy from an observer**. Get the observer code through a trusted channel separate from the file. Paste the code and select the signed `.svj` file. The check runs on your device without contacting the voting service.
+With the page still open, choose **Check a signed copy from an observer**. Get the observer code through a trusted channel separate from the file. Paste the code and select the signed `.svj` file, or [use an election-office notice](#use-an-election-office-notice). The check runs on your device without contacting the voting service.
 
 The result describes that one copy. Even if it shows your exact ballot, it can’t tell you whether the voting service has the same record. Keep the file private. Choose **Close and keep my saved ballot** and reopen your assignment to check the service again. An observer check never issues a receipt or clears the saved ballot.
 
@@ -70,6 +70,16 @@ If a reviewer needs to locate the two records, open **Identify these records for
 To keep both sides of a disagreement, open **Keep both records** and select **Save the first record** before you leave. Store `disputed-history.sva` privately with the second file you chose. Keep track of where each came from. These records may identify your ballot.
 
 If a file check fails, the earlier finding stays visible and you can try again. A successful comparison opens the review screen and keeps your saved ballot, even if the second file contains an exact match. You can’t resend a ballot or get a receipt from that screen. Even a recent copy can miss a later ballot. The time check can’t establish that the sources are independent or give you permission to vote again.
+
+### Use an election-office notice
+
+If you have an observer notice instead of a code, use it for either observer check above.
+
+1. Get the **current notice** directly from the election office through a trusted channel. Get the signed record separately. Anyone can make a notice, so don’t use one supplied with the record.
+2. Choose **Open an observer notice (.json)**. Check the observer, record source and code. If the key changed or anything looks unfamiliar, choose **Cancel and go back** and confirm the change with the office.
+3. Choose **Use this code for one check** and select the observer’s signed `.svj` file. The page checks the signature and the names against the notice on your device.
+
+The page forgets your approval after one file, on cancellation or when you leave the page. It can’t tell whether an old notice is still authorized. A new key needs a fresh notice or a new code from the trusted channel.
 
 ### If your saved ballot needs review
 

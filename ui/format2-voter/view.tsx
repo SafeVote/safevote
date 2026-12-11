@@ -50,7 +50,7 @@ function BallotIllustration(): JSX.Element {
 
 function Pick(
   props: Localized & {
-    id: "assignment" | "signature" | "compare-history" | "compare-observer";
+    id: "assignment" | "signature" | "compare-history" | "compare-observer" | "observer-notice";
     hint: string;
     invalid?: boolean;
     choose: (file: File) => void;
@@ -68,7 +68,9 @@ function Pick(
             ? ".sva"
             : props.id === "compare-observer"
               ? ".svj"
-              : undefined
+              : props.id === "observer-notice"
+                ? ".json"
+                : undefined
         }
         data-testid={props.id}
         aria-invalid={props.invalid || undefined}
@@ -182,6 +184,15 @@ function HistoryPicker(props: Localized & { state: State; actions: VoterActions 
             invalid={observerFailed()}
             choose={compare}
           />
+          <div class="voter-file border-t border-border pt-4">
+            <p id="notice-help">{t("noticeHelp")}</p>
+            <Pick
+              messages={props.messages}
+              id="observer-notice"
+              hint="notice-help"
+              choose={(file) => props.actions.reviewNotice(file)}
+            />
+          </div>
           <p class="voter-note" id="observer-privacy">
             {t("observerPrivacy")}
           </p>
@@ -441,6 +452,58 @@ export function Voter(
             </Match>
             <Match when={phase() === "mismatch"}>
               <p role="alert">{t("mismatch")}</p>
+            </Match>
+            <Match keyed when={props.state.notice}>
+              {(notice) => (
+                <>
+                  <div class="voter-answer">
+                    <span>{t("noticeIdentity")}</span>
+                    <strong data-testid="notice-identity" dir="ltr" translate="no">
+                      {notice.identity}
+                    </strong>
+                    <span>{t("noticeSource")}</span>
+                    <strong data-testid="notice-source" dir="ltr" translate="no">
+                      {notice.source}
+                    </strong>
+                    <span>{t("observerCode")}</span>
+                    <code data-testid="notice-code" dir="ltr" translate="no">
+                      {notice.observerCode}
+                    </code>
+                  </div>
+                  <Show
+                    when={phase() === "notice"}
+                    fallback={
+                      <>
+                        <p id="notice-privacy">{t("observerPrivacy")}</p>
+                        <Pick
+                          messages={props.messages}
+                          id="compare-observer"
+                          hint="notice-privacy"
+                          choose={(file) => props.actions.compareWithNotice(file)}
+                        />
+                      </>
+                    }
+                  >
+                    <p class="voter-warning" id="notice-trust">
+                      {t("noticeTrust")}
+                    </p>
+                    <Button
+                      data-testid="approve-notice"
+                      aria-describedby="notice-trust"
+                      onClick={() => props.actions.approveNotice()}
+                    >
+                      {t("noticeApprove")}
+                    </Button>
+                  </Show>
+                  <Button
+                    variant="outline"
+                    data-testid="cancel-notice"
+                    onClick={() => props.actions.cancelNotice()}
+                  >
+                    {t("noticeCancel")}
+                  </Button>
+                </>
+              )}
             </Match>
             <Match when={phase() === "busy"}>
               <output>{t("waiting")}</output>

@@ -71,13 +71,24 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   observerOptions: "Comparar un registro firmado por un observador",
   observerHelp:
     "Pide el código del observador por un canal de confianza, por separado del archivo. Pega primero el código y luego elige el archivo firmado.",
+  "phase.notice": "¿Confías en este aviso sobre el observador?",
+  "phase.observer-file": "Elige el registro firmado",
+  "observer-notice": "Abrir un aviso sobre el observador (.json)",
+  noticeHelp:
+    "¿Tienes un aviso en lugar de un código? Pide a la oficina electoral el aviso vigente por un canal de confianza, por separado del registro firmado.",
+  noticeIdentity: "Observador indicado en el aviso",
+  noticeSource: "Origen del registro",
+  noticeTrust:
+    "Continúa solo si confirmaste que el aviso procede de la oficina electoral. Cualquiera puede crear un aviso. Si la clave cambió, confirma primero el nuevo código con la oficina.",
+  noticeApprove: "Usar este código una sola vez",
+  noticeCancel: "Cancelar y volver",
   observerCode: "Código del observador",
   "compare-observer": "Elegir el archivo del observador (.svj)",
   observerPrivacy:
     "La verificación se realiza en este dispositivo. Mantén en privado tu voto y tu código de seguimiento.",
   observerUnavailable:
-    "No pudimos verificar este registro con ese código. Confirma el código y el archivo con el observador y vuelve a intentarlo.",
-  observerVerified: "La firma del observador coincide con el código que ingresaste.",
+    "No pudimos verificar los archivos o el código para esta elección. Confirma el código o aviso vigente con la oficina electoral y vuelve a intentarlo.",
+  observerVerified: "La firma del observador coincide con el código del observador que elegiste.",
   "observer.recent": "Registro reciente.",
   "observer.outside-window": "Fuera del intervalo de tiempo.",
   observerWindow:

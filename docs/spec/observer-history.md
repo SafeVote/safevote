@@ -38,6 +38,31 @@ checks both directions with the five client bindings and with direct and
 worker Wasm. The election authority still needs a trusted way to announce
 which code is current and when an old one expires.
 
+## Election-office notice
+
+The [notice command](../hosting.md#authenticate-an-observers-copy) takes the
+two trusted election pins, identity, source and public key. It computes the
+same observer code without reading a history. The hosted voter accepts at
+most 1,024 bytes of compact ASCII JSON in this exact key order followed by
+one LF. Each placeholder stands for its string value under this profile.
+
+```json
+{"definition":"PIN","election":"CODE","format":"safevote-observer-notice-v1","identity":"IDENTITY","mode":"test","observerCode":"OBSERVER_CODE","source":"SOURCE"}
+```
+
+The notice is an unsigned trust input. Its authority comes from the
+independent channel the voter uses to obtain it. The browser checks both
+election pins against the open assignment and shows the observer, source
+and code for approval. The approval applies to one file selection. After
+Lean authenticates the bundle against that code, the browser also requires
+the signed identity and source to match the approved labels exactly. A
+failure keeps the saved ballot and never falls back to a raw comparison.
+
+A change of key needs another notice and approval or a separately supplied
+code. The browser stores no list of current or revoked keys. A voter can
+still approve an obsolete notice and authenticate a matching old file.
+The time check below concerns the evidence, never the notice.
+
 ## Bundle and verifier input
 
 All lengths count bytes. `u32` is an unsigned four-byte big-endian integer.

@@ -66,12 +66,23 @@ export const en = {
   observerOptions: "Compare an observer’s signed record",
   observerHelp:
     "Get the observer code through a trusted channel separate from the file. Paste the code first, then choose the signed file.",
+  "phase.notice": "Do you trust this observer notice?",
+  "phase.observer-file": "Choose the signed record",
+  "observer-notice": "Open an observer notice (.json)",
+  noticeHelp:
+    "Have a notice instead of a code? Get the current notice from the election office through a trusted channel, separately from the signed record.",
+  noticeIdentity: "Observer named in the notice",
+  noticeSource: "Record source",
+  noticeTrust:
+    "Only continue if you confirmed this notice came from the election office. Anyone can make a notice. If the key changed, check the new code with the office first.",
+  noticeApprove: "Use this code for one check",
+  noticeCancel: "Cancel and go back",
   observerCode: "Observer code",
   "compare-observer": "Choose the observer’s file (.svj)",
   observerPrivacy: "This check stays on your device. Keep your ballot and tracker private.",
   observerUnavailable:
-    "We couldn’t verify this record with that code. Check the code and file with the observer, then try again.",
-  observerVerified: "The observer’s signature matches the code you entered.",
+    "We couldn’t verify these files or the code for this election. Confirm the current code or notice with the election office and try again.",
+  observerVerified: "The observer’s signature matches the observer code you chose.",
   "observer.recent": "Recent.",
   "observer.outside-window": "Outside the time window.",
   observerWindow:

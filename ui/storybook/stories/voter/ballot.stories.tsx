@@ -29,6 +29,10 @@ function Sample(props: { state: State; locale?: string }): JSX.Element {
     checkRecording: intent("checkRecording"),
     compareHistory: intent("compareHistory"),
     compareObserver: intent("compareObserver"),
+    reviewNotice: intent("reviewNotice"),
+    approveNotice: intent("approveNotice"),
+    cancelNotice: intent("cancelNotice"),
+    compareWithNotice: intent("compareWithNotice"),
     retry: intent("retry"),
     reset: intent("reset"),
   };
@@ -118,6 +122,13 @@ export const ComparisonUnavailable: Story = {
     comparison: "unavailable",
   }),
 };
+const notice = {
+  identity: "observer@example.test",
+  source: "observer-west",
+  observerCode: "0123456789abcdef".repeat(4),
+};
+export const ObserverNotice: Story = { args: sample({ ...initial, phase: "notice", notice }) };
+export const ObserverFile: Story = { args: sample({ ...initial, phase: "observer-file", notice }) };
 export const ObserverUnavailable: Story = {
   args: sample({
     ...initial,

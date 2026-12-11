@@ -25,7 +25,7 @@ import type { State } from "../ui/format2-voter/session.ts";
 import { checkPage } from "./accessibility.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
-import { observerFixture } from "./observer-fixture.ts";
+import { observerFixture, observerNotice } from "./observer-fixture.ts";
 
 async function switchLanguage(
   page: Page,
@@ -684,8 +684,35 @@ async function race(
       await focused("observer-code");
       assert.equal(await code.inputValue(), "");
       assert(await first.getByTestId("check-recording").isVisible());
-      await code.fill(observer.code);
-      await upload(first, "compare-observer", observer.bundle);
+      // An election-office notice arrives independently. A valid signature
+      // under a different key for the same observer still needs a fresh decision.
+      const next = observerFixture(pins, independent.history, observer.collectedAt);
+      async function reviewNotice(key: typeof observer) {
+        await upload(first, "observer-notice", observerNotice(pins, key.publicKey));
+        await first.getByTestId("approve-notice").waitFor();
+        assert.equal(await first.getByTestId("notice-identity").innerText(), key.identity);
+        assert.equal(await first.getByTestId("notice-source").innerText(), key.source);
+        assert.equal(await first.getByTestId("notice-code").innerText(), key.code);
+        assert.equal(await first.getByTestId("compare-observer").count(), 0);
+        assert.equal(await first.getByTestId("retry").count(), 0);
+      }
+      await reviewNotice(observer);
+      await checkPage(first, "review observer notice");
+      await first.getByTestId("cancel-notice").click();
+      await focused("observer-code");
+      assert.equal(await code.inputValue(), "");
+      await reviewNotice(observer);
+      await first.getByTestId("approve-notice").click();
+      await upload(first, "compare-observer", next.bundle);
+      await first.getByTestId("observer-unavailable").waitFor();
+      await focused("observer-code");
+      assert.equal(await first.getByTestId("notice-code").count(), 0);
+      await reviewNotice(next);
+      await switchLanguage(first, "es", "notice");
+      await first.getByTestId("approve-notice").click();
+      await checkPage(first, "one-use observer file selection");
+      await switchLanguage(first, "en", "observer-file");
+      await upload(first, "compare-observer", next.bundle);
       await first.getByTestId("observer-only-exact").waitFor();
       await focused("observer-only");
       assert(await first.getByTestId("observer-outside-window").isVisible());

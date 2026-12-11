@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { createBallotClient } from "../../scripts/dev/ballot.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
-import { readObserver } from "./observer.ts";
+import { readNotice, readObserver } from "./observer.ts";
 import { readAssignment } from "./assignment.ts";
 import { readHead, castBallot, decode } from "./transport.ts";
 import { voterSession, type State } from "./session.ts";
@@ -51,6 +51,7 @@ const { admission, disputedHistory, ...session } = voterSession(
     },
     open: readAssignment,
     observer: readObserver,
+    notice: readNotice,
     nowSeconds: () => Math.floor(Date.now() / 1000),
     current: readHead,
     cast: castBallot,

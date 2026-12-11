@@ -84,6 +84,35 @@ export function observerFixture(
   );
 }
 
+/** Create the notice from the separately retained public key, without the evidence. */
+export function observerNotice(
+  pins: { definition: string; election: string },
+  publicKey: Buffer,
+): Buffer {
+  const cwd = mkdtempSync(join(tmpdir(), "sv-observer-notice-"));
+  try {
+    writeFileSync(join(cwd, "trusted.pub"), publicKey);
+    execFileSync(
+      "python3",
+      [
+        "-IB",
+        script,
+        "notice",
+        pins.definition,
+        pins.election,
+        identity,
+        source,
+        "trusted.pub",
+        "notice.json",
+      ],
+      { cwd },
+    );
+    return readFileSync(join(cwd, "notice.json"));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 function request(keyCode: string, bundle: Buffer) {
   return Buffer.concat([Buffer.from(keyCode, "hex"), bundle]);
 }

@@ -94,6 +94,32 @@ def observer_code(identity, source, public_key):
     return hashlib.sha256(scope + b"\0" + blob[-32:]).hexdigest()
 
 
+def notice_fields(pin, code, identity, source, public_key):
+    """Derive the notice only from the election office's trusted inputs."""
+    if not DIGEST.fullmatch(pin) or not DIGEST.fullmatch(code):
+        raise ValueError("invalid expected scope")
+    return dict(format="safevote-observer-notice-v1", mode="test", definition=pin,
+                election=code, identity=identity, source=source,
+                observerCode=observer_code(identity, source, public_key))
+
+
+def check_notice(pin, code, identity, source, public_key, notice_path, bundle_path):
+    """Check a distribution copy and a signed sample without writing either."""
+    expected = notice_fields(pin, code, identity, source, public_key)
+    if _read(regular(notice_path), 1024) != _json(expected):
+        raise ValueError("unexpected notice")
+    bundle = _read(regular(bundle_path), 8 + MAX_ATTESTATION + MAX_HISTORY)
+    # Lean checks the signed labels and actual signer against this independent
+    # code, and the signed history against both election pins.
+    reply = subprocess.run(
+        [VERIFIER, "verify-observer-history", "test", pin, code],
+        input=bytes.fromhex(expected["observerCode"]) + bundle, env={},
+        capture_output=True, timeout=120, check=True,
+    )
+    if reply.stderr or reply.stdout != b'{"check":"authenticated"}\n':
+        raise ValueError("unexpected verifier output")
+
+
 def handoff(operation, pin, code, identity, source, allowed_signers, history_path, *args):
     check_observer(identity, source)
     if not DIGEST.fullmatch(pin) or not DIGEST.fullmatch(code):
@@ -138,8 +164,12 @@ def handoff(operation, pin, code, identity, source, allowed_signers, history_pat
 
 
 def main(args):
-    if not args or len(args) != {"sign": 10, "verify": 9, "bundle": 9, "code": 4}.get(args[0]):
+    arity = {"sign": 10, "verify": 9, "bundle": 9, "code": 4, "notice": 7, "check-notice": 8}
+    if not args or len(args) != arity.get(args[0]):
         print("Usage: python3 scripts/observer_history.py code IDENTITY SOURCE PUBLIC_KEY\n"
+              "       python3 scripts/observer_history.py notice PIN CODE IDENTITY SOURCE PUBLIC_KEY OUTPUT\n"
+              "       python3 scripts/observer_history.py check-notice PIN CODE IDENTITY SOURCE "
+              "PUBLIC_KEY NOTICE BUNDLE\n"
               "       python3 scripts/observer_history.py sign PIN CODE IDENTITY SOURCE "
               "ALLOWED_SIGNERS HISTORY COLLECTED_AT SIGNING_KEY ATTESTATION\n"
               "       python3 scripts/observer_history.py {verify,bundle} PIN CODE IDENTITY SOURCE "
@@ -148,6 +178,14 @@ def main(args):
     try:
         if args[0] == "code":
             print(observer_code(*args[1:]))
+            return 0
+        if args[0] == "notice":
+            publish(args[-1], _json(notice_fields(*args[1:-1])))
+            print("Created observer notice.")
+            return 0
+        if args[0] == "check-notice":
+            check_notice(*args[1:])
+            print("Verified observer notice and signed history.")
             return 0
         collected = handoff(*args)
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
