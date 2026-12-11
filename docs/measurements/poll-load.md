@@ -719,6 +719,17 @@ keeps one recorder process alive through the response to that exact
 request. The signer continues checking the history independently. Measure
 the two recorder exchanges separately to avoid charging signer time twice.
 
+### Linux arrivals after ceremony reuse
+
+The [archived Linux comparison](poll-48811450606/README.md) covers four
+runs with the same arrival schedule. At `aafd2208` both stores finished 20
+of 24 ballots within 96 seconds. One more finished after the deadline and
+three needed a retry. All 48 receipt checks passed. Confirmation took
+about 15% less time than in the previous run, while the total including
+the driver’s receipt checks changed by less than a second. This build
+preceded the changes to lock verification, timeline extension and the
+recorder process.
+
 ### One recorder process per ballot
 
 Keeping the checked prefix alive cut median recorder time by 48–50% on
