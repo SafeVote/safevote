@@ -201,6 +201,114 @@ class ChangeTests(unittest.TestCase):
         return self.cli("verify-installed", *self.names, *self.options, "--installed", self.installed,
                         "--owner-uid", str(os.getuid() if uid is None else uid), error=error)
 
+    def observation_fixture(self):
+        self.review_fixture(installed=True)
+        self.observation = self.root / "observation.json"
+        self.operator = self.root / "carol"
+        self.policy = self.root / "operator.allowed"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.operator],
+                       env={"PATH": os.environ["PATH"]}, check=True)
+        self.policy.write_text('carol namespaces="safevote-installation-observation-v1" ' +
+                               self.operator.with_suffix(".pub").read_text())
+        self.challenge = "ab" * 32
+
+    def observe(self, *, sign=False, error=None, **changes):
+        params = dict(site="district-a", challenge=self.challenge, owner_uid=str(os.getuid()),
+                      operator_identity="carol", operator_allowed_signers=self.policy,
+                      observation=self.observation)
+        if sign:
+            params.update(installed=self.installed, operator_key=self.operator)
+        params.update(changes)
+        options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
+        return self.cli("attest-installed" if sign else "verify-observation",
+                        *self.names, *self.options, *options, error=error)
+
+    def test_independent_installation_observation(self):
+        self.observation_fixture()
+        report = json.loads(self.inspect_installation())
+        digest = self.observe(sign=True)
+        raw = self.observation.read_bytes()
+        self.assertEqual(digest, hashlib.sha256(raw).hexdigest())
+        observation = json.loads(raw)
+        self.assertEqual(raw, canonical(observation))
+        self.assertEqual(observation["installation"], report)
+        self.assertEqual(observation["configuration_sha256"], self.inputs["configuration_sha256"])
+        self.assertNotIn(b"private-fixture-setting", raw)
+        self.assertNotIn(str(self.root).encode(), raw)
+        self.observe(sign=True, error="existing signature output")
+        self.assertEqual(raw, self.observation.read_bytes())
+
+        # An examiner has neither the stopped tree nor any private signing key.
+        clone = self.root / "examiner"
+        self.git("clone", "-q", "--no-local", ".", str(clone))
+        self.repo = clone
+        self.git("checkout", "-q", "--detach", self.base)
+        shutil.rmtree(self.installed)
+        for name in ("alice", "bob", "carol"):
+            (self.root / name).unlink()
+        self.assertEqual(self.observe(), digest)
+        for change in (dict(site="district-b"), dict(challenge="11" * 32),
+                       dict(owner_uid=str(os.getuid() + 1)), dict(operator_identity="dave")):
+            self.observe(error="unexpected installation observation", **change)
+        self.observation.write_bytes(raw + b" ")
+        self.observe(error="unexpected installation observation")
+        self.observation.write_bytes(canonical(dict(observation, site="district-b")))
+        self.observe(site="district-b", error="failed to verify")
+        self.observation.write_bytes(raw)
+        self.configuration.write_bytes(b"private-fixture-setting=false")
+        self.observe(error="configuration digest mismatch")
+
+    def test_observation_requires_inspection_and_separate_operator(self):
+        self.observation_fixture()
+        self.observe(sign=True, operator_identity="bob", error="distinct operator identity")
+        self.observe(sign=True, operator_allowed_signers=self.root / "authority.allowed",
+                     error="separate operator policy")
+        self.observe(sign=True, challenge="A" * 64, error="site label")
+        self.observe(sign=True, observation=self.installed / "extra", error="outside")
+        self.observe(sign=True, operator_key=self.root / "bob", error="failed to verify")
+        policy = self.policy.read_bytes()
+        for name in ("alice", "bob"):
+            self.policy.write_text("carol " + (self.root / (name + ".pub")).read_text())
+            self.observe(sign=True, operator_key=self.root / name, error="same key")
+        self.policy.write_bytes(policy)
+        self.assertFalse(self.observation.exists())
+        config = self.configuration.read_bytes()
+        self.configuration.write_bytes(config + b"changed")
+        self.observe(sign=True, error="configuration digest mismatch")
+        self.configuration.write_bytes(config)
+        binary = self.installed / ".lake/build/bin/safevote"
+        binary.write_bytes(b"substitute")
+        self.observe(sign=True, error="installed artifact SHA-256 mismatch")
+        self.assertFalse(self.observation.exists())
+
+    def test_observation_pins_actual_review_keys(self):
+        self.observation_fixture()
+        self.observe(sign=True)
+        # The offline checker must enforce distinct keys even for an observation
+        # signed outside the tool by an authorized alias of one reviewer.
+        raw = self.observation.read_bytes()
+        claim = json.loads(raw)
+        del claim["signature"]
+        signature = subprocess.check_output(
+            ["ssh-keygen", "-q", "-Y", "sign", "-n", "safevote-installation-observation-v1",
+             "-f", self.root / "bob"], input=canonical(claim), env={"PATH": os.environ["PATH"]})
+        self.observation.write_bytes(canonical(dict(claim, signature=signature.decode("ascii"))))
+        policy = self.policy.read_bytes()
+        self.policy.write_text("carol " + (self.root / "bob.pub").read_text())
+        self.observe(error="same key")
+        self.observation.write_bytes(raw)
+        self.policy.write_bytes(policy)
+
+        # The policy now permits a different key under the same reviewer name.
+        # Both reviews still validate, but they belong to another approval.
+        replacement = self.root / "replacement"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", replacement],
+                       env={"PATH": os.environ["PATH"]}, check=True)
+        (self.root / "reviewer.allowed").write_text("bob " + replacement.with_suffix(".pub").read_text())
+        self.sign("reviewer", replacement, self.root / "reviewer.sig")
+        self.assertEqual(self.verify(), hashlib.sha256(self.statement).hexdigest())
+        self.observe(error="unexpected installation observation")
+
     def test_installed_files_after_review(self):
         self.review_fixture(installed=True)
         self.assertEqual(json.loads(self.inspect_installation()), dict(

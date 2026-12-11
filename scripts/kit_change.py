@@ -1,4 +1,4 @@
-"""Reconstruct a change request, verify two reviews or check a stopped installation."""
+"""Reconstruct change reviews and check, sign or replay a stopped installation observation."""
 import argparse
 import hashlib
 import json
@@ -11,13 +11,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_approval import _external
-from kit_attest import _validate as validate_release, signature_key
+from kit_attest import _ssh, _validate as validate_release, signature_key
 import kit_manifest
 
 MAX_DETAILS = 64 * 1024
 MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
+OBSERVATION = "safevote-installation-observation-v1"
 
 
 def _canonical(value):
@@ -231,6 +232,53 @@ def _verify_reviews(args, root, message):
                                   namespace=f"safevote-change-{role}-v1"))
     if keys[0] == keys[1]:
         raise ValueError("the two reviews used the same key")
+    return keys
+
+
+def _observation(args, root, report, statement, keys):
+    """Reconstruct the signed observation entirely from independently checked inputs."""
+    identity = args.operator_identity
+    if (identity in (args.authority_identity, args.reviewer_identity) or
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", identity)):
+        raise ValueError("expected a distinct operator identity")
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", args.site) or
+            not re.fullmatch("[0-9a-f]{64}", args.challenge)):
+        raise ValueError("expected a site label and a 32-byte lowercase hex challenge")
+    policy = _review_file(root, args.kit, args.operator_allowed_signers)
+    if (policy.stat().st_nlink != 1 or policy.samefile(args.authority_allowed_signers)
+            or policy.samefile(args.reviewer_allowed_signers)):
+        raise ValueError("use a separate operator policy")
+    claim = dict(format=OBSERVATION, operator=identity, site=args.site, challenge=args.challenge,
+                 installation=report, configuration_sha256=statement["baseline"]["configuration_sha256"],
+                 authority_key_sha256=hashlib.sha256(keys[0]).hexdigest(),
+                 reviewer_key_sha256=hashlib.sha256(keys[1]).hexdigest())
+    message = _canonical(claim)
+    signing = args.command == "attest-installed"
+    if signing:
+        # Never sign an earlier report supplied from a file. The caller has just
+        # checked this stopped installation against the signed manifest.
+        output = _external(root, args.observation, output=True)
+        output = _external(args.kit, output, output=True)
+        if any(parent.samefile(args.installed) for parent in output.parents):
+            raise ValueError("store the observation outside the installation")
+        key = _review_file(root, args.kit, args.operator_key)
+        if key.stat().st_nlink != 1:
+            raise ValueError("expected a single-link operator key")
+        signature = _ssh("sign", message, "-f", key, namespace=OBSERVATION).decode("ascii")
+    else:
+        raw = _read(_review_file(root, args.kit, args.observation), 8192)
+        parsed = json.loads(raw.decode("ascii"))
+        signature = parsed.get("signature") if isinstance(parsed, dict) else None
+        if not isinstance(signature, str) or raw != _canonical(dict(claim, signature=signature)):
+            raise ValueError("unexpected installation observation")
+    signer = signature_key(message, signature, namespace=OBSERVATION, identity=identity, policy=policy)
+    if signer in keys:
+        raise ValueError("operator and a review role used the same key")
+    record = _canonical(dict(claim, signature=signature))
+    if signing:
+        with output.open("xb") as stream:
+            stream.write(record)
+    print(hashlib.sha256(record).hexdigest())
 
 
 def _owner_uid(value):
@@ -242,7 +290,8 @@ def _owner_uid(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    review_commands = ("statement", "verify-reviews", "verify-installed")
+    observations = ("attest-installed", "verify-observation")
+    review_commands = ("statement", "verify-reviews", "verify-installed", *observations)
     for name in ("create", "check", *review_commands):
         cmd = commands.add_parser(name, allow_abbrev=False)
         cmd.add_argument("base", help="full base commit ID")
@@ -260,11 +309,20 @@ def main():
                 if name != "statement":
                     cmd.add_argument(f"--{role}-allowed-signers", type=Path, required=True)
                     cmd.add_argument(f"--{role}-signature", type=Path, required=True)
-            if name == "verify-installed":
+            if name in ("verify-installed", "attest-installed"):
                 cmd.add_argument("--installed", type=Path, required=True,
                                  help="stopped installation containing only the manifest artifacts")
+            if name in ("verify-installed", *observations):
                 cmd.add_argument("--owner-uid", type=_owner_uid, required=True,
                                  help="expected POSIX owner UID from the installation policy")
+            if name in observations:
+                cmd.add_argument("--site", required=True, help="independently assigned site label")
+                cmd.add_argument("--challenge", required=True, help="examiner's fresh 32-byte hex challenge")
+                cmd.add_argument("--operator-identity", required=True)
+                cmd.add_argument("--operator-allowed-signers", type=Path, required=True)
+                cmd.add_argument("--observation", type=Path, required=True, help="signed installation record")
+                if name == "attest-installed":
+                    cmd.add_argument("--operator-key", type=Path, required=True)
     args = parser.parse_args()
     try:
         data = request(args.base, args.candidate, args.details)
@@ -288,15 +346,22 @@ def main():
             if args.command == "statement":
                 sys.stdout.buffer.write(data)
                 return
-            _verify_reviews(args, root, data)
-            if args.command == "verify-installed":
-                # Use the exact in-memory file set authenticated above.
-                count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)
+            keys = _verify_reviews(args, root, data)
+            if args.command in ("verify-installed", *observations):
+                # An examiner needs the checked manifest and the signed observation,
+                # never access to the installation or to the operator's private key.
+                if args.command == "verify-observation":
+                    count = sum(len(part) for part in files.values())
+                else:
+                    count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)
                 result = dict(format="safevote-installed-2", files=count,
                               policy=kit_manifest.INSTALL_POLICY, owner_uid=args.owner_uid,
                               manifest_sha256=statement["baseline"]["manifest_sha256"],
                               statement_sha256=hashlib.sha256(data).hexdigest())
-                sys.stdout.buffer.write(_canonical(result))
+                if args.command == "verify-installed":
+                    sys.stdout.buffer.write(_canonical(result))
+                else:
+                    _observation(args, root, result, statement, keys)
                 return
         print(hashlib.sha256(data).hexdigest())
     except (ValueError, OSError, RuntimeError) as error:

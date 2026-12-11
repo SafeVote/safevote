@@ -2,7 +2,7 @@
 
 Suppose a narrow screen cuts off part of a ballot signing request’s digest. A reviewer wants to see what changed, which build contains the fix and whether voters can still check receipts issued before the change. This guide follows that example from a Git diff to a decision about resuming voting.
 
-The project can record a change request, check build evidence, verify two signed reviews of a fixed proposal and compare a stopped installation with that proposal. The operational approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
+The project can record a change request, check build evidence, verify two signed reviews of a fixed proposal and sign a check of the stopped installation for independent review. The operational approval, deployment and incident procedures below are a **proposed rehearsal** for the [open release requirements](open-work.md#rigorous-change-management). SafeVote has no production promotion service.
 
 ## Record the change
 
@@ -136,6 +136,48 @@ python3 -IB scripts/kit_change.py verify-installed "$BASE" "$CANDIDATE" \
 The command repeats the review checks, including both signatures, before inspecting the installation. It hashes each regular file and rejects missing or changed bytes, extra files or directories, symbolic links, hard-linked files and special files. A mismatch stops the check without a success report. On success, save the `safevote-installed-2` JSON report alongside the independent deployment observations. It records the checked `owner_uid`, the policy name, the file count, `manifest_sha256` and `statement_sha256`.
 
 Check the mapping from UID to account, access control lists, extended attributes, mount options and the service account’s actual access separately. Protect the directories above the installation root. The checker examines POSIX mode bits within the tree and leaves files unchanged. The report cannot show which files a process later loaded, what a browser received or whether the supplied configuration captured every active setting. After installation repeat the [served-file check](reproducible-builds.md#check-a-running-service) from an independent machine.
+
+## Verify a signed installation observation
+
+An examiner may need to check the installation record after the host has changed. Have the deployment operator sign a fresh inspection of the stopped files. Keep the same precautions as for `verify-installed`, including a stable tree and the effective configuration prepared for that site.
+
+Before inspection, the examiner assigns `SITE` (for example `district-a`) and generates a fresh challenge. Record both outside the deployment account alongside the expected owner UID, candidate and operator. Send the challenge to the operator. Never reuse one for another inspection. Site labels are 1–64 ASCII letters, digits, dots, underscores or hyphens and start with a letter or digit.
+
+```sh
+CHALLENGE=$(python3 -IB -c 'import secrets; print(secrets.token_hex(32))')
+```
+
+Set `OPERATOR` to a third principal with a separate OpenSSH policy for `safevote-installation-observation-v1`. Use a plain Ed25519 key distinct from both review keys. The operator and examiner each define this function using their own trusted checkout, retained evidence and independent policy files.
+
+```sh
+check_installation_observation() {
+  action=$1
+  shift
+  python3 -IB scripts/kit_change.py "$action" "$BASE" "$CANDIDATE" \
+    "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
+    --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
+    --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
+    --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
+    --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig" \
+    --owner-uid "$OWNER_UID" --site "$SITE" --challenge "$CHALLENGE" \
+    --operator-identity "$OPERATOR" --operator-allowed-signers "$POLICY/operator.allowed" \
+    --observation "$REVIEW/observation.json" "$@"
+}
+```
+
+The operator supplies the private key file and stopped installation. This command repeats both reviews and checks the actual tree before signing. Use a new observation file outside the installation, checkout and kit.
+
+```sh
+check_installation_observation attest-installed --installed "$INSTALLED" --operator-key "$OPERATOR_KEY"
+```
+
+The examiner receives `observation.json` and replays it with the original site and challenge, without any private keys or access to the installed tree.
+
+```sh
+check_installation_observation verify-observation
+```
+
+Both commands print the SHA-256 of the signed file. Compare and retain it independently. The examiner reconstructs the expected installation report from the manifest, reviews and owner policy, checks the configuration digest and both actual review keys, and verifies the operator’s signature. A fresh challenge distinguishes this inspection from an older signed record only if the examiner tracks its use. The signature records the operator’s claim about that site. It cannot establish the physical host, time of inspection, subsequent activation or permission to resume voting.
 
 ## Proposed approval and release freeze
 
