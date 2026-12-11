@@ -305,7 +305,7 @@ The [signed roster rehearsal](organizer.md#sign-the-voter-list-and-election-toge
 
 The [Quint model](../specs/README.md#consuming-a-signed-roster-approval) checks five invariants across 305 reachable states with two callers. Four weakened rules expose six failures. The [journal replay](../specs/mbt/roster-approval.ts) compares 44 states across 14 traces against real SQLite connections and signed approvals. The model assumes valid signatures and a durable journal.
 
-Obtain the current registrar key, election reference, revision and time independently. Define key rotation and revocation. Recover the high-water mark after a journal restore or a registrar change. Verify the link between each voter and key, and rehearse a lost phone or corrected registration.
+The [proposed rotation procedure](spec/roster-recovery.md) keeps the latest revision and spent challenges with an independent custodian. [Quint](../specs/README.md#proposed-registrar-rotation-and-journal-recovery) checked eight rules across 2,379 states. Restoring both copies can revive a withdrawn key or spend a challenge twice. Decide who authorizes a successor and how to authenticate the latest checkpoint and time. Implement recovery for the full approval database, including cross-election challenge checks and the final decision to contact devices. Verify the link between each voter and key, and rehearse a lost phone or corrected registration.
 
 ### Operator recovery
 

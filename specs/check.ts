@@ -250,8 +250,46 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const recoverySafety = [
+  "evidenceKept",
+  "currentKey",
+  "currentRoster",
+  "timely",
+  "exactCopy",
+  "currentAtClaim",
+  "oneUse",
+  "increasing",
+];
 const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "roster-recovery",
+    step: "step",
+    holds: recoverySafety,
+    simulate: ["rosterRecovery", 1000, 30],
+    enumerate: ["rosterRecovery"],
+  },
+  {
+    file: "roster-recovery",
+    step: "stepCached",
+    holds: without(recoverySafety, "currentKey"),
+    reaches: ["oldDispatch"],
+    enumerate: ["rosterRecovery"],
+  },
+  {
+    file: "roster-recovery",
+    step: "stepReset",
+    holds: without(recoverySafety, "increasing"),
+    reaches: ["resetFloor"],
+    enumerate: ["rosterRecovery"],
+  },
+  {
+    file: "roster-recovery",
+    step: "stepRollback",
+    holds: ["timely", "exactCopy", "currentAtClaim"],
+    reaches: ["repeatedClaim", "revivedKey"],
+    enumerate: ["rosterRecovery"],
+  },
   {
     file: "roster-approval",
     step: "step",
@@ -1242,6 +1280,7 @@ const tests = [
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
+  ["roster-recovery", "rosterRecovery"],
   ["management", "management"],
   ["recording", "recording"],
   ["freeze", "freeze"],
@@ -1264,6 +1303,7 @@ const groups: [string[], string[], string[]] = [
     "clock-retention",
     "reissue",
     "roster-approval",
+    "roster-recovery",
     "release",
   ],
   [
