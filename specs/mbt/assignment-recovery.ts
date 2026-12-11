@@ -74,12 +74,12 @@ const poll: PollBinding = {
   body: election.reissue,
   credential: election.replacement.credential,
 };
-function journal(path: string, backup?: string) {
+function journal(path: string, backup?: string, approved = poll) {
   const db = openApprovalStore(path);
   try {
-    db.stage(poll.id, poll.registrar, poll.scope);
-    db.approve(poll.id, poll.registrar, poll.scope);
-    db.bindPoll(poll);
+    db.stage(approved.id, approved.registrar, approved.scope);
+    db.approve(approved.id, approved.registrar, approved.scope);
+    db.bindPoll(approved);
   } finally {
     db.close();
   }
@@ -176,7 +176,7 @@ async function replay(dir: string, scenario: string) {
   const states = trace(dir, scenario);
   const path = join(dir, scenario);
   let disk = journal(path + ".disk", path + ".backup");
-  const writer = journal(path + ".journal");
+  let writer = journal(path + ".journal");
   let checkpoint = openAccessCheckpoint(path + ".access", true);
   checkpoint.initialize(poll);
   const initial = disk.snapshot(poll);
@@ -209,7 +209,20 @@ async function replay(dir: string, scenario: string) {
   let retained: ReturnType<typeof key> | undefined;
   let invoke: (() => Promise<unknown>) | undefined;
   let index = 0;
-  function check(opened = false, admitted = false) {
+  // Observe the local copy under its own original accounts. The supervisor
+  // must still use the separately retained poll when deciding whether to open.
+  function localCopy(original: PollBinding | null) {
+    if (original) return model(disk.snapshot(original));
+    assert(!existsSync(path + ".disk"));
+    return {
+      serial: integer(-1),
+      registrar: "",
+      operator: "",
+      registrarSuccessor: "",
+      operatorSuccessor: "",
+    };
+  }
+  function check(opened = false, admitted = false, original: PollBinding | null = poll) {
     const state = item(states, index++);
     const authority = checkpoint.snapshot(poll);
     assert.deepEqual(writer.snapshot(poll), authority);
@@ -227,7 +240,7 @@ async function replay(dir: string, scenario: string) {
     assert.deepEqual(
       {
         authority: model(authority),
-        disk: model(disk.snapshot(poll)),
+        disk: localCopy(original),
         host: integer(host),
         ready: !!binding,
         retained: { "#set": grants },
@@ -296,6 +309,49 @@ async function replay(dir: string, scenario: string) {
     }
     check();
   }
+  async function restartDirectory() {
+    assert(binding);
+    await binding.drain();
+    binding = undefined;
+    host++;
+    disk.close();
+    checkpoint.close();
+    checkpoint = openAccessCheckpoint(path + ".access", false);
+    access = pollAccess(checkpoint);
+  }
+  async function swapped() {
+    // A complete, internally consistent approval for the same election
+    // and serial, with the two original account references exchanged.
+    const other = { ...poll, registrar: poll.operator, operator: poll.registrar };
+    journal(path + ".swapped", undefined, other).close();
+    await restartDirectory();
+    renameSync(path + ".swapped", path + ".disk");
+    disk = openApprovalStore(path + ".disk", false);
+    check(false, false, other);
+    assert.throws(bind, /approval-mismatch/);
+    // Even trusting the swapped file for both roles cannot pass the checkpoint.
+    assert.throws(() => bindPollAccess(access, disk, other), /access-checkpoint-mismatch/);
+    check(false, false, other);
+  }
+  async function lostCopy() {
+    revoke("operator");
+    // Retain a complete post-withdrawal copy before losing the local journal.
+    // Never reconstruct an approval or its signed request from role fields.
+    writer.close();
+    copyFileSync(path + ".journal", path + ".retained");
+    writer = openApprovalStore(path + ".journal", false);
+    await restartDirectory();
+    rmSync(path + ".disk");
+    check(false, false, null);
+    assert.throws(() => openApprovalStore(path + ".disk", false), { code: "ENOENT" });
+    check(false, false, null);
+    copyFileSync(path + ".retained", path + ".disk");
+    disk = openApprovalStore(path + ".disk", false);
+    check();
+    recover();
+    await issue("operator", "B");
+    await issue("registrar", "A");
+  }
   async function restart() {
     assert(binding);
     const grant = await issue("registrar", "A");
@@ -304,10 +360,7 @@ async function replay(dir: string, scenario: string) {
     assert(!("finish" in grant.port));
     check();
     const saved = await interrupted(mkdtempSync(join(dir, "poll-")));
-    await binding.drain();
-    binding = undefined;
-    host++;
-    disk.close();
+    await restartDirectory();
     disk = openApprovalStore(path + ".disk", false);
     check();
 
@@ -410,6 +463,10 @@ async function replay(dir: string, scenario: string) {
       await issue("registrar", "C");
     } else if (scenario === "restartTest") {
       await restart();
+    } else if (scenario === "sameSerialTest") {
+      await swapped();
+    } else if (scenario === "lostCopyTest") {
+      await lostCopy();
     } else if (scenario === "retirementTest") {
       revoke("registrar");
       assign("registrar", "C");
@@ -471,6 +528,8 @@ try {
     "successionTest",
     "competingUpdatesTest",
     "restartTest",
+    "sameSerialTest",
+    "lostCopyTest",
     "rollbackTest",
     "retirementTest",
   ])

@@ -2,7 +2,7 @@
 
 Lean implements ballot preparation, admission and the public verifier. Its proofs cover specific computations, including how a signed append preserves the prior log. Quint models how the service coordinates those operations while requests arrive twice or at once, replies are lost, processes stop, the clock passes the deadline, a second writer appears or a witness loses its files.
 
-Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its exhaustive results apply only to that design. Five traces also exercise the local assignment stores. The tables distinguish three kinds of evidence.
+Most [Quint](https://quint-lang.org) models transcribe the checks in the running code. The [assignment recovery model](assignment-recovery.qnt) explores a proposed design for replacing an organizer after access is withdrawn. Its exhaustive results apply only to that design. All seven traces also exercise the local assignment stores. The tables distinguish three kinds of evidence.
 
 | Result | Meaning |
 | --- | --- |
@@ -1217,7 +1217,7 @@ npm ci --prefix specs --ignore-scripts --no-audit --no-fund
 node specs/check.ts            # typecheck, scenario tests, simulation: Node only
 node specs/check.ts recording  # the same for one model
 node specs/mbt/roster-approval.ts      # signed enrollment claims and lost replies
-node specs/mbt/assignment-recovery.ts  # five local assignment traces
+node specs/mbt/assignment-recovery.ts  # all seven local assignment traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
@@ -1299,7 +1299,9 @@ The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all
 
 A lost reply closes and reopens one connection, leaving the other caller's grant intact. In `lateTest` SQLite retains the claim before the lost reply. In `cachedTest` it checks the revision again under the lock. In each case the real journal must refuse the final claim that the weakened model permits. The replay assumes staging and approval, controls the clock and stops before device delivery. [Separate tests](../tests/test_roster_crash.ts) exercise process termination.
 
-[mbt/assignment-recovery.ts](mbt/assignment-recovery.ts) compares 51 states across five traces with the local approval journal, role checkpoint and organizer grant checks. `successionTest` covers a withdrawn account and its replacement, `competingUpdatesTest` rejects a stale write, `rollbackTest` restores an older journal, and `retirementTest` tries to reuse the former successor.
+[mbt/assignment-recovery.ts](mbt/assignment-recovery.ts) compares 62 states across seven traces with the local approval journal, role checkpoint and organizer grant checks. `successionTest` covers a withdrawn account and its replacement, `competingUpdatesTest` rejects a stale write, `rollbackTest` restores an older journal, and `retirementTest` tries to reuse the former successor.
+
+`sameSerialTest` substitutes a complete journal with the original roles reversed. Neither the original account pair nor the swapped one can pass both stores. A [separate test](../tests/test_access_checkpoint.ts) checks two journals that differ only in which successor retired. In `lostCopyTest`, the local journal disappears after the operator loses access. Reopening fails until the test supplies a complete copy saved after withdrawal. The registrar can then work, and the former operator remains blocked.
 
 `restartTest` drains a registrar grant and reopens an unchanged approval journal. It withholds the role checkpoint, then the signer file for a pending key replacement. Each absence stops reopening. Restoring both files lets the supervisor replay the saved witness note without signing again. Only the new grant can retrieve the exact replacement result. The test uses local SQLite files and retains the original supervisor’s public roster. It does not recover lost signing keys or establish independent custody after host loss.
 

@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openAccessCheckpoint } from "../remote/organizer/access-checkpoint.ts";
 import { openApprovalStore, type PollBinding } from "../remote/organizer/approval-store.ts";
 import { pollAccess } from "../remote/organizer/management.ts";
+import { bindPollAccess } from "../remote/organizer/poll-access.ts";
 
 const roles = ["registrar", "operator"] as const;
 const poll: PollBinding = {
@@ -155,9 +156,60 @@ function rollback(dir: string) {
     final.close();
   }
 
+  retiredFork(snapshot, dir);
   interruptedWrite(snapshot, join(dir, "interrupted.sqlite"), null);
   interruptedWrite(snapshot, join(dir, "interrupted-assignment.sqlite"), other);
   liveSupervisor(journal, path);
+}
+
+// Two valid stopped copies agree on the original approval, current holders
+// and serial. Only the identity of a retired successor distinguishes them.
+function retiredFork(initial: string, dir: string) {
+  function retire(name: string, successor: string) {
+    const journal = join(dir, name + ".sqlite");
+    const path = journal + ".access";
+    copyFileSync(initial, journal);
+    const db = openApprovalStore(journal, false);
+    const checkpoint = openAccessCheckpoint(path, true);
+    try {
+      checkpoint.initialize(poll);
+      const access = pollAccess(checkpoint);
+      access.revoke(db, poll, "operator");
+      access.assign(db, poll, access.snapshot(db, poll), "operator", successor);
+      access.revoke(db, poll, "operator");
+      assert.equal(access.snapshot(db, poll).serial, 3);
+    } finally {
+      db.close();
+      checkpoint.close();
+    }
+    return { journal, path };
+  }
+  const current = retire("current", other);
+  const fork = retire("fork", Buffer.alloc(32, 4).toString("base64url"));
+  const checkpoint = openAccessCheckpoint(current.path, false);
+  const db = openApprovalStore(fork.journal, false);
+  const access = pollAccess(checkpoint);
+  try {
+    const held = checkpoint.snapshot(poll);
+    const local = db.snapshot(poll);
+    assert.notEqual(held.operatorSuccessor, local.operatorSuccessor);
+    assert.deepEqual(held, { ...local, operatorSuccessor: other });
+    assert.throws(() => bindPollAccess(access, db, poll), /role-rollback/);
+    assert.throws(() => access.revoke(db, poll, "registrar"), /role-rollback/);
+    assert.deepEqual(checkpoint.snapshot(poll), held);
+    assert.deepEqual(db.snapshot(poll), local);
+    const matching = openApprovalStore(current.journal, false);
+    try {
+      const live = bindPollAccess(access, matching, poll);
+      assert.equal(live.active("operator"), false);
+      assert.equal(live.active("registrar"), true);
+    } finally {
+      matching.close();
+    }
+  } finally {
+    db.close();
+    checkpoint.close();
+  }
 }
 
 // Model simultaneous restoration while the supervisor still remembers both

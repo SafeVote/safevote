@@ -161,6 +161,8 @@ module assignmentRecovery {
   run lostCopyTest = init.then(change(initial, "operator", "")).then(restart(missing))
     .then(recover(true, true)).expect(not(s.ready)).then(copyCurrent)
     .then(recover(true, true)).expect(s.ready and s.disk.operator == "")
+    .then(issue("operator", "B")).expect(s.admitted == Set())
+    .then(issue("registrar", "A")).expect(s.admitted != Set())
 
   run retirementTest = init.then(change(initial, "registrar", ""))
     .then(change(s.authority, "registrar", "C")).then(copyCurrent).then(recover(true, true))
