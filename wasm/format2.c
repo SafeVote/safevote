@@ -143,19 +143,31 @@ const char *verify_amended_ballot(uint32_t mode, const uint8_t *raw, size_t leng
 }
 
 extern lean_object *safevote_lean_pending_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_pending_pair_v1(uint32_t, lean_object *);
 
-/* Pins, saved position/root/tracker, framed signed ballot and a witnessed
-   admission history. Keep our copy alive until it can be cleared. */
-const char *check_pending(uint32_t mode, const uint8_t *raw, size_t length) {
-    if (mode > 1 || length > 64 + 72 + 2 * 16 * 1024 * 1024) return NULL;
+/* A pending check includes private ballot data. Keep our copy alive until
+   it can be cleared, whether comparing one witnessed history or two. */
+static const char *pending(uint32_t mode, const uint8_t *raw, size_t length,
+                           lean_object *(*check)(uint32_t, lean_object *)) {
+    if (mode > 1) return NULL;
     if (answer) lean_dec(answer);
     lean_object *input = copy(raw, length);
     lean_inc(input);
-    answer = safevote_lean_pending_v1(mode, input);
+    answer = check(mode, input);
     volatile uint8_t *bytes = lean_sarray_cptr(input);
     for (size_t i = 0; i < length; ++i) bytes[i] = 0;
     lean_dec(input);
     return lean_string_cstr(answer);
+}
+
+const char *check_pending(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (length > 64 + 72 + 2 * 16 * 1024 * 1024) return NULL;
+    return pending(mode, raw, length, safevote_lean_pending_v1);
+}
+
+const char *check_pending_pair(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (length > 64 + 76 + 3 * 16 * 1024 * 1024) return NULL;
+    return pending(mode, raw, length, safevote_lean_pending_pair_v1);
 }
 
 extern lean_object *safevote_lean_agreement_v1(uint32_t, lean_object *);

@@ -6,25 +6,32 @@ import { frame } from "../remote/format2/recording.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item, parse } from "./helpers.ts";
-import { pendingFixture, pendingInput, type PendingCase } from "./pending-fixture.ts";
+import {
+  badWitness,
+  pendingFixture,
+  pendingInput,
+  type PendingCase,
+  type PendingPairCase,
+} from "./pending-fixture.ts";
 import { decode } from "./reference/cbor.ts";
 import { treeHash } from "./reference/log.ts";
 
-const { pins, cases } = await pendingFixture();
+const { pins, cases, pairs } = await pendingFixture();
 const args = ["test", pins.definition, pins.election];
 
 async function check(
   input: Buffer,
-  expected: PendingCase["expected"],
+  expected: PendingCase["expected"] | PendingPairCase["expected"],
   parameters = args,
   label = "check-pending",
+  command: "check-pending" | "check-pending-pair" = "check-pending",
 ) {
   // Trackers and pending bytes use a pipe on every platform, including macOS.
   const result = await new Promise<{ status: number | string; stderr: string; stdout: string }>(
     (resolve, reject) => {
       const child = execFile(
         ".lake/build/bin/safevote",
-        ["check-pending", ...parameters],
+        [command, ...parameters],
         { encoding: "utf8", maxBuffer: 1024, timeout: 60000 },
         (error, stdout, stderr) => {
           if (error && error.code !== 1) reject(error);
@@ -42,6 +49,7 @@ async function check(
   assert.equal(result.stderr, "", label);
   assert.equal(result.status, typeof expected === "string" ? 1 : 0, label);
   const reply = result.stdout;
+  assert(Buffer.byteLength(reply) <= (command === "check-pending" ? 256 : 640) + 1, label);
   assert.match(reply, /^[^\r\n]+\n$/, label);
   if (typeof expected === "string") assert.equal(reply, "refuse " + expected + "\n", label);
   else assert.deepEqual(parse(reply), expected, label);
@@ -111,8 +119,8 @@ await check(input, "invalid-arguments", ["live", pins.definition, pins.election]
 await check(input, "invalid-arguments", ["test", pins.definition]);
 await check(input, "row.body-digest", ["test", pins.election, pins.election]);
 await check(input, "lock.code", ["test", pins.definition, pins.definition]);
-function word(offset: number, value: number) {
-  const copy = Buffer.from(input);
+function word(offset: number, value: number, source = input) {
+  const copy = Buffer.from(source);
   copy.writeUInt32BE(value, offset);
   return copy;
 }
@@ -133,6 +141,47 @@ await check(full.subarray(0, -1), "invalid-wire");
 await check(full, "limits.exceeded");
 full.writeUInt32BE(1, 68);
 await check(full.subarray(0, 74 + cap), "limits.exceeded");
+function pair(
+  inputBytes: Buffer,
+  expected: PendingPairCase["expected"],
+  parameters = args,
+  label = "check-pending-pair",
+) {
+  return check(inputBytes, expected, parameters, label, "check-pending-pair");
+}
+for (const test of pairs) await pair(test.input, test.expected, args, test.label);
+
+const both = item(pairs, 0).input;
+const leftLength = 72 + both.readUInt32BE(68);
+const right = leftLength + 4 + both.readUInt32BE(leftLength);
+await pair(both, "invalid-arguments", ["live", pins.definition, pins.election]);
+await pair(both, "invalid-arguments", ["test", pins.definition]);
+await pair(both, "row.body-digest", ["test", pins.election, pins.election]);
+await pair(both, "lock.code", ["test", pins.definition, pins.definition]);
+await pair(word(0, 0, both), "invalid-wire");
+await pair(word(0, 257, both), "limits.exceeded");
+await pair(word(68, cap + 1, both), "limits.exceeded");
+await pair(word(leftLength, 0, both), "invalid-wire");
+await pair(word(leftLength, cap + 1, both), "limits.exceeded");
+await pair(both.subarray(0, leftLength + 3), "invalid-wire");
+await pair(both.subarray(0, right), "invalid-wire");
+await pair(both.subarray(0, -1), "invalid-wire");
+await pair(Buffer.concat([both, Buffer.of(0)]), "invalid-wire");
+
+// A corrupt first history must also refuse before reporting either finding.
+await pair(badWitness(both), "log.signature");
+
+// Three separate budgets. At the total cap, malformed content still
+// reaches the packet reader. A single trailing byte exceeds the CLI cap.
+const limit = Buffer.alloc(76 + 3 * cap + 1);
+limit.writeUInt32BE(7);
+limit.writeUInt32BE(cap, 68);
+limit.writeUInt32BE(cap, 72 + cap);
+await pair(limit.subarray(0, -1), "invalid-wire");
+await pair(limit, "limits.exceeded");
+limit.writeUInt32BE(1, 68);
+limit.writeUInt32BE(1, 73);
+await pair(limit.subarray(0, 79 + cap), "limits.exceeded");
 console.log(
-  "Verified pending ballot positions and resolutions across signed forks, rival ballots, amendments and key changes.",
+  "Verified saved ballots against individual histories and signed pairs, including extensions, credential changes and forks.",
 );

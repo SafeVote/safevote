@@ -1,7 +1,8 @@
 import SafeVote.Format2.Submission
 import SafeVote.Format2.AmendedSource
+import SafeVote.Format2.Dispute
 
-/-! # Compare an interrupted submission with one witnessed admission history
+/-! # Compare an interrupted submission with one or two witnessed admission histories
 
 The browser saved a head, tracker and signed SVB1 before transmission.
 The current SVA1 authenticates the whole log. Its first n entries must hash
@@ -511,10 +512,13 @@ theorem Checked.changed_ineligible (r : Checked pin code x s) (hit : resolve r =
 
 def maxBytes : Nat := 72 + SubmissionWire.maxBytes + DefinitionWire.maxBytes
 
-/-- u32 size, root, tracker, framed SVB1, then the complete SVA1 remainder.
-    Each packet has its own 16 MiB allowance. No private fields are echoed. -/
-def read (input : Bytes) : Check (Saved × AdmissionWire.Input) := do
-  require (input.size ≤ maxBytes) "limits.exceeded"
+def maxPairBytes : Nat := maxBytes + 4 + DefinitionWire.maxBytes
+
+-- Both forms start with the same saved position, root, tracker and SVB1.
+-- Bound all packet lengths before invoking any of the evidence readers.
+private def readStart (input : Bytes) (limit : Nat) :
+    Check (Nat × Digest × Digest × Bytes × PacketReader.Cursor) := do
+  require (input.size ≤ limit) "limits.exceeded"
   require (72 ≤ input.size) "invalid-wire"
   let n := HistoryWire.word input 0
   require (n ≤ 256) "limits.exceeded"
@@ -523,21 +527,40 @@ def read (input : Bytes) : Check (Saved × AdmissionWire.Input) := do
   let tracker ← DefinitionReport.digest (input.extract 36 68)
   let (raw,cursor) ← (PacketReader.frame SubmissionWire.maxBytes).run
     {input, pos := 68, remaining := SubmissionWire.maxBytes}
+  return (n,root,tracker,raw,cursor)
+
+/-- The complete SVA1 occupies the remainder of a single-source request. -/
+def read (input : Bytes) : Check (Saved × AdmissionWire.Input) := do
+  let (n,root,tracker,raw,cursor) ← readStart input maxBytes
   require (input.size - cursor.pos ≤ DefinitionWire.maxBytes) "limits.exceeded"
   let ballot ← SubmissionWire.read raw
   let history ← AdmissionWire.read (input.extract cursor.pos input.size)
   return (⟨n,root,tracker,ballot⟩,history)
 
-def report (r : Checked pin code x s) : String :=
+/-- In a pair the first SVA1 is framed and the second occupies the remainder.
+    Each of the three packets has its own independent 16 MiB allowance. -/
+def readPair (input : Bytes) : Check (Saved × AdmissionWire.Input × AdmissionWire.Input) := do
+  let (n,root,tracker,raw,cursor) ← readStart input maxPairBytes
+  let (first,last) ← (PacketReader.frame DefinitionWire.maxBytes false).run cursor
+  require (input.size - last.pos ≤ DefinitionWire.maxBytes) "limits.exceeded"
+  require (0 < raw.size && 0 < first.size && last.pos < input.size) "invalid-wire"
+  let ballot ← SubmissionWire.read raw
+  let x ← AdmissionWire.read first
+  let y ← AdmissionWire.read (input.extract last.pos input.size)
+  return (⟨n,root,tracker,ballot⟩,x,y)
+
+def reportJson (r : Checked pin code x s) : Json :=
   let checkpoint := r.audit.timeline.checkpoint.checkpoint
   let status := match classify x s with
     | .pending => "pending"
     | .exact => "exact"
     | .occupied => "occupied"
-  (Json.mkObj [("status",toJson status), ("resolution",toJson (resolve r).name),
+  Json.mkObj [("status",toJson status), ("resolution",toJson (resolve r).name),
     ("position",toJson s.position),
     ("revision",toJson r.header.revision.toNat), ("size",toJson checkpoint.size),
-    ("root",toJson (Hash.Sha256.Hex.encode checkpoint.root))]).compress
+    ("root",toJson (Hash.Sha256.Hex.encode checkpoint.root))]
+
+def report (r : Checked pin code x s) : String := (reportJson r).compress
 
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
@@ -562,13 +585,134 @@ theorem check_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {out
   exact ⟨eq_of_beq (Profile.Checked.require_ok.mp test), pin, code, s, x, pinned,
     election, parsed, r, checked, (Profile.Checked.pure_ok.mp returned).symm⟩
 
-@[export safevote_lean_pending_v1]
-def reply (mode : UInt32) (input : Bytes) : String :=
+inductive Relation where
+  | same | firstShorter | secondShorter | fork (firstDifference : Nat)
+  deriving DecidableEq, Repr
+
+/-- Compare complete original log entries, independently of the signatures
+    on the two checkpoint notes. A difference in the overlap takes priority. -/
+def relation (first second : List Bytes) : Relation :=
+  match Dispute.compareHistory first second with
+  | (.divergent, some i) => .fork i
+  | (.extendsPastClose, _) => .secondShorter
+  | _ => if first.length < second.length then .firstShorter else .same
+
+def Relation.name : Relation → String
+  | .same => "same"
+  | .firstShorter => "first-shorter"
+  | .secondShorter => "second-shorter"
+  | .fork _ => "fork"
+
+def Relation.firstDifference : Relation → Option Nat
+  | .fork i => some i
+  | _ => none
+
+def reportPair {y : AdmissionWire.Input} (first : Checked pin code x s)
+    (second : Checked pin code y s) : String :=
+  let compared := relation x.rules.entries y.rules.entries
+  (Json.mkObj [("first", reportJson first), ("second", reportJson second),
+    ("relation", toJson compared.name), ("firstDifference", toJson compared.firstDifference)]).compress
+
+def checkPair (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definitionPin
+  let code ← DefinitionReport.digest electionCode
+  let (s,x,y) ← readPair input
+  let first ← verify pin code x s
+  let second ← verify pin code y s
+  return reportPair first second
+
+/-- The pair is reported only after both full replays and both candidate
+    checks succeed with the very same pins, saved packet and signed header. -/
+theorem checkPair_ok {mode : UInt32} {definitionPin electionCode input : Bytes} {output : String}
+    (ok : checkPair mode definitionPin electionCode input = .ok output) :
+    mode = 0 ∧ ∃ pin code s x y, DefinitionReport.digest definitionPin = .ok pin ∧
+      DefinitionReport.digest electionCode = .ok code ∧ readPair input = .ok (s,x,y) ∧
+      ∃ first second, verify pin code x s = .ok first ∧ verify pin code y s = .ok second ∧
+        first.header = second.header ∧ output = reportPair first second := by
+  unfold checkPair at ok
+  obtain ⟨_, test, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨pin, pinned, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨code, election, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨⟨s,x,y⟩, parsed, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨first, a, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨second, b, returned⟩ := Profile.Checked.bind_ok.mp ok
+  exact ⟨eq_of_beq (Profile.Checked.require_ok.mp test), pin, code, s, x, y,
+    pinned, election, parsed, first, second, a, b, Except.ok.inj (first.bound.symm.trans second.bound),
+    (Profile.Checked.pure_ok.mp returned).symm⟩
+
+inductive Compared (a b : List Bytes) : Relation → Prop where
+  | same (equal : a = b) : Compared a b .same
+  | firstShorter (strict : a.length < b.length) (shared : b.take a.length = a) :
+      Compared a b .firstShorter
+  | secondShorter (strict : b.length < a.length) (shared : a.take b.length = b) :
+      Compared a b .secondShorter
+  | fork (i : Nat) (left : i < a.length) (right : i < b.length)
+      (earlier : ∀ j < i, a[j]? = b[j]?) (different : a[i]? ≠ b[i]?) :
+      Compared a b (.fork i)
+
+/-- In particular, unequal lengths alone do not establish a prefix, and
+    the reported fork position is the first differing entry of the overlap. -/
+theorem relation_classified (a b : List Bytes) : Compared a b (relation a b) := by
+  unfold relation
+  have facts := Dispute.compareHistory_classified a b
+  generalize Dispute.compareHistory a b = result at facts ⊢
+  cases facts with
+  | consistent shared =>
+    by_cases strict : a.length < b.length
+    · simpa [strict] using Compared.firstShorter strict shared
+    · rw [List.take_of_length_le (Nat.le_of_not_lt strict)] at shared
+      simpa [strict] using Compared.same shared.symm
+  | extendsPastClose shared strict => exact .secondShorter strict shared
+  | divergent i shared left right different =>
+    refine .fork i left right ?_ different
+    intro j before
+    simpa [List.getElem?_take, before] using congrArg (fun xs => xs[j]?) shared
+
+private theorem prefix_displacement {y : AdmissionWire.Input}
+    (a : Checked pin code x s) (b : Checked pin code y s)
+    (shared : y.rules.entries.take x.rules.entries.length = x.rules.entries) :
+    (resolve a = .displaced → s.ballot.entry ∉ y.rules.entries) ∧
+    (resolve b = .displaced → s.ballot.entry ∉ x.rules.entries) := by
+  have ext := List.take_append_drop x.rules.entries.length y.rules.entries
+  rw [shared] at ext
+  exact ⟨fun hit => a.displaced_excludes hit b.audit ext.symm,
+    fun hit mem => b.absent (by simp [hit]) (ext ▸ List.mem_append_left _ mem)⟩
+
+/-- If either history has consumed this revision with a different tracker,
+    the exact saved entry is absent from both comparable views. A fork gives
+    no such cross-history guarantee. -/
+theorem compatible_displacement {y : AdmissionWire.Input}
+    (a : Checked pin code x s) (b : Checked pin code y s)
+    (compatible : (relation x.rules.entries y.rules.entries).firstDifference = none)
+    (hit : resolve a = .displaced ∨ resolve b = .displaced) :
+    s.ballot.entry ∉ x.rules.entries ∧ s.ballot.entry ∉ y.rules.entries := by
+  have facts := relation_classified x.rules.entries y.rules.entries
+  generalize relation x.rules.entries y.rules.entries = result at facts compatible
+  have cross : (resolve a = .displaced → s.ballot.entry ∉ y.rules.entries) ∧
+      (resolve b = .displaced → s.ballot.entry ∉ x.rules.entries) := by
+    cases facts with
+    | same equal => exact prefix_displacement a b (by rw [equal, List.take_length])
+    | firstShorter _ shared => exact prefix_displacement a b shared
+    | secondShorter _ shared => exact (prefix_displacement b a shared).symm
+    | fork => contradiction
+  rcases hit with left | right
+  · exact ⟨a.absent (by simp [left]), cross.1 left⟩
+  · exact ⟨cross.2 right, b.absent (by simp [right])⟩
+
+private def respond (limit : Nat) (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+    (mode : UInt32) (input : Bytes) : String :=
   if input.size < 64 then "refuse invalid-wire"
-  else if input.size > 64 + maxBytes then "refuse limits.exceeded"
+  else if input.size > 64 + limit then "refuse limits.exceeded"
   else
-    match check mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
+    match run mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
     | .ok result => result
     | .error reason => "refuse " ++ reason
+
+@[export safevote_lean_pending_v1]
+def reply (mode : UInt32) (input : Bytes) : String := respond maxBytes check mode input
+
+@[export safevote_lean_pending_pair_v1]
+def replyPair (mode : UInt32) (input : Bytes) : String := respond maxPairBytes checkPair mode input
 
 end SafeVote.Format2.Pending

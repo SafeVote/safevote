@@ -13,15 +13,19 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "pending-pair":
     case "pending": {
       const { bytes } = job;
       try {
-        return verifier.checkPending(
+        const args = [
           job.mode,
           bytes.subarray(0, 32),
           bytes.subarray(32, 64),
           bytes.subarray(64),
-        );
+        ] as const;
+        return job.kind === "pending-pair"
+          ? verifier.checkPendingPair(...args)
+          : verifier.checkPending(...args);
       } finally {
         bytes.fill(0);
       }

@@ -15,6 +15,7 @@ class SafeVote:
             self._lib.safevote_verify_opening_v1, self._lib.safevote_verify_admissions_v1,
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
             self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
+            self._lib.safevote_check_pending_pair_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -89,6 +90,17 @@ class SafeVote:
         in this history and says nothing about freshness or counting.
         """
         return self._verify(self._lib.safevote_check_pending_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def check_pending_pair(self, mode: str, definition_pin: bytes, election_code: bytes,
+                           evidence: bytes) -> bytes:
+        """Compare one private saved submission with two witnessed histories locally.
+
+        Use the check_pending header and framed ballot, then a u32 big-endian
+        length and first SVA1 followed by the second SVA1. Test elections only.
+        The JSON findings and relation do not establish freshness or counting.
+        """
+        return self._verify(self._lib.safevote_check_pending_pair_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_canvass(self, mode: str, definition_pin: bytes, election_code: bytes,

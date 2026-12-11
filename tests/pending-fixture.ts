@@ -22,6 +22,19 @@ export interface PendingCase {
   expected: PendingReport | string;
 }
 
+export interface PendingPairReport {
+  first: PendingReport;
+  second: PendingReport;
+  relation: "same" | "first-shorter" | "second-shorter" | "fork";
+  firstDifference: number | null;
+}
+
+export interface PendingPairCase {
+  label: string;
+  input: Buffer;
+  expected: PendingPairReport | string;
+}
+
 interface Change {
   entry: Uint8Array;
   body: Uint8Array;
@@ -70,6 +83,8 @@ export async function buildResolutionBranches(
     await history(original, change),
     await history(other, change),
     await history(change, restore, original),
+    await history(original), // Fresh witness signatures over unchanged entries.
+    await history(rival, change),
   ];
 }
 
@@ -84,7 +99,9 @@ export function pendingInput(
   return Buffer.concat([size, Buffer.from(saved.root, "hex"), tracker, frame(ballot), history]);
 }
 
-function badWitness(history: Buffer) {
+const histories = (left: Buffer, right: Buffer) => Buffer.concat([frame(left), right]);
+
+export function badWitness(history: Buffer): Buffer {
   const changed = Buffer.from(history);
   const begin = changed.indexOf("— witness.example/review ");
   assert(begin >= 0);
@@ -107,14 +124,18 @@ function badSignature(ballot: Buffer) {
   return changed;
 }
 
-export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase[] }> {
+export async function pendingFixture(): Promise<{
+  pins: Pins;
+  cases: PendingCase[];
+  pairs: PendingPairCase[];
+}> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ["tests/generate-views.ts", "--pending-branches"],
     { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
   );
   const fields = parseDefinitionLines(stdout);
-  assert.equal(fields.length, 22);
+  assert.equal(fields.length, 24);
   const raw = (i: number) => item(fields, i);
   const pins = { definition: raw(0).toString("hex"), election: raw(1).toString("hex") };
   const first = raw(4),
@@ -127,13 +148,24 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
     forkAt = raw(11);
   const other = raw(12),
     later = raw(13);
-  const before = await verifyHead(pins, opening);
-  const after = await verifyHead(pins, one);
+  // Several comparisons share a byte-identical history. Witness renewal
+  // gets its own replay even when the entries (and therefore root) agree.
+  const verified = new Map<Buffer, Head>();
+  async function checked(history: Buffer) {
+    const cached = verified.get(history);
+    if (cached) return cached;
+    const head = await verifyHead(pins, history);
+    verified.set(history, head);
+    return head;
+  }
+  const before = await checked(opening);
+  const after = await checked(one);
   assert.equal(before.size, 7);
   assert.equal(after.size, 8);
   const a = (history: Buffer) => pendingInput(before, raw(2), first, history);
   const b = (history: Buffer) => pendingInput(after, raw(3), second, history);
   const cases: PendingCase[] = [];
+  const reports = new Map<Buffer, PendingReport>();
   async function signed(
     label: string,
     history: Buffer,
@@ -141,13 +173,10 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
     resolution: PendingReport["resolution"],
     voter: "first" | "second" = "first",
   ) {
-    const head = await verifyHead(pins, history);
     const position = voter === "first" ? before.size : after.size;
-    cases.push({
-      label,
-      input: voter === "first" ? a(history) : b(history),
-      expected: { status, resolution, ...head, position, revision: 1 },
-    });
+    const expected = { status, resolution, ...(await checked(history)), position, revision: 1 };
+    cases.push({ label, input: voter === "first" ? a(history) : b(history), expected });
+    if (voter === "first") reports.set(history, expected);
   }
   await signed("the saved checkpoint", opening, "pending", "unresolved");
   await signed("lost reply", one, "exact", "seen");
@@ -206,5 +235,54 @@ export async function pendingFixture(): Promise<{ pins: Pins; cases: PendingCase
       expected: "ballot.signature",
     },
   );
-  return { pins, cases };
+  // Pairs normally compare the first voter's saved packet. For the fork
+  // after it, slot 7 is exact on both sides, and only slot 8 disagrees.
+  const refreshed = raw(22);
+  const displaced = raw(17);
+  const reissued = raw(23);
+  assert(!one.equals(refreshed));
+  assert.deepEqual(await checked(refreshed), after);
+  const exact = reports.get(one);
+  const rival = reports.get(displaced);
+  assert(exact && rival);
+  reports.set(refreshed, exact);
+  reports.set(forkAt, { ...exact, ...(await checked(forkAt)) });
+  reports.set(reissued, { ...rival, ...(await checked(reissued)) });
+  const pairs: PendingPairCase[] = [];
+  function pair(
+    label: string,
+    left: Buffer,
+    right: Buffer,
+    relation: PendingPairReport["relation"],
+    firstDifference: number | null = null,
+  ) {
+    const x = reports.get(left),
+      y = reports.get(right);
+    assert(x && y);
+    pairs.push({
+      label,
+      input: a(histories(left, right)),
+      expected: { first: x, second: y, relation, firstDifference },
+    });
+  }
+  pair("same entries with renewed witnesses", one, refreshed, "same");
+  pair("the second copy includes the missing ballot", opening, one, "first-shorter");
+  pair("the first copy includes the missing ballot", one, opening, "second-shorter");
+  pair("new ballot signature, same tracker", one, renewed, "fork", 7);
+  pair("divergence after an exact shared ballot", two, forkAt, "fork", 8);
+  pair("displacement survives reissue", displaced, reissued, "first-shorter");
+  pair("credential restoration ends the mismatch", changed, raw(16), "first-shorter");
+  pairs.push(
+    {
+      label: "second witness is damaged",
+      input: a(histories(one, badWitness(two))),
+      expected: "log.signature",
+    },
+    {
+      label: "second history does not extend the saved root",
+      input: b(histories(two, forkBefore)),
+      expected: "log.consistency",
+    },
+  );
+  return { pins, cases, pairs };
 }

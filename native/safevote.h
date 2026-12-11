@@ -11,6 +11,8 @@ extern "C" {
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
 #define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
+#define SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1 50331724
+#define SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1 640
 #define SAFEVOTE_REVIEW_POLICY_BYTES_V1 29
 #define SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1 4191
 #define SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 3417
@@ -99,6 +101,18 @@ int safevote_check_pending_v1(uint32_t mode,
                               const uint8_t *election_code, size_t election_code_len,
                               const uint8_t *evidence, size_t evidence_len,
                               uint8_t **response, size_t *response_len);
+
+/* Compare the same private submission against two witnessed histories.
+   After the framed SVB1 above, supply a big-endian u32 length and first
+   SVA1, then the second SVA1 through EOF. Each packet is nonempty and
+   at most 16 MiB. The 76 framing bytes exclude both pins. Test mode only.
+   The reply contains both findings and their relation, or "refuse <code>".
+   Same ownership as safevote_check_pending_v1. Keep this check local. */
+int safevote_check_pending_pair_v1(uint32_t mode,
+                                   const uint8_t *definition_pin, size_t definition_pin_len,
+                                   const uint8_t *election_code, size_t election_code_len,
+                                   const uint8_t *evidence, size_t evidence_len,
+                                   uint8_t **response, size_t *response_len);
 
 /* Verify guardian readiness and zero reports in one witnessed SVO1 packet.
    Same independent pins, mode, 16 MiB bound, status and reply ownership as

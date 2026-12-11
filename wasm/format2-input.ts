@@ -6,6 +6,11 @@ import {
 } from "../clients/typescript/review-response.ts";
 import {
   MAX_PENDING_BYTES,
+  MAX_PENDING_PAIR_BYTES,
+  MAX_PENDING_PAIR_RESPONSE_BYTES,
+  type PendingPairShape,
+  pendingPairShape,
+  pendingPairResponse as checkedPendingPair,
   MAX_PENDING_RESPONSE_BYTES,
   type PendingShape,
   pendingShape,
@@ -231,29 +236,55 @@ export function packetInput(
   return bytes;
 }
 
-// Only the public head and expected position survive into the response
-// validator. The transferable copy owns just the submitted byte range.
-export function pendingInput(
+// Keep only the public head and expected sizes in the response validator.
+// The transferable copy owns just the submitted byte range.
+type PendingInput<S> = (
   mode: "test" | "live",
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
   input: Uint8Array,
-): { bytes: Uint8Array<ArrayBuffer>; shape: PendingShape | undefined } {
-  const length = evidenceLength(input, MAX_PENDING_BYTES);
-  const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
-  bytes.set(new Uint8Array(input.buffer, input.byteOffset, length), 64);
-  return { bytes, shape: pendingShape(mode, bytes.subarray(64)) };
+) => { bytes: Uint8Array<ArrayBuffer>; shape: S | undefined };
+
+function privateInput<S>(
+  limit: number,
+  describe: (mode: "test" | "live", input: Uint8Array) => S | undefined,
+): PendingInput<S> {
+  return (mode, definitionPin, electionCode, input) => {
+    const length = evidenceLength(input, limit);
+    const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
+    bytes.set(new Uint8Array(input.buffer, input.byteOffset, length), 64);
+    return { bytes, shape: describe(mode, bytes.subarray(64)) };
+  };
 }
 
-export function pendingResponse(value: unknown, shape: PendingShape | undefined): Uint8Array {
-  try {
-    if (value instanceof Uint8Array)
-      return checkedPending(snapshot(value, MAX_PENDING_RESPONSE_BYTES), shape);
-  } catch {
-    // Report a broken worker boundary without echoing any of the message.
-  }
-  throw Error("wasm-reply");
+type PendingResponse<S> = (value: unknown, shape: S | undefined) => Uint8Array;
+function privateResponse<S>(limit: number, validate: PendingResponse<S>): PendingResponse<S> {
+  return (value, shape) => {
+    try {
+      if (value instanceof Uint8Array) return validate(snapshot(value, limit), shape);
+    } catch {
+      // Report a broken worker boundary without echoing any of the message.
+    }
+    throw Error("wasm-reply");
+  };
 }
+
+export const pendingInput: PendingInput<PendingShape> = privateInput(
+  MAX_PENDING_BYTES,
+  pendingShape,
+);
+export const pendingPairInput: PendingInput<PendingPairShape> = privateInput(
+  MAX_PENDING_PAIR_BYTES,
+  pendingPairShape,
+);
+export const pendingResponse: PendingResponse<PendingShape> = privateResponse(
+  MAX_PENDING_RESPONSE_BYTES,
+  checkedPending,
+);
+export const pendingPairResponse: PendingResponse<PendingPairShape> = privateResponse(
+  MAX_PENDING_PAIR_RESPONSE_BYTES,
+  checkedPendingPair,
+);
 
 export function recordedInput(
   mode: "test" | "live",

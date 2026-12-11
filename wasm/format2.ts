@@ -30,6 +30,8 @@ import {
   reviewInput,
   packetInput,
   pendingInput,
+  pendingPairInput,
+  pendingPairResponse,
   pendingResponse,
   bounded,
   checkOperation,
@@ -46,6 +48,10 @@ import {
   recordedResult,
   savedTrackerCheck,
 } from "./format2-input.ts";
+import {
+  MAX_PENDING_PAIR_RESPONSE_BYTES,
+  MAX_PENDING_RESPONSE_BYTES,
+} from "../clients/typescript/pending-response.ts";
 import { instantiate } from "./reactor.ts";
 
 export type Entry = "item" | "prefix" | "token" | "text" | "log-entry";
@@ -104,6 +110,13 @@ export type Format2 = {
   ): Uint8Array;
   /** Sensitive input. Use a dedicated worker and close it after the check. */
   checkPending(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    input: Uint8Array,
+  ): Uint8Array;
+  /** Compare two witnessed views of one private saved submission. */
+  checkPendingPair(
     mode: "test" | "live",
     definitionPin: Uint8Array,
     electionCode: Uint8Array,
@@ -254,6 +267,7 @@ type Reactor = {
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   check_pending(this: void, mode: number, address: number, length: number): number;
+  check_pending_pair(this: void, mode: number, address: number, length: number): number;
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
@@ -309,6 +323,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_tally",
     "verify_definition",
     "check_pending",
+    "check_pending_pair",
     "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
@@ -413,6 +428,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_tally,
     verify_definition,
     check_pending,
+    check_pending_pair,
     verify_opening,
     verify_admissions,
     verify_amended_canvass,
@@ -444,6 +460,26 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     free(address);
     usable = true;
     return result;
+  }
+  function checkPrivate(
+    mode: "test" | "live",
+    bytes: Uint8Array,
+    verify: Reactor["check_pending"],
+    limit: number,
+    validate: (reply: Uint8Array) => Uint8Array,
+  ): Uint8Array {
+    try {
+      return withInput(bytes, (address, length) => {
+        try {
+          const ptr = verify(mode === "test" ? 0 : 1, address, length);
+          return validate(replyView(ptr, limit + 1));
+        } finally {
+          new Uint8Array(memory.buffer, address, length).fill(0);
+        }
+      });
+    } finally {
+      bytes.fill(0);
+    }
   }
   function verifyProof(
     op: number,
@@ -551,18 +587,19 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     },
     checkPending(mode, definitionPin, electionCode, input) {
       const { bytes, shape } = pendingInput(mode, definitionPin, electionCode, input);
-      try {
-        return withInput(bytes, (address, length) => {
-          try {
-            const ptr = check_pending(mode === "test" ? 0 : 1, address, length);
-            return pendingResponse(replyView(ptr, 257), shape);
-          } finally {
-            new Uint8Array(memory.buffer, address, length).fill(0);
-          }
-        });
-      } finally {
-        bytes.fill(0);
-      }
+      return checkPrivate(mode, bytes, check_pending, MAX_PENDING_RESPONSE_BYTES, (reply) =>
+        pendingResponse(reply, shape),
+      );
+    },
+    checkPendingPair(mode, definitionPin, electionCode, input) {
+      const { bytes, shape } = pendingPairInput(mode, definitionPin, electionCode, input);
+      return checkPrivate(
+        mode,
+        bytes,
+        check_pending_pair,
+        MAX_PENDING_PAIR_RESPONSE_BYTES,
+        (reply) => pendingPairResponse(reply, shape),
+      );
     },
     verifyOpening(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

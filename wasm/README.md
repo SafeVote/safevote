@@ -1,6 +1,6 @@
 # SafeVote in WebAssembly
 
-SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record, recounts the election and can compare a private saved submission with a witnessed history. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
+SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record, recounts the election and can compare a private saved submission with one or two witnessed histories. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
 
 ## Try it
 
@@ -347,6 +347,32 @@ Keep the saved packet for other results, including `pending` with
 neither freshness nor final counting. The [offline test](test-pending.ts)
 compares direct and worker replies for the same [24 cases](../tests/pending-fixture.ts)
 as the native clients, including 17 signed reports and seven refusals.
+
+### Compare two witnessed histories
+
+Use a dedicated worker and call
+`await verifier.checkPendingPair("test", pin, code, input)`. The direct
+adapter has the same method. Keep both checks local. The
+[paired input](../docs/spec/submission-wire.md#compare-two-histories-after-an-interrupted-submission)
+uses the same saved position, root, tracker and framed SVB1 as
+`checkPending`, followed by a framed first SVA1 and the second SVA1
+through EOF. Each packet allows 16 MiB. Budget for up to 50,331,724
+input bytes plus the separate pins, worker copies and both replays.
+Close the worker and clear temporary input buffers after use.
+
+Keep the original finding and saved ballot if either history fails to
+verify or the worker stops. A successful reply contains both full reports
+in `first` and `second`. Check for `refuse <code>` before parsing the UTF-8
+bytes as JSON. The reply limit is 640 bytes.
+
+A `relation` of `fork` gives the earliest differing entry in
+`firstDifference`, even when both histories contain the same tracker.
+Otherwise `firstDifference` is `null` and the ordered entries are identical
+(`same`) or one list is a strict prefix (`first-shorter` or `second-shorter`).
+The worker cannot establish independent sources, freshness or permission
+to submit another ballot. The [offline tests](test-pending.ts) compare
+direct and worker replies on signed pairs, including a renewed witness,
+a new signature with the same tracker and a fork after an exact match.
 
 ### Verify an amended canvass
 

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import {
   MAX_PENDING_BYTES, MAX_PENDING_RESPONSE_BYTES, pendingResponse, pendingShape,
+  MAX_PENDING_PAIR_BYTES, MAX_PENDING_PAIR_RESPONSE_BYTES, pendingPairResponse, pendingPairShape,
 } from "./pending-response.ts";
 import { MAX_REVIEW_BYTES, reviewResponse, reviewShape, sourceOverhead } from "./review-response.ts";
 import { agreementReportResponse, MAX_AGREEMENT_REPORT_BYTES } from "./agreement-report-response.ts";
@@ -200,24 +201,43 @@ export async function checkPending(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array,
   electionCode: Uint8Array, input: Uint8Array,
 ): Promise<Uint8Array> {
+  return pendingCheck(executable, mode, definitionPin, electionCode, input, "check-pending",
+    MAX_PENDING_BYTES, MAX_PENDING_RESPONSE_BYTES, pendingShape, pendingResponse);
+}
+
+/** Check the same private candidate against two witnessed histories. */
+export async function checkPendingPair(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return pendingCheck(executable, mode, definitionPin, electionCode, input, "check-pending-pair",
+    MAX_PENDING_PAIR_BYTES, MAX_PENDING_PAIR_RESPONSE_BYTES, pendingPairShape, pendingPairResponse);
+}
+
+async function pendingCheck<S>(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
+  input: Uint8Array, command: "check-pending" | "check-pending-pair", limit: number, replyLimit: number,
+  describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
+  validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
+): Promise<Uint8Array> {
   if ((mode !== "test" && mode !== "live") ||
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
-      !(input instanceof Uint8Array) || input.byteLength > MAX_PENDING_BYTES)
+      !(input instanceof Uint8Array) || input.byteLength > limit)
     throw RangeError("invalid pending input");
   const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, 32).toString("hex");
-  const args = ["check-pending", mode, hex(definitionPin), hex(electionCode)];
+  const args = [command, mode, hex(definitionPin), hex(electionCode)];
   const request = Buffer.from(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
   try {
-    const shape = pendingShape(mode, request);
+    const shape = describe(mode, request);
     return await new Promise<Uint8Array>((resolve, reject) => {
       const fail = () => reject(Error("pending-verifier-failure"));
       const child = execFile(executable, args, {
-        env: {}, encoding: "buffer", timeout: 120000, maxBuffer: MAX_PENDING_RESPONSE_BYTES + 1,
+        env: {}, encoding: "buffer", timeout: 120000, maxBuffer: replyLimit + 1,
       }, (error, stdout, stderr) => {
         if ((error && error.code !== 1) || stderr.length !== 0 || stdout.at(-1) !== 10) return fail();
         try {
-          resolve(pendingResponse(stdout.subarray(0, -1), shape, error ? 1 : 0));
+          resolve(validate(stdout.subarray(0, -1), shape, error ? 1 : 0));
         } catch {
           fail();
         }

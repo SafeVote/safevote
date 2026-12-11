@@ -8,7 +8,8 @@ fun main() {
     val definition = System.getenv("SAFEVOTE_TEST_DEFINITION")
     val amended = System.getenv("SAFEVOTE_TEST_AMENDED_BALLOT")
     val admissions = System.getenv("SAFEVOTE_TEST_ADMISSIONS")
-    val pending = System.getenv("SAFEVOTE_TEST_PENDING")
+    val pendingPair = System.getenv("SAFEVOTE_TEST_PENDING_PAIR")
+    val pending = pendingPair ?: System.getenv("SAFEVOTE_TEST_PENDING")
     val opening = System.getenv("SAFEVOTE_TEST_OPENING")
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
@@ -63,6 +64,7 @@ fun main() {
                 definition != null -> SafeVote::verifyDefinition
                 amended != null -> SafeVote::verifyAmendedBallot
                 admissions != null -> SafeVote::verifyAdmissions
+                pendingPair != null -> SafeVote::checkPendingPair
                 pending != null -> SafeVote::checkPending
                 opening != null -> SafeVote::verifyOpening
                 canvass != null -> SafeVote::verifyAmendedCanvass
@@ -74,7 +76,8 @@ fun main() {
             val code = File(packet, "election.bin").readBytes()
             val evidence = File(packet, "evidence.bin").readBytes()
             val result = verify(SafeVote.Mode.TEST, pin, code, evidence)
-            if (!result.decodeToString().startsWith("refuse ")) {
+            if (!result.decodeToString().startsWith("refuse ") &&
+                (pending == null || System.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1")) {
                 for ((a, b) in listOf(ByteArray(31) to code, pin to ByteArray(33))) {
                     try {
                         verify(SafeVote.Mode.TEST, a, b, evidence).also { error("accepted invalid input") }
@@ -84,7 +87,11 @@ fun main() {
                 val expected = if (disposition != null || pending != null)
                     "refuse invalid-arguments" else "refuse definition.invalid"
                 check(live.decodeToString() == expected)
-                val limit = if (pending != null) 32 * 1024 * 1024 + 72 else 16 * 1024 * 1024
+                val limit = when {
+                    pendingPair != null -> 48 * 1024 * 1024 + 76
+                    pending != null -> 32 * 1024 * 1024 + 72
+                    else -> 16 * 1024 * 1024
+                }
                 val malformed = verify(SafeVote.Mode.TEST, pin, code, ByteArray(limit))
                 check(malformed.decodeToString() == "refuse invalid-wire")
                 try {

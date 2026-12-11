@@ -39,6 +39,8 @@ import {
   reviewInput,
   packetInput,
   pendingInput,
+  pendingPairInput,
+  pendingPairResponse,
   pendingResponse,
   recordedInput,
   extensionInput,
@@ -65,6 +67,7 @@ export type Job =
         | "definition"
         | "amended-ballot"
         | "pending"
+        | "pending-pair"
         | "opening"
         | "admissions"
         | "amended-canvass"
@@ -379,6 +382,15 @@ export async function createFormat2Worker(
       return request({ kind: "pending", mode, bytes }, (value) => pendingResponse(value, shape), [
         bytes.buffer,
       ]);
+    },
+    async checkPendingPair(mode, definitionPin, electionCode, input) {
+      available();
+      const { bytes, shape } = pendingPairInput(mode, definitionPin, electionCode, input);
+      return request(
+        { kind: "pending-pair", mode, bytes },
+        (value) => pendingPairResponse(value, shape),
+        [bytes.buffer],
+      );
     },
     async verifyOpening(mode, definitionPin, electionCode, evidence) {
       available();

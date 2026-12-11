@@ -138,13 +138,15 @@ export async function testWorkerLifecycle(page: Page, wasm: string, thread: stri
         await expect(badCanvass.verifyAmendedCanvass("test", digest, digest, input), "wasm-reply");
         await expect(badCanvass.check("item", limits, input), "wasm-closed");
         // A worker that echoes the input must never return it to the caller.
-        const echo = await open(
-          binary,
-          `onmessage = ({data}) => postMessage({id:data.id,
+        for (const method of ["checkPending", "checkPendingPair"] as const) {
+          const echo = await open(
+            binary,
+            `onmessage = ({data}) => postMessage({id:data.id,
         value:data.job.kind === 'init' ? 'ready' : data.job.bytes})`,
-        );
-        await expect(echo.checkPending("test", digest, digest, input), "wasm-reply");
-        await expect(echo.check("item", limits, input), "wasm-closed");
+          );
+          await expect(echo[method]("test", digest, digest, input), "wasm-reply");
+          await expect(echo.check("item", limits, input), "wasm-closed");
+        }
         const badOpening = await open(
           binary,
           `onmessage = ({data}) => postMessage({id:data.id,

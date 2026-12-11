@@ -37,6 +37,7 @@ extern lean_obj_res safevote_lean_amended_tally_v1(uint32_t mode, lean_obj_arg b
 extern lean_obj_res safevote_lean_amended_canvass_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_admissions_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_pending_v1(uint32_t mode, lean_obj_arg bytes);
+extern lean_obj_res safevote_lean_pending_pair_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_opening_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_definition_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_ballot_v1(uint32_t mode, lean_obj_arg bytes);
@@ -146,7 +147,7 @@ enum evidence_kind {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_DISPOSITION, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY, CHECK_PENDING
+    VERIFY_AMENDED_TALLY, CHECK_PENDING, CHECK_PENDING_PAIR
 };
 
 static int verify_pinned(uint32_t mode, enum evidence_kind operation,
@@ -161,7 +162,8 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
     const int agreement = operation == VERIFY_AGREEMENT || operation == VERIFY_AMENDED_AGREEMENT ||
         operation == VERIFY_AGREEMENT_REPORT || operation == VERIFY_AMENDED_AGREEMENT_REPORT;
     const int compare = operation == VERIFY_EXTENSION || agreement;
-    const size_t limit = operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
+    const size_t limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
+        : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
         : operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_OPENING ||
         operation == VERIFY_AMENDED_CANVASS
@@ -204,8 +206,22 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         return copy_reply(safevote_lean_amended_canvass_v1(mode, bytes), response, response_len);
     if (operation == VERIFY_ADMISSIONS)
         return copy_reply(safevote_lean_admissions_v1(mode, bytes), response, response_len);
-    if (operation == CHECK_PENDING)
-        return copy_reply(safevote_lean_pending_v1(mode, bytes), response, response_len);
+    if (operation == CHECK_PENDING || operation == CHECK_PENDING_PAIR) {
+        /* Keep ownership of the private input copy until we can clear it. */
+        lean_inc(bytes);
+        lean_object *reply = operation == CHECK_PENDING_PAIR
+            ? safevote_lean_pending_pair_v1(mode, bytes)
+            : safevote_lean_pending_v1(mode, bytes);
+        volatile uint8_t *private_bytes = lean_sarray_cptr(bytes);
+        for (size_t i = 0; i < length; ++i) private_bytes[i] = 0;
+        lean_dec(bytes);
+        if (operation == CHECK_PENDING_PAIR &&
+            lean_string_size(reply) - 1 > SAFEVOTE_MAX_PENDING_PAIR_RESPONSE_BYTES_V1) {
+            lean_dec_ref(reply);
+            return SAFEVOTE_RUNTIME;
+        }
+        return copy_reply(reply, response, response_len);
+    }
     if (operation == VERIFY_OPENING)
         return copy_reply(safevote_lean_opening_v1(mode, bytes), response, response_len);
     if (operation == VERIFY_DEFINITION)
@@ -275,6 +291,16 @@ int safevote_check_pending_v1(uint32_t mode,
                               const uint8_t *evidence, size_t evidence_len,
                               uint8_t **response, size_t *response_len) {
     return verify_pinned(mode, CHECK_PENDING, definition_pin, definition_pin_len,
+                         election_code, election_code_len, evidence, evidence_len,
+                         NULL, 0, response, response_len);
+}
+
+int safevote_check_pending_pair_v1(uint32_t mode,
+                                   const uint8_t *definition_pin, size_t definition_pin_len,
+                                   const uint8_t *election_code, size_t election_code_len,
+                                   const uint8_t *evidence, size_t evidence_len,
+                                   uint8_t **response, size_t *response_len) {
+    return verify_pinned(mode, CHECK_PENDING_PAIR, definition_pin, definition_pin_len,
                          election_code, election_code_len, evidence, evidence_len,
                          NULL, 0, response, response_len);
 }

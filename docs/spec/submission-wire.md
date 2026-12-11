@@ -152,6 +152,37 @@ A shorter history, a fork before the saved position or a boundary before the loc
 
 All findings concern the supplied history. Even `exact` with `seen` can describe a recorded ballot that a later reissue voided. Freshness and final counting require separate evidence. The [24 shared cases](../../tests/pending-fixture.ts) cover 17 signed reports and seven refusals, including all four resolutions for `occupied`. The [native tests](../../tests/test_pending.ts) also check amended histories and wire limits.
 
+## Compare two histories after an interrupted submission
+
+If you obtain a second witnessed history, check both copies locally against the same saved ballot. Keep any verified finding from the first check, the private saved packet and both original histories. Record where each history came from separately. This command accepts test elections only.
+
+```sh
+.lake/build/bin/safevote check-pending-pair test PIN CODE < pending-pair.bin
+```
+
+Use the same independently obtained definition pin and election code as for [the single-history check](#check-an-interrupted-submission). Start with its 68-byte header. A frame is a four-byte unsigned big-endian length followed by that many bytes.
+
+```text
+u32be(position) || root[32] || tracker[32] || frame(SVB1) || frame(first SVA1) || second SVA1
+```
+
+The position is the saved history size. Supply the second SVA1 through EOF without a length word. Each of the three packets must be nonempty and at most 16 MiB. The request limit is **50,331,724 bytes** (76 bytes plus three packet allowances), excluding the pins.
+
+[Lean](../../SafeVote/Format2/Pending.lean) verifies both histories under the same pins and checks the saved head, tracker and signed candidate against each. A successful JSON reply contains four fields. `first` and `second` are the complete six-field reports from the single-history check in input order. Lean compares the original log entry bytes in order to derive `relation` and `firstDifference`.
+
+| `relation` | Comparison of verified entries | `firstDifference` |
+| --- | --- | --- |
+| `same` | Identical entries and length. The witness signatures may differ. | `null` |
+| `first-shorter` | The first list is a strict prefix of the second. | `null` |
+| `second-shorter` | The second list is a strict prefix of the first. | `null` |
+| `fork` | At least one position covered by both lists has different entry bytes. | Earliest such zero-based position |
+
+A difference in the overlap takes precedence over length or matching trackers. The [signed examples](../../tests/pending-fixture.ts) include a new ballot signature with the same tracker at position 7. That changes the entry and yields `fork` at 7. Another pair agrees on the exact saved ballot at 7 and forks at 8. Both findings can therefore be `exact` even when the histories conflict.
+
+Preserve both copies for review. The comparison cannot establish that the sources were independent, identify the latest history, authorize a new ballot or determine the final count.
+
+The reply limit is 640 UTF-8 bytes excluding the CLI newline. If either check fails, the command returns a single `refuse <code>` with no partial report or relation. On refusal or interruption, retain any earlier finding you verified separately.
+
 ## One witnessed credential reissue
 
 `propose-reissue test PIN CODE` takes three frames, the current SVA1, the signed roll amendment body and the new credential. Each starts with a four-byte big-endian length. The history limit is 16 MiB and the two other limits are 1 MiB each. `check-reissue test PIN CODE` additionally requires a raw signed note through EOF (at most 1 MiB).

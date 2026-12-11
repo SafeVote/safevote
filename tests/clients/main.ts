@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkPending,
+  checkPendingPair,
   verifyAmendedCanvass,
   verifyAmendedTally,
   verifyAdmissions,
@@ -21,6 +22,7 @@ import {
   verifyRecorded,
 } from "../../clients/typescript/safevote.ts";
 
+const text = (bytes: Uint8Array) => Buffer.from(bytes).toString();
 const [, , executable] = process.argv;
 if (executable === undefined) throw Error("Pass the SafeVote executable.");
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
@@ -31,7 +33,8 @@ const amendedAgreement = process.env["SAFEVOTE_TEST_AMENDED_AGREEMENT"];
 const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
 const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
-const pending = process.env["SAFEVOTE_TEST_PENDING"];
+const pendingPair = process.env["SAFEVOTE_TEST_PENDING_PAIR"];
+const pending = pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
 const opening = process.env["SAFEVOTE_TEST_OPENING"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
@@ -43,20 +46,24 @@ if (pending !== undefined) {
   const pin = read("definition.bin"),
     code = read("election.bin"),
     packet = read("evidence.bin");
+  const check = pendingPair === undefined ? checkPending : checkPendingPair;
   try {
-    await assert.rejects(
-      checkPending(executable, "test", pin.subarray(1), code, packet),
-      RangeError,
-    );
-    await assert.rejects(
-      checkPending(executable, "test", pin, code.subarray(1), packet),
-      RangeError,
-    );
-    await assert.rejects(
-      checkPending(executable, "test", pin, code, new Uint8Array(72 + 2 * 16777216 + 1)),
-      RangeError,
-    );
-    process.stdout.write(await checkPending(executable, "test", pin, code, packet));
+    await assert.rejects(check(executable, "test", pin.subarray(1), code, packet), RangeError);
+    await assert.rejects(check(executable, "test", pin, code.subarray(1), packet), RangeError);
+    if (process.env["SAFEVOTE_TEST_PENDING_LIMITS"] === "1") {
+      const limit = pendingPair === undefined ? 72 + 2 * 16777216 : 76 + 3 * 16777216;
+      const bad = new Uint8Array(limit + 1);
+      await assert.rejects(check(executable, "test", pin, code, bad), RangeError);
+      assert.equal(
+        text(await check(executable, "test", pin, code, bad.subarray(1))),
+        "refuse invalid-wire",
+      );
+      assert.equal(
+        text(await check(executable, "live", pin, code, packet)),
+        "refuse invalid-arguments",
+      );
+    }
+    process.stdout.write(await check(executable, "test", pin, code, packet));
   } finally {
     packet.fill(0);
   }

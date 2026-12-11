@@ -19,6 +19,7 @@ os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING", None)
+os.environ.pop("SAFEVOTE_TEST_PENDING_PAIR", None)
 os.environ.pop("SAFEVOTE_TEST_PENDING_LIMITS", None)
 os.environ.pop("SAFEVOTE_TEST_OPENING", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
@@ -277,32 +278,40 @@ with tempfile.TemporaryDirectory() as directory:
     vectors = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
         import { writeFileSync } from "node:fs";
         import { pendingFixture } from "./tests/pending-fixture.ts";
-        const {pins, cases} = await pendingFixture();
+        const {pins, cases, pairs} = await pendingFixture();
         for (const [name, value] of Object.entries(pins))
             writeFileSync(process.argv[1] + "/" + name + ".bin", Buffer.from(value, "hex"));
-        console.log(JSON.stringify(cases.map(({label, input, expected}, index) => {
-            writeFileSync(process.argv[1] + "/" + index + ".bin", input);
-            return {label, expected};
-        })));
+        const vectors = [];
+        for (const [operation, items] of [["pending", cases], ["pending-pair", pairs]]) {
+            if (items.length === 0 || typeof items[0].expected === "string")
+                throw Error("Missing successful pending test vector");
+            for (const [n, {label, input, expected}] of items.entries()) {
+                writeFileSync(process.argv[1] + "/" + vectors.length + ".bin", input, {mode: 0o600});
+                vectors.push({operation, label, expected, limits: n === 0});
+            }
+        }
+        console.log(JSON.stringify(vectors));
     """, directory]))
     pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
     for index, vector in enumerate(vectors):
         packet = files / "evidence.bin"
         (files / f"{index}.bin").replace(packet)
+        op = vector["operation"]
         expected = vector["expected"]
         if isinstance(expected, str):
             reply = ("refuse " + expected).encode()
         else:
             reply = subprocess.check_output(
-                [".lake/build/bin/safevote", "check-pending", "test", *pins],
+                [".lake/build/bin/safevote", "check-" + op, "test", *pins],
                 input=packet.read_bytes()).removesuffix(b"\n")
-            if json.loads(reply) != expected:
-                raise SystemExit("unexpected native pending result")
+            if json.loads(reply) != expected or len(reply) > (640 if op == "pending-pair" else 256):
+                raise SystemExit(f"unexpected native {op} result")
+        flag = "SAFEVOTE_TEST_" + op.upper().replace("-", "_")
         actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
-            env={**os.environ, "SAFEVOTE_TEST_PENDING": directory,
-                 "SAFEVOTE_TEST_PENDING_LIMITS": "1" if index == 0 else "0"})
+            env={**os.environ, flag: directory,
+                 "SAFEVOTE_TEST_PENDING_LIMITS": "1" if vector["limits"] else "0"})
         if actual != reply:
-            raise SystemExit(f"{client} returned a different pending reply for {vector['label']}")
+            raise SystemExit(f"{client} returned a different {op} reply for {vector['label']}")
 
 # Match the witnessed definition report and amended recording byte for byte.
 with tempfile.TemporaryDirectory() as directory:
@@ -390,15 +399,29 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "pending", "opening", "amended_canvass", "amended_tally",
+for op in ("definition", "amended_ballot", "admissions", "pending", "pending_pair", "opening",
+           "amended_canvass", "amended_tally",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
-        operation = api.check_pending if op == "pending" else getattr(api, "verify_" + op)
-        sys.stdout.buffer.write(operation("test",
-            (root / "definition.bin").read_bytes(), (root / "election.bin").read_bytes(),
-            (root / "evidence.bin").read_bytes()))
+        operation = getattr(api, ("check_" if op.startswith("pending") else "verify_") + op)
+        pin, code, packet = [(root / (name + ".bin")).read_bytes()
+                             for name in ("definition", "election", "evidence")]
+        if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1":
+            limit = 76 + 3 * 16777216 if op == "pending_pair" else 72 + 2 * 16777216
+            assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
+            assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
+            for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),
+                                       (pin, code, bytes(limit + 1), 2)):
+                try:
+                    operation("test", a, b, data)
+                except ValueError as error:
+                    if str(error) != f"SafeVote ABI status {status}":
+                        raise
+                else:
+                    raise SystemExit("accepted invalid pending input")
+        sys.stdout.buffer.write(operation("test", pin, code, packet))
         sys.exit(0)
 extension = os.getenv("SAFEVOTE_TEST_EXTENSION")
 if extension:

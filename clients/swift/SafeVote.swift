@@ -53,6 +53,14 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_check_pending_v1)
     }
 
+    /// Test mode only. Compare a private saved submission with two witnessed
+    /// histories locally. Frame the first SVA1 with its big-endian UInt32 length.
+    /// Neither the findings nor their relation establish freshness or counting.
+    public static func checkPendingPair(mode: Mode, definitionPin: Data, electionCode: Data,
+                                        evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_check_pending_pair_v1)
+    }
+
     /// Verify SVO1 evidence under independent pins. The UTF-8 reply is a
     /// refusal or a JSON report. Check quorum even on a verified report.
     public static func verifyOpening(mode: Mode, definitionPin: Data, electionCode: Data,

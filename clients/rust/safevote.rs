@@ -53,6 +53,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_check_pending_pair_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_amended_canvass_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -221,6 +228,19 @@ pub fn check_pending(
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pinned(mode, definition_pin, election_code, evidence, safevote_check_pending_v1)
+}
+
+/// Compare a private saved test submission locally with two witnessed histories.
+/// After the same header and framed ballot as `check_pending`, supply a u32 BE
+/// length and first SVA1, then the second SVA1. Returns both findings and
+/// their relation or a refusal. No freshness or counting claim.
+pub fn check_pending_pair(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_check_pending_pair_v1)
 }
 
 /// Verify both closes and the selected ballots. This does not verify tally totals.

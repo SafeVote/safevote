@@ -139,6 +139,37 @@ counted. The [client tests](../scripts/check-clients.sh) run the same
 [24 cases](../tests/pending-fixture.ts) across all five bindings, with
 17 signed reports and seven refusals.
 
+### Compare two histories for the same saved ballot
+
+Keep the first verified finding before seeking another copy. Give the
+[paired check](spec/submission-wire.md#compare-two-histories-after-an-interrupted-submission)
+the same two trusted pins. Only test mode is supported. Pass one private input buffer with
+the saved position, root and tracker, the framed signed ballot, the framed
+first history and the second history through EOF.
+
+| Host | Paired check |
+| --- | --- |
+| C | `safevote_check_pending_pair_v1`, with the same arguments and ownership as `safevote_check_pending_v1` |
+| Swift | `try SafeVote.checkPendingPair(mode: .test, definitionPin: pin, electionCode: code, evidence: input)` |
+| Kotlin | `SafeVote.checkPendingPair(SafeVote.Mode.TEST, pin, code, input)` |
+| Rust | `safevote::check_pending_pair(Mode::Test, &pin, &code, &input)` |
+| Python | `api.check_pending_pair("test", pin, code, input)` |
+| Node | `await checkPendingPair(executable, "test", pin, code, input)` |
+| [Browser worker](../wasm/README.md#compare-two-witnessed-histories) | `await verifier.checkPendingPair("test", pin, code, input)` |
+
+The three packets each allow 16 MiB. The complete input allows 50,331,724
+bytes excluding the pins. Handle `refuse <code>` before decoding the
+UTF-8 reply as JSON (640 bytes maximum). Both histories must verify.
+On refusal or transport failure, keep the saved packet and the earlier
+finding. The paired call returns no partial finding.
+
+Inspect `relation` alongside the full `first` and `second` reports. A
+`fork` identifies the first differing log position in `firstDifference`,
+even when both histories contain the same tracker. For `same`, `first-shorter` and
+`second-shorter`, the overlapping entries agree and `firstDifference`
+is `null`. Neither agreement nor length establishes freshness or source
+independence. The result gives no permission to cast a new ballot.
+
 ## Check opening evidence
 
 Build the [offline opening checker](../ui/opening/README.md) with

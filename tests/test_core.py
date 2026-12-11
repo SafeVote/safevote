@@ -192,22 +192,26 @@ sys.stdout.buffer.write(api.verify_disposition(
         fields = subprocess.check_output(["node", "--input-type=module", "-e", """
             import { draftFixture } from "./tests/draft-fixture.ts";
             import { pendingInput } from "./tests/pending-fixture.ts";
+            import { frame } from "./remote/format2/recording.ts";
             const d = draftFixture();
             const head = JSON.parse(d.presentation.toString());
             const packet = history => pendingInput(head, d.review.subarray(4, 36),
                                                     d.submission, history);
-            console.log(...[d.pin, d.code, packet(d.evidence), packet(d.changedEvidence)]
+            const pair = packet(Buffer.concat([frame(d.evidence), d.changedEvidence]));
+            console.log(...[d.pin, d.code, packet(d.evidence), packet(d.changedEvidence), pair]
                          .map(b => b.toString("base64")));
         """], cwd=ROOT).split()
-        pin, code, pending, exact = [base64.b64decode(field, validate=True) for field in fields]
+        pin, code, pending, exact, pair = [base64.b64decode(field, validate=True) for field in fields]
         check = self.api.check_pending
+        reports = {}
         # treeHash over the first 12 and 13 original amended-audit entries.
         for packet, status, resolution, size, root in (
                 (pending, "pending", "unresolved", 12, "f62db870c6f27cf021665ec482f3f013c0284a6cacea0872d0eaaa1d202cc40f"),
                 (exact, "exact", "seen", 13, "3d8bbc75bb971f59ca5f088e0c01b6f0e5b923fc5af0e967cb4ffa9fbae7c5ac")):
             with self.subTest(status=status):
                 reply = check("test", pin, code, packet)
-                self.assertEqual(json.loads(reply), {
+                reports[status] = json.loads(reply)
+                self.assertEqual(reports[status], {
                     "position": 12, "revision": 2, "root": root, "size": size,
                     "status": status, "resolution": resolution,
                 })
@@ -228,11 +232,37 @@ sys.stdout.buffer.write(api.verify_disposition(
         with self.assertRaises(TypeError):
             check("test", pin, code, bytearray(pending))
 
+        compare = self.api.check_pending_pair
+        reply = compare("test", pin, code, pair)
+        self.assertLessEqual(len(reply), 640)
+        self.assertEqual(json.loads(reply), {
+            "first": reports["pending"], "second": reports["exact"],
+            "relation": "first-shorter", "firstDifference": None,
+        })
+        self.assertEqual(subprocess.check_output(
+            [CLI, "check-pending-pair", "test", pin.hex(), code.hex()], input=pair),
+            reply + b"\n")
+        self.check_output_ownership(self.api._lib.safevote_check_pending_pair_v1,
+                                    pin, code, pair, reply)
+        self.assertEqual(compare("live", pin, code, pair), b"refuse invalid-arguments")
+        self.assertEqual(compare("test", code, code, pair), b"refuse row.body-digest")
+        self.assertEqual(compare("test", pin, pin, pair), b"refuse lock.code")
+        self.assertEqual(compare("test", pin, code, pair[:-1]), b"refuse invalid-wire")
+        with self.assertRaises(ValueError):
+            compare("unknown", pin, code, pair)
+        with self.assertRaises(TypeError):
+            compare("test", pin, code, bytearray(pair))
+
     def test_pending_arguments_and_ownership(self):
         # Excludes the two independent pins. The saved head, tracker and
         # length word add 72 bytes to the two separate 16 MiB allowances.
         self.check_packet_arguments(self.api._lib.safevote_check_pending_v1,
                                     maximum=72 + 2 * 16 * 1024 * 1024)
+
+    def test_pending_pair_arguments_and_ownership(self):
+        # The second history adds one length word and another independent 16 MiB.
+        self.check_packet_arguments(self.api._lib.safevote_check_pending_pair_v1,
+                                    maximum=76 + 3 * 16 * 1024 * 1024)
 
     def test_opening_public_evidence(self):
         fixture = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
@@ -401,9 +431,12 @@ sys.stdout.buffer.write(api.verify_disposition(
         self.assertEqual(replies, [case[-1] for case in cases])
 
     def test_disposition_output_ownership(self):
+        self.check_output_ownership(self.api._lib.safevote_verify_disposition_v1,
+                                    self.pin, self.code, self.record, self.disposition)
+
+    def check_output_ownership(self, call, pin, code, packet, expected):
         lib = self.api._lib
-        call = lib.safevote_verify_disposition_v1
-        args = (0, self.pin, 32, self.code, 32, self.record, len(self.record))
+        args = (0, pin, 32, code, 32, packet, len(packet))
         out, size = c.c_void_p(), c.c_size_t()
         for target, length in ((None, c.byref(size)), (c.byref(out), None), (None, None)):
             self.assertEqual(call(*args, target, length), 1)
@@ -416,7 +449,7 @@ sys.stdout.buffer.write(api.verify_disposition(
         self.assertEqual(call(*args, c.byref(out), c.byref(size)), 0)
         try:
             self.assertTrue(out.value)
-            self.assertEqual(c.string_at(out, size.value), self.disposition)
+            self.assertEqual(c.string_at(out, size.value), expected)
             other, n = c.c_void_p(), c.c_size_t()
             self.assertEqual(call(1, *args[1:], c.byref(other), c.byref(n)), 0)
             self.assertTrue(other.value)
@@ -425,7 +458,7 @@ sys.stdout.buffer.write(api.verify_disposition(
                 self.assertEqual(c.string_at(other, n.value), b"refuse invalid-arguments")
             finally:
                 lib.safevote_free_v1(other)
-            self.assertEqual(c.string_at(out, size.value), self.disposition)
+            self.assertEqual(c.string_at(out, size.value), expected)
         finally:
             lib.safevote_free_v1(out)
 

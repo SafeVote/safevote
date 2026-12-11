@@ -51,7 +51,7 @@ enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, CHECK_PENDING
+    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, CHECK_PENDING, CHECK_PENDING_PAIR
 };
 
 static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
@@ -71,7 +71,8 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     size_t input_len, output_len = 0;
     const int agreement = operation == VERIFY_AGREEMENT || operation == VERIFY_AMENDED_AGREEMENT ||
         operation == VERIFY_AGREEMENT_REPORT || operation == VERIFY_AMENDED_AGREEMENT_REPORT;
-    const jsize limit = operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
+    const jsize limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
+        : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
         : operation == VERIFY_DEFINITION || operation == VERIFY_AMENDED_BALLOT ||
         operation == VERIFY_ADMISSIONS || operation == VERIFY_OPENING ||
         operation == VERIFY_AMENDED_CANVASS
@@ -103,6 +104,7 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
             operation == VERIFY_AMENDED_CANVASS ? safevote_verify_amended_canvass_v1 :
             operation == VERIFY_ADMISSIONS ? safevote_verify_admissions_v1 :
             operation == CHECK_PENDING ? safevote_check_pending_v1 :
+            operation == CHECK_PENDING_PAIR ? safevote_check_pending_pair_v1 :
             operation == VERIFY_OPENING ? safevote_verify_opening_v1 :
             operation == VERIFY_DEFINITION ? safevote_verify_definition_v1 :
             operation == VERIFY_AMENDED_BALLOT ? safevote_verify_amended_ballot_v1 :
@@ -110,6 +112,10 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
             operation == VERIFY_TALLY ? safevote_verify_tally_v1 : safevote_verify_recorded_v1;
         status = single((uint32_t)mode, pin, sizeof pin, code, sizeof code,
                         input, input_len, &output, &output_len);
+    }
+    if (operation == CHECK_PENDING || operation == CHECK_PENDING_PAIR) {
+        volatile uint8_t *private_bytes = input;
+        for (size_t i = 0; i < input_len; ++i) private_bytes[i] = 0;
     }
     free(input);
     return finish(env, status, output, output_len);
@@ -197,6 +203,13 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_checkPendingNative(
         jbyteArray evidence) {
     (void)cls;
     return verify(env, CHECK_PENDING, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_checkPendingPairNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    return verify(env, CHECK_PENDING_PAIR, mode, definition, election, evidence, NULL);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyOpeningNative(

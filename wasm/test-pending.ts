@@ -5,10 +5,15 @@ import assert from "node:assert/strict";
 import type { Page } from "../tests/browser.ts";
 import { item, parse } from "../tests/helpers.ts";
 import { pendingFixture } from "../tests/pending-fixture.ts";
-import { pendingInput, pendingResponse } from "./format2-input.ts";
+import {
+  pendingInput,
+  pendingResponse,
+  pendingPairInput,
+  pendingPairResponse,
+} from "./format2-input.ts";
 
 export async function testPending(page: Page, wasm: string, thread: string): Promise<void> {
-  const { pins, cases } = await pendingFixture();
+  const { pins, cases, pairs } = await pendingFixture();
   const definition = Buffer.from(pins.definition, "hex"),
     election = Buffer.from(pins.election, "hex");
   const one = item(cases, 0);
@@ -50,6 +55,33 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
     assert.throws(() => pendingResponse(Buffer.from(malformed), shape), { message: "wasm-reply" });
   }
 
+  // Neither adapter may accept extra private fields, a contradictory
+  // source order or a first difference outside the shared rows.
+  const same = item(pairs, 0);
+  const answer = same.expected;
+  assert(typeof answer !== "string" && answer.relation === "same");
+  const pair = pendingPairInput("test", definition, election, same.input);
+  pair.bytes.fill(0);
+  const valid = Buffer.from(JSON.stringify(answer));
+  assert(Buffer.from(pendingPairResponse(valid, pair.shape)).equals(valid));
+  for (const forged of [
+    { ...answer, first: undefined },
+    { ...answer, ballot: "private" },
+    { ...answer, first: { ...answer.first, tracker: "0".repeat(64) } },
+    { ...answer, second: { ...answer.second, revision: answer.first.revision + 1 } },
+    { ...answer, second: { ...answer.second, root: "0".repeat(64) } },
+    { ...answer, relation: "first-shorter" },
+    { ...answer, firstDifference: 0 },
+    { ...answer, relation: "fork" },
+    { ...answer, relation: "fork", firstDifference: -1 },
+    { ...answer, relation: "fork", firstDifference: 0.25 },
+    { ...answer, relation: "fork", firstDifference: answer.first.size },
+  ]) {
+    assert.throws(() => pendingPairResponse(Buffer.from(JSON.stringify(forged)), pair.shape), {
+      message: "wasm-reply",
+    });
+  }
+
   const replies: string[][] = await page.evaluate(
     async (data) => {
       const decode = (s = data.wasm) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -63,22 +95,30 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
       const answers: string[][] = [];
       try {
         for (const client of [direct, worker]) {
-          const oversized = new Uint8Array(72 + 2 * 16 * 1024 * 1024 + 1);
-          try {
-            await client.checkPending("test", pin, code, oversized);
-            throw Error("oversized input accepted");
-          } catch (e) {
-            if (!(e instanceof RangeError) || e.message !== "invalid-format2-input") throw e;
-          }
-          const live = await client.checkPending("live", pin, code, decode(data.inputs[0]));
-          if (new TextDecoder().decode(live) !== "refuse invalid-arguments")
-            throw Error("unexpected live result");
           const results: string[] = [];
-          for (const input of data.inputs) {
-            const bytes = decode(input);
-            const result = client.checkPending("test", pin, code, bytes);
-            bytes.fill(0);
-            results.push(new TextDecoder().decode(await result));
+          for (const paired of [false, true]) {
+            const inputs = paired ? data.pairs : data.inputs;
+            const check = (mode: "test" | "live", input: Uint8Array) =>
+              paired
+                ? client.checkPendingPair(mode, pin, code, input)
+                : client.checkPending(mode, pin, code, input);
+            const cap = 16 * 1024 * 1024;
+            const oversized = new Uint8Array((paired ? 76 + 3 * cap : 72 + 2 * cap) + 1);
+            try {
+              await check("test", oversized);
+              throw Error("oversized input accepted");
+            } catch (e) {
+              if (!(e instanceof RangeError) || e.message !== "invalid-format2-input") throw e;
+            }
+            const live = await check("live", decode(inputs[0]));
+            if (new TextDecoder().decode(live) !== "refuse invalid-arguments")
+              throw Error("unexpected live result");
+            for (const input of inputs) {
+              const bytes = decode(input);
+              const result = check("test", bytes);
+              bytes.fill(0);
+              results.push(new TextDecoder().decode(await result));
+            }
           }
           answers.push(results);
         }
@@ -93,13 +133,15 @@ export async function testPending(page: Page, wasm: string, thread: string): Pro
       pin: definition.toString("base64"),
       code: election.toString("base64"),
       inputs: cases.map((c) => c.input.toString("base64")),
+      pairs: pairs.map((c) => c.input.toString("base64")),
     },
   );
   const [direct, worker] = replies;
   assert(direct && worker);
   assert.deepEqual(worker, direct);
-  assert.equal(direct.length, cases.length);
-  for (const [index, { expected, label }] of cases.entries()) {
+  const all = [...cases, ...pairs];
+  assert.equal(direct.length, all.length);
+  for (const [index, { expected, label }] of all.entries()) {
     const text: string = item(direct, index);
     if (typeof expected === "string") assert.equal(text, "refuse " + expected, label);
     else assert.deepEqual(parse(text), expected, label);
