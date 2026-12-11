@@ -783,11 +783,14 @@ private theorem selection_bytes {bound : Nat} (xs : List (ContestRandomness.Draw
     · rw [encodeAll_cons, ByteArray.size_append, List.length_cons, Nat.mul_succ]
       omega
 
-private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
+-- Five array heads and the contest token contribute at most 5 × 9 + 73 bytes.
+private theorem built_size (s : ContestShape)
     (ballot : Digest) {key : Nat} (hk : member key = true)
     (draws : ContestRandomness.Contest .int4096 s) :
     ∃ value, buildPart s ballot key draws = .ok value ∧
-      (encode value).size ≤ BallotPart.maxBytes := by
+      (encode value).size ≤ 118 + 1051 * s.columns +
+        (9 + 91 * (s.bound + 1)) * s.columns +
+        (if ContestRandomness.needsLimit s then 9 + 91 * (s.votesAllowed + 1) else 0) := by
   obtain ⟨proofs, made, small⟩ := selection_bytes draws.columns.zipIdx ballot s.id hk
   have limits : ∃ ls, (match draws.limit with
       | none => (pure ([] : List Value) : Check (List Value))
@@ -833,14 +836,49 @@ private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
     have := head_bound 4 proofs.length
     have := head_bound 4 ls.length
     have := head_bound 4 0
-    have cap : ContestRandomness.cost s ≤ 16640 := Nat.le_trans f.work f.cap
     rw [List.length_zipIdx, draws.count] at small
     rw [draws.count] at cs
-    unfold ContestRandomness.cost at cap
-    unfold BallotPart.maxBytes
-    simp only [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_left_comm s.columns 2,
-      Nat.mul_comm s.bound s.columns] at small cap
-    split at length <;> split at cap <;> first | contradiction | omega
+    omega
+
+private theorem built_bytes {s : ContestShape} {b : Budget} (f : Fits s b)
+    (ballot : Digest) {key : Nat} (hk : member key = true)
+    (draws : ContestRandomness.Contest .int4096 s) :
+    ∃ value, buildPart s ballot key draws = .ok value ∧
+      (encode value).size ≤ BallotPart.maxBytes := by
+  obtain ⟨value, built, small⟩ := built_size s ballot hk draws
+  refine ⟨value, built, ?_⟩
+  have cap : ContestRandomness.cost s ≤ 16640 := Nat.le_trans f.work f.cap
+  unfold ContestRandomness.cost at cap
+  unfold BallotPart.maxBytes
+  simp only [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_left_comm s.columns 2,
+    Nat.mul_comm s.bound s.columns] at small cap
+  split at small <;> split at cap <;> first | contradiction | omega
+
+/-- A binary column contributes one ciphertext and two response pairs.
+    When present, the aggregate proof has at most one pair per column. -/
+theorem built_bytes_binary {shape : ContestShape} {budget : Budget} {ballot : Digest}
+    {key : Nat} {seed : Nonce.Seed} {marks : List Nat} {raw : Bytes}
+    (binary : shape.bound = 1) (ok : sealPart shape budget ballot key seed marks = .ok raw) :
+    0 < raw.size ∧ raw.size ≤ 127 + 1333 * shape.columns := by
+  unfold sealPart at ok
+  obtain ⟨u, pre, ok⟩ := step_ok ok
+  cases u
+  split at ok
+  · rename_i draws _
+    obtain ⟨value, built, ok⟩ := step_ok ok
+    obtain ⟨_, _, ok⟩ := step_ok ok
+    cases ok
+    obtain ⟨other, made, small⟩ := built_size shape ballot (preflight_member pre) draws
+    have eq := Except.ok.inj (made.symm.trans built)
+    subst other
+    refine ⟨size_encode_pos _, ?_⟩
+    simp only [ContestRandomness.needsLimit, binary, Nat.mul_one] at small
+    split at small
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      omega
+    · omega
+  · cases ok
 
 /-- Successful construction for all legal inputs within the arithmetic
     budget, except for the explicit zero draws rejected by local policy.

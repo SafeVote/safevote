@@ -300,6 +300,40 @@ theorem begin_refused {seed : Nonce.Seed} {marks : List (List Nat)} {e : String}
   rewrite [refused]
   rfl
 
+/-- A successful refresh of a taken review returned a candidate for the
+    same unsigned draft and credential. The new report may use a different
+    witness envelope. No equality of reports is assumed. -/
+theorem finish_candidate {out : Completed}
+    (taken : TookReview (a := a) t w d)
+    (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
+    ∃ (pin' code' : Digest) (y : AdmissionWire.Input)
+      (after : AdmissionReport.Checked .test pin' code' y false)
+      (b : AuthenticatedDraft.Authorized after d.val.header.handle credentialBody)
+      (r : DraftBallot.Reviewed b.snapshot Audit.work)
+      (p : CompleteDraft.Candidate after.final (AuthenticatedDraft.current after)
+        after.timeline.view.ids r credentialBody signature),
+      r.val = d.val ∧ CompleteDraft.finish b r signature = .ok p ∧
+        out = ⟨p.entry, p.header, p.body⟩ := by
+  unfold TookReview at taken
+  rw [finishFrom_step, taken] at ok
+  dsimp only at ok
+  obtain ⟨pin', _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨code', _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨y, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨after, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  unfold complete at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  obtain ⟨b, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨r, recovered, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
+  refine ⟨pin', code', y, after, b, r, p, ?_, finished, (Profile.Checked.pure_ok.mp ok).symm⟩
+  unfold recover at recovered
+  split at recovered <;> cases recovered
+  rfl
+
 theorem replay_changed {pin' code' : Digest} {y : AdmissionWire.Input}
     {after : AdmissionReport.Checked .test pin' code' y false}
     (taken : TookReview (a := a) t w d)

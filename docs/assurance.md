@@ -149,7 +149,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,122 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 95 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,129 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 102 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -710,6 +710,28 @@ a Lean refusal yields its original ASCII reason if the code meets the
 worker’s grammar and 128-byte limit. Other replies in these two cases
 produce a transport error. Allocation, the compiled copy, transport,
 erasure and screen output still depend on the host.
+
+For the current binary named ballot, [`finish_fits`](../SafeVote/Format2/DraftFits.lean)
+establishes a **3,814,556-byte upper bound** on one signed submission. The proof
+starts with mapped choices, successful preparation and a token that returns
+that review. After Lean completes the ballot successfully, [`finish_candidate`](../SafeVote/Format2/DraftSession.lean)
+connects the signed result to the same unsigned parts, even if the witness
+envelope was renewed. The bound follows from the encoding and profile limits.
+
+| Component | Upper bound in bytes |
+| --- | ---: |
+| [Sealed parts](../SafeVote/Format2/DraftPartBounds.lean) across at most 256 contests and 2,048 columns | 2,762,496 |
+| [Signed header](../SafeVote/Format2/DraftHeaderBounds.lean) | 1,048,576 |
+| Log entry | 291 |
+| Credential | 2,149 |
+| Magic, length words and part count | 1,044 |
+
+Each [binary contest](../SafeVote/Format2/ContestProof.lean) contributes
+at most 127 bytes plus 1,333 per column. The proof also establishes each
+field’s individual limits. As a result, `finish_exact` proves the worker
+model returns the signed bytes unchanged, without assuming they fit.
+This upper bound covers one reply. [Admission](spec/submission-wire.md)
+checks the capacity of the whole election history separately.
 
 `select_order` covers every input to the interactive Lean entry point.
 The first failing stage decides the refusal. Lean checks choice size,
