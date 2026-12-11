@@ -1488,6 +1488,8 @@ record. Both ordered digests use statement IDs as specified in
 
 The [directed schedule](../SafeVote/Format2/CeremonyPairs.lean) contains each ordered pair of different guardian indices exactly once. It has n(n−1) entries. The [order proof](../SafeVote/Format2/CeremonyPairOrder.lean) establishes increasing sender and then increasing recipient. For n below 2⁶⁴ the two encoded indices determine a unique position. The [position test](../tests/CeremonyPairs.lean) independently computes the expected pair at all 87,360 positions across roster sizes 0 through 64. The definition parser allows up to 64 guardians. Public replay’s 256-row budget accommodates up to 15 guardians, or 210 directed shares.
 
+Public replay passes the share rows to `Ceremony.scanShares`. For every successful scan, `scanShares_ok` relates the ordered pairs to the exact raw entries, bodies and identifiers used for the guardian record. Each step decodes a row without a replacement attachment and checks its signed body for the expected sender and recipient. The trace consumes every supplied row and produces one identifier per pair. This theorem concerns the share scan within replay.
+
 `Ceremony.verify` uses the same raw prefix for replay and the checkpoint.
 It obtains the roll-head digest from the personal path and passes the
 derived keys and ceremony digest to the signed lock check. `Verified.pins`
@@ -1505,6 +1507,10 @@ eight bodies follow in matching order. With a two-of-two roster the
 recorded ballot is at index seven. Tests reorder each stage, omit or add
 evidence, substitute a body, exceed resource budgets and change the
 expected election code.
+
+The [two-of-three test](../tests/CeremonyThree.lean) checks a separate [signed transcript](../tests/fixtures/ceremony-three.txt) with three commitments, all six directions and three final statements. It checks both transcript digests and the derived joint and individual keys. A second signed statement by guardian three carries guardian two’s share key. The signature verifies and replay rejects the statement. The test also checks reordered, missing, duplicated and altered rows.
+
+To generate another public example, run the [generator](../tests/generate-ceremony-three.ts) with the pinned Node version. It creates fresh signing keys in memory. The resulting bytes vary across runs. From the repository root, use `node tests/generate-ceremony-three.ts > tests/fixtures/ceremony-three.txt` to replace the fixture and `make signed-ballot-test drivers=CeremonyThree` to check it.
 
 Only the public transcript is checked. The synthetic transport keys and
 wrapped-share digests are placeholders. The signatures attest to private

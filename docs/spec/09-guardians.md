@@ -13,7 +13,10 @@ checks k distinct guardian indices. Its `Checked.honest_total` theorem
 assumes an opening of the aggregate and honest factors for the sharing
 polynomial. The [test election](../../SafeVote/Format2/TestDefinition.lean)
 uses two of two guardians and public synthetic secrets. Its signed ceremony
-can be [replayed](../../tests/Ceremony.lean). Private share transport remains
+can be [replayed](../../tests/Ceremony.lean). A separate [two-of-three
+transcript](../../tests/CeremonyThree.lean) exercises all six directed
+deliveries under the [proved order](../../SafeVote/Format2/CeremonyPairOrder.lean).
+Private share transport remains
 open (§9.3).
 
 **Validity** (rule 7 of [§4.6](04-definition-policy.md)). `2 ≤ k ≤ n`; the

@@ -20,9 +20,14 @@ record signatures and two successive checkpoints.
 Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [signed amendment](../../tests/RollAmendment.lean), [ceremony replay](../../tests/Ceremony.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
-The roll cases cover a personal path and full-roll audit. A standalone unit
-range proof, private guardian share transport and full registry coverage remain
-open.
+The roll cases cover a personal path and full-roll audit.
+
+The [two-of-three ceremony](../../tests/CeremonyThree.lean) checks all six
+directions and a signed final statement with the wrong share key. The
+[recipient test](../../tests/OpenedShare.lean) checks a supplied scalar
+against the signed delivery and polynomial commitments. A test opener provides
+the scalar. Private share transport, a standalone unit range proof and full
+registry coverage remain open.
 
 ## Conformance plan
 
