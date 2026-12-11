@@ -300,6 +300,28 @@ throttling during admission. Replay cost and storage cost need separate
 measurements. The [stage profile](#where-admission-time-goes) separates
 time spent on verifier calls from the other service work.
 
+### Sixteen-voter admission profile under Linux limits
+
+The [profile run on 11 December 2026 UTC](https://github.com/SafeVote/safevote/actions/runs/48780473539/job/149967274621)
+at `06e9be4` verified all 16 receipts and the final order on each store.
+This run predates [reuse of the exact committed append](#reuse-the-exact-committed-append).
+Each timed cast made two proposals, one recording check and one retained
+prefix check, with no separate `verify-window` call. The final column
+shows the combined time for all 16 `verify-admission-prefix` calls and
+their share of service time.
+
+| Store | Casts and head reads | Service time, first eight | Service time, last eight | Retained prefix checks |
+| --- | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48780473539/sqlite.json) | 62.394 s | 22.837 s | 39.334 s | 18.158 s (29.2%) |
+| [PostgreSQL 18.7](poll-48780473539/postgres.json) | 67.995 s | 25.281 s | 42.392 s | 19.110 s (28.2%) |
+
+Neither poll saw CPU throttling during the timed admissions or reached
+its memory or task limit during the run. Between readings before and after
+the separate 16 MiB upload probe, the Node supervisor’s peak RSS rose by
+120.7 MiB on SQLite and 109.1 MiB on PostgreSQL. These changes in the
+supervisor’s high-water mark cannot tell us how much memory the entire
+poll used or how much remained allocated after recovery.
+
 ### Eight voters competing under Linux limits
 
 In the [three-lane run](https://github.com/SafeVote/safevote/actions/runs/48775375876/job/149949792645)
