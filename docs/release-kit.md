@@ -227,6 +227,21 @@ To compare a separately obtained manifest for the same target with a single buil
   "$HOME/safevote-once/source/build/manifest.json"
 ```
 
+### Rehearse the activation check
+
+After comparing the Linux builds, [CI](../.github/workflows/reproduce.yml) uses the reference manifest to select files from the offline build. It copies them to a temporary directory, checks [two reviews and a signed installation observation](change-management.md#recheck-the-accepted-installation-before-activation), then changes the copied offline page. The same accepted observation must now fail the activation check with a file digest mismatch.
+
+To repeat this test, run it from the checkout that produced the kit, with the candidate at `HEAD` and its parent available. Use the approved kit digest, the source directory from the successful offline build and the reference manifest for that same commit and platform.
+
+```sh
+REHEARSAL_KIT="$KIT" REHEARSAL_DIGEST="$DIGEST" \
+REHEARSAL_SOURCE="$HOME/safevote-once/source" \
+REHEARSAL_MANIFEST="$HOME/approvals/reference-manifest.json" \
+  python3 -IB tests/test_kit_change.py ChangeTests.rehearse_activation
+```
+
+The [test](../tests/test_kit_change.py) uses a local clone, a temporary tag, synthetic election pins and configuration, and three disposable keys on one host. It starts no service and grants no deployment approval. Real reviews require separately controlled keys and independently retained evidence.
+
 ## Compare signed results from two builders
 
 The reviewer's signature approves the input inventory. A builder's attestation identifies the kit and the exact output manifest that builder signed. Arrange for two operators to control separate machines and separate plain Ed25519 keys. The attestation tool accepts no SSH certificates. Give each the same approved digest and a verified copy of the kit for the same target. Each operator needs a trusted copy of the [attestation tool](../scripts/kit_attest.py).

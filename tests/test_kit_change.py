@@ -1,4 +1,4 @@
-"""Reconstruct change requests using only disposable repositories and public inputs."""
+"""Reconstruct changes and rehearse activation in disposable repositories with test keys."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -191,6 +191,9 @@ class ChangeTests(unittest.TestCase):
                 path.chmod(0o755 if path.is_dir() or program else 0o644)
         else:
             shutil.rmtree(built)  # Independent review needs no builder working tree.
+        self.sign_reviews(inventory_digest)
+
+    def sign_reviews(self, inventory_digest):
         self.git("tag", "poll-1")
         digest = self.cli("create")
         self.configuration = self.root / "private-effective.cfg"
@@ -234,6 +237,9 @@ class ChangeTests(unittest.TestCase):
 
     def observation_fixture(self):
         self.review_fixture(installed=True)
+        self.prepare_operator()
+
+    def prepare_operator(self):
         self.observation = self.root / "observation.json"
         self.operator = self.root / "carol"
         self.policy = self.root / "operator.allowed"
@@ -428,6 +434,55 @@ class ChangeTests(unittest.TestCase):
             self.assertEqual(refused.stdout, "")
             self.observe(**accept, error="already recorded")
             self.assertEqual(accepted.read_bytes(), damaged)
+
+    def rehearse_activation(self):
+        # Explicitly selected after the offline rebuild. The ordinary kit suite
+        # needs no retained kit or compiler. Keep the test tag in a local clone.
+        self.addCleanup(os.umask, os.umask(0o077))
+        subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet",
+                        "--no-tags", "--depth=2", Path.cwd().as_uri(), self.repo], check=True)
+        self.base = self.git("rev-parse", "HEAD^")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.kit = Path(os.environ["REHEARSAL_KIT"]).absolute()
+        built = Path(os.environ["REHEARSAL_SOURCE"])
+        self.manifest = self.root / "manifest.json"
+        self.manifest.write_bytes(Path(os.environ["REHEARSAL_MANIFEST"]).read_bytes())
+        self.sign_reviews(os.environ["REHEARSAL_DIGEST"])
+        self.prepare_operator()
+
+        # The CLI checked the complete reference manifest against the pinned
+        # kit before signing. Only now use its paths to copy the offline build.
+        self.installed = self.root / "installed"
+        files = json.loads(self.manifest.read_bytes())["files"]
+        for group in files.values():
+            for name in group:
+                target = self.installed / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(built / name, target, follow_symlinks=False)
+
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        self.assertEqual(self.observe(action="accept-observation", challenge_store=store), digest)
+        self.observation.unlink()
+        self.operator.unlink()
+        check = dict(action="check-activation", challenge_store=store, installed=self.installed,
+                     accepted_sha256=digest)
+        report = json.loads(self.observe(**check))
+        self.assertEqual(report["format"], "safevote-activation-check-v1")
+        self.assertEqual(report["observation_sha256"], digest)
+        self.assertEqual(report["installation"]["manifest_sha256"], self.inputs["manifest_sha256"])
+        count = sum(map(len, files.values()))
+        self.assertEqual(report["installation"]["files"], count)
+
+        # Change a copy only. A valid, already accepted observation must not
+        # authorize a different page, even when its path and owner still match.
+        page = "build/web/remote/offline.html"
+        with (self.installed / page).open("ab") as out:
+            out.write(b"\n")
+        self.observe(**check, error="installed artifact SHA-256 mismatch: " + page)
+        print(f"Activation rehearsal checked {count} files at {self.candidate} and refused a changed page.")
 
     def test_activation_rechecks_the_stopped_installation_and_saved_acceptance(self):
         self.observation_fixture()

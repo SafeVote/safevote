@@ -52,6 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # Include the candidate's parent for the change request.
       - name: Acquire the kit from the checked-out commit
         id: kit
         shell: bash
@@ -95,6 +96,13 @@ jobs:
         run: |
           node scripts/manifest.ts compare build/linux/manifest.json \
             "$RUNNER_TEMP/offline/source/build/manifest.json"
+      - name: Recheck the stopped build and refuse a changed page
+        env:
+          REHEARSAL_KIT: ${{ runner.temp }}/mirror
+          REHEARSAL_DIGEST: ${{ steps.kit.outputs.digest }}
+          REHEARSAL_SOURCE: ${{ runner.temp }}/offline/source
+          REHEARSAL_MANIFEST: build/linux/manifest.json
+        run: python3 -IB tests/test_kit_change.py ChangeTests.rehearse_activation
 
   compare-web:
     name: Compare macOS and Linux web files
