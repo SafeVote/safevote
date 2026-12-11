@@ -31,22 +31,22 @@ const publicKey = (name: string) => read(name).toString().split(/\s+/).slice(0, 
 const canonical = (fields: Record<string, unknown>) =>
   JSON.stringify(fields, Object.keys(fields).toSorted()) + "\n";
 
-function scope(name: string) {
+function scope(name: string, sample = name, historyFile = "history.sva") {
   // Keep both test secrets temporarily to exercise actual cross-role key reuse.
   const history = join(import.meta.dirname, "..", "scripts", "observer_history.py");
   const notice = observerNotice(pins, read(name + ".pub"));
-  save(name + ".json", notice);
+  if (sample === name) save(name + ".json", notice);
   const fields = fieldsOf(parse(notice.toString()));
   const identity = textOf(fields["identity"]);
   const source = textOf(fields["source"]);
   save(
-    name + ".allowed",
+    sample + ".allowed",
     identity + ' namespaces="safevote-observer-history-v1" ' + publicKey(name + ".pub") + "\n",
   );
   const inputs = [definition, election, identity, source];
-  const args = [...inputs, name + ".allowed", "history.sva"];
-  const attestation = name + ".attestation";
-  const bundle = name + ".svj";
+  const args = [...inputs, sample + ".allowed", historyFile];
+  const attestation = sample + ".attestation";
+  const bundle = sample + ".svj";
   execFileSync(
     "python3",
     ["-IB", history, "sign", ...args, "2026-04-03T08:09:10Z", name, attestation],
@@ -67,7 +67,7 @@ function inventory() {
 
 function run(args: string[], output = "refused", message?: string) {
   const before = inventory();
-  const readOnly = args[0] === "review";
+  const readOnly = args[0] === "review" || args[0] === "compare";
   const destination = readOnly ? [] : ["--output", output];
   const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
@@ -79,7 +79,7 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.status, message ? 0 : 1, args.join(" "));
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
-    assert.equal(reply.stdout, message.replace("DIGEST", digest(output)) + "\n");
+    assert.equal(reply.stdout, message.replace("DIGEST", () => digest(output)) + "\n");
     if (!readOnly) assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
   assert.deepEqual(
@@ -97,8 +97,43 @@ function approve(inputs: string[], prior: string, signingKey = "office", file = 
   return ["approve", ...inputs, ...from, "--signing-key", signingKey];
 }
 
-function review(inputs: string[], from: string[], candidate: string) {
-  return ["review", ...inputs, ...from, "--authorization", candidate];
+function review(inputs: string[], from: string[], proposal: string) {
+  return ["review", ...inputs, ...from, "--authorization", proposal];
+}
+
+function candidate(inputs: string[], approval: string) {
+  return [...inputs.slice(4, 7), approval];
+}
+
+function compare(
+  scopeInputs: string[],
+  prior: string[],
+  left: string[],
+  right: string[],
+  result?: "same-approval" | "same-statement" | "signed-disagreement",
+) {
+  const args = [
+    "compare",
+    ...scopeInputs.slice(0, 4),
+    item(scopeInputs, 7),
+    ...prior,
+    "--first",
+    ...left,
+    "--second",
+    ...right,
+  ];
+  if (!result) return run(args);
+  run(
+    args,
+    undefined,
+    canonical({
+      result,
+      revision: 2,
+      previousSha256: digest("first"),
+      firstSha256: digest(item(left, 3)),
+      secondSha256: digest(item(right, 3)),
+    }).trimEnd(),
+  );
 }
 
 function distribute(inputs: string[], revision: string, file: string, pin = digest(file)) {
@@ -252,6 +287,46 @@ try {
 
   save("changed-notice", Buffer.concat([read("new.json"), Buffer.of(10)]));
   save("damaged", read("new.svj").subarray(0, -1));
+  // A different valid sample has no bearing on the office's decision.
+  save("later.sva", item(prefixes, 1));
+  const later = scope("new", "later", "later.sva");
+  assert.notEqual(digest("later.svj"), digest("new.svj"));
+  const prior = previous("1", "first");
+  const left = candidate(current, "second");
+  const right = candidate(old, "fork");
+  compare(current, prior, left, candidate(later, "second"), "same-approval");
+  compare(current, prior, left, right, "signed-disagreement");
+  compare(current, prior, right, left, "signed-disagreement");
+
+  // Both OpenSSH signatures are valid on the same exact statement. They
+  // cannot be used interchangeably as the digest of a future predecessor.
+  const alternateSignature = execFileSync(
+    "ssh-keygen",
+    ["-q", "-Y", "sign", "-n", namespace, "-O", "hashalg=sha256", "-f", "office"],
+    { cwd, input: canonical(statement), encoding: "ascii" },
+  );
+  save("resigned", canonical({ ...statement, signature: alternateSignature }));
+  assert.notEqual(digest("second"), digest("resigned"));
+  compare(current, prior, left, candidate(current, "resigned"), "same-statement");
+
+  // Reject rather than claiming conflict if either input fails. The valid
+  // side must not escape on its own, even when both approvals are identical.
+  compare(current, prior, left, left.with(2, "damaged"));
+  compare(current, prior, left.with(2, "old.svj"), left);
+  compare(current, prior, left, right.with(3, "second"));
+  compare(current, prior, left.with(3, "other-namespace"), right);
+  compare(current, prior, left, left.with(1, "changed-notice"));
+  compare(current, prior, left, candidate(current, "third"));
+  compare(
+    current,
+    previous("2", "second"),
+    candidate(current, "third"),
+    candidate(current, "parallel"),
+  );
+  compare(current, previous("1", "first", digest("fork")), left, right);
+  compare(current.with(3, "other-source"), prior, left, right);
+  compare(current.with(7, "old.pub"), prior, left, right);
+
   for (const [index, value] of [
     election,
     definition,
@@ -266,7 +341,7 @@ try {
     run(distribute(changed, "2", "second"));
   }
   console.log(
-    "Office authorization checked exact notice bytes, signed samples and pinned rotation.",
+    "Office notices checked against signed samples, pinned rotation and competing successors.",
   );
 } finally {
   rmSync(cwd, { recursive: true, force: true });

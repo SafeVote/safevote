@@ -251,6 +251,7 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const observerSafety = ["continuity", "exactReview", "readOnly", "paused", "exactCopy"];
 const rosterBindingSafety = [
   "singleBinding",
   "terminal",
@@ -278,6 +279,28 @@ const recoverySafety = [
 ];
 const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "observer-review",
+    step: "step",
+    holds: observerSafety,
+    reaches: ["hiddenSibling", "hiddenUpdate"],
+    simulate: ["observerReview", 1000, 30],
+    enumerate: ["observerReview"],
+  },
+  {
+    file: "observer-review",
+    step: "stepRevision",
+    holds: without(observerSafety, "continuity", "exactReview"),
+    reaches: ["switched"],
+    enumerate: ["observerReview"],
+  },
+  {
+    file: "observer-review",
+    step: "stepDigest",
+    holds: without(observerSafety, "exactCopy"),
+    reaches: ["substituted"],
+    enumerate: ["observerReview"],
+  },
   {
     file: "roster-binding",
     step: "step",
@@ -1353,6 +1376,7 @@ const tests = [
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
   ["roster-enrollment", "rosterEnrollment"],
+  ["observer-review", "observerReview"],
   ["roster-binding", "rosterBinding"],
   ["roster-recovery", "rosterRecovery"],
   ["management", "management"],
@@ -1396,6 +1420,7 @@ const groups: [string[], string[], string[]] = [
   ],
   [
     "witness",
+    "observer-review",
     "admission-signer",
     "append-ack",
     "guarded-canvass",

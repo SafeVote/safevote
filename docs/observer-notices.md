@@ -106,6 +106,37 @@ the expected revision. Two successors of the very same prior can both
 verify. On conflict or an uncertain result, stop and reconcile the decision
 before proceeding. Verification cannot prove that no other approval exists.
 
+## Compare two proposed successors
+
+If two people bring you different approvals for the next revision, pause
+distribution. Use the same independently retained prior as for review.
+Supply each proposed observer public key, notice, signed sample and office
+approval in that order.
+
+```sh
+python3 -IB scripts/observer_authorization.py compare \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$OFFICE_PUBLIC" \
+  --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" --prior-digest "$PRIOR_DIGEST" \
+  --first "$KEY_A" "$NOTICE_A" "$BUNDLE_A" "$APPROVAL_A" \
+  --second "$KEY_B" "$NOTICE_B" "$BUNDLE_B" "$APPROVAL_B"
+```
+
+The command checks each proposal as in a single review. It prints a JSON
+report only if both pass. Read `result` even when the command exits
+successfully.
+
+| Result | Meaning |
+| --- | --- |
+| `same-approval` | Both signed approval files match byte for byte. The signed samples can differ. |
+| `same-statement` | The office signed the same decision, but the signatures differ. Only one approval digest can be used for the next revision. |
+| `signed-disagreement` | The office signed different decisions for the same revision and prior. Preserve both sets of files for investigation. |
+
+The report includes the revision and the SHA-256 digests of the prior
+and both approvals in input order. The command authenticates each voting
+history separately and compares only the office approvals. It never selects
+a successor or updates the register. Resolve differing digests independently
+before continuing. An invalid file stops the comparison without a report.
+
 ## Make a checked distribution copy
 
 The distributor obtains `CURRENT` and `DIGEST` directly from the trusted
@@ -120,7 +151,7 @@ python3 -IB scripts/observer_authorization.py distribute \
   --authorization "$APPROVAL" --output "$OUT/handout.json"
 ```
 
-All three commands repeat the signed sample check. The office signature in
+Each command repeats the signed sample check. The office signature in
 the `safevote-observer-authorization-v1` namespace covers the revision,
 the exact notice including its final newline, and both public keys without
 comments. It approves the notice, so another valid sample from the same

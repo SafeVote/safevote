@@ -96,36 +96,53 @@ def checked(args, directory):
     if not 1 <= number <= MAX_REVISION:
         raise ValueError("out of range")
 
-    observer, observer_bytes = snapshot(directory, "observer.pub", args.observer_key, MAX_PUBLIC_KEY)
+    # Hold one office key and one verified prior for the entire comparison.
     office, office_bytes = snapshot(directory, "office.pub", args.office_key, MAX_PUBLIC_KEY)
-    notice, data = snapshot(directory, "notice.json", args.notice, 1024)
-    check_notice(args.definition, args.election, args.identity, args.source,
-                 observer, notice, args.bundle)
-    # Apply the same single-key parser to the office key. Keep only the
-    # algorithm and key blob of the two validated public keys, never comments.
     observer_code(args.identity, args.source, office)
-    observer_key = b" ".join(observer_bytes.split()[:2])
     office_key = b" ".join(office_bytes.split()[:2])
     policy = directory / "office.allowed"
     policy.write_bytes(f'office namespaces="{NAMESPACE}" '.encode("ascii") + office_key + b"\n")
+    prior = None if distributing else predecessor(args, directory, number, office_key, policy)
 
-    if distributing:
-        # A distributor already has a trusted pin for the exact current
-        # approval. Only the reviewer advances trust, one step at a time.
-        approval, record = read_approval(args.authorization, args.current_digest)
-        previous = record.get("previousSha256")
-    else:
-        previous = predecessor(args, directory, number, office_key, policy)
-    fields = statement(number, data, observer_key, office_key, previous)
-    if args.operation == "approve":
-        signature = _ssh("sign", _json(fields), "-f", regular(args.signing_key),
-                         namespace=NAMESPACE).decode("ascii")
-        approval = _json(dict(fields, signature=signature))
-    else:
-        if not distributing:
-            approval, record = read_approval(args.authorization)
-        signature = record["signature"]
-    verify(approval, fields, signature, office_key, policy)
+    def candidate(public_key, notice_path, bundle, authorization):
+        observer, observer_bytes = snapshot(directory, "observer.pub", public_key, MAX_PUBLIC_KEY)
+        notice, data = snapshot(directory, "notice.json", notice_path, 1024)
+        check_notice(args.definition, args.election, args.identity, args.source,
+                     observer, notice, bundle)
+        observer_key = b" ".join(observer_bytes.split()[:2])
+        previous = prior
+        if args.operation != "approve":
+            approval, record = read_approval(authorization, args.current_digest if distributing else None)
+            if distributing:
+                # The distributor already pins the exact current approval.
+                previous = record.get("previousSha256")
+        fields = statement(number, data, observer_key, office_key, previous)
+        if args.operation == "approve":
+            signature = _ssh("sign", _json(fields), "-f", regular(args.signing_key),
+                             namespace=NAMESPACE).decode("ascii")
+            approval = _json(dict(fields, signature=signature))
+        else:
+            signature = record["signature"]
+        verify(approval, fields, signature, office_key, policy)
+        return approval, fields, data
+
+    if args.operation == "compare":
+        first, left, _ = candidate(*args.first)
+        second, right, _ = candidate(*args.second)
+        # A different valid SSH encoding can change the next link without
+        # changing the signed decision. Samples never enter this comparison.
+        if first == second:
+            result = "same-approval"
+        elif left == right:
+            result = "same-statement"
+        else:
+            result = "signed-disagreement"
+        return number, _json(dict(result=result, revision=number, previousSha256=prior,
+                                  firstSha256=hashlib.sha256(first).hexdigest(),
+                                  secondSha256=hashlib.sha256(second).hexdigest()))
+
+    approval, _, data = candidate(args.observer_key, args.notice, args.bundle,
+                                  getattr(args, "authorization", None))
     return number, data if distributing else approval
 
 
@@ -134,12 +151,19 @@ def main(argv):
     operations = parser.add_subparsers(dest="operation", required=True)
     approve = operations.add_parser("approve", allow_abbrev=False)
     review = operations.add_parser("review", allow_abbrev=False)
+    compare = operations.add_parser("compare", allow_abbrev=False)
     distribute = operations.add_parser("distribute", allow_abbrev=False)
-    for command in (approve, review, distribute):
-        for field in ("definition", "election", "identity", "source", "observer_key",
-                      "notice", "bundle", "office_key"):
+    for command in (approve, review, compare, distribute):
+        for field in ("definition", "election", "identity", "source"):
             command.add_argument(field)
-    for command in (approve, review):
+        if command is not compare:
+            for field in ("observer_key", "notice", "bundle"):
+                command.add_argument(field)
+        command.add_argument("office_key")
+    for side in ("--first", "--second"):
+        compare.add_argument(side, nargs=4, required=True,
+                             metavar=("OBSERVER_KEY", "NOTICE", "BUNDLE", "APPROVAL"))
+    for command in (approve, review, compare):
         command.add_argument("--prior-revision", required=True, help="last trusted revision")
         command.add_argument("--prior-authorization", help="previously verified approval")
         command.add_argument("--prior-digest", help="independently retained approval SHA-256")
@@ -154,6 +178,9 @@ def main(argv):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             number, output = checked(args, Path(tmp))
+        if args.operation == "compare":
+            sys.stdout.buffer.write(output)
+            return 0
         if args.operation != "review":
             publish(args.output, output)
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
