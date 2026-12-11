@@ -1,6 +1,7 @@
 // Offline paired comparison. Each backend gets a fresh worker, the same
 // signed fixture and an independent expected answer. Never install stdin bytes.
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +9,9 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { districtsFixture, districtContestTotals } from "../tests/districts-fixture.ts";
 import { draftFixture } from "../tests/draft-fixture.ts";
-import { item } from "../tests/helpers.ts";
+import { fieldsOf, item, parse } from "../tests/helpers.ts";
 import { tallyFixture } from "../tests/tally-fixture.ts";
 import { pairedBinaries } from "./test-binary.ts";
 
@@ -22,7 +24,9 @@ declare global {
 }
 
 const kind = process.argv[2];
-assert(process.argv.length === 3 && (kind === "draft" || kind === "format2"));
+const districts = process.argv[3] === "--districts";
+assert(kind === "draft" || kind === "format2");
+assert(process.argv.length === 3 || (process.argv.length === 4 && districts && kind === "format2"));
 const configured = process.env["SV_HACL_PAIRS"] ?? "1";
 assert(/^(?:[1-9]|10)$/.test(configured), "SV_HACL_PAIRS must be between 1 and 10");
 const pairs = Number(configured);
@@ -45,7 +49,7 @@ function fixture() {
       submission: b64(f.submission),
     };
   }
-  const f = tallyFixture();
+  const f = districts ? districtsFixture() : tallyFixture();
   const result = runPublicVerifier(
     ".lake/build/bin/safevote",
     ["verify-tally", "test", f.pin, f.election],
@@ -54,12 +58,18 @@ function fixture() {
   );
   assert.equal(result.status, 0);
   assert.equal(result.stdout.at(-1), 10);
+  const tally = result.stdout.subarray(0, -1);
+  if (districts) {
+    const report = fieldsOf(parse(tally.toString()));
+    assert.equal(report["counted"], 2);
+    assert.deepEqual(report["contests"], districtContestTotals("city-first"));
+  }
   return {
     pin: b64(Buffer.from(f.pin, "hex")),
     code: b64(Buffer.from(f.election, "hex")),
     evidence: b64(f.valid),
-    wrong: b64(f.wrongTotal),
-    tally: b64(result.stdout.subarray(0, -1)),
+    wrong: "wrongTotal" in f ? b64(f.wrongTotal) : undefined,
+    tally: b64(tally),
   };
 }
 
@@ -154,9 +164,11 @@ try {
           const result = await verifier.verifyTally("test", pin, code, evidence);
           const elapsed = performance.now() - start;
           if (!same(result, decode(input.tally))) throw Error("tally mismatch");
-          const refusal = await verifier.verifyTally("test", pin, code, decode(input.wrong));
-          if (new TextDecoder().decode(refusal) !== "refuse tally.combine")
-            throw Error("wrong total was not refused as expected");
+          if (input.wrong !== undefined) {
+            const refusal = await verifier.verifyTally("test", pin, code, decode(input.wrong));
+            if (new TextDecoder().decode(refusal) !== "refuse tally.combine")
+              throw Error("wrong total was not refused as expected");
+          }
           return Math.round(elapsed);
         } finally {
           verifier.close();
@@ -179,6 +191,15 @@ try {
     JSON.stringify({
       engine: chosenEngine(),
       kind,
+      ...(districts && signed.tally !== undefined
+        ? {
+            fixture: "districts",
+            browserVersion: browser.version(),
+            evidenceSha256: hash("sha256", Buffer.from(signed.evidence, "base64")),
+            nativeReportSha256: hash("sha256", Buffer.from(signed.tally, "base64")),
+            nativeMatch: true,
+          }
+        : {}),
       installed: "hacl",
       disposable: "portable",
       includesWorkerStartup: true,

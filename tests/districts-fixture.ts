@@ -42,3 +42,16 @@ export function districtsFixture(): {
     ],
   };
 }
+
+const group = (unit: string, totals: number[]) => ({
+  cells: [{ unit, category: "voter" }],
+  ballots: 1,
+  totals,
+});
+
+/** Expected final choices from the signed West replacement and East ballot. */
+export function districtContestTotals(order: "city-first" | "library-first"): unknown[] {
+  const city = { id: "city", unknown: [], groups: [group("ward", [0, 1]), group("annex", [1, 0])] };
+  const library = { id: "library", unknown: [], groups: [group("ward", [1, 0])] };
+  return order === "city-first" ? [city, library] : [library, city];
+}

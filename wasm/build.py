@@ -553,6 +553,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
             if compare:
                 subprocess.run(["node", "wasm/test-hacl-pair.ts", kind], cwd=ROOT, input=binary,
                                check=True, env=env)
+            if measure_only and kind == "format2":
+                subprocess.run(["node", "wasm/test-hacl-pair.ts", kind, "--districts"], cwd=ROOT,
+                               input=binary, check=True, env=env)
             if paired_page:
                 subprocess.run(["node", "wasm/test-draft-device.ts", "--paired"], cwd=ROOT,
                                check=True, env=env)

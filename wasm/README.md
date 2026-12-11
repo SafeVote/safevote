@@ -942,6 +942,12 @@ The [paired check](test-hacl-pair.ts) compares each installed module with its po
 
 Run `make wasm-hacl-pairs` to measure four pairs for each operation in each browser. This shorter command runs the arithmetic probes and signed fixtures. Run `make wasm-hacl` separately for the full browser suites. Set `SV_HACL_PAIRS` to an integer from 1 to 10 to adjust either command. Use an even number so each build runs first equally often. Each trial starts a fresh worker on the same offline page. The JSON output records both module digests, execution order, individual times and medians. The [desktop measurements](../docs/shared-core.md#paired-backend-measurements) include an example.
 
+#### Mixed styles and replacement ballots
+
+`SV_HACL_PAIRS=4 make wasm-hacl-pairs` also measures the [signed district election](../tests/districts-fixture.ts) in offline Chromium and WebKit. West casts an initial ballot, replaces its credential and casts again. East casts once, and a third registrant abstains. The two selected ballots contribute to city. Only West's replacement contributes to library.
+
+Each browser checks the same signed SVT1 packet with portable Lean and HACL*. The harness first checks the native verdict against the [expected district totals](../tests/districts-fixture.ts), then compares each worker's full reply with those native bytes. The JSON lines with `"fixture":"districts"` include the packet, report and module digests. Timing starts before worker creation and ends when the verified report returns. See the [desktop samples in both orders](../docs/measurements/tally-mixed-styles.json).
+
 ### Compare HACL* with the portable and native builds
 
 To test a fresh, disposable HACL* module on its own, set `HACL` to the path of the [pinned source archive](#pinned-inputs-and-attribution). After installing the browser dependencies and running `make build`, choose either command. These tests leave the installed modules untouched.

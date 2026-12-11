@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "./reference/log.ts";
-import { districtsFixture } from "./districts-fixture.ts";
+import { districtsFixture, districtContestTotals } from "./districts-fixture.ts";
 import { item } from "./helpers.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
@@ -76,16 +76,9 @@ const rootOf = (indices: number[]) =>
   Buffer.from(treeHash(indices.map((i) => Buffer.from(item(entries, i), "base64")))).toString(
     "hex",
   );
-const group = (unit: string, totals: number[]) => ({
-  cells: [{ unit, category: "voter" }],
-  ballots: 1,
-  totals,
-});
-const city = { id: "city", unknown: [], groups: [group("ward", [0, 1]), group("annex", [1, 0])] };
-const library = { id: "library", unknown: [], groups: [group("ward", [1, 0])] };
 for (const [input, suffix, contests] of [
-  [districts.valid, [44, 46], [city, library]],
-  [districts.reordered, [48, 50], [library, city]],
+  [districts.valid, [44, 46], districtContestTotals("city-first")],
+  [districts.reordered, [48, 50], districtContestTotals("library-first")],
 ] as const) {
   const final = [...prior, 40, ...suffix];
   assert.deepEqual(JSON.parse(run(input, 0, trusted)), {
@@ -128,7 +121,7 @@ assert.deepEqual(JSON.parse(run(districts.alternateVoting, 0, trusted)), {
   counted: 2,
   votingUnknown: [],
   canvassUnknown: [],
-  contests: [city, library],
+  contests: districtContestTotals("city-first"),
 });
 assert.notDeepEqual(districts.valid, districts.freshWitness);
 for (const [left, right] of [

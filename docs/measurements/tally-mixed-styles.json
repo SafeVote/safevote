@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-11",
+  "coreCommit": "54974658ae044f81d451fcaf6f699bcfa40da0377ea88421e9fc9355c1deb56a",
+  "host": "Apple M5 Max, arm64, macOS 27.2.1 (26B131)",
+  "node": "24.24.0",
+  "concurrentWork": true,
+  "command": "SV_HACL_PAIRS=4 make wasm-hacl-pairs",
+  "fixture": "tests/fixtures/districts.txt (districtsFixture().valid)",
+  "evidenceBytes": 279265,
+  "registrations": 3,
+  "signedBallots": 3,
+  "countedBallots": 2,
+  "expectedTotals": {
+    "city": {
+      "ward": [
+        0,
+        1
+      ],
+      "annex": [
+        1,
+        0
+      ]
+    },
+    "library": {
+      "ward": [
+        1,
+        0
+      ]
+    }
+  },
+  "runs": [
+    {
+      "engine": "chromium",
+      "kind": "format2",
+      "fixture": "districts",
+      "browserVersion": "158.0.8127.108",
+      "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+      "nativeReportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "26582ee5deb9cc34ddc7609ea208643cf77ee0f2577ec2214caaabd5f1e8f615",
+      "haclSha256": "f855dc623b58f5782074e73453d5cde590a1245aee2daaf64140ee504c33b4c1",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 5731,
+          "haclMs": 4105
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 5757,
+          "haclMs": 4450
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 5660,
+          "haclMs": 4284
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 6019,
+          "haclMs": 4309
+        }
+      ],
+      "medianMs": {
+        "portable": 5744,
+        "hacl": 4296.5
+      }
+    },
+    {
+      "engine": "webkit",
+      "kind": "format2",
+      "fixture": "districts",
+      "browserVersion": "27.2",
+      "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+      "nativeReportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "26582ee5deb9cc34ddc7609ea208643cf77ee0f2577ec2214caaabd5f1e8f615",
+      "haclSha256": "f855dc623b58f5782074e73453d5cde590a1245aee2daaf64140ee504c33b4c1",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 3400,
+          "haclMs": 2603
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 3623,
+          "haclMs": 2433
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "portableMs": 3437,
+          "haclMs": 2506
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "portableMs": 3157,
+          "haclMs": 2491
+        }
+      ],
+      "medianMs": {
+        "portable": 3418.5,
+        "hacl": 2498.5
+      }
+    }
+  ]
+}
