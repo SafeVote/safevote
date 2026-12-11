@@ -194,6 +194,8 @@ async function replay(dir: string, name: string, b: Offer, actions: Action[]) {
               scope: scope(x.code),
               policy: staged(x),
               challenge: challenge(x).toString("hex"),
+              issued,
+              claimed: issued,
               statement: statement.toString("hex"),
               signature: signature.toString("hex"),
             })),
