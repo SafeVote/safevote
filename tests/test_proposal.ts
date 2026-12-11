@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { createProposalSlot } from "../remote/format2/proposal.ts";
+import { parseRoster } from "../remote/format2/roster.ts";
 import { proposalInput, reviewScope, type ProposalInput } from "../remote/organizer/review-port.ts";
+import { item } from "./helpers.ts";
 
 const issuer = "https://organizer.example";
 const owner = Buffer.alloc(32, 7).toString("base64url");
@@ -183,7 +186,104 @@ await cancelled.close();
 assert.deepEqual(await Promise.all([first, duplicate]), [false, false]);
 assert.equal(cancelled.pending(), undefined);
 assert.equal(await submit.propose(input), false);
+
+// Only the supervisor's authenticated copy can choose the handles. The form
+// must agree with the style of every row, even when the totals are unchanged.
+function rosterFile(a: string, b: string, c: string) {
+  return Buffer.from(`safevote-test-roster-v1\n${a} east\n${b} west\n${c} east\n`);
+}
+const a = "01".repeat(32);
+const b = "02".repeat(32);
+const c = "03".repeat(32);
+const file = rosterFile(a, b, c);
+const approved = parseRoster(file, hash("sha256", file));
+const substituted = Object.freeze({
+  ...approved,
+  registrations: approved.registrations.map((row) => ({ ...row, handle: c })),
+});
+for (const forged of [substituted, { ...approved }])
+  assert.throws(
+    () => createProposalSlot(issuer, owner, ports, undefined, forged),
+    /invalid-roster/,
+  );
+// @ts-expect-error An explicit null from an untyped caller must never select generated handles.
+assert.throws(() => createProposalSlot(issuer, owner, ports, undefined, null), /invalid-roster/);
+
+async function approvedProposal() {
+  const before = opens;
+  const selected = createProposalSlot(issuer, owner, ports, undefined, approved);
+  try {
+    file.fill(0);
+    assert.equal(Reflect.set(item(approved.registrations, 0), "handle", c), false);
+    assert.equal(Reflect.set(approved.registrations, 1, item(approved.registrations, 2)), false);
+    const port = selected.resolve(issuer, owner);
+    assert(port);
+    const mismatched: ProposalInput = { ...input, styles: ["west", "east", "east"] };
+    assert.equal(await port.propose(mismatched), false);
+    for (const styles of [
+      ["west", "west", "east"],
+      ["east", "east", "east"],
+      ["east", "west", "west"],
+    ] as const)
+      assert.equal(await port.propose({ ...input, styles }), false);
+    assert.equal(selected.pending(), undefined);
+    assert.equal(opens, before);
+
+    const styles = [...input.styles];
+    const starting = port.propose({ ...input, styles });
+    styles.fill("west");
+    const results = await Promise.all([
+      starting,
+      port.propose(input),
+      port.propose(mismatched),
+      port.propose({ ...input, title: "Other" }),
+    ]);
+    assert.deepEqual(results, [true, true, false, false]);
+    const ready = selected.pending();
+    assert(ready);
+    const view = ready.proposal;
+    item(view.registrations, 0).handle.fill(255);
+    assert.equal(await port.propose(input), true);
+    assert.equal(selected.pending(), ready);
+    assert.equal(opens, before + 1);
+    const rows = ready.proposal.registrations;
+    assert.deepEqual(
+      rows.map((row) => row.style),
+      input.styles,
+    );
+    assert.deepEqual(
+      rows.map((row) => Buffer.from(row.handle).toString("hex")),
+      [a, b, c],
+    );
+    return ready.proposal.salt;
+  } finally {
+    await selected.close();
+  }
+}
+assert.notDeepEqual(await approvedProposal(), await approvedProposal());
+
+// The digest authenticates the order supplied. Only Lean judges whether
+// that order is valid. A rejected attempt must never fall back to a new roll.
+for (const bad of [rosterFile(b, a, c), rosterFile(a, b, b)]) {
+  const roster = parseRoster(bad, hash("sha256", bad));
+  const selected = createProposalSlot(issuer, owner, ports, undefined, roster);
+  try {
+    const port = selected.resolve(issuer, owner);
+    assert(port);
+    const before: number = opens;
+    await Promise.all([
+      assert.rejects(port.propose(input), /^Error: roll\.order$/),
+      assert.rejects(port.propose(input), /^Error: roll\.order$/),
+    ]);
+    assert.equal(opens, before + 1);
+    assert.equal(selected.pending(), undefined);
+    await assert.rejects(port.propose(input), /^Error: roll\.order$/);
+    assert.equal(selected.pending(), undefined);
+  } finally {
+    await selected.close();
+  }
+}
 assert.equal(calls, 0);
 console.log(
-  "Proposal slot: exact organizer, one immutable pending roll, duplicate convergence and safe cancellation",
+  "Proposal slot: exact organizer and roster, Lean ordering, duplicate convergence and safe cancellation",
 );

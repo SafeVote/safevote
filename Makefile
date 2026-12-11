@@ -266,6 +266,7 @@ retention-test: poll-cli
 
 hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.safevote-stamp
 	node tests/test_poll_options.ts
+	node tests/test_roster_command.ts
 	node tests/test_provision_modules.ts
 	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
@@ -498,6 +499,7 @@ help:
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
+	  'make run-election-with-roster  Check a supplied list of three voters before enrollment' \
 	  'make package-poll           Package the local PostgreSQL poll with its Format 2 CLI' \
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
@@ -568,6 +570,7 @@ format2-operator-test: poll-cli
 	node tests/test_format2_device.ts
 	node tests/test_voter_device.ts
 	node tests/test_pending_roll.ts
+	node tests/test_roster.ts
 	node tests/test_proposal.ts
 	node tests/test_authorities.ts
 	node tests/test_authority_setup.ts
@@ -735,6 +738,10 @@ postgres-poll-test: poll-assets deploy/node_modules/.safevote-stamp browser-inst
 
 run-election: poll-assets
 	node scripts/dev/organizer-review.ts --vote
+
+.PHONY: run-election-with-roster
+run-election-with-roster: poll-assets
+	node scripts/dev/organizer-review.ts --vote --roster
 
 .PHONY: run-election-with-voter
 run-election-with-voter: poll-assets

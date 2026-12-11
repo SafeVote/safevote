@@ -75,6 +75,7 @@ This clears Lean’s build cache, rebuilds the verifier, native library and all 
 | `make verify` | Run native Lean on the [format 2 example](../examples/sv2/rehearsal/) and match both saved receipts. Requires Node, with no service or npm packages. | Lean artifacts under `.lake/`. |
 | `make web` | Build all four Format 2 interfaces without starting a service. Run the individual targets below for faster iteration. | The [builder](../scripts/build-current-web.ts) clears `build/web/`, `build/format2-voter/` and `build/organizer-review/` first. |
 | `make dev-web` | Build the guided rehearsal. | `build/web/scripts/dev/` |
+| `make run-election-with-roster` | [Use three approved public IDs and ballot styles](organizer.md#use-an-approved-voter-list). | Have the file and separately confirmed SHA-256 ready. |
 | `make run-election-with-voter` | [Run the local poll with a voter-held key](organizer.md#let-the-second-voter-hold-the-signing-key). A second terminal runs the Lean Wasm ballot and receipt checks. | Keep the voter’s private folder for recovery. |
 | `make holder-test` | Exercise terminal approval, a [pre-signing restart](organizer.md#resume-before-signing), a race between two signers, encrypted retry and [recovery without a key](#observer-test-prerequisites). | Uses temporary test directories. |
 | `make voter-web` | Build the [voter site](../ui/format2-voter/README.md) for the separate voter origin. | `build/format2-voter/` |

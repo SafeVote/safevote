@@ -9,6 +9,7 @@ import type { PendingRoll } from "../../remote/format2/enrollment.ts";
 import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
 import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
+import { parseRoster, rosterBytes, type ApprovedRoster } from "../../remote/format2/roster.ts";
 import { provisionTestElection } from "../../remote/format2/setup.ts";
 import { recentAccounts } from "../../remote/organizer/recent-accounts.ts";
 import { validReference } from "../../remote/organizer/succession.ts";
@@ -73,7 +74,7 @@ function utc(seconds: number) {
 
 // The pending roll owns the original proposal. Read it again on every
 // comparison, including when the operator presses Enter before approval.
-function compare({ scope, proposal }: PendingRoll) {
+function compare({ scope, proposal }: PendingRoll, rosterCode?: string) {
   const { schedule } = proposal;
   console.log("Compare these public values with the dashboard before approving.");
   if (schedule) {
@@ -89,6 +90,13 @@ function compare({ scope, proposal }: PendingRoll) {
   } else {
     console.log("Manual timing");
     console.log("No opening, closing or retention dates are set for this election.");
+  }
+  if (rosterCode) {
+    console.log("Compare the file code and these registered rows with the approved roster.");
+    console.log("Roster SHA-256 " + rosterCode);
+    for (const [index, { handle, style }] of proposal.registrations.entries()) {
+      console.log(`Registered voter ${index + 1} ${Buffer.from(handle).toString("hex")} ${style}`);
+    }
   }
   console.log("Election definition  " + scope.definition);
   console.log("Voter list           " + scope.roll);
@@ -131,7 +139,7 @@ async function secondVoter() {
   });
 }
 
-async function run(backend: PollBackend) {
+async function run(backend: PollBackend, roster?: ApprovedRoster) {
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
   const accounts = recentAccounts(() => Math.floor(Date.now() / 1000));
@@ -149,7 +157,7 @@ async function run(backend: PollBackend) {
         async propose(proposal) {
           const staged = await port.propose(proposal);
           const pending = staged && binding && slot?.pending();
-          if (pending) compare(pending);
+          if (pending) compare(pending, roster?.code);
           return staged;
         },
       };
@@ -176,7 +184,7 @@ async function run(backend: PollBackend) {
     }
     const authorities = createTestAuthorities();
     const participant = externalSecond ? await secondVoter() : undefined;
-    slot = createProposalSlot(admin.origin, reference, authorities, participant);
+    slot = createProposalSlot(admin.origin, reference, authorities, participant, roster);
     const journal = join(directory, "approvals.sqlite");
     const store = openApprovalStore(journal);
     try {
@@ -199,7 +207,7 @@ async function run(backend: PollBackend) {
         } catch (error) {
           if (!(error instanceof Error && error.message === "approval-required")) throw error;
           console.log("Still waiting for dashboard approval.");
-          compare(pending);
+          compare(pending, roster?.code);
           continue;
         }
         binding = undefined;
@@ -268,18 +276,34 @@ async function start() {
     ((postgres || externalSecond) && !voting) ||
     args.size !== process.argv.length - 2 ||
     [...args].some(
-      (arg) => !["--ephemeral", "--vote", "--postgres", "--external-second"].includes(arg),
+      (arg) =>
+        !["--ephemeral", "--vote", "--postgres", "--external-second", "--roster"].includes(arg),
     )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres or --external-second. Use --ephemeral for a free port.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Use --roster for an approved voter list and --ephemeral for a free port.",
     );
     process.exitCode = 2;
     return;
   }
+  let roster: ApprovedRoster | undefined;
+  if (args.has("--roster")) {
+    const path = await prompt("Approved roster file");
+    const code = await prompt("Approved roster SHA-256");
+    try {
+      roster = parseRoster(await readRequestFile(path, rosterBytes), code);
+    } catch {
+      console.error(
+        "Could not verify the approved roster. Check the file and its independent SHA-256.",
+      );
+      process.exitCode = 1;
+      return;
+    }
+    stop.signal.throwIfAborted();
+  }
   if (!postgres) {
     const { sqlitePollBackend } = await import("./sqlite-poll.ts");
-    await run(sqlitePollBackend(join("build", "reviews", id, "private", "test.sqlite")));
+    await run(sqlitePollBackend(join("build", "reviews", id, "private", "test.sqlite")), roster);
     return;
   }
   const { connectPollStore } = await import("../../deploy/postgres/poll-store.ts");
@@ -287,7 +311,7 @@ async function start() {
   try {
     stop.signal.throwIfAborted();
     console.log("Recording synthetic ballots in PostgreSQL. Organizer accounts stay on this host.");
-    await run(writer);
+    await run(writer, roster);
   } finally {
     await writer.close();
   }

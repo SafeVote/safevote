@@ -2,8 +2,9 @@
 // Keep all identity, enrollment and journal data inside a disposable workspace.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,29 +15,56 @@ import { chosenEngine, launchBrowser } from "./browser.ts";
 import { checkPage } from "./accessibility.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 import { parse, fieldsOf, item } from "./helpers.ts";
+import { freshHistory } from "./fresh-recording.ts";
+import { decode } from "./reference/cbor.ts";
 
-const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
+// Change two of the form defaults so the review must preserve each pairing.
+const voters = [
+  { handle: "14".repeat(32), style: "west" },
+  { handle: "2a".repeat(32), style: "east" },
+  { handle: "bc".repeat(32), style: "west" },
+];
+const file = "approved voters.txt";
+const roster =
+  "safevote-test-roster-v1\n" +
+  voters.map(({ handle, style }) => handle + " " + style + "\n").join("");
+const rosterDigest = hash("sha256", roster);
 const browser = await launchBrowser(process.env["CHROMIUM"]);
-const child = spawn(process.execPath, [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"], {
-  cwd,
-  timeout: 90000,
-});
-const exit = once(child, "close");
-const terminal: Buffer[] = [];
-function captureOutput(chunk: Buffer) {
-  terminal.push(chunk);
-}
-child.stdout.on("data", captureOutput);
-child.stderr.on("data", captureOutput);
-const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-async function expectLine(pattern: RegExp) {
-  for (;;) {
-    const line = await lines.next();
-    assert(!line.done, "review CLI stopped before " + pattern.source);
-    if (pattern.test(line.value)) return line.value;
+
+function startReview(supplied: boolean) {
+  const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
+  const args = [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"];
+  if (supplied) args.push("--roster");
+  const child = spawn(process.execPath, args, {
+    cwd,
+    timeout: 90000,
+  });
+  const exit = once(child, "close");
+  const terminal: Buffer[] = [];
+  function captureOutput(chunk: Buffer) {
+    terminal.push(chunk);
   }
+  child.stdout.on("data", captureOutput);
+  child.stderr.on("data", captureOutput);
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  async function expectLine(pattern: RegExp) {
+    for (;;) {
+      const line = await lines.next();
+      assert(!line.done, "review CLI stopped before " + pattern.source);
+      if (pattern.test(line.value)) return line.value;
+    }
+  }
+  return { supplied, cwd, child, exit, terminal, lines, expectLine };
 }
-try {
+async function review(run: ReturnType<typeof startReview>) {
+  const { supplied, cwd, child, exit, terminal, lines, expectLine } = run;
+  if (supplied) {
+    writeFileSync(join(cwd, file), roster, { flag: "wx", mode: 0o600 });
+    await expectLine(/^Approved roster file$/);
+    child.stdin.write(file + "\n");
+    await expectLine(/^Approved roster SHA-256$/);
+    child.stdin.write(rosterDigest + "\n");
+  }
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0];
   assert(origin);
@@ -81,7 +109,12 @@ try {
   assert(!requests.includes("/manage/propose"));
   await questionField.fill(question);
   assert.notEqual(await questionField.getAttribute("aria-invalid"), "true");
-  const screenshots = process.env["SV_SCREENSHOTS"];
+  if (supplied) {
+    for (const [i, voter] of voters.entries()) {
+      await page.getByTestId("field.proposal.style/" + i).selectOption(voter.style);
+    }
+  }
+  const screenshots = !supplied && process.env["SV_SCREENSHOTS"];
   async function capture(name: string) {
     if (!screenshots) return;
     assert(!(await page.locator("body").innerText()).includes(account));
@@ -126,22 +159,42 @@ try {
   await capture("organizer");
   await propose.click();
   await page.getByTestId("review.approve").waitFor();
-  async function compareSchedule() {
+  async function compareTerminal() {
     await expectLine(/^Voting and retention times \(UTC\)$/);
     for (const key of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
       const line = await lines.next();
       assert.equal(line.value, en[`review.${key}`] + "  " + times[key]);
     }
+    if (supplied) {
+      assert.equal(await expectLine(/^Roster SHA-256 /), "Roster SHA-256 " + rosterDigest);
+      for (const [i, voter] of voters.entries()) {
+        assert.equal(
+          (await lines.next()).value,
+          `Registered voter ${i + 1} ${voter.handle} ${voter.style}`,
+        );
+      }
+    }
     await expectLine(/Election code/);
   }
-  await compareSchedule();
+  await compareTerminal();
   await capture("roster");
   child.stdin.write("\n");
   await expectLine(/Still waiting for dashboard approval/);
   const panel = page.getByTestId("review.panel");
-  await compareSchedule();
+  await compareTerminal();
   await panel.getByRole("heading", { name: en["review.schedule"], exact: true }).waitFor();
   assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
+  async function compareVoters() {
+    const rows = panel.locator("ol li");
+    assert.deepEqual(
+      await rows.locator("code").allTextContents(),
+      voters.map((v) => v.handle),
+    );
+    for (const [i, voter] of voters.entries()) {
+      assert((await rows.nth(i).innerText()).includes(voter.style));
+    }
+  }
+  if (supplied) await compareVoters();
   const reviewed = await panel.locator("dl code").allTextContents();
   assert.equal(reviewed.length, 3);
   // Commit the actual approval but lose the reply. Only an explicit read
@@ -163,6 +216,7 @@ try {
   const beforeReload = requests.length;
   await page.getByTestId("review.reload").click();
   await page.getByTestId("review.approved").waitFor();
+  if (supplied) await compareVoters();
   const reload = requests.slice(beforeReload);
   const read = reload.indexOf("/manage/review");
   assert(read > 0 && reload.slice(0, read).includes("/manage/reference"));
@@ -178,6 +232,7 @@ try {
   await expectLine(/verify-admissions test/);
   assert.equal((await exit)[0], 0);
   const emitted = Buffer.concat(terminal);
+  if (supplied) assert(!emitted.includes(file));
   const data = join(cwd, "organizer-data");
   assert(!readdirSync(data).includes("roll.sqlite"));
   const root = join(cwd, "build", "reviews");
@@ -242,12 +297,39 @@ try {
   const report = fieldsOf(parse(output));
   assert.equal(report["registrations"], 3);
   assert.deepEqual(report["ballots"], []);
+  if (supplied) {
+    // Read the signed roll leaves independently of the dashboard and terminal.
+    const { leaves } = await freshHistory(
+      { definition: scope.definition, election: scope.code },
+      history,
+    );
+    const registered = leaves.map(([bytes]) => {
+      const leaf = decode({ depth: 8, size: 65536 }, bytes);
+      assert(leaf.ok && Array.isArray(leaf.value));
+      const handle: unknown = leaf.value[0];
+      const style: unknown = leaf.value[2];
+      assert(handle instanceof Uint8Array);
+      return { handle: Buffer.from(handle).toString("hex"), style };
+    });
+    assert.deepEqual(registered, voters);
+  }
+  await page.close();
+}
+
+try {
+  for (const supplied of [false, true]) {
+    const run = startReview(supplied);
+    try {
+      await review(run);
+    } finally {
+      if (run.child.exitCode === null) run.child.kill();
+      await run.exit;
+      rmSync(run.cwd, { recursive: true, force: true });
+    }
+  }
   console.log(
-    "Organizer CLI: assigned passkey, field validation, approval recovered without resubmission, enrollment claim persisted and witnessed roll verified in Lean.",
+    "Organizer CLI: generated and supplied rosters approved separately, enrollment claims persisted and signed registrations verified.",
   );
 } finally {
-  if (child.exitCode === null) child.kill();
-  await exit;
   await browser.close();
-  rmSync(cwd, { recursive: true, force: true });
 }

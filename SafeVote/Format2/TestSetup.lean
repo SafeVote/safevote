@@ -169,6 +169,25 @@ def prepare (roster : Roster) (definition : Bytes) (voterKeys : List Bytes) : Ch
     replacement code l.handle west next,next,
     [(l.handle.val,west),(m.handle.val,quiet),(r.handle.val,east),(l.handle.val,next)]⟩
 
+/-- The prepared roll preserves every supplied handle and style in order,
+    including the nonvoter. The first three accounts use those leaves' credentials.
+    The replacement uses the first handle again and adds no registration.
+    The caller must authenticate the supplied roster independently. -/
+theorem prepare_issued {r : Roster} {raw : Bytes} {keys : List Bytes} {p : Plan}
+    (ok : prepare r raw keys = .ok p) :
+    ∃ (first quiet second : Roll.Leaf) (a b c : Bytes),
+      p.roll = [(first.encode,a),(quiet.encode,b),(second.encode,c)] ∧
+      [(first.handle,first.styleId),(quiet.handle,quiet.styleId),(second.handle,second.styleId)] =
+        [(r.first.handle,r.first.style),(r.quiet.handle,r.quiet.style),(r.second.handle,r.second.style)] ∧
+      p.voters = [(first.handle.val,a),(quiet.handle.val,b),(second.handle.val,c),
+        (first.handle.val,p.newKey)] := by
+  unfold prepare at ok
+  split at ok
+  · repeat obtain ⟨_, _, ok⟩ := Checked.bind_ok.mp ok
+    cases Checked.pure_ok.mp ok
+    exact ⟨_,_,_,_,_,_,rfl,rfl,rfl⟩
+  · contradiction
+
 private def widths (sigs : List Bytes) : Check Unit := do
   require ((sigs.take 11).length == 10 && sigs.map ByteArray.size ==
     [3405,3405,3405,3405,19629,19629,19629,19629,3405,3405]) "encoding.shape"

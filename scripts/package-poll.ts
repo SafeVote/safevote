@@ -67,6 +67,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "stopped-sqlite",
       "poll-archive",
       "proposal",
+      "roster",
       "recording",
       "retained-store",
       "routes",
@@ -205,6 +206,10 @@ separate. Set SV_POLL_SOCKET to the absolute Unix socket directory (port
 From a private writable working directory, run
 
   node /absolute/path/to/package/scripts/dev/organizer-review.ts --vote --postgres
+
+To start with three approved test registrations, add --roster. Supply the
+file path and its SHA-256 from the person who approved the list through a
+separate channel. Compare the three handles and styles with that list.
 
 Follow the terminal prompts. Save the approved definition pin and election
 code independently. Type restart at the poll prompt to reopen the voter

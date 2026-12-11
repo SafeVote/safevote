@@ -5,6 +5,7 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | What you want to do | Run from the repository root |
 | --- | --- |
 | Open voting, replace a key and check the count with two organizer accounts | [`make run-election`](#run-a-complete-format-2-test-election) |
+| Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
 | Run the full poll with PostgreSQL and recover the count after shutdown | [`make run-postgres-election`](#run-the-poll-with-postgresql) |
 
@@ -74,7 +75,7 @@ The **registrar** approves the question and voter list and can replace a voting 
 
 1. Reload the registrar’s dashboard. Check the election codes, voter’s public ID, new key digest and the record’s size and root. Select **Review key replacement**, then **Replace voting key**. Save the updated election record. The first ballot stays in the record but no longer counts.
 2. Type `replacement` in the terminal for a new assignment file and code. Repeat the ballot steps with that pair. Use `replacement` before the request path. Save the new receipt.
-3. Type `second` for the other voter’s file and code. Repeat the ballot steps using `second` before the request path. Save this third receipt. Leave the last voter on the list unused.
+3. Type `second` for the other voter’s file and code. Repeat the ballot steps using `second` before the request path. Save this third receipt. The middle registration stays unused.
 
 **Close voting and check the receipts**
 
@@ -101,6 +102,32 @@ You should find **all three ballots** in the record. The first is excluded. The 
 **Keep the private files separate from the result.** Each assignment contains a private retry key. Open it only on the printed voter site and keep the original for retries. Never publish `build/reviews/<id>/private/`. It holds assignments, signatures and the [private journals](#restart-the-voter-site-during-a-poll). In the SQLite poll it also holds the primary ballot database, `test.sqlite`.
 
 For a second opinion on an interrupted submission, a custodian can [export a verified voting history](hosting.md#export-a-retained-voting-history) from the retained journal during voting or after stopping it. The [observer handoff](hosting.md#authenticate-an-observers-copy) lets a recipient check who supplied the file before comparing it locally. Keep the database, assignments and keys private. The rehearsal’s stores share one operator.
+
+### Use an approved voter list
+
+Start with the [sample roster](../examples/sv2/approved-roster.txt) to practice checking the registrar’s list against a separate copy. Use only pseudonymous test IDs, also called voter handles. These IDs are public. Keep names, contact details and any link to a person out of the file.
+
+Get the SHA-256 digest of the exact file through a separate trusted channel. For example, call the person who approved the list at a number you already know and have them read the digest from their copy. Someone who can replace the file and the digest together can substitute a different list.
+
+```sh
+make run-election-with-roster
+```
+
+1. At **Approved roster file**, enter `examples/sv2/approved-roster.txt`. At **Approved roster SHA-256**, paste all 64 lowercase hexadecimal digits of the confirmed digest. For this sample only, use `191b3e7ebbc5f21df726bbfd8429f00b01737656fc82c71fb95f2e559af2c900`. If verification fails, setup stops. Check the file and digest with the source before starting again.
+2. Follow the [poll setup](#run-a-complete-format-2-test-election) with separate registrar and operator accounts. For the sample, leave the styles at **West**, **West**, **East**.
+3. Before approval, check **Roster SHA-256** in the terminal against the confirmed digest. Compare all three public IDs and styles in the terminal and dashboard with the approved copy. Check the election codes as usual. Stop if anything differs.
+4. Continue voting. The first row is `primary`, the middle row sits out and the third row is `second`. The replacement key belongs to the first row.
+
+The file digest covers only the roster text. The dashboard’s **Voter list** code commits to the election’s registrations, including the voting credentials and a fresh salt. Expect a different value. [Enrollment](spec/submission-wire.md#enroll-test-public-keys) checks that the devices hold the corresponding private keys. These checks establish neither a person’s identity nor their eligibility.
+
+To use another test list, choose a regular file with no symbolic links in its path. Save plain ASCII with `safevote-test-roster-v1` on the first line. Add exactly three rows, each a 64-digit lowercase hexadecimal ID, one space and `east` or `west`. Sort by ID in strictly increasing order. End every line with a single LF, including the last.
+
+To combine the list with a [voter-held key](#let-the-second-voter-hold-the-signing-key), start the organizer with the commands below. Then follow the voter steps in the next section. Confirm the voter’s public key digest directly with them, separately from the roster digest.
+
+```sh
+make poll-assets
+node scripts/dev/organizer-review.ts --vote --roster --external-second
+```
 
 ### Let the second voter hold the signing key
 
@@ -320,9 +347,9 @@ Keep the process running through receipt export and close. The working directory
 
 ## Voter lists and invitations
 
-The registrar chooses a ballot style for each of three test registrations. By default the host creates temporary signing devices for three original keys and one replacement. In the [two-terminal rehearsal](#let-the-second-voter-hold-the-signing-key), the second voter supplies one original public key and controls its signer. The devices prove possession of their keys during [enrollment](spec/submission-wire.md#enroll-test-public-keys). The approval covers this specific proposal and voter list.
+The registrar chooses a ballot style for each of three test registrations. With an [approved voter list](#use-an-approved-voter-list), those choices must match the file. By default the host creates temporary signing devices for three original keys and one replacement. In the [two-terminal rehearsal](#let-the-second-voter-hold-the-signing-key), the second voter supplies one original public key and controls its signer. The devices prove possession of their keys during [enrollment](spec/submission-wire.md#enroll-test-public-keys). The approval covers this specific proposal and voter list.
 
-The dashboard doesn’t yet support importing a signed roster, checking eligibility, issuing one-use invitations tied to voter accounts or withdrawing a voter. Withdrawing an organizer affects only that role. The poll supports one prearranged key replacement.
+The terminal checks the supplied file digest. It does not verify a signature on the roster. The dashboard has no eligibility checks, one-use invitations tied to voter accounts or voter withdrawal. Withdrawing an organizer affects only that role. The poll supports one prearranged key replacement.
 
 The assignment code checks the exact file. Both come from one computer, so anyone who replaces both can pass the check. You still need a trusted delivery channel and independent checks of identity and eligibility.
 

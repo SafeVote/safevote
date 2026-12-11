@@ -171,7 +171,7 @@ const child = spawn(
     "--ephemeral",
     "--vote",
     ...(postgres ? ["--postgres"] : []),
-    ...(externalSecond ? ["--external-second"] : []),
+    ...(externalSecond ? ["--external-second", "--roster"] : []),
   ],
   {
     cwd,
@@ -342,6 +342,13 @@ async function download(page: Page, id: string) {
 let prefix: PrefixStore | undefined;
 let unfrozen: PrefixStore | undefined;
 try {
+  const rosterCode = "191b3e7ebbc5f21df726bbfd8429f00b01737656fc82c71fb95f2e559af2c900";
+  if (externalSecond) {
+    const file = resolve("examples/sv2/approved-roster.txt");
+    assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), rosterCode);
+    await organizer.answer("Approved roster file", file);
+    await organizer.answer("Approved roster SHA-256", rosterCode);
+  }
   const opening = await expectLine(/http:\/\/localhost:\d+\/register/);
   const origin = /http:\/\/localhost:\d+/.exec(opening)?.[0] ?? "";
   assert(origin);
@@ -371,6 +378,7 @@ try {
   await admin.getByTestId("review.propose").click();
   await admin.getByTestId("review.approve").waitFor();
   await expectLine(/^Manual timing$/);
+  if (externalSecond) assert.equal(await valueAfter("Roster SHA-256"), rosterCode);
   const definition = await valueAfter("Election definition");
   const roll = await valueAfter("Voter list");
   const election = await valueAfter("Election code");
@@ -378,6 +386,11 @@ try {
   await panel.getByRole("heading", { name: en["review.manual"], exact: true }).waitFor();
   assert.equal(await panel.locator("time").count(), 0);
   assert.deepEqual(await panel.locator("dl code").allTextContents(), [definition, roll, election]);
+  if (externalSecond)
+    assert.deepEqual(
+      await panel.locator("ol code").allTextContents(),
+      ["1", "2", "3"].map((digit) => digit.repeat(64)),
+    );
   const handle = await panel.locator("ol code").first().textContent();
   assert(handle && /^[0-9a-f]{64}$/.test(handle));
   await admin.getByTestId("review.approve").click();

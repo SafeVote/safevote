@@ -23,13 +23,61 @@ import {
   proposeReissue,
   verifyHead,
 } from "../remote/format2/recording.ts";
-import { provisionTestElection, type PublicElection } from "../remote/format2/setup.ts";
+import { parseRoster } from "../remote/format2/roster.ts";
+import {
+  enrollmentScope,
+  provisionTestElection,
+  type PublicElection,
+} from "../remote/format2/setup.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { bindProposal } from "../remote/organizer/proposal.ts";
-import { item } from "./helpers.ts";
+import { item, itemsOf } from "./helpers.ts";
 import { badWitness } from "./pending-fixture.ts";
-import { encode } from "./reference/cbor.ts";
+import { decode, encode } from "./reference/cbor.ts";
+
+// Deliberately differ from the organizer's default styles. The second
+// participating voter is the third registration, after the quiet voter.
+const registrations = [
+  { handle: "31".repeat(32), style: "east" },
+  { handle: "52".repeat(32), style: "west" },
+  { handle: "73".repeat(32), style: "west" },
+] as const;
+const rosterFile = Buffer.from(
+  "safevote-test-roster-v1\n" +
+    registrations.map(({ handle, style }) => handle + " " + style + "\n").join(""),
+);
+const roster = parseRoster(
+  rosterFile,
+  "56fe2836c6347651edb505a019ab621f6f6ef188a5c8997ff25299f32a0f0895",
+);
+
+function expectedCredential(key: Uint8Array) {
+  const result = encode({ depth: 16, size: 1 << 20 }, ["voter-hybrid", key, []]);
+  assert(result.ok);
+  return Buffer.from(result.bytes);
+}
+
+// Inspect the actual SVA1 leaves and credentials after Lean has audited them.
+// This also checks the quiet voter, who has no returned assignment.
+function checkIssued(history: Buffer, keys: readonly Buffer[]) {
+  assert.equal(history.readUInt32BE(4), registrations.length);
+  let at = 20 + history.readUInt32BE(16); // skip the framed SVD1
+  function next() {
+    const size = history.readUInt32BE(at);
+    at += 4 + size;
+    return history.subarray(at - size, at);
+  }
+  for (const [index, { handle, style }] of registrations.entries()) {
+    const leaf = decode({ depth: 16, size: 1 << 20 }, next());
+    assert(leaf.ok);
+    const [issuedHandle, , issuedStyle] = itemsOf(leaf.value);
+    assert(issuedHandle instanceof Uint8Array && Buffer.from(handle, "hex").equals(issuedHandle));
+    assert.equal(issuedStyle, style);
+    assert.deepEqual(next(), expectedCredential(item(keys, index)));
+  }
+  assert.equal(at, history.length);
+}
 
 async function checkAssignments(election: PublicElection, roll: TestRoll) {
   const { pins, history, primary, second, replacement, reissue, operators } = election;
@@ -150,6 +198,7 @@ const store = openApprovalStore(join(dir, "approvals.sqlite"));
 const holder = await openTestDevice();
 try {
   let issued: Buffer | undefined;
+  const enrollmentKeys: Buffer[] = [];
   let requests = 0;
   const publicKey = holder.publicKey;
   const external: ExternalEnrollment = {
@@ -159,6 +208,7 @@ try {
       assert(issued?.equals(challenge));
       assert.equal(keys.length, 4);
       assert(holder.publicKey.equals(item(keys, 2)));
+      enrollmentKeys.push(...keys.map((key) => Buffer.from(key)));
       const expected = await prepareEnrollment(scope, challenge, keys);
       assert(item(expected, 2).equals(message));
       await assert.rejects(holder.enroll(scope, item(expected, 0)), /device-refused/);
@@ -170,22 +220,26 @@ try {
       return response;
     },
   };
-  const slot = createProposalSlot(issuer, owner, authorities, external);
+  const slot = createProposalSlot(issuer, owner, authorities, external, roster);
   try {
     const portal = bindProposal(slot, store, id, issuer, owner);
     const port = portal.propose(issuer, owner);
     assert(port);
-    const proposal = port.propose({
-      title: "Library",
-      question: "Open on Sundays?",
-      styles: ["west", "west", "east"],
-    });
+    const labels = { title: "Library", question: "Open on Sundays?" };
+    assert.equal(await port.propose({ ...labels, styles: ["west", "west", "east"] }), false);
+    assert.equal(slot.pending(), undefined);
+    assert.equal(portal.review(issuer, owner), undefined);
+    const proposal = port.propose({ ...labels, styles: registrations.map((r) => r.style) });
     publicKey.fill(0);
     assert(await proposal);
     assert.equal(requests, 0);
     const pending = slot.pending();
     const review = portal.review(issuer, owner);
     assert(pending && review);
+    assert.deepEqual(review.read().registrations, registrations);
+    // The public roster digest cannot stand in for the approval of a salted
+    // roll binding all of the actual enrollment keys.
+    assert.equal(review.approve({ ...pending.scope, roll: roster.code }), undefined);
     assert.throws(() => portal.approvedScope(), /approval-required/);
     assert(review.approve(pending.scope)?.approved);
     const approved = portal.approvedScope();
@@ -204,16 +258,38 @@ try {
         /roll-unavailable/,
       );
       const election = await provisionTestElection(roll.keys, authorities, pending.proposal);
+      assert.deepEqual(roll.keys.scope, approved);
+      // Hold the salt and all four keys fixed. Changing only the second
+      // voter's style must produce a different roll and invalidate approval.
+      const original = pending.proposal;
+      const altered = await enrollmentScope(
+        {
+          ...original,
+          registrations: original.registrations.with(2, {
+            handle: item(original.registrations, 2).handle,
+            style: "east",
+          }),
+        },
+        authorities,
+        enrollmentKeys,
+      );
+      assert.equal(altered.definition, approved.definition);
+      assert.notEqual(altered.roll, approved.roll);
+      assert.notEqual(altered.code, approved.code);
+      assert.equal(review.approve(altered), undefined);
+      assert.deepEqual(portal.approvedScope(), approved);
+      assert.deepEqual(election.pins, { definition: approved.definition, election: approved.code });
       await verifyHead(election.pins, election.history);
+      checkIssued(election.history, enrollmentKeys);
       await roll.bind(election.pins.election);
       const second = election.second;
-      assert(second.handle.equals(item(pending.proposal.registrations, 2).handle));
-      const credential = encode({ depth: 16, size: 1 << 20 }, [
-        "voter-hybrid",
-        holder.publicKey,
-        [],
-      ]);
-      assert(credential.ok && second.credential.equals(credential.bytes));
+      assert.equal(election.primary.handle.toString("hex"), registrations[0].handle);
+      assert.equal(second.handle.toString("hex"), registrations[2].handle);
+      assert.deepEqual(second.credential, expectedCredential(holder.publicKey));
+      assert.deepEqual(
+        election.replacement.credential,
+        expectedCredential(item(enrollmentKeys, 3)),
+      );
       assert(roll.second.publicKey.equals(holder.publicKey));
       await checkAssignments(election, roll);
       await assert.rejects(roll.second.bind(approved.code, second.handle), /external-device/);
@@ -298,5 +374,5 @@ await rejected(async () => {
   throw Error("holder-offline");
 }, /holder-offline/);
 console.log(
-  "External second voter enrolled under the approved pins without a local signing fallback.",
+  "The approved roster and external second voter survived issuance and replacement without a local signing fallback.",
 );

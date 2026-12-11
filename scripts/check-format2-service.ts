@@ -1,6 +1,6 @@
 // Inspect the hosted runtime imports without creating a deployment bundle.
 // Type-only references disappear. The poll host supplies a writer pool, signer
-// ports and role assignment. Only the public Lean adapters may spawn a process.
+// ports and role assignment. The test device adapter forks an isolated signer.
 import { build } from "esbuild";
 
 const entries = [
@@ -15,6 +15,7 @@ const entries = [
   "deploy/postgres/acknowledge-recording.ts",
   "remote/format2/retained-store.ts",
   "remote/format2/setup.ts",
+  "remote/format2/proposal.ts",
   "remote/format2/voter-server.ts",
   "remote/organizer/server.ts",
   "remote/organizer/approval-store.ts",
@@ -116,6 +117,27 @@ const allowed = new Map<string, readonly string[]>([
       schedule,
     ],
   ],
+  ["remote/format2/roster.ts", ["node:crypto"]],
+  [
+    "remote/format2/proposal.ts",
+    [
+      "node:crypto",
+      "remote/organizer/review-port.ts",
+      "remote/format2/enrollment.ts",
+      "remote/format2/roster.ts",
+    ],
+  ],
+  [
+    "remote/format2/enrollment.ts",
+    [
+      "node:crypto",
+      "remote/format2/setup.ts",
+      schedule,
+      "remote/format2/device.ts",
+      "remote/format2/enrollment-proof.ts",
+    ],
+  ],
+  ["remote/format2/device.ts", ["node:child_process"]],
   ["remote/format2/enrollment-proof.ts", ["node:crypto", recording]],
   ["remote/format2/checkpoint-ports.ts", ["node:crypto", recording]],
   ["remote/format2/voter-server.ts", ["node:http", "remote/format2/routes.ts"]],

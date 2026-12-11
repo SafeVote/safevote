@@ -1,6 +1,7 @@
 // One synthetic election proposal for one preassigned organizer. The portal
 // can submit public labels and styles. Only the backend can retrieve a roll
 // for separate review, approval and eventual enrollment.
+import { randomBytes } from "node:crypto";
 import {
   proposalInput,
   sameSchedule,
@@ -15,6 +16,7 @@ import {
   type ExternalEnrollment,
   type PendingRoll,
 } from "./enrollment.ts";
+import { rosterRows, type ApprovedRoster } from "./roster.ts";
 
 export interface ProposalSlot {
   readonly resolve: ResolveProposal;
@@ -31,24 +33,37 @@ function same(a: ProposalInput, b: ProposalInput) {
   );
 }
 
-function prepare(
-  input: ProposalInput,
-  authorities: TestAuthorities,
-  externalSecond?: ExternalEnrollment,
-) {
+function generatedRoster(input: ProposalInput) {
   const fresh = freshTestProposal();
   const registrations = fresh.registrations.map(({ handle }, i) => {
     const style = input.styles[i];
     if (!style) throw Error("invalid-wire");
     return { handle, style };
   });
+  return { salt: fresh.salt, registrations };
+}
+
+function prepare(
+  input: ProposalInput,
+  authorities: TestAuthorities,
+  externalSecond?: ExternalEnrollment,
+  rows?: ApprovedRoster["registrations"],
+) {
+  const roster = rows
+    ? {
+        salt: randomBytes(32),
+        registrations: rows.map(({ handle, style }) => ({
+          handle: Buffer.from(handle, "hex"),
+          style,
+        })),
+      }
+    : generatedRoster(input);
   return prepareTestRoll(
     {
       title: input.title,
       question: input.question,
       ...(input.schedule && { schedule: input.schedule }),
-      salt: fresh.salt,
-      registrations,
+      ...roster,
     },
     authorities,
     externalSecond,
@@ -60,6 +75,7 @@ export function createProposalSlot(
   reference: string,
   authorities: TestAuthorities,
   externalSecond?: ExternalEnrollment,
+  roster?: ApprovedRoster,
 ): ProposalSlot {
   const source = URL.parse(issuer);
   if (
@@ -76,6 +92,7 @@ export function createProposalSlot(
   )
     throw Error("invalid-assignment");
 
+  const rows = roster === undefined ? undefined : rosterRows(roster);
   let attempt: { input: ProposalInput; ready: Promise<PendingRoll> } | undefined;
   let pending: PendingRoll | undefined;
   let closing: Promise<void> | undefined;
@@ -83,10 +100,13 @@ export function createProposalSlot(
     async propose(value: ProposalInput) {
       if (closing) return false;
       const input = proposalInput(value);
-      if (!input) return false;
+      if (!input || rows?.some(({ style }, i) => style !== input.styles[i])) return false;
       // Reserve the one attempt before yielding. Concurrent requests wait
       // for the same device startup, never a second draw of handles or keys.
-      const current = (attempt ??= { input, ready: prepare(input, authorities, externalSecond) });
+      const current = (attempt ??= {
+        input,
+        ready: prepare(input, authorities, externalSecond, rows),
+      });
       try {
         const roll = await current.ready;
         if (closing) return false;
