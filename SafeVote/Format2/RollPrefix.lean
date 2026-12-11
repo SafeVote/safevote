@@ -221,8 +221,15 @@ structure Prefix (ctx : Roll.Context) (trust : Log.CheckpointTrust)
   signatures : RollAmendment.Authenticated ctx.version ctx.history.code keys
     evidence changes
 
+/-- Keep the result of the bounded structural scan tied to the original rows. -/
+def projectChecked (rows : List Row) : Check { es // project rows = .ok es } :=
+  match project rows with
+  | .ok es => .ok ⟨es, rfl⟩
+  | .error reason => .error reason
+
 def authenticate (ctx : Roll.Context) (trust : Log.CheckpointTrust)
-    (keys : RollAmendment.Keys) (note : Bytes) (rows : List Row) :
+    (keys : RollAmendment.Keys) (note : Bytes) (rows : List Row)
+    (projection? : Option { es // project rows = .ok es } := none) :
     Check (Prefix ctx trust keys note rows) := do
   if roles : rolesOK ctx trust keys = true then
     match signed : trust.verify note with
@@ -230,13 +237,13 @@ def authenticate (ctx : Roll.Context) (trust : Log.CheckpointTrust)
     | .ok log =>
       if length : rows.length = log.checkpoint.size then
         if next : log.checkpoint.size = ctx.position.toNat then
-          match projected : project rows with
-          | .error code => throw code
-          | .ok es =>
-            if root : Log.mth (rows.map Row.raw) = log.checkpoint.root then
-              let cs ← RollAmendment.verifyAll ctx.version ctx.history.code keys es
-              return ⟨roles, log, signed, length, next, root, es, projected, cs.val, cs.property⟩
-            else throw "log.root"
+          let es ← match projection? with
+            | some checked => pure checked
+            | none => projectChecked rows
+          if root : Log.mth (rows.map Row.raw) = log.checkpoint.root then
+            let cs ← RollAmendment.verifyAll ctx.version ctx.history.code keys es.val
+            return ⟨roles, log, signed, length, next, root, es.val, es.property, cs.val, cs.property⟩
+          else throw "log.root"
         else throw "log.root"
       else throw "log.root"
   else throw "definition.invalid"

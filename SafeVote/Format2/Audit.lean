@@ -38,6 +38,7 @@ theorem Checked.complete {d : Definition.Checked caps mode pin raw} {expected : 
 def admissions (d : Definition.Checked caps mode pin raw) (expected : Digest) (x : Input)
     (throughCanvass : Bool) : Check (Checked d expected x throughCanvass) := do
   require (fits x) "limits.exceeded"
+  let projection ← RollPrefix.projectChecked x.rows
   let roster ← Roll.audit d.election.units (ContestProof.digest x.rollHead) x.rollHead
     (x.roll.map Prod.fst)
   if bounded : roster.head.size.toNat ≤ d.election.policy.limits.roll then
@@ -51,7 +52,7 @@ def admissions (d : Definition.Checked caps mode pin raw) (expected : Digest) (x
       -- own from the same pinned definition before any ballot check.
       let seed :: _ := d.election.styles | throw "definition.invalid"
       let c := d.config (inputs x expected result) seed
-      let view ← LockedLog.authenticate c x.rows x.note x.lock throughCanvass
+      let view ← LockedLog.authenticate c x.rows x.note x.lock throughCanvass (some projection)
       let scan ← scanAccounts c d.election.styles x view.witnessed.changes
       return ⟨roster, bounded, result, replayed, seed, view, scan⟩
   else throw "limits.exceeded"

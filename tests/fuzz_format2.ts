@@ -108,13 +108,7 @@ function check(verifier: Format2, t: Trial) {
   if (!Array.isArray(t.expected)) {
     assert.equal(result.status, 1, line);
     assert.match(line, /^refuse [a-z][a-z0-9.-]{0,127}$/);
-    if (typeof t.expected !== "string") {
-      assert(
-        t.expected.oneOf.includes(line.slice("refuse ".length)),
-        line + " does not match any demonstrated fault: " + t.expected.oneOf.join(", "),
-      );
-      assert.equal(line, "refuse " + t.expected.profileFirst, "local SVT1 fault priority");
-    } else if (t.expected) assert.equal(line, "refuse " + t.expected);
+    if (t.expected) assert.equal(line, "refuse " + t.expected);
     return line;
   }
   assert.equal(result.status, 0, line);
@@ -128,7 +122,7 @@ function check(verifier: Format2, t: Trial) {
 
 interface Outcome {
   answer: string;
-  basis: "accepted" | "predicted" | "profile" | "alternatives" | "unpredicted";
+  basis: "accepted" | "predicted" | "unpredicted";
 }
 
 async function run(lane: number, lanes: number, report: (result: Outcome) => void) {
@@ -140,13 +134,9 @@ async function run(lane: number, lanes: number, report: (result: Outcome) => voi
         const answer = check(verifier, t);
         const basis = Array.isArray(t.expected)
           ? "accepted"
-          : typeof t.expected !== "string"
-            ? "alternatives"
-            : !t.expected
-              ? "unpredicted"
-              : t.profilePriority
-                ? "profile"
-                : "predicted";
+          : t.expected
+            ? "predicted"
+            : "unpredicted";
         report({ answer, basis });
       } catch (cause) {
         throw Error(t.label + "\nnode tests/fuzz_format2.ts --seed " + seed + " --case " + i, {
@@ -164,7 +154,7 @@ if (parentPort) {
   await run(lane, lanes, (answer) => channel.postMessage(answer, []));
 } else {
   const tally = new Map<string, number>();
-  const coverage = { accepted: 0, predicted: 0, profile: 0, alternatives: 0, unpredicted: 0 };
+  const coverage = { accepted: 0, predicted: 0, unpredicted: 0 };
   const record = ({ answer, basis }: Outcome) => {
     coverage[basis]++;
     tally.set(answer, (tally.get(answer) ?? 0) + 1);
@@ -202,10 +192,6 @@ if (parentPort) {
     "Refusals:",
     coverage.predicted,
     "predicted,",
-    coverage.profile,
-    "profile priority,",
-    coverage.alternatives,
-    "multiple faults,",
     coverage.unpredicted,
     "agreement only",
   );

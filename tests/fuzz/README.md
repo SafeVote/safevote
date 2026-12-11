@@ -19,30 +19,21 @@ Cases 45–62 remove complete attachments, damage a ballot entry inside a well-f
 
 For a copied entry the test [decodes the edited prefix](../fuzz-format2/corpus.ts) and checks that an ID occurs twice. In seed 1, case 141 copies a voting close into a ballot slot. Both entries are after the lock and the credential replacement stays in place. The [duplicate ID rule](../../docs/spec/02-encoding.md#24-rows) predicts `row.duplicate` before the ballot or close bodies are checked.
 
-The campaign reports two kinds of **profile priority** checks separately. The [guardian roster](../../docs/spec/09-guardians.md) fixes the sequence of commits, shares and finals. A critical entry of a different kind in one of those slots gives `row.unknown-critical` in the local [commit](../CeremonyCommit.lean), [share](../CeremonyShare.lean) and [final](../CeremonyFinal.lean) checks. A ceremony entry after the lock gives `lock.order` in the [lock check](../RollAmendment.lean). Try seed 1, cases 124 and 90 respectively. These expectations test the current reader’s order of checks. The draft does not settle the priority of all the faults caused by those edits.
-
-| Seed, 300 cases each | Complete accepted reports | Predicted refusal codes | Profile priority checks | Multiple faults | Agreement only |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | 21 | 268 | 8 | 3 | 0 |
-| 2 | 21 | 269 | 8 | 2 | 0 |
-| 3 | 21 | 269 | 7 | 3 | 0 |
+Across seeds 1, 2 and 3, each campaign of 300 cases produced 21 accepted reports and 279 independently predicted refusals. Native Lean and Lean/Wasm agreed on the exact result for every case.
 
 ### Which fault should the verifier report first?
 
-Eight edits repeat an ID and disturb a credential replacement at position 8. The test independently decodes each changed prefix and checks which entries have a matching [attachment position](../../docs/spec/tally-wire.md#byte-layout). It checks that the refusal belongs to the resulting set of faults. Separately, it requires the exact first code under the local SVT1 profile. The table counts each such case once under **Multiple faults**.
+[SVT1’s admission-prefix rule](../../docs/spec/tally-wire.md#structural-refusal-order-for-the-admission-prefix) orders structural errors by log position. At a given position, canonical decoding precedes the duplicate-ID check, which precedes checking the replacement attachment. Ceremony-slot and lock checks follow that scan. The [independent corpus reader](../fuzz-format2/corpus.ts) decodes the edited canonical entries and reads the sparse attachment positions from the packet. It finds the first repeated ID and the first entry with a missing or unexpected attachment, then compares those positions under the specified tie rule.
 
-The local profile checks ceremony slots and lock order first. It then scans the prefix in order, checking for an earlier occurrence of the ID before checking the attachment at each position. Each pair gives the seed and case number, so `2/141` means `--seed 2 --case 141`.
-
-| Seed/case | Change and competing faults | First refusal in both builds |
+| Reproduce with seed/case | Edited prefix | Expected first refusal |
 | --- | --- | --- |
-| 1/209, 2/90, 3/175, 3/260 | Copy the amendment into a ceremony slot. The copy precedes the lock and lacks an attachment. Position 8 repeats its ID. | [Ceremony replay](../../SafeVote/Format2/Ceremony.lean) expects a commit or final and reports `row.unknown-critical`. |
-| 2/141 | Copy the amendment to position 7. Both entries name the same body digest, but only position 8 has an attachment. | The [prefix scan](../../SafeVote/Format2/RollPrefix.lean) reports `row.missing` at 7 before it sees the duplicate at 8. |
-| 1/175, 1/294, 3/226 | Copy a ceremony final to position 8. It repeats an ID after the lock and leaves the replacement attachment on a different kind of entry. | The [lock check](../../SafeVote/Format2/LockedLog.lean) reports `lock.order` before the prefix scan. |
+| 1/209, 2/90, 3/175, 3/260 | An amendment copied into a ceremony slot has no attachment there. Its original ID repeats later. | `row.missing` |
+| 2/141 | Position 7 now needs the amendment attached only at 8. | `row.missing` |
+| 1/175, 1/294, 3/226 | The ceremony final copied into position 8 repeats an earlier ID and leaves an amendment attached to the wrong type at 8. | `row.duplicate` |
+| 5/124 | An earlier ballot copied to 8 repeats its ID at the position with the stray attachment. | `row.duplicate` |
+| 8/192 | A later entry copied to 8 has a stray attachment at 8. Its ID repeats farther along. | `encoding.shape` |
 
-For a tie at position 8, compare `5/124` (an earlier ballot copied to 8, `row.duplicate`) with `8/192` (a later entry copied to 8, `encoding.shape` before the repeated ID). These regression checks pin local behavior. An exact prediction from the draft alone still needs two decisions.
-
-1. Specify how [step 1](../../docs/spec/12-verification.md#122-verification-steps-and-the-claim-each-establishes) orders ID and attachment checks. Should a missing attachment at an earlier position win over a duplicate ID later in the log? Which code applies to an in-range attachment on a different entry type? The [isolated projection test](../RollAmendment.lean) expects `encoding.shape` for that attachment.
-2. Decide how the local SVT1 reader fits the draft’s step order. The draft checks duplicates during decoding and lock order at step 6. Its [registry](../../docs/spec/12-verification.md#121-refusal-code-registry) assigns `row.unknown-critical` to an unrecognised type or version. Here the reader recognises `roll-amend` but encounters it in a ceremony slot. Specify whether these slot and lock checks may precede decoding faults, and which code applies to a known type in the wrong slot.
+An unchanged lock ID copied into a second position also gives `row.duplicate` at the repeated ID (case 58). The verifier carries the successful projection forward as checked evidence so authentication can use the same scan.
 
 ### Other bit flips
 

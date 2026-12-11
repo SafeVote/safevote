@@ -191,7 +191,7 @@ list of the election ([§4.13](04-definition-policy.md)).
 1. **Decode.** Every body decodes under the four-type deterministic subset and
    has the shape of its type; every entry's id, public fields and body digest
    match its body, and no id occurs twice — the bytes are a well-formed `sv2`
-   record, and each row is what its entry says.
+   record, and each row is what its entry says. The [SVT1 prefix rule](tally-wire.md#structural-refusal-order-for-the-admission-prefix) orders simultaneous structural faults by entry position and breaks ties within an entry.
 2. **Suite.** The suite id is known and its parameters are those of the
    registry — the group and widths every later step uses are fixed.
 3. **Definition.** The definition is valid ([§4.6](04-definition-policy.md))

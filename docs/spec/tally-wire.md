@@ -98,6 +98,16 @@ the sender supplied the latest public view.
 
 [Lean proves](../../SafeVote/Format2/TallyExact.lean) that appending any nonempty suffix to an accepted SVT1 packet forces the binary reply to refuse under the original mode and pins. The reason is `invalid-wire` through 16 MiB and `limits.exceeded` above it. The [native test](../../tests/test_report_suffix.ts) checks both sides of the boundary.
 
+### Structural refusal order for the admission prefix
+
+After envelope framing, attachment positions, definition pins and resource bounds have passed, SVT1 applies the decode step of [chapter 12](12-verification.md#122-verification-steps-and-the-claim-each-establishes) to admission-prefix entries in increasing log position. At each position:
+
+1. Decode the six-field canonical entry. Return its decoding error if it is malformed.
+2. Refuse `row.duplicate` if the ID already occurred in the prefix.
+3. A `roll-amend` entry needs a replacement attachment at this position (`row.missing` if absent). An attachment on another entry type gives `encoding.shape`.
+
+The first failing position determines the diagnostic. At the same position, a repeated ID takes precedence over an attachment mismatch. Complete this scan before replaying the admission roll, checking required guardian slots or locating the lock. The verifier reuses the projected attachments during authentication. These rules cover the SVT1 admission prefix; the suffix carries its own count-row evidence.
+
 ## Result
 
 Success exits with status 0 and one UTF-8 JSON object. Failure exits with

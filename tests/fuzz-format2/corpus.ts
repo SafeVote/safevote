@@ -7,14 +7,7 @@ import { districtsFixture } from "../districts-fixture.ts";
 import { rngFor } from "../fuzz/prng.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../helpers.ts";
 import { decode } from "../reference/cbor.ts";
-import {
-  LogError,
-  printNote,
-  readCheckpoint,
-  readNote,
-  sha256,
-  treeHash,
-} from "../reference/log.ts";
+import { LogError, printNote, readCheckpoint, readNote, treeHash } from "../reference/log.ts";
 import { tallyFixture } from "../tally-fixture.ts";
 
 interface Pins {
@@ -27,20 +20,12 @@ interface Ballot {
   tracker: string;
   counted: boolean;
 }
-// More than one demonstrated fault can apply at the same verification step.
-// Keep these separate from predictions of a single first diagnostic.
-interface Alternatives {
-  oneOf: readonly string[];
-  profileFirst: string;
-}
 export interface Trial extends Pins {
   bytes: Buffer;
   label: string;
   scenario?: string;
   // A refusal without a preselected reason must still match byte for byte.
-  expected: Ballot[] | string | Alternatives;
-  // A local ordering rule tested separately from draft conformance.
-  profilePriority?: true;
+  expected: Ballot[] | string;
 }
 
 const sample = "examples/sv2/rehearsal/";
@@ -297,7 +282,11 @@ add(tally, "empty input", Buffer.alloc(0), "invalid-wire");
     replace(label, entry, reason);
   }
   replace("duplicate ID", payload(tally.valid, item(prefix, 9)), "row.duplicate");
-  replace("second lock", payload(tally.valid, item(prefix, 6)), "lock.order");
+  replace(
+    "second copy of the same lock ID",
+    payload(tally.valid, item(prefix, 6)),
+    "row.duplicate",
+  );
 
   // A genuine signature over the other checkpoint is from a declared
   // signer, but binds a different size and root (§7.4). Keep the other
@@ -432,96 +421,30 @@ function bitRefusal(original: Buffer, edited: Buffer, offset: number): string {
   return bound.some(inside) ? "row.body-digest" : "";
 }
 
-// Inspect the edited prefix independently of the generator's source index.
-// These fixtures have a complete ceremony, a lock and one credential change.
-// A replacement attachment points to an absolute position, unlike ballot
-// and close bodies. Losing that binding can compete with a duplicate ID.
-function copiedEntry(packet: Buffer, to: number): Pick<Trial, "expected" | "profilePriority"> {
-  const { opening, prefix, ceremony, changes } = layout(packet);
+// SVT1 step 1 orders structural faults by log position. Determine the first
+// repeat and the first attachment mismatch independently on the edited bytes.
+function copiedEntry(packet: Buffer): string {
+  const { prefix, changes } = layout(packet);
   const rows = prefix.map((offset) => {
     const decoded = decode({ depth: 16, size: 65535 }, payload(packet, offset));
     assert(decoded.ok);
     const fields = itemsOf(decoded.value);
-    const [kind, version, critical, id, digest] = fields;
+    const [kind, version, critical, id] = fields;
     assert(fields.length === 6 && version === 1n && critical === 1n);
     assert(id instanceof Uint8Array && id.length === 32);
-    assert(digest instanceof Uint8Array && digest.length === 32);
-    return { kind: textOf(kind), id: Buffer.from(id).toString("hex"), digest };
+    return { kind: textOf(kind), id: Buffer.from(id).toString("hex") };
   });
-  assert.equal(new Set(rows.map((r) => r.id)).size, rows.length - 1);
-  const row = item(rows, to);
-  const lock = ceremony.length;
-  if (to === lock || (to > lock && row.kind === "lock")) return { expected: "lock.order" };
-
-  // Compare the *edited* entry types with the independently framed sparse
-  // attachment section. An in-range position is not enough: it must still
-  // name the amendment, and every amendment needs its own position.
-  assert.equal(changes.length, 1);
-  const change = item(changes, 0);
-  const mismatches = rows.flatMap(({ kind }, i) =>
-    (kind === "roll-amend") !== (i === change.position) ? [i] : [],
-  );
-  if (mismatches.length) {
-    assert.deepEqual(mismatches, [to]);
-    assert.equal(rows.filter((r) => r.id === row.id).length, 2);
-    const oneOf = ["row.duplicate"];
-    const digest = sha256(payload(packet, change.body));
-    if (row.kind === "roll-amend") {
-      // A second entry shares the original digest and ID. The only body
-      // still belongs to the other occurrence, leaving this one missing.
-      const original = item(rows, change.position);
-      assert.equal(original.id, row.id);
-      assert(Buffer.from(original.digest).equals(digest) && Buffer.from(row.digest).equals(digest));
-      oneOf.push("row.missing");
-      // An amendment before the lock also displaces a critical ceremony
-      // slot (§7.1, §9.2 and the local wrong-kind checks below).
-      if (to < lock) oneOf.push("lock.order", "row.unknown-critical");
-    } else {
-      // The attachment is now on a non-amendment. The isolated projection
-      // control in RollAmendment.lean classifies that shape, without a
-      // competing duplicate. A late ceremony also breaks the lock order.
-      assert.equal(to, change.position);
-      assert(!rows.some((r) => Buffer.from(r.digest).equals(digest)));
-      oneOf.push("encoding.shape");
-      if (row.kind.startsWith("ceremony-")) oneOf.push("lock.order");
-    }
-    // Separately pin the local profile, independent of which seed made
-    // this edit. Ceremony slots and late ceremonies are checked before
-    // the prefix scan. At a given position the repeated ID is checked
-    // before the attachment. A mismatch at an earlier position wins.
-    const duplicate = rows.findLastIndex((r) => r.id === row.id);
-    let profileFirst = row.kind === "roll-amend" ? "row.missing" : "encoding.shape";
-    if (to < lock) profileFirst = "row.unknown-critical";
-    else if (row.kind.startsWith("ceremony-")) profileFirst = "lock.order";
-    else if (duplicate === to) profileFirst = "row.duplicate";
-    assert(oneOf.includes(profileFirst));
-    return { expected: { oneOf, profileFirst } };
-  }
-
-  if (to < lock) {
-    // §9.2 fixes the slot type from the signed guardian roster, independent
-    // of which entries remain after the edit. Wrong-kind precedence is a
-    // profile regression from the commit, share and final binding tests.
-    const definition = decode(
-      { depth: 16, size: 16 * 1024 * 1024 },
-      payload(packet, item(opening, 0)),
-    );
-    assert(definition.ok);
-    const authorities = itemsOf(itemsOf(definition.value)[10]);
-    const guardians = itemsOf(itemsOf(authorities[5])[1]).length;
-    assert.equal(lock, guardians * (guardians + 1));
-    const stage = to < guardians ? "commit" : to < guardians * guardians ? "share" : "final";
-    if (row.kind !== "ceremony-" + stage)
-      return { expected: "row.unknown-critical", profilePriority: true };
-    const body = payload(packet, item(ceremony, to));
-    assert(!Buffer.from(row.digest).equals(sha256(body)));
-    return { expected: "row.body-digest" };
-  }
-  // The local lock check rejects a late ceremony before indexing IDs.
-  if (row.kind.startsWith("ceremony-")) return { expected: "lock.order", profilePriority: true };
-  // §2.4 forbids a repeated ID even across the ballot/decision/close sections.
-  assert(["ballot-header", "decision", "close-row"].includes(row.kind));
-  return { expected: "row.duplicate" };
+  const seen = new Set<string>();
+  const repeat = rows.findIndex(({ id }) => {
+    if (seen.has(id)) return true;
+    seen.add(id);
+    return false;
+  });
+  assert(repeat >= 0, "copied entry must repeat an ID");
+  const attached = new Set(changes.map((c) => c.position));
+  const mismatch = rows.findIndex(({ kind }, i) => (kind === "roll-amend") !== attached.has(i));
+  if (mismatch < 0 || repeat <= mismatch) return "row.duplicate";
+  return attached.has(mismatch) ? "encoding.shape" : "row.missing";
 }
 
 export function trial(seed: number, index: number): Trial {
@@ -599,7 +522,7 @@ export function trial(seed: number, index: number): Trial {
       const packet = substitute(bytes, item(prefix, to), payload(bytes, item(prefix, from)));
       return {
         ...edit("replace entry " + to + " with " + from, packet),
-        ...copiedEntry(packet, to),
+        expected: copiedEntry(packet),
       };
     }
     case 11: {

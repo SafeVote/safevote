@@ -80,7 +80,9 @@ structure Checked (c : Config) (rows : List RollPrefix.Row) (note body : Bytes)
   witnessed : RollPrefix.Prefix (c.context rows.length 1) c.trust c.rowKeys note rows
 
 def authenticate (c : Config) (rows : List RollPrefix.Row) (note body : Bytes)
-    (throughCanvass : Bool := false) : Check (Checked c rows note body throughCanvass) := do
+    (throughCanvass : Bool := false)
+    (projection? : Option { es // RollPrefix.project rows = .ok es } := none) :
+    Check (Checked c rows note body throughCanvass) := do
   require (rows.length < 2^64) "limits.exceeded"
   if separated : c.separated = true then
     if frozen : c.history.amendments = [] then
@@ -88,7 +90,7 @@ def authenticate (c : Config) (rows : List RollPrefix.Row) (note body : Bytes)
       | .error code => throw code
       | .ok entry =>
         let locked ← ElectionLock.verify c.version c.history c.expected c.recordKeys ⟨entry, body⟩
-        let witnessed ← RollPrefix.authenticate (c.context rows.length 1) c.trust c.rowKeys note rows
+        let witnessed ← RollPrefix.authenticate (c.context rows.length 1) c.trust c.rowKeys note rows projection?
         return ⟨separated, frozen, entry, located, locked, witnessed⟩
     else throw "class.unsupported"
   else throw "definition.invalid"

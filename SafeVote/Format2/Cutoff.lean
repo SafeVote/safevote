@@ -155,6 +155,7 @@ theorem Checked.roster_nodup {d : Definition.Checked caps mode pin raw}
     (v.initialIndex.roster.map fun r => r.leaf.handle.val).Nodup := by
   unfold admissions at success
   obtain ⟨_, _, next⟩ := bound success
+  obtain ⟨_, _, next⟩ := bound next
   obtain ⟨roster, _, next⟩ := bound next
   dsimp only at next
   split at next
