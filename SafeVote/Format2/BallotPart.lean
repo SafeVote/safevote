@@ -167,6 +167,33 @@ private theorem text_bounds {s : ContestShape} {v : Value} (ok : textOK s v = tr
     omega
   · cases ok
 
+/-- The optional aggregate proof fixes its own branch count. Two shapes
+    inspecting the same required proof must use the same votesAllowed. -/
+theorem inspect_limit {s : ContestShape} {name : String} {cols proofs limits : List Value} {text : Value}
+    (ok : inspect s (.array [.text name, .array cols, .array proofs, .array limits, text]) = .ok ()) :
+    (limits = [] ∧ (s.ranked = true ∨ s.columns * s.bound ≤ s.votesAllowed)) ∨
+    ∃ rs, limits = [.array rs] ∧ rs.length = s.votesAllowed + 1 := by
+  simp only [inspect] at ok
+  split at ok
+  · cases ok
+  split at ok
+  · cases ok
+  split at ok
+  next h =>
+    have layout := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
+    cases limits with
+    | nil => exact .inl ⟨rfl, by simpa [limitOK] using layout⟩
+    | cons v tail =>
+      cases tail with
+      | cons => contradiction
+      | nil =>
+        cases v with
+        | array rs =>
+          have width := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp layout).2).1
+          exact .inr ⟨rs, rfl, eq_of_beq width⟩
+        | _ => simp [limitOK, branches] at layout
+  · cases ok
+
 /-- A structurally valid part fits the decoder's depth and allocation
     limits, including the optional limit proof and text ciphertexts. -/
 theorem inspect_bounds {s : ContestShape} {v : Value} (ok : inspect s v = .ok ()) :

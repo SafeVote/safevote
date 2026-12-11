@@ -10,9 +10,9 @@ open Profile Cbor
 
 namespace ContestProof
 
-private theorem loop_checked {α : Type} {xs : List α} (test : α → Bool)
+theorem loop_checked {why : String} {α : Type} {xs : List α} (test : α → Bool)
     (ok : forIn xs PUnit.unit (fun x _ => do
-      require (test x) "proof.selection"
+      require (test x) why
       pure (.yield .unit)) = (Except.ok PUnit.unit : Check PUnit)) :
     ∀ x ∈ xs, test x = true := by
   induction xs with
@@ -24,7 +24,7 @@ private theorem loop_checked {α : Type} {xs : List α} (test : α → Bool)
     rw [← Profile.Checked.pure_ok.mp step] at rest
     exact List.forall_mem_cons.mpr ⟨Profile.Checked.require_ok.mp passed, ih rest⟩
 
-private theorem member_column {v : Value} {ct : Cipher} (ok : readColumn v = .ok ct) :
+theorem member_column {v : Value} {ct : Cipher} (ok : readColumn v = .ok ct) :
     int4096.InGroup ct := by
   unfold readColumn at ok
   split at ok
@@ -224,16 +224,11 @@ def GroupEvidence.SelectionHit (e : GroupEvidence t ri gi out reported)
     ContestProof.ForcedSelection v.admitted.result.keys.joint
       (BallotHeader.binding code h).digest out.contest c.part j ct
 
-/-- Apply to the ordinary reviewed bit. The binary bound is checked on
-    the reporting shape. No other voter's opening is an input. -/
-theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
-    (claimed : reported.2[j]? = some n)
-    (total : BitColumn v.admitted.result.keys.joint d.election.authorities.threshold.toNat
-      reported.1.ballots e.matrix e.shares i j n bit) :
-    ReviewedBinary (parameters v) out.contest gi reported.1.ballots e.matrix e.shares
-      i j n bit (e.SelectionHit j) := by
-  apply resolve (e.reviewed_or_forced claimed total)
-  intro k row ct atRow cell
+/-- The ballot proof for any contributing occurrence, independently of a reviewed voter. -/
+theorem GroupEvidence.bit_or_hit (e : GroupEvidence t ri gi out reported)
+    (claimed : reported.2[j]? = some n) {k : Nat} {row : List Cipher} {ct : Cipher}
+    (atRow : e.matrix[k]? = some row) (cell : row[j]? = some ct) :
+    int4096.EncryptsUpTo v.admitted.result.keys.joint ct 1 ∨ e.SelectionHit j k ct := by
   obtain ⟨c, slot, read, signed, witnessed, counted⟩ := e.signed_row atRow
   have source := signed
   obtain ⟨entry, item, h, _, _, _, shape, _, atEntry, atItem, ballot, _, _, _, _, name,
@@ -249,6 +244,17 @@ theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
     · rw [← v.admitted.pins.2.2]
       exact ballot.1
     · rwa [name] at forced
+
+/-- Apply to the ordinary reviewed bit. The binary bound is checked on
+    the reporting shape. No other voter's opening is an input. -/
+theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
+    (claimed : reported.2[j]? = some n)
+    (total : BitColumn v.admitted.result.keys.joint d.election.authorities.threshold.toNat
+      reported.1.ballots e.matrix e.shares i j n bit) :
+    ReviewedBinary (parameters v) out.contest gi reported.1.ballots e.matrix e.shares
+      i j n bit (e.SelectionHit j) := by
+  apply resolve (e.reviewed_or_forced claimed total)
+  exact e.bit_or_hit claimed
 
 end Tally
 
@@ -269,17 +275,11 @@ def GroupEvidence.SelectionHit (e : GroupEvidence t ri gi out reported)
         (DefinitionTimeline.amendmentIds (base.admission.rules.entries.take s.receipt.position)))
         s.receipt.header).digest out.contest s.contribution.part j ct
 
-/-- Apply to the named, surviving amended bit. Every other included
-    occurrence uses its own originally verified proof. -/
-theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
-    (claimed : reported.2[j]? = some n)
-    (total : Tally.BitColumn v.audit.timeline.ceremony.keys.joint
-      v.audit.timeline.start.checked.election.authorities.threshold.toNat
-      reported.1.ballots e.matrix e.shares i j n bit) :
-    Tally.ReviewedBinary (parameters v) out.contest gi reported.1.ballots e.matrix e.shares
-      i j n bit (e.SelectionHit j) := by
-  apply Tally.resolve (e.reviewed_or_forced claimed total)
-  intro k row ct atRow cell
+/-- The ballot proof for any contributing occurrence, independently of a reviewed voter. -/
+theorem GroupEvidence.bit_or_hit (e : GroupEvidence t ri gi out reported)
+    (claimed : reported.2[j]? = some n) {k : Nat} {row : List Cipher} {ct : Cipher}
+    (atRow : e.matrix[k]? = some row) (cell : row[j]? = some ct) :
+    int4096.EncryptsUpTo v.audit.timeline.ceremony.keys.joint ct 1 ∨ e.SelectionHit j k ct := by
   obtain ⟨s⟩ := e.signed_row atRow
   have hj : j < e.verified.grouped.contest.shape.columns :=
     e.opened.width ▸ (List.getElem?_eq_some_iff.mp claimed).choose
@@ -290,6 +290,18 @@ theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
   · exact .inl good
   · have name := s.signed.named.trans (congrArg Tally.Result.contest e.result_eq).symm
     exact .inr ⟨row, s, atRow, cell, name ▸ forced⟩
+
+/-- Apply to the named, surviving amended bit. Every other included
+    occurrence uses its own originally verified proof. -/
+theorem GroupEvidence.reviewed_binary (e : GroupEvidence t ri gi out reported)
+    (claimed : reported.2[j]? = some n)
+    (total : Tally.BitColumn v.audit.timeline.ceremony.keys.joint
+      v.audit.timeline.start.checked.election.authorities.threshold.toNat
+      reported.1.ballots e.matrix e.shares i j n bit) :
+    Tally.ReviewedBinary (parameters v) out.contest gi reported.1.ballots e.matrix e.shares
+      i j n bit (e.SelectionHit j) := by
+  apply Tally.resolve (e.reviewed_or_forced claimed total)
+  exact e.bit_or_hit claimed
 
 end AmendedTally
 end SafeVote.Format2
