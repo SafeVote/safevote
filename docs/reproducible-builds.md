@@ -136,7 +136,7 @@ Limits:
 | npm packages | Version and hash | The `package-lock.json` files. Every install is `npm ci` with install scripts disabled. |
 | Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
 | WASI compiler and target libraries | Archive SHA-256 | [Host SDK and shared sysroot](../wasm/build.py). Set `WASI_SYSROOT_ARCHIVE` to the compressed target archive for a local build or [kit collection](release-kit.md#browser-arithmetic). |
-| CI runner image | Release | `ubuntu-26.04` and `macos-26` |
+| CI runner image | Release | `ubuntu-26.04`, `ubuntu-24.04` and `macos-26` |
 | CI actions | Commit | The workflows |
 | Poll base images, PostgreSQL 17 and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
 
@@ -151,6 +151,10 @@ The Linux bridge compiles against system C headers, including `pthread.h`. The d
 The [offline comparison at `b99a5d2`](https://github.com/SafeVote/safevote/actions/runs/48740241577/job/149837496441) differed only in `libsafevote.so`. Both clean builds ran on Ubuntu image `20261207.23.1`. The offline build ran on `20261129.15.1` and matched the library from a [previous build on that image](https://github.com/SafeVote/safevote/actions/runs/48739204369). The manifests identify the changed file. They lack the ELF sections needed to attribute that difference to a particular input. A local cross-link of the C bridge, 169 Lean modules and nine hash modules for Linux x86-64 produced identical bytes under two installation paths.
 
 On `13eb4d0`, [two clean Linux builds](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149846392163) and a [separate offline kit replay](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243736) produced identical manifests for all 40 files. Both jobs used Ubuntu 26.04 image `20261129.15.1`. The workflow now builds twice on Ubuntu 26.04 and once from the mirrored kit on Ubuntu 24.04. On the offline runner it also loads the relocated library and checks a signed record. Compare `offline-linux-manifest` with `linux-manifests` from the same run to identify any differences.
+
+The [cross-release run at `c3aeb363`](https://github.com/SafeVote/safevote/actions/runs/48791870015) matched all 37 web files across Linux and macOS. The relocated native pair passed on Ubuntu 24.04. Of the 40 files in the two Linux manifests, only `build/libsafevote.so` differed. Its SHA-256 began with `0dbe39196aa9` on Ubuntu 26.04 and `4b54e8c64dcd` on 24.04. The failed comparison stopped the activation rehearsal.
+
+Run [Compare Linux native links](../.github/workflows/native-link.yml) on demand to isolate such a difference. Each runner keeps the C bridge object, the ordered input hashes, the compiler driver's link command, the ELF section and version tables and the library for seven days. Compare `inputs.txt` first. If those match, inspect the link command and sections. This diagnostic uses two online builders. The [full workflow](../.github/workflows/reproduce.yml) still has to reproduce the candidate from the offline kit.
 
 All three jobs passed at `a5c070fa` on GitHub runner 2.338.2. [Two Ubuntu 26.04 x64 builds](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/149994391149) (image 20261129.15.1) produced byte-identical manifests for 40 files (37 web, one verifier, two native). The downloaded [macOS 26 arm64 manifest](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/150003842874) (image 20261207.0551.1) matched the Linux commit and all 37 web paths and hashes. The [offline Linux rebuild](https://github.com/SafeVote/safevote/actions/runs/48788319787/job/150003843194) matched the full manifest byte for byte. Its activation rehearsal checked 40 installed files and rejected a single added newline in `build/web/remote/offline.html`.
 

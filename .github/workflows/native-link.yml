@@ -1,0 +1,55 @@
+name: Compare Linux native links
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  current:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps: &link
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and retain the inputs to the pinned link
+        run: |
+          export ELAN_HOME="$RUNNER_TEMP/elan"
+          mkdir "$ELAN_HOME"
+          ./scripts/install-lean.sh
+          export PATH="$ELAN_HOME/bin:$PATH"
+          ./scripts/build-native.sh --diagnose-linux
+          lake build safevote
+          python3 -IB tests/test_core.py CoreTests.test_relocated_library
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: link-${{ github.job }}
+          path: build/linux-link/
+          if-no-files-found: error
+          retention-days: 7
+
+  previous:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *link
+
+  compare:
+    needs: [current, previous]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: link-*
+      - name: Compare the libraries and show the first differences
+        run: |
+          sha256sum link-*/libsafevote.so
+          if ! cmp link-{current,previous}/libsafevote.so; then
+            for report in inputs elf driver; do
+              diff -u "link-current/$report.txt" "link-previous/$report.txt" | head -80 || true
+            done
+            exit 1
+          fi

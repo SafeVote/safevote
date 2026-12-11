@@ -10,7 +10,15 @@ set -eu
 cd "$(dirname "$0")/.."
 destination=build
 fetch=
-if [ "${1:-}" = --private-hacl ]; then
+diagnose=
+if [ "${1:-}" = --diagnose-linux ]; then
+  shift
+  [ "$(uname -s)" = Linux ] && [ -z "${CC:-}" ] || {
+    echo "Linux diagnostics require the pinned Linux compiler" >&2
+    exit 2
+  }
+  diagnose=1
+elif [ "${1:-}" = --private-hacl ]; then
   shift
   destination=build/native-hacl
   if [ -L "$destination" ]; then
@@ -20,7 +28,7 @@ if [ "${1:-}" = --private-hacl ]; then
   if [ "${1:-}" = --fetch ]; then fetch=--fetch; shift; fi
 fi
 if [ "$#" -ne 0 ]; then
-  echo "Usage: $0 [--private-hacl [--fetch]]" >&2
+  echo "Usage: $0 [--private-hacl [--fetch] | --diagnose-linux]" >&2
   exit 2
 fi
 prefix=$(lean --print-prefix)
@@ -112,7 +120,23 @@ case $(uname -s) in
       set -- "$@" -fuse-ld=lld --sysroot "$prefix" -L "$prefix/lib" -L "$prefix/lib/glibc" \
         -lc -lc_nonshared -Wl,--as-needed -l:ld.so -Wl,--no-as-needed -lpthread_nonshared
     fi
-    "$@" '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
+    set -- "$@" '-Wl,-z,origin,--enable-new-dtags,-rpath,$ORIGIN' -o "$work/$lib"
+    "$@"
+    # On demand, keep the exact bridge object and the ordered inputs from
+    # this link. The compiler's -### prints its driver choices without linking.
+    if [ -n "$diagnose" ]; then
+      report=build/linux-link
+      mkdir "$report"
+      cp "$work/safevote.o" "$work/$lib" "$report/"
+      "$@" -### 2>"$report/driver.txt"
+      {
+        (cd "$report" && sha256sum safevote.o)
+        xargs sha256sum <"$work/objects.rsp"
+        sha256sum .lake/build/lib/libsafevote_Hash.a
+        (cd "$prefix" && sha256sum lib/lean/libleanshared.so)
+      } >"$report/inputs.txt"
+      readelf -W -S -d -V "$work/$lib" >"$report/elf.txt"
+    fi
     cp "$prefix/lib/lean/$runtime" "$work/$runtime"
     ;;
   *)
