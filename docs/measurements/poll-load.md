@@ -32,7 +32,7 @@ provisions a new database with a separate owner. The poll uses the
 a fresh read-only session checks for a guarded election, two histories
 and one witnessed ballot slot. The custody journals remain in SQLite.
 
-The [driver](../../tests/measure-poll.ts) accepts a client count (1–8)
+By default the [driver](../../tests/measure-poll.ts) takes a client count (1–8)
 and the number of requests of each kind (1–100). Defaults are 4 and 8.
 Each client needs at least one request. The driver accepts no external
 address or voter data. It prints aggregate JSON and removes its private
@@ -49,10 +49,11 @@ retained history, reservation journal, admission signer and native Lean checks.
    Require one accepted append and one pending or stale-head conflict. Check
    the signed reply against the saved packet using the holder’s Wasm verifier.
 2. Keep the clients busy with alternating exact retries, altered submissions
-   and head reads. Each client starts another request when its reply completes.
+   and head reads. By default each client starts its next request after a reply.
    The altered candidate changes one bit in the other ballot’s contest part.
-   Native Lean must return `ballot.part` against the new history and HTTP must
-   return 422. Successful replies must match the original bytes.
+   Native Lean must return `ballot.part` against the new history. The service
+   must return 422 for that submission when admitted for checking. Successful replies
+   must match the original bytes.
 3. Reserve a 16 MiB decoded submission and try a second, chunked cast. The
    listener charges the chunked upload at its maximum. Together they exceed
    the 32 MiB budget. Require HTTP 503 with `Retry-After: 1` while a head read
@@ -62,6 +63,61 @@ retained history, reservation journal, admission signer and native Lean checks.
    and read the current history. Allow up to three one-second waits for busy
    replies. Check that the entire run used one intake and one witness signature
    for admission.
+
+## Fixed-rate arrivals
+
+To offer work independently of replies, append `--rate` and the total
+requests per second (1–100). The first argument now caps in-flight requests
+(1–16). The second still counts triples (1–100). For example, offer 64
+requests of each kind over eight seconds, with at most ten outstanding.
+
+```sh
+node tests/measure-poll.ts 10 64 --rate 24
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts 10 64 --rate 24
+```
+
+The driver schedules evenly spaced slots against one monotonic clock.
+A slot that expires before dispatch (`skippedLate`) or finds the client
+at its limit (`skippedFull`) goes unsent. There is no backlog or catch-up
+burst. Each dispatched request gets one attempt. The driver drains replies
+before the separate upload and recovery tests.
+
+Read `mixed.arrivals` using these two checks.
+
+- `offered = skippedLate + skippedFull + sent`.
+- `sent = completed + busy503`. Completed work includes exact HTTP 200
+  replies and expected 422 refusals. Busy replies must have the exact 503
+  response and one-second retry hint. Unexpected outcomes fail the run.
+
+`completedInWindow` excludes work finished during the drain.
+`mixed.requestsPerSecond` divides completed work by the full elapsed time,
+including the drain. Per-kind latency starts at dispatch. A kind with no
+completed work has null percentiles.
+
+### Desktop trials on 11 December 2026
+
+Both commands used the Mac and toolchain described below, a checkout
+based on `9dcbbaa52b4618ddb79824ae15cc926a5c0935150a54e556377d70c2000da36c`,
+and native CLI SHA-256
+`77a3fb043c06ec87f78961ecc94e3f09c18537def5460107736e70b1cd7d49ee`.
+Each sent all 192 offered requests and peaked at nine in flight. The longest
+dispatch lag was 4.20 ms on SQLite and 9.79 ms on PostgreSQL.
+
+| Primary | Completed in 8 s | Completed after drain, total | Busy 503 | Drain ms | Retry / altered / head completed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SQLite | 183 | 189 | 3 | 377 | 63 / 64 / 62 |
+| PostgreSQL 17.12 | 141 | 148 | 44 | 450 | 58 / 45 / 45 |
+
+With a lower client limit (`node tests/measure-poll.ts 1 8 --rate 100`),
+the driver offered 24 requests, sent one and skipped 23 at the cap.
+The one reply completed during the drain. No HTTP 503 occurred.
+
+In the 24/s trials, sampled poll RSS peaked at 783,204,352 bytes with SQLite
+and 848,150,528 with PostgreSQL. The PostgreSQL trial’s combined peak including
+the database was 971,964,416 bytes. After the eight separate upload
+disconnects, exact retry and head read took 436 ms and 448 ms respectively.
+Both trials retained one witnessed ballot. These short runs used fresh
+elections at different times on a shared desktop.
 
 ## SQLite sample on 11 December 2026
 
@@ -125,8 +181,8 @@ database server.
 ## Resource boundaries
 
 The driver takes a process table snapshot with `ps`, follows parent IDs
-from the supervisor and waits 40 ms between samples. This includes the three remaining device children and live native
-verifiers. Sampling can miss brief peaks and RSS can count shared pages
+from the supervisor and waits 40 ms between samples. This includes the
+three remaining device children and live native verifiers. Sampling can miss brief peaks and RSS can count shared pages
 more than once, particularly PostgreSQL shared buffers. The database
 tree starts at the disposable cluster’s postmaster. The combined peak uses
 the largest sum in a single snapshot. Memory sampling starts after ballot
@@ -139,7 +195,7 @@ checks and sampler run outside that tree.
 
 Use these runs to study the [voter admission path](../server-arithmetic.md#resource-and-release-checks).
 The measurement excludes organizer login, static web assets, browser traffic,
-closing and counting, and deployment quotas. A short batch paced
-by replies cannot establish sustained new-ballot throughput. Repeat under
-deployment limits with larger valid histories, independent arrivals and
-disconnects during committed work before sizing a service.
+closing and counting, and deployment quotas. Neither workload establishes
+sustained new-ballot throughput. Repeat under deployment limits with larger
+valid histories, many distinct voters and disconnects during committed
+work before sizing a service.

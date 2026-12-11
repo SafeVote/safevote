@@ -101,7 +101,7 @@ at `0x9a913c3` and `0x9a8bcd5` lead to `__gmpz_powm` at `0x9bec0c0`.
 The [core workflow](../.github/workflows/ci.yml) checks the linked CLI
 and shared runtime on Linux. The [container workflow](../.github/workflows/container.yml)
 copies the packaged CLI from the poll image and checks it separately.
-The [Linux checks at `66330b5`](https://github.com/SafeVote/safevote/actions/runs/48745233462/job/149847227812) passed on the CLI and shared runtime. Check the packaged image separately. The trace establishes
+The [Linux checks at `66330b5`](https://github.com/SafeVote/safevote/actions/runs/48745233462/job/149847227812) passed on the CLI and shared runtime. The [poll image at `68f91ae`](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) reached `__gmpz_powm` at `0x4d62cc0` in the packaged CLI. The trace establishes
 the call target. Timing and the behavior of other primitives need separate evidence.
 
 ## Which primitives fit
@@ -146,8 +146,7 @@ In the [Linux poll container](../deploy/container/compose.yaml), the supervisor
 and its children share a quota of 2 CPUs, 2 GiB of memory with no extra swap
 allowance, and 512 processes and threads combined. PostgreSQL, provisioning
 and the browser run separately. The [container tests](../tests/poll-container.ts)
-inspect Docker’s configured limits. Linux CI confirmation of these new
-checks is pending.
+inspect Docker’s configured limits. The [Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) passed both the standalone poll and the Compose browser journey.
 
 In a [desktop measurement](measurements/verifier-load.md), four concurrent
 native verifiers took a median 555 ms to accept a small public tally and
@@ -163,6 +162,13 @@ the database. Each trial admitted one new ballot and exercised retries,
 refusals and head reads. After eight interrupted uploads, an exact retry
 and head read took 713 ms with SQLite and 775 ms with PostgreSQL. Neither
 required another signature. The trials ran at different times on a shared host.
+
+In the [fixed-rate trial](measurements/poll-load.md#fixed-rate-arrivals),
+all 192 requests went out over eight seconds. At this rate the SQLite
+poll returned three busy replies and the PostgreSQL poll returned 44.
+The clients counted each refusal separately and waited for all outstanding
+replies. The shared host and small election limit what these figures can
+tell us about a deployed poll.
 
 Before increasing load, measure whole-service peak memory, CPU and tail
 latency with sustained arrivals, maximum-size requests, late refusals,

@@ -89,9 +89,86 @@ function rejected(r: Reply) {
 }
 
 function summarize(times: number[]) {
+  if (!times.length) return { completed: 0, p50Ms: null, p95Ms: null, maxMs: null };
   const sorted = times.toSorted((a, b) => a - b);
   const rank = (p: number) => round(item(sorted, Math.ceil(p * sorted.length) - 1));
   return { completed: times.length, p50Ms: rank(0.5), p95Ms: rank(0.95), maxMs: rank(1) };
+}
+
+async function until(due: number) {
+  for (;;) {
+    const remaining = due - performance.now();
+    if (remaining <= 0) return;
+    await delay(Math.ceil(remaining));
+  }
+}
+
+// Schedule against one monotonic clock. An expired slot never becomes a
+// catch-up request, and a full client never shifts later deadlines.
+async function fixedRate(
+  start: number,
+  offered: number,
+  rate: number,
+  limit: number,
+  dispatch: (index: number) => Promise<"completed" | "busy">,
+) {
+  const step = 1000 / rate;
+  const end = start + offered * step;
+  let active = 0,
+    peak = 0,
+    sent = 0,
+    completed = 0,
+    completedInWindow = 0;
+  let skippedLate = 0,
+    skippedFull = 0,
+    overload = 0,
+    maxLag = 0;
+  async function arrival(index: number) {
+    const due = start + index * step;
+    await until(due);
+    const lag = performance.now() - due;
+    if (lag >= step) {
+      skippedLate++;
+      return;
+    }
+    if (active >= limit) {
+      skippedFull++;
+      return;
+    }
+    maxLag = Math.max(maxLag, lag);
+    sent++;
+    peak = Math.max(peak, ++active);
+    try {
+      if ((await dispatch(index)) === "busy") overload++;
+      else {
+        completed++;
+        if (performance.now() < end) completedInWindow++;
+      }
+    } finally {
+      active--;
+    }
+  }
+  // At most 300 timer slots. Drain every started HTTP request before
+  // beginning the separate upload tests, including on an unexpected reply.
+  const pending = Array.from({ length: offered }, (_, i) => arrival(i));
+  const results = await Promise.allSettled([...pending, until(end)]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  assert(active === 0 && peak <= limit);
+  assert(offered === sent + skippedLate + skippedFull && sent === completed + overload);
+  return {
+    offeredPerSecond: rate,
+    offered,
+    skippedLate,
+    skippedFull,
+    sent,
+    completed,
+    completedInWindow,
+    busy503: overload,
+    peakInFlight: peak,
+    maxDispatchLagMs: round(maxLag),
+    windowMs: round(end - start),
+    drainMs: round(performance.now() - end),
+  };
 }
 
 async function exercise(
@@ -99,6 +176,7 @@ async function exercise(
   concurrency: number,
   rounds: number,
   sampling: { mixed: boolean },
+  rate: number | undefined,
 ) {
   const read = JSON.stringify(pins);
   function send(body = read) {
@@ -137,28 +215,37 @@ async function exercise(
     return round(reply.ms);
   }
 
-  // Closed-loop pressure. Every three requests include a fresh public read,
+  // Every three offered requests include a fresh public read,
   // a real replay of the signed winner and a changed contest part.
   const times: Record<"retry" | "refused" | "head", number[]> = {
     retry: [],
     refused: [],
     head: [],
   };
+  async function dispatch(index: number): Promise<"completed" | "busy"> {
+    const kind = index % 3;
+    const r = await send(kind === 0 ? retry : kind === 1 ? invalid : read);
+    if (rate && r.status === 503) {
+      busy(r);
+      return "busy";
+    }
+    if (kind === 0) times.retry.push(exact(r, won));
+    else if (kind === 1) {
+      rejected(r);
+      times.refused.push(r.ms);
+    } else times.head.push(exact(r, current));
+    return "completed";
+  }
   let next = 0;
   async function run() {
-    while (next < rounds * 3) {
-      const kind = next++ % 3;
-      if (kind === 0) times.retry.push(exact(await send(retry), won));
-      else if (kind === 1) {
-        const r = await send(invalid);
-        rejected(r);
-        times.refused.push(r.ms);
-      } else times.head.push(exact(await send(), current));
-    }
+    while (next < rounds * 3) await dispatch(next++);
   }
   sampling.mixed = true;
   const start = performance.now();
-  await Promise.all(Array.from({ length: concurrency }, run));
+  const arrivals = rate
+    ? await fixedRate(start, rounds * 3, rate, concurrency, dispatch)
+    : undefined;
+  if (!rate) await Promise.all(Array.from({ length: concurrency }, run));
   const elapsed = performance.now() - start;
   sampling.mixed = false;
 
@@ -229,7 +316,8 @@ async function exercise(
     mixed: {
       concurrency,
       elapsedMs: round(elapsed),
-      requestsPerSecond: round((3000 * rounds) / elapsed),
+      arrivals,
+      requestsPerSecond: round((1000 * (arrivals?.completed ?? rounds * 3)) / elapsed),
       retry: summarize(times.retry),
       refused: summarize(times.refused),
       head: summarize(times.head),
@@ -249,15 +337,18 @@ export async function measurePoll(
     env: { SV_POLL_SOCKET: string; SV_POLL_USER: string; SV_POLL_DATABASE: string };
   },
 ): Promise<void> {
-  const [width = "4", batches = "8", ...extra] = args;
+  const [width = "4", batches = "8", flag, frequency, ...extra] = args;
+  const scheduled = flag === "--rate";
+  const upTo100 = /^([1-9]|[1-9][0-9]|100)$/;
   if (
-    !/^[1-8]$/.test(width) ||
-    !/^([1-9]|[1-9][0-9]|100)$/.test(batches) ||
-    Number(width) > Number(batches) * 3 ||
+    !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
+    (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
+    !upTo100.test(batches) ||
+    (!scheduled && Number(width) > Number(batches) * 3) ||
     extra.length
   )
     throw Error(
-      "Usage: node tests/measure-poll.ts [concurrency 1..8] [triples 1..100], at least one request per worker",
+      "Use [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   const binarySha256 = binaryDigest();
   const child = fork(
@@ -304,7 +395,13 @@ export async function measurePoll(
       }
     };
     const [result] = await Promise.all([
-      exercise(fixture, Number(width), Number(batches), sampling).finally(() => {
+      exercise(
+        fixture,
+        Number(width),
+        Number(batches),
+        sampling,
+        scheduled ? Number(frequency) : undefined,
+      ).finally(() => {
         stop.abort();
       }),
       sampler(),
