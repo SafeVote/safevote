@@ -155,6 +155,26 @@ group. `pollCgroupBeforeShutdown` includes setup and the overload and
 recovery probes as well. Only that cumulative sample reports peak memory.
 The two measurements overlap, so do not add them.
 
+### Eight sequential voters under Linux limits
+
+The [11 December 2026 run](https://github.com/SafeVote/safevote/actions/runs/48770731653/job/149933889683)
+at `838088b` verified eight receipts and the final admission order
+on each store. Each record grew from 155,267 to 221,388 bytes. The host
+ran Node 24.24.0 on Linux x86-64. Both stores used verifier SHA-256
+`979d723ca50accfea70e7d49d3f748d60fd2d1951e54ef05a96ec77d9ae338ca`.
+
+| Store | Eight casts and head reads | First four casts, p50 | Last four casts, p50 | Poll peak, bytes | CPU periods throttled | Time throttled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite | 31.163 s | 2.961 s | 4.338 s | 268,468,224 | 1 of 455 | 24.218 ms |
+| PostgreSQL 18.7 | 31.408 s | 3.023 s | 4.404 s | 305,971,200 | 1 of 461 | 21.039 ms |
+
+This run captured only the cumulative cgroup report. It includes
+fixture generation, overload and recovery. Both runs recorded zero
+memory-limit, out-of-memory and task-limit events. Neither peak includes
+the external PostgreSQL server. Cast times increased in both second
+halves. Profile admission replay as the history grows and repeat the
+workload before drawing a capacity estimate.
+
 ## Fixed-rate arrivals
 
 To offer work independently of replies, append `--rate` and the total
