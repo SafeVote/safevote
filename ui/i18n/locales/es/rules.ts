@@ -1,17 +1,20 @@
 export const es = {
   heading: "Reglas de esta elección",
   evidence:
-    "Quien tenga el registro puede comprobar las firmas, las pruebas de las papeletas y el recuento. Una firma oficial identifica a quien avaló el derecho a votar o una decisión. El acceso futuro al registro depende de que la oficina cumpla su compromiso.",
+    "Quien tenga el registro puede comprobar las firmas, las pruebas de las papeletas y el recuento. Cualquier persona puede guardar una copia de las papeletas cifradas y sus pruebas. El registro público muestra qué identificadores de votante se usaron para enviar papeletas y cuántas veces. La oficina guarda la correspondencia entre los identificadores y los nombres. Una firma oficial identifica a quien avaló el derecho a votar o una decisión. El acceso futuro al registro depende de que la oficina cumpla su compromiso.",
   unknown: "Esta aplicación desconoce esta regla. Se ha detenido la votación. {a}",
-  suite: "Las papeletas usan cifrado de grupo de 4096 bits y SHA-256.",
+  suite:
+    "Las papeletas usan cifrado de grupo de 4096 bits y SHA-256. Si en el futuro alguien logra romper ese cifrado, podría leer las opciones marcadas en las papeletas que hoy se conservan.",
   mode: "Esta es una elección de práctica.",
   voting: "La votación comienza a las {a} y termina al llegar a las {b}.",
   manual:
     "En este ensayo la apertura y el cierre son manuales (intervalo firmado de 10 a 20 segundos Unix).",
-  guardians: "Para descifrar los totales se necesitan {a} de los {b} custodios.",
-  witnesses: "Cada punto de control requiere firmas de {a} de los {b} testigos.",
+  guardians:
+    "Para descifrar los totales se necesitan {a} de los {b} custodios. Si colaboran, ese mismo número de custodios también podría descifrar papeletas individuales.",
+  witnesses:
+    "El servicio de recepción firma cada punto de control. También deben firmar {a} de los {b} testigos.",
   canvass:
-    "Las decisiones oficiales sobre las papeletas requieren firmas de {a} de los {b} miembros de la junta de escrutinio.",
+    "Un miembro de la junta de escrutinio firma cada decisión sobre una papeleta. Para cerrar el escrutinio y firmar cada recuento deben firmar {a} de los {b} miembros.",
   "credential-types": "Claves de firma permitidas, por orden de preferencia: {a}.",
   "voter-hybrid": "clave híbrida guardada en el dispositivo",
   "voter-hybrid-prf": "clave híbrida derivada de una llave de acceso",
@@ -25,14 +28,15 @@ export const es = {
     "Una papeleta admitida puede contarse salvo que la junta de escrutinio la rechace.",
   "acceptance-reviewed": "Para contar una papeleta se requiere una aceptación firmada explícita.",
   "cure-deadline": "No se declara un plazo para corregir una papeleta impugnada.",
-  "cast-as-intended": "Puede impugnar un borrador para comprobar sus opciones cifradas.",
+  "cast-as-intended":
+    "La elección declara una comprobación del borrador. Esta herramienta muestra las opciones para que usted las revise. No puede abrir un borrador impugnado para comprobar su cifrado.",
   check:
     "La comprobación con un segundo dispositivo tiene un plazo de cero segundos y permite cero descargas.",
   "mismatch-threshold":
-    "El procedimiento de revisión comienza al llegar a {a} informes de comprobaciones fallidas.",
+    "La oficina se compromete a revisar el caso cuando se hayan comunicado {a} comprobaciones fallidas.",
   "write-in-modes": "No se admiten votos por nombres escritos a mano.",
   "minimum-group-size":
-    "Un subtotal publicado debe abarcar al menos {a} papeletas, salvo si solo hay un grupo.",
+    "Cada grupo publicado debe abarcar al menos {a} papeletas, salvo si la contienda solo tiene un grupo. Los grupos pequeños pueden revelar cómo votaron las personas.",
   retention:
     "La oficina se compromete a dar acceso público hasta {a} y a conservar el archivo hasta {b}.",
   limits:

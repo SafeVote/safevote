@@ -63,6 +63,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_count_session.ts
 	node tests/benchmark_count_scale.ts --smoke
 	node tests/test_definition.ts
+	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
 	node tests/test_amended_tally.ts
@@ -858,6 +859,7 @@ verify-admissions: poll-cli
 .PHONY: verify-definition
 verify-definition: poll-cli
 	node tests/test_definition.ts
+	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli

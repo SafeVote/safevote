@@ -1,0 +1,243 @@
+// Exercise the rule projection of the real definition reader and the catalogue
+// used before sealing. Variants of the public fixture are pinned definitions,
+// not claims that its issuers signed the variants.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readRules } from "../ui/draft/rules.ts";
+import { describeRules } from "../ui/i18n/rules.ts";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { definitionFixture, definitionLines } from "./definition-fixture.ts";
+import { decode, encode, type Value } from "./reference/cbor.ts";
+import { sha256 } from "./reference/log.ts";
+import { item, fieldsOf, parse } from "./helpers.ts";
+
+const limits = { depth: 16, size: 16 << 20 };
+function unpack(bytes: Uint8Array): Value {
+  const result = decode(limits, bytes);
+  assert(result.ok);
+  return result.value;
+}
+function pack(value: Value): Uint8Array {
+  const result = encode(limits, value);
+  assert(result.ok);
+  return result.bytes;
+}
+function children(value: Value): readonly Value[] {
+  assert(Array.isArray(value));
+  return value as readonly Value[];
+}
+function at(value: Value, path: number[]): Value {
+  return path.reduce<Value>((node, index) => item(children(node), index), value);
+}
+function replace(value: Value, [index, ...rest]: readonly number[], next: Value): Value {
+  if (index === undefined) return next;
+  const fields = children(value);
+  return fields.with(index, replace(item(fields, index), rest, next));
+}
+
+const original = definitionFixture();
+const definition = unpack(original.view.locked);
+const contest: readonly Value[] = [
+  "contest",
+  "city",
+  "plurality",
+  1n,
+  0n,
+  0n,
+  1n,
+  "dl",
+  "sum",
+  [],
+  [],
+  [],
+  ["plurality", []],
+  [],
+];
+const baseline: readonly Value[] = [
+  ["suite", "sv2-int4096-sha256"],
+  ["mode", "test"],
+  ["voting", 10n, 20n],
+  ["guardians", 2n, 2n],
+  ["witnesses", 1n, 1n],
+  ["canvass", 1n, 1n],
+  ["credential-types", ["voter-hybrid"]],
+  ["replacement", "reissue"],
+  ["precedence", []],
+  ["acceptance", "auto"],
+  ["cure-deadline", []],
+  ["cast-as-intended", ["draft-check"]],
+  ["check", [0n, 0n]],
+  ["mismatch-threshold", 1n],
+  ["write-in-modes", []],
+  ["minimum-group-size", 1n],
+  ["retention", [30n, 40n]],
+  ["limits", [1n, 2n, 2n, 1n, 0n]],
+  ["preset", []],
+  contest,
+];
+const cases: { bytes: Uint8Array; pin: Uint8Array; want: Value; label: string }[] = [];
+function add(label: string, raw: Value, want: Value, pin?: Uint8Array): void {
+  const bytes = pack(raw);
+  cases.push({ bytes, pin: pin ?? sha256(bytes), want, label });
+}
+add("signed fixture definition", definition, baseline, Buffer.from(original.pin, "hex"));
+add("different independent pin", definition, "row.body-digest", Buffer.alloc(32));
+function accept(path: number[], next: Value, row: number, expected: Value): void {
+  add(JSON.stringify(path), replace(definition, path, next), baseline.with(row, expected));
+}
+for (const kinds of [
+  ["voter-hybrid-prf"],
+  ["voter-hybrid", "voter-hybrid-prf"],
+  ["voter-hybrid-prf", "voter-hybrid"],
+]) {
+  accept([11, 8], kinds, 6, ["credential-types", kinds]);
+}
+for (const choice of ["none", "last-counts"]) accept([11, 0], choice, 7, ["replacement", choice]);
+accept([11, 2], "reviewed", 9, ["acceptance", "reviewed"]);
+for (const variation of ["n-of-m", "approval"]) {
+  accept([8, 0, 4], variation, 19, [...contest].with(2, variation));
+}
+accept([4, 5], 25n, 2, ["voting", 10n, 25n]);
+accept([11, 6], 4n, 13, ["mismatch-threshold", 4n]);
+accept([11, 9], 5n, 15, ["minimum-group-size", 5n]);
+accept([11, 10], [30n, 30n], 16, ["retention", [30n, 30n]]);
+accept([11, 11, 3], 3n, 17, ["limits", [1n, 2n, 2n, 3n, 0n]]);
+
+const witnessFields = definitionLines("tests/fixtures/witness-quorums.txt");
+const panel = unpack(item(witnessFields, 2));
+accept([10, 3], at(panel, [10, 3]), 4, ["witnesses", 2n, 3n]);
+const guardianFields = definitionLines("tests/fixtures/ceremony-three.txt");
+accept([10, 5], at(unpack(item(guardianFields, 0)), [10, 5]), 3, ["guardians", 2n, 3n]);
+accept([10, 4], [[at(definition, [10, 4, 0, 0]), at(panel, [10, 4, 0, 0])], 2n], 5, [
+  "canvass",
+  2n,
+  2n,
+]);
+
+const refused: readonly [number[], Value, string][] = [
+  [[1], "sv2-p384-sha512", "class.unsupported"],
+  [[1], "unregistered", "suite.unknown"],
+  [[2], "live", "definition.invalid"],
+  [[4, 5], 10n, "definition.invalid"],
+  [[10, 5, 0], 1n, "definition.invalid"],
+  [[10, 3, 1], 2n, "definition.invalid"],
+  [[10, 4, 1], 0n, "definition.invalid"],
+  [[11, 8], ["webauthn-es256"], "definition.registry"],
+  [[11, 8], ["voter-hybrid", "voter-hybrid"], "definition.invalid"],
+  [[11, 0], "unknown", "definition.invalid"],
+  [[11, 1], ["paper"], "class.unsupported"],
+  [[11, 2], "unknown", "definition.invalid"],
+  [[11, 3], [30n], "class.unsupported"],
+  [[11, 4], ["second-device"], "class.unsupported"],
+  [[11, 4], ["mailed-codes"], "class.unsupported"],
+  [[11, 4], ["second-device-deniable"], "class.unsupported"],
+  [[11, 5], [60n, 1n], "class.unsupported"],
+  [[11, 6], "four", "class.unsupported"],
+  [[11, 7], ["registered"], "class.unsupported"],
+  [[11, 7], ["counter"], "class.unsupported"],
+  [[11, 7], ["open"], "class.unsupported"],
+  [[11, 9], "five", "class.unsupported"],
+  [[11, 10], [19n, 40n], "definition.invalid"],
+  [[11, 10], [40n, 30n], "definition.invalid"],
+  [[11, 11, 0], 257n, "limits.exceeded"],
+  [[11, 12], [Buffer.alloc(32)], "class.unsupported"],
+  [[8, 0, 4], "rcv", "class.unsupported"],
+  [[8, 0, 5], 0n, "definition.invalid"],
+  [[8, 0, 6], 1n, "definition.invalid"],
+  [[8, 0, 7], 1n, "class.unsupported"],
+  [[8, 0, 8], 2n, "class.unsupported"],
+  [[8, 0, 9, 0, 1], "list", "class.unsupported"],
+  [[8, 0, 9, 0, 1], "list-candidate", "class.unsupported"],
+  [[8, 0, 11], "unknown", "definition.registry"],
+  [[8, 0, 12], "open", "class.unsupported"],
+  [[8, 0, 13], ["city"], "class.unsupported"],
+  [[8, 0, 14], ["tw-rows"], "class.unsupported"],
+  [[8, 0, 10], [[0n, "registered", 0n]], "class.unsupported"],
+  [[8, 0, 15], ["irv", []], "class.unsupported"],
+  [[8, 0, 16], [[["city"], "unknown"]], "class.unsupported"],
+];
+for (const [path, next, code] of refused)
+  add(JSON.stringify(path), replace(definition, path, next), code);
+
+function displayValue(value: Value): unknown {
+  if (typeof value === "bigint") return value.toString();
+  return Array.isArray(value) ? children(value).map(displayValue) : value;
+}
+const dir = mkdtempSync(join(tmpdir(), "safevote-rule-registry-"));
+try {
+  const input = join(dir, "input"),
+    output = join(dir, "output");
+  writeFileSync(input, pack(cases.map(({ pin, bytes }) => [pin, bytes])));
+  execFileSync(
+    process.env["LAKE"] ?? "lake",
+    ["env", "lean", "--run", "tests/RuleRegistry.lean", input, output],
+    { stdio: "inherit" },
+  );
+  const results = children(unpack(readFileSync(output)));
+  assert.equal(results.length, cases.length);
+  const signed = runPublicVerifier(
+    ".lake/build/bin/safevote",
+    ["verify-definition", "test", original.pin, original.election],
+    original.valid,
+    1 << 20,
+  );
+  assert.equal(signed.status, 0, signed.stderr.toString());
+  assert.deepEqual(
+    fieldsOf(parse(signed.stdout.toString()))["rules"],
+    displayValue(item(results, 0)),
+  );
+  for (const [i, { want, label }] of cases.entries()) {
+    const actual = item(results, i);
+    assert.deepEqual(actual, want, label);
+    if (typeof actual === "string") continue;
+    const rules = readRules(displayValue(actual));
+    assert(rules.known, label);
+    // Supported alternate identifiers must select the corresponding explanation.
+    const tag = (row: number, field: number) => at(want, [row, field]);
+    assert.equal(item(rules.lines, 7).key, "replacement-" + String(tag(7, 1)));
+    assert.equal(item(rules.lines, 9).key, "acceptance-" + String(tag(9, 1)));
+    assert.equal(item(rules.lines, 19).key, "contest-" + String(tag(19, 2)));
+    assert.deepEqual(item(rules.lines, 6).args, tag(6, 1));
+    for (const locale of ["en", "es"]) {
+      const shown = describeRules(rules, locale);
+      assert.equal(shown.lines.length, baseline.length);
+      assert(
+        item(shown.lines, 11).includes(
+          locale === "en"
+            ? "cannot open a challenged draft"
+            : "No puede abrir un borrador impugnado",
+        ),
+      );
+      if (tag(5, 1) === 2n) {
+        const canvass = item(shown.lines, 5);
+        assert(canvass.includes(locale === "en" ? "One canvass member" : "Un miembro"));
+        assert(canvass.includes(locale === "en" ? "2 of 2" : "2 de los 2"));
+      }
+      for (const [index, line] of shown.lines.entries()) {
+        assert(line.trim() && !/[{}]/.test(line), line);
+        assert.notEqual(line, item(rules.lines, index).key);
+      }
+    }
+  }
+  // Future values remain visible in their own position and halt sealing.
+  for (let i = 0; i < baseline.length; i++) {
+    const unknown = [item(children(item(baseline, i)), 0), "future-value"];
+    const rules = readRules(displayValue(baseline.with(i, unknown)));
+    assert(!rules.known);
+    assert.equal(item(rules.lines, i).key, "unknown");
+    for (const locale of ["en", "es"]) {
+      const line = item(describeRules(rules, locale).lines, i);
+      assert(line.includes(JSON.stringify(unknown)));
+    }
+  }
+  console.log(
+    "Verified %d pinned definition cases and bilingual fallback for all %d rule rows.",
+    cases.length,
+    baseline.length,
+  );
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

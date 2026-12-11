@@ -554,7 +554,7 @@ rules(definition) = [
   the entries that differ from the locked one.
 
 The specification fixes the list, the identifiers and the rule that nothing
-chosen is left out. It does not fix the sentences.
+chosen is left out. It does not fix the sentences. The [test profile coverage](rule-registry-coverage.md) links each supported choice to its voter presentation, assumptions and refusal vectors.
 
 ## 4.14 What may be registered
 

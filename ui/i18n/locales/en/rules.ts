@@ -1,16 +1,19 @@
 export const en = {
   heading: "Rules for this election",
   evidence:
-    "Anyone with the record can check signatures, ballot proofs and the count. An official signature identifies who attested to eligibility or a decision. Future access to the record depends on the office keeping its promise.",
+    "Anyone with the record can check signatures, ballot proofs and the count. Anyone may keep a copy of the encrypted ballots and their proofs. The public log shows which voter handles returned ballots and how often. The office holds the link between handles and names. An official signature identifies who attested to eligibility or a decision. Future access to the record depends on the office keeping its promise.",
   unknown: "This app cannot explain this rule. Voting has stopped. {a}",
-  suite: "Ballots use 4096-bit group encryption and SHA-256.",
+  suite:
+    "Ballots use 4096-bit group encryption and SHA-256. Someone who can break that encryption later could read the choices on ballots kept today.",
   mode: "This is a practice election.",
   voting: "Voting opens at {a} and stops accepting new ballots at {b}.",
   manual:
     "The rehearsal uses manual opening and closing (signed interval of 10 to 20 Unix seconds).",
-  guardians: "The count needs {a} of {b} guardians to decrypt totals.",
-  witnesses: "Each checkpoint needs signatures from {a} of {b} witnesses.",
-  canvass: "Official ballot decisions need signatures from {a} of {b} canvass members.",
+  guardians:
+    "The count needs {a} of {b} guardians to decrypt totals. That many cooperating guardians could also decrypt individual ballots.",
+  witnesses: "The intake signs each checkpoint, and {a} of {b} witnesses must also sign.",
+  canvass:
+    "One canvass member signs a decision about a ballot. Closing the canvass and signing each count require {a} of {b} members.",
   "credential-types": "Allowed signing keys, in order of preference: {a}.",
   "voter-hybrid": "device-held hybrid key",
   "voter-hybrid-prf": "passkey-derived hybrid key",
@@ -22,12 +25,13 @@ export const en = {
   "acceptance-auto": "An admitted ballot is eligible for counting unless the canvass rejects it.",
   "acceptance-reviewed": "A ballot needs an explicit signed acceptance before it counts.",
   "cure-deadline": "There is no declared deadline for correcting a disputed ballot.",
-  "cast-as-intended": "You can challenge a draft to check its encrypted choices.",
+  "cast-as-intended":
+    "The election declares a draft check. This voter tool shows the choices for review. It cannot open a challenged draft to check its encryption.",
   check: "Second-device checks have a window of zero seconds and allow zero downloads.",
-  "mismatch-threshold": "The office’s review procedure starts at {a} reports of failed checks.",
+  "mismatch-threshold": "The office promises a review when {a} failed checks have been reported.",
   "write-in-modes": "Write-in votes are unavailable.",
   "minimum-group-size":
-    "A published subtotal should cover at least {a} ballots unless there is only one group.",
+    "Each published group must cover at least {a} ballots unless the contest has only one group. Small groups can reveal how people voted.",
   retention: "The office promises public access until {a} and archiving until {b}.",
   limits:
     "Verifier limits: {a} contests, {b} options per contest, {c} columns per ballot style, {d} roll entries, {e} bytes of write-in text.",
