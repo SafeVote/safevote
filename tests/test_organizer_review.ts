@@ -95,8 +95,19 @@ async function review(run: ReturnType<typeof startReview>) {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(new URL(request.url()).pathname));
   await page.goto(origin + "/register");
-  await page.getByRole("button", { name: "Create account with a passkey", exact: true }).click();
-  await page.getByRole("heading", { name: "Your account code", exact: true }).waitFor();
+  await page.getByRole("button", { name: en["welcome.createAccount"], exact: true }).click();
+  const heading = page.getByRole("heading", { name: en["code.title"], exact: true });
+  const refusal = page.getByRole("alert").filter({ hasText: /\S/ });
+  // Fail on the actual refusal instead of timing out on the next screen.
+  // Only a known message key is safe to include in the public test log.
+  await heading.or(refusal).waitFor();
+  if (await refusal.isVisible()) {
+    const message = await refusal.textContent();
+    const reason = Object.entries(en).find(
+      ([key, value]) => key.startsWith("error.") && value === message,
+    );
+    throw Error("Organizer registration failed (" + (reason?.[0] ?? "unknown") + ")");
+  }
   const account = await page.locator("code").innerText();
   assert.match(account, /^[A-Za-z0-9_-]{43}$/);
   child.stdin.write(account + "\n");
