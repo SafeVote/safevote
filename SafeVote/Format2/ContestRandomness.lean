@@ -371,6 +371,66 @@ theorem prepare_fields {s : Suite} {ctx : Context} {shape : ContestShape} {budge
       exact ⟨hmarks, by intro d hd; cases hd⟩
   · cases ok
 
+private theorem draw_labels {s : Suite} {ctx : Context} {p : Purpose}
+    {bound mark : Nat} {nonce : Scalar s} {d : Draw s bound}
+    (ok : draw s ctx p bound mark nonce = some d) :
+    d.witness = derive s ctx p.blinder ∧
+      d.raw = SimulationScan.publicPairs (simulation s ctx p) bound := by
+  unfold draw at ok
+  split at ok
+  · split at ok
+    · cases ok
+    · rename_i witness prepared
+      cases ok
+      exact ⟨(prepare_iff.mp prepared).1.symm, rfl⟩
+  · cases ok
+
+attribute [local irreducible] Nonce.derive SimulationScan.publicPairs in
+/-- The blinder and every candidate, including the one masked out by the
+    prover, use the original column and branch indices. The optional sum
+    proof uses the separate limit labels. -/
+theorem prepare_labels {s : Suite} {ctx : Context} {shape : ContestShape} {budget : Budget}
+    {marks : List Nat} {c : Contest s shape}
+    (ok : prepare s ctx shape budget marks = some c) :
+    (∀ (j : Nat) (d : Draw s shape.bound), c.columns[j]? = some d →
+      d.witness = derive s ctx (.selU j.toUInt64) ∧
+      d.raw = SimulationScan.publicPairs (fun i =>
+        (derive s ctx (.selC j.toUInt64 i), derive s ctx (.selV j.toUInt64 i))) shape.bound) ∧
+    (∀ d : Draw s shape.votesAllowed, c.limit = some d →
+      d.witness = derive s ctx .limU ∧
+      d.raw = SimulationScan.publicPairs (fun i =>
+        (derive s ctx (.limC i), derive s ctx (.limV i))) shape.votesAllowed) := by
+  have size : marks.length = shape.columns := by
+    rw [← (prepare_fields ok).1, List.length_map, c.count]
+  simp only [prepare, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at ok
+  repeat' obtain ⟨(_ : Unit), _, ok⟩ := ok
+  obtain ⟨cols, hcols, _, _, ok⟩ := ok
+  split at ok
+  · rename_i count
+    have column (j : Nat) (d : Draw s shape.bound) (found : cols[j]? = some d) :
+        d.witness = derive s ctx (.selU j.toUInt64) ∧
+        d.raw = SimulationScan.publicPairs (simulation s ctx (.selection j.toUInt64)) shape.bound := by
+      have jlt : j < marks.length := by
+        rw [size, ← count]
+        exact (List.getElem?_eq_some_iff.mp found).choose
+      have pair : marks.zipIdx[j]? = some (marks[j], j) := by
+        simp [List.getElem?_eq_getElem jlt]
+      obtain ⟨_, here, choose⟩ := draw_at hcols pair
+      rw [found] at here
+      cases here
+      obtain ⟨_, _, drawn⟩ := Option.bind_eq_some_iff.mp choose
+      exact draw_labels (p := .selection j.toUInt64) (ctx := ctx) drawn
+    split at ok
+    · obtain ⟨_, drawn, eq⟩ := Option.bind_eq_some_iff.mp ok
+      cases eq
+      refine ⟨column, ?_⟩
+      intro d found
+      cases found
+      exact draw_labels (p := .limit) (ctx := ctx) drawn
+    · cases ok
+      exact ⟨column, by intro d found; cases found⟩
+  · cases ok
+
 /-- The ciphertext for which the limit prover prepares its proof is exactly
     the product a verifier obtains from the encrypted columns. -/
 theorem prepare_product {s : Suite} {ctx : Context} {shape : ContestShape} {budget : Budget}

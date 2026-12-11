@@ -36,6 +36,7 @@ import SafeVote.Format2.BallotPart
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof
+import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete
