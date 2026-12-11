@@ -13,6 +13,7 @@ def check(text):
     counts = Counter()
     rows = None
     errors = []
+    related = []
     for number, line in enumerate(text.splitlines() + [""], 1):
         if rows is not None and not line.startswith("|"):
             if not rows:
@@ -48,12 +49,18 @@ def check(text):
             errors.append(f"{number}: {key} needs a concrete finish condition")
         if state == "Done":
             links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
-            if not links:
+            if not any(not link.startswith("#") for link in links):
                 errors.append(f"{number}: {key} needs an evidence link")
             for link in links:
+                if link.startswith("#"):
+                    related.append((number, key, link[1:]))
+                    continue
                 path = link.split("#")[0]
                 if not path.startswith("https://") and not (path and (REGISTER.parent / path).is_file()):
                     errors.append(f"{number}: {key} missing evidence file {link}")
+    for number, key, target in related:
+        if target != target.lower() or target.upper() not in seen:
+            errors.append(f"{number}: {key} unknown related work item #{target}")
     if not seen:
         errors.append("no work items found")
     if errors:

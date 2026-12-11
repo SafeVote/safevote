@@ -1,0 +1,41 @@
+"""Regression checks for finish conditions and evidence in the work register."""
+from pathlib import Path
+import runpy
+import unittest
+
+
+register = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-open-work.py"))
+header = register["HEADER"] + "\n| --- | --- | --- | --- |\n"
+
+
+def item(key="CORE-01", state="Open", finish="Interrupt and resume the original signed round."):
+    return f'| <a id="{key.lower()}"></a>{key} | {state} | Resume signing | {finish} |\n'
+
+
+class CompletionTests(unittest.TestCase):
+    def test_empty_finish(self):
+        with self.assertRaisesRegex(ValueError, "finish condition"):
+            register["check"](header + item(finish=""))
+
+    def test_reused_id(self):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            register["check"](header + item() + item())
+
+    def test_done_needs_evidence_beyond_another_item(self):
+        with self.assertRaisesRegex(ValueError, "evidence link"):
+            register["check"](header + item(state="Done", finish="See the [other item](#core-02).") + item("CORE-02"))
+
+    def test_missing_receipt_file(self):
+        with self.assertRaisesRegex(ValueError, "missing evidence file"):
+            register["check"](header + item(state="Done", finish="See the [result](missing-result.json)."))
+
+    def test_evidence_with_related_field_trial(self):
+        finish = "See the [tests](../tests/test_open_work.py). The [field trial](#core-02) is separate."
+        counts = register["check"](header + item(state="Done", finish=finish) + item("CORE-02", "External"))
+        self.assertEqual(counts, {"Done": 1, "External": 1})
+        with self.assertRaisesRegex(ValueError, "unknown related work item"):
+            register["check"](header + item(state="Done", finish=finish))
+
+
+if __name__ == "__main__":
+    unittest.main()
