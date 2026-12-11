@@ -4,6 +4,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      archive_only:
+        description: Run only the offline GNU tar and gzip bootstrap
+        type: boolean
+        default: false
       private_hacl:
         description: Also check the private HACL* desktop library in the offline Linux build
         type: boolean
@@ -13,7 +17,43 @@ permissions:
   contents: read
 
 jobs:
+  archive-bootstrap:
+    name: Bootstrap Linux archive tools offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the pinned archive sources and host runtimes
+        id: collect
+        shell: bash
+        run: |
+          export SAFEVOTE_KIT_ARCHIVE_SOURCES="$RUNNER_TEMP/gnu"
+          mkdir "$SAFEVOTE_KIT_ARCHIVE_SOURCES"
+          while read -r digest url; do
+            curl --disable --fail --location --silent --show-error --retry 3 \
+              --proto '=https' --proto-redir '=https' --output "$SAFEVOTE_KIT_ARCHIVE_SOURCES/${url##*/}" "$url"
+          done < scripts/kit_archive_tools.sha256
+          digest=$(python3 -IB tests/replay_kit_archive_tools.py "$RUNNER_TEMP/archive-kit" --collect)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore Node and Lean without host archive tools or networking
+        shell: bash
+        env:
+          DIGEST: ${{ steps.collect.outputs.digest }}
+        run: |
+          set -o pipefail
+          sh .github/scripts/linux-archive-replay.sh "$RUNNER_TEMP/archive-kit" "$DIGEST" | tee "$RUNNER_TEMP/archive-replay.log"
+          {
+            echo "Source \`$GITHUB_SHA\`, Ubuntu image \`$ImageVersion\`, kit inventory \`$DIGEST\`."
+            echo
+            echo '```'
+            grep -E '^([a-f0-9]{64}  (gzip|tar)|v[0-9]+\.[0-9]+\.[0-9]+|Lean \(version .*)$' "$RUNNER_TEMP/archive-replay.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   reproduce:
+    if: github.event_name != 'workflow_dispatch' || inputs.archive_only != true
     name: Compare two independent builds
     runs-on: ubuntu-26.04
     timeout-minutes: 90

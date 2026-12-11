@@ -87,6 +87,8 @@ To exercise just the archive bootstrap on macOS, run the [focused replay](../tes
   python3 -IB tests/replay_kit_archive_tools.py "$KIT" --digest "$DIGEST"
 ```
 
+On Ubuntu, the [archive regression](../.github/scripts/linux-archive-replay.sh) creates private network and mount namespaces, masks the installed archive executables and drops privileges before running the same replay. Run it against a transferred kit with `sh .github/scripts/linux-archive-replay.sh "$KIT" "$DIGEST"`. The [reproducibility workflow](../.github/workflows/reproduce.yml) also prepares a small test kit containing just the four GNU inputs and the pinned host runtime archives. For a focused hosted run, dispatch it with `gh workflow run reproduce.yml -f archive_only=true`. The job reports the source revision, inventory digest, rebuilt executable hashes and restored runtime versions.
+
 At revision `e975d20c`, the macOS arm64 replay restored GNU gzip 1.15 and GNU tar 1.35, then ran Node 24.24.0 and Lean 4.36.0. The kit inventory SHA-256 was `fda63c5762baa0717dd317d9c3799c79c0ab6c839ab06d82715d2272cf72212c`. A second kit on the same machine, built in a directory containing spaces, produced the same two archive executables.
 
 | Built executable | SHA-256 |
