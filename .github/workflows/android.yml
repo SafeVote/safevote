@@ -14,6 +14,10 @@ on:
       - tests/check_android.py
       - tests/test_android_compare.py
       - tests/test_android_maven.py
+      - tests/test_android_gradle.py
+      - scripts/android_gradle.py
+      - scripts/kit_android.py
+      - scripts/kit_toolchain.py
       - scripts/android_maven.py
       - scripts/kit_mirror.py
       - scripts/kit_inventory.py
@@ -81,11 +85,13 @@ jobs:
       - name: Verify the Maven inventory and acquire pinned dependencies
         run: |
           python3 -IB tests/test_android_maven.py
+          python3 -IB tests/test_android_gradle.py
           make android-deps
       - name: Prepare the offline practice ballot
         run: make wasm-practice
       - name: Build and inspect both APKs starting with an empty Gradle home
         env:
+          SAFEVOTE_ANDROID_GRADLE_ZIP: ${{ runner.temp }}/gradle.zip
           GRADLE_USER_HOME: ${{ runner.temp }}/safevote-gradle
         run: |
           mkdir "$GRADLE_USER_HOME"

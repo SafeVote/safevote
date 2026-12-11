@@ -487,6 +487,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 	npm run lint
 
 check: format-check lint typecheck
+	python3 -IB tests/test_android_gradle.py
 	python3 -IB tests/test_android_maven.py
 	python3 -IB tests/test_android_sdk.py
 	python3 -IB tests/test_native_arithmetic.py
@@ -634,7 +635,14 @@ $(RECORDING_GROUPS): build wasm browser-install
 # Acquisition is separate from Gradle. A stale or partial repository must
 # fail verification, never be repaired in place during a build.
 GRADLE ?= gradle
-.PHONY: android-deps android-apk android-unsigned-apk android-sdk-check
+.PHONY: android-deps android-apk android-unsigned-apk android-sdk-check android-gradle-check
+android-gradle-check:
+	python3 -IB scripts/android_gradle.py "$${SAFEVOTE_ANDROID_GRADLE_ZIP:?Supply the retained Gradle ZIP}" "$(GRADLE)"
+
+ifneq ($(origin SAFEVOTE_ANDROID_GRADLE_ZIP),undefined)
+android-apk android-unsigned-apk: android-gradle-check
+endif
+
 android-sdk-check:
 	python3 -IB scripts/android_sdk.py verify "$${SAFEVOTE_ANDROID_SDK_SHA256:?Supply the approved Android SDK inventory digest}"
 

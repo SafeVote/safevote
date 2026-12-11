@@ -62,6 +62,29 @@ is hidden and that the next ballot opens with no selection. A hidden start
 screen returns status 77. This means the foreground check could not run.
 Keep the visibility guard enabled. Run the iOS check separately.
 
+### Check Gradle against the retained ZIP
+
+Start with a [verified release kit](../docs/release-kit.md#android-inputs)
+for the same checkout. Use an empty Gradle home and unpack the distribution
+in a new directory. Replace the kit path below with its absolute path.
+
+```sh
+export SAFEVOTE_ANDROID_GRADLE_ZIP=/path/to/kit/android/gradle-8.10.2-bin.zip
+tools=$(mktemp -d)
+unzip -q "$SAFEVOTE_ANDROID_GRADLE_ZIP" -d "$tools"
+export GRADLE="$tools/gradle-8.10.2/bin/gradle"
+export GRADLE_USER_HOME=$(mktemp -d)
+make android-gradle-check
+```
+
+Keep both paths set. With `SAFEVOTE_ANDROID_GRADLE_ZIP` set, both APK targets
+check the ZIP against the [source pin](kotlin/gradle.sha256) and compare
+the entire installation with it before launching Gradle. This includes
+the launcher, bundled JARs, executable flags and `init.d` scripts. Keep
+the installation unchanged during the build. The check does not cover the
+JDK, user configuration or Gradle caches. Without this variable the targets
+use `GRADLE` or the Gradle on your path without checking the distribution.
+
 ### Check the Android SDK inputs
 
 On a trusted builder, set `ANDROID_HOME` to an absolute path. Use a clean

@@ -59,7 +59,7 @@ Keep this download separate from the Elan archive used by [the Lean installer](.
 
 ### Android inputs
 
-The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. To inspect an older kit, use the trusted tools for its original revision.
+The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. For APK assembly, [compare the installed distribution with that ZIP](../ui/README.md#check-gradle-against-the-retained-zip) before running it. To inspect an older kit, use the trusted tools for its original revision.
 
 During collection, verification and staging, the kit checks each Maven project file (POM) against its pinned repository path. Its group, artifact name and version must match. The group and version may come from the parent declaration in that same file. Each JAR and Gradle module needs a matching POM, including JARs with a variant suffix such as `-gradle85`. The [tests](../tests/test_kit_android.py) include incorrect identities paired with matching checksums.
 
