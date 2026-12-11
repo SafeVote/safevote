@@ -52,6 +52,8 @@ The [key envelope](../remote/format2/device-envelope.ts) encrypts the ML-DSA-65 
 
 After Lean validates a signing request, the device [consumes the encrypted key](../remote/format2/device-vault.ts) in a committed SQLite transaction before invoking either signing primitive. [Two reopened devices](../tests/test_device_resume.ts) can review different ballots. Only one can spend the matching grant. [Crash tests](../tests/test_device_vault.ts) interrupt the commit on either side. The [terminal test](../tests/test_voter_resume.ts) closes the original process, reopens it, casts once and checks the receipt.
 
+A second run drops the connection after the witness records the ballot. The test compares the saved submission, tracker and prior head with the original request, moves the unlock folder out of reach and starts a fresh terminal with `--recover`. Checking the history retrieves the receipt in one read. The voter makes no second submission. The test checks that the pending packet is gone and the spent key stays unavailable.
+
 A crash after that commit and before the signed packet reaches the retry database can strand the voter. Stop and preserve the evidence. After a successful save, keyless recovery can check or resend the exact packet. These guarantees assume intact local storage and a trusted host. Restoring a complete older copy can restore signing ability. Directory checks cannot establish independent physical custody. Clearing temporary buffers gives no guarantee of erasure from managed memory, storage media or backups.
 
 ## Format 2 candidate validation

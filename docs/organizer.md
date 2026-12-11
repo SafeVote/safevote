@@ -344,6 +344,8 @@ Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequi
 
 ## Regression checks
 
+Check the [Python and OpenSSH prerequisites](development.md#observer-test-prerequisites) before running `make holder-test`, `make poll-test` or `make hosted-browser-test`. These tests generate signed observer files for recovery.
+
 | Command | What it checks |
 | --- | --- |
 | `make hosted-browser-test` | The SQLite poll, scheduled approval, account isolation, passkey sign-in and sign-out. |
