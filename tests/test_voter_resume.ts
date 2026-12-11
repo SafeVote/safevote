@@ -36,6 +36,9 @@ import { createTestSigner } from "../remote/format2/signing.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
+import { holderDraft } from "../scripts/dev/holder-draft.ts";
+import { readPresentation } from "../ui/draft/session.ts";
+import { describeRules } from "../ui/i18n/rules.ts";
 import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
 import { item } from "./helpers.ts";
 
@@ -320,7 +323,7 @@ async function exercise(
       assert(isDeepStrictEqual(snapshot(), before), "restart changed partial setup");
       return;
     }
-    const { pins, history, operators } = await terminal("--keep", keep);
+    const { pins, history, operators, second } = await terminal("--keep", keep);
     assert.deepEqual(readdirSync(folder).toSorted(), [
       "device.sqlite",
       "enrollment-key.bin",
@@ -438,10 +441,26 @@ async function exercise(
         assert.equal(calls.length, count);
         assert(isDeepStrictEqual(snapshot(), before), "recovery changed retained files");
       }
+      // Verify the expected rules separately from the terminal before approving the choice.
+      const shown = await holderDraft(readFileSync("build/wasm/draft.wasm")).present({
+        pin: Buffer.from(pins.definition, "hex"),
+        code: Buffer.from(pins.election, "hex"),
+        handle: second.handle,
+        credential: second.credential,
+        evidence: history,
+      });
+      const { rules } = readPresentation(shown).ballot;
+      assert(rules.known);
+      const review = describeRules(rules, "en");
+      assert.equal(review.amendments.length, 0);
+      assert(review.lines.length > 0);
       async function approve(prompt: Prompt) {
         await resume(prompt);
         await prompt("Voter site", site.origin);
         await prompt("Election " + JSON.stringify(proposal.title));
+        await prompt(review.heading);
+        await prompt(review.evidence);
+        for (const line of review.lines) await prompt(line);
         await prompt("Question " + JSON.stringify(proposal.question));
         await prompt('yes  "Yes"');
         await prompt('no  "No"');
