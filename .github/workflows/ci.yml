@@ -2,6 +2,14 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      cache_arm:
+        description: Optional isolated core cache comparison arm (cold or warm)
+        type: string
+        default: ''
+    outputs:
+      cache_record:
+        value: ${{ jobs.verify.outputs.cache_record }}
   push:
     branches: [main]
   pull_request:
@@ -18,6 +26,7 @@ concurrency:
 # by its release, not as "latest", and Node is the version in .node-version.
 jobs:
   check:
+    if: ${{ !inputs.cache_arm }}
     name: Format, lint and types
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -33,6 +42,7 @@ jobs:
       - run: make check
 
   spec:
+    if: ${{ !inputs.cache_arm }}
     name: Protocol models
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -48,10 +58,12 @@ jobs:
 
   verify:
     name: Lean / ${{ matrix.suite }}
+    outputs:
+      cache_record: ${{ steps.cache_record.outputs.record }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [core, service, browsers]
+        suite: ${{ fromJSON(inputs.cache_arm && '["core"]' || '["core","service","browsers"]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -65,7 +77,13 @@ jobs:
       # an existing manager, so only its toolchains may come from the cache.
       - name: Reserve clean directories and identify the pinned toolchain
         id: pins
+        env:
+          ARM: ${{ inputs.cache_arm }}
         run: |
+          if [[ -n "$ARM" ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ARM" =~ ^(cold|warm)$ ]]
+            echo "prefix=core-trial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-" >> "$GITHUB_OUTPUT"
+          fi
           mkdir "$HOME/.elan" .lake
           echo "ELAN_HOME=$HOME/.elan" >> "$GITHUB_ENV"
           echo "key=${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lean-toolchain.sha256', 'scripts/install-lean.sh') }}" >> "$GITHUB_OUTPUT"
@@ -74,11 +92,15 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.elan/toolchains
-          key: pinned-lean-v1-${{ steps.pins.outputs.key }}
+          key: ${{ steps.pins.outputs.prefix }}pinned-lean-v1-${{ steps.pins.outputs.key }}
       - name: Install checked elan and validate or install Lean
         env:
           EXACT: ${{ steps.toolchain.outputs.cache-hit }}
+          ARM: ${{ inputs.cache_arm }}
+          PRIMARY: ${{ steps.toolchain.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.toolchain.outputs.cache-matched-key }}
         run: |
+          if [[ -n "$ARM" ]]; then bash .github/scripts/check-cache-arm.sh "$ELAN_HOME/toolchains"; fi
           if [ -e "$ELAN_HOME/bin" ] || [ -L "$ELAN_HOME/bin" ]; then
             echo "::error::Refusing to run a restored elan."
             exit 1
@@ -89,10 +111,10 @@ jobs:
           fi
           ./scripts/install-lean.sh
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      # One writer per cache, only on main. Never save a PR's build or
-      # include elan executables, settings, package downloads or test output.
+      # Only main writes ordinary caches. A manual cold arm seeds comparison keys.
+      # Never cache elan executables, settings, package downloads or test output.
       - name: Save the checked toolchain
-        if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.toolchain.outputs.cache-hit != 'true'
+        if: matrix.suite == 'core' && (inputs.cache_arm == 'cold' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.elan/toolchains
@@ -102,11 +124,15 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: lake-build-v1-${{ steps.pins.outputs.key }}-${{ hashFiles('Makefile', 'lake-manifest.json', 'lakefile.toml', '**/*.lean') }}
+          key: ${{ steps.pins.outputs.prefix }}lake-build-v1-${{ steps.pins.outputs.key }}-${{ hashFiles('Makefile', 'lake-manifest.json', 'lakefile.toml', '**/*.lean') }}
       - name: Check prerequisites and the Lake cache
         env:
           EXACT: ${{ steps.lake.outputs.cache-hit }}
+          ARM: ${{ inputs.cache_arm }}
+          PRIMARY: ${{ steps.lake.outputs.cache-primary-key }}
+          MATCHED: ${{ steps.lake.outputs.cache-matched-key }}
         run: |
+          if [[ -n "$ARM" ]]; then bash .github/scripts/check-cache-arm.sh .lake/build; fi
           if [ -e .lake/build ] && [ "$EXACT" != true ]; then
             echo "::error::Refusing a partial Lake cache hit."
             exit 1
@@ -159,11 +185,24 @@ jobs:
           cd "$app"
           node scripts/verify-example.ts
       - name: Save the shared Lake build
-        if: matrix.suite == 'core' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.lake.outputs.cache-hit != 'true'
+        if: matrix.suite == 'core' && (inputs.cache_arm == 'cold' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.lake.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
           key: ${{ steps.lake.outputs.cache-primary-key }}
+      - name: Record checked cache keys and core executable
+        if: inputs.cache_arm != ''
+        id: cache_record
+        env:
+          ARM: ${{ inputs.cache_arm }}
+          TOOLCHAIN: ${{ steps.toolchain.outputs.cache-primary-key }}
+          LAKE: ${{ steps.lake.outputs.cache-primary-key }}
+        run: |
+          record=$(jq -cn --arg arm "$ARM" --arg toolchain "$TOOLCHAIN" --arg lake "$LAKE" \
+            --arg cli "$(sha256sum .lake/build/bin/safevote | cut -d' ' -f1)" \
+            --arg image "${ImageVersion:?}" --arg sha "$GITHUB_SHA" \
+            '{arm:$arm, toolchain:$toolchain, lake:$lake, cli:$cli, image:$image, sha:$sha}')
+          echo "record=$record" >> "$GITHUB_OUTPUT"
       - name: Link native clients without the full test archive
         if: matrix.suite == 'core' && steps.build.outcome == 'success'
         run: |
@@ -185,7 +224,7 @@ jobs:
           fi
       - name: Check linked Linux HACL* routes and the loaded client pair
         id: hacl
-        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' }}
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' && !inputs.cache_arm }}
         run: |
           # Exercise the normal client closure before the proof suite builds
           # the full archive. The later word-size probes reuse the pinned input.
@@ -203,7 +242,7 @@ jobs:
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make independent-kernel
       - name: Compare native Lean and both HACL* word sizes on signed fixtures
-        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' }}
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' && !inputs.cache_arm }}
         run: |
           make native-hacl-test NATIVE_HACL_PUBLIC_TRIALS=4
       - name: Format 2 voter sessions, browser assets and served files

@@ -1,0 +1,39 @@
+name: Core cache comparison
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+# Rerun all jobs together. Each attempt has two new isolated cache keys.
+jobs:
+  cold:
+    uses: ./.github/workflows/ci.yml
+    with:
+      cache_arm: cold
+  warm:
+    needs: cold
+    uses: ./.github/workflows/ci.yml
+    with:
+      cache_arm: warm
+  report:
+    needs: [cold, warm]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: python3 -IB .github/scripts/test-cache-trial.py
+      - name: Compare measured runner time for two successful core jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COLD_RECORD: ${{ needs.cold.outputs.cache_record }}
+          WARM_RECORD: ${{ needs.warm.outputs.cache_record }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            | python3 -IB .github/scripts/report-cache-trial.py >> "$GITHUB_STEP_SUMMARY"

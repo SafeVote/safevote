@@ -460,7 +460,7 @@ Treat the following three items as **open release requirements for election use*
 | ID | State | Outcome | Finish when |
 | --- | --- | --- | --- |
 | <a id="build-01"></a>BUILD-01 | Done | Reduce proof memory and exercise parallel CI | The [macOS rerun](https://github.com/SafeVote/safevote/actions/runs/48779331734/job/149972250895) finished within its limit after a proof change preserving generated C and object bytes. [Parallel CI](development.md#continuous-integration) exercises both browser comparison orders, offline journeys and tally profiling. |
-| <a id="build-02"></a>BUILD-02 | Open | Measure scheduling and caching | Report runner minutes and time to first failure for current and former per-push schedules. Compare a fully warm run and a cold install on the same commit with cache records and timings. |
+| <a id="build-02"></a>BUILD-02 | Open | Measure scheduling and caching | Report runner minutes and time to first failure for current and former per-push schedules. Compare a fully warm run and a cold install on the same commit with cache records and timings from the [isolated core trial](../.github/workflows/core-cache.yml). |
 | <a id="build-03"></a>BUILD-03 | Open | Compare verified model toolchains | Verify the checker itself before reuse and compare the same three model groups against three fresh installs, recording coverage, elapsed time and runner minutes. Pin Java and Apalache and pass the [TLA+ export comparison](../.github/workflows/models.yml) separately with isolated private loopback, keeping ordinary builds offline. |
 
 ## Readiness for a real election
