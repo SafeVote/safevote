@@ -360,7 +360,7 @@ The [mirror and attestation commands](release-kit.md#compare-signed-results-from
   - Compare the complete [web inventory](../scripts/web-inventory.ts) for each candidate. The [macOS and Linux comparison](https://github.com/SafeVote/safevote/actions/runs/48745012985/job/149855243897) at `13eb4d0` matched all 37 web files with the [shared WASI sysroot](reproducible-builds.md#browser-target-libraries).
   - Compare the shipped CLI, native library and runtime on two Macs after the switch to direct module linking. The [release manifest](reproducible-builds.md) omits intermediate static archives.
   - Publish a signed manifest with provenance from a CI rebuild for each release. The [served-file checker](reproducible-builds.md#check-a-running-service) already compares a service with a trusted local manifest.
-  - A reproducible, signed container image. Medium. Its base images are pinned by digest. Its packages are not, and it has not been built twice and compared.
+  - [Compare poll and provision images](../deploy/container/README.md#compare-clean-image-builds) from the same commit on two fresh BuildKit builders. The opt-in workflow checks both target commands, manifests, configurations and ordered layers. Confirm the first double build, pin the remaining package inputs and repeat on independently administered hosts before signing a release.
   - Compare independent builders of the same platform, the container image and the Android and iOS applications.
 
 ### Build performance

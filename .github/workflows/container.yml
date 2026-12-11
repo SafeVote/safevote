@@ -5,6 +5,11 @@ name: Container rehearsal
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      compare_images:
+        description: Also rebuild and compare the poll and provision images twice
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -74,6 +79,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      - name: Test OCI comparisons and builder isolation without Docker
+        run: python3 -IB deploy/container/test_reproduce.py
       - name: Install the pinned Lean release
         run: |
           ./scripts/install-lean.sh
@@ -118,3 +125,17 @@ jobs:
       - name: Run the Format 2 poll with Docker Compose and Chromium
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
         run: make stack-test
+
+  compare:
+    name: Compare two clean builds of each rehearsal image
+    if: github.event_name == 'workflow_dispatch' && inputs.compare_images
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the linux/amd64 OCI manifests and their contents
+        run: |
+          docker buildx version
+          python3 -IB deploy/container/reproduce.py

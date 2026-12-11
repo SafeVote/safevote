@@ -66,6 +66,20 @@ The [Linux workflow](../../.github/workflows/container.yml) runs both container 
 
 `make poll-image-test` runs the same browser test with a disposable host PostgreSQL cluster. Install the PostgreSQL server binaries and Chromium first. The standalone test mounts the socket file and uses local trust authentication for that temporary cluster. The Compose test instead exercises the container's own initialization and password checks.
 
+## Compare clean image builds
+
+Use a Linux x86-64 host with Python 3.9+, Git, Docker Engine, Buildx and network access. From the repository root run
+
+```sh
+python3 -IB deploy/container/reproduce.py
+```
+
+Or select **Run workflow** in [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/container.yml) and enable **Also rebuild and compare the poll and provision images twice**. The comparison runs alongside the browser rehearsal. The regular push and Full CI checks run [the comparison tests](test_reproduce.py) without the extra builds.
+
+The [script](reproduce.py) archives `HEAD` once. Uncommitted edits stay out. Each round uses a new [BuildKit container](https://docs.docker.com/build/builders/drivers/docker-container/) pinned by digest. Only the two targets within a round share compiled stages. The [OCI exporter](https://docs.docker.com/build/exporters/oci-docker/) uses the commit time for `SOURCE_DATE_EPOCH` and rewrites layer timestamps. The script checks each image’s default command against the requested role. It checks the exact manifest, configuration and ordered layer blobs against their sizes and SHA-256 digests. Compare the two sets of digests in the log to locate a difference. The script removes its builders and temporary exports. It never publishes images or replaces the rehearsal tags.
+
+A match covers the two unsigned Linux images on one host. It excludes the outer layout index, provenance and SBOM attestations, the upstream PostgreSQL image and the development container. Debian packages can still change between builds. Image signing, independent hosts and fully archived inputs remain open.
+
 ## Development container
 
 [.devcontainer/devcontainer.json](../../.devcontainer/devcontainer.json) builds the `dev` stage of the same [Dockerfile](Dockerfile): the pinned Lean toolchain, Node 24, Make, a C compiler, Python 3, OpenSSL, Chromium and PostgreSQL server binaries. It then runs `make doctor` and `make build web hosted-install browser-install`. `CHROMIUM`, `BROWSER_BIN` and `PG_BINDIR` are preset.
