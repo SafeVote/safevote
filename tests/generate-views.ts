@@ -12,6 +12,7 @@
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
 // --two-contest and --many-contest N receive four public keys on stdin.
+// --scheduled-districts signs the handoff fixture for the [100, 200) clock tests.
 // --populated-count N is used by the optional one-ballot count benchmark.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
@@ -109,7 +110,9 @@ if (
   )
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
-const handoffDistricts = options.length === 1 && options[0] === "--handoff-districts";
+const scheduledDistricts = options.length === 1 && options[0] === "--scheduled-districts";
+const handoffDistricts =
+  scheduledDistricts || (options.length === 1 && options[0] === "--handoff-districts");
 const twoContest = handoffDistricts || (options.length === 1 && options[0] === "--two-contest");
 const populated = options[0] === "--populated-count";
 const manyCount = populated || options[0] === "--many-contest" ? Number(options[1]) : 0;
@@ -143,7 +146,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -189,6 +192,11 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+if (scheduledDistricts) {
+  // Sign the same window as the scheduled recorder tests before computing the election code.
+  definition[4] = arrayAt(definition, 4).with(3, "unspecified").with(4, 100n).with(5, 200n);
+  definition[11] = arrayAt(definition, 11).with(10, [300n, 400n]);
+}
 if (scale) {
   const policy = arrayAt(definition, 11);
   definition[11] = policy.with(11, arrayAt(policy, 11).with(3, BigInt(scale)));

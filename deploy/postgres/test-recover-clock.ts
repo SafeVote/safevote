@@ -26,8 +26,12 @@ try {
       const result = await pool.query<{ high: string }>("SELECT high FROM sv_format2.election");
       return Number(result.rows[0]?.high);
     },
-    async replaceNote(note) {
-      assert.equal((await owner.query("UPDATE sv_format2.slots SET note=$1", [note])).rowCount, 1);
+    async replaceNote(position, note) {
+      const changed = await owner.query("UPDATE sv_format2.slots SET note=$1 WHERE position=$2", [
+        note,
+        position,
+      ]);
+      assert.equal(changed.rowCount, 1);
     },
   });
   console.log("PostgreSQL stopped clock repair checked on the restricted writer login.");

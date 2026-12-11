@@ -29,16 +29,21 @@ try {
         db.close();
       }
     },
-    async replaceNote(note) {
+    async replaceNote(position, note) {
       const db = new DatabaseSync(file);
       try {
-        assert.equal(db.prepare("UPDATE slots SET note=?").run(note).changes, 1);
+        assert.equal(
+          db.prepare("UPDATE slots SET note=? WHERE position=?").run(note, position).changes,
+          1,
+        );
       } finally {
         db.close();
       }
     },
   });
-  console.log("SQLite stopped clock repair checked at opening and after a signed reissue.");
+  console.log(
+    "SQLite stopped clock repair checked at opening and after a ballot and signed reissue.",
+  );
 } finally {
   clock.mock.restore();
   rmSync(dir, { recursive: true, force: true });

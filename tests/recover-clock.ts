@@ -11,7 +11,8 @@ import { verifyHead, type Pins } from "../remote/format2/recording.ts";
 import type { ClockRepair } from "../remote/format2/recover-clock.ts";
 import { withRetention } from "../remote/format2/retained-store.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
-import { scheduledElection } from "./recording-window.ts";
+import { badWitness } from "./pending-fixture.ts";
+import { contestFixture } from "./two-contest-fixture.ts";
 
 interface Adapter {
   open(pins: Pins, initial: Buffer | undefined, binding: CustodyBinding): Promise<RecordingStore>;
@@ -23,7 +24,7 @@ interface Adapter {
   ): Promise<void>;
   setTime(time: number): Promise<void>;
   high(): Promise<number>;
-  replaceNote(note: Buffer): Promise<void>;
+  replaceNote(position: number, note: Buffer): Promise<void>;
 }
 
 export async function checkClockRepair(
@@ -31,7 +32,9 @@ export async function checkClockRepair(
   writer: string,
   adapter: Adapter,
 ): Promise<void> {
-  const { pins, history, reissue, replacement, operators } = await scheduledElection();
+  const { pins, history, submissions, operators } = await contestFixture("scheduled-districts");
+  assert(submissions);
+  const { original, amendment: reissue, credential } = submissions;
   const head = await verifyHead(pins, history);
   const authority = openSqliteCustody(join(dir, "reservation.sqlite"), pins, { writer, head });
   const binding = { writer, authority };
@@ -81,7 +84,7 @@ export async function checkClockRepair(
     try {
       const pending = lost.change(empty.custody, {
         kind: "reserve",
-        reservation: { position: head.size, payload: reissue, credential: replacement.credential },
+        reservation: { position: head.size, payload: reissue, credential },
       });
       for (const custody of [empty.custody, pending]) {
         await assert.rejects(
@@ -97,12 +100,23 @@ export async function checkClockRepair(
     await repair(empty);
     await compare(150, 150);
     const next = withRetention(await adapter.open(pins, undefined, binding), pins, stopped);
-    const result = await next.reissue(head, reissue, replacement.credential, async (text) =>
-      operators.witness(text),
-    );
-    const tip = await next.head();
-    assert(tip.history.equals(result.history));
+    const witness = async (text: Buffer) => operators.witness(text);
+    let tip;
+    let firstNote: Buffer;
     try {
+      const ballot = await next.record(head, original, witness);
+      assert.equal(ballot.position, head.size);
+      assert.equal(ballot.revision, 1);
+      const first = authority.snapshot().winner;
+      assert(first);
+      firstNote = first.note;
+      const afterVote = await next.head();
+      assert.deepEqual(afterVote.history, ballot.history);
+      const result = await next.reissue(afterVote, reissue, credential, witness);
+      assert.equal(result.position, head.size + 1);
+      tip = await next.head();
+      assert.equal(tip.size, head.size + 2);
+      assert.deepEqual(tip.history, result.history);
       await adapter.setTime(200);
       await assert.rejects(next.freeze(tip), /interrupted/);
       await assert.rejects(next.head(), /stale-prefix/);
@@ -115,16 +129,29 @@ export async function checkClockRepair(
       custody: authority.snapshot(),
       primaryHigh: 150,
       retainedHigh: 200,
-      historyDigest: hash("sha256", result.history),
+      historyDigest: hash("sha256", tip.history),
     };
     const winner = prior.custody.winner;
     assert(winner);
     await assert.rejects(repair(empty), /custody-mismatch/);
     await assert.rejects(repair({ ...prior, primaryHigh: 149 }), /stale-prefix/);
-    await assert.rejects(repair({ ...prior, opening: result.history }), /custody-mismatch/);
-    await adapter.replaceNote(Buffer.of(1));
+    await assert.rejects(repair({ ...prior, opening: tip.history }), /custody-mismatch/);
+    // The current winner covers only the reissue. Damage the earlier ballot's
+    // witness signature in the primary slot, preserving both histories and the winner.
+    async function damagedBallot(expected: ClockRepair) {
+      await adapter.replaceNote(head.size, badWitness(firstNote));
+      try {
+        await assert.rejects(repair(expected), { message: "log.signature" });
+        assert.deepEqual(authority.snapshot(), expected.custody);
+      } finally {
+        await adapter.replaceNote(head.size, firstNote);
+      }
+    }
+    await damagedBallot(prior);
+    await compare(150, 200);
+    await adapter.replaceNote(head.size + 1, Buffer.of(1));
     await assert.rejects(repair(prior));
-    await adapter.replaceNote(winner.note);
+    await adapter.replaceNote(head.size + 1, winner.note);
     await adapter.setTime(199);
     await assert.rejects(repair(prior), /stale-prefix/);
     await compare(150, 200);
@@ -143,6 +170,7 @@ export async function checkClockRepair(
     // Lost response. A later wall clock must not change either high or
     // allow a different digest despite the now-equal clocks.
     await adapter.setTime(250);
+    await damagedBallot(reviewed);
     await repair(reviewed);
     await assert.rejects(
       repair({ ...reviewed, historyDigest: empty.historyDigest }),

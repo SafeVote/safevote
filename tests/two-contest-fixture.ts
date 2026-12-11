@@ -40,7 +40,7 @@ export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<TestEle
 }
 
 export async function contestFixture(
-  count: number | "districts" | undefined,
+  count: number | "districts" | "scheduled-districts" | undefined,
   canvassKey?: AuthoritySigner,
   log: ReturnType<typeof freshCheckpoints> = freshCheckpoints(
     "log.example/lock",
@@ -56,9 +56,9 @@ export async function contestFixture(
     typeof count !== "number"
       ? ["city", "library"]
       : Array.from({ length: count }, (_, i) => `measure-${i + 1}`);
-  const districts = count === "districts";
+  const districts = count === "districts" || count === "scheduled-districts";
   const args = districts
-    ? ["--handoff-districts"]
+    ? [count === "scheduled-districts" ? "--scheduled-districts" : "--handoff-districts"]
     : count === undefined
       ? ["--two-contest"]
       : ["--many-contest", String(count)];
