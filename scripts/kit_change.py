@@ -22,7 +22,9 @@ MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
 OBSERVATION = "safevote-installation-observation-v1"
 PREFLIGHT = ("check-activation", "check-release")
-SAVED_REPLY = ("recover-observation", *PREFLIGHT)
+RELEASE = ("check-release", "audit-release")
+PINNED_REPLY = (*PREFLIGHT, "audit-release")
+SAVED_REPLY = ("recover-observation", *PINNED_REPLY)
 EXAMINER = ("issue-challenge", "retire-challenge", "accept-observation", *SAVED_REPLY)
 INSPECT = ("verify-installed", "attest-installed", *PREFLIGHT)
 
@@ -401,15 +403,23 @@ def _observation(args, root, report, statement, keys):
     elif args.command == "accept-observation":
         _retain(decision, record)
     digest = hashlib.sha256(record).hexdigest()
-    if args.command in PREFLIGHT:
+    if args.command in PINNED_REPLY:
         if args.accepted_sha256 != digest:
             raise ValueError("accepted observation digest mismatch")
         result = dict(format="safevote-activation-check-v1", site=args.site,
                       observation_sha256=digest, installation=report)
-        if args.command == "check-release":
+        if args.command in RELEASE:
             baseline = statement["baseline"]
             result.update(format="safevote-release-check-v1", inventory_sha256=baseline["inventory_sha256"],
                           builders=_builders(args, root, baseline, (*keys, signer)))
+        if args.command == "audit-release":
+            # Reconstruct the earlier report, including the ordered builder
+            # identities and key digests. Never emit a current preflight here.
+            recorded = hashlib.sha256(_canonical(result)).hexdigest()
+            if recorded != args.report_sha256:
+                raise ValueError("historical release report digest mismatch")
+            result = dict(format="safevote-release-audit-v1", site=args.site,
+                          report_sha256=recorded, installation_inspected=False)
         sys.stdout.buffer.write(_canonical(result))
     else:
         print(digest)
@@ -449,12 +459,15 @@ def main():
             if name in ("verify-installed", *observations):
                 cmd.add_argument("--owner-uid", type=_owner_uid, required=True,
                                  help="expected POSIX owner UID from the installation policy")
-            if name == "check-release":
+            if name in RELEASE:
                 for side in ("first", "second"):
                     cmd.add_argument(f"--{side}-identity", required=True)
                     cmd.add_argument(f"--{side}-allowed-signers", type=Path, required=True)
                     cmd.add_argument(f"--{side}-attestation", type=Path, required=True)
-            if name in PREFLIGHT:
+            if name == "audit-release":
+                cmd.add_argument("--report-sha256", required=True,
+                                 help="independently retained SHA-256 of the earlier check-release output")
+            if name in PINNED_REPLY:
                 cmd.add_argument("--accepted-sha256", required=True,
                                  help="independently retained SHA-256 from the examiner's acceptance")
             if name in observations:

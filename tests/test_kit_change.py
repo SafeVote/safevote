@@ -259,7 +259,7 @@ class ChangeTests(unittest.TestCase):
         if action == "issue-challenge":
             del params["challenge"]
         if action in ("issue-challenge", "retire-challenge", "recover-observation",
-                      "check-activation", "check-release"):
+                      "check-activation", "check-release", "audit-release"):
             del params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
@@ -502,6 +502,43 @@ class ChangeTests(unittest.TestCase):
         (self.installed / ".lake/build/bin/safevote").write_bytes(b"drift")
         self.observe(**check, error="installed artifact SHA-256 mismatch")
 
+    def audit_after_removal(self, check, report):
+        # Use the exact check-release stdout, including its final newline.
+        archived = dict(check, action="audit-release",
+                        report_sha256=hashlib.sha256(report.encode("ascii")).hexdigest())
+        del archived["installed"]
+        shutil.rmtree(self.installed)
+        result = json.loads(self.observe(**archived))
+        self.assertEqual(result, dict(format="safevote-release-audit-v1", site="district-a",
+                                      report_sha256=archived["report_sha256"], installation_inspected=False))
+        return archived
+
+    def test_release_audit_reconstructs_the_original_five_roles_without_installation(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        self.assertEqual(self.observe(action="accept-observation", challenge_store=store), digest)
+        check = dict(action="check-release", challenge_store=store, installed=self.installed,
+                     accepted_sha256=digest, **self.build_evidence("first"), **self.build_evidence("second"))
+        original = self.observe(**check, raw=True)
+        self.assertEqual(original.returncode, 0, original.stderr)
+        self.observation.unlink()
+        audit = self.audit_after_removal(check, original.stdout)
+        self.observe(**audit, installed=self.installed, error="unrecognized arguments")
+        self.observe(**{k: v for k, v in audit.items() if k != "report_sha256"}, error="--report-sha256")
+        self.observe(**{k: v for k, v in audit.items() if k != "second_attestation"}, error="--second-attestation")
+        self.observe(**dict(audit, accepted_sha256="0" * 64), error="accepted observation digest mismatch")
+        self.observe(**dict(audit, first_attestation=audit["second_attestation"]), error="unexpected attestation")
+
+        # A new, valid signature under a new policy for the same builder and
+        # manifest passes today's signature checks but changes the historical report.
+        (self.root / "first").unlink()
+        (self.root / "first.pub").unlink()
+        self.build_evidence("first")
+        self.observe(**audit, error="historical release report digest mismatch")
+
     def rehearse_release(self):
         self.rehearse_activation(second=Path(os.environ["REHEARSAL_SECOND_SOURCE"]))
 
@@ -550,7 +587,9 @@ class ChangeTests(unittest.TestCase):
             self.assertFalse(built.samefile(second))
             check.update(action="check-release", **self.build_evidence("first", source=built),
                          **self.build_evidence("second", source=second))
-            release = json.loads(self.observe(**check))
+            response = self.observe(**check, raw=True)
+            self.assertEqual(response.returncode, 0, response.stderr)
+            release = json.loads(response.stdout)
             self.assertEqual(release["format"], "safevote-release-check-v1")
             self.assertEqual(release["installation"], report["installation"])
             self.assertEqual(len(release["builders"]), 2)
@@ -563,6 +602,9 @@ class ChangeTests(unittest.TestCase):
             out.write(b"\n")
         self.observe(**check, error="installed artifact SHA-256 mismatch: " + page)
         print(f"Activation rehearsal checked {count} files at {self.candidate} and refused a changed page.")
+        if second is not None:
+            self.audit_after_removal(check, response.stdout)
+            print("Historical release evidence matched after removal of the stopped installation.")
 
     def test_activation_rechecks_the_stopped_installation_and_saved_acceptance(self):
         self.observation_fixture()

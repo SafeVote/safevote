@@ -313,7 +313,7 @@ REHEARSAL_MANIFEST="$HOME/approvals/reference-manifest.json" \
 
 The [test](../tests/test_kit_change.py) uses a local clone, a temporary tag, synthetic election pins and configuration, and three disposable keys on one host. It starts no service and grants no deployment approval. Real reviews require separately controlled keys and independently retained evidence.
 
-To exercise the [combined release check](change-management.md#match-the-installation-to-both-builders), set `REHEARSAL_SECOND_SOURCE` to the `source` directory from a second build and run the same command with `ChangeTests.rehearse_release`. It verifies both sets of artifacts, signs their manifests with two additional temporary keys, checks the installation and repeats the changed-page test.
+To exercise the [combined release check](change-management.md#match-the-installation-to-both-builders), set `REHEARSAL_SECOND_SOURCE` to the `source` directory from a second build and run the same command with `ChangeTests.rehearse_release`. It verifies both sets of artifacts, signs their manifests with two additional temporary keys, checks the installation and repeats the changed-page test. It then removes the temporary installation and [audits the earlier release evidence](change-management.md#audit-an-earlier-release-after-replacement) against the original report digest.
 
 On macOS arm64, two separate local builds of `3a5da748` produced the same 44-file manifest (`7f977cf3d97b118a6b1236aebbf456d9a8b33c46ddff151dda56c79ab25190c1`). The combined rehearsal accepted those files and refused the changed page. Both output trees came from one machine. The signatures cover the manifest and inventory. They carry no assertion about completion of the model suite.
 

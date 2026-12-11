@@ -241,10 +241,28 @@ check_installation_observation check-release --challenge-store "$CHALLENGE_STORE
   --first-identity north@example.org --first-allowed-signers "$HOME/approvals/north" \
   --first-attestation "$HOME/north.json" \
   --second-identity south@example.org --second-allowed-signers "$HOME/approvals/south" \
-  --second-attestation "$HOME/south.json"
+  --second-attestation "$HOME/south.json" > "$REVIEW/release-check.json" &&
+  shasum -a 256 "$REVIEW/release-check.json"
 ```
 
 Keep the `safevote-release-check-v1` report with the signed evidence. It adds the inventory digest and both builder identities and key digests to the installation result. The report is unsigned. Recheck the original evidence before relying on it. The examiner still needs to establish who controlled the builders and keys, when the decisions were made and whether the election can open or resume.
+
+## Audit an earlier release after replacement
+
+Retain the SHA-256 printed above independently of the report and the deployment account. It covers the exact report bytes, including the final newline. Keep the accepted observation digest separately. You need both digests because the observation alone does not identify the builders.
+
+After the installation is replaced, an examiner can check the historical evidence offline. Set `REPORT_SHA256` to the digest retained at the original check. Use the original configuration record, examiner directory, kit, tag, reviews and builder attestations with the independently authorized signer policies for that release. Keep the builder order unchanged.
+
+```sh
+check_installation_observation audit-release --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE" --accepted-sha256 "$ACCEPTED_SHA256" --report-sha256 "$REPORT_SHA256" \
+  --first-identity north@example.org --first-allowed-signers "$HOME/approvals/north" \
+  --first-attestation "$HOME/north.json" \
+  --second-identity south@example.org --second-allowed-signers "$HOME/approvals/south" \
+  --second-attestation "$HOME/south.json"
+```
+
+The command verifies all five signatures and reconstructs the original report from the evidence. A replacement builder key changes the report digest even if it signs the same manifest. Success returns `safevote-release-audit-v1` with `installation_inspected` set to `false`. This confirms that the evidence matches the retained digest. It cannot establish when a check ran, what was deployed or whether a service may start. Use `check-release` on the stopped installation before any new activation.
 
 ## Proposed approval and release freeze
 
