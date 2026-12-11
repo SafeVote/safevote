@@ -2,6 +2,7 @@
 // and handles the signing keys. Recovery of a signed packet bypasses this host.
 import { resolve } from "node:path";
 import { resumeTestDevice, type RetainableTestDevice } from "../../remote/format2/device.ts";
+import { checkNewUnlockFolder } from "../../remote/format2/device-unlock.ts";
 import { checkDeviceAssignment } from "../../remote/format2/recording.ts";
 import { openHolderAssignment } from "./holder-retry.ts";
 
@@ -14,6 +15,7 @@ interface Location {
 
 export class SavedBallotError extends Error {}
 export class SavedKeyError extends Error {}
+export class UnlockFolderError extends Error {}
 
 function unlockPath(path: string) {
   if (!path || /[\p{C}\p{Zl}\p{Zp}]/u.test(path)) throw Error("invalid-unlock-folder");
@@ -52,10 +54,17 @@ export async function retainHolderKey(
   device: RetainableTestDevice,
   location: Location & { unlockFolder: string },
 ): Promise<void> {
-  const { path } = await beforeSigning(location, {
-    create: true,
-    path: unlockPath(location.unlockFolder),
-  });
+  // Only a read-only check may return to the folder prompt. Once storage
+  // starts, even an error can mean a grant or key was committed.
+  let path: string;
+  try {
+    path = unlockPath(location.unlockFolder);
+    await checkNewUnlockFolder(location.folder, path);
+  } catch {
+    location.signal.throwIfAborted();
+    throw new UnlockFolderError();
+  }
+  await beforeSigning(location, { create: true, path });
   location.signal.throwIfAborted();
   await device.retain(location.folder, path, location.expected);
 }

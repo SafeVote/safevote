@@ -2,7 +2,7 @@
 // from the sealed device. The caller must clear the returned bytes after use.
 import { randomFillSync } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
+import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { privateFolder } from "../private-folder.ts";
 
@@ -34,17 +34,38 @@ function checkFile(info: BigIntStats, owner: bigint, length: number) {
     throw Error();
 }
 
+async function directories(folder: string, unlockFolder: string, create: boolean) {
+  if (!folder || !unlockFolder) throw Error();
+  separate(resolve(folder), resolve(unlockFolder));
+  const device = await privateFolder(folder);
+  const vault = await privateFolder(unlockFolder);
+  const source = await realpath(folder);
+  const target = await realpath(unlockFolder);
+  separate(source, target);
+  if (same(device, vault)) throw Error();
+  if (create) {
+    // Read at most one entry. An old grant or any other file makes this
+    // unsuitable for a fresh key. The signer still creates both files exclusively.
+    if ((vault.mode & 0o700n) !== 0o700n) throw Error();
+    const dir = await opendir(target, { bufferSize: 1 });
+    try {
+      if (await dir.read()) throw Error();
+    } finally {
+      await dir.close();
+    }
+  }
+  return { device, vault, source, target };
+}
+
+// Advisory only. No key is opened or created in the prompting process.
+export async function checkNewUnlockFolder(folder: string, unlockFolder: string): Promise<void> {
+  await directories(folder, unlockFolder, true);
+}
+
 async function unlock(folder: string, unlockFolder: string, create: boolean) {
   const key = Buffer.alloc(size);
   try {
-    if (!folder || !unlockFolder) throw Error();
-    separate(resolve(folder), resolve(unlockFolder));
-    const device = await privateFolder(folder);
-    const vault = await privateFolder(unlockFolder);
-    const source = await realpath(folder);
-    const target = await realpath(unlockFolder);
-    separate(source, target);
-    if (same(device, vault)) throw Error();
+    const { device, vault, source, target } = await directories(folder, unlockFolder, create);
     const path = join(target, name);
     async function checkDirectories() {
       if (

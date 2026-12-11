@@ -13,7 +13,13 @@ import { checkDeviceAssignment } from "../../remote/format2/recording.ts";
 import { readOriginalAssignmentInput } from "../../ui/format2-voter/assignment.ts";
 import { answerEnrollment, enrollmentKey } from "./enrollment-files.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
-import { resumeHolderKey, retainHolderKey, SavedBallotError, SavedKeyError } from "./holder-key.ts";
+import {
+  resumeHolderKey,
+  retainHolderKey,
+  SavedBallotError,
+  SavedKeyError,
+  UnlockFolderError,
+} from "./holder-key.ts";
 import { EmptyRecoveryError, runHolderVote } from "./holder-vote.ts";
 
 type Mode = "temporary" | "--keep" | "--resume" | "--recover";
@@ -134,9 +140,20 @@ async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSign
       const fresh = await openRetainableTestDevice();
       device = fresh;
       assignment = await provision(fresh);
-      const unlockFolder = await prompt("Unlock folder");
-      await checkFolder();
-      await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, signal });
+      for (;;) {
+        const unlockFolder = await prompt("Unlock folder");
+        await checkFolder();
+        try {
+          await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, signal });
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof UnlockFolderError)) throw new SaveInterrupted();
+          console.log(
+            "Check the path. Use an empty, private, writable folder separate from your voting files. Keep this terminal open and try again.",
+          );
+        }
+      }
       signal.throwIfAborted();
       console.log(
         "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
@@ -166,8 +183,10 @@ async function run(folder: string, prompt: Prompt, mode: Mode, signal: AbortSign
   }
 }
 
-// A tty with no readline output or history keeps pasted values off the screen.
+class SaveInterrupted extends Error {}
 const quit = Error("quit");
+
+// A tty with no readline output or history keeps pasted values off the screen.
 async function terminal(folder: string, mode: Mode) {
   const input = createInterface({
     input: process.stdin,
@@ -228,7 +247,11 @@ if (
     await terminal(resolve(folder), mode);
   } catch (error) {
     if (error !== quit) {
-      if (mode === "--recover" && error instanceof EmptyRecoveryError)
+      if (error instanceof SaveInterrupted)
+        console.error(
+          "Could not confirm that the key was saved. Keep both folders private. Do not replace any files. Check with the organizer before restarting.",
+        );
+      else if (mode === "--recover" && error instanceof EmptyRecoveryError)
         console.error(
           "No saved ballot to resend. Check for receipt.json. If you may have typed cast and have no receipt, contact the organizer. Do not restore a backup or sign again. Only use --resume if you saved your key and stopped before approving.",
         );

@@ -50,7 +50,9 @@ async function pendingDialog(prompt: Prompt, action: "stop" | "check") {
   await prompt("Choose check, retry or stop", action);
 }
 
-async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save") {
+async function exercise(
+  scenario: "resume" | "lost-reply" | "spent-before-save" | "interrupted-save",
+) {
   const lostReply = scenario === "lost-reply";
   const root = mkdtempSync(join(tmpdir(), "sv-voter-resume-"));
   const folder = join(root, "holder");
@@ -59,6 +61,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
   const assignment = join(root, "original.json");
   const refreshed = join(root, "refreshed.json");
   const unlockName = "safevote-unlock.bin";
+  const grant = "unlock-grant.sqlite";
   const refusal =
     "Check the original voter folder, assignment file and assignment code. If you may have typed cast, use --recover. Keep your files private.\n";
 
@@ -175,6 +178,26 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
     await prompt("Private assignment file", assignment);
     await prompt("Assignment code", code(assignment));
     await prompt("Type bind to approve", "bind");
+    if (scenario === "resume") {
+      const existing = join(wrong, grant);
+      writeFileSync(existing, "occupied", { mode: 0o600 });
+      const before = snapshot();
+      for (const path of ["", join(root, "missing"), folder, wrong]) {
+        await prompt("Unlock folder", path);
+        await prompt(
+          "Check the path. Use an empty, private, writable folder separate from your voting files. Keep this terminal open and try again.",
+        );
+        assert(isDeepStrictEqual(snapshot(), before), "folder correction wrote a file");
+      }
+      rmSync(existing);
+    }
+    if (scenario === "interrupted-save") {
+      // A conflicting destination stops the second exclusive creation, after
+      // the signer has committed the unlock grant. Never try a second location.
+      writeFileSync(join(folder, "device.sqlite"), "occupied", { mode: 0o600, flag: "wx" });
+      await prompt("Unlock folder", unlock);
+      return election;
+    }
     await prompt("Unlock folder", unlock);
     await prompt(
       "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
@@ -220,6 +243,30 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
 
   try {
     for (const directory of [folder, unlock, wrong]) mkdirSync(directory, { mode: 0o700 });
+    if (scenario === "interrupted-save") {
+      await terminal(
+        "--keep",
+        keep,
+        "Could not confirm that the key was saved. Keep both folders private. Do not replace any files. Check with the organizer before restarting.\n",
+      );
+      assert.deepEqual(readdirSync(unlock).toSorted(), [unlockName, grant]);
+      const db = new DatabaseSync(join(unlock, grant), { readOnly: true });
+      try {
+        assert.equal(
+          db.prepare("SELECT length(digest) AS n FROM vault WHERE id=1").get()?.["n"],
+          32,
+        );
+      } finally {
+        db.close();
+      }
+      assert(readFileSync(join(folder, "device.sqlite")).equals(Buffer.from("occupied")));
+      assert((await readRetry()) === undefined);
+      await refuse(resume, keyError);
+      const before = snapshot();
+      await terminal("--keep", () => Promise.resolve(), unavailable);
+      assert(isDeepStrictEqual(snapshot(), before), "restart changed partial setup");
+      return;
+    }
     const { pins, history, operators } = await terminal("--keep", keep);
     assert.deepEqual(readdirSync(folder).toSorted(), [
       "device.sqlite",
@@ -227,7 +274,6 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
       "enrollment-proof.bin",
       "retry.sqlite",
     ]);
-    const grant = "unlock-grant.sqlite";
     assert.deepEqual(readdirSync(unlock).toSorted(), [unlockName, grant]);
     assert((await readRetry()) === undefined);
     if (scenario === "resume") {
@@ -421,6 +467,7 @@ async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save")
   }
 }
 
+await exercise("interrupted-save");
 await exercise("spent-before-save");
 await exercise("resume");
 await exercise("lost-reply");

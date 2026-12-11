@@ -61,6 +61,15 @@ try {
   await assert.rejects(readUnlock(voter, vault), refused);
   assert(!existsSync(path));
 
+  // The signer repeats the empty-folder check even if the terminal just
+  // accepted this location. Nothing should be created beside an old grant.
+  const stale = join(vault, "unlock-grant.sqlite");
+  writeFileSync(stale, "occupied", { mode: 0o600 });
+  await assert.rejects(createUnlock(voter, vault), refused);
+  assert(!existsSync(path));
+  assert(readFileSync(stale).equals(Buffer.from("occupied")));
+  unlinkSync(stale);
+
   const attempts = await Promise.allSettled([
     createUnlock(voter, vault),
     createUnlock(voter, vault),
