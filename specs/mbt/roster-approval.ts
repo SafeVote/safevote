@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { requestRosterApproval } from "../../remote/format2/roster-approval.ts";
 import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
+import { openRosterGroup } from "../../remote/organizer/roster-authority.ts";
 import { fieldsOf, item, itemsOf } from "../../tests/helpers.ts";
 import { trace } from "./trace.ts";
 
@@ -157,8 +158,48 @@ async function replay(dir: string, name: string, b: Offer, actions: Action[]) {
   const committed: Committed[] = [];
   const pending = new Set<string>();
 
+  // These runs use independent elections. Compare the separate checkpoint
+  // implementation to the same trace, including refusal of a repeated nonce.
+  const group =
+    name === "challengeTest" || name === "electionTest"
+      ? openRosterGroup(
+          path + ".group",
+          proposals.map((x) => ({
+            original: staged(x),
+            reviews: [{ id: x.id, scope: scope(x.code), policy: staged(x) }],
+          })),
+          "create",
+        )
+      : undefined;
+  const guards = group && {
+    a: group.authority(staged(a).reference),
+    b: group.authority(staged(b).reference),
+  };
+
   function check(index: number, event: string) {
     checkDisk(path, proposals, committed);
+    if (guards && group) {
+      const heads = group.checkpoint();
+      for (const who of ["a", "b"] as const) {
+        const { x, signature, statement } = callers[who];
+        const head = heads.find((s) => s.reference === staged(x).reference);
+        assert(head && signature && statement);
+        assert.equal(guards[who].hasPending(), pending.has(who));
+        assert.deepEqual(
+          head.log,
+          committed
+            .filter((c) => c.x === x)
+            .map(() => ({
+              id: x.id,
+              scope: scope(x.code),
+              policy: staged(x),
+              challenge: challenge(x).toString("hex"),
+              statement: statement.toString("hex"),
+              signature: signature.toString("hex"),
+            })),
+        );
+      }
+    }
     const state = item(states, index);
     const audit = committed.map((c) => model(c.x));
     const replies = new Set(pending);
@@ -212,6 +253,13 @@ async function replay(dir: string, name: string, b: Offer, actions: Action[]) {
           );
           event = "refuse";
         }
+        if (guards) {
+          const { grant } = c;
+          assert(grant);
+          const claim = () => guards[action].claim(x.id, grant, challenge(x));
+          if (event === "claim") claim();
+          else assert.throws(claim, /roster\.unavailable/);
+        }
         check(i + 1, event);
       } else {
         const who = action === "lost-a" ? "a" : "b";
@@ -225,6 +273,7 @@ async function replay(dir: string, name: string, b: Offer, actions: Action[]) {
       }
     }
   } finally {
+    group?.close();
     callers.a.db.close();
     callers.b.db.close();
   }

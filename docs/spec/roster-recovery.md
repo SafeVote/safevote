@@ -1,8 +1,9 @@
 # Can a new registrar use an earlier roster approval?
 
-**Proposal for review.** A change of registrar would preserve every spent
-revision and challenge for the same election reference. An approval from a
-withdrawn key could no longer start enrollment, even if it had time left.
+**Proposal for review.** A new registrar would inherit the spent revisions
+for each election. A challenge spent in one election would stay spent across
+the whole group. Withdrawing a key would stop every unused approval from
+that key, even if it had time left.
 
 The [signed roster rehearsal](../organizer.md#sign-the-voter-list-and-election-together)
 currently checks revisions per public key and reference in one
@@ -24,9 +25,9 @@ and public election record stay unchanged.
   recorded with the approval but is outside the registrar’s signature. The
   custodian attests to acceptance while the key and approval were current.
   The signed statement alone cannot prove when a claim committed.
-- The supervisor authenticates the custodian and election reference independently
-  of the supplied files. An authentic old checkpoint cannot establish the
-  custodian’s current decision.
+- The reviewer independently confirms the custodian ID, approved election
+  plans and current checkpoint digest. An authentic old checkpoint cannot
+  establish the custodian’s latest decision.
 
 ## When may enrollment start?
 
@@ -60,10 +61,9 @@ the role vacant.
 | Lost reply or restart after commit | Keep the claim spent, even if no device signed. Copying the evidence cannot restore permission to dispatch. |
 | Custodian unavailable, uncertain commit, or conflicting evidence | Stop enrollment and preserve the original evidence for review. Never infer an unused approval from an empty file or a revision number. |
 
-Recovery here covers the roster decisions for one election reference. The
-journal also tracks challenges across elections, account approvals and poll
-bindings. Preserve those checks. A single roster checkpoint cannot rebuild
-the whole database or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
+The checkpoint covers roster decisions for a fixed group of elections.
+It omits account approvals and poll bindings. It cannot rebuild the
+organizer’s database or [resume device enrollment](../../remote/format2/enrollment-proof.ts).
 
 ### Rehearse a restart
 
@@ -82,21 +82,54 @@ a device exists only in the handle that made the claim and expires on restart.
 The [test](../../specs/mbt/roster-recovery.ts) stops at that decision.
 The live enrollment service still uses its own journal.
 
-The [SQLite custodian](../../remote/organizer/roster-authority.ts) stores
-the current checkpoint in a private file. Create it once using
-`openRosterAuthority(path, original, reviews, "create")`. Save the returned
-`id` and the latest snapshot independently. To reopen, pass `{ id, prior }`
-as the last argument. The ID detects substitution of a new file. Only the
-retained history can distinguish an older backup of the same file.
+### How does a reviewer check a restored custodian?
+
+All elections that share a spent-challenge check must use the same private
+[SQLite file](../../remote/organizer/roster-authority.ts). Each plan pairs
+the original registrar policy with its approved stages as `{ original, reviews }`.
+Create the group once with `openRosterGroup(path, plans, "create")`.
+Use `group.authority(reference)` for one election. Its key, revision and
+permission to dispatch remain separate. One transaction checks every spent
+challenge before committing a claim. Separate files cannot enforce that rule.
+
+After a decision, call `group.exportCheckpoint()`. Keep the returned `bytes`
+privately with the reviewer. Protect the latest `digest` and `group.id`
+independently of both the packet and database. The rehearsal packet contains
+the UTF-8 string `SafeVote/roster-group/v1`, a zero byte, the 64 lowercase hex
+characters of the ID and up to 1 MiB of canonical JSON in election-reference
+order. The digest is SHA-256 over the whole packet. It does not authenticate
+its sender or tell the reviewer which copy is current.
+
+In a fresh process, supply the reviewed plans and independently confirmed
+ID and digest. If the reviewer already holds a trusted snapshot, pass it as
+`prior` to require an exact extension of every history. Otherwise omit that field.
+
+```ts
+const checked = importRosterCheckpoint(bytes, plans, { id, digest, prior });
+const group = openRosterGroup(path, plans, checked);
+```
+
+Import checks the packet and replays the decisions. It trusts the custodian’s
+attestation of the original signature and time checks. Reopening requires the
+existing file to match or extend every imported history. Stop on disagreement,
+even if only a different election changed. A retained packet cannot detect
+the loss of a later decision that the reviewer never learned about.
+It cannot replace a missing custodian or restore permission to contact a
+device. For a single election,
+`openRosterAuthority` uses the same storage. Use a group with one plan to
+export a packet.
 
 Run `node tests/test_roster_authority.ts` with the poll CLI built. The
-[test](../../tests/test_roster_authority.ts) kills the claiming process on
-both sides of the SQLite commit, races two claimants and withdraws the key
-before dispatch. The local file and its checksum stand in for a separately
-protected service. Losing both copies still defeats rollback detection.
+[test](../../tests/test_roster_authority.ts) races claims across elections
+and kills the claimant on each side of commit. A fresh reviewer process
+checks the packet with its clock advanced one day, rejects a backup from
+before withdrawal and confirms that copying a claim cannot authorize dispatch.
 
 The [bounded model](../../specs/README.md#proposed-registrar-rotation-and-journal-recovery)
-covers one successor, two revisions and at most two claims. Restoring both
-copies can revive a withdrawn key or spend a challenge twice. Who authorizes
-replacement, how to authenticate the latest checkpoint and clock, and how to
-resolve conflicting copies or work already sent to devices remain open.
+covers one reference, one successor, two revisions and at most two claims.
+The [approval replay](../../specs/mbt/roster-approval.ts) checks two elections
+with distinct or repeated challenges. Restoring the custodian and the
+reviewer’s trusted copy together can revive a withdrawn key or spend a
+challenge twice. Who authorizes replacement, how to authenticate the latest
+checkpoint and clock, and how to resolve conflicting copies or work already
+sent to devices remain open.

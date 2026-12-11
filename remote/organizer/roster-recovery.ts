@@ -176,7 +176,7 @@ function append(state: RosterSnapshot, evidence: Claim): RosterSnapshot {
 // Replay only a possible extension of the last independently observed state.
 // The custodian attests to the original verified claims and claim times. Never
 // treat saved bytes as a new grant or recheck historical approvals at today's time.
-function advance(prior: RosterSnapshot, head: RosterSnapshot): RosterSnapshot {
+export function advanceRosterSnapshot(prior: RosterSnapshot, head: RosterSnapshot): RosterSnapshot {
   requireCurrent(
     !!head &&
       Array.isArray(head.path) &&
@@ -244,14 +244,14 @@ export function openRosterRecovery(
   const initial = initialRosterSnapshot(original, reviews);
   // A separately retained prior can only raise the floor. It never replaces
   // a fresh read at the custodian, even on a read-only open.
-  let observed = prior === undefined ? initial : advance(initial, prior);
+  let observed = prior === undefined ? initial : advanceRosterSnapshot(initial, prior);
   let disk = initial;
   let pending: Permission | undefined;
 
   function atomic<T>(work: (state: RosterSnapshot, save: (next: RosterSnapshot) => void) => T): T {
     let saved: RosterSnapshot | undefined;
     const result = authority.atomic((head, save) => {
-      observed = advance(observed, head);
+      observed = advanceRosterSnapshot(observed, head);
       return work(observed, (next) => {
         save(next);
         saved = next;
