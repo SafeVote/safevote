@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
+import { fieldProbe } from "./test-public-field.ts";
 import { item } from "../tests/helpers.ts";
 
 type Probe = WebAssembly.Exports & {
@@ -67,12 +68,20 @@ const invalidProducts = ["x short", "x long", "y short", "y long", "a = p", "b =
 async function startProbe() {
   // A trap ends its instance. Never reuse a failed reactor.
   const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
-  const instance = await WebAssembly.instantiate(module, { ...wasi.getImportObject() });
+  const fields = fieldProbe(() => {
+    const memory = instance.exports["memory"];
+    assert(memory instanceof WebAssembly.Memory);
+    return memory;
+  });
+  const instance: WebAssembly.Instance = await WebAssembly.instantiate(module, {
+    ...wasi.getImportObject(),
+    field_probe: fields.imports,
+  });
   wasi.initialize(instance);
   const api = instance.exports;
   assert(isProbe(api));
   assert.equal(api.start(), 1);
-  return api;
+  return { api, fields };
 }
 
 type DraftProbe = Probe & {
@@ -86,11 +95,25 @@ function isDraftProbe(api: Probe): api is DraftProbe {
   );
 }
 
-function isPublicProbe(api: Probe): api is Probe & { hacl_public_edge(index: number): number } {
-  return typeof api["hacl_public_edge"] === "function";
+function isPublicProbe(api: Probe): api is Probe & {
+  hacl_public_edge(index: number): number;
+  hacl_public_invalid(index: number): void;
+} {
+  return (
+    typeof api["hacl_public_edge"] === "function" &&
+    typeof api["hacl_public_invalid"] === "function"
+  );
 }
 
-const direct = await startProbe();
+// Two table squares, eleven table products and two squares per window.
+// Count nonzero paired digits independently from the public exponents.
+function expectedCalls(x: bigint, y: bigint) {
+  let multiplies = 11;
+  for (let i = 0n; i < 256n; i += 2n) if ((((x | y) >> i) & 3n) !== 0n) multiplies++;
+  return [2, 1, multiplies, 258, 1];
+}
+
+const { api: direct, fields } = await startProbe();
 // The draft probe observes each double, masked selection and addition in
 // the actual compiled Lean multiplier. Compare its 32-byte result separately.
 const kind = item(process.argv, 3);
@@ -122,7 +145,7 @@ if (kind === "draft") {
     );
   }
   for (const i of [260, 261]) {
-    const control = await startProbe();
+    const { api: control } = await startProbe();
     assert(isDraftProbe(control));
     assert.throws(() => control.scalar_schedule(i), WebAssembly.RuntimeError);
   }
@@ -154,16 +177,56 @@ if (kind === "draft") {
     "c = 2^256",
     "two wide exponents",
   ];
-  for (const [i, label] of joint.entries()) assert.equal(direct.hacl_public_edge(i), 1, label);
-  for (const [i, label] of fallback.entries())
+  let total = 0;
+  const max = (1n << 256n) - 1n;
+  const powers: readonly (readonly [bigint, bigint])[] = [
+    [0n, 0n],
+    [7n, 11n],
+    [7n, 11n],
+    [0n, 11n],
+    [7n, 0n],
+    [7n, 11n],
+    [0xffffffffn, 1n << 32n],
+    [1n << 255n, max],
+    [max, max - 188n],
+  ];
+  for (const [i, label] of joint.entries()) {
+    assert.equal(direct.hacl_public_edge(i), 1, label);
+    const calls = fields.counts();
+    assert.deepEqual(calls, expectedCalls(...item(powers, i)), label);
+    total += calls.reduce((a, b) => a + b, 0);
+  }
+  for (const [i, label] of fallback.entries()) {
     assert.equal(direct.hacl_public_edge(joint.length + i), 0, label);
-  for (let i = 0; i < 8; i++)
+    assert.deepEqual(fields.counts(), [0, 0, 0, 0, 0], label);
+  }
+  for (let i = 0; i < 8; i++) {
     assert.equal(
       direct.hacl_public_edge(joint.length + fallback.length + i),
       1,
       "public exponent word " + i,
     );
-  console.log("Verified 17 joint public products and seven full-width ordinary fallbacks.");
+    const calls = fields.counts();
+    const shift = BigInt(32 * i);
+    assert.deepEqual(calls, expectedCalls(0xffaa5500n << shift, 0xe4e4e4e4n << shift));
+    total += calls.reduce((a, b) => a + b, 0);
+  }
+  // Each thrown import leaves its disposable instance retired.
+  for (const [i, expected] of [
+    /field overlap/,
+    /field overlap/,
+    /field owner/,
+    /unreduced operand/,
+    /field width/,
+  ].entries()) {
+    const { api } = await startProbe();
+    assert(isPublicProbe(api));
+    assert.equal(api.hacl_public_edge(0), 1);
+    assert.throws(() => api.hacl_public_invalid(i), expected);
+  }
+  console.log(
+    `Verified ${total} public field calls over 17 joint products, seven fallbacks and five refused controls.`,
+  );
 }
 
 for (const [i, name] of byteCases.entries())
@@ -171,14 +234,14 @@ for (const [i, name] of byteCases.entries())
 for (let i = 0; i < 32; i++)
   assert.equal(direct.hacl_bytes_edge(byteCases.length + invalidBytes.length + i), 1, "byte " + i);
 for (const [i, name] of invalidBytes.entries()) {
-  const api = await startProbe();
+  const { api } = await startProbe();
   assert.throws(() => api.hacl_bytes_edge(byteCases.length + i), WebAssembly.RuntimeError, name);
 }
 
 for (const [i, name] of products.entries())
   assert.equal(direct.hacl_bytes_edge(productStart + i), 1, "product " + name);
 for (const [i, name] of invalidProducts.entries()) {
-  const api = await startProbe();
+  const { api } = await startProbe();
   assert.throws(
     () => api.hacl_bytes_edge(productStart + products.length + i),
     WebAssembly.RuntimeError,
@@ -187,7 +250,7 @@ for (const [i, name] of invalidProducts.entries()) {
 }
 
 for (const [i, name] of cases.entries()) {
-  const api = await startProbe();
+  const { api } = await startProbe();
   if (i === 0) {
     for (let j = 0; j < 128 + 8; j++) {
       const label = j < 128 ? "base word " + j : "exponent word " + (j - 128);

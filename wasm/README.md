@@ -835,11 +835,26 @@ The disposable encoding module exposes just the two test readers and their runti
 
 The [public product probe](test-hacl.c) compares 17 in-range inputs and
 seven ordinary Lean fallbacks against separate powers and reduction.
-Counting the final conversion from Montgomery form checks which path ran.
+The [disposable field probe](test-public-field.ts) checks every one of the five
+Montgomery operations against a separate JavaScript BigInt calculation. It checks
+the 128-word inputs and outputs are reduced, aligned, within linear memory and
+disjoint from each other and from the original context. It also checks the
+modulus, inverse limb and squared radix in that context. Five deliberate
+violations exercise these checks. The finite runs assume the C objects are live
+and the compiler and Wasm engine implement the observed calls correctly.
 The [allocation probe](test-hacl-alloc.ts) injects failures at each of the
 three context allocations for each of the two Wasm field APIs. Each trial
 starts a new reactor. Keep the [joint operation](../docs/shared-core.md#public-response-products-in-the-browser)
 confined to public proof responses.
+
+The [C adapter](benchmark-hacl.c) calls `to_field`, `one`, `sqr`, `mul` and
+`from_field` in the pinned [GenericField32 interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.GenericField32.fsti#L68-L107).
+Its [Montgomery contracts](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.MontArithmetic.fsti#L180-L344)
+supply the numerical assumptions in [Lean](../SafeVote/Profile/JointWords.lean).
+Each reactor retains one initialized context with its own modulus and squared
+radix. The table, accumulator and temporary limbs live on the C stack for one
+product. The source mapping relies on HACL* extraction and the pinned Wasm
+build preserving these contracts.
 
 Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compare the installed HACL* modules with temporary portable Lean builds. The [public](test-format2.ts) and [draft](test-draft.ts) suites run in Chromium and WebKit with both backends. Only the test harness receives the portable binaries over standard input. They never replace the files in `build/wasm/`. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts).
 

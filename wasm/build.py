@@ -514,7 +514,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         probe = work / "edges.wasm"
         schedule = []
         if kind == "format2":
-            schedule = ["-Wl,--export=hacl_public_edge,--wrap=Hacl_GenericField32_from_field"]
+            schedule = ["-Wl,--export=hacl_public_edge,--export=hacl_public_invalid"]
+            schedule += [f"-Wl,--wrap=Hacl_GenericField32_{name}"
+                         for name in ("field_init", "to_field", "one", "mul", "sqr", "from_field")]
         if kind == "draft":
             # Interpose only at this disposable link, using the same compiled
             # scalar objects as the draft. Never export a probe from a worker.

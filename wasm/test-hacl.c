@@ -22,16 +22,7 @@ extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_ob
 extern lean_object *__wrap_lp_safevote_SafeVote_Profile_PublicProof_publicProduct(
     lean_object *, lean_object *, lean_object *, lean_object *);
 
-/* Only the disposable format2 probe interposes on this conversion. Numerical
-   agreement alone would also pass if every call took the ordinary fallback. */
-static unsigned public_conversions;
-extern void __real_Hacl_GenericField32_from_field(
-    Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 *, uint32_t *, uint32_t *);
-void __wrap_Hacl_GenericField32_from_field(
-    Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 *ctx, uint32_t *x, uint32_t *out) {
-    public_conversions++;
-    __real_Hacl_GenericField32_from_field(ctx, x, out);
-}
+#include "test-public-field.h"
 
 int hacl_public_edge(unsigned i) {
     lean_object *p = lp_safevote_SafeVote_Profile_p;
