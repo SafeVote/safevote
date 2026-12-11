@@ -179,6 +179,31 @@ The workload isolates mapping in local V8. Use the [private device
 page](../wasm/README.md#time-a-private-test-ballot-on-a-phone) to measure
 a complete ballot on a phone.
 
+### Reusing a zero-filled name key
+
+[ChoiceName.prepare](../SafeVote/Format2/ChoiceName.lean) now sets the length
+in a private copy of a 65-byte zero template and copies in the name. Lean
+proves the resulting bytes equal the previous concatenation at `429aab6`.
+This saves work on sparse selections. The copy still depends on name length.
+
+On 11 December 2026 the same driver ran on a shared M5 Max Mac with Lean
+4.36.0 and Node 24.24.0. Each block used four fresh processes, old, new,
+new, old or the reverse. For each version we took the median of the four
+reported medians across both orders and both processes. The table gives
+the change in time per call across four native blocks and one Wasm block.
+
+| Options × selections | Native | Wasm in V8 |
+| --- | ---: | ---: |
+| 12 × 3 | −71% to −66% | −57% |
+| 64 × 8 | −69% to −59% | −41% |
+| 1,024 × 1 | −51% to −39% | −45% |
+| 1,024 × 512 | −17% to +10% | −0.6% |
+| 1,024 × 1,024 | +1% to +49% | −2% |
+
+Full selection took longer in every native block. In the two closest
+repeats it rose from 2.37 to 2.55 ms. These measurements cover mapping
+alone. Shared machine load varied, particularly on the dense rows.
+
 ### How much does the identifier alphabet matter?
 
 Run `make signed-ballot-test drivers=BenchmarkToken` to time the full Lean

@@ -17,13 +17,22 @@ private theorem bound (t : Cbor.Token) : t.val.toUTF8.size ≤ 64 := by
   simp only [Cbor.isToken, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.1.2
 
+-- Updating the shared template makes a private copy. The token fits
+-- in the remaining 64 bytes, so copying it never needs to grow the key.
+private def blank : ByteArray := ByteArray.mk (Array.replicate 65 0)
+
 private def encode (b : ByteArray) : ByteArray :=
-  ByteArray.mk #[b.size.toUInt8] ++ b ++ ByteArray.mk (Array.replicate (64 - b.size) 0)
+  b.copySlice 0 (blank.set 0 b.size.toUInt8 (by decide)) 1 b.size
+
+private theorem encode_eq (b : ByteArray) :
+    encode b = ByteArray.mk #[b.size.toUInt8] ++ b ++ ByteArray.mk (Array.replicate (64 - b.size) 0) := by
+  apply ByteArray.ext
+  simp [encode, blank, ByteArray.copySlice, Array.extract_set, Nat.add_comm 1, ← ByteArray.size_data]
 
 def prepare (t : Cbor.Token) : Key :=
   ⟨encode t.val.toUTF8, by
     have h := bound t
-    rw [encode, ByteArray.size_append, ByteArray.size_append]
+    rw [encode_eq, ByteArray.size_append, ByteArray.size_append]
     change 1 + t.val.toUTF8.size + (Array.replicate (64 - t.val.toUTF8.size) (0 : UInt8)).size = 65
     rw [Array.size_replicate]
     omega⟩
@@ -31,7 +40,7 @@ def prepare (t : Cbor.Token) : Key :=
 private theorem injective {a b : ByteArray} (ha : a.size ≤ 64) (hb : b.size ≤ 64)
     (h : encode a = encode b) : a = b := by
   have same := congrArg (fun v => v.data.toList) h
-  simp [encode] at same
+  simp [encode_eq] at same
   have len := congrArg UInt8.toNat same.1
   simp only [UInt8.toNat_ofNat'] at len
   have eq : a.size = b.size := by omega

@@ -1,6 +1,6 @@
 import SafeVote.Format2.PrivateDraft
 
-/-! # Byte ranges and review slices at the private Wasm boundary
+/-! # Byte ranges and reply routing at the private Wasm boundary
 
 This models the range predicate in `wasm/draft.c` and the byte layout in
 `wasm/draft-worker.ts`. It assumes stable memory containing the stated
@@ -121,5 +121,187 @@ theorem review_exact {pin code handle : Digest} {x : AdmissionWire.Input}
     by rw [ByteArray.size_append, width, stored.1]; omega, tag⟩,
     tracker, ByteArray.extract_append_eq_right width.symm ByteArray.size_append,
     stored.2.1, stored.1]
+
+end SafeVote.Format2.DraftMemory
+
+/-! ## Routing the bytes returned by `PrivateDraft.finish`
+
+Assume the reactor admitted the call and the active worker receives the
+Lean reply intact. Model the worker's cursor as the unconsumed suffix. A missing word,
+out-of-bounds frame or unrecognized reply gives `none`, representing
+a transport error. There is no assumption that every Lean success fits
+the worker's separate limits. -/
+
+namespace SafeVote.Format2.DraftMemory
+open Profile
+
+private def skipFrame (cap : Nat) (next : Bytes → Bool) (b : Bytes) : Bool :=
+  let n := num (b.extract 0 4)
+  if 4 ≤ b.size ∧ 0 < n ∧ n ≤ cap ∧ n ≤ b.size - 4 then
+    next (b.extract (4 + n) b.size)
+  else false
+
+private def skipParts : Nat → Bytes → Bool
+  | 0, rest => rest.size == 0
+  | n+1, rest => skipFrame BallotPart.maxBytes (skipParts n) rest
+
+private def counted (b : Bytes) : Bool :=
+  let n := num (b.extract 0 4)
+  if 4 ≤ b.size ∧ 0 < n ∧ n ≤ 256 then skipParts n (b.extract 4 b.size) else false
+
+/-- ASCII grammar of the refusal code, after the seven-byte prefix. -/
+def codeFormat (code : Bytes) : Bool :=
+  let lower := fun (b : UInt8) => 97 ≤ b && b ≤ 122
+  match code.toList with
+  | [] => false
+  | b :: rest => lower b && rest.all fun x =>
+    lower x || (48 ≤ x && x ≤ 57) || x == 46 || x == 45
+
+/-- `SVB1` and `refuse ` have disjoint prefixes. The worker returns the
+    original submission or the ASCII reason alone, never an extracted frame. -/
+def finishRoute (b : Bytes) : Option (Except Bytes Bytes) :=
+  if b.extract 0 4 = "SVB1".toUTF8 then
+    let body := skipFrame headerLimit (skipFrame headerLimit (skipFrame headerLimit counted))
+    if b.size ≤ 16 * 1024 * 1024 ∧ body (b.extract 4 b.size) then some (.ok b) else none
+  else
+    let code := b.extract 7 b.size
+    if b.size ≤ 135 ∧ b.extract 0 7 = "refuse ".toUTF8 ∧ codeFormat code then
+      some (.error code)
+    else none
+
+private def frame (b : Bytes) := fixed 4 b.size ++ b
+
+private theorem skip_frame (cap : Nat) (next : Bytes → Bool) (b tail : Bytes)
+    (small : (frame b ++ tail).size ≤ 16 * 1024 * 1024) :
+    skipFrame cap next (frame b ++ tail) = true ↔
+      (0 < b.size ∧ b.size ≤ cap) ∧ next tail = true := by
+  have width : (frame b).size = 4 + b.size := by rw [frame, ByteArray.size_append, fixed_size]
+  rw [ByteArray.size_append, width] at small
+  have word : (frame b ++ tail).extract 0 4 = fixed 4 b.size := by
+    rw [frame, ByteArray.append_assoc, ByteArray.extract_append_eq_left (fixed_size ..).symm]
+  unfold skipFrame
+  rw [word, num_fixed (by omega : b.size < 256 ^ 4)]
+  dsimp only
+  rw [ByteArray.extract_append_eq_right width.symm ByteArray.size_append]
+  split
+  · exact ⟨fun h => ⟨by omega, h⟩, And.right⟩
+  · rename_i bad
+    rw [ByteArray.size_append, width] at bad
+    exact iff_of_false (by decide) fun h => by omega
+
+private theorem tail_bound {b tail : Bytes} (ok : (b ++ tail).size ≤ 16 * 1024 * 1024) :
+    tail.size ≤ 16 * 1024 * 1024 := by
+  rw [ByteArray.size_append] at ok
+  omega
+
+private def frames (parts : List Bytes) :=
+  parts.foldr (fun b rest => frame b ++ rest) ByteArray.empty
+
+private theorem append_frames (parts : List Bytes) (acc : Bytes) :
+    parts.foldl (fun out part => out ++ frame part) acc = acc ++ frames parts := by
+  induction parts generalizing acc with
+  | nil => simp [frames]
+  | cons b rest ih => rw [List.foldl_cons, ih, ByteArray.append_assoc]; rfl
+
+private theorem counted_frames (parts : List Bytes)
+    (small : (fixed 4 parts.length ++ frames parts).size ≤ 16 * 1024 * 1024) :
+    counted (fixed 4 parts.length ++ frames parts) = true ↔
+      (0 < parts.length ∧ parts.length ≤ 256) ∧
+      ∀ b ∈ parts, 0 < b.size ∧ b.size ≤ BallotPart.maxBytes := by
+  have len : parts.length ≤ (frames parts).size := by
+    clear small
+    induction parts with
+    | nil => exact Nat.zero_le _
+    | cons b rest ih =>
+      change rest.length + 1 ≤ (fixed 4 b.size ++ b ++ frames rest).size
+      rw [ByteArray.size_append, ByteArray.size_append, fixed_size]
+      omega
+  have fit := tail_bound small
+  unfold counted
+  rw [ByteArray.extract_append_eq_left (fixed_size ..).symm, num_fixed (by omega)]
+  dsimp only
+  rw [ByteArray.extract_append_eq_right (fixed_size ..).symm ByteArray.size_append]
+  split
+  · rename_i limits
+    rw [and_iff_right (show 0 < parts.length ∧ parts.length ≤ 256 by omega)]
+    clear len small limits
+    induction parts with
+    | nil => simp [skipParts, frames]
+    | cons b rest ih =>
+      change (frame b ++ frames rest).size ≤ _ at fit
+      change skipFrame _ (skipParts rest.length) (frame b ++ frames rest) = true ↔ _
+      rw [skip_frame _ _ _ _ fit, List.forall_mem_cons]
+      exact and_congr Iff.rfl (ih (tail_bound fit))
+  · rename_i bad
+    rw [ByteArray.size_append, fixed_size] at bad
+    exact iff_of_false (by decide) fun h => by omega
+
+variable {token : DraftSession.Token} {definition election evidence signature : Bytes}
+    {w : Void IO.RealWorld}
+
+/-- Browser limits on the actual fields of a completed ballot. -/
+def Fits (d : DraftSession.Completed) : Prop :=
+  (PrivateDraft.submission d).size ≤ 16 * 1024 * 1024 ∧
+  (0 < (LogEntry.codec.encode d.entry).size ∧ (LogEntry.codec.encode d.entry).size ≤ headerLimit) ∧
+  (0 < d.body.header.size ∧ d.body.header.size ≤ headerLimit) ∧
+  (0 < d.body.credential.size ∧ d.body.credential.size ≤ headerLimit) ∧
+  (0 < d.body.parts.length ∧ d.body.parts.length ≤ 256) ∧
+  ∀ b ∈ d.body.parts, 0 < b.size ∧ b.size ≤ BallotPart.maxBytes
+
+open scoped Classical in
+/-- On Lean success the worker returns exactly the assembled submission
+    if all its limits hold, and reports a transport error otherwise. -/
+theorem finish_success {d : DraftSession.Completed}
+    (ok : (DraftSession.finishFrom token definition election evidence signature w).val = .ok d) :
+    finishRoute (PrivateDraft.finish token definition election evidence signature w).val =
+      if Fits d then some (.ok (PrivateDraft.submission d)) else none := by
+  rw [PrivateDraft.finish_response]
+  dsimp only
+  rw [ok]
+  change finishRoute (PrivateDraft.submission d) = _
+  let rest := frame (LogEntry.codec.encode d.entry) ++ (frame d.body.header ++
+    (frame d.body.credential ++ (fixed 4 d.body.parts.length ++ frames d.body.parts)))
+  have layout : PrivateDraft.submission d = "SVB1".toUTF8 ++ rest := by
+    change d.body.parts.foldl (fun out part => out ++ frame part)
+      ("SVB1".toUTF8 ++ frame (LogEntry.codec.encode d.entry) ++ frame d.body.header ++
+        frame d.body.credential ++ fixed 4 d.body.parts.length) = _
+    rw [append_frames]
+    simp only [ByteArray.append_assoc, rest]
+  have magic : 4 = "SVB1".toUTF8.size := by decide
+  unfold finishRoute Fits
+  rw [layout, ite_eq_left (ByteArray.extract_append_eq_left magic)]
+  dsimp only
+  rw [ByteArray.extract_append_eq_right magic ByteArray.size_append]
+  by_cases total : ("SVB1".toUTF8 ++ rest).size ≤ 16 * 1024 * 1024
+  · have h := tail_bound total
+    unfold rest at h ⊢
+    simp only [skip_frame _ _ _ _ h, skip_frame _ _ _ _ (tail_bound h),
+      skip_frame _ _ _ _ (tail_bound (tail_bound h)),
+      counted_frames _ (tail_bound (tail_bound (tail_bound h)))]
+    congr 1
+  · simp only [total, false_and, ↓reduceIte]
+
+/-- A refusal can never be routed to a submission. The worker returns
+    exactly the reason for a valid code of 1–128 ASCII bytes. -/
+theorem finish_refused {reason : String}
+    (bad : (DraftSession.finishFrom token definition election evidence signature w).val = .error reason) :
+    finishRoute (PrivateDraft.finish token definition election evidence signature w).val =
+      if reason.toUTF8.size ≤ 128 ∧ codeFormat reason.toUTF8 then
+        some (.error reason.toUTF8) else none := by
+  rw [PrivateDraft.finish_response]
+  dsimp only
+  rw [bad]
+  change finishRoute ("refuse ".toUTF8 ++ reason.toUTF8) = _
+  have disjoint : ("refuse ".toUTF8 ++ reason.toUTF8).extract 0 4 ≠ "SVB1".toUTF8 := by
+    rw [show "refuse ".toUTF8 = "refu".toUTF8 ++ "se ".toUTF8 by decide,
+      ByteArray.append_assoc, ByteArray.extract_append_eq_left (by decide : 4 = "refu".toUTF8.size)]
+    decide
+  have tag : 7 = "refuse ".toUTF8.size := by decide
+  unfold finishRoute
+  rw [ite_eq_right disjoint]
+  dsimp only
+  rw [ByteArray.extract_append_eq_left tag, ByteArray.extract_append_eq_right tag ByteArray.size_append,
+    ByteArray.size_append, ← tag]
+  simp only [true_and, eq_self, show 7 + reason.toUTF8.size ≤ 135 ↔ reason.toUTF8.size ≤ 128 by omega]
 
 end SafeVote.Format2.DraftMemory

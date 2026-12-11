@@ -149,7 +149,7 @@ The original plaintext tally starts with an externally supplied manifest and a b
 
 The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axiom check](../scripts/check-axioms.lean). That check walks everything each SafeVote declaration depends on and fails unless it rests only on `propext`, `Classical.choice` and `Quot.sound`, the three axioms of Lean's own library. A new `axiom`, a `sorry` or a `native_decide` anywhere beneath a SafeVote declaration stops the build. The [library entry point](../SafeVote.lean) imports the Format 2 checks, private reconciliation, research models and SHA-256 library. Fresh mode replays this dependency graph in an empty kernel environment. Keep new proof modules reachable from that entry point. The pinned Lean 4.36.0 checker's per-module mode intermittently exited with signal 11 during import on macOS arm64. Fresh replay succeeded for both `SafeVote.Reconcile` and the complete library. The cause of the import crash remains undetermined.
 
-The [independent replay](independent-kernel.md) covers all 3,120 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 93 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 3,122 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 95 named roots, including the HMAC refinement, generator equation and conditional tally results. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -687,7 +687,7 @@ preflight and nonzero draws. With those conditions met, `select_stores`
 identifies the exact `SVP1` prefix, tracker, signing bytes and token in the
 result. `finish_response` maps the completion result to submission bytes
 or the corresponding refusal. These results end at Lean’s return value.
-[DraftMemory](../SafeVote/Format2/DraftMemory.lean) models two further
+[DraftMemory](../SafeVote/Format2/DraftMemory.lean) models the next
 steps at the [Wasm boundary](../wasm/draft.c). Under the reactor’s 4,096-page
 limit, `valid_iff` proves the 32-bit subtraction check accepts exactly
 a nonzero address inside memory whose field ends at or before the limit.
@@ -699,8 +699,17 @@ For a successful preparation and its stored review, `review_exact`
 proves that the [worker’s](../wasm/draft-worker.ts) modeled size and
 magic checks accept the Lean reply. Its two slices recover the tracker
 and signing input of that same draft. The size bound follows from ballot
-preparation. Allocation, the compiled copy, transport, erasure and screen
-output still depend on the host.
+preparation.
+
+For an active worker that receives the complete Lean reply, `finish_success`
+proves the modeled parser returns the original `SVB1` submission exactly
+when it fits the worker’s limits. The parser consumes the three nonempty
+header frames, the declared 1–256 nonempty parts and every byte through
+the end. The whole packet must fit in 16 MiB. `finish_refused` shows that
+a Lean refusal yields its original ASCII reason if the code meets the
+worker’s grammar and 128-byte limit. Other replies in these two cases
+produce a transport error. Allocation, the compiled copy, transport,
+erasure and screen output still depend on the host.
 
 `select_order` covers every input to the interactive Lean entry point.
 The first failing stage decides the refusal. Lean checks choice size,
