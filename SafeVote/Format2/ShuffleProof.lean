@@ -1,6 +1,7 @@
 import SafeVote.Format2.BallotHeader
 import SafeVote.Cbor.Nodes
 import SafeVote.Profile.PublicProof
+import SafeVote.Profile.Checked
 
 /-! Canonical nine-field Terelius–Wikström proof for the integer test profile.
     The caller supplies the number of rows and the number of ciphertexts per row. -/
@@ -88,5 +89,40 @@ structure Valid (n w : Nat) (b : Body) : Prop where
   points : ∀ xs ∈ [b.permutation,b.chain], ∀ x ∈ xs, x.size = 512 ∧ member (num x) = true
   scalars : ∀ xs ∈ [[b.challenge,b.sum,b.product,b.weighted],b.columns,b.links,b.permuted],
     ∀ x ∈ xs, x.size = 32 ∧ num x < q
+
+private theorem all_cells {width : Nat} (vs : List (List (Cell width))) (test : Bytes → Bool)
+    (ok : vs.all (fun xs => xs.all (fun b => test b.val)) = true) :
+    ∀ xs ∈ vs.map (List.map Subtype.val), ∀ x ∈ xs, x.size = width ∧ test x = true := by
+  rintro _ member _ present
+  obtain ⟨group,inGroup,rfl⟩ := List.mem_map.mp member
+  obtain ⟨field,atField,rfl⟩ := List.mem_map.mp present
+  exact ⟨field.property,List.all_eq_true.mp (List.all_eq_true.mp ok group inGroup) field atField⟩
+
+/-- Accepted bytes re-encode identically and satisfy the exact dimensions,
+    scalar and subgroup checks required by transcript reconstruction. -/
+theorem read_ok {n w : Nat} {raw : Bytes} {b : Body} (ok : read n w raw = .ok b) :
+    raw = encode b ∧ raw.size ≤ headerLimit ∧ Valid n w b := by
+  unfold read at ok
+  obtain ⟨_,size,ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_,dimensions,ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨s,decoded,ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_,scalars,ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_,points,ok⟩ := Checked.bind_ok.mp ok
+  obtain rfl := Checked.pure_ok.mp ok
+  have wire : (codec n w).decode ⟨2,headerLimit⟩ raw = .ok s := by
+    cases h : (codec n w).decode ⟨2,headerLimit⟩ raw <;> simp_all [Except.mapError]
+  have sizes {k width : Nat} (xs : Cells k width) : (cells xs).length = k := by
+    simpa only [cells,List.length_map] using Nat.le_antisymm xs.property.2 xs.property.1
+  have pos := Checked.require_ok.mp dimensions
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at pos
+  refine ⟨((codec n w).encode_of_decode wire).trans (canonical s),
+    of_decide_eq_true (Checked.require_ok.mp size),
+    ⟨pos.1, ⟨sizes _,sizes _,sizes _,sizes _,sizes _⟩, ?_, ?_⟩⟩
+  · have p := all_cells [s.permutation.val,s.chain.val] (fun x => PublicProof.publicMember (num x))
+      (Checked.require_ok.mp points)
+    simpa only [PublicProof.publicMember,unpack,cells,List.map_cons,List.map_nil] using p
+  · have sc := all_cells (scalarLists s) (fun x => decide (num x < q)) (Checked.require_ok.mp scalars)
+    simpa only [scalarLists,unpack,cells,List.map_cons,List.map_nil,decide_eq_true_eq] using sc
 
 end SafeVote.Format2.ShuffleProof
