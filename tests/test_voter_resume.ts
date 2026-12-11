@@ -17,10 +17,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
-import { readVault } from "../remote/format2/device-vault.ts";
+import { consumeVault, readVault } from "../remote/format2/device-vault.ts";
 import { freshTestProposal } from "../remote/format2/enrollment.ts";
 import { beginEnrollment } from "../remote/format2/enrollment-proof.ts";
 import type { Recording } from "../remote/format2/recording.ts";
@@ -48,7 +49,8 @@ async function pendingDialog(prompt: Prompt, action: "stop" | "check") {
   await prompt("Choose check, retry or stop", action);
 }
 
-async function exercise(lostReply: boolean) {
+async function exercise(scenario: "resume" | "lost-reply" | "spent-before-save") {
+  const lostReply = scenario === "lost-reply";
   const root = mkdtempSync(join(tmpdir(), "sv-voter-resume-"));
   const folder = join(root, "holder");
   const unlock = join(root, "unlock");
@@ -59,12 +61,30 @@ async function exercise(lostReply: boolean) {
   const refusal =
     "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover.\n";
 
+  const empty =
+    "There is no saved ballot to resend. Check for receipt.json. If you stopped before approving and saved your key, use --resume. If you approved a ballot and have no receipt, keep your files private and contact the organizer. Do not restore an older copy or sign again.\n";
+  const unavailable =
+    "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.\n";
+
   async function terminal<T>(
     mode: "--keep" | "--resume" | "--recover",
     run: (prompt: Prompt) => Promise<T>,
-    refused = false,
+    expectedError = "",
   ) {
-    const child = spawn(process.execPath, [script, mode, folder], {
+    // No key process or draft worker may run during keyless recovery.
+    const guard =
+      mode === "--recover"
+        ? [
+            "--import",
+            "data:text/javascript," +
+              encodeURIComponent(`
+      import { subscribe } from "node:diagnostics_channel";
+      for (const channel of ["child_process", "worker_threads"])
+        subscribe(channel, () => process.exit(91));
+    `),
+          ]
+        : [];
+    const child = spawn(process.execPath, [...guard, script, mode, folder], {
       cwd: root,
       timeout: 120000,
       killSignal: "SIGKILL",
@@ -86,9 +106,9 @@ async function exercise(lostReply: boolean) {
     }
     try {
       const result = await run(prompt);
-      assert.equal(await done, refused ? 1 : 0);
+      assert.equal(await done, expectedError ? 1 : 0);
       assert((await lines.next()).done, "unexpected terminal output");
-      assert(errors === (refused ? refusal : ""), "unexpected terminal error");
+      assert(errors === expectedError, "unexpected terminal error");
       return result;
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
@@ -182,7 +202,7 @@ async function exercise(lostReply: boolean) {
   }
   async function refuse(run: (prompt: Prompt) => Promise<void>) {
     const before = snapshot();
-    await terminal("--resume", run, true);
+    await terminal("--resume", run, refusal);
     assert(isDeepStrictEqual(snapshot(), before), "refusal changed retained files");
   }
   async function readRetry() {
@@ -206,7 +226,7 @@ async function exercise(lostReply: boolean) {
     ]);
     assert.deepEqual(readdirSync(unlock), [unlockName]);
     assert((await readRetry()) === undefined);
-    if (!lostReply) {
+    if (scenario === "resume") {
       await refuse((p) => resume(p, refreshed));
       await refuse((p) => resume(p, assignment, unlock, code(refreshed)));
       await refuse((p) => resume(p, assignment, wrong));
@@ -256,6 +276,54 @@ async function exercise(lostReply: boolean) {
     });
     try {
       const receipt = join(folder, "receipt.json");
+      async function recoveryError(expected: string) {
+        const before = snapshot();
+        const count = calls.length;
+        const moved = join(root, "offline");
+        renameSync(unlock, moved);
+        try {
+          await terminal(
+            "--recover",
+            async (prompt) => {
+              await prompt("Private assignment file", assignment);
+              await prompt("Assignment code", code(assignment));
+              await prompt("Voter site", site.origin);
+            },
+            expected,
+          );
+          assert(!existsSync(unlock));
+        } finally {
+          renameSync(moved, unlock);
+        }
+        assert.equal(calls.length, count);
+        assert(isDeepStrictEqual(snapshot(), before), "recovery changed retained files");
+      }
+      if (scenario === "spent-before-save") {
+        // Model the gap after the vault commit and before a signed packet
+        // reaches retry.sqlite. A restart cannot infer whether signing ran.
+        consumeVault(folder, readVault(folder));
+        await refuse(resume);
+        await recoveryError(empty);
+        assert.throws(() => readVault(folder), /device-vault-spent/);
+        assert((await readRetry()) === undefined);
+        assert(!existsSync(receipt));
+
+        // A populated but unauthentic slot must never produce empty guidance.
+        const db = new DatabaseSync(join(folder, "retry.sqlite"));
+        try {
+          db.exec("UPDATE retry SET pending=zeroblob(512) WHERE id=1");
+        } finally {
+          db.close();
+        }
+        await assert.rejects(readRetry(), /retry-unavailable/);
+        await recoveryError(unavailable);
+        assert.deepEqual(calls, []);
+        assert((await store.head()).history.equals(initial.history));
+        return;
+      }
+      // An unused key has the same empty slot. Recovery cannot tell the two
+      // cases apart, and must leave the unused key available for --resume.
+      if (scenario === "resume") await recoveryError(empty);
       await terminal("--resume", async (prompt) => {
         await resume(prompt);
         await prompt("Voter site", site.origin);
@@ -317,6 +385,8 @@ async function exercise(lostReply: boolean) {
       // stop this same voter before another site prompt.
       assert((await readRetry()) === undefined);
       await refuse(resume);
+      // Once a receipt is durable, an empty recovery must preserve it too.
+      if (lostReply) await recoveryError(empty);
     } finally {
       await site.close();
       store.close();
@@ -326,8 +396,9 @@ async function exercise(lostReply: boolean) {
   }
 }
 
-await exercise(false);
-await exercise(true);
+await exercise("spent-before-save");
+await exercise("resume");
+await exercise("lost-reply");
 console.log(
   "Retained voter resumed, recovered a lost reply without the unlock folder and refused reuse.",
 );

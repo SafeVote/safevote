@@ -221,7 +221,7 @@ function run(
     await setImmediate();
     assert.equal(state()?.phase, "retry");
   }
-  return { start, approve, recover, actions, events, gate, state, pending: () => pending };
+  return { start, approve, recover, actions, ports, events, gate, state, pending: () => pending };
 }
 
 const success = [
@@ -277,6 +277,38 @@ for (const failure of ["head", "signature", "rollback", "closed", "pause"] as co
   } else assert.equal(test.state()?.phase, "error");
   assert.equal(test.events.filter((e) => e === "sign").length, failure === "signature" ? 1 : 0);
   assert(!test.events.some((e) => ["cast", "save", "clear", "read-again"].includes(e)));
+}
+// Only a successful read of the original assignment's empty slot can report
+// that nothing is available to recover. No key or service participates.
+for (const outcome of ["empty", "unreadable", "mismatch"] as const) {
+  const test = run();
+  test.ports.holder.sign = undefined;
+  const assignment = await test.ports.open(file, digest);
+  test.ports.open = async () => {
+    if (outcome === "mismatch") throw Error("assignment-mismatch");
+    return assignment;
+  };
+  if (outcome === "unreadable")
+    assignment.retry.read = async () => {
+      throw Error("retry-unavailable");
+    };
+  const initial = test.state();
+  test.actions.open(file, digest);
+  await setImmediate();
+  assert.deepEqual(test.state(), {
+    ...initial,
+    phase: outcome === "mismatch" ? "mismatch" : "error",
+    ...(outcome === "empty" && { emptyRecovery: true }),
+  });
+  test.actions.retry();
+  test.actions.checkRecording();
+  test.actions.prepare();
+  test.actions.receipt();
+  await setImmediate();
+  assert.deepEqual(test.events, outcome === "mismatch" ? [] : ["close"]);
+  assert.equal(test.actions.admission(), undefined);
+  test.actions.reset();
+  assert.deepEqual(test.state(), initial);
 }
 // Reopen the interrupted vote without a key. A local file may corroborate
 // or contradict the service, but cannot authorize a receipt or a new cast.

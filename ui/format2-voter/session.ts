@@ -31,6 +31,7 @@ export interface State {
   tracker: string;
   requestDigest: string;
   outsideWindow?: true;
+  emptyRecovery?: true;
   conflict?: "seen" | "changed" | "displaced";
   comparison?:
     | "unavailable"
@@ -467,7 +468,14 @@ export function voterSession(
           set({ ...initial, phase: "retry" });
           return;
         }
-        check(!ports.holder || ports.holder.sign);
+        if (ports.holder && !ports.holder.sign) {
+          // A successful empty read tells us only that there is no packet
+          // to recover. It says nothing about key use or a past receipt.
+          check(saved === undefined);
+          discard();
+          set({ ...initial, phase: "error", emptyRecovery: true });
+          return;
+        }
         await display(epoch, assignment, revision, await readBeforeSigning(epoch, pins), reissued);
       });
     },

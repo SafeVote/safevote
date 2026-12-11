@@ -82,6 +82,8 @@ async function moduleBytes(name: "draft" | "format2") {
   );
 }
 
+export class EmptyRecoveryError extends Error {}
+
 export async function runHolderVote(options: Options): Promise<void> {
   const { signal, device, file, expected, folder, origin, prompt, show } = options;
   const service = holderTransport(origin, signal);
@@ -192,6 +194,7 @@ export async function runHolderVote(options: Options): Promise<void> {
         case "review":
         case "sign":
         case "start":
+          if (state.emptyRecovery) throw new EmptyRecoveryError();
           throw Error("holder-unavailable");
       }
     }

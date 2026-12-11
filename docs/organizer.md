@@ -158,7 +158,7 @@ node scripts/dev/voter-device.ts --resume "$VOTER_DIR"
 
 Enter the original **Private assignment file**, its **Assignment code**, the **Unlock folder** path and the **Voter site** address, in that order. The terminal checks the assignment against your key and asks you to choose and review your answer again. It does not restore a draft.
 
-**If you already typed `cast` and the terminal stopped**, try [recovering the saved ballot](#recover-a-saved-terminal-ballot) first. The signer marks its one use spent before producing the signature. A crash between that step and saving the signed ballot can leave neither a usable key nor a ballot to resend. If recovery finds no saved ballot and the key cannot resume, keep the files and contact the organizer. Never restore an older copy to try again.
+**If you typed `cast` and the terminal stopped**, use [`--recover`](#recover-a-saved-terminal-ballot). The signer spends its one use before producing the signature. If the terminal stops before saving the signed ballot, the key can be spent even though there’s nothing to resend.
 
 #### Recover a saved terminal ballot
 
@@ -181,7 +181,13 @@ node scripts/dev/voter-device.ts --recover "$VOTER_DIR"
 
 Enter the original assignment file, its code and the voter site address. **Recovery never opens a signing key or asks for the unlock folder.** It can check the record or resend the exact saved ballot. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
 
-If you used the ordinary command and quit before saving a ballot, start a new rehearsal. The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
+**If recovery finds no saved ballot to resend**, check the original voter folder. An empty retry slot alone cannot tell you whether the ballot was recorded.
+
+- **You have `receipt.json`.** The terminal saves a verified receipt before clearing the saved ballot. Keep the file and [check it against the final record](../ui/receipt/README.md#check-your-receipt) to see whether your ballot counted.
+- **There’s no receipt and you may have typed `cast`.** Keep your files private and contact the organizer. Don’t restore an older copy or sign again. A restored copy can make a spent key look unused.
+- **You stopped before approving.** If you saw **Signing key saved**, use [`--resume`](#resume-before-signing). If you used the ordinary command, the key is gone and you’ll need a new rehearsal.
+
+The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
 
 ### Withdraw organizer access
 

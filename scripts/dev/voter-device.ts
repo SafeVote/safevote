@@ -14,7 +14,7 @@ import { readOriginalAssignmentInput } from "../../ui/format2-voter/assignment.t
 import { answerEnrollment, enrollmentKey } from "./enrollment-files.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
 import { resumeHolderKey, retainHolderKey } from "./holder-key.ts";
-import { runHolderVote } from "./holder-vote.ts";
+import { EmptyRecoveryError, runHolderVote } from "./holder-vote.ts";
 
 type Mode = "temporary" | "--keep" | "--resume" | "--recover";
 type Prompt = (question: string) => Promise<string>;
@@ -226,11 +226,18 @@ if (
     await terminal(resolve(folder), mode);
   } catch (error) {
     if (error !== quit) {
-      console.error(
-        mode === "--resume"
-          ? "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover."
-          : "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.",
-      );
+      if (mode === "--recover" && error instanceof EmptyRecoveryError)
+        console.error(
+          "There is no saved ballot to resend. Check for receipt.json. If you stopped before approving and saved your key, use --resume. If you approved a ballot and have no receipt, keep your files private and contact the organizer. Do not restore an older copy or sign again.",
+        );
+      else if (mode === "--resume")
+        console.error(
+          "Could not resume. Check the original assignment, private folder and unlock folder. If you already signed, use --recover.",
+        );
+      else
+        console.error(
+          "Could not finish. Check the private folder, assignment and voter site. Keep the folder for --recover if a ballot may have been sent.",
+        );
       process.exitCode = 1;
     }
   }
