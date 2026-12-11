@@ -26,7 +26,7 @@ Run the checks for the kind of change you made. The table in the [developer guid
 
 - Add a test with every behavior change. For a verification rule, add a negative case that must be rejected.
 - Implement voting rules once in Lean. Keep TypeScript focused on host integration. Run `make wasm-test` for the [browser core](wasm/README.md). Use `make format2-recording-test` to check fresh Format 2 ballots and totals in native Lean and browser Wasm. Run `make fuzz` to compare edited Format 2 tallies across native Lean and Wasm and check receipt outcomes. For changes to ballot selection or counting, run the [fresh elections](tests/fuzz/README.md#fresh-elections) too. Retain independent known answers.
-- The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check. `make spec` must pass, and `make spec-test` after a change to the local intake. Run `make reference-spec-test` for the historical Format 1 intake.
+- The [protocol models](specs/README.md) transcribe the checks of intake, retention, witnessing and writer handoff. Change the model in the same commit as the check and run `make spec`. For a change to recording, run `make spec-test` on SQLite and `make hosted-format2-test` on disposable PostgreSQL. Both exercise the [race between two valid submissions for the same revision](specs/mbt/revision-rival-runner.ts).
 - Keep the Format 1 counterexample in [tests/test_box.ts](tests/test_box.ts) in which both verifiers reject a valid decryption of the wrong set of ballots.
 
 ## Lean

@@ -1,5 +1,6 @@
 // Regenerate the synthetic signed views from the repository root after make build:
 // node tests/generate-views.ts > build/views.txt
+// --revision-rivals also emits the common checkpoint before the two revision-2 ballots.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
@@ -53,6 +54,7 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const revisionRivals = options.length === 1 && options[0] === "--revision-rivals";
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
 const restored = options.length === 1 && options[0] === "--restored-amended-tally";
@@ -101,8 +103,8 @@ const closed =
   externalKeys || districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
 assert(
-  options.length === 0 || witnessedOpening || multi || amendments || scale > 0,
-  "expected --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  options.length === 0 || revisionRivals || witnessedOpening || multi || amendments || scale > 0,
+  "expected --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -1790,5 +1792,6 @@ if (extra) {
     item(parts, 2),
   ];
   assert.equal(fields.length, 35);
+  if (revisionRivals) fields.push(note([...before, change.entry]));
 }
 for (const field of fields) console.log(Buffer.from(field).toString("base64"));

@@ -4,7 +4,7 @@ Read [MASTER_PLAN.md](MASTER_PLAN.md) for the mission, current milestone and acc
 
 The [Format 2 specification](docs/spec/README.md) governs the `make dev` rehearsal. The default `safevote` executable, all voter and organizer pages and all [five public clients](docs/clients.md) use Format 2. Swift, Kotlin, Rust and Python call the native C interface. Node TypeScript calls the local `safevote` executable. Browsers run Lean through WebAssembly.
 
-The old `sv-box-1` HTTP, operator and deployment commands are gone. `make build` omits `safevote-reference`. The Format 1 checks in `make reference-test`, `make reference-spec-test` and `make hosted-test` build it automatically. Use `make reference-cli` to build it separately.
+The old `sv-box-1` HTTP, operator and deployment commands are gone. `make build` omits `safevote-reference`. The historical storage and dispute checks in `make reference-test` and the historical hosted checks in `make hosted-test` build it automatically. Use `make reference-cli` to build it separately.
 
 Implement voting rules, ballot sealing and recounting once in [the shared Lean core](docs/shared-core.md). Keep independent TypeScript checks under tests. Never add a second shipping implementation of a Lean voting rule. Retire Format 1 fixtures with their last test callers.
 

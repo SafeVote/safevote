@@ -175,6 +175,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts
 	node specs/mbt/intake-format2.ts
+	node tests/test_revision_rival.ts
 	node specs/mbt/reservation-journal.ts
 	node specs/mbt/guarded-freeze.ts
 	node specs/mbt/close-binding.ts
@@ -185,10 +186,6 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/retention.ts
-
-.PHONY: reference-spec-test
-reference-spec-test: reference-cli specs/node_modules/.safevote-stamp
-	node specs/mbt/intake.ts
 
 spec-verify: specs/node_modules/.safevote-stamp
 	node specs/check.ts verify
@@ -256,6 +253,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-intake-format2.ts
+	./deploy/test-postgres.sh deploy/postgres/test-revision-rival.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retained-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery-snapshot.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody.ts
@@ -488,7 +486,6 @@ help:
 	  'make format     Rewrite TypeScript and CSS in the project style' \
 	  'make test       Replay Lean proofs and core adversarial tests' \
 	  'make spec-test  Replay current protocol models against local stores' \
-	  'make reference-spec-test  Replay 300 historical Format 1 intake traces' \
 	  'make reference-cli   Build the Format 1 reference checker' \
 	  'make reference-test  Check the Format 1 reference protocol' \
 	  'make spec       Check the protocol models: types, scenarios and simulation' \
