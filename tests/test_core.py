@@ -393,6 +393,11 @@ sys.stdout.buffer.write(api.verify_disposition(
             with self.subTest(operation=call.__name__):
                 self.check_packet_arguments(call)
 
+    def test_amended_receipt_arguments_and_ownership(self):
+        call = self.api._lib.safevote_verify_amended_receipt_v1
+        self.check_packet_arguments(call, 36 + 16 * 1024 * 1024)
+        self.check_output_ownership(call, self.pin, self.code, bytes(36), b"refuse invalid-wire")
+
     def check_packet_arguments(self, call, maximum=16 * 1024 * 1024):
         pin = bytes(32)
         # The pins do not consume any of the packet's allowance.

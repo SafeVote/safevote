@@ -27,6 +27,11 @@ object SafeVote {
                                      evidence: ByteArray): ByteArray =
         verifyDispositionNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Replay SVX1 for the supplied tracker and revision under the independent pins. */
+    @JvmStatic fun verifyAmendedReceipt(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                        evidence: ByteArray): ByteArray =
+        verifyAmendedReceiptNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify the witnessed pre-close definition history with independent pins. */
     @JvmStatic fun verifyDefinition(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                     evidence: ByteArray): ByteArray =
@@ -149,6 +154,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyDispositionNative(mode: Int, definitionPin: ByteArray,
                                                             electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyAmendedReceiptNative(mode: Int, definitionPin: ByteArray,
+                                                               electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyDefinitionNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray

@@ -11,6 +11,7 @@ extern "C" {
 #define SAFEVOTE_MAX_LOG_ENTRY_RESPONSE_BYTES_V1 131582
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
+#define SAFEVOTE_MAX_AMENDED_RECEIPT_BYTES_V1 (36 + SAFEVOTE_MAX_TALLY_BYTES_V1)
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
 #define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
 #define SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1 50331724
@@ -73,6 +74,14 @@ int safevote_verify_disposition_v1(uint32_t mode,
                                    const uint8_t *election_code, size_t election_code_len,
                                    const uint8_t *evidence, size_t evidence_len,
                                    uint8_t **response, size_t *response_len);
+
+/* Test mode. Input: 32-byte tracker, u32be revision (1..256), SVX1 (up to 16 MiB).
+   Replay under both independent pins. Returns the exact receipt report or refusal. */
+int safevote_verify_amended_receipt_v1(uint32_t mode,
+                                       const uint8_t *definition_pin, size_t definition_pin_len,
+                                       const uint8_t *election_code, size_t election_code_len,
+                                       const uint8_t *evidence, size_t evidence_len,
+                                       uint8_t **response, size_t *response_len);
 
 /* Verify a witnessed pre-close definition timeline, or a ballot at the
    corresponding amended state. Both take one packet of at most 16 MiB,

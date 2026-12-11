@@ -15,6 +15,7 @@ import {
   verifyAmendedBallot,
   verifyTally,
   verifyDisposition,
+  verifyAmendedReceipt,
   verifyReview,
   verifyAgreement,
   verifyAgreementReport,
@@ -40,7 +41,9 @@ const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
 const pendingPair = process.env["SAFEVOTE_TEST_PENDING_PAIR"];
 const observer = process.env["SAFEVOTE_TEST_OBSERVER"];
 const recency = process.env["SAFEVOTE_TEST_OBSERVER_RECENCY"];
-const pending = recency ?? observer ?? pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
+const amendedReceipt = process.env["SAFEVOTE_TEST_AMENDED_RECEIPT"];
+const pending =
+  amendedReceipt ?? recency ?? observer ?? pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
 const opening = process.env["SAFEVOTE_TEST_OPENING"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
@@ -57,36 +60,44 @@ if (logEntry !== undefined) {
   const pin = read("definition.bin"),
     code = read("election.bin"),
     packet = read("evidence.bin");
-  const check =
-    recency !== undefined
-      ? assessObserverHistory
-      : observer !== undefined
-        ? verifyObserverHistory
-        : pendingPair === undefined
-          ? checkPending
-          : checkPendingPair;
+  const reactor =
+    executable === "--receipt-wasm" && amendedReceipt !== undefined
+      ? await (
+          await import("../../wasm/format2.ts")
+        ).createFormat2(readFileSync("build/wasm/format2.wasm"))
+      : undefined;
+  const native =
+    amendedReceipt !== undefined
+      ? verifyAmendedReceipt
+      : recency !== undefined
+        ? assessObserverHistory
+        : observer !== undefined
+          ? verifyObserverHistory
+          : pendingPair === undefined
+            ? checkPending
+            : checkPendingPair;
+  const check = async (mode: "test" | "live", d: Uint8Array, e: Uint8Array, input: Uint8Array) =>
+    reactor
+      ? reactor.verifyAmendedReceipt(mode, d, e, input)
+      : native(executable, mode, d, e, input);
   try {
-    await assert.rejects(check(executable, "test", pin.subarray(1), code, packet), RangeError);
-    await assert.rejects(check(executable, "test", pin, code.subarray(1), packet), RangeError);
+    await assert.rejects(check("test", pin.subarray(1), code, packet), RangeError);
+    await assert.rejects(check("test", pin, code.subarray(1), packet), RangeError);
     if (process.env["SAFEVOTE_TEST_PENDING_LIMITS"] === "1") {
       const limit =
-        observer !== undefined || recency !== undefined
-          ? (recency === undefined ? 0 : 24) + 32 + 8 + 8192 + 16777216
-          : pendingPair === undefined
-            ? 72 + 2 * 16777216
-            : 76 + 3 * 16777216;
+        amendedReceipt !== undefined
+          ? 36 + 16777216
+          : observer !== undefined || recency !== undefined
+            ? (recency === undefined ? 0 : 24) + 32 + 8 + 8192 + 16777216
+            : pendingPair === undefined
+              ? 72 + 2 * 16777216
+              : 76 + 3 * 16777216;
       const bad = new Uint8Array(limit + 1);
-      await assert.rejects(check(executable, "test", pin, code, bad), RangeError);
-      assert.equal(
-        text(await check(executable, "test", pin, code, bad.subarray(1))),
-        "refuse invalid-wire",
-      );
-      assert.equal(
-        text(await check(executable, "live", pin, code, packet)),
-        "refuse invalid-arguments",
-      );
+      await assert.rejects(check("test", pin, code, bad), RangeError);
+      assert.equal(text(await check("test", pin, code, bad.subarray(1))), "refuse invalid-wire");
+      assert.equal(text(await check("live", pin, code, packet)), "refuse invalid-arguments");
     }
-    process.stdout.write(await check(executable, "test", pin, code, packet));
+    process.stdout.write(await check("test", pin, code, packet));
   } finally {
     packet.fill(0);
   }

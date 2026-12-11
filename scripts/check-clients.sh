@@ -7,11 +7,16 @@ trap 'rm -rf "$out"' EXIT
 suite=all
 if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
+if [ "${1:-}" = --amended-receipt ]; then suite=amended-receipt; shift; fi
 if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
 # Generate the signed files once so all five bindings see the same key change.
 if [ "$suite" = all ] || [ "$suite" = observer ]; then
     mkdir "$out/observer"
     node tests/observer-fixture.ts "$out/observer"
+fi
+if [ "$suite" = all ] || [ "$suite" = amended-receipt ]; then
+    mkdir "$out/amended-receipt"
+    node tests/clients/amended-receipt.ts "$out/amended-receipt"
 fi
 compare() {
     python3 - "$suite" "$client" "$out/observer" "$@" <<'PY'
@@ -21,6 +26,7 @@ from pathlib import Path
 suite, client, observer, command = sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4:]
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
+os.environ.pop("SAFEVOTE_TEST_AMENDED_RECEIPT", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
@@ -67,6 +73,17 @@ if suite in ("all", "codec"):
             elif actual != reply:
                 raise SystemExit(f"{client} returned different bytes for log entry {index}")
     if suite == "codec":
+        sys.exit(0)
+
+if suite in ("all", "amended-receipt"):
+    source = observer.parent / "amended-receipt"
+    for case in sorted(source.iterdir()):
+        reply = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={
+            **os.environ, "SAFEVOTE_TEST_AMENDED_RECEIPT": str(case),
+            "SAFEVOTE_TEST_PENDING_LIMITS": "1" if case.name == "selected" else "0"})
+        if reply != (case / "reply.bin").read_bytes():
+            raise SystemExit(f"{client} returned a different amended receipt for {case.name}")
+    if suite == "amended-receipt":
         sys.exit(0)
 
 # Authenticate a real observer bundle with an independent code. No voter packet.
@@ -496,7 +513,7 @@ if agreement:
     sys.exit(0)
 for op in ("definition", "amended_ballot", "admissions", "observer", "observer_recency",
            "pending", "pending_pair", "opening",
-           "amended_canvass", "amended_tally",
+           "amended_canvass", "amended_tally", "amended_receipt",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
@@ -509,7 +526,7 @@ for op in ("definition", "amended_ballot", "admissions", "observer", "observer_r
         if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1":
             limit = {"observer_recency": 24 + 32 + 8 + 8192 + 16777216,
                      "observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
-                     "pending": 72 + 2 * 16777216}[op]
+                     "pending": 72 + 2 * 16777216, "amended_receipt": 36 + 16777216}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
             for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),
@@ -546,6 +563,9 @@ raise SystemExit("Missing Format 2 test operation")' ;;
             rustc --edition=2024 tests/clients/main.rs -L "native=$lib" \
                 -C "link-arg=-Wl,-rpath,$lib" -o "$out/rust"
             compare "$out/rust" ;;
+        wasm)
+            [ "$suite" = amended-receipt ] || { echo "Use --amended-receipt with wasm" >&2; exit 2; }
+            compare node tests/clients/main.ts --receipt-wasm ;;
         typescript)
             compare node tests/clients/main.ts "$PWD/.lake/build/bin/safevote" ;;
         kotlin)

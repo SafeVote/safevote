@@ -40,6 +40,12 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_disposition_v1)
     }
 
+    /// Replay SVX1 for the supplied tracker and revision under the independent pins.
+    public static func verifyAmendedReceipt(mode: Mode, definitionPin: Data, electionCode: Data,
+                                            evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_amended_receipt_v1)
+    }
+
     /// Verify the witnessed pre-close definition history with independent pins.
     public static func verifyDefinition(mode: Mode, definitionPin: Data, electionCode: Data,
                                         evidence: Data) throws -> Data {

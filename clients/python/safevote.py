@@ -18,7 +18,7 @@ class SafeVote:
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
             self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
             self._lib.safevote_check_pending_pair_v1, self._lib.safevote_verify_observer_history_v1,
-            self._lib.safevote_assess_observer_history_v1,
+            self._lib.safevote_assess_observer_history_v1, self._lib.safevote_verify_amended_receipt_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -69,6 +69,12 @@ class SafeVote:
         Return the exact JSON report or 'refuse <code>'. Live mode is refused.
         """
         return self._verify(self._lib.safevote_verify_disposition_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_amended_receipt(self, mode: str, definition_pin: bytes, election_code: bytes,
+                               evidence: bytes) -> bytes:
+        """Replay SVX1 for the supplied tracker and revision under the independent pins."""
+        return self._verify(self._lib.safevote_verify_amended_receipt_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_definition(self, mode: str, definition_pin: bytes, election_code: bytes,

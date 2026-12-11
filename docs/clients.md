@@ -284,6 +284,12 @@ executable with a valid result, an empty contest, an incorrect signed
 total, truncation and the 16 MiB input boundary. These host tests run
 on the developer machine. Mobile packaging and measurements remain open.
 
+## Check a receipt after a rule change
+
+With the original definition pin and election code, call `verifyAmendedReceipt` in Swift, Kotlin, Node or the browser, or `verify_amended_receipt` in Python or Rust. C exposes `safevote_verify_amended_receipt_v1`. In test mode, pass the tracker's 32 bytes, the saved revision (four bytes, big-endian), and the signed SVX1 final record together as the evidence argument. Keep this check on the voter's device. [Input format and five possible outcomes](spec/amended-tally-wire.md#check-a-saved-voter-receipt)
+
+A successful recount tells the voter which contests from that receipt contributed to the result. The [cross-client fixtures](../tests/clients/amended-receipt.ts) cover all five statuses and four refusals, including a signed incorrect total and a caller-supplied pin that differs from the record.
+
 ## Check final ballot status
 
 For an SVT1 **test** record, use the same arguments as the recount above.
