@@ -167,6 +167,7 @@ spec-test: build reference-cli guardian-replay specs/node_modules/.safevote-stam
 	"$(LAKE)" build SafeVote.Format2.AdmissionWindow
 	LAKE="$(LAKE)" node specs/mbt/admission-window.ts
 	node specs/mbt/clock-retention.ts
+	node specs/mbt/intake-format2.ts
 	node specs/mbt/reservation-journal.ts
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
@@ -202,12 +203,14 @@ retention-test: poll-cli
 	node tests/test_sqlite_custody.ts
 	node tests/test_custody_crash.ts
 	node tests/test_custody_dispatch.ts
+	node tests/test_custody_window.ts
 	node tests/test_retained_store.ts
 	node tests/test_poll_archive.ts
 	node tests/test_archive_command.ts
 
 hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.safevote-stamp
 	node tests/test_poll_options.ts
+	node tests/test_provision_modules.ts
 	./deploy/test-postgres.sh deploy/postgres/test-bootstrap.ts
 	./deploy/test-postgres.sh deploy/postgres/test-provision-poll.ts
 	./deploy/test-postgres.sh deploy/postgres/test-poll-store.ts
@@ -221,6 +224,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_format2_voter_server.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
+	./deploy/test-postgres.sh deploy/postgres/test-intake-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-retained-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-recovery-snapshot.ts
 	./deploy/test-postgres.sh deploy/postgres/test-custody.ts

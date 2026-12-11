@@ -114,6 +114,14 @@ The [process interruption test](../tests/test_custody_crash.ts) stops a journal 
 
 Only the integration tests opt in. The guarded path refuses freeze and finalization. A caller can still reopen the standard store without the binding. A check before invoking a callback cannot fence an independent signer or stop a transaction already in flight. Deployment requires durable enforcement by the poll, database and signers, including during close. Keep the poll paused if the authority or the latest signed history is unavailable.
 
+### Next step for guarded restarts
+
+Provision the custody mode with the election. For guarded elections, create a separate journal with a stable random identifier and record that identifier in the primary. Check the opening, pins, writer and empty pending state at creation. Check the binding at every reopen and under every transaction lock. A path or writer name alone cannot distinguish two journals for the same election.
+
+On SQLite, check the election row under the existing write lock. On PostgreSQL, include the binding in provisioning and the locked election row, and prevent transfer from silently dropping it. Stop on an unmarked schema until the operator establishes which mode was used. Preserve read-only inspection. A copied identifier cannot establish freshness, so the authority still needs protection against rollback.
+
+For each backend, reopen with empty, pending and acknowledged state. Attempt an omitted binding, a different journal for the same pins, a fenced writer and a changed binding after open. Require rejection before any signature or durable clock change. Keep the ordinary poll close and export tests.
+
 ## Stop conditions and remaining work
 
 - **Interrupted stop.** If the primary commits retirement and the authority commit fails, the primary stays disabled. A worker cannot advance retention past the retired source. Retrying the same `halt` can complete the fence. A committed stop has no automatic timeout.

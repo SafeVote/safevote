@@ -226,6 +226,8 @@ The [reservation rule](admission-window.qnt) requires a new reservation to win i
 
 The [Lean replay](mbt/admission-window.ts) checks 29 clock decisions across eight scenarios. An exact pending retry must still name the current head. One trace keeps two ballots under review at the same time and checks that only the winner gets the slot. It reads the clock, stored maximum, slot and freeze state from each Quint trace and compares [Lean’s answer](../SafeVote/Format2/AdmissionWindow.lean) with the next state. In the two weaker scenarios it requires the precise difference. A check only at dispatch permits a late reservation. A refused request that loses its clock update allows a restart to reopen voting. Run the replay with `make spec-test`.
 
+The [recorder replay](mbt/intake-format2-runner.ts) follows the same 14 states on [SQLite](mbt/intake-format2.ts) and [PostgreSQL](../deploy/postgres/test-intake-format2.ts). In `skewTest` the clock moves from 150 back to 100 during validation. Both samples are in the voting window. The earlier reading prevents reservation until the clock returns to 150. In `emptyFreezeTest` another writer freezes the original history before the first writer can reserve. The test checks committed state and counts witness calls. Run `make spec-test` for SQLite and `make hosted-format2-test` for PostgreSQL.
+
 Run `node specs/check.ts admission-window` for the ten scenarios and simulation. Run `node specs/check.ts verify admission-window` to check every state at this bound and search for both [counterexamples](#expected-violations).
 
 ### Retaining the clock across a restore
