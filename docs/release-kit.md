@@ -117,7 +117,7 @@ Each build runs `make manifest verify`. The native verifier checks the [public r
 
 After Make finishes, the worker compares every tracked path in the build’s `source/` directory with the approved Git archive. A missing file, changed bytes, a changed Git executable bit, a different symbolic link target or a directory replaced by a link stops the build. Generated files can coexist with the tracked inputs. Keep the build directory private and stop other processes from editing it during the checks.
 
-`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, the experimental browser seal check, and Quint type checks, tests and bounded simulations. It omits the separate Veil verification, model-based integration tests, browser and database suites, and the rest of `make check`.
+`--checks` adds `make proofs spec` to a single build or **only the first build** of a comparison. This adds the Lean import and axiom checks, kernel replay, and Quint type checks, tests and bounded simulations. It omits the separate Veil verification, model-based integration tests, browser and database suites, and the rest of `make check`.
 
 | Command | Manifest paths relative to its output directory |
 | --- | --- |

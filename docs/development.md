@@ -55,6 +55,17 @@ The three executables built by `make build` are `safevote`, the test-only batch 
 
 Run `make research-test` for the [four research models](#research-models). The tests call Lean directly.
 
+### Refresh an older checkout
+
+Git leaves generated files in place when a source file disappears. If an older page or executable still opens, stop the local server and run these commands from the checkout you use to launch it.
+
+```sh
+lake clean
+make manifest verify
+```
+
+This clears Lean’s build cache, rebuilds the verifier, native library and all four web interfaces, then checks the signed example and both receipts. On macOS it also rebuilds the practice app. Run `./scripts/build-swift-desk.sh ios-simulator` to refresh a separate simulator bundle. Keep any saved election evidence outside the generated output directories.
+
 ## Pick a starting point
 
 | Command | What it does | What it stores |
