@@ -359,6 +359,17 @@ private def required : List Name := [
   `SafeVote.Format2.ShufflePermutation.permutation_of_products,
   `SafeVote.Format2.ShuffleBatch.extract_stage,
   `SafeVote.Format2.WitnessedMix.Verified.suffix,
+  `SafeVote.Format2.Definition.contest_open_fields,
+  `SafeVote.Format2.MixInput.ordered_counted,
+  `SafeVote.Format2.MixInput.columns_signed,
+  `SafeVote.Format2.MixUnits.derive_bucket,
+  `SafeVote.Format2.MixUnits.derive_refs_sublist,
+  `SafeVote.Format2.MixUnits.derive_refs_perm,
+  `SafeVote.Format2.WriteInOpening.checkedMask_cell,
+  `SafeVote.Format2.OpenPlaintext.checkMark_ok,
+  `SafeVote.Format2.WitnessedReports.Verified.placement,
+  `SafeVote.Format2.OpenCrossCheck.accepted_iff,
+  `SafeVote.Format2.OpenTally.Checked.column,
   `SafeVote.Format2.BallotsRow.body_fields,
   `SafeVote.Format2.BallotsRow.Signed.audit_at,
   `SafeVote.Format2.OpenCountRow.Signed.canonical,
@@ -384,7 +395,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 373 && required.eraseDups == required do
+  unless required.length ≥ 384 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
@@ -392,7 +403,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 4098 do
+  unless roots.size ≥ 4228 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")

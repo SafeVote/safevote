@@ -10,8 +10,7 @@ ballot is the pair `[unitId, category]` of its handle's roll leaf.
 
 **Running test profile.** The verifier checks integer sum tallies in
 [SVT1](tally-wire.md) and, after rule changes, [SVX1](amended-tally-wire.md).
-The open path, its cross-check and the export profiles below remain draft
-requirements.
+A separate [Lean entry point](#combined-integer-preview) checks unamended binary elections with open contests and the mandatory sum cross-check. The standard clients and rehearsal use the sum profile.
 
 ## 10.1 The sum path (in full)
 
@@ -144,7 +143,7 @@ permutation stays unknown to them.
 
 The [integer attachment reader](../../SafeVote/Format2/MixRow.lean) accepts a pinned authority roster, election code, unit, counted trackers in order and row width. It authenticates each critical version-one log entry and signed body, checks the public projection, stage number and predecessor, and requires at least k distinct mixing guardians. It reads the output chunks in signed order, checking the digests, row count, width and both group elements of every ciphertext. The local reader bounds a complete unit’s attachments at 64 MiB and the roster at 64 guardians.
 
-The [attachment controls](../../tests/OpenRow.lean) use opaque bytes to isolate signature and chunk checks. The [proof checks](../../tests/ShuffleTranscript.lean) also reconstruct the challenge on each signed output and require the next proof to use exactly those ciphertexts as input. Both paths require the caller to supply the unit and initial ordered rows. An election verifier must derive them from the counted ballots.
+The [attachment controls](../../tests/OpenRow.lean) use opaque bytes to isolate signature and chunk checks. The [proof checks](../../tests/ShuffleTranscript.lean) also reconstruct the challenge on each signed output and require the next proof to use exactly those ciphertexts as input. The [combined verifier](../../SafeVote/Format2/OpenTally.lean) derives both the unit and the ordered inputs from the counted ballots before calling the stage verifier.
 
 **Opening.** Exactly k guardians each sign one row per unit (`tally.quorum`):
 
@@ -164,7 +163,7 @@ The [integer-suite text-slot check](../../SafeVote/Format2/OpenRow.lean) replays
 
 The [witnessed reader](../../SafeVote/Format2/WitnessedMix.lean) starts from an authenticated close of canvass. For one contiguous unit immediately after that close, it checks a new signed checkpoint over the original log, the mix entries in order and the guardian opening entries. The two lists of attachments together must fit 64 MiB. The reader takes the keys and canvass root from the closed audit and the selected ciphertexts from the last signed stage. The [combined test](../../tests/WitnessedMix.lean) changes guardian order with and without a new checkpoint, and checks that a newly witnessed reversal of the mix order still fails.
 
-The fixture appends a synthetic unit to a closed sum election. It exercises placement, signatures and a single text slot. A complete open tally must derive the units, ordered trackers and layout from the counted ballots, verify the shuffle relation and check the opening equations for every mark and text position.
+The signed text fixture appends a synthetic unit to a closed sum election. The [complete plaintext tests](../../tests/OpenPlaintext.lean) compare each reported mark and text slot with its opening and reject a mismatched factor in the last row. The combined preview admits binary marks only.
 
 **Opened ballots.** A canvass key signs one row for each chunk of the last
 stage:
@@ -235,10 +234,7 @@ The [integer transcript](shuffle-transcript.md) defines the proof body and both 
 
 PENDING(shuffle-algorithm): extend the bounded integer profile to larger units and the curve suite. The direct statement hash includes every input and output cell for each batch scalar. The preview recomputes those bytes per row. [SHUFFLE-04](../open-work.md#shuffle-04) covers streaming and the resource comparison.
 
-**Lean target**: `open_sound` in the style of `recount_sound` — if the shuffle
-and share proof statements hold, the multiset of opened ballots equals the
-multiset of counted plaintexts — then special soundness of the shuffle proof,
-ported from the Coq developments.
+The [conditional extraction argument](shuffle-transcript.md#what-extraction-proves) identifies the assumptions needed to recover one permutation of complete rows. [Threshold opening](../../SafeVote/Format2/ShuffleOpening.lean) preserves this multiset when the guardians supply truthful factors.
 
 ## 10.3 Cross-check between the paths
 
@@ -264,6 +260,20 @@ contest that is counted by adding marks do not.
 
 The sum-path row also gives the open-path contest its subtotals by unit and
 category, which opened ballots cannot give: they carry no unit.
+
+### Combined integer preview
+
+Call [`OpenTally.checkClosed`](../../SafeVote/Format2/OpenTally.lean) with an independently pinned definition digest and election code, the closed SVT1 bytes and a typed suffix. [`TallyWire.readClosed`](../../SafeVote/Format2/TallyWire.lean) verifies the empty tally suffix and repeated closing note before replaying the unamended test election. The final suffix supplies signed entries, bodies, chunks and a witness note. The caller supplies no selection, layout, tracker list, unit ID or plaintext verdict. The closed packet alone cannot carry the later named chunks.
+
+The opt-in definition reader accepts binary `dl` contests with `"open"`, a single mix-group token and `"tw-rows"`. The ordinary reader rejects that profile. A final sum-only candidate also refuses any open contest. The combined reader accepts these sections in sequence.
+
+1. A sum row for each contest in definition order. [Ordered verification](../../SafeVote/Format2/Tally.lean) authenticates all the groups, shares and fingerprints against the closed audit.
+2. One complete section per [derived unit](../../SafeVote/Format2/MixInput.lean). Groups follow first appearance in the definition. Natural units follow the [unit builder](../../SafeVote/Format2/MixUnits.lean) in contest-list order, with a merged unit last if needed. Within each section the signed mix stages precede the guardian openings and the ballot reports. The verifier retains log order when the roster order differs, using the signed parts chosen for the sum and identity padding for missing contests in a merged unit.
+3. Exactly one signed open count for each open contest. [Fingerprint replay](../../SafeVote/Format2/WitnessedReports.lean) includes every earlier row and each named chunk. [Recounting](../../SafeVote/Format2/OpenTotals.lean) covers all units containing the contest. The [cross-check](../../SafeVote/Format2/OpenCrossCheck.lean) compares every column with the sum of its authenticated groups. A single final checkpoint must cover the full ordered suffix and preserve the original closed prefix.
+
+The local suffix budget is 256 entries and 64 MiB of entries, bodies and named chunks in total. Each [integer shuffle](shuffle-transcript.md) is bounded at 64 rows and 256 ciphertext cells. Zero turnout has no unit, empty sum groups and zero open totals.
+
+Run `make signed-ballot-test drivers="WitnessedReports"` to replay the [signed examples](../../tests/WitnessedReports.lean). The counterexample retains the latest tracker but uses the superseded ballot's ciphertexts. The proof passes for those supplied inputs. Deriving the actual inputs from the log makes the very same proof fail with `proof.shuffle` before the count comparison.
 
 ## 10.4 Cast vote records and paper remake
 

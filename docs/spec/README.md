@@ -27,7 +27,7 @@ The tools use [one record format](../open-work.md#one-record-format).
 | [Observer history](observer-history.md) | In test mode, authenticate a witnessed SVA1 copy with a separately supplied observer code. Optionally check the signed collection time and witness quorum against one time window. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) and the [integer recount](../../wasm/README.md#recount-a-signed-integer-election) derive those keys from the pinned definition. |
 
-The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
+The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The [combined integer preview](10-tally.md#combined-integer-preview) checks signed open contests and the sum cross-check through a typed Lean interface. Ordinary clients still recount sum contests only.
 
 The [voter site](../../ui/format2-voter/README.md) checks a private assignment
 against a separately supplied digest before reading the election. A test
