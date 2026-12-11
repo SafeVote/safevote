@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       new_ballots:
-        description: Distinct ballots per database under the poll resource limits
+        description: Distinct ballots per store under poll limits (race sends up to three together)
         type: choice
-        options: ["off", "8", "16"]
+        options: ["off", "8", "16", "8-race", "16-race"]
         default: "off"
       compare_images:
         description: Also rebuild and compare the poll and provision images twice
@@ -138,7 +138,11 @@ jobs:
         env:
           COUNT: ${{ inputs.new_ballots }}
         run: |
-          case "$COUNT" in 8|16) ;; *) exit 2 ;; esac
+          case "$COUNT" in
+            8|16) workload=(--new "$COUNT") ;;
+            8-race|16-race) workload=(--new "${COUNT%-race}" --race 3) ;;
+            *) exit 2 ;;
+          esac
           test "$(id -u)" -ne 0
           for backend in sqlite postgres; do
             command=("$(command -v node)" tests/measure-poll.ts)
@@ -151,7 +155,7 @@ jobs:
               -p 'Delegate=cpu memory pids' -p DelegateSubgroup=driver \
               -p RuntimeMaxSec=15min --setenv=SV_LOAD_QUOTA=1 \
               --setenv="PATH=$PATH" --setenv="PG_BINDIR=$PG_BINDIR" \
-              "${command[@]}" --new "$COUNT"
+              "${command[@]}" "${workload[@]}"
           done
 
   compare:

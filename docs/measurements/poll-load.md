@@ -102,10 +102,39 @@ generation. These small sequential runs exercise correctness as the history
 grows. Other work was running on the host, so use controlled repeated runs
 to compare stores or estimate capacity.
 
+### Competing for one head
+
+Add `--race W` to send up to W different ballots against the same
+verified head. Choose 2–8 lanes and at least that many voters.
+
+```sh
+node tests/measure-poll.ts --new 4 --race 3
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 4 --race 3
+```
+
+The test driver controls every participant. It waits for all replies and
+requires exactly one accepted ballot per round. The other requests must
+receive an explicit pending or stale-head conflict. Before trying those
+unchanged submissions against the next head, it verifies the winner’s
+receipt in Wasm. An uncertain delivery stops the run. A voter with a
+lost reply still needs the [recovery checks](../spec/submission-wire.md#compare-two-histories-after-an-interrupted-submission).
+
+The final native check follows the observed commit order. Race timing
+includes the receipt checks between rounds. The report gives their
+total time separately. Compare elapsed times only within the same mode.
+
+In a shared-host smoke test on 11 December 2026, both stores accepted
+four distinct ballots in nine attempts. All five conflicts in each run
+were pending. A separate probe exercised a stale head. SQLite took
+17.341 s including 8.505 s of receipt checks. PostgreSQL 17.12 took
+22.650 s including 9.305 s of checks. The final independent replay and
+disconnect probes ran outside those intervals.
+
 ### Run with Linux poll limits
 
 In [Container rehearsal](https://github.com/SafeVote/safevote/actions/workflows/container.yml)
-choose **Run workflow** and select 8 or 16 distinct ballots. The default
+choose **Run workflow** and select 8 or 16 distinct ballots. The two
+`-race` options use three lanes. The other counts run sequentially. The default
 is off. After the image tests, the runner starts one local supervisor
 per database under the same CPU, memory and task limits as the poll.
 This measures the host build separately from the two image rehearsals.
