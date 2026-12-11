@@ -152,14 +152,22 @@ or authorize a different ballot on the strength of absence.
    resets that number. The case approval cannot reserve or count a vote.
 
 The [Quint model](../../specs/displacement-approval.qnt) follows one disputed
-revision in a scheduled poll. It treats the evidence finding and the two
-decisions as inputs. The ordinary rules held in 1,167 reachable states.
-Removing individual checks allowed eight outcomes, including a second use
-of one approval and a new ballot inheriting the amendment’s earlier time.
-The [model checks](../../specs/README.md) cover a restart with an older
-decision journal. They assume an independent record survives. The model
-leaves manual polls and transfer to a new writer after reservation open.
-This proposal has no live approval endpoint.
+revision in scheduled and manual polls. It takes the evidence finding and
+the two decisions as inputs. [Nine rules](../../specs/README.md#proposed-approval-after-displacement)
+held across 3,188 reachable states. Weakening the rules exposed twelve
+outcomes, including a second use of one approval and a freeze overtaking
+an unfinished reservation.
+
+A manual poll needs a trusted clock to enforce approval expiry. That clock
+check belongs to the proposed approval process. Ordinary manual intake has
+no scheduled cutoff. If an amendment is pending, resolve it first and retry
+freeze at the updated head. The model treats freeze as one step and ends
+the fresh ballot path at reservation. A lookup after freeze reads a retained
+decision. It cannot call intake again.
+
+The checks assume an independent record survives a rollback. Transfer to a
+different writer after reservation remains open. This proposal has no live
+approval endpoint.
 
 ### Deadline and failure cases
 

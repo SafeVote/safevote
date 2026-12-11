@@ -81,6 +81,8 @@ const displacementSafety = [
   "decisionRequired",
   "onTime",
   "separateBallot",
+  "freezeStopsIntake",
+  "freezeWaits",
 ];
 const exchangeSafety = [
   "scheduledOnly",
@@ -756,7 +758,21 @@ const relations: Relation[] = [
     file: "displacement-approval",
     step: "stepTime",
     holds: without(displacementSafety, "onTime", "separateBallot"),
-    reaches: ["expiredReview", "inheritedTime"],
+    reaches: ["expiredReview", "inheritedTime", "manualExpiryIgnored"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepFrozen",
+    holds: without(displacementSafety, "freezeStopsIntake"),
+    reaches: ["frozenApproval", "frozenBallot"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepEarlyFreeze",
+    holds: without(displacementSafety, "freezeWaits"),
+    reaches: ["frozePending"],
     enumerate: ["displacementApproval"],
   },
   {

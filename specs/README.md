@@ -17,7 +17,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
-| [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers. Verified evidence, consent, independent review and a retained reservation that survives journal rollback are assumptions. |
+| [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [guardian-exchange.qnt](guardian-exchange.qnt) | [When guardians can sign](#guardian-exchange) after checking the private shares sent to them | Authenticated public rows and private check results are inputs. Transport, key custody and complaint adjudication are outside the model. |
@@ -92,6 +92,28 @@ The [release model](release.qnt) follows one election through normal approval, f
 | `reconciledBeforeResume` | The restored state agrees with the suspension evidence and reconciliation covers the installed repair. Another restore invalidates the earlier comparison. |
 
 The model treats identities as authenticated and evidence as exact values. It assumes the retained copy survives independently. Voting history is represented by a small set of markers. These checks apply to the proposed process. The [retention model](#retaining-witnessed-histories) examines the storage protocol separately.
+
+### Proposed approval after displacement
+
+The [approval model](displacement-approval.qnt) starts with intake open at 198 and advances a nondecreasing clock through 199, 200 and 201. Every approval needs an explicit expiry. Zero represents an omitted expiry. A scheduled poll closes at 200 and caps approval expiry there. A manual poll can still take a new reservation at 200 if its approval lasts until 201 and nobody has frozen intake.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `displacementRequired` | Review requires compatible histories with evidence that a different ballot used the disputed revision. |
+| `reviewedContext` | The approved head, key, writer and pending-work checks still hold when reserving. |
+| `oneUse` | At most one new amendment reservation consumes the approval, even if both callers inspected it. |
+| `exactAmendment` | Only the approved amendment bytes and replacement credential can occupy that reservation. |
+| `decisionRequired` | Finishing or returning the retained result requires the matching recorded use. |
+| `onTime` | Reserve the amendment strictly before approval expiry and, if scheduled, before closing. |
+| `separateBallot` | Reserve a fresh ballot only after the witnessed amendment and within the ballot’s own voting window. |
+| `freezeStopsIntake` | Freeze prevents both new reservations, even if the caller inspected an unexpired approval. |
+| `freezeWaits` | Freeze cannot overtake a pending amendment. |
+
+An amendment reserved in time can finish after approval expiry. If manual intake remains open, a new ballot can follow. In `manualDrainTest`, freeze refuses while the amendment is pending. Resolve the reservation separately, then retry freeze at the resulting head. The model represents freeze intent through acknowledgment as one transition.
+
+After freeze, `return` is a proposed read-only lookup of previously verified evidence in a private case journal. It cannot resubmit the amendment or call intake. The [guarded recorder](../remote/format2/custody-dispatch.ts) refuses even exact intake retries from freeze intent onward. Its separate [dashboard recovery check](../tests/test_custody_window.ts) requires a confirmed freeze to reconstruct a frozen poll.
+
+The model ends the ballot path at reservation. It assumes a surviving independent copy, omits writer transfer after reservation and provides no live approval endpoint.
 
 ### Proposed assignment recovery
 
@@ -498,7 +520,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 26 files define 247 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 26 files define 255 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -507,7 +529,7 @@ Random walks from a fixed seed. None violated an invariant.
 | Instance | Relation | Walks | Steps | Invariants |
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
-| `displacementApproval` | `step` | 1000 | 40 | 7 |
+| `displacementApproval` | `step` | 1000 | 40 | 9 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `guardianExchange` | `step` | 1000 | 30 | 6 |
@@ -541,12 +563,14 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
 | `release` | `step` | 525 | All 6 |
-| `displacementApproval` | `step` | 1,167 | All 7 |
-| `displacementApproval` | `stepAbsence` | 2,037 | All except `displacementRequired` |
-| `displacementApproval` | `stepCached` | 6,763 | All except `reviewedContext` and `oneUse` |
-| `displacementApproval` | `stepSubstitute` | 2,291 | All except `exactAmendment` |
-| `displacementApproval` | `stepJournal` | 1,287 | All except `decisionRequired` |
-| `displacementApproval` | `stepTime` | 1,205 | All except `onTime` and `separateBallot` |
+| `displacementApproval` | `step` | 3,188 | All 9 |
+| `displacementApproval` | `stepAbsence` | 5,120 | All except `displacementRequired` |
+| `displacementApproval` | `stepCached` | 15,764 | All except `reviewedContext` and `oneUse` |
+| `displacementApproval` | `stepSubstitute` | 6,728 | All except `exactAmendment` |
+| `displacementApproval` | `stepJournal` | 3,536 | All except `decisionRequired` |
+| `displacementApproval` | `stepTime` | 3,238 | All except `onTime` and `separateBallot` |
+| `displacementApproval` | `stepFrozen` | 3,662 | All except `freezeStopsIntake` |
+| `displacementApproval` | `stepEarlyFreeze` | 3,601 | All except `freezeWaits` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `guardianExchange` | `step` | 2,002 | All 6 |
@@ -644,7 +668,9 @@ These are searched for, and the check fails if one is not found.
 | Recheck the decision under the recording lock | `stepCached` of displacementApproval | `doubleUse` reserves twice. `staleReview` reserves after the reviewed head changes. |
 | Only the approved amendment may finish | `stepSubstitute` of displacementApproval | `changedPacket` finishes with different amendment bytes. |
 | Recovery requires the recorded use of the approval | `stepJournal` of displacementApproval | `lostDecision` finishes after a restore makes the approval look unused. |
-| The amendment and new ballot each need a timely reservation | `stepTime` of displacementApproval | `expiredReview` reserves at approval expiry. `inheritedTime` lets a new ballot use the amendment’s earlier reservation time. |
+| The amendment and new ballot each need a timely reservation | `stepTime` of displacementApproval | `expiredReview` and `manualExpiryIgnored` reserve at approval expiry in scheduled and manual polls. `inheritedTime` lets a fresh ballot use the amendment’s earlier reservation time. |
+| Check manual freeze under the recording lock | `stepFrozen` of displacementApproval | `frozenApproval` reserves an inspected amendment after freeze. `frozenBallot` admits a fresh ballot after freeze. In both cases the approval has time left. |
+| Drain the pending amendment before freezing | `stepEarlyFreeze` of displacementApproval | `frozePending` freezes a manual poll with an unfinished amendment. |
 | Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
 | A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
