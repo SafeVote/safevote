@@ -78,6 +78,8 @@ export interface Assignment {
   prior: { credential: Uint8Array; evidence: Uint8Array } | null;
   retry: Retry;
 }
+// prepare and retry.read hand the session fresh, owned arrays. Retry
+// storage snapshots save/clear inputs synchronously before its first await.
 interface CommonPorts {
   client: Pick<
     BallotClient,
@@ -129,6 +131,22 @@ function checkpointReference({ size, root }: PendingReport): Head {
 function sameHistory(left: Uint8Array, right: Uint8Array) {
   return left.length === right.length && left.every((byte, i) => byte === right[i]);
 }
+function clearPacket(packet: Pick<Pending, "submission" | "tracker"> | undefined) {
+  if (packet?.tracker.byteLength) packet.tracker.fill(0);
+  if (packet?.submission.byteLength) packet.submission.fill(0);
+}
+
+// A verifier borrows a separate copy until it settles. Never clear a live
+// retry because a verification failed or the worker recycled its input.
+async function verifyCopy<T>(packet: Pending, verify: (copy: Pending) => Promise<T>) {
+  const copy = structuredClone(packet);
+  try {
+    return await verify({ ...copy });
+  } finally {
+    clearPacket(copy);
+  }
+}
+
 export function voterSession(
   ports: BrowserPorts | HolderPorts,
   show: (state: State) => void,
@@ -146,7 +164,7 @@ export function voterSession(
   let pending: Pending | undefined;
   // Keep the authenticated first copy private and fixed across file picks.
   // No assignment key or writable retry handle is needed for comparison.
-  let baseline: { input: Evidence; saved: Pending; report: PendingReport } | undefined;
+  let baseline: { input: Evidence; report: PendingReport } | undefined;
   let handoff:
     | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
     | undefined;
@@ -154,8 +172,15 @@ export function voterSession(
     state = next;
     show(state);
   }
-  function discard() {
+  function discard(keepForComparison?: typeof baseline) {
     generation++;
+    // A later comparison still needs the same packet, but cannot retry
+    // a cast. Never delete the encrypted slot just because a screen closed.
+    if (!keepForComparison) {
+      clearPacket(pending);
+      pending = undefined;
+    }
+    baseline = keepForComparison;
     handoff?.reject();
     handoff = undefined;
     active?.retry.close();
@@ -164,8 +189,6 @@ export function voterSession(
     admission = undefined;
     disputed = undefined;
     checkpoints = undefined;
-    pending = undefined;
-    baseline = undefined;
     head = undefined;
     shown = undefined;
     expectedRevision = undefined;
@@ -195,11 +218,12 @@ export function voterSession(
         observed = { size: current.head.size, root: current.head.root };
         response = current.history;
       } else {
-        response = await ports.cast(
-          assignment.pins,
-          { ...item.head },
-          new Uint8Array(item.submission),
-        );
+        const submission = new Uint8Array(item.submission);
+        try {
+          response = await ports.cast(assignment.pins, { ...item.head }, submission);
+        } finally {
+          if (submission.byteLength) submission.fill(0);
+        }
       }
       if (epoch !== generation) return;
       // Keep exactly the byte range replayed by the local verifier, even if the
@@ -209,9 +233,8 @@ export function voterSession(
       check(length > 0 && length <= 16 * 1024 * 1024);
       const evidence = new Uint8Array(response.buffer, response.byteOffset, length).slice();
       const { pin, code } = assignment.input;
-      const report = await ports.client.checkPending(
-        { pin, code, evidence: evidence.slice() },
-        structuredClone(item),
+      const report = await verifyCopy(item, (copy) =>
+        ports.client.checkPending({ pin, code, evidence: evidence.slice() }, copy),
       );
       if (epoch !== generation) return;
       const { position, size, root, status, resolution } = report;
@@ -224,15 +247,13 @@ export function voterSession(
           );
           const retained = {
             input: { pin: pin.slice(), code: code.slice(), evidence },
-            saved: structuredClone(item),
             report: { ...report },
           };
           if (status === "occupied" && resolution !== "unresolved") {
             // Close the handle without deleting the encrypted packet. Only
             // the verified finding reaches the screen.
             check(resolution === "seen" || resolution === "changed" || resolution === "displaced");
-            discard();
-            baseline = retained;
+            discard(retained);
             set({ ...initial, phase: "conflict", conflict: resolution });
             return;
           }
@@ -269,7 +290,9 @@ export function voterSession(
         // without trying to clear a replacement packet.
         if (epoch !== generation) return;
         if (!(error instanceof Error && error.message === "retry-conflict")) throw error;
-        check((await assignment.retry.read()) === undefined);
+        const replacement = await assignment.retry.read();
+        clearPacket(replacement);
+        check(replacement === undefined);
       }
       if (epoch !== generation) return;
       discard();
@@ -352,7 +375,8 @@ export function voterSession(
   }
   function compare(file: File, observer?: { code: string }) {
     const base = baseline;
-    if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
+    const saved = pending;
+    if (!base || !saved || (state.phase !== "retry" && state.phase !== "conflict")) return;
     const previous = state;
     run(async (epoch) => {
       try {
@@ -384,10 +408,8 @@ export function voterSession(
           history = new Uint8Array(copy);
         }
         if (generation !== epoch) return;
-        const pair = await ports.client.checkPendingPair(
-          structuredClone(base.input),
-          structuredClone(base.saved),
-          history,
+        const pair = await verifyCopy(saved, (copy) =>
+          ports.client.checkPendingPair(structuredClone(base.input), copy, history),
         );
         if (generation !== epoch) return;
         const { first, second, relation, firstDifference } = pair;
@@ -410,10 +432,9 @@ export function voterSession(
         };
         // Comparing records can never authorize another cast or a receipt.
         // A fork stays visible until reset. A later file cannot hide it.
-        discard();
+        discard(relation === "fork" ? undefined : base);
         checkpoints = references;
         if (relation === "fork") disputed = base.input.evidence;
-        else baseline = base;
         set({
           ...initial,
           phase: "conflict",
@@ -460,7 +481,11 @@ export function voterSession(
         active = assignment;
         const { input, prior, pins, retry } = assignment;
         const saved = await retry.read();
-        if (epoch !== generation) return;
+        if (epoch !== generation) {
+          clearPacket(saved);
+          return;
+        }
+        pending = saved;
         // Original assignments start at the opening. Replacing a key can
         // precede the first ballot, so use Lean's revision at reissue. On
         // retry the live head may already contain the pending ballot.
@@ -480,7 +505,6 @@ export function voterSession(
         const revision = reissued ? readPresentation(reissued).ballot.revision : "1";
         expectedRevision = Number(revision);
         if (saved) {
-          pending = saved;
           set({ ...initial, phase: "retry" });
           return;
         }
@@ -552,17 +576,19 @@ export function voterSession(
             if (error !== stale) throw error;
             return undefined;
           });
-        if (epoch !== generation) return;
+        if (epoch !== generation) {
+          clearPacket(draft);
+          return;
+        }
         if (!draft) {
           check(advanced && expectedRevision !== undefined);
           await display(epoch, assignment, String(expectedRevision), advanced);
           return;
         }
+        pending = { head: before, ...draft };
         check(called && !advanced);
-        const item = { head: before, ...draft };
-        await assignment.retry.save(item);
+        await assignment.retry.save(pending);
         if (epoch !== generation) return;
-        pending = item;
         await confirm(epoch, "cast");
       });
     },

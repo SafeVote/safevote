@@ -61,7 +61,7 @@ function run(
         },
         retry: {
           async read() {
-            return pending;
+            return structuredClone(pending);
           },
           async save(item) {
             events.push("save");

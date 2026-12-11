@@ -106,7 +106,9 @@ For a single record check, [Lean](../SafeVote/Format2/Pending.lean) reports both
 
 ### Compare a second voting history
 
-After a verified `pending` or `occupied` result the session keeps a private copy of the first history, saved packet, pins and finding. The view can request `compareHistory(file)` from either `retry` or `conflict`. The host reads a nonempty `.sva` file of at most 16 MiB. A [local worker](../wasm/README.md#compare-two-witnessed-histories) checks both histories against the same saved packet. The session requires the first report to match every field it kept and both reports to refer to the same position and revision.
+After a verified `pending` or `occupied` result the session keeps the first history, pins and finding alongside its one saved packet. It gives the verifier a temporary copy for each comparison and clears that copy when the call settles. A reset, confirmed fork or completed receipt clears the session’s packet. Only a verified recording permits removal from encrypted storage.
+
+The view can request `compareHistory(file)` from either `retry` or `conflict`. The host reads a nonempty `.sva` file of at most 16 MiB. A [local worker](../wasm/README.md#compare-two-witnessed-histories) checks both histories against the same saved packet. The session requires the first report to match every field it kept and both reports to refer to the same position and revision.
 
 For an observer’s signed file, the browser and voter terminal share `compareObserver(file, code)`. The [file reader](../ui/format2-voter/observer.ts) takes a separately supplied 64-character lowercase hexadecimal code and an `SVJ1` bundle. After the read, the session samples the host’s `nowSeconds()` clock. The [recency check](spec/observer-history.md#check-recency) receives the election pins, observer code, bundle and time policy. The saved ballot stays out of this check.
 

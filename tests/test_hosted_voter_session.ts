@@ -38,6 +38,13 @@ const receipt = {
   tracker: tracker.toString("hex"),
   revision: 2,
 };
+function cleared(bytes: Uint8Array) {
+  assert(bytes.length > 0 && bytes.every((byte) => byte === 0), "uncleared retry buffer");
+}
+function released({ tracker: id, submission }: Pick<Pending, "submission" | "tracker">) {
+  cleared(id);
+  cleared(submission);
+}
 const reopening = ["open", "read", "reissue"] as const;
 const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
@@ -62,6 +69,8 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
   const choices: State["choice"][] = [];
   const casts: unknown[] = [];
   const checks: Pending[] = [];
+  const owned: Pick<Pending, "submission" | "tracker">[] = [];
+  const borrowed: Uint8Array[] = [];
   const histories: File[] = [];
   const authentications: Parameters<BallotClient["assessObserverHistory"]>[] = [];
   const pairs: Parameters<BallotClient["checkPendingPair"]>[] = [];
@@ -107,16 +116,19 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
           retry: {
             async read() {
               await step("read");
-              return structuredClone(saved.get(assignment));
+              const copy = structuredClone(saved.get(assignment));
+              if (copy) owned.push(copy);
+              return copy;
             },
             async save(item) {
+              const copy = structuredClone(item);
               await step("save");
-              saved.set(assignment, structuredClone(item));
+              saved.set(assignment, copy);
             },
             async clear(item) {
+              const copy = structuredClone(item);
               await step("clear");
-              if (!isDeepStrictEqual(structuredClone(item), saved.get(assignment)))
-                throw Error("retry-conflict");
+              if (!isDeepStrictEqual(copy, saved.get(assignment))) throw Error("retry-conflict");
               saved.delete(assignment);
             },
             close() {
@@ -155,6 +167,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
         return presentation(host.displayedRevision ?? host.assignedRevision ?? 2);
       },
       async cast(scope, expected, submission) {
+        borrowed.push(submission);
         casts.push(structuredClone({ scope, expected, submission }));
         await step("cast");
         if (host.failure === "outside-window") throw Error("outside-window");
@@ -183,12 +196,15 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
           await step("prepare");
           await sign(sample.review);
           await step("finish");
-          return { submission: sample.submission, tracker };
+          const draft = structuredClone({ submission: sample.submission, tracker });
+          owned.push(draft);
+          return draft;
         },
         async checkPending({ pin, code, evidence }, expected) {
           assert.deepEqual(pin, input.pin);
           assert.deepEqual(code, input.code);
           host.checked = expected;
+          borrowed.push(expected.submission, expected.tracker);
           checks.push(structuredClone(expected));
           await step("verify");
           host.verified = evidence;
@@ -214,6 +230,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
           return host.assessment ?? "recent";
         },
         async checkPendingPair(first, expected, second) {
+          borrowed.push(expected.submission, expected.tracker);
           pairs.push(structuredClone([first, expected, second]));
           await step("pair");
           assert(host.pair);
@@ -278,6 +295,8 @@ function harness(pause?: Step, saved = new Map<File, Pending>()) {
     saved,
     casts,
     checks,
+    owned,
+    borrowed,
     histories,
     authentications,
     pairs,
@@ -465,6 +484,9 @@ for (const stage of steps) {
     else run.gate.resolve();
     await setImmediate();
     assert.equal(run.screens.length, shown, stage);
+    run.owned.forEach(released);
+    run.borrowed.forEach(cleared);
+    if (stage === "save" && !reject) assert.deepEqual(run.saved.get(file), structuredClone(packet));
     assert.equal(run.actions.admission(), undefined, stage);
     assert.deepEqual(
       run.events.slice(before),
@@ -479,6 +501,9 @@ for (const stage of steps) {
     assert.equal(run.current().phase, "recorded", stage);
     assert.equal(run.choices.at(-1), "no");
     assert.equal(run.events.at(-1), "close:next");
+    assert(run.owned.length && run.borrowed.length);
+    run.owned.forEach(released);
+    run.borrowed.forEach(cleared);
   }
 }
 
@@ -488,11 +513,28 @@ for (const stage of [...opening, ...sealing]) {
   await run.begin();
   await run.submit();
   assert.deepEqual(run.current(), { ...run.screens[0], phase: "error" }, stage);
+  run.owned.forEach(released);
   assert.deepEqual(run.events, [
     ...steps.slice(0, steps.indexOf(stage) + 1),
     ...(stage === "open" ? [] : ["close:test"]),
   ]);
   assert.equal(run.saved.size, 0);
+}
+
+// A late read or an interrupted assignment check must release the returned
+// packet while leaving the encrypted retry available on reopen.
+for (const pause of ["read", "reissue"] as const) {
+  const run = harness(pause);
+  run.saved.set(file, structuredClone(packet));
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.events.at(-1), pause);
+  run.actions.reset();
+  run.gate.resolve();
+  await setImmediate();
+  assert.equal(run.owned.length, 1);
+  run.owned.forEach(released);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
 }
 
 // A time refusal keeps the original signed submission for a later retry.
@@ -524,6 +566,8 @@ for (const fault of [...sending, "wrong-size", "wrong-position", "wrong-revision
   assert.equal(run.actions.admission(), undefined, fault);
   assert.deepEqual(run.current(), { ...run.screens[0], phase: "retry" });
   assert.deepEqual(run.saved.get(file), structuredClone(packet));
+  assert.deepEqual(run.owned, [structuredClone({ tracker, submission: packet.submission })]);
+  run.borrowed.forEach(cleared);
   run.actions.receipt();
   run.actions.prepare();
   run.actions.retry();
@@ -1246,6 +1290,11 @@ for (const [which, change] of [
   run.actions.compareHistory(file);
   await setImmediate();
   assert.equal(run.histories.length, 3);
+  assert.equal(run.owned.length, 1);
+  run.owned.forEach(released);
+  run.borrowed.forEach(cleared);
+  for (const [, compared] of run.pairs) assert.deepEqual(compared, structuredClone(packet));
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
   assertPrivate(run);
   run.actions.saveCheckpoints();
   assert.deepEqual(run.downloads.pop(), {
@@ -1425,9 +1474,16 @@ for (const newer of [
     recordingCheck: "unavailable",
   });
   assert.deepEqual(run.saved.get(file), newer);
+  const [original, replacement] = run.owned;
+  assert(original && replacement);
+  assert.deepEqual(original, structuredClone(packet));
+  released(replacement);
   assert.equal(run.actions.admission(), undefined);
   run.actions.receipt();
   assert.deepEqual(run.downloads, []);
+  run.actions.reset();
+  released(original);
+  assert.deepEqual(run.saved.get(file), newer);
 }
 
 // Backgrounding while reading, verifying or clearing cannot complete a
@@ -1596,6 +1652,8 @@ for (const pause of ["verify", "clear"] as const) {
           assert(run.actions.admission());
         }
         target.dispatchEvent(new Event(event));
+        assert.equal(run.owned.length, 1);
+        run.owned.forEach(released);
         assert.equal(run.current().phase, "start");
         assert.equal(run.actions.admission(), undefined);
         run.gate.resolve();
