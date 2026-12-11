@@ -23,7 +23,7 @@ private theorem read_at {xs : List Value} {ys : List Cipher} {j : Nat} {x : Valu
     | zero => cases Option.some.inj atX; exact ⟨ct, rfl, first⟩
     | succ j => exact ih (ys := cs) (j := j) more atX
 
-private theorem read_mark {shape actual : ContestShape} {part : Bytes}
+theorem read_mark {shape actual : ContestShape} {part : Bytes}
     {columns proofs limits : List Value} {row : List Cipher} {j key nonce bit : Nat}
     (bound : BallotPart.bind shape (digest part) part =
       .ok (.array [.text shape.id.val, .array columns, .array proofs, .array limits, .array []]))
@@ -64,21 +64,55 @@ variable {caps : Definition.Caps} {mode : Definition.Mode} {pin code : Digest}
   {ri gi : Nat} {out : Result} {reported : SumGroups.Group × List Nat}
 
 /-- Only the surrounding rows need externally supplied openings. -/
-def GroupEvidence.MarkedTotal (e : GroupEvidence t ri gi out reported) (i j n bit : Nat) : Prop :=
+def MarkedColumn (key threshold ballots : Nat) (matrix : List (List Cipher))
+    (shares : List SumShares.Share) (i j n bit : Nat) : Prop :=
     ∀ (before after : List (Nat × Nat)) (rest : List Nat),
-    (e.matrix.take i).filterMap (·[j]?) =
-      (before.map fun x => int4096.lifted v.admitted.result.keys.joint x.1 x.2) →
-    (e.matrix.drop (i + 1)).filterMap (·[j]?) =
-      (after.map fun x => int4096.lifted v.admitted.result.keys.joint x.1 x.2) →
+    (matrix.take i).filterMap (·[j]?) =
+      (before.map fun x => int4096.lifted key x.1 x.2) →
+    (matrix.drop (i + 1)).filterMap (·[j]?) =
+      (after.map fun x => int4096.lifted key x.1 x.2) →
     (before.map Prod.snd).sum + bit + (after.map Prod.snd).sum < q →
-    rest.length < d.election.authorities.threshold.toNat →
+    rest.length < threshold →
     (∀ x ∈ rest, member x = true) →
-    (∀ p ∈ (SumShares.indices e.shares).zip
-        ((SumShares.factors e.shares).filterMap (·[j]?)),
-      int4096.HonestShare (v.admitted.result.keys.joint :: rest) p.1
-        (int4096.product (e.matrix.filterMap (·[j]?))) p.2) →
-    before.length + 1 + after.length = reported.1.ballots ∧
+    (∀ p ∈ (SumShares.indices shares).zip
+        ((SumShares.factors shares).filterMap (·[j]?)),
+      int4096.HonestShare (key :: rest) p.1
+        (int4096.product (matrix.filterMap (·[j]?))) p.2) →
+    before.length + 1 + after.length = ballots ∧
       n = (before.map Prod.snd).sum + bit + (after.map Prod.snd).sum
+
+/-- Shared arithmetic for ordinary and amended counts. The caller supplies
+    the verified group's opening theorem for the reported column. -/
+theorem marked_column {key threshold ballots i j n nonce bit : Nat}
+    {matrix : List (List Cipher)} {shares : List SumShares.Share} {row : List Cipher}
+    (atRow : matrix[i]? = some row) (mark : row[j]? = some (int4096.lifted key nonce bit))
+    (opening : ∀ {openings : List (Nat × Nat)} {rest : List Nat},
+      matrix.filterMap (·[j]?) = openings.map (fun x => int4096.lifted key x.1 x.2) →
+      (openings.map Prod.snd).sum < q → rest.length < threshold →
+      (∀ x ∈ rest, member x = true) →
+      (∀ p ∈ (SumShares.indices shares).zip ((SumShares.factors shares).filterMap (·[j]?)),
+        int4096.HonestShare (key :: rest) p.1 (int4096.product (matrix.filterMap (·[j]?))) p.2) →
+      openings.length = ballots ∧ n = (openings.map Prod.snd).sum) :
+    MarkedColumn key threshold ballots matrix shares i j n bit := by
+  intro before after rest left right small degree members honest
+  let openings := before ++ [(nonce, bit)] ++ after
+  have encrypted : matrix.filterMap (·[j]?) =
+      openings.map fun x => int4096.lifted key x.1 x.2 := by
+    conv => lhs; arg 2; rw [← List.take_append_drop (i + 1) matrix]
+    rw [List.take_add_one, atRow, List.filterMap_append, List.filterMap_append, left, right]
+    simp only [openings, List.map_append, Option.toList_some, List.filterMap_cons, mark,
+      List.filterMap_nil, List.map_cons, List.map_nil]
+  have sum : (openings.map Prod.snd).sum =
+      (before.map Prod.snd).sum + bit + (after.map Prod.snd).sum := by
+    simp only [openings, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_singleton]
+  obtain ⟨count, total⟩ := opening encrypted (sum ▸ small) degree members honest
+  exact ⟨by simpa only [openings, List.length_append, List.length_singleton] using count,
+    total.trans sum⟩
+
+def GroupEvidence.MarkedTotal (e : GroupEvidence t ri gi out reported) (i j n bit : Nat) : Prop :=
+  MarkedColumn v.admitted.result.keys.joint d.election.authorities.threshold.toNat
+    reported.1.ballots e.matrix e.shares i j n bit
 
 /-- The distinguished slot supplies its own opening. Prefix and suffix
     preserve the other occurrences, even if two ciphertexts coincide. -/
@@ -87,22 +121,8 @@ theorem GroupEvidence.total_with_mark (e : GroupEvidence t ri gi out reported)
     (atRow : e.matrix[i]? = some row)
     (mark : row[j]? = some (int4096.lifted v.admitted.result.keys.joint nonce bit))
     (claimed : reported.2[j]? = some n) :
-    e.MarkedTotal i j n bit := by
-  intro before after rest left right small degree members honest
-  let openings := before ++ [(nonce, bit)] ++ after
-  have encrypted : e.matrix.filterMap (·[j]?) =
-      openings.map fun x => int4096.lifted v.admitted.result.keys.joint x.1 x.2 := by
-    conv => lhs; arg 2; rw [← List.take_append_drop (i + 1) e.matrix]
-    rw [List.take_add_one, atRow, List.filterMap_append, List.filterMap_append, left, right]
-    simp only [openings, List.map_append, Option.toList_some, List.filterMap_cons, mark,
-      List.filterMap_nil, List.map_cons, List.map_nil]
-  have sum : (openings.map Prod.snd).sum =
-      (before.map Prod.snd).sum + bit + (after.map Prod.snd).sum := by
-    simp only [openings, List.map_append, List.sum_append, List.map_cons, List.map_nil,
-      List.sum_singleton]
-  obtain ⟨count, total⟩ := e.honest_total claimed encrypted (sum ▸ small) degree members honest
-  exact ⟨by simpa only [openings, List.length_append, List.length_singleton] using count,
-    total.trans sum⟩
+    e.MarkedTotal i j n bit :=
+  marked_column atRow mark (fun {_ _} => e.honest_total claimed)
 
 /-- Registration determines inclusion and the position in the attachment,
     while the signed partition determines the group and the row. -/
