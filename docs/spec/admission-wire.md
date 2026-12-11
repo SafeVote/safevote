@@ -21,6 +21,11 @@ Every integer is a big-endian unsigned 32-bit word. A frame consists of
 a byte length word followed by that many bytes. Reject trailing data.
 The whole input, including framing, is at most 16 MiB.
 
+[Lean proves](../../SafeVote/Format2/AdmissionExact.lean) that adding any bytes
+to the end of an accepted packet forces a refusal under the same mode and
+pins. The binary reply is `refuse invalid-wire` within the packet limit
+and `refuse limits.exceeded` above it.
+
 1. Four ASCII bytes `SVA1`.
 2. Three words giving the numbers of registrations (at most 64),
    credential replacements (at most 256) and ballots (at most 256).

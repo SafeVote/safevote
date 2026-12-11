@@ -36,7 +36,7 @@ theorem Stable.pure (a : α) : Stable (pure a) := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj ok)
   exact ⟨rfl, Nat.le_refl _, fun _ => rfl⟩
 
-private theorem cut (b tail : Bytes) (i j : Nat) (ok : j ≤ b.size) :
+theorem cut (b tail : Bytes) (i j : Nat) (ok : j ≤ b.size) :
     (b ++ tail).extract i j = b.extract i j := by
   rw [ByteArray.extract_append, Nat.sub_eq_zero_of_le ok]
   rw [(ByteArray.extract_eq_empty_iff (b := tail) (j := 0)).mpr (by simp), ByteArray.append_empty]

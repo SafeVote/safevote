@@ -30,6 +30,11 @@ is a word giving the byte length followed by exactly that many bytes.
 Use the original canonical bytes throughout. Reject trailing bytes.
 The entire packet is at most 16 MiB.
 
+[Lean proves](../../SafeVote/Format2/DefinitionWireExact.lean) that adding any bytes
+to the end of an accepted packet forces a refusal under the same mode and
+pins. The binary reply is `refuse invalid-wire` within the packet limit
+and `refuse limits.exceeded` above it.
+
 1. Four ASCII bytes `SVD1`.
 2. Four words giving the number of prior drafts (0–64), log entries
    (at most 4,096), ceremony bodies (at most 256) and amendments (0–64).
