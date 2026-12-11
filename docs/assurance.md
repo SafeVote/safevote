@@ -752,8 +752,9 @@ each canonical option gives the same marks as membership. The check
 for a known option also scans every canonical name before deciding.
 The [compiled tests](../tests/AuthenticatedDraft.lean) compare marks
 with membership and exercise unknown, duplicate and out-of-order names.
-This removes the early exit on a matching name within each scan.
-List lengths, string comparisons, decoding and rejection paths can still
+The [compiled draft](measurements/named-choices.md) scans every pair
+of names on an accepted contest. Its byte comparison can stop at the
+first mismatch. List lengths, decoding and rejection paths can also
 affect execution time.
 
 The [presentation](../SafeVote/Format2/DraftPresentation.lean) uses the
