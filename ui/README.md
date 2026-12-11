@@ -103,6 +103,40 @@ The harness sends read-only ADB queries. It never installs or opens an app,
 changes settings or sends taps. Run `python3 -IB tests/test_android_device.py`
 to check the harness with synthetic responses and no device.
 
+### Check live cancellation on Android
+
+This separate test drives the controls in the installed practice app. Use a
+fresh, unlocked test device or emulator with no personal data. Keep the
+screen awake. Build the app and its test APK in the same checkout with
+the same debug signing key. The commands below assume Gradle 8.10.2 and
+`adb` are on your path. Replace the sample serial with your test device’s.
+
+```sh
+make android-apk
+gradle -p ui/kotlin --offline --no-daemon --max-workers=2 \
+  --no-build-cache --no-configuration-cache -Pandroid.builder.sdkDownload=false \
+  "-Pandroid.aapt2FromMavenOverride=$ANDROID_HOME/build-tools/35.0.0/aapt2" \
+  assembleDebugAndroidTest
+serial=emulator-5554
+adb -s "$serial" install ui/kotlin/build/outputs/apk/debug/SafeVoteDesk-debug.apk
+adb -s "$serial" install -t ui/kotlin/build/outputs/apk/androidTest/debug/SafeVoteDesk-debug-androidTest.apk
+adb -s "$serial" shell am instrument -w -r org.safevote.practice.test/org.safevote.desk.PracticeCheck
+```
+
+The [test](kotlin/src/androidTest/java/org/safevote/desk/PracticeCheck.kt)
+cancels preparation while a worker is live, checks a new review and sends
+the task to the background. When the terminal asks, return to SafeVote
+Desk through Recents within 90 seconds. Look for both
+`INSTRUMENTATION_RESULT: practice=passed` and `INSTRUMENTATION_CODE: -1`.
+The page must have removed the review and called worker termination while
+hidden. The same activity, WebView and document must return with an unmarked
+ballot and review disabled. This checks the app’s reset behavior. It cannot
+confirm memory erasure or what appears in the system preview.
+
+The instrumentation is confined to the test APK. Remove it afterward with
+`adb -s "$serial" uninstall org.safevote.practice.test`. For a visual check
+without installing instrumentation, use the guided device check above.
+
 ### Check the Mac review after hiding the app
 
 On an unlocked Mac, run the [foreground test](../scripts/test-swift-desk.sh)

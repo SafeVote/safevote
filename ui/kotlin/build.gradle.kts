@@ -13,6 +13,7 @@ android {
     }
     defaultConfig {
         applicationId = "org.safevote.practice"
+        testInstrumentationRunner = "org.safevote.desk.PracticeCheck"
         minSdk = 28
         targetSdk = 35
         versionCode = 1

@@ -22,6 +22,8 @@ def check(apk, aapt):
                if path.startswith("classes") and path.endswith(".dex")]
         if not any(b"Lorg/safevote/desk/VotingDesk;" in data for data in dex):
             raise SystemExit("Missing the practice activity")
+        if any(b"Lorg/safevote/desk/PracticeCheck;" in data for data in dex):
+            raise SystemExit("Device instrumentation belongs only in the separate test APK")
         for symbol in (b"Lorg/safevote/desk/VotingDesk$Bridge;", b"Lorg/safevote/SafeVote;",
                        b"addJavascriptInterface", b"SafeVoteAndroid", b"safeVoteReply"):
             if any(symbol in data for data in dex):
