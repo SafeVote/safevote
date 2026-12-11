@@ -185,6 +185,14 @@ During hosted collection, the Temurin signature must match Adoptium’s publishe
 
 The [macOS arm64 rehearsal](measurements/android-kit-fe94aa8f.json) used one collected kit and two clean output directories. Each build compiled the native verifier and both Wasm modules from source. Each then ran all 46 Gradle release tasks, including lint, with a fresh SDK, JDK and cache. The 44-file core and web manifests matched. The two unsigned APKs matched byte for byte at 4,152,015 bytes and SHA-256 `699a5a4a412650ab6aa0dcaae1c0986570c3de3fbd8eae6d63b21e0495d518bd`. Both contained the regenerated ballot page. Signing and installation on a device have separate checks.
 
+On Ubuntu 24.04 x86-64, two clean builds of revision `6680cef1` each executed all 46 Gradle release tasks and checked the regenerated ballot page inside the APK. Both runs used the same retained kit, separate output paths and empty JDK, SDK and Gradle directories. The comparison covered the complete 15-entry unsigned APK and the native and web release manifest. The runner image was `ubuntu24/20261129.29`. This rehearsal covers assembly on one host. Device testing, signing and restoration of the underlying runner image have separate checks. [Linux Android run and comparison artifact](https://github.com/SafeVote/safevote/actions/runs/48887722157).
+
+| Linux x86-64 comparison | SHA-256 |
+| --- | --- |
+| Input kit inventory | `8fa25792ca4d758245d51faafd6cf72110cc3f167e8b50d50a3c466e362526ea` |
+| Unsigned APK, both builds | `1e66bb6623345953f8e2fbea7fc538d4ca178c4043e364869ffa247b4a8271c3` |
+| Native and web manifest, both builds | `5beca9738709b486ac7e414f18cd47f91fadcfac31ffbc4c76fffe2e2138777a` |
+
 ### Android inputs
 
 The [Android collector](../scripts/kit_android.py) reads [Gradle](../ui/kotlin/gradle.sha256) and [Maven](../ui/kotlin/maven.sha256) pins from the archived commit. Each build checks the original files and stages an independent copy of the Maven directory at `source/build/android-maven`. A missing, substituted or extra file stops verification. The Gradle ZIP remains in the kit. For APK assembly, [compare the installed distribution with that ZIP](../ui/README.md#check-gradle-against-the-retained-zip) before running it. To inspect an older kit, use the trusted tools for its original revision.
