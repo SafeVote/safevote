@@ -24,7 +24,7 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify research-test publication-test engine-test sig-test signed-ballot-test format2-operator-test
+test: proofs native archive verify research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -118,6 +118,17 @@ signed-ballot-test verify-canvass: test-archives
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
 		"$$work/$$test"; \
+	done
+
+.PHONY: indexed-roll-test
+indexed-roll-test: test-archives
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	"$(LAKE)" env lean -c "$$work/IndexedRoll.c" tests/IndexedRoll.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/IndexedRoll" "$$work/IndexedRoll.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	for policy in none last-counts reissue; do \
+		node tests/generate-views.ts --scan-policy "$$policy" > "$$work/history"; \
+		"$$work/IndexedRoll" "$$policy" "$$work/history"; \
 	done
 
 sig-test: build

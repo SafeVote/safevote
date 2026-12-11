@@ -8,6 +8,7 @@
 // --privacy-worlds holds the original election and ballots fixed and swaps who returns.
 // --pending-branches emits the exact submissions and signed histories before closing.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
+// --scan-policy POLICY emits the two pins and an SVA1 packet for tests/IndexedRoll.lean.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -88,6 +89,9 @@ const witnessedOpening =
   enrollmentPolicy ||
   openingSignatures ||
   (options.length === 1 && options[0] === "--witnessed-opening");
+const scanPolicy = options[0] === "--scan-policy" ? item(options, 1) : undefined;
+if (scanPolicy !== undefined)
+  assert(options.length === 2 && ["none", "last-counts", "reissue"].includes(scanPolicy));
 const laterLock = options[0] === "--scale-v2";
 const disputes =
   options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
@@ -167,13 +171,14 @@ const multi =
   (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 ||
+    scanPolicy !== undefined ||
     populated ||
     revisionRivals ||
     witnessedOpening ||
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -228,14 +233,22 @@ if (scale) {
   const policy = arrayAt(definition, 11);
   definition[11] = policy.with(11, arrayAt(policy, 11).with(3, BigInt(scale)));
 }
-if (multi) {
+const scanRollSize = 32;
+if (multi || scanPolicy) {
   const styles = item(definition, 9);
   const policy = item(definition, 11);
   assert(isArray(styles) && isArray(policy));
-  definition[9] = [...styles, ["east", ["ward"], [], ["en"], [["city", ["yes", "no"]]], []]];
+  definition[9] = [
+    ...styles,
+    ["east", [scanPolicy ? "annex" : "ward"], [], ["en"], [["city", ["yes", "no"]]], []],
+  ];
   const caps = item(policy, 11);
   assert(isArray(caps) && caps[3] === 1n);
-  definition[11] = policy.with(11, caps.with(3, 3n));
+  definition[11] = policy.with(11, caps.with(3, scanPolicy ? BigInt(scanRollSize) : 3n));
+}
+if (scanPolicy) {
+  definition[5] = [...arrayAt(definition, 5), ["annex", "district", [["en", "Annex"]], [], []]];
+  definition[11] = arrayAt(definition, 11).with(0, scanPolicy);
 }
 // Recasting on the same credential is a signed election policy.
 if (privacyWorlds) definition[11] = arrayAt(definition, 11).with(0, "last-counts");
@@ -379,7 +392,7 @@ const oldId = sha256(oldKey),
 function registration(n: bigint, style: string, id: Uint8Array) {
   const handle = scalar(n);
   const tag = ["public", handle];
-  const unit = districts && style === "east" ? "annex" : "ward";
+  const unit = (districts || scanPolicy) && style === "east" ? "annex" : "ward";
   const leaf = bytes([handle, id, style, unit, "voter", digest("reg-commit", scalar(n), "test")]);
   return { handle, tag, style, leaf };
 }
@@ -395,18 +408,29 @@ const extra = multi
   ? { quiet: additional(1235n, "west"), active: additional(1236n, "east") }
   : undefined;
 const scaled = Array.from({ length: scale }, (_, i) => additional(1234n + BigInt(i), "west"));
-const leaves = scale
-  ? scaled.map((x) => x.leaf)
+const scanRoll = scanPolicy
+  ? [
+      { ...primary, owner: voter, credential: oldKey, id: oldId },
+      ...Array.from({ length: scanRollSize - 1 }, (_, i) =>
+        additional(1235n + BigInt(i), i + 1 < scanRollSize / 2 ? "west" : "east"),
+      ),
+    ]
+  : [];
+const generatedRoll = scanPolicy ? scanRoll : scaled;
+const leaves = generatedRoll.length
+  ? generatedRoll.map((x) => x.leaf)
   : extra
     ? [leaf, extra.quiet.leaf, extra.active.leaf]
     : [leaf];
 const size = BigInt(leaves.length);
-const ranges = districts
-  ? [
-      ["ward", 0n, 2n],
-      ["annex", 2n, 1n],
-    ]
-  : [["ward", 0n, size]];
+const westCount = scanPolicy ? size / 2n : 2n;
+const ranges =
+  districts || scanPolicy
+    ? [
+        ["ward", 0n, westCount],
+        ["annex", westCount, size - westCount],
+      ]
+    : [["ward", 0n, size]];
 const head = bytes([size, treeHash(leaves), ranges, scalar(54n)]);
 function row(
   kind: string,
@@ -605,7 +629,7 @@ function sealParts(args: string[]) {
     .map((s) => Buffer.from(s, "hex"));
 }
 const parts =
-  amendments || privacyWorlds
+  amendments || privacyWorlds || scanPolicy
     ? []
     : populated
       ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -614,7 +638,7 @@ const parts =
             ? ["--scale", ...scaled.map((x) => ballotHash(x, x.id, 1n))]
             : [...(districts ? ["--districts"] : []), ...hashes],
         );
-if (!amendments && !privacyWorlds)
+if (!amendments && !privacyWorlds && !scanPolicy)
   assert.equal(parts.length, populated ? manyCount : scale || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
@@ -790,11 +814,11 @@ function decision(
   return row("decision", [...projection, reason], projection, signer, hk);
 }
 
-const reissue = (previous = oldId, target = handle, next = newId) =>
+const reissue = (previous = oldId, target = handle, next = newId, effect = "void-earlier") =>
   row(
     "roll-amend",
-    [target, previous, next, "void-earlier", "lost"],
-    [target, next, "void-earlier"],
+    [target, previous, next, effect, "lost"],
+    [target, next, effect],
     [issuer.row, reviewer.row],
     hk,
   );
@@ -805,6 +829,63 @@ async function emitFields(fields: Uint8Array[]) {
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+if (scanPolicy) {
+  // Four voters from each unit cast in alternating log order. The remaining
+  // registrations cover both units in the index, including the last leaf.
+  const first = item(scanRoll, 0);
+  const voters = [0, 16, 1, 17, 2, 18, 3, 19].map((i) => item(scanRoll, i));
+  const casts = voters.map((account) => ({ account, revision: 1n }));
+  if (scanPolicy !== "none")
+    casts.push({
+      account:
+        scanPolicy === "reissue"
+          ? { ...first, id: newId, credential: newKey, owner: replacement }
+          : first,
+      revision: 2n,
+    });
+  const sealed = sealParts([
+    "--scale",
+    ...casts.map(({ account, revision }) => ballotHash(account, account.id, revision)),
+  ]);
+  assert.equal(sealed.length, casts.length);
+  const entries = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+  const ballots: [Buffer, Buffer, Buffer[]][] = [];
+  const replacements: [number, Buffer, Buffer][] = [];
+  for (const [i, { account, revision }] of casts.entries()) {
+    const part = item(sealed, i);
+    const vote = ballot(account.id, revision, part, account.owner, account);
+    entries.push(Buffer.from(vote.entry));
+    ballots.push([Buffer.from(vote.body), Buffer.from(account.credential), [part]]);
+    if (i === 3 && scanPolicy !== "last-counts") {
+      const change = reissue(
+        oldId,
+        handle,
+        newId,
+        scanPolicy === "none" ? "keep-earlier" : "void-earlier",
+      );
+      replacements.push([entries.length, Buffer.from(change.body), Buffer.from(newKey)]);
+      entries.push(Buffer.from(change.entry));
+    }
+  }
+  const packet = frameAdmissions({
+    rules: {
+      locked: Buffer.from(raw),
+      head: Buffer.from(head),
+      lock: Buffer.from(lock.body),
+      note: Buffer.from(note(entries)),
+      entries,
+      ceremony: ceremony.map((r) => Buffer.from(r.body)),
+      prior: [],
+      changes: [],
+    },
+    leaves: scanRoll.map((r) => [Buffer.from(r.leaf), Buffer.from(r.credential)]),
+    replacements,
+    ballots,
+  });
+  await emitFields([pin, hk, packet]);
+  process.exit(0);
 }
 
 if (populated) {
