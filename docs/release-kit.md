@@ -105,6 +105,13 @@ On Ubuntu 24.04.5 arm64 with GCC 13.3.0, revision `c949e263` restored Node 24.24
 | GNU gzip 1.15 | `5ae66bf13717c1f82aaa5dabe3b3022042f1116056a5a3a2be4b557d62735976` |
 | GNU tar 1.35 | `ba0d4fd9142e8792a7373502bd358f998fae263a2b7eba5de851467cf8bcb55b` |
 
+The [hosted Ubuntu x86-64 replay](https://github.com/SafeVote/safevote/actions/runs/48886362553/job/150341129220) at `4bcd7066` on image `ubuntu-24.04` version `20261129.29.1` restored Node 24.24.0 and Lean 4.36.0. This single run used inventory `b7a8b4fd2f65fee056c7523cabf139a8037264274360b5f0daee9ae42d4dfd8c`.
+
+| Ubuntu x86-64 executable | SHA-256 |
+| --- | --- |
+| GNU gzip 1.15 | `8c863162eb2adaf79af7323cdf7e9b67a2b8241a31dc31d9e89736b57437d393` |
+| GNU tar 1.35 | `642ea371c9eca4819bf01ec59cd9e85fd46c45bedcbbfe913d1da4ecc697c42c` |
+
 ### Veil bootstrap
 
 [Quint 0.35.0](../specs/package.json) uses Elan 4.2.4 to install the Lean toolchain for its optional Veil checker. For a local collection, choose the host archive from the [Elan pins](../scripts/kit_elan.sha256), for example `elan-aarch64-apple-darwin.tar.gz` on Apple silicon. The [collector](../scripts/kit_toolchain.py) checks its SHA-256 during collection, offline verification and build preparation. A missing or changed archive stops preparation before extraction.
