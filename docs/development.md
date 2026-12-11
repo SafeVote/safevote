@@ -10,6 +10,14 @@ make verify
 
 Both receipts should match the [library election](../examples/sv2/rehearsal/). Only the second ballot counts, giving **0 Yes, 1 No**. This check needs no npm packages or server. To repeat it offline with the same executable, run `node scripts/verify-example.ts`.
 
+### Exchange election data
+
+Run `make verify-exchange` to check both NIST examples. The pre-election example has two wards with different ballot layouts. The results example recounts the signed library election and checks the exact exported file, including its 0 Yes and 1 No totals. To inspect the imported contests and styles yourself, run the following command. [Pre-election input profile](spec/04-definition-policy.md#import-an-election-catalog-for-review) · [Generate and verify the results file](spec/results-export-preview.md)
+
+```sh
+python3 -IB scripts/import_nist_catalog.py examples/sv2/exchange/pre-election.json
+```
+
 ### Try the wrong election code
 
 Leave the signed record untouched and deliberately supply the definition pin twice. The second argument after `test` should normally be the election code.

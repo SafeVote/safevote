@@ -24,7 +24,7 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test format2-operator-test
+test: proofs native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -47,7 +47,6 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
 	node tests/test_tally.ts
-	node tests/test_results_export.ts
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
@@ -598,6 +597,7 @@ help:
 	  'make verify-opening     Check guardian readiness and signed zero reports' \
 	  'make verify-admissions  Replay every ballot through rule and credential changes' \
 	  'make verify-definition  Check witnessed rule changes and a recorded ballot' \
+	  'make verify-exchange  Check NIST pre-election and results examples' \
 	  'make verify-tally  Recount witnessed format 2 integer elections' \
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
@@ -863,6 +863,11 @@ verify-admissions: poll-cli
 verify-definition: poll-cli
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
+
+.PHONY: verify-exchange
+verify-exchange: poll-cli
+	python3 -IB tests/test_nist_catalog.py
+	node tests/test_results_export.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli
