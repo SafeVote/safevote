@@ -1,0 +1,575 @@
+{
+  "startedAt": "2026-12-11T18:17:04.231Z",
+  "finishedAt": "2026-12-11T18:18:04.862Z",
+  "before": "4aed89dff3e16279b8e9d0cfb7549224809baeddbae1e3f8f96d52c323aeed43",
+  "after": "6e338d0716db8106f5d1f48093ee425dd837fcf10a049068e1ce210020d36970",
+  "host": {
+    "node": "v24.24.0",
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M5 Max",
+    "logicalCpus": 18,
+    "memoryBytes": 137438953472,
+    "oneMinuteLoadBefore": 3.8759765625,
+    "oneMinuteLoadAfter": 5.91552734375
+  },
+  "warmupPairsPerBranch": 1,
+  "measuredPairsPerBranch": 4,
+  "timings": [
+    {
+      "branch": "fixed",
+      "priorRows": 7,
+      "amendments": 0,
+      "replacements": 0,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 229.64,
+            "confirmationMs": 248.08,
+            "receiptMs": 232.85,
+            "totalMs": 710.67
+          },
+          "stream": {
+            "proposalMs": 224.74,
+            "confirmationMs": 20.37,
+            "receiptMs": 226.16,
+            "totalMs": 471.33
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 229.17,
+            "confirmationMs": 249.76,
+            "receiptMs": 227.91,
+            "totalMs": 706.91
+          },
+          "stream": {
+            "proposalMs": 231.24,
+            "confirmationMs": 20.6,
+            "receiptMs": 233.23,
+            "totalMs": 485.11
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 231.21,
+            "confirmationMs": 252.09,
+            "receiptMs": 230.68,
+            "totalMs": 714.05
+          },
+          "stream": {
+            "proposalMs": 228.02,
+            "confirmationMs": 20.78,
+            "receiptMs": 233.06,
+            "totalMs": 481.91
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 230.31,
+            "confirmationMs": 247.74,
+            "receiptMs": 227.9,
+            "totalMs": 706
+          },
+          "stream": {
+            "proposalMs": 227.27,
+            "confirmationMs": 19.37,
+            "receiptMs": 226.38,
+            "totalMs": 473.05
+          }
+        }
+      ]
+    },
+    {
+      "branch": "replaced",
+      "priorRows": 8,
+      "amendments": 0,
+      "replacements": 1,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 294.6,
+            "confirmationMs": 400.7,
+            "receiptMs": 342.16,
+            "totalMs": 1037.54
+          },
+          "stream": {
+            "proposalMs": 289.35,
+            "confirmationMs": 25.63,
+            "receiptMs": 319.99,
+            "totalMs": 635.01
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 328.5,
+            "confirmationMs": 556.29,
+            "receiptMs": 342.91,
+            "totalMs": 1227.8
+          },
+          "stream": {
+            "proposalMs": 344.34,
+            "confirmationMs": 30.65,
+            "receiptMs": 320.44,
+            "totalMs": 695.49
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 324.35,
+            "confirmationMs": 351.14,
+            "receiptMs": 317.73,
+            "totalMs": 993.31
+          },
+          "stream": {
+            "proposalMs": 335.76,
+            "confirmationMs": 26.43,
+            "receiptMs": 302.06,
+            "totalMs": 664.33
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 405.08,
+            "confirmationMs": 335.92,
+            "receiptMs": 269.46,
+            "totalMs": 1010.59
+          },
+          "stream": {
+            "proposalMs": 328.02,
+            "confirmationMs": 24.94,
+            "receiptMs": 288.31,
+            "totalMs": 641.32
+          }
+        }
+      ]
+    },
+    {
+      "branch": "amended",
+      "priorRows": 8,
+      "amendments": 1,
+      "replacements": 0,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 280.44,
+            "confirmationMs": 357.05,
+            "receiptMs": 282.39,
+            "totalMs": 919.93
+          },
+          "stream": {
+            "proposalMs": 279.97,
+            "confirmationMs": 20.75,
+            "receiptMs": 284.77,
+            "totalMs": 585.52
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 284.52,
+            "confirmationMs": 358.29,
+            "receiptMs": 281.71,
+            "totalMs": 924.58
+          },
+          "stream": {
+            "proposalMs": 280.01,
+            "confirmationMs": 20.61,
+            "receiptMs": 283.46,
+            "totalMs": 584.11
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 280.86,
+            "confirmationMs": 357.01,
+            "receiptMs": 280.74,
+            "totalMs": 918.67
+          },
+          "stream": {
+            "proposalMs": 280.24,
+            "confirmationMs": 21.29,
+            "receiptMs": 280.18,
+            "totalMs": 581.74
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 277.61,
+            "confirmationMs": 359.08,
+            "receiptMs": 281.5,
+            "totalMs": 918.25
+          },
+          "stream": {
+            "proposalMs": 279.35,
+            "confirmationMs": 20.86,
+            "receiptMs": 282.08,
+            "totalMs": 582.32
+          }
+        }
+      ]
+    },
+    {
+      "branch": "retired",
+      "priorRows": 8,
+      "amendments": 0,
+      "replacements": 1,
+      "result": "ballot.credential",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 205.75,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 205.76
+          },
+          "stream": {
+            "proposalMs": 202.83,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 202.84
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 202.79,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 202.8
+          },
+          "stream": {
+            "proposalMs": 206.56,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 206.56
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 207.56,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 207.57
+          },
+          "stream": {
+            "proposalMs": 204.86,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 204.88
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 210.77,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 210.78
+          },
+          "stream": {
+            "proposalMs": 205.74,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 205.75
+          }
+        }
+      ]
+    }
+  ],
+  "afterBuildControl": [
+    {
+      "branch": "fixed",
+      "priorRows": 7,
+      "amendments": 0,
+      "replacements": 0,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 226.29,
+            "confirmationMs": 245.36,
+            "receiptMs": 231.47,
+            "totalMs": 703.22
+          },
+          "stream": {
+            "proposalMs": 227.69,
+            "confirmationMs": 19.76,
+            "receiptMs": 226.04,
+            "totalMs": 473.54
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 233.44,
+            "confirmationMs": 278,
+            "receiptMs": 271.37,
+            "totalMs": 782.91
+          },
+          "stream": {
+            "proposalMs": 229.38,
+            "confirmationMs": 19.82,
+            "receiptMs": 235.02,
+            "totalMs": 484.28
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 316.52,
+            "confirmationMs": 336.11,
+            "receiptMs": 354.77,
+            "totalMs": 1007.53
+          },
+          "stream": {
+            "proposalMs": 275.41,
+            "confirmationMs": 22.48,
+            "receiptMs": 385.53,
+            "totalMs": 683.46
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 268.61,
+            "confirmationMs": 309.64,
+            "receiptMs": 288.84,
+            "totalMs": 867.17
+          },
+          "stream": {
+            "proposalMs": 294.87,
+            "confirmationMs": 24.78,
+            "receiptMs": 268.83,
+            "totalMs": 588.51
+          }
+        }
+      ]
+    },
+    {
+      "branch": "replaced",
+      "priorRows": 8,
+      "amendments": 0,
+      "replacements": 1,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 279.95,
+            "confirmationMs": 316.22,
+            "receiptMs": 319.83,
+            "totalMs": 916.07
+          },
+          "stream": {
+            "proposalMs": 320.49,
+            "confirmationMs": 24.41,
+            "receiptMs": 312.46,
+            "totalMs": 657.41
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 322.15,
+            "confirmationMs": 311.09,
+            "receiptMs": 269.28,
+            "totalMs": 902.58
+          },
+          "stream": {
+            "proposalMs": 289.03,
+            "confirmationMs": 24.47,
+            "receiptMs": 310.33,
+            "totalMs": 623.88
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 241.97,
+            "confirmationMs": 299.7,
+            "receiptMs": 244.25,
+            "totalMs": 785.98
+          },
+          "stream": {
+            "proposalMs": 248.34,
+            "confirmationMs": 20.88,
+            "receiptMs": 254.27,
+            "totalMs": 523.55
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 261.13,
+            "confirmationMs": 265.23,
+            "receiptMs": 278.62,
+            "totalMs": 805.04
+          },
+          "stream": {
+            "proposalMs": 246.2,
+            "confirmationMs": 20.6,
+            "receiptMs": 268.79,
+            "totalMs": 535.63
+          }
+        }
+      ]
+    },
+    {
+      "branch": "amended",
+      "priorRows": 8,
+      "amendments": 1,
+      "replacements": 0,
+      "result": "recorded",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 280.59,
+            "confirmationMs": 301.43,
+            "receiptMs": 282.53,
+            "totalMs": 864.65
+          },
+          "stream": {
+            "proposalMs": 280.09,
+            "confirmationMs": 20.95,
+            "receiptMs": 279.43,
+            "totalMs": 580.51
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 282.73,
+            "confirmationMs": 300.58,
+            "receiptMs": 284.53,
+            "totalMs": 867.94
+          },
+          "stream": {
+            "proposalMs": 279.49,
+            "confirmationMs": 20.76,
+            "receiptMs": 281.22,
+            "totalMs": 581.52
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 279.47,
+            "confirmationMs": 303.93,
+            "receiptMs": 281.01,
+            "totalMs": 864.52
+          },
+          "stream": {
+            "proposalMs": 280.18,
+            "confirmationMs": 20.76,
+            "receiptMs": 276.96,
+            "totalMs": 577.96
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 281.02,
+            "confirmationMs": 300.73,
+            "receiptMs": 280.64,
+            "totalMs": 862.48
+          },
+          "stream": {
+            "proposalMs": 281.97,
+            "confirmationMs": 20.93,
+            "receiptMs": 285.17,
+            "totalMs": 588.13
+          }
+        }
+      ]
+    },
+    {
+      "branch": "retired",
+      "priorRows": 8,
+      "amendments": 0,
+      "replacements": 1,
+      "result": "ballot.credential",
+      "samples": [
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 208.25,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 208.26
+          },
+          "stream": {
+            "proposalMs": 206.88,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 206.89
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 206.21,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 206.22
+          },
+          "stream": {
+            "proposalMs": 207.04,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 207.05
+          }
+        },
+        {
+          "first": "stream",
+          "ordinary": {
+            "proposalMs": 208.15,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 208.16
+          },
+          "stream": {
+            "proposalMs": 215.1,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 215.11
+          }
+        },
+        {
+          "first": "ordinary",
+          "ordinary": {
+            "proposalMs": 203.87,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 203.88
+          },
+          "stream": {
+            "proposalMs": 209.91,
+            "confirmationMs": null,
+            "receiptMs": null,
+            "totalMs": 209.92
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -16,14 +16,21 @@ import { recordingRequests } from "./measure-recording.ts";
 
 const exe = ".lake/build/bin/safevote";
 const round = (ms: number) => Math.round(ms * 100) / 100;
-function run(pins: Pins, command: string, input: Buffer, note?: Buffer) {
+export function runRecording(
+  executable: string,
+  pins: Pins,
+  command: string,
+  input: Buffer,
+  note?: Buffer,
+  expectedStatus = 0,
+): Promise<{ output: Buffer; total: number; proposal: number }> {
   const args = [command, "test", pins.definition, pins.election];
   return new Promise<{ output: Buffer; total: number; proposal: number }>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0;
     let proposal: number | undefined;
     const start = performance.now();
-    const child = spawn(exe, args, { env: {}, timeout: 120000 });
+    const child = spawn(executable, args, { env: {}, timeout: 120000 });
     const fail = () => {
       child.kill();
       reject(Error("Recording CLI failed"));
@@ -43,7 +50,8 @@ function run(pins: Pins, command: string, input: Buffer, note?: Buffer) {
     });
     child.on("close", (status, signal) => {
       const total = performance.now() - start;
-      if (status !== 0 || signal !== null || (note && proposal === undefined)) return fail();
+      if (status !== expectedStatus || signal !== null || (note && proposal === undefined))
+        return fail();
       resolve({ output: Buffer.concat(chunks), total, proposal: proposal ?? total });
     });
     if (note) child.stdin.write(input);
@@ -65,15 +73,15 @@ async function measure({ pins, proposal, input, expected, ballots }: AppendCase)
   );
 
   async function ordinary() {
-    const a = await run(pins, "propose-recording", proposal.input);
-    const b = await run(pins, "check-recording", input);
+    const a = await runRecording(exe, pins, "propose-recording", proposal.input);
+    const b = await runRecording(exe, pins, "check-recording", input);
     return {
       output: Buffer.concat([a.output, b.output]),
       total: a.total + b.total,
       proposal: a.total,
     };
   }
-  const streaming = () => run(pins, "recording-stream", first, last);
+  const streaming = () => runRecording(exe, pins, "recording-stream", first, last);
   const samples = [];
   let reference: Buffer | undefined;
   // Warm both paths, then four pairs with two in each execution order.
@@ -144,9 +152,12 @@ async function main() {
   );
 }
 
-try {
-  await main();
-} catch {
-  console.error("Recording stream comparison failed. Check setup, executable and reply equality.");
-  process.exitCode = 1;
-}
+if (import.meta.main)
+  try {
+    await main();
+  } catch {
+    console.error(
+      "Recording stream comparison failed. Check setup, executable and reply equality.",
+    );
+    process.exitCode = 1;
+  }

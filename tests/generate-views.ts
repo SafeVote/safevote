@@ -89,7 +89,9 @@ const amendedClose = amendedTally || (options.length === 1 && options[0] === "--
 const practiceReissue = options.length === 1 && options[0] === "--practice-reissue";
 const freshEmpty = options.length === 1 && options[0] === "--fresh-empty";
 const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--fresh-recording");
+const recordingStages = options.length === 1 && options[0] === "--recording-stages";
 const amendedAudit =
+  recordingStages ||
   freshRecording ||
   practiceReissue ||
   amendedClose ||
@@ -152,7 +154,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -1305,6 +1307,77 @@ if (amendments) {
   const optionsChanged = amend(2n, sha256(v2), v3, "void", []);
   const state1 = digest("state", hk, title.id);
   const state2 = digest("state", state1, optionsChanged.id);
+  if (recordingStages) {
+    // Fork one signed test election before any ballot. Each branch changes
+    // only the indicated rule or credential. Sign even the refused history
+    // so full replay, independently of append, must judge its eligibility.
+    assert(extra);
+    const { quiet, active } = extra;
+    const sealed = sealParts([
+      "--scale",
+      ballotHash(primary, oldId, 1n),
+      ballotHash(primary, newId, 1n),
+      ballotHash(primary, oldId, 1n, state1),
+    ]);
+    const change = reissue();
+    const opening = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+    const original = ballot(oldId, 1n, item(sealed, 0), voter);
+    const replacedNote = Buffer.from(note([...opening, change.entry]));
+    const fields: Uint8Array[] = [pin, hk];
+    for (const branch of ["fixed", "replaced", "amended", "retired"]) {
+      const amended = branch === "amended";
+      const replaced = branch === "replaced";
+      const reissued = replaced || branch === "retired";
+      const prior = amended
+        ? [...opening, Buffer.from(title.entry)]
+        : reissued
+          ? [...opening, Buffer.from(change.entry)]
+          : opening;
+      const part = item(sealed, amended ? 2 : replaced ? 1 : 0);
+      const cast = amended
+        ? ballot(oldId, 1n, part, voter, primary, 1n)
+        : replaced
+          ? ballot(newId, 1n, part, replacement)
+          : original;
+      const credential = Buffer.from(replaced ? newKey : oldKey);
+      const after = [...prior, Buffer.from(cast.entry)];
+      const signed = Buffer.from(note(after));
+      const history = (next: boolean) =>
+        frameAdmissions({
+          rules: {
+            locked: Buffer.from(raw),
+            head: Buffer.from(head),
+            lock: Buffer.from(lock.body),
+            prior: [],
+            entries: next ? after : prior,
+            note: next ? signed : reissued ? replacedNote : Buffer.from(note(prior)),
+            ceremony: ceremony.map((r) => Buffer.from(r.body)),
+            changes: amended ? [[Buffer.from(title.body), Buffer.from(v2)]] : [],
+          },
+          leaves: [
+            [Buffer.from(leaf), Buffer.from(oldKey)],
+            [Buffer.from(quiet.leaf), Buffer.from(quiet.credential)],
+            [Buffer.from(active.leaf), Buffer.from(active.credential)],
+          ],
+          replacements: reissued
+            ? [[opening.length, Buffer.from(change.body), Buffer.from(newKey)]]
+            : [],
+          ballots: next ? [[Buffer.from(cast.body), credential, [part]]] : [],
+        });
+      fields.push(
+        history(false),
+        cast.entry,
+        cast.body,
+        credential,
+        part,
+        cast.id,
+        signed,
+        history(true),
+      );
+    }
+    await emitFields(fields);
+    process.exit(0);
+  }
   if (amendedAudit) {
     assert(extra);
     const { quiet, active } = extra;
