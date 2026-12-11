@@ -238,10 +238,20 @@ export async function rehearseDisplacement(
           change.newCredential === c.newCredential,
       );
 
+      // The independent case transaction takes its own time sample. It must
+      // not predate either the checked retained floor or the reservation
+      // sample still inside the primary transaction.
+      let floor = 0;
+      function recordingTime() {
+        const at = now();
+        floor = Math.max(floor, at);
+        return at;
+      }
+
       function checked(db: DatabaseSync) {
         requireCase(sameCustody(initial, readStoppedReservation(db, reservationId)));
         const at = now();
-        requireCase(seconds(at) && (!window || at >= window.opens));
+        requireCase(seconds(at) && at >= floor && (!window || at >= window.opens));
         requireCase(typeof retained.confirmOpen === "function");
         retained.confirmOpen(before);
         return at;
@@ -296,11 +306,12 @@ export async function rehearseDisplacement(
           },
         },
       };
-      const raw = await openRecordingStore(primary, pins, undefined, now, binding);
+      const raw = await openRecordingStore(primary, pins, undefined, recordingTime, binding);
       try {
         const store = raw.withClock(async (prior, next) => {
           requireCase(typeof retained.retainClock === "function");
           await retained.retainClock(prior, next);
+          floor = Math.max(floor, next);
         });
         const current = await store.state();
         requireCase(!current.frozen && current.history.equals(before.history));

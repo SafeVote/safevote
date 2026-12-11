@@ -179,10 +179,24 @@ spent and recovery stops. The rehearsal ends before signing. It grants
 no new ballot, handles no successor decision and cannot detect rollback
 of all copies together.
 
-Run `node tests/test_displacement_reservation.ts` after `make poll-cli`.
-The [test](../../tests/test_displacement_reservation.ts) races two callers,
-kills the writer on both sides of the independent commit and checks the
-spent record against a stopped copy after fencing. It uses a manual poll.
+For a scheduled poll, the independent approval and spend times must not
+precede the clock value confirmed by both stores. The spend must also be
+at least as late as the recorder’s last check under lock. A slow clock
+cannot backdate a decision after the recorder has observed closing.
+These checks still require a trusted clock.
+
+After `make poll-cli`, run both rehearsals.
+
+- [`node tests/test_displacement_reservation.ts`](../../tests/test_displacement_reservation.ts)
+  races two callers on a manual poll, kills the writer on both sides of
+  the independent commit and checks the spent record after fencing.
+- [`node tests/test_displacement_window.ts`](../../tests/test_displacement_window.ts)
+  checks expiry before closing, cutoff between checks and restoration of an
+  older primary with the same history. It also stops the writer just after
+  the primary commits at second 199. At closing (200) the exact
+  request remains pending without a witness signature and the approval
+  stays spent. This timing test uses the same signed opening twice and
+  assumes the review outcome.
 
 ### If the recorder stops during the key change
 
