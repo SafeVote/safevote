@@ -4,7 +4,12 @@
 // their data remains. The caller retains pool ownership.
 import type { Pool, PoolClient } from "pg";
 import { recordingStore, type RecordingStore } from "../../remote/format2/coordinator.ts";
-import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
+import {
+  checkCustodyId,
+  checkCustodyStartup,
+  initialCustodyId,
+  type CustodyBinding,
+} from "../../remote/format2/custody-dispatch.ts";
 import type { Persistence, Slot, Snapshot, Transaction } from "../../remote/format2/persistence.ts";
 import {
   clockDecision,
@@ -61,7 +66,7 @@ export async function grantFormat2InTransaction(client: PoolClient, role: string
       GRANT SELECT ON sv_format2.election,sv_format2.history,sv_format2.slots,
         sv_format2.frozen,sv_format2.journal TO ${login};
       GRANT EXECUTE ON FUNCTION
-        sv_format2.provision(text,text,integer,text,bytea,bigint,bigint),
+        sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text),
         sv_format2.observe_window(text,text,boolean),
         sv_format2.lock_election(text,text),
         sv_format2.reserve(text,text,integer,bytea,bytea),
@@ -116,13 +121,17 @@ export function checkWindow(row: Row, window: Schedule): number {
   return high;
 }
 
-async function lockElection(client: PoolClient, pins: Pins) {
-  const { rows } = await client.query<Row>(
-    "SELECT opens,closes,high FROM sv_format2.lock_election($1,$2)",
-    [pins.definition, pins.election],
-  );
+async function lockElection(client: PoolClient, pins: Pins, binding?: CustodyBinding) {
+  if (binding) await checkWriter(client, binding);
+  const { rows } = await client.query<Row>("SELECT * FROM sv_format2.lock_election($1,$2)", [
+    pins.definition,
+    pins.election,
+  ]);
   const locked = rows[0];
   if (!locked) throw Error("wrong-election");
+  // The composite result on an old installation has no marker. An
+  // undefined field must fail even when the caller supplied no binding.
+  checkCustodyId(locked["custody"], binding);
   return locked;
 }
 
@@ -248,15 +257,14 @@ function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBin
     async atomic(fn, retainClock) {
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
-        if (binding) await checkWriter(client, binding);
-        const prior = checkWindow(await lockElection(client, pins), window);
+        const prior = checkWindow(await lockElection(client, pins, binding), window);
         const tx = operations(client, pins, window);
         if (!window || !retainClock) return fn(tx);
         // Cover reads and exact retries too. If either copy was restored,
         // do not let the primary silently overwrite the retained observation.
         await retainClock(prior, prior);
         const result = await fn(tx);
-        const high = checkWindow(await lockElection(client, pins), window);
+        const high = checkWindow(await lockElection(client, pins, binding), window);
         // Advance retention before COMMIT, including on ordinary refusals.
         // A failed primary commit leaves a mismatch for the next lock to detect.
         if (high !== prior) await retainClock(prior, high);
@@ -286,8 +294,9 @@ export async function openPostgresRecordingStore(
     const first = await verifiedWindowHead(pins, history);
     window = first.window;
     await transaction(pool, async (client) => {
+      const id = initialCustodyId(pins, first, binding);
       if (binding) await checkWriter(client, binding);
-      await client.query("SELECT sv_format2.provision($1,$2,$3,$4,$5,$6,$7)", [
+      await client.query("SELECT sv_format2.provision($1,$2,$3,$4,$5,$6,$7,$8)", [
         pins.definition,
         pins.election,
         first.size,
@@ -295,12 +304,16 @@ export async function openPostgresRecordingStore(
         history,
         window?.opens ?? null,
         window?.closes ?? null,
+        id,
       ]);
+      if (binding) {
+        await lockElection(client, pins, binding);
+        await checkCustodyStartup(pins, operations(client, pins, window), binding);
+      }
     });
   } else {
     const first = await transaction(pool, async (client) => {
-      if (binding) await checkWriter(client, binding);
-      await lockElection(client, pins);
+      await lockElection(client, pins, binding);
       const { rows } = await client.query<Row>(
         `SELECT size,root,history FROM sv_format2.history
          WHERE tenant=session_user AND definition=$1 AND code=$2 ORDER BY size LIMIT 1`,
@@ -315,7 +328,19 @@ export async function openPostgresRecordingStore(
     window = verified.window;
   }
   const primary = postgres(pool, pins, window, binding);
-  const store = recordingStore(pins, primary, window !== null);
-  if (initial === undefined) await store.head();
-  return binding ? recordingStore(pins, primary, window !== null, binding) : store;
+  const store = recordingStore(pins, primary, window !== null, binding);
+  if (initial === undefined) {
+    // Only this startup read may precede attaching the retained clock.
+    // Check the full custody state under the same lock as the history read.
+    if (binding) {
+      const latest = await primary.atomic(async (tx) => {
+        await checkCustodyStartup(pins, tx, binding);
+        return tx.latest();
+      });
+      const verified = await verifiedWindowHead(pins, Buffer.from(latest.history));
+      if (verified.size !== latest.size || verified.root !== latest.root)
+        throw Error("damaged-history");
+    } else await store.head();
+  }
+  return store;
 }

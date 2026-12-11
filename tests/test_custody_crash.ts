@@ -74,9 +74,10 @@ function crash(path: string, phase: "before" | "after") {
   assert.equal(result.stdout, phase);
 }
 
-function reopened(path: string, expected: CustodyState, stale?: CustodyState) {
+function reopened(path: string, id: string, expected: CustodyState, stale?: CustodyState) {
   const authority = openSqliteCustody(path, pins);
   try {
+    assert.equal(authority.id, id);
     assert.deepEqual(authority.snapshot(), expected);
     if (stale) {
       // The action is legal against the new state. Only the stale prior
@@ -98,14 +99,16 @@ if (path && phase) {
   const dir = mkdtempSync(join(tmpdir(), "sv-custody-crash-"));
   try {
     const file = join(dir, "custody.sqlite");
-    openSqliteCustody(file, pins, { writer, head }).close();
+    const journal = openSqliteCustody(file, pins, { writer, head });
+    const id = journal.id;
+    journal.close();
     let prior = initialCustody(pins, writer, head);
     for (const action of actions) {
       const next = advanceCustody(prior, action);
       crash(file, "before");
-      reopened(file, prior);
+      reopened(file, id, prior);
       crash(file, "after");
-      reopened(file, next, prior);
+      reopened(file, id, next, prior);
       prior = next;
     }
     console.log(

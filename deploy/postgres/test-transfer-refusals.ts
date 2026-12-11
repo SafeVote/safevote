@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { openPrefix } from "../../remote/format2/prefix.ts";
+import { withRetention } from "../../remote/format2/retained-store.ts";
+import { openSqliteCustody } from "../../remote/format2/sqlite-custody.ts";
 import { printNote, readNote } from "../../tests/reference/log.ts";
 import { openPostgresRecordingStore as open, transaction } from "./format2.ts";
 import { transferWriter } from "./transfer.ts";
@@ -24,13 +26,14 @@ const source = "sv_source";
 const destination = "sv_destination";
 const occupied = "sv_occupied";
 const vacant = "sv_vacant";
+const guarded = "sv_guarded";
 const owner = connect("sv_owner");
 const original = connect(source);
 const next = connect(destination);
 const other = connect(occupied);
 const prefix = await openPrefix(join(socket, "transfer.sqlite"), pins, before);
 
-async function snapshot() {
+async function snapshot(retained = prefix) {
   const tables = ["election", "history", "slots", "frozen", "journal"];
   const rows = [];
   for (const name of tables) {
@@ -39,15 +42,61 @@ async function snapshot() {
     );
     rows.push(result.rows);
   }
-  return { rows, retained: await prefix.state() };
+  return { rows, retained: await retained.state() };
 }
-async function refused(action: () => Promise<unknown>, reason: RegExp) {
-  const prior = await snapshot();
+async function refused(action: () => Promise<unknown>, reason: RegExp, retained = prefix) {
+  const prior = await snapshot(retained);
   await assert.rejects(action, reason);
-  assert.deepEqual(await snapshot(), prior);
+  assert.deepEqual(await snapshot(retained), prior);
 }
 function move(from: string, to: string) {
   return transferWriter(owner, pins, from, to, prefix);
+}
+
+// Even an exact retained tip cannot coordinate the independent authority.
+// Check opening, pending reservation and acknowledged extension separately.
+async function guardedTransfer() {
+  const pool = connect(guarded);
+  const retained = await openPrefix(join(socket, "guarded-prefix.sqlite"), pins, before);
+  const head = await retained.read();
+  const authority = openSqliteCustody(join(socket, "guarded.sqlite"), pins, {
+    writer: guarded,
+    head,
+  });
+  async function stopped() {
+    const saved = authority.snapshot();
+    await refused(
+      () => transferWriter(owner, pins, guarded, destination, retained),
+      /custody-unsupported/,
+      retained,
+    );
+    assert.deepEqual(authority.snapshot(), saved);
+  }
+  try {
+    const primary = await open(pool, pins, before, { writer: guarded, authority });
+    const store = withRetention(primary, pins, retained);
+    try {
+      await stopped();
+      await assert.rejects(
+        store.reissue(head, body, key, async () => {
+          throw Error("witness-offline");
+        }),
+        /witness-offline/,
+      );
+      assert(authority.snapshot().pending);
+      await stopped();
+      await store.resume(signed(reissueNote));
+      assert.equal(authority.snapshot().pending, null);
+      assert.deepEqual((await retained.read()).history, evidence);
+      await stopped();
+    } finally {
+      store.close();
+    }
+  } finally {
+    authority.close();
+    retained.close();
+    await pool.end();
+  }
 }
 
 // Isolate the retirement fence on the second election, which has only its
@@ -85,7 +134,7 @@ async function queuedRetirement() {
         await wait(10);
       }
       await client.query(
-        "INSERT INTO sv_format2.election(tenant,definition,code) VALUES($1,$2,$3)",
+        "INSERT INTO sv_format2.election(tenant,definition,code,custody) VALUES($1,$2,$3,'ordinary')",
         [vacant, pins.definition, pins.election],
       );
       const moved = await client.query(`UPDATE sv_format2.history SET tenant=$4 WHERE ${scope}`, [
@@ -102,12 +151,20 @@ async function queuedRetirement() {
 }
 
 try {
-  await install(owner, source, destination, occupied, vacant);
+  await install(owner, source, destination, occupied, vacant, guarded);
+  await guardedTransfer();
   // Retained public evidence alone cannot replace a missing primary.
   await refused(() => move(source, destination), /wrong-election/);
   const current = await open(original, pins, before);
   const separate = await open(other, pins, before);
   try {
+    // An unmarked legacy source cannot be assumed to have been ordinary.
+    await owner.query("ALTER TABLE sv_format2.election RENAME COLUMN custody TO old_marker");
+    try {
+      await refused(() => move(source, destination), /custody-unsupported/);
+    } finally {
+      await owner.query("ALTER TABLE sv_format2.election RENAME COLUMN old_marker TO custody");
+    }
     const opening = await current.head();
     const change = await current.reissue(opening, body, key, signed(reissueNote));
     assert(change.history.equals(evidence));
@@ -209,5 +266,5 @@ try {
   await Promise.all([owner.end(), original.end(), next.end(), other.end()]);
 }
 console.log(
-  "Writer handoff refused missing, stale, occupied and retired assignments without changing poll state.",
+  "Writer handoff refused guarded, unmarked, missing, stale, occupied and retired assignments without changing poll state.",
 );

@@ -59,7 +59,7 @@ async function setup(name: string, opening = evidence) {
       db.close();
     }
   }
-  function create(hooks: Pick<SQLiteCustody, "snapshot" | "change"> = authority) {
+  function create(hooks: Pick<SQLiteCustody, "id" | "snapshot" | "change"> = authority) {
     return openRecordingStore(path, pins, opening, undefined, { writer, authority: hooks });
   }
   return { path, journal, create, authority, head, inspect };
@@ -86,6 +86,8 @@ async function interruptedReserve() {
     fault.exec("DROP TRIGGER fail_commit; DROP TABLE interrupt");
     inspect("empty");
     assert.deepEqual(authority.snapshot().pending, ballot);
+    await assert.rejects(guarded.resume(unexpected), mismatch);
+    await assert.rejects(guarded.record(head, submission, unexpected), mismatch);
   } finally {
     fault.close();
     guarded.close();
@@ -93,18 +95,15 @@ async function interruptedReserve() {
   }
 
   const saved = openSqliteCustody(run.journal, pins);
-  const reopened = await openRecordingStore(run.path, pins, undefined, undefined, {
-    writer,
-    authority: saved,
-  });
   try {
     assert.deepEqual(saved.snapshot().pending, ballot);
-    await assert.rejects(reopened.resume(unexpected), mismatch);
-    await assert.rejects(reopened.record(head, submission, unexpected), mismatch);
+    await assert.rejects(
+      openRecordingStore(run.path, pins, undefined, undefined, { writer, authority: saved }),
+      mismatch,
+    );
     inspect("empty");
     assert.equal(saved.snapshot().serial, 1);
   } finally {
-    reopened.close();
     saved.close();
   }
 }
@@ -225,6 +224,7 @@ async function interruptedAcknowledgement(fault: "lost-reply" | "missing-write" 
   const { authority, head, inspect } = run;
   let signatures = 0;
   const guarded = await run.create({
+    id: authority.id,
     snapshot: () => authority.snapshot(),
     change(prior, action) {
       if (action.kind !== "acknowledge") return authority.change(prior, action);
@@ -247,6 +247,7 @@ async function interruptedAcknowledgement(fault: "lost-reply" | "missing-write" 
       fault === "missing-write" ? mismatch : /ack-interrupted/,
     );
     assert.equal(signatures, 1);
+    if (!saved) await assert.rejects(guarded.record(head, submission, unexpected), mismatch);
     inspect("committed");
   } finally {
     guarded.close();
@@ -254,28 +255,32 @@ async function interruptedAcknowledgement(fault: "lost-reply" | "missing-write" 
   }
 
   const journal = openSqliteCustody(run.journal, pins);
-  const store = await openRecordingStore(run.path, pins, undefined, undefined, {
-    writer,
-    authority: journal,
-  });
   try {
     const before = journal.snapshot();
     assert.equal(before.serial, saved ? 2 : 1);
     assert.deepEqual(before.pending, saved ? null : ballot);
-    const retry = store.record(head, submission, unexpected);
+    const open = () =>
+      openRecordingStore(run.path, pins, undefined, undefined, { writer, authority: journal });
     if (saved) {
-      const receipt = await retry;
-      assert.deepEqual(receipt.history, changedEvidence);
-      assert.deepEqual(before.head, { size: 13, root: receipt.root });
+      const store = await open();
+      try {
+        const receipt = await store.record(head, submission, unexpected);
+        assert.deepEqual(receipt.history, changedEvidence);
+        assert.deepEqual(before.head, { size: 13, root: receipt.root });
+        assert.deepEqual(journal.snapshot(), before);
+        journal.close();
+        await assert.rejects(store.record(head, submission, unexpected), /custody-closed/);
+      } finally {
+        store.close();
+      }
     } else {
-      await assert.rejects(retry, mismatch);
+      await assert.rejects(open(), mismatch);
+      assert.deepEqual(journal.snapshot(), before);
+      journal.close();
+      await assert.rejects(open(), /custody-closed/);
     }
-    assert.deepEqual(journal.snapshot(), before);
     inspect("committed");
-    journal.close();
-    await assert.rejects(store.record(head, submission, unexpected), /custody-closed/);
   } finally {
-    store.close();
     journal.close();
   }
 }

@@ -13,6 +13,7 @@ import {
   checkCustody,
   guardRelease,
   guardSigning,
+  initialCustody,
   sameCustody,
   type CustodyAction,
   type CustodyState,
@@ -22,9 +23,39 @@ import {
 export interface CustodyBinding {
   writer: string;
   authority: {
+    readonly id: string;
     snapshot(): CustodyState;
     change(prior: CustodyState, action: CustodyAction): CustodyState;
   };
+}
+
+function bindingId(binding: CustodyBinding): string {
+  const authority = binding?.authority;
+  const id = authority?.id;
+  if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{64}$/.test(id) ||
+    typeof authority.snapshot !== "function" ||
+    typeof authority.change !== "function"
+  )
+    throw Error("invalid-custody");
+  return id;
+}
+
+/** Only a fresh journal for this exact verified opening can seed a primary. */
+export function initialCustodyId(pins: Pins, head: Head, binding?: CustodyBinding): string {
+  if (binding === undefined) return "ordinary";
+  const id = bindingId(binding);
+  const fresh = initialCustody(pins, binding.writer, head);
+  if (!sameCustody(binding.authority.snapshot(), fresh)) throw Error("custody-mismatch");
+  checkCustodyId(id, binding);
+  return id;
+}
+
+/** Compare under the primary lock. Absent or unknown modes are never ordinary. */
+export function checkCustodyId(stored: unknown, binding?: CustodyBinding): void {
+  if (stored !== (binding === undefined ? "ordinary" : bindingId(binding)))
+    throw Error("custody-mismatch");
 }
 
 function request(slot: Slot): Reservation {
@@ -36,6 +67,28 @@ function request(slot: Slot): Reservation {
   };
 }
 
+async function observed(pins: Pins, tx: Transaction, binding: CustodyBinding) {
+  if (await tx.frozen()) throw Error("custody-unsupported");
+  const head = await tx.latest();
+  const pending = await tx.pending();
+  const prior = binding.authority.snapshot();
+  checkCustody(prior, pins, binding.writer, head, pending ? request(pending) : null);
+  return { head, prior };
+}
+
+/** Startup compares the two copies without observing time or exposing
+ * an intake view before the separate clock has been attached. */
+export async function checkCustodyStartup(
+  pins: Pins,
+  tx: Transaction,
+  binding?: CustodyBinding,
+): Promise<void> {
+  if (binding === undefined) return;
+  const id = bindingId(binding);
+  await observed(pins, tx, binding);
+  checkCustodyId(id, binding);
+}
+
 export interface CustodyDispatch {
   protect(db: Persistence, clockReady: boolean): Persistence;
   signing(head: Head, reservation: Reservation): void;
@@ -44,27 +97,31 @@ export interface CustodyDispatch {
 }
 
 export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDispatch {
+  const id = bindingId(binding);
   const { writer, authority } = binding;
-  if (
-    !authority ||
-    typeof authority.snapshot !== "function" ||
-    typeof authority.change !== "function"
-  )
-    throw Error("invalid-custody");
+  const bound = { writer, authority };
+
+  function snapshot() {
+    checkCustodyId(id, bound);
+    const state = authority.snapshot();
+    checkCustodyId(id, bound);
+    return state;
+  }
 
   function change(prior: CustodyState, action: CustodyAction) {
     const expected = advanceCustody(prior, action);
+    checkCustodyId(id, bound);
     const saved = authority.change(prior, action);
-    if (!sameCustody(saved, expected) || !sameCustody(authority.snapshot(), expected))
+    if (!sameCustody(saved, expected) || !sameCustody(snapshot(), expected))
       throw Error("custody-mismatch");
   }
 
   function signing(head: Head, reservation: Reservation) {
-    guardSigning(authority.snapshot(), pins, writer, head, reservation);
+    guardSigning(snapshot(), pins, writer, head, reservation);
   }
 
   function release(head: Head) {
-    guardRelease(authority.snapshot(), pins, writer, head);
+    guardRelease(snapshot(), pins, writer, head);
   }
 
   // Every transaction (including an empty resume) checks the independent
@@ -75,11 +132,9 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
       async atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
         if (!clockReady) throw Error("custody-unsupported");
         const outcome = await db.atomic(async (tx) => {
-          if (await tx.frozen()) throw Error("custody-unsupported");
-          const head = await tx.latest();
-          const pending = await tx.pending();
-          const prior = authority.snapshot();
-          checkCustody(prior, pins, writer, head, pending ? request(pending) : null);
+          checkCustodyId(id, bound);
+          const { head, prior } = await observed(pins, tx, bound);
+          checkCustodyId(id, bound);
 
           let ack: { kind: "acknowledge"; reservation: Reservation; head: Head } | undefined;
           const value = await fn({

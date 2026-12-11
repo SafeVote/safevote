@@ -120,7 +120,7 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/organizer/review-port.ts", [schedule]],
   ["remote/organizer/review.ts", ["remote/organizer/review-port.ts"]],
   ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
-  ["deploy/postgres/format2.ts", [coordinator, recording]],
+  ["deploy/postgres/format2.ts", [coordinator, "remote/format2/custody-dispatch.ts", recording]],
   [
     "deploy/postgres/poll-store.ts",
     [

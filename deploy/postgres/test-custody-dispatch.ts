@@ -42,6 +42,12 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
   const observer = openSqliteCustody(path, pins);
   const store = withRetention(await open(pool, pins, before, { writer, authority }), pins, prefix);
   const reservation = { position: initial.size, payload: body, credential: key };
+  async function stopped() {
+    const prior = observer.snapshot();
+    await assert.rejects(open(pool, pins), mismatch);
+    await assert.rejects(open(pool, pins, undefined, { writer, authority: observer }), mismatch);
+    assert.deepEqual(observer.snapshot(), prior);
+  }
   try {
     if (mode === "interrupted") {
       // Force COMMIT to fail, after the insert returned successfully. A
@@ -62,6 +68,7 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
       checkCustody(observer.snapshot(), pins, writer, initial, reservation);
       await assert.rejects(store.reissue(initial, body, key, unexpected), mismatch);
       assert.equal((await pool.query("SELECT FROM sv_format2.slots")).rowCount, 0);
+      await stopped();
       return;
     }
 
@@ -96,6 +103,7 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
       checkCustody(observer.snapshot(), pins, writer, initial, reservation);
       await assert.rejects(store.reissue(initial, body, key, unexpected), mismatch);
       assert.deepEqual(await prefix.read(), initial);
+      await stopped();
       return;
     }
 
@@ -127,6 +135,7 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
     );
     assert.deepEqual(result.rows, [{ position: prior.size, exact: true }]);
     await assert.rejects(store.resume(unexpected), mismatch);
+    await stopped();
     assert.equal((await pool.query("SELECT FROM sv_format2.history")).rowCount, 2);
   } finally {
     store.close();
@@ -138,7 +147,8 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
 }
 
 async function ordinary() {
-  const pool = connect("sv_ordinary");
+  const login = "sv_ordinary";
+  const pool = connect(login);
   // The journal and requested writer agree with each other, but that
   // writer is not the authenticated PostgreSQL login. Refuse before provision.
   const writer = "sv_fenced";
@@ -155,6 +165,31 @@ async function ordinary() {
   const store = await open(pool, pins, before);
   try {
     const head = await store.head();
+    const extra = openSqliteCustody(join(socket, "extra.sqlite"), pins, {
+      writer: login,
+      head,
+    });
+    try {
+      await assert.rejects(
+        open(pool, pins, undefined, { writer: login, authority: extra }),
+        mismatch,
+      );
+      // A handle opened in ordinary mode must also check the marker on
+      // every lock. Simulate a different restored election row in place.
+      await owner.query("UPDATE sv_format2.election SET custody=$1 WHERE tenant=$2", [
+        extra.id,
+        login,
+      ]);
+      await assert.rejects(store.reissue(head, body, key, unexpected), mismatch);
+      await assert.rejects(store.freeze(head), mismatch);
+      assert.equal((await pool.query("SELECT FROM sv_format2.slots")).rowCount, 0);
+      assert.equal(extra.snapshot().serial, 0);
+      await owner.query("UPDATE sv_format2.election SET custody='ordinary' WHERE tenant=$1", [
+        login,
+      ]);
+    } finally {
+      extra.close();
+    }
     const change = await store.reissue(head, body, key, signed(reissueNote));
     assert(change.history.equals(evidence));
     assert.deepEqual(await store.reissue(head, body, key, unexpected), change);

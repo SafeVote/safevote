@@ -98,7 +98,7 @@ Two copies of the same signed history can disagree about an unfinished ballot. T
 
 The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. A new writer must have a fresh identity and present the same head and pending bytes. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
 
-The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with a simulated primary and witness. The [PostgreSQL test](../deploy/postgres/test-custody.ts) saves the outstanding request at witness dispatch, loses the primary and tests a backup taken in the same second. Its signed head and clock match. The journal still refuses the backup.
+The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with a simulated primary and witness. The [PostgreSQL test](../deploy/postgres/test-custody.ts) saves the outstanding request before the primary reservation commits, loses the primary and tests a backup taken in the same second. Its signed head and clock match. The journal still refuses the backup.
 
 This rehearsal assumes an independently protected journal. Its checksum detects damage. A coherent rollback of the journal before a fresh process opens it requires independent evidence to detect. The authority must authenticate writers and control access to signing keys. A verified extension must include the exact reserved request before acknowledgement. The standard poll has no automatic recovery from loss of the primary.
 
@@ -112,15 +112,15 @@ The [recording coordinator](../remote/format2/coordinator.ts) accepts an optiona
 
 The [process interruption test](../tests/test_custody_crash.ts) stops a journal writer immediately before commit and immediately after commit, before the reply. It reopens the file to check which version survived.
 
-Only the integration tests opt in. The guarded path refuses freeze and finalization. A caller can still reopen the standard store without the binding. A check before invoking a callback cannot fence an independent signer or stop a transaction already in flight. Deployment requires durable enforcement by the poll, database and signers, including during close. Keep the poll paused if the authority or the latest signed history is unavailable.
+Only the integration tests opt in. The guarded path refuses freeze and finalization. A check before invoking a callback cannot fence an independent signer or stop a transaction already in flight. Deployment requires durable enforcement by the poll, database and signers, including during close. Keep the poll paused if the authority or the latest signed history is unavailable.
 
-### Next step for guarded restarts
+### Guarded restarts
 
-Provision the custody mode with the election. For guarded elections, create a separate journal with a stable random identifier and record that identifier in the primary. Check the opening, pins, writer and empty pending state at creation. Check the binding at every reopen and under every transaction lock. A path or writer name alone cannot distinguish two journals for the same election.
+Each new primary stores either `ordinary` or the independent journal’s random 32-byte identifier. Guarded setup requires a fresh journal with the same writer, verified opening and election pins. The recorder checks the identifier at open and under the primary lock. It compares the current writer, head and pending request with the journal before resuming. A different journal for the same election fails even when its contents otherwise match.
 
-On SQLite, check the election row under the existing write lock. On PostgreSQL, include the binding in provisioning and the locked election row, and prevent transfer from silently dropping it. Stop on an unmarked schema until the operator establishes which mode was used. Preserve read-only inspection. A copied identifier cannot establish freshness, so the authority still needs protection against rollback.
+The [SQLite](../tests/test_custody_restart.ts) and [PostgreSQL](../deploy/postgres/test-custody-restart.ts) tests reopen empty, pending and acknowledged elections. They also exercise omitted and substituted bindings. The PostgreSQL transfer command refuses a guarded source until a coordinated handoff exists.
 
-For each backend, reopen with empty, pending and acknowledged state. Attempt an omitted binding, a different journal for the same pins, a fenced writer and a changed binding after open. Require rejection before any signature or durable clock change. Keep the ordinary poll close and export tests.
+**Existing rehearsal databases need attention.** The writer refuses unmarked schemas and the journal refuses its earlier file format. Preserve the original files for [offline comparison](hosting.md#compare-stopped-copies). There is no automatic migration. Create a fresh test election and fresh stores to run the new rehearsal. A copied journal keeps its identifier, so its identity alone cannot prove freshness. These checks protect the current recording adapters. Direct SQL can still reserve and complete work outside the coordinator. An independent signer must enforce the custody decision before relying on it in a deployment.
 
 ## Stop conditions and remaining work
 

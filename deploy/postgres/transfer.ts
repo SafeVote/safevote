@@ -48,10 +48,13 @@ export async function transferWriter(
     await checkLogins(client, source, destination);
     const key = [source, trusted.definition, trusted.election];
     const locked = await client.query<Record<string, unknown>>(
-      `SELECT opens,closes,high FROM sv_format2.election WHERE ${scope} FOR UPDATE`,
+      `SELECT * FROM sv_format2.election WHERE ${scope} FOR UPDATE`,
       key,
     );
     if (!locked.rows[0]) throw Error("wrong-election");
+    // This transaction cannot transfer an independent authority. Only a
+    // marked ordinary source may move, even when the signed tips agree.
+    if (locked.rows[0]["custody"] !== "ordinary") throw Error("custody-unsupported");
 
     // A separate READ COMMITTED snapshot sees the last lock holder's changes.
     // A freeze leaves the tip bytes unchanged. Compare both in that snapshot.
@@ -82,8 +85,8 @@ export async function transferWriter(
     // whose last request was refused. Never resample time during handoff.
     const args = [...key, destination];
     const claimed = await client.query(
-      `INSERT INTO sv_format2.election(tenant,definition,code,opens,closes,high)
-       SELECT $4,definition,code,opens,closes,high FROM sv_format2.election WHERE ${scope}
+      `INSERT INTO sv_format2.election(tenant,definition,code,opens,closes,high,custody)
+       SELECT $4,definition,code,opens,closes,high,custody FROM sv_format2.election WHERE ${scope}
        ON CONFLICT DO NOTHING`,
       args,
     );

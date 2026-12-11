@@ -130,7 +130,10 @@ async function checkGrants(
        AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) = 7 AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
-                'sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)'::regprocedure,
+                -- Only the stopped-copy reader may inspect a pre-marker database.
+                coalesce(to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)'),
+                  CASE WHEN $2 THEN to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)') END,
+                  0::regprocedure),
                 'sv_format2.observe_window(text,text,boolean)'::regprocedure,
                 'sv_format2.lock_election(text,text)'::regprocedure,
                 'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,

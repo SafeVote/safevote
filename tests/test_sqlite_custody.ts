@@ -59,6 +59,8 @@ async function exercise(dir: string) {
   const path = join(dir, "custody.sqlite");
   assert.throws(() => openSqliteCustody(path, pins), { code: "ENOENT" });
   const db = openSqliteCustody(path, pins, seed);
+  const id = db.id;
+  assert.match(id, /^[0-9a-f]{64}$/);
   const empty = join(dir, "empty.sqlite");
   try {
     assert.deepEqual(db.snapshot(), initial);
@@ -72,6 +74,7 @@ async function exercise(dir: string) {
   assert.throws(() => db.snapshot(), /custody-closed/);
   const winner = await compete(path);
   const reserved = openSqliteCustody(path, pins);
+  assert.equal(reserved.id, id);
   const prior = reserved.snapshot();
   const pending = { position: head.size, payload: winner, credential: Buffer.of(3, 0, 4) };
   try {
@@ -114,7 +117,7 @@ async function exercise(dir: string) {
     "UPDATE custody SET retired=retired||char(0)||'suffix'",
     "UPDATE custody SET retired='not-json'",
     "PRAGMA application_id=0",
-    "PRAGMA user_version=2",
+    "PRAGMA user_version=3",
   ]) {
     const broken = join(dir, "broken.sqlite");
     copyFileSync(path, broken);
@@ -146,6 +149,7 @@ async function exercise(dir: string) {
   }
   const live = openSqliteCustody(path, pins);
   try {
+    assert.equal(live.id, id);
     const current = live.snapshot();
     assert.equal(current.writer, "sv_next");
     assert.deepEqual(current.retired, [seed.writer]);

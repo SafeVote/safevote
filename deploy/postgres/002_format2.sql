@@ -10,6 +10,8 @@ CREATE TABLE sv_format2.election (
   tenant name NOT NULL DEFAULT session_user,
   definition text COLLATE "C" NOT NULL CHECK (definition ~ '^[0-9a-f]{64}$'),
   code text COLLATE "C" NOT NULL CHECK (code ~ '^[0-9a-f]{64}$'),
+  -- Fresh installations only. Never infer ordinary operation for a legacy row.
+  custody text COLLATE "C" NOT NULL CHECK (custody = 'ordinary' OR custody ~ '^[0-9a-f]{64}$'),
   -- Only the signed manual rehearsal has no wall-clock interval.
   opens bigint,
   closes bigint,
@@ -84,12 +86,13 @@ END
 $$;
 
 CREATE FUNCTION sv_format2.provision(d text, c text, n integer, r text, h bytea,
-                                     start_at bigint DEFAULT NULL, stop_at bigint DEFAULT NULL)
+                                     start_at bigint DEFAULT NULL, stop_at bigint DEFAULT NULL,
+                                     custody_id text DEFAULT 'ordinary')
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
   -- A transferred election keeps its original key permanently reserved.
-  INSERT INTO sv_format2.election(definition,code,opens,closes)
-    VALUES(d,c,start_at,stop_at) ON CONFLICT DO NOTHING;
+  INSERT INTO sv_format2.election(definition,code,opens,closes,custody)
+    VALUES(d,c,start_at,stop_at,custody_id) ON CONFLICT DO NOTHING;
   IF NOT FOUND THEN RAISE EXCEPTION 'election-exists'; END IF;
   INSERT INTO sv_format2.history(definition,code,size,root,history) VALUES(d,c,n,r,h);
 END
@@ -135,6 +138,10 @@ RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path
 DECLARE locked sv_format2.election; result sv_format2.observation;
 BEGIN
   locked := sv_format2.lock_election(d,c);
+  -- Until custody also covers close, even direct SQL must stop before
+  -- sampling time, changing the high-water mark or writing a freeze.
+  IF freezing AND locked.custody IS DISTINCT FROM 'ordinary'
+    THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
   IF locked.opens IS NULL THEN RETURN (0::bigint,0::bigint,0::bigint,true); END IF;
   result.prior := locked.high;
   result.observed := sv_format2.clock();
@@ -221,8 +228,11 @@ $$;
 
 CREATE FUNCTION sv_format2.save(d text, c text, st text, req bytea, reply bytea)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election;
 BEGIN
-  PERFORM sv_format2.lock_election(d,c);
+  locked := sv_format2.lock_election(d,c);
+  IF locked.custody IS DISTINCT FROM 'ordinary'
+    THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
   INSERT INTO sv_format2.journal(definition,code,stage,request,response) VALUES(d,c,st,req,reply);
 END
 $$;

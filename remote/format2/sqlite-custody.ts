@@ -1,7 +1,7 @@
 // Independently held rehearsal state for one election. The checksum detects
 // accidental damage. Restoring an older valid file before opening it cannot
 // be detected here. Custody of this file and writer isolation remain external.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +17,7 @@ import {
 } from "./reservation-custody.ts";
 
 export interface SQLiteCustody {
+  readonly id: string;
   snapshot(): CustodyState;
   change(prior: CustodyState, action: CustodyAction): CustodyState;
   close(): void;
@@ -26,6 +27,7 @@ const application = 0x53565243; // SVRC
 const schema = `
   CREATE TABLE custody (
     id INTEGER PRIMARY KEY CHECK(id=1),
+    authority_id TEXT NOT NULL,
     definition TEXT NOT NULL, code TEXT NOT NULL, writer TEXT NOT NULL,
     serial INTEGER NOT NULL, fenced INTEGER NOT NULL CHECK(fenced IN (0,1)),
     size INTEGER NOT NULL, root TEXT NOT NULL, retired TEXT NOT NULL,
@@ -33,9 +35,10 @@ const schema = `
     CHECK ((position IS NULL) = (payload IS NULL) AND (position IS NULL) = (credential IS NULL))
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=1`;
+  PRAGMA user_version=2`;
 
 interface Row extends Head {
+  authority_id: string;
   definition: string;
   code: string;
   writer: string;
@@ -48,7 +51,7 @@ interface Row extends Head {
   checksum: string;
 }
 
-function values(s: CustodyState) {
+function values(s: CustodyState, id: string) {
   const fields = [
     s.pins.definition,
     s.pins.election,
@@ -60,7 +63,7 @@ function values(s: CustodyState) {
     JSON.stringify(s.retired),
     s.pending?.position ?? null,
   ];
-  const hash = createHash("sha256").update("SVRC1\0").update(JSON.stringify(fields));
+  const hash = createHash("sha256").update("SVRC2\0").update(id).update(JSON.stringify(fields));
   if (s.pending) {
     const { payload, credential } = s.pending;
     hash
@@ -107,7 +110,7 @@ function decode(row: Row): CustodyState {
     head: { size: row.size, root: row.root },
     pending,
   });
-  if (values(state).checksum !== row.checksum) throw Error("invalid-custody");
+  if (values(state, row.authority_id).checksum !== row.checksum) throw Error("invalid-custody");
   return state;
 }
 
@@ -147,15 +150,19 @@ export function openSqliteCustody(
   const db = new DatabaseSync(url.href + "?mode=rw");
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
-    if (seed) {
+    const created = seed && randomBytes(32).toString("hex");
+    if (seed && created) {
       db.exec("BEGIN IMMEDIATE;" + schema);
-      db.prepare("INSERT INTO custody VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?)").run(...values(seed).args);
+      db.prepare("INSERT INTO custody VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
+        created,
+        ...values(seed, created).args,
+      );
       db.exec("COMMIT");
     }
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 1)
+      if (app.get()?.application_id !== application || version.get()?.user_version !== 2)
         throw Error("invalid-custody");
     }
     checkVersion();
@@ -164,8 +171,9 @@ export function openSqliteCustody(
     const params = "?,?,?,?,?,?,?,?,?,?,?,?";
     const row = statement<Row>(
       db,
-      `SELECT ${columns}
+      `SELECT authority_id,${columns}
       FROM custody WHERE id=1 AND (SELECT count(*) FROM custody)=1
+      AND length(CAST(authority_id AS BLOB))=64
       AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
       AND instr(writer,char(0))=0 AND instr(retired,char(0))=0
       AND serial BETWEEN 0 AND 9007199254740991 AND size BETWEEN 1 AND 256
@@ -175,11 +183,21 @@ export function openSqliteCustody(
       AND (payload IS NULL OR length(payload) BETWEEN 1 AND 16777216)
       AND (credential IS NULL OR length(credential)<=1048576) AND length(CAST(checksum AS BLOB))=64`,
     );
-    const write = db.prepare(`UPDATE custody SET (${columns})=(${params}) WHERE id=1`);
+    const id =
+      created ??
+      db
+        .prepare(
+          "SELECT authority_id FROM custody WHERE id=1 AND length(CAST(authority_id AS BLOB))=64",
+        )
+        .get()?.["authority_id"];
+    if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) throw Error("invalid-custody");
+    const write = db.prepare(
+      `UPDATE custody SET (${columns})=(${params}) WHERE id=1 AND authority_id=?`,
+    );
     // Read back the exact row, including NULLs and the credential boundary,
     // before returning an acknowledgement to the controller.
     const matches = db.prepare(`SELECT 1 FROM custody WHERE id=1 AND (${columns}) IS (${params})
-      AND (SELECT count(*) FROM custody)=1`);
+      AND authority_id=? AND (SELECT count(*) FROM custody)=1`);
     let seen: { serial: number; checksum: string } | undefined;
     function snapshot(): CustodyState {
       if (!db.isOpen) throw Error("custody-closed");
@@ -189,6 +207,7 @@ export function openSqliteCustody(
       if (!stored) throw Error("invalid-custody");
       const current = decode(stored);
       if (
+        stored.authority_id !== id ||
         current.pins.definition !== trusted.definition ||
         current.pins.election !== trusted.election ||
         (seen &&
@@ -200,7 +219,8 @@ export function openSqliteCustody(
       return current;
     }
     snapshot();
-    return {
+    return Object.freeze<SQLiteCustody>({
+      id,
       snapshot,
       change(prior, action) {
         if (!db.isOpen) throw Error("custody-closed");
@@ -211,8 +231,8 @@ export function openSqliteCustody(
           const current = snapshot();
           if (!sameCustody(current, expected)) throw Error("custody-mismatch");
           const next = advanceCustody(current, action);
-          const data = values(next);
-          if (write.run(...data.args).changes !== 1 || !matches.get(...data.args))
+          const data = values(next, id);
+          if (write.run(...data.args, id).changes !== 1 || !matches.get(...data.args, id))
             throw Error("invalid-custody");
           checkFile();
           db.exec("COMMIT");
@@ -226,7 +246,7 @@ export function openSqliteCustody(
       close() {
         if (db.isOpen) db.close();
       },
-    };
+    });
   } catch (error) {
     db.close();
     throw error;

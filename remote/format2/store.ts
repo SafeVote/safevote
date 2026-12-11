@@ -3,7 +3,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, openSync } from "node:fs";
 import { statement } from "../sqlite.ts";
-import type { CustodyBinding } from "./custody-dispatch.ts";
+import {
+  checkCustodyId,
+  checkCustodyStartup,
+  initialCustodyId,
+  type CustodyBinding,
+} from "./custody-dispatch.ts";
 import type { Persistence, Snapshot, Slot, Transaction } from "./persistence.ts";
 import { clockDecision, verifiedWindowHead, type Pins, type Head } from "./recording.ts";
 import { recordingStore, type RecordingStore } from "./coordinator.ts";
@@ -11,7 +16,7 @@ export type { RecordingStore, Witness } from "./coordinator.ts";
 const schema = `
   CREATE TABLE election (
     id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
-    high INTEGER NOT NULL CHECK(high >= 0)
+    high INTEGER NOT NULL CHECK(high >= 0), custody_id TEXT NOT NULL
   ) STRICT;
   CREATE TABLE history (
     size INTEGER PRIMARY KEY, root TEXT NOT NULL, history BLOB NOT NULL
@@ -30,16 +35,19 @@ const schema = `
     response BLOB NOT NULL CHECK(length(response) BETWEEN 1 AND 16777216)
   ) STRICT;
   CREATE UNIQUE INDEX one_pending ON slots((1)) WHERE note IS NULL;
+  PRAGMA user_version=1;
 `;
 // DatabaseSync cannot wait for a second connection on the same event loop
 // while an async transaction is yielding. Queue only the short storage calls.
 // BEGIN IMMEDIATE also serializes writers from other processes.
 let next: Promise<void> = Promise.resolve();
-function atomic<T>(db: DatabaseSync, action: () => Promise<T>): Promise<T> {
+function atomic<T>(db: DatabaseSync, action: () => Promise<T>, check?: () => void): Promise<T> {
   const result = next.then(async () => {
     db.exec("BEGIN IMMEDIATE");
     try {
+      check?.();
       const value = await action();
+      check?.();
       db.exec("COMMIT");
       return value;
     } catch (error) {
@@ -54,10 +62,33 @@ function atomic<T>(db: DatabaseSync, action: () => Promise<T>): Promise<T> {
   return result;
 }
 
+// An unmarked database might already have used custody. Writable open
+// never assigns it a mode. Check the singleton again inside each lock.
+function electionGuard(db: DatabaseSync, pins: Pins, binding?: CustodyBinding) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('election') WHERE name='custody_id'").get())
+    throw Error("custody-mismatch");
+  const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
+  const election = statement<{ marker: unknown }>(
+    db,
+    `
+    SELECT CASE WHEN typeof(custody_id)='text' AND length(CAST(custody_id AS BLOB)) IN (8,64)
+      AND instr(custody_id,char(0))=0 THEN custody_id END AS marker
+    FROM election WHERE id=1 AND definition=? AND code=? AND (SELECT count(*) FROM election)=1
+  `,
+  );
+  return () => {
+    if (version.get()?.user_version !== 1) throw Error("custody-mismatch");
+    const row = election.get(pins.definition, pins.election);
+    if (!row) throw Error("wrong-election");
+    checkCustodyId(row.marker, binding);
+  };
+}
+
 function sqlite(
   db: DatabaseSync,
   window: Awaited<ReturnType<typeof verifiedWindowHead>>["window"],
   nowSeconds: () => number,
+  check: () => void,
 ): Persistence {
   // Manual test elections never read the clock. A scheduled store requires
   // the durable column even on reopen, never a fresh in-memory default.
@@ -144,18 +175,22 @@ function sqlite(
   };
   return {
     atomic: (fn, retainClock) =>
-      atomic(db, async () => {
-        if (!window || !retainClock) return fn(tx);
-        // Check the independent floor under BEGIN IMMEDIATE. Retain any
-        // advance before committing the primary, including policy refusals.
-        const prior = high();
-        await retainClock(prior, prior);
-        const value = await fn(tx);
-        const final = high();
-        if (final < prior) throw Error("damaged-history");
-        if (final > prior) await retainClock(prior, final);
-        return value;
-      }),
+      atomic(
+        db,
+        async () => {
+          if (!window || !retainClock) return fn(tx);
+          // Check the independent floor under BEGIN IMMEDIATE. Retain any
+          // advance before committing the primary, including policy refusals.
+          const prior = high();
+          await retainClock(prior, prior);
+          const value = await fn(tx);
+          const final = high();
+          if (final < prior) throw Error("damaged-history");
+          if (final > prior) await retainClock(prior, final);
+          return value;
+        },
+        check,
+      ),
     close: () => db.close(),
   };
 }
@@ -175,37 +210,52 @@ export async function openRecordingStore(
   if (initial && initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
   const history = initial ? Buffer.from(initial) : undefined;
   const first = history ? await verifiedWindowHead(pins, history) : undefined;
+  const marker = first && initialCustodyId(pins, first, binding);
   closeSync(openSync(path, first ? "wx" : "r+", 0o600));
   const db = new DatabaseSync(path);
   try {
-    db.exec(
-      "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON",
-    );
-    if (first && history)
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
+    if (first && history && marker !== undefined) {
+      db.exec("PRAGMA journal_mode=WAL");
       await atomic(db, async () => {
         db.exec(schema);
-        db.prepare("INSERT INTO election VALUES(1,?,?,0)").run(pins.definition, pins.election);
+        db.prepare("INSERT INTO election VALUES(1,?,?,0,?)").run(
+          pins.definition,
+          pins.election,
+          marker,
+        );
         db.prepare("INSERT INTO history VALUES(?,?,?)").run(first.size, first.root, history);
       });
-    if (
-      !db
-        .prepare("SELECT 1 FROM election WHERE id=1 AND definition=? AND code=?")
-        .get(pins.definition, pins.election)
-    )
-      throw Error("wrong-election");
+    }
+    const check = electionGuard(db, pins, binding);
+    check();
     let checked = first;
     if (!checked) {
-      const opening = statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1").get();
+      const opening = await atomic(
+        db,
+        async () => statement<Snapshot>(db, "SELECT * FROM history ORDER BY size LIMIT 1").get(),
+        check,
+      );
       if (!opening) throw Error("missing-history");
       checked = await verifiedWindowHead(pins, Buffer.from(opening.history));
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const primary = sqlite(db, checked.window, nowSeconds);
-    const scheduled = checked.window !== null;
-    const result = recordingStore(pins, primary, scheduled);
-    if (!first) await result.head();
-    return binding ? recordingStore(pins, primary, scheduled, binding) : result;
+    const primary = sqlite(db, checked.window, nowSeconds, check);
+    const result = recordingStore(pins, primary, checked.window !== null, binding);
+    if (binding) {
+      // A scheduled poll cannot use the coordinator until its retained clock
+      // is attached. Authenticate the tip here without exposing a raw view.
+      const latest = await primary.atomic(async (tx) => {
+        await checkCustodyStartup(pins, tx, binding);
+        return tx.latest();
+      });
+      if (!first) {
+        const tip = await verifiedWindowHead(pins, Buffer.from(latest.history));
+        if (tip.size !== latest.size || tip.root !== latest.root) throw Error("damaged-history");
+      }
+    } else if (!first) await result.head();
+    return result;
   } catch (error) {
     db.close();
     throw error;

@@ -63,6 +63,7 @@ async function reserve() {
   const raw = await openRecordingStore(path, pins, history, () => now, {
     writer,
     authority: {
+      id: authority.id,
       snapshot() {
         if (!online) throw Error("custody-offline");
         return authority.snapshot();
@@ -104,6 +105,20 @@ async function reserve() {
     // without changing the tip or displacing the pending request.
     const rival = Buffer.from(key);
     rival[0] = (key[0] ?? 0) ^ 1;
+    // With the wrong mode, even this refusal must leave both clocks untouched.
+    const before = authority.snapshot();
+    await assert.rejects(openRecordingStore(path, pins), /custody-mismatch/);
+    const edit = new DatabaseSync(path);
+    try {
+      edit.exec("UPDATE election SET custody_id='ordinary'");
+      await assert.rejects(store.reissue(head, reissue, rival, unexpected), /custody-mismatch/);
+      inspect(199, "pending");
+      assert.deepEqual(authority.snapshot(), before);
+      edit.prepare("UPDATE election SET custody_id=?").run(authority.id);
+    } finally {
+      edit.close();
+    }
+
     await assert.rejects(store.reissue(head, reissue, rival, unexpected), /recording-pending/);
     inspect(200, "pending");
     assert.deepEqual(await prefix.read(), { ...head, history });

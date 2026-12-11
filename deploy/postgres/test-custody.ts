@@ -1,11 +1,11 @@
-// Disposable rehearsal only. Observe the committed slot at the existing
-// witness interruption point. Wiring custody into every production dispatch
-// and fencing the former writer and signers are separate work.
+// Disposable rehearsal. A guarded store loses its primary after reserving
+// a slot. The matching backup must stay paused without reconstructing it.
 import assert from "node:assert/strict";
 import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import { openPrefix, readRetainedSnapshot } from "../../remote/format2/prefix.ts";
+import { verifyHead } from "../../remote/format2/recording.ts";
 import { compareRecovery } from "../../remote/format2/recovery-snapshot.ts";
 import {
   checkCustody,
@@ -20,7 +20,7 @@ import { withRetention } from "../../remote/format2/retained-store.ts";
 import { scheduledElection } from "../../tests/recording-window.ts";
 import { openPostgresRecordingStore as open } from "./format2.ts";
 import { readPrimary } from "./recovery-snapshot.ts";
-import { connect, install, socket } from "./transfer-fixture.ts";
+import { connect, install, socket, unexpected } from "./transfer-fixture.ts";
 
 const tenant = "sv_custody";
 const admin = connect("sv_owner");
@@ -44,18 +44,25 @@ try {
   const { pins, history, reissue, replacement } = await scheduledElection();
   const { credential } = replacement;
   const retained = await openPrefix(retainedPath, pins, history);
-  const store = withRetention(await open(current, pins, history), pins, retained);
-  const { size, root } = await store.head();
-  const head = { size, root };
+  const head = await verifyHead(pins, history);
+  const { size } = head;
   const reservation: Reservation = { position: size, payload: reissue, credential };
-  const writer = "sv_current";
+  const writer = tenant;
   const custody = openSqliteCustody(custodyPath, pins, { writer, head });
+  const store = withRetention(
+    await open(current, pins, history, { writer, authority: custody }),
+    pins,
+    retained,
+  );
   try {
     const initial = custody.snapshot();
     checkCustody(initial, pins, writer, head, null);
-    // A refused early freeze gives the backup exactly the same retained
+    // A stale proposal gives the backup exactly the same retained
     // second as the reservation that will be missing after restore.
-    await assert.rejects(store.freeze(head), /still-open/);
+    await assert.rejects(
+      store.reissue({ ...head, size: size + 1 }, reissue, credential, unexpected),
+      /stale-head/,
+    );
     await admin.query("CREATE DATABASE sv_backup TEMPLATE sv_current");
     await assert.rejects(
       store.reissue(head, reissue, credential, async () => {
@@ -65,8 +72,7 @@ try {
           [pins.definition, pins.election, reissue, credential],
         );
         assert.deepEqual(rows, [{ position: head.size, exact: true, pending: true }]);
-        const saved = custody.change(initial, { kind: "reserve", reservation });
-        guardSigning(saved, pins, writer, head, reservation);
+        guardSigning(custody.snapshot(), pins, writer, head, reservation);
         throw Error("witness-offline");
       }),
       /witness-offline/,
@@ -101,6 +107,9 @@ try {
   const restoredHead = { size: candidate.size, root: candidate.root };
   try {
     const saved = authority.snapshot();
+    await assert.rejects(open(backup, pins, undefined, { writer, authority }), /custody-mismatch/);
+    await assert.rejects(open(backup, pins), /custody-mismatch/);
+    assert(sameCustody(authority.snapshot(), saved));
     checkCustody(saved, pins, writer, restoredHead, reservation);
     assert.throws(() => checkCustody(saved, pins, writer, restoredHead, null), /custody-mismatch/);
     assert.throws(() => guardRelease(saved, pins, writer, restoredHead), /custody-mismatch/);

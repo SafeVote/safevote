@@ -120,8 +120,36 @@ try {
     "c".repeat(64),
     Buffer.of(1),
   ]);
+  assert.deepEqual((await app.query("SELECT custody FROM sv_format2.election")).rows, [
+    { custody: "ordinary" },
+  ]);
+  // Only the eight-argument function may be granted. Older arities use its
+  // default ordinary mode, never a separate legacy entry point.
+  const grant = await app.query(`SELECT
+    has_function_privilege('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint,text)', 'EXECUTE') AS granted,
+    to_regprocedure('sv_format2.provision(text,text,integer,text,bytea,bigint,bigint)') AS legacy`);
+  assert.deepEqual(grant.rows, [{ granted: true, legacy: null }]);
+  const id = "d".repeat(64);
+  const scoped = (custody: string | null) =>
+    app.query("SELECT sv_format2.provision($1,$2,2,$3,$4,NULL,NULL,$5)", [
+      "a".repeat(64),
+      "e".repeat(64),
+      "f".repeat(64),
+      Buffer.of(2),
+      custody,
+    ]);
+  await assert.rejects(scoped(null), { code: "23502" });
+  await assert.rejects(scoped(id.toUpperCase()), { code: "23514" });
+  await scoped(id);
+  await assert.rejects(app.query("UPDATE sv_format2.election SET custody='ordinary'"), {
+    code: "42501",
+  });
   assert.equal(await setup(), false);
   assert.equal(await setup({ SV_POLL_USER: "poll_other" }), false);
+  assert.deepEqual(
+    (await app.query("SELECT custody FROM sv_format2.election ORDER BY code")).rows,
+    [{ custody: "ordinary" }, { custody: id }],
+  );
   assert.equal((await app.query("SELECT FROM sv_format2.history WHERE size=1")).rowCount, 1);
   await assert.rejects(app.query("DELETE FROM sv_format2.history"), { code: "42501" });
   const grants = await admin.query(`SELECT FROM pg_namespace
