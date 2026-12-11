@@ -1,7 +1,6 @@
 // Local operator for the C2SP static tree. SQLite reserves each append before a
 // signer sees its checkpoint. Lean constructs every path, tile, root and proof.
 import { execFileSync } from "node:child_process";
-import { hash } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, mkdtemp, open, readFile, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -11,7 +10,7 @@ import { createOnce, readOptional, replace, syncDirectory } from "./files.ts";
 import { errorCode } from "./target.ts";
 
 const executable = fileURLToPath(new URL("../.lake/build/bin/safevote-tiled-log", import.meta.url));
-const genesis = hash("sha256", Buffer.alloc(0));
+let initialRoot: string | undefined;
 
 export interface TiledLogOptions {
   readonly directory: string;
@@ -56,8 +55,12 @@ function run(args: string[], input?: Uint8Array): unknown {
     }),
   );
 }
+// The publisher and the consistency verifier use the same Lean tree definition.
+function emptyRoot(): string {
+  return (initialRoot ??= hex(run(["empty-root"]), 32));
+}
 function head(row: Record<string, unknown> | undefined): TiledHead {
-  if (!row) return { size: 0, root: genesis, note: Buffer.alloc(0) };
+  if (!row) return { size: 0, root: emptyRoot(), note: Buffer.alloc(0) };
   if (!(row["note"] instanceof Uint8Array)) throw Error("log.journal");
   return { size: integer(row["size"]), root: hex(row["root"], 32), note: Buffer.from(row["note"]) };
 }
@@ -176,7 +179,7 @@ export async function openTiledLog(options: TiledLogOptions): Promise<{
       oldSize === current.size
         ? current.root
         : oldSize === 0
-          ? genesis
+          ? emptyRoot()
           : hex(
               db.prepare("SELECT root FROM entries WHERE size=? AND published=1").get(oldSize)?.[
                 "root"

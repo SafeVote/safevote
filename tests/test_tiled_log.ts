@@ -47,6 +47,13 @@ const options = {
 };
 let publisher = await openTiledLog(options);
 try {
+  assert.deepEqual(publisher.head(), {
+    size: 0,
+    root: Buffer.from(build([]).root).toString("hex"),
+    note: Buffer.alloc(0),
+  });
+  assert.deepEqual(publisher.proofFrom(0), []);
+  assert.throws(() => publisher.proofFrom(1), /log.consistency/);
   for (let i = 0; i < 259; i++) {
     const entry = i === 0 ? Buffer.alloc(0) : Buffer.from("public test row " + i);
     if (i === 127) {

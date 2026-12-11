@@ -19,6 +19,7 @@ def main (args : List String) : IO UInt32 := do
     return ← WitnessCommand.run (← IO.getStdin) rest
   try
     let out ← match args with
+    | ["empty-root"] => pure (Lean.toJson (Hash.Sha256.Hex.encode emptyHash))
     | ["append", dir, stage, count, old, origin] => do
       let entry ← SafeVote.readRequest (← IO.getStdin) maxEntryBytes
       let size ← number count
