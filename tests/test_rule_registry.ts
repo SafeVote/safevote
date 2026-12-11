@@ -164,6 +164,80 @@ const refused: readonly [number[], Value, string][] = [
 for (const [path, next, code] of refused)
   add(JSON.stringify(path), replace(definition, path, next), code);
 
+// Whole declarations from the draft. The test profile rejects these at its
+// definition boundary before an unsupported verifier could be selected.
+type Edit = [number[], Value];
+const openContest: Edit[] = [
+  [[8, 0, 12], "open"],
+  [[8, 0, 13], ["city-unit"]],
+  [[8, 0, 14], ["tw-rows"]],
+];
+function declared(label: string, edits: Edit[]) {
+  const raw = edits.reduce((v, [path, next]) => replace(v, path, next), definition);
+  add(label, raw, "class.unsupported");
+}
+declared("open tally with mix unit and shuffle", openContest);
+for (const methods of [
+  ["second-device"],
+  ["draft-check", "second-device"],
+  ["second-device", "draft-check"],
+]) {
+  declared("second-device fetch policy " + methods.join("/"), [
+    [[11, 4], methods],
+    [
+      [11, 5],
+      [60n, 2n],
+    ],
+  ]);
+}
+for (const mode of ["counter", "open"]) {
+  declared("encrypted write-in slot " + mode, [
+    ...openContest.filter(([path]) => mode === "open" || path[2] !== 12),
+    [[11, 7], [mode]],
+    [[8, 0, 10], [[1n, mode, 16n]]],
+    [[11, 11, 2], 3n],
+    [[11, 11, 4], 16n],
+  ]);
+}
+declared("filed write-in with no free text", [
+  [[11, 7], ["registered"]],
+  [[8, 0, 10], [[0n, "registered", 0n]]],
+  [[8, 0, 9, 0, 1], "write-in"],
+]);
+declared("ranked contest with open count", [
+  ...openContest,
+  [[8, 0, 4], "rcv"],
+  [[8, 0, 7], 2n],
+  [
+    [8, 0, 15],
+    ["irv", []],
+  ],
+]);
+declared("scored options with a total limit", [
+  [[8, 0, 4], "range"],
+  [[8, 0, 8], 3n],
+  [[8, 0, 5], 4n],
+]);
+
+// Schema labels beyond the three executable variations do not select a
+// fallback plurality election. Positive baselines for the three are above.
+for (const variation of ["majority", "super-majority", "proportional", "other"])
+  declared("schema variation " + variation, [[[8, 0, 4], variation]]);
+declared("cumulative contest", [
+  [[8, 0, 4], "cumulative"],
+  [[8, 0, 8], 3n],
+  [[8, 0, 5], 3n],
+]);
+declared("Borda contest with open count", [
+  ...openContest,
+  [[8, 0, 4], "borda"],
+  [[8, 0, 7], 2n],
+  [
+    [8, 0, 15],
+    ["borda", []],
+  ],
+]);
+
 function displayValue(value: Value): unknown {
   if (typeof value === "bigint") return value.toString();
   return Array.isArray(value) ? children(value).map(displayValue) : value;
