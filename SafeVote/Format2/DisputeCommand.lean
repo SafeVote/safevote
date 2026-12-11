@@ -1,5 +1,5 @@
 import SafeVote.BoundedInput
-import SafeVote.Format2.Dispute
+import SafeVote.Format2.AmendedDispute
 
 /-! Bounded private input and public/private projections for the offline
     admission dispute command. The selector and evidence travel on stdin. -/
@@ -26,12 +26,18 @@ private def ballotName : Dispute.Ballot → String
   | .counted => "counted"
   | .excluded => "excluded"
 
+private def amendedBallotName : AmendedDispute.Ballot → String
+  | .outsideClose => "outside-close"
+  | .slotConflict => "slot-conflict"
+  | .selected => "selected"
+  | .excluded => "excluded"
+
 private def pinFields (pin code : Digest) : List (String × Json) :=
   [("definitionPin", toJson (Hash.Sha256.Hex.encode pin.val)),
    ("electionCode", toJson (Hash.Sha256.Hex.encode code.val))]
 
-private def ballotFields (finding : Dispute.Finding) : List (String × Json) :=
-  [("history", toJson (historyName finding.history)), ("ballot", toJson (ballotName finding.ballot))]
+private def ballotFields (history : Dispute.History) (ballot : String) : List (String × Json) :=
+  [("history", toJson (historyName history)), ("ballot", toJson ballot)]
 
 private def fileHash (bytes : Bytes) : Json := toJson (Hash.Sha256.Hex.encode (sha bytes))
 
@@ -42,7 +48,8 @@ private def admissionEnd (input : Bytes) : Check Nat := do
   require (0 < size && headerSize + size ≤ input.size) "invalid-wire"
   return headerSize + size
 
-private def check (pin code : Digest) (includePrivate : Bool) (input : Bytes) : Check String := do
+private def check (amended : Bool) (pin code : Digest) (includePrivate : Bool)
+    (input : Bytes) : Check String := do
   require (input.size ≤ limit) "limits.exceeded"
   let boundary ← admissionEnd input
   require (boundary < input.size) "invalid-wire"
@@ -51,13 +58,19 @@ private def check (pin code : Digest) (includePrivate : Bool) (input : Bytes) : 
   let admission := input.extract headerSize boundary
   let final := input.extract boundary input.size
   let tracker ← DefinitionReport.digest (input.extract 4 36)
-  let finding ← Dispute.verify pin code (HistoryWire.word input 0) tracker
-    (HistoryWire.word input 36).toUInt64 admission final
+  let position := HistoryWire.word input 0
+  let revision := (HistoryWire.word input 36).toUInt64
+  let (fields, first) ← if amended then do
+      let f ← AmendedDispute.verify pin code position tracker revision admission final
+      pure (ballotFields f.history (amendedBallotName f.ballot), f.firstDifference)
+    else do
+      let f ← Dispute.verify pin code position tracker revision admission final
+      pure (ballotFields f.history (ballotName f.ballot), f.firstDifference)
   let privateFields := if includePrivate then
-    [("firstDifference", toJson finding.firstDifference), ("admissionSha256", fileHash admission),
+    [("firstDifference", toJson first), ("admissionSha256", fileHash admission),
       ("finalSha256", fileHash final)]
     else []
-  return (Json.mkObj (pinFields pin code ++ ballotFields finding ++ privateFields)).compress
+  return (Json.mkObj (pinFields pin code ++ fields ++ privateFields)).compress
 
 private def twoLimit := headerSize + DefinitionWire.maxBytes + 2 * (5 + TallyWire.maxBytes)
 
@@ -81,7 +94,8 @@ private def sourceJson (includePrivate : Bool) (source : Dispute.SourceFinding)
   | .verified finding, some raw =>
     let details := if includePrivate then
       [("firstDifference", toJson finding.firstDifference), ("finalSha256", fileHash raw)] else []
-    return Json.mkObj ([status "verified"] ++ ballotFields finding ++ details)
+    let fields := ballotFields finding.history (ballotName finding.ballot)
+    return Json.mkObj ([status "verified"] ++ fields ++ details)
   | .invalid reason, some _ => return Json.mkObj [status "invalid", ("reason", toJson reason)]
   | .unavailable, none => return Json.mkObj [status "unavailable"]
   | _, _ => throw "invalid-wire"
@@ -113,16 +127,23 @@ private def checkTwo (pin code : Digest) (includePrivate : Bool) (input : Bytes)
   return (Json.mkObj (pinFields pin code ++
     [("sources", toJson sources), ("agreement", agreementJson report.agreement)] ++ details)).compress
 
-def run (input : IO.FS.Stream) (args : List String) (twoSources := false) : IO UInt32 := do
+private def runWith (input : IO.FS.Stream) (args : List String) (budget : Nat)
+    (verify : Digest → Digest → Bool → Bytes → Check String) : IO UInt32 := do
   let some (pin, code, includePrivate) := (do
     let "test" :: d :: e :: flags := args | none
     guard (flags == [] || flags == ["--private"])
     return (← parsePin d, ← parsePin e, !flags.isEmpty))
     | IO.println "refuse invalid-arguments"; return 1
-  let bytes ← readRequest input (if twoSources then twoLimit else limit)
-  let verify := if twoSources then checkTwo else check
+  let bytes ← readRequest input budget
   match verify pin code includePrivate bytes with
   | .ok report => IO.println report; return 0
   | .error reason => IO.println ("refuse " ++ reason); return 1
+
+def run (input : IO.FS.Stream) (args : List String) (twoSources := false) : IO UInt32 :=
+  if twoSources then runWith input args twoLimit checkTwo
+  else runWith input args limit (check false)
+
+def runAmended (input : IO.FS.Stream) (args : List String) : IO UInt32 :=
+  runWith input args limit (check true)
 
 end SafeVote.Format2.DisputeCommand

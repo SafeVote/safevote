@@ -44,6 +44,8 @@ Keep the download private. It can link you to your ballot, and the rehearsal’s
 
 After the election, obtain the complete signed **SVT1** final record and compare it with the SVA1 you saved. If you have only the JSON and the final record, use the [receipt checker](#check-a-format-2-receipt).
 
+For an election with amended rules, use the [SVX1 comparison](spec/amended-tally-wire.md#compare-a-witnessed-admission-with-an-amended-tally). A `selected` result identifies the ballot chosen at canvass. An amendment can still void a particular contest. Restoring the contest later leaves those earlier votes void. The [signed example](../tests/test_amended_dispute.ts) includes a selected ballot with no surviving contest parts.
+
 ### Run the comparison locally
 
 Build the verifier with `lake build safevote` in a trusted checkout. From the checkout root, use a private terminal on macOS or Linux with Python 3. Enter the public definition pin and election code from the independently confirmed election notice when the two `read` commands wait for input. The [local helper](../scripts/check-admission-dispute.py) then prompts for the position, tracker, revision and paths to the two existing files. It hides those answers as you type and sends the selector and both packets to the verifier through standard input. It writes no intermediate evidence file.

@@ -8,4 +8,6 @@ def main (args : List String) : IO UInt32 := do
     return ← SafeVote.Format2.DisputeCommand.run input rest
   if let "verify-admission-dispute-sources" :: rest := args then
     return ← SafeVote.Format2.DisputeCommand.run input rest true
+  if let "verify-amended-admission-dispute" :: rest := args then
+    return ← SafeVote.Format2.DisputeCommand.runAmended input rest
   SafeVote.Format2.Command.run input args

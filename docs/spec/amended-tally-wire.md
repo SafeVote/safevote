@@ -68,3 +68,46 @@ Agreement cannot establish freshness or independence of the two sources.
 
 Use the [detailed report](checkpoint-times.md) to inspect each copy’s signed
 intake and witness times after a successful comparison.
+
+## Compare a witnessed admission with an amended tally
+
+Run `safevote verify-amended-admission-dispute test PIN CODE [--private]`
+offline. Supply the original definition pin and election code independently,
+each as 64 lowercase hex digits. Keep the selector and both records private.
+Use the [one-source selector](tally-wire.md#compare-a-witnessed-admission-with-a-final-count)
+with an SVX1 final. Write these fields to standard input in order.
+
+1. The zero-based ballot position (u32), tracker (32 raw bytes) and revision (u32).
+2. The length (u32) of the complete pre-close SVA1, followed by its bytes.
+3. The complete SVX1 through end of input, without a length field.
+
+All integers are unsigned and big-endian. Each packet must be nonempty
+and at most 16 MiB. The [command](../../SafeVote/Format2/DisputeCommand.lean)
+checks both lengths before copying either packet. The entire input is at
+most 33,554,476 bytes, including the 44-byte header.
+
+The [comparison](../../SafeVote/Format2/AmendedDispute.lean) verifies both
+records under the same pins. It refuses different locked definitions
+(`log.definition-conflict`) and requires identical signed amendment bodies
+and successor definitions for the shared log prefix
+(`log.amendment-conflict`). The final can include later amendments.
+The selector must match one verified admission receipt (`row.missing`).
+On success the command exits 0 and prints one JSON object with `definitionPin`,
+`electionCode` and two separate findings.
+
+- `history` compares the original log entries up to but excluding the voting
+  close. The first unequal entry in the overlap gives `divergent`. If the
+  overlap agrees, extra admission entries give `extends-past-close`.
+  Otherwise the result is `consistent`.
+- `ballot` gives `outside-close` for a position at or beyond the voting close
+  or `slot-conflict` for different entry bytes at that position. For a
+  matching slot, `selected` means the canvass chose this revision and
+  `excluded` means it did not. **A selected ballot may contribute no
+  contests.** An amendment can void every part without reviving an older
+  revision.
+
+With `--private`, the object also includes `firstDifference` (the first
+unequal or excess zero-based index, or `null` for a consistent history)
+and `admissionSha256` and `finalSha256` (lowercase hex SHA-256 of each
+packet alone). These values can link a case to a voter. A refusal prints
+only `refuse REASON` and exits 1, with no findings or file hashes.

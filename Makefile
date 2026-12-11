@@ -62,6 +62,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_amended_close.ts
 	node tests/test_amended_tally.ts
 	node tests/test_mixed_amended_tally.ts
+	node tests/test_amended_dispute.ts
 	node tests/test_amended_agreement.ts
 	node tests/test_agreement_report.ts
 	node tests/test_witness_quorums.ts
@@ -757,6 +758,7 @@ verify-amended-agreement: poll-cli
 verify-amended-tally: poll-cli
 	node tests/test_amended_tally.ts
 	node tests/test_mixed_amended_tally.ts
+	node tests/test_amended_dispute.ts
 
 .PHONY: verify-amended-canvass
 verify-amended-canvass: poll-cli

@@ -28,6 +28,7 @@
 // node tests/generate-views.ts --amended-tally > build/amended-close.txt  # include count cases
 // node tests/generate-views.ts --mixed-amended-tally > build/mixed-amended-tally.txt
 // node tests/generate-views.ts --restored-amended-tally > build/restored-amended-tally.txt
+// Append --disputes to include fresh pre-close checkpoints and signed forks.
 // Review the generated evidence with the matching compiled Lean tests before replacing a fixture.
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
@@ -73,7 +74,9 @@ const revisionRivals =
   guardedRivals || (options.length === 1 && options[0] === "--revision-rivals");
 const witnessedOpening = options.length === 1 && options[0] === "--witnessed-opening";
 const laterLock = options[0] === "--scale-v2";
-const restored = options.length === 1 && options[0] === "--restored-amended-tally";
+const disputes =
+  options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
+const restored = disputes || (options.length === 1 && options[0] === "--restored-amended-tally");
 const mixed = restored || (options.length === 1 && options[0] === "--mixed-amended-tally");
 const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const amendedClose = amendedTally || (options.length === 1 && options[0] === "--amended-close");
@@ -1077,13 +1080,14 @@ if (amendments) {
     const city = arrayAt(definition, 8, 0);
     const library = arrayAt(definition, 8, 1);
     const secondVersion = definition.with(3, [2n, [pin]]);
+    const reordered = secondVersion.with(8, [library, city.with(9, arrayAt(city, 9).toReversed())]);
     const next = bytes(
       restored
         ? secondVersion.with(8, [library]).with(
             9,
             arrayAt(definition, 9).map((style) => arrayAt(style).with(4, [arrayAt(style, 4, 0)])),
           )
-        : secondVersion.with(8, [library, city.with(9, arrayAt(city, 9).toReversed())]),
+        : reordered,
     );
     const update = amend(1n, pin, next, "void", []);
     let state = digest("state", hk, update.id);
@@ -1114,17 +1118,19 @@ if (amendments) {
       primary,
       0n,
     );
-    const current = header(
-      active.id,
-      1n,
-      [
-        ["library", sha256(newLibrary)],
-        ["city", sha256(newCity)],
-      ],
-      active.owner,
-      active,
-      restored ? 2n : 1n,
-    );
+    const signCurrent = () =>
+      header(
+        active.id,
+        1n,
+        [
+          ["library", sha256(newLibrary)],
+          ["city", sha256(newCity)],
+        ],
+        active.owner,
+        active,
+        restored ? 2n : 1n,
+      );
+    const current = signCurrent();
     const submitted: Uint8Array[] = [...ceremony, lock, prior, update, current].map((r) => r.entry);
     if (restored) submitted.splice(9, 0, item(restoration, 0));
     const roll = [leaf, oldKey, quiet.leaf, quiet.credential, active.leaf, active.credential];
@@ -1224,6 +1230,23 @@ if (amendments) {
       ...restoration, // 63–65 optional second amendment entry, body and definition
     ];
     assert.equal(fields.length, restored ? 66 : 63);
+    if (disputes) {
+      // Keep the tracker but change the signed entry. The other fork
+      // reorders city options instead of removing the contest.
+      const rival = signCurrent();
+      const alternate = bytes(reordered);
+      const change = amend(1n, pin, alternate, "void", []);
+      const early = submitted.slice(0, 8);
+      fields.push(
+        note(early),
+        note(submitted),
+        ...pairBytes(rival),
+        note(submitted.with(10, rival.entry)),
+        ...pairBytes(change),
+        alternate,
+        note([...early, change.entry]),
+      );
+    }
     await emitFields(fields);
     process.exit(0);
   }
