@@ -339,7 +339,7 @@ Linux poll limits.
 
 ### Independent arrivals on a growing history
 
-After setup, run the same two commands on a local development host.
+After setup, choose the command for your local database.
 
 ```sh
 node tests/measure-poll.ts --new 24 --arrivals 4000
@@ -369,6 +369,19 @@ and final replay happen afterward. The full-batch rate includes serial
 completion and cannot measure the offered load alone.
 
 Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
+
+The [local SQLite trial](poll-24-macos/sqlite.json) on macOS arm64 with
+Node 24.24.0 sent all 24 ballots. Nineteen casts and matching head reads
+finished in the 96-second window. One more finished 1.438 seconds later.
+Four met a pending request and received HTTP 409. No client missed a
+scheduled start or received a busy response during that window.
+
+The driver then spent 133.453 seconds checking those 20 receipts locally.
+Sending the remaining four ballots in sequence took another 21.245 seconds.
+The final replay verified all 24 receipts in order. The history grew from
+190,374 to 388,735 bytes. The serial pass and verification time are
+separate from the offered arrival rate. This single run on a shared Mac
+does not establish service capacity.
 
 ### Eight sequential voters under Linux limits
 
