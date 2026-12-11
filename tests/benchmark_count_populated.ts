@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { proposeCount } from "../remote/format2/close.ts";
 import { withCountStream } from "../remote/format2/count-stream.ts";
+import { groupedCountFixture } from "./grouped-count-fixture.ts";
 import { item } from "./helpers.ts";
 import { populatedCountFixture } from "./populated-count-fixture.ts";
 
 const args = process.argv.slice(2);
-if (args.length > 1 || args.some((arg) => arg !== "1" && arg !== "8"))
-  throw Error("Usage: node tests/benchmark_count_populated.ts [1|8]");
-const sizes = args.length ? [Number(args[0])] : [1, 8];
+const grouped = args[0] === "--grouped";
+if (args.length > 1 || (!grouped && args.some((arg) => arg !== "1" && arg !== "8")))
+  throw Error("Usage: node tests/benchmark_count_populated.ts [1|8|--grouped]");
+const sizes = grouped ? [1, 2] : args.length ? [Number(args[0])] : [1, 8];
 
 function milliseconds(start: number) {
   return Math.round((performance.now() - start) * 1000) / 1000;
@@ -18,10 +20,12 @@ function milliseconds(start: number) {
 
 for (const contests of sizes) {
   const start = performance.now();
-  const { counted, pins, closed, rows, statements, checkpoint } =
-    await populatedCountFixture(contests);
+  const fixture = grouped
+    ? await groupedCountFixture(contests === 1 ? "tally" : "districts")
+    : await populatedCountFixture(contests);
+  const { counted, pins, closed, rows, statements, checkpoint } = fixture;
   const fixtureMs = milliseconds(start);
-  assert.equal(counted, 1);
+  assert.equal(counted, grouped ? 2 : 1);
   assert.equal(rows.length, contests);
   assert.equal(statements.length, contests);
 
@@ -39,6 +43,7 @@ for (const contests of sizes) {
     JSON.stringify({
       contests,
       countedBallots: counted,
+      ...("groupBallots" in fixture && { groupBallots: fixture.groupBallots }),
       closedBytes: closed.length,
       framedRowBytes: rows.reduce((sum, row) => sum + 8 + row.entry.length + row.body.length, 0),
       checkpointSha256: createHash("sha256").update(checkpoint).digest("hex"),

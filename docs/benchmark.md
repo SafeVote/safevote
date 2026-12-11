@@ -53,6 +53,15 @@ One run on a shared Apple M5 Max workstation with Node 24.24.0 produced the foll
 
 Increasing the number of contests keeps turnout fixed at one. The table has one sample per size and covers local verification through the proposal. A service capacity measurement would also need higher turnout, concurrent work, durable writes and witness latency.
 
+Use `node tests/benchmark_count_populated.ts --grouped` to exercise replacement and multiple counting groups. Each election has three signed submissions. Lean verifies that the earlier West ballot was voided, the East ballot and replacement West ballot counted, and each published group total matches the expected votes. Setup includes generation of negative test vectors and a complete verification of the final record. [Grouped fixture](../tests/grouped-count-fixture.ts)
+
+| Contest and group totals | Framed count row bytes | Fixture (ms) | Stream (ms) | Full proposal (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| City, ward `[1, 1]` | 22,174 | 15,038 | 406 | 404 |
+| City, ward `[0, 1]` and annex `[1, 0]`. Library, ward `[1, 0]` | 46,720 | 9,257 | 544 | 543 |
+
+These single runs used the same workstation and Node version as above. Both the number of contests and group membership change between runs. To measure the cost of grouping alone, hold the contests and ballots fixed and vary the partition.
+
 ### Independent count signer
 
 Run `make poll-cli && node tests/benchmark_count_signer.ts` for one and eight contests. Pass `1`, `8` or `28` to time one size. Each sample starts with a fresh test election, a retained SQLite recorder and a separately provisioned count key. All contests have two options and zero ballots. The guardian adapter supplies the empty groups for each contest in definition order. [Benchmark runner](../tests/benchmark_count_signer.ts)
