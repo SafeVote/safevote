@@ -81,6 +81,7 @@ class AndroidDeviceTests(unittest.TestCase):
     def test_a_fresh_launch_or_unconfirmed_hide_cannot_pass(self):
         for index, bad in (
             (4, STOPPED), (4, VISIBLE + VISIBLE), (4, VISIBLE.replace("desk.VotingDesk", "Other")),
+            (4, VISIBLE + f"  ACTIVITY {desk.COMPONENT} deadbeef pid=(not running) userId=0\n"),
             (5, VISIBLE.replace("8293 V", "8293 I")), (6, VISIBLE),
             (6, STOPPED.replace("mStopped=true", "mStopped=false")),
             (7, STOPPED), (7, "missing diagnostics"), (7, VISIBLE.replace("3200", "4000")),

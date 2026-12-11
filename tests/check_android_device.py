@@ -52,17 +52,22 @@ def activity(query, foreground):
     # local Activity instance and the View hierarchy separately. Missing or
     # ambiguous diagnostics cannot establish a hide/restore cycle.
     data = query("shell", "dumpsys", "activity", COMPONENT)
-    records = re.findall(r"(?m)^\s*ACTIVITY (\S+) ([0-9a-f]+) pid=(\d+)\b", data)
+    # Count stopped tasks too. Their "pid=(not running)" record would
+    # disappear if we filtered for numeric PIDs before checking uniqueness.
+    records = re.findall(r"(?m)^[ \t]*ACTIVITY\b.*$", data)
+    if len(records) != 1:
+        raise Stop("Expected one practice activity.")
+    record = re.match(r"\s*ACTIVITY (\S+) ([0-9a-f]+) pid=([1-9][0-9]*)\b", records[0])
     local = re.findall(r"Local Activity ([0-9a-f]+) State:", data)
     states = re.findall(r"mResumed=(\w+) mStopped=(\w+) mFinished=(\w+)", data)
     expected = ("true", "false", "false") if foreground else ("false", "true", "false")
-    if (len(records) != 1 or records[0][0] != COMPONENT or len(local) != 1
+    if (not record or record[1] != COMPONENT or len(local) != 1
             or states != [expected]):
         raise Stop("Could not confirm the requested practice activity state.")
     views = re.findall(r"(?m)^\s*android\.webkit\.WebView\{([0-9a-f]+) ([VIG])", data)
     if len(views) != 1 or (foreground and views[0][1] != "V"):
         raise Stop("Could not confirm the practice WebView.")
-    return records[0], local[0], views[0][0]
+    return record.groups(), local[0], views[0][0]
 
 
 def smoke(query, digest, answer):
