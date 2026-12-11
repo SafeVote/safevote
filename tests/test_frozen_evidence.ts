@@ -2,7 +2,19 @@
 // identity, manifest digest and login change stand in for the owner transaction.
 // The five committed rows, custody journals, signatures and checkpoints are real.
 import assert from "node:assert/strict";
-import { mkdtempSync, renameSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -21,6 +33,7 @@ import {
   verifyRetainedCount,
   type FrozenEvidence,
   type FrozenPhase,
+  type FrozenScope,
 } from "../remote/format2/frozen-evidence.ts";
 import { frozenSigner } from "../remote/format2/frozen-signer.ts";
 import { readRetainedSnapshot } from "../remote/format2/prefix.ts";
@@ -47,6 +60,88 @@ function readRows(file: string) {
   } finally {
     db.close();
   }
+}
+
+function checkCommand(
+  folder: string,
+  scope: FrozenScope,
+  opening: Buffer,
+  confirmed: number,
+  total: number,
+) {
+  const dir = join(folder, "stopped");
+  mkdirSync(dir);
+  const { pins, head, historyDigest, reservationId, closeId, keyDigest } = scope.binding;
+  const approved = [
+    pins.definition,
+    pins.election,
+    head.size,
+    head.root,
+    historyDigest,
+    reservationId,
+    closeId,
+    keyDigest,
+    scope.source,
+    scope.signerIdentity,
+    "",
+  ].join("\n");
+  const put = (name: string, bytes: Buffer | string) =>
+    writeFileSync(join(dir, name), bytes, { mode: 0o400 });
+  put("scope", approved);
+  put("opening", opening);
+  put("wrong", approved.replace(scope.signerIdentity, "0".repeat(64)));
+  put("extra", approved + "\n");
+  const stores = ["prefix", "authority", "ledger", "signer", "signer-checkpoint"];
+  for (const name of [...stores, "rival-checkpoint"]) {
+    copyFileSync(join(folder, name), join(dir, name));
+    chmodSync(join(dir, name), 0o400);
+  }
+  const files = () =>
+    readdirSync(dir)
+      .toSorted()
+      .map((name) => {
+        const file = join(dir, name);
+        return {
+          name,
+          bytes: readFileSync(file),
+          changed: statSync(file, { bigint: true }).ctimeNs,
+        };
+      });
+  const before = files();
+  function run(args: string[]) {
+    return spawnSync(
+      process.execPath,
+      [
+        "--disable-warning=ExperimentalWarning",
+        "scripts/check-retained-count.ts",
+        ...args.map((name) => join(dir, name)),
+      ],
+      { encoding: "utf8" },
+    );
+  }
+  const args = ["scope", "opening", ...stores];
+  const ok = run(args);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, JSON.stringify({ confirmed, total, authority: "unknown" }) + "\n");
+  assert.equal(ok.stderr, "");
+  function refuse(inputs: string[]) {
+    const bad = run(inputs);
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, "");
+    assert.equal(
+      bad.stderr,
+      "Retained count could not be confirmed. Keep the count paused. Authority unknown.\n",
+    );
+  }
+  refuse(args.with(0, "wrong"));
+  refuse(args.with(0, "extra"));
+  refuse(args.with(args.length - 1, "missing"));
+  refuse(args.with(args.length - 1, "rival-checkpoint"));
+  refuse([...args, "primary"]);
+  put("signer-journal", "unfinished");
+  refuse(args);
+  rmSync(join(dir, "signer-journal"));
+  assert.deepEqual(files(), before);
 }
 
 async function rehearsal(fixture: number | "districts", stopAfter: number) {
@@ -304,6 +399,7 @@ async function rehearsal(fixture: number | "districts", stopAfter: number) {
       retained: await readRetainedSnapshot(path("prefix"), pins),
       opening,
     };
+    if (fixture === 2) checkCommand(dir, scope, opening, stopAfter, contests);
     const anchorNow = original.checkpoint.snapshot();
     assert(anchorNow);
     assert.deepEqual(await verifyRetainedCount(scope, anchorNow, copies), {

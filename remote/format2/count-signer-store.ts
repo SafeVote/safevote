@@ -1,6 +1,8 @@
 // Independent test count signer. A separate checkpoint commits to every byte
 // of the local state. A crash between commits is an unresolved disagreement.
 import { createHash, randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { FrozenSignerSnapshot } from "./frozen-signer.ts";
 import { statement } from "../sqlite.ts";
 import {
   copyCountSignerBinding,
@@ -14,6 +16,7 @@ import {
   mismatch,
   privateFile,
   sameAnchor,
+  signerSchema,
   type CountSignerCheckpoint,
   type SignerAnchor,
 } from "./count-signer-checkpoint.ts";
@@ -238,6 +241,36 @@ function preserve(prior: CountSignerState, next: CountSignerState) {
   }
 }
 
+const application = 0x53564b53; // SVKS
+
+function signerReader(db: DatabaseSync, context: string) {
+  const all = db.prepare("SELECT count(*) AS n FROM signer");
+  const row = statement<Row>(
+    db,
+    `SELECT identity,binding,revision,metadata,pairs FROM signer
+  WHERE id=1 AND length(CAST(identity AS BLOB))=64 AND length(CAST(binding AS BLOB))<=1024
+  AND instr(binding,char(0))=0 AND instr(metadata,char(0))=0
+  AND length(CAST(metadata AS BLOB))<=32768 AND length(pairs)<=${limit}`,
+  );
+  function read() {
+    const found = row.get();
+    if (all.get()?.["n"] !== 1 || !found) invalid();
+    if (found.binding !== context) mismatch();
+    return found;
+  }
+  return read;
+}
+
+export function readStoppedSigner(
+  db: DatabaseSync,
+  binding: CountSignerBinding,
+): FrozenSignerSnapshot {
+  signerSchema(db, application, schema)();
+  const trusted = copyCountSignerBinding(binding);
+  const row = signerReader(db, JSON.stringify(trusted))();
+  return { binding: trusted, anchor: anchor(row), state: decode(row) };
+}
+
 export function openCountSignerStore(
   path: string,
   checkpoint: CountSignerCheckpoint,
@@ -247,22 +280,10 @@ export function openCountSignerStore(
   const trusted = copyCountSignerBinding(binding);
   const context = JSON.stringify(trusted);
   if (initialWriter !== undefined && !writer(initialWriter)) invalid();
-  const { db, atomic } = privateFile(path, initialWriter !== undefined, 0x53564b53, schema); // SVKS
+  const { db, atomic } = privateFile(path, initialWriter !== undefined, application, schema);
   try {
-    const all = db.prepare("SELECT count(*) AS n FROM signer");
-    const row = statement<Row>(
-      db,
-      `SELECT identity,binding,revision,metadata,pairs FROM signer
-      WHERE id=1 AND length(CAST(identity AS BLOB))=64 AND length(CAST(binding AS BLOB))<=1024
-      AND length(CAST(metadata AS BLOB))<=32768 AND length(pairs)<=${limit}`,
-    );
+    const read = signerReader(db, context);
     const put = db.prepare("INSERT OR REPLACE INTO signer VALUES(1,?,?,?,?,?)");
-    function read() {
-      const found = row.get();
-      if (all.get()?.["n"] !== 1 || !found) invalid();
-      if (found.binding !== context) mismatch();
-      return found;
-    }
     function save(prior: SignerAnchor | null, next: Row) {
       put.run(next.identity, next.binding, next.revision, next.metadata, next.pairs);
       const committed = anchor(next);

@@ -49,6 +49,25 @@ interface PrivateFile {
   atomic<T>(this: void, work: () => T): T;
 }
 
+export function signerSchema(db: DatabaseSync, application: number, schema: string): () => void {
+  const app = db.prepare("PRAGMA application_id");
+  const version = db.prepare("PRAGMA user_version");
+  const journal = db.prepare("PRAGMA journal_mode");
+  const tables = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 2");
+  function checkSchema() {
+    const objects = tables.all();
+    if (
+      app.get()?.["application_id"] !== application ||
+      version.get()?.["user_version"] !== 1 ||
+      journal.get()?.["journal_mode"] !== "delete" ||
+      objects.length !== 1 ||
+      objects[0]?.["sql"] !== schema
+    )
+      invalid();
+  }
+  return checkSchema;
+}
+
 export function privateFile(
   path: string,
   create: boolean,
@@ -88,23 +107,7 @@ export function privateFile(
         `BEGIN IMMEDIATE; ${schema}; PRAGMA application_id=${application}; PRAGMA user_version=1; COMMIT`,
       );
     }
-    const app = db.prepare("PRAGMA application_id");
-    const version = db.prepare("PRAGMA user_version");
-    const journal = db.prepare("PRAGMA journal_mode");
-    const tables = db.prepare(
-      "SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 2",
-    );
-    function checkSchema() {
-      const objects = tables.all();
-      if (
-        app.get()?.["application_id"] !== application ||
-        version.get()?.["user_version"] !== 1 ||
-        journal.get()?.["journal_mode"] !== "delete" ||
-        objects.length !== 1 ||
-        objects[0]?.["sql"] !== schema
-      )
-        invalid();
-    }
+    const checkSchema = signerSchema(db, application, schema);
     function atomic<T>(work: () => T): T {
       checkFile();
       db.exec("BEGIN IMMEDIATE");
@@ -132,25 +135,37 @@ const schema = `CREATE TABLE checkpoint(
   revision INTEGER NOT NULL, digest TEXT NOT NULL
 ) STRICT`;
 
+const application = 0x53564b43; // SVKC
+
+function checkpointReader(db: DatabaseSync) {
+  const read = statement<SignerAnchor>(
+    db,
+    "SELECT identity,revision,digest FROM checkpoint WHERE id=1 AND length(CAST(identity AS BLOB))=64 AND length(CAST(digest AS BLOB))=64",
+  );
+  const rows = db.prepare("SELECT count(*) AS n FROM checkpoint");
+  function current(): SignerAnchor | null {
+    const n = rows.get()?.["n"];
+    if (n === 0) return null;
+    const row = read.get();
+    if (n !== 1 || !row) invalid();
+    valid(row);
+    return { identity: row.identity, revision: row.revision, digest: row.digest };
+  }
+  return current;
+}
+
+export function readStoppedCheckpoint(db: DatabaseSync): SignerAnchor | null {
+  signerSchema(db, application, schema)();
+  return checkpointReader(db)();
+}
+
 export function openCountSignerCheckpoint(
   path: string,
   create = false,
 ): CountSignerCheckpoint & { close(): void } {
-  const { db, atomic } = privateFile(path, create, 0x53564b43, schema); // SVKC
+  const { db, atomic } = privateFile(path, create, application, schema);
   try {
-    const read = statement<SignerAnchor>(
-      db,
-      "SELECT identity,revision,digest FROM checkpoint WHERE id=1 AND length(CAST(identity AS BLOB))=64 AND length(CAST(digest AS BLOB))=64",
-    );
-    const rows = db.prepare("SELECT count(*) AS n FROM checkpoint");
-    function current(): SignerAnchor | null {
-      const n = rows.get()?.["n"];
-      if (n === 0) return null;
-      const row = read.get();
-      if (n !== 1 || !row) invalid();
-      valid(row);
-      return { identity: row.identity, revision: row.revision, digest: row.digest };
-    }
+    const current = checkpointReader(db);
     atomic(current);
     return {
       snapshot: () => atomic(current),

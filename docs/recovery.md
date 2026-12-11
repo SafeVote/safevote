@@ -354,16 +354,29 @@ Keep the count paused if the primary is lost, a key operation is unresolved, the
 
 Keep both writers and signing stopped. If the original signer and reservation journal already fenced A and the close ledger still names A, you can check how many contest signatures the surviving copies confirm. Never change a fence to make the check pass.
 
-Use the original supervisor binding and signer identity, the exact opening SVA1 saved at provisioning and the latest independently protected signer checkpoint. Take the journal snapshots through `frozenCountCustody` and `frozenSigner` with those original identities. The [stopped rehearsal](../tests/test_frozen_evidence.ts) sets the primary file aside before running this [read-only check](../remote/format2/frozen-evidence.ts).
+Use the original supervisor binding and signer identity, the exact opening SVA1 saved at provisioning and the latest independently protected signer checkpoint. Keep the five stopped SQLite copies in private files with no other links or outstanding journal, WAL or shared-memory files. Preserve the originals. If a sidecar exists, stop and investigate it. Removing it can hide a pending commit.
 
-```ts
-const report = await verifyRetainedCount(scope, checkpoint.snapshot(), {
-  ...custody.snapshot(scope),
-  signer: signer.snapshot(),
-  retained: await readRetainedSnapshot(prefixPath, scope.binding.pins),
-  opening,
-});
+From the repository root with the test CLI built, run the [offline check](../scripts/check-retained-count.ts). The filenames below are examples. The command needs no primary, database login, transfer decision or signing key.
+
+```sh
+node scripts/check-retained-count.ts scope.txt opening.sva \
+  prefix.sqlite reservation.sqlite close.sqlite signer.sqlite checkpoint.sqlite
 ```
+
+Supply `scope.txt` from the independently kept supervisor record. Copying identifiers from the files under investigation would defeat the check. Use one value per line in this order, with a final LF and no labels, spaces or blank lines.
+
+1. Definition pin
+2. Election code
+3. Frozen history size in decimal, from 1 to 256 with no leading zeros
+4. Frozen history root
+5. SHA-256 of the exact frozen SVA1 bytes
+6. Reservation journal identifier
+7. Close journal identifier
+8. Count signing key digest
+9. Original writer name
+10. Signer instance identifier
+
+All values except the size and writer name are 64 lowercase hexadecimal characters. The [stopped rehearsal](../tests/test_frozen_evidence.ts) sets the primary file aside and exercises this command on read-only copies. It checks that refusals leave the files untouched and print no report.
 
 The check links the opening to the signed frozen history, compares the number of admissions with the reservation journal and replays the close, guardian evidence and exact signed contest rows. For two confirmed contests out of three it returns `{ confirmed: 2, total: 3, authority: "unknown" }`. A missing checkpoint, unresolved signing grant or disagreement stops the check.
 
