@@ -439,25 +439,48 @@ for (const backend of ["sqlite", "postgres"]) {
     drainMs: 400,
   };
   const standard = { scheduled: slots(17), serial: slots(7) };
-  function checkArrival(change: Record<string, unknown>, pendingSlots: unknown = standard) {
-    checkPollLoad(
-      {
-        backend,
-        pendingSlots,
-        pollCgroupBeforeShutdown: usage,
-        newBallots: {
-          accepted: 24,
-          verifiedReceipts: 24,
-          elapsedMs: 116900,
-          pollCgroup: pollInterval(() => usage)(),
-          arrivals: { ...arrivals, ...change },
-        },
-      },
+  function report(
+    change: Record<string, unknown>,
+    pendingSlots: unknown = standard,
+    elapsedMs = 116900,
+  ) {
+    return {
       backend,
-      "24-arrivals",
-    );
+      pendingSlots,
+      pollCgroupBeforeShutdown: usage,
+      newBallots: {
+        accepted: 24,
+        verifiedReceipts: 24,
+        elapsedMs,
+        pollCgroup: pollInterval(() => usage)(),
+        arrivals: { ...arrivals, ...change },
+      },
+    };
+  }
+  function checkArrival(change: Record<string, unknown>, pendingSlots: unknown = standard) {
+    checkPollLoad(report(change, pendingSlots), backend, "24-arrivals");
   }
   checkArrival({});
+  // Both schedules reconcile internally. A report from one cannot satisfy the other.
+  const fast = { intervalMs: 2000, offeredPerSecond: 0.5, windowMs: 48000, endToEndMs: 77201 };
+  const fastReport = report(fast, standard, 68900);
+  checkPollLoad(fastReport, backend, "24-arrivals-2s");
+  assert.throws(() => checkPollLoad(report({}), backend, "24-arrivals-2s"));
+  assert.throws(() => checkPollLoad(fastReport, backend, "24-arrivals"));
+  assert.throws(() => checkPollLoad(report({}), backend, "24-arrivals-4s"));
+  for (const change of [
+    { intervalMs: 4000 },
+    { offeredPerSecond: 0.25 },
+    { windowMs: 96000 },
+    { maxDispatchLagMs: 2000.01 },
+  ])
+    assert.throws(() =>
+      checkPollLoad(report({ ...fast, ...change }, standard, 68900), backend, "24-arrivals-2s"),
+    );
+  // These reservations fit the baseline window but exceed the faster one, even with drain.
+  const longSlots = { ...standard, scheduled: slots(17, 3000) };
+  checkArrival({}, longSlots);
+  assert.throws(() => checkPollLoad(report(fast, longSlots, 68900), backend, "24-arrivals-2s"));
   checkArrival({ serialMs: 11999.99 }); // Independent hundredth-millisecond rounding.
   const allScheduled = {
     sent: 24,

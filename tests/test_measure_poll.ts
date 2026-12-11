@@ -20,10 +20,11 @@ assert.deepEqual(pollWorkload(["--new", "2", "--uploads"]), { count: 2, uploads:
 assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
 assert.deepEqual(pollWorkload(["--new", "2", "--race", "2"]), { count: 2, race: 2 });
 assert.deepEqual(pollWorkload(["--new", "64", "--race", "8"]), { count: 64, race: 8 });
-assert.deepEqual(pollWorkload(["--new", "24", "--arrivals", "4000"]), {
-  count: 24,
-  intervalMs: 4000,
-});
+for (const intervalMs of [2000, 4000])
+  assert.deepEqual(pollWorkload(["--new", "24", "--arrivals", String(intervalMs)]), {
+    count: 24,
+    intervalMs,
+  });
 assert.deepEqual(pollWorkload([]), { workers: 4, rounds: 8, rate: undefined });
 assert.deepEqual(pollWorkload(["8", "3"]), { workers: 8, rounds: 3, rate: undefined });
 assert.deepEqual(pollWorkload(["16", "1", "--rate", "100"]), { workers: 16, rounds: 1, rate: 100 });

@@ -9,7 +9,7 @@ on:
       new_ballots:
         description: Distinct ballots per store under poll limits (sequential, three-way race, stage profile, concurrent uploads or fixed arrivals)
         type: choice
-        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile", "8-uploads", "16-uploads", "24-arrivals"]
+        options: ["off", "8", "16", "8-race", "16-race", "8-profile", "16-profile", "8-uploads", "16-uploads", "24-arrivals", "24-arrivals-2s"]
         default: "off"
       compare_images:
         description: Also rebuild and compare the poll and provision images twice
@@ -146,6 +146,7 @@ jobs:
             8-profile|16-profile) workload=(--new "${COUNT%-profile}" --profile); memory=1 ;;
             8-uploads|16-uploads) workload=(--new "${COUNT%-uploads}" --uploads); memory=1 ;;
             24-arrivals) workload=(--new 24 --arrivals 4000) ;;
+            24-arrivals-2s) workload=(--new 24 --arrivals 2000) ;;
             *) exit 2 ;;
           esac
           test "$(id -u)" -ne 0

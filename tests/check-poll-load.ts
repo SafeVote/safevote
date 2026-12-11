@@ -174,9 +174,10 @@ function checkReceiptTimes(raw: unknown, expected: number, limit: number) {
   return setup;
 }
 
-// The published 24-voter schedule is fixed. A conflict, a missed slot and
-// a late completion are different outcomes. Only the serial drain retries.
-function checkArrivals(result: Record<string, unknown>, raw: unknown) {
+// Take the cadence from the requested workload. A conflict, a missed slot
+// and a late completion are different outcomes. Only the serial pass retries.
+function checkArrivals(result: Record<string, unknown>, raw: unknown, intervalMs: 2000 | 4000) {
+  const windowMs = 24 * intervalMs;
   const schedule = fieldsOf(result["arrivals"]);
   function metric(name: string) {
     const n = schedule[name];
@@ -190,9 +191,9 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
   }
   assert.equal(Object.keys(schedule).length, 25);
   assert.equal(count("offered"), 24);
-  assert.equal(metric("intervalMs"), 4000);
-  assert.equal(metric("offeredPerSecond"), 0.25);
-  assert.equal(metric("windowMs"), 96000);
+  assert.equal(metric("intervalMs"), intervalMs);
+  assert.equal(metric("offeredPerSecond"), 1000 / intervalMs);
+  assert.equal(metric("windowMs"), windowMs);
   const limit = count("limit");
   assert.equal(limit, 3);
   const sent = count("sent");
@@ -200,7 +201,7 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
   const peak = count("peakInFlight");
   assert(peak > 0 && peak <= Math.min(limit, sent));
   if (count("skippedFull")) assert.equal(peak, limit);
-  assert(metric("maxDispatchLagMs") <= 4000);
+  assert(metric("maxDispatchLagMs") <= intervalMs);
   assert.equal(sent + count("skippedLate") + count("skippedFull"), 24);
   assert.equal(count("conflicts409"), count("pending409") + count("stale409"));
   assert.equal(accepted + count("conflicts409") + count("busy503"), sent);
@@ -211,9 +212,9 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
   assert.equal(accepted + serial, 24);
   const slots = fieldsOf(raw);
   assert.equal(Object.keys(slots).length, 2);
-  checkSlots(slots["scheduled"], accepted, 96000 + metric("drainMs"));
+  checkSlots(slots["scheduled"], accepted, windowMs + metric("drainMs"));
   checkSlots(slots["serial"], serial, metric("serialMs"));
-  const accounted = 96000 + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
+  const accounted = windowMs + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
   const elapsed = result["elapsedMs"];
   // The three phase durations and the total round independently to hundredths.
   assert(typeof elapsed === "number" && Number.isFinite(elapsed));
@@ -235,7 +236,7 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown) {
 
 export function checkPollLoad(raw: unknown, backend: string, workload: string): void {
   assert.match(backend, /^(sqlite|postgres)$/);
-  assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|24-arrivals)$/);
+  assert.match(workload, /^(?:(8|16)(-(race|profile|uploads))?|24-arrivals(?:-2s)?)$/);
   const [count, mode] = workload.split("-");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
@@ -244,7 +245,8 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
   else assert.equal(result["race"], undefined);
-  if (mode === "arrivals") checkArrivals(result, report["pendingSlots"]);
+  if (mode === "arrivals")
+    checkArrivals(result, report["pendingSlots"], workload === "24-arrivals-2s" ? 2000 : 4000);
   else assert(!("arrivals" in result) && !("pendingSlots" in report));
   if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
   else assert(!("admissionProfile" in report));

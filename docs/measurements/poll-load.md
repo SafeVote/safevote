@@ -226,7 +226,7 @@ run sequentially. The `-race` choices use three lanes. Choose `8-profile`
 or `16-profile` for a separate sequential run with [admission stage
 timings](#where-admission-time-goes) and [supervisor memory readings](#resource-boundaries).
 Choose `8-uploads` or `16-uploads` for the [concurrent upload probe](#concurrent-uploads),
-or `24-arrivals` for [distinct ballots on a fixed schedule](#independent-arrivals-on-a-growing-history).
+or `24-arrivals` and `24-arrivals-2s` for [distinct ballots on a fixed schedule](#independent-arrivals-on-a-growing-history).
 The default is off.
 
 After the image tests, the runner starts one local supervisor
@@ -460,7 +460,14 @@ Each key callback includes its signing-input check. `other` is the remaining
 wall time, including journal writes and waits. Concurrent proposals have
 their own contexts and do not contribute to the winner’s command totals.
 
-Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
+The [container workflow](../../.github/workflows/container.yml) offers both schedules under the same Linux poll limits for each store.
+
+| Manual workload | Ballots | Interval | Window | Offered per second |
+| --- | ---: | ---: | ---: | ---: |
+| `24-arrivals` | 24 | 4 s | 96 s | 0.25 |
+| `24-arrivals-2s` | 24 | 2 s | 48 s | 0.50 |
+
+The [validator](../../tests/check-poll-load.ts) takes the interval from the requested workload and checks the rate and window independently of the report. Both schedules allow three requests in flight. Compare the number completed by each deadline, then account separately for drain time, serial retries and receipt checks.
 
 The [local SQLite trial](poll-24-macos/sqlite.json) on macOS arm64 with
 Node 24.24.0 sent all 24 ballots. Nineteen casts and matching head reads
