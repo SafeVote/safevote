@@ -17,6 +17,7 @@ import {
   type Value,
 } from "./reference/cbor.ts";
 import { answer, askLean, executable, hex, isEntry, render, request, unhex } from "./cbor/lines.ts";
+import { generate } from "./cbor/generate.ts";
 import { ballotHeader, credential, definition } from "./cbor/rows.ts";
 import { rngFor } from "./fuzz/prng.ts";
 
@@ -96,6 +97,7 @@ const vectors: { at: number; request: string; expected: string }[] = [];
     new URL("../examples/sv2/encoding/vectors.txt", import.meta.url),
     "utf8",
   );
+  assert.equal(generate(), text, "regenerated CBOR corpus differs from vectors.txt");
   let pending: { at: number; request: string } | undefined;
   for (const [index, line] of text.split("\n").entries()) {
     if (line === "" || line.startsWith("#")) continue;

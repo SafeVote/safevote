@@ -168,7 +168,7 @@ The [shared core](shared-core.md) prepares and checks Format 2 ballots in Lean. 
 | <a id="codec-03"></a>CODEC-03 | Open | Registered suites and signed rows | Add the curve definition profile and use `Fields.choice` for disjoint tagged alternatives. Per-suite and per-tally fixtures verify entry digests, statement IDs and projections, reject cross-suite substitutions and duplicate IDs, and exercise unknown versions and criticality. |
 | <a id="codec-04"></a>CODEC-04 | Decision | Verification order and budgets | Specify multi-row fault priority, text and list bounds, treatment of U+007F and skipped rows, and whole-record limits in [chapter 12](spec/12-verification.md) and the schema. Boundary fixtures and a county-sized record justify budgets and the count-chunking decision. |
 | <a id="codec-05"></a>CODEC-05 | Open | Exact decoding failures | Extend [Lean refusal proofs](../SafeVote/Cbor/Refusal.lean) to byte strings, UTF-8, arrays, nesting and prefix decoding. Kernel replay and multi-fault vectors establish which refusal wins when malformed fields and several limits coincide. |
-| <a id="codec-06"></a>CODEC-06 | Open | Reproducible encoding vectors | Check in the generator and document its RFC 8949 inputs. Regeneration reproduces the recorded answers, and native Lean and the TypeScript oracle agree on the resulting corpus. |
+| <a id="codec-06"></a>CODEC-06 | Done | Reproducible encoding vectors | The [offline generator](../examples/sv2/encoding/README.md#regenerating-the-vectors) reproduces all 478 answers from 303 synthetic inputs and 175 RFC 8949 examples. [The parity test](../tests/test_cbor.ts) compares the complete corpus with native Lean and the TypeScript test oracle. |
 
 ### Integer group
 
