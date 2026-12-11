@@ -22,7 +22,13 @@ export interface Journal<S extends string = string> {
   readonly save: (stage: S, request: Buffer, response: Buffer) => Promise<Uint8Array>;
 }
 
-export type SigningStage = "voting" | "canvass" | "close-witness";
+export type SigningStage =
+  | "voting"
+  | "canvass"
+  | "close-witness"
+  | "guardians"
+  | "counts"
+  | "count-witness";
 export type VotingStage = "freeze" | SigningStage;
 export type Mode = "rehearsal" | "external";
 
@@ -36,13 +42,21 @@ export interface VotingJournal extends Journal<VotingStage> {
   validated(stage: VotingStage, request: Buffer, response: Buffer): Promise<void>;
 }
 
+// Reject a plain journal at the guarded boundary before read can reserve
+// anything or save a freeze sentinel.
+function requireGuards(journal: VotingJournal) {
+  if (
+    !journal ||
+    typeof journal.beforeSigning !== "function" ||
+    typeof journal.afterSigning !== "function" ||
+    typeof journal.validated !== "function"
+  )
+    throw Error("custody-unsupported");
+}
+
 const packet = 16 * 1024 * 1024;
 const header = 1024 * 1024;
-type Stage = VotingStage | "guardians" | "counts" | "count-witness";
-
-function guardedSigner(stage: Stage): stage is SigningStage {
-  return stage === "voting" || stage === "canvass" || stage === "close-witness";
-}
+type Dispatch = (call: () => Promise<Uint8Array> | Uint8Array) => Promise<Buffer>;
 
 function copy(data: Uint8Array, max = packet): Buffer {
   if (!(data instanceof Uint8Array) || !data.length || data.length > max)
@@ -52,11 +66,11 @@ function copy(data: Uint8Array, max = packet): Buffer {
   return result;
 }
 
-function steps<S extends Stage>(journal: Journal<S>, context: Buffer, hooks?: VotingJournal) {
+function steps(journal: Journal<VotingStage>, context: Buffer, hooks?: VotingJournal) {
   return async function step<T>(
-    stage: S,
+    stage: VotingStage,
     raw: Buffer,
-    issue: () => Promise<Uint8Array> | Uint8Array,
+    issue: (dispatch: Dispatch) => Promise<Uint8Array> | Uint8Array,
     validate: (bytes: Buffer) => Promise<T> | T,
   ): Promise<T> {
     const request = Buffer.concat([context, frame(Buffer.from(stage)), frame(raw)]);
@@ -68,17 +82,23 @@ function steps<S extends Stage>(journal: Journal<S>, context: Buffer, hooks?: Vo
       winner = copy(stored);
       checked = await validate(winner);
     } else {
-      if (hooks && guardedSigner(stage)) await hooks.beforeSigning(key(), stage);
-      const candidate = copy(await issue());
-      if (hooks && guardedSigner(stage)) await hooks.afterSigning(key(), stage);
+      // One counts request can require multiple callbacks. Check the same
+      // durable intent around each dispatch, including between contests.
+      const dispatch: Dispatch = async (call) => {
+        if (stage === "freeze") throw Error("custody-unsupported");
+        if (hooks) await hooks.beforeSigning(key(), stage);
+        const reply = copy(await call());
+        if (hooks) await hooks.afterSigning(key(), stage);
+        return reply;
+      };
+      const candidate = copy(await issue(dispatch));
       // No candidate may be chosen before validation. A concurrent winner
       // determines the next statement, even when our own reply was valid.
       checked = await validate(candidate);
       winner = copy(await journal.save(stage, key(), copy(candidate)));
       if (!winner.equals(candidate)) checked = await validate(winner);
     }
-    if (hooks && (stage === "freeze" || guardedSigner(stage)))
-      await hooks.validated(stage, key(), copy(winner));
+    if (hooks) await hooks.validated(stage, key(), copy(winner));
     return checked;
   };
 }
@@ -93,6 +113,7 @@ function statements(sum: SumResult): Buffer {
 // before that batch commits, its signers can be called again. No witness is
 // requested until the complete validated batch has committed.
 async function signRows(
+  dispatch: Dispatch,
   sign: Operators["count"],
   messages: readonly Buffer[],
   max: number,
@@ -100,11 +121,14 @@ async function signRows(
   let remaining = packet;
   const fields: Buffer[] = [];
   for (const message of messages) {
-    const row = await sign(copy(message));
-    const entry = frame(row.entry, Math.min(65535, remaining - 8));
-    const body = frame(row.body, Math.min(max, remaining - entry.length - 4));
-    fields.push(entry, body);
-    remaining -= entry.length + body.length;
+    const pair = await dispatch(async () => {
+      const row = await sign(copy(message));
+      const entry = frame(row.entry, Math.min(65535, remaining - 8));
+      const body = frame(row.body, Math.min(max, remaining - entry.length - 4));
+      return Buffer.concat([entry, body]);
+    });
+    fields.push(pair);
+    remaining -= pair.length;
   }
   return Buffer.concat(fields);
 }
@@ -174,7 +198,7 @@ async function votingStages(
   const { vote, second } = await step(
     "voting",
     first,
-    () => signRows(voting, [first], header),
+    (dispatch) => signRows(dispatch, voting, [first], header),
     async (bytes) => {
       const [row] = await rows(trusted, bytes, [first], header);
       if (!row) throw Error("journal-corrupt");
@@ -193,6 +217,7 @@ export async function prepareCanvass(
   voting: Operators["voting"],
   journal: VotingJournal,
 ): Promise<Buffer> {
+  requireGuards(journal);
   return (await votingStages(pins, frozen, mode, voting, journal, journal)).second;
 }
 
@@ -217,7 +242,7 @@ async function closeStages(
   const { end, closeText } = await step(
     "canvass",
     second,
-    () => signRows(canvass, [second], header),
+    (dispatch) => signRows(dispatch, canvass, [second], header),
     async (bytes) => {
       const [row] = await rows(trusted, bytes, [second], header);
       if (!row) throw Error("journal-corrupt");
@@ -227,7 +252,7 @@ async function closeStages(
   const closed = await step(
     "close-witness",
     closeText,
-    () => witness(copy(closeText)),
+    (dispatch) => dispatch(() => witness(copy(closeText))),
     (note) => checkClose(trusted, history, vote, end, note),
   );
   return { trusted, context, closed };
@@ -242,6 +267,7 @@ export async function prepareClosed(
   ops: Pick<Operators, "voting" | "canvass" | "witness">,
   journal: VotingJournal,
 ): Promise<Buffer> {
+  requireGuards(journal);
   return (await closeStages(pins, frozen, mode, ops, journal, journal)).closed;
 }
 
@@ -259,6 +285,30 @@ export async function finalize(
   // Refuse untyped callers before the first read can reserve a request.
   if ("beforeSigning" in journal || "afterSigning" in journal || "validated" in journal)
     throw Error("custody-unsupported");
+  return tallyStages(pins, frozen, ops, journal, guardians);
+}
+
+/** Guard every external signer and the complete guardian response. A failed
+ * counts batch may repeat individual signatures until a verified batch wins. */
+export async function prepareGuardedTally(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  ops: Operators,
+  journal: VotingJournal,
+  guardians: Guardians | "rehearsal",
+): Promise<Outcome> {
+  requireGuards(journal);
+  return tallyStages(pins, frozen, ops, journal, guardians, journal);
+}
+
+async function tallyStages(
+  pins: Pins,
+  frozen: Head & { history: Uint8Array },
+  ops: Operators,
+  journal: Journal<VotingStage>,
+  guardians: Guardians | "rehearsal",
+  hooks?: VotingJournal,
+): Promise<Outcome> {
   const { voting, canvass, count, witness } = ops;
   if (guardians !== "rehearsal" && typeof guardians !== "function")
     throw Error("invalid-guardians");
@@ -269,8 +319,9 @@ export async function finalize(
     mode,
     { voting, canvass, witness },
     journal,
+    hooks,
   );
-  const step = steps(journal, context);
+  const step = steps(journal, context, hooks);
 
   // The guardian request is derived from exactly this verified SVT1, including
   // the chosen checkpoint note. The rehearsal has deterministic public proofs.
@@ -294,7 +345,7 @@ export async function finalize(
     sum = await step(
       "guardians",
       closed,
-      () => guardians(request),
+      (dispatch) => dispatch(() => guardians(request)),
       async (stored) => {
         const result = await finishSum(trusted, closed, stored);
         if (
@@ -310,7 +361,7 @@ export async function finalize(
   const { counts, countText } = await step(
     "counts",
     statements(sum),
-    () => signRows(count, sum.statements, packet),
+    (dispatch) => signRows(dispatch, count, sum.statements, packet),
     async (bytes) => {
       const batch = await rows(trusted, bytes, sum.statements, packet);
       return { counts: batch, countText: await proposeCount(trusted, closed, batch) };
@@ -319,7 +370,7 @@ export async function finalize(
   const tally = await step(
     "count-witness",
     countText,
-    () => witness(copy(countText)),
+    (dispatch) => dispatch(() => witness(copy(countText))),
     (note) => checkCount(trusted, closed, note, counts),
   );
   return { closed, tally };

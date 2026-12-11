@@ -1,4 +1,4 @@
-// Exercise both guarded stopping points with real Lean checks, randomized
+// Exercise the two pre-count stopping points with real Lean checks, randomized
 // signatures and a controllable journal. No count or guardian port is needed.
 import assert from "node:assert/strict";
 import {
@@ -42,7 +42,7 @@ const context = frame(
 );
 assert.deepEqual(closeContext(pins, frozen, "external"), context);
 assert.notDeepEqual(closeContext(pins, frozen, "rehearsal"), context);
-function request(stage: VotingStage) {
+function request(stage: keyof typeof inputs) {
   return Buffer.concat([context, frame(Buffer.from(stage)), frame(inputs[stage])]);
 }
 function response(row: SignedRow) {
@@ -68,7 +68,7 @@ const disabled = {
   witness: unexpected,
 };
 await assert.rejects(
-  // @ts-expect-error A close journal cannot serve counting stages.
+  // @ts-expect-error A guarded journal cannot serve unrestricted stage names.
   finalize(pins, frozen, disabled, guarded, "rehearsal"),
   { message: "custody-unsupported" },
 );
@@ -109,7 +109,11 @@ const replies = {
 };
 const saved = new Map<VotingStage, Buffer>();
 const events: string[] = [];
-function check(stage: VotingStage, key: Buffer) {
+function check(stage: VotingStage, key: Buffer): asserts stage is keyof typeof inputs {
+  assert(
+    stage === "freeze" || stage === "voting" || stage === "canvass" || stage === "close-witness",
+    "unexpected count stage before the witnessed close",
+  );
   assert.deepEqual(key, request(stage));
   key.fill(0); // No hook may change a later comparison or signer input.
 }

@@ -143,6 +143,7 @@ async function replay(name: "release" | "early" | "lostCanvass") {
         // Arrange a competing retain just before the local save.
         if (stage === "voting") await dispatch.save(stage, key, pack(x));
         if (stage === "freeze" || stage === "voting") return dispatch.save(stage, key, bytes);
+        assert(stage === "canvass" || stage === "close-witness");
         assert.deepEqual(bytes, candidates[stage]);
         const race = stage === "canvass" || name === "release";
         if (race) await dispatch.save(stage, key, rivals[stage]);
@@ -156,6 +157,7 @@ async function replay(name: "release" | "early" | "lostCanvass") {
       async validated(stage, key, bytes) {
         if (ledger.snapshot()[stage]?.acknowledged || stage === "freeze")
           return dispatch.validated(stage, key, bytes);
+        assert(stage === "voting" || stage === "canvass" || stage === "close-witness");
         if (stage !== "voting" && !bytes.equals(candidates[stage])) {
           assert.deepEqual(bytes, rivals[stage]);
           local = "B";

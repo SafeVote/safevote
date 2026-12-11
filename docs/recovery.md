@@ -149,16 +149,19 @@ What happens if the voting officer signs twice because the first reply was lost?
 
 The [dispatch test](../tests/test_close_dispatch.ts) uses a voting signer and two SQLite journals with **a test double for the primary database**. It interrupts a commit and reopens both journals. The [process interruption test](../tests/test_recorder_signature_crash.ts) runs the SQLite recorder and checks its write-ahead log through three forced exits. The crash test stops at the **unsigned canvass statement**. The dispatch test also checks the signed canvass and its witness.
 
-The rehearsal starts after the reservation authority has acknowledged the freeze. The [SQLite close ledger](../remote/format2/sqlite-close-custody.ts) has its own identifier and records the reservation journal’s identifier, the election pins, active writer and frozen head. The close ledger requires schema version 2. Earlier two-stage files cannot establish the later acknowledgments and are refused. The separate reservation journal uses version 4. On restart the recorder checks both journal identifiers, the pins, frozen size and root, and the SHA-256 digest of the exact supplied history against its stored binding. Reopening a missing database fails. Creating a fresh one cannot establish what the earlier primary committed.
+The rehearsal starts after the reservation authority has acknowledged the freeze. The [SQLite close ledger](../remote/format2/sqlite-close-custody.ts) has its own identifier and records the reservation journal’s identifier, the election pins, active writer and frozen head. The close ledger requires schema version 3. It refuses earlier files that lack the slots needed to record the count. The separate reservation journal uses version 4. On restart the recorder checks both journal identifiers, the pins, frozen size and root, and the SHA-256 digest of the exact supplied history against its stored binding. Reopening a missing database fails. Creating a fresh one cannot establish what the earlier primary committed.
 
-The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied history against the pins and expected head. It reconstructs four requests in order. Each binds the election, frozen size and root, guardian mode, stage and exact input bytes.
+The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied history against the pins and expected head. It reconstructs up to seven requests in order. Each binds the election, frozen size and root, guardian mode, stage and exact input bytes.
 
 1. The `freeze` stage binds the complete frozen history to the chosen mode, `rehearsal` or `external`. Its response is the single byte `0x01`. This step needs no signer and cannot freeze an open poll.
 2. The `voting` stage uses the voting close statement derived by Lean. Only that statement goes to the signer. The [dispatcher](../remote/format2/close-dispatch.ts) checks the active writer and exact request before the call and again when the reply arrives. The signer and Lean run outside the primary transaction. Lean verifies the signed entry and body against the frozen history and derives the next statement.
 3. The `canvass` signer receives the statement derived from the winning voting entry. If another caller retained a different valid canvass row first, Lean rechecks that winner and derives the checkpoint from it.
 4. The `close-witness` signer receives the checkpoint covering both winning entries. Lean checks the returned note against the frozen history and those two rows. Only after the recorder and ledger acknowledge the witness response does the caller receive the closed record (`SVT1`).
+5. The `guardians` request contains that exact closed record, including its witness note. In external mode Lean checks the returned opening proofs and derives the count statements. In rehearsal mode it generates the statements from public test material and compares them on replay.
+6. The `counts` request contains the ordered statements. Each signer receives one statement. The dispatcher checks the writer and the entire request before and after every callback. Lean checks the signed rows together for authorization, openings and complete contest coverage. The first verified batch saved in the ledger wins.
+7. The `count-witness` signer receives the checkpoint for that winning batch. Lean checks the final note and tally. The dispatcher reads back the ledger acknowledgment before returning the result.
 
-For each stage the ledger saves the request before issuing it. The first verified response retained there wins. A concurrent caller that gets a different winner must verify that winner and use its result. The dispatcher inserts the winning pair in the primary, then reads the committed pair in a **new transaction** before acknowledging it in the ledger. Only then may the next stage start or the unsigned statement be returned.
+For each stage the ledger saves the request before issuing it. The first verified response retained there wins. A concurrent caller that gets a different winner must verify that winner and use its result. The dispatcher inserts the winning pair in the primary, then reads the committed pair in a **new transaction** before acknowledging it in the ledger. Only then may the next stage start or its result be returned.
 
 If the request survives but no winner has been saved, only that request may retry. The voting signer may be called again. To test what happens **after a winner is saved**, the SQLite test signs once and then terminates three successive child processes with `SIGKILL`. Each child reopens all four stores without signing keys. Termination prevents normal cleanup.
 
@@ -170,13 +173,13 @@ If the request survives but no winner has been saved, only that request may retr
 
 The [rollback test](../tests/test_recorder_close.ts) restores an earlier primary that lacks the acknowledged voting row. Replay stops and leaves the row missing. These checks exercise process termination with the files intact. They do not establish recovery after a disk failure or loss of one of the independent journals.
 
-Replay also stops if the primary contains an unchosen or conflicting response, the mode changes, the writer is fenced or the frozen head differs. The [bounded model](../specs/guarded-close.qnt) explores interruption and competing replies under an independently preserved authority. The [ledger tests](../tests/test_close_custody.ts) compare all 13 ledger states with all 16 subsets of the four primary rows. The [canvass model](../specs/README.md#releasing-a-verified-close) follows the winning rows through witness acknowledgment.
+Replay also stops if the primary contains an unchosen or conflicting response, the mode changes, the writer is fenced or the frozen head differs. The [bounded model](../specs/guarded-close.qnt) explores interruption and competing replies under an independently preserved authority. The [ledger tests](../tests/test_close_custody.ts) compare all 22 ledger states with all 128 subsets of the seven primary rows. The [canvass model](../specs/README.md#releasing-a-verified-close) follows the winning rows through witness acknowledgment.
 
 The [SQLite race test](../tests/test_recorder_close_race.ts) starts two live callers. Both derive the same canvass statement from the winning signed entry. In a separate run, a database trigger changes an inserted row. Reading the row back catches the change before commit. A retry uses the independently retained winner.
 
 ### Connecting the recorder to the close ledger
 
-The [SQLite recorder](../tests/test_recorder_close.ts) and [PostgreSQL recorder](../deploy/postgres/test-recorder-close.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the four close stages to the election’s own journal. The operator keeps three other records independently of the primary database.
+The [SQLite recorder](../tests/test_recorder_close.ts) and [PostgreSQL recorder](../deploy/postgres/test-recorder-close.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The operator keeps three other records independently of the primary database.
 
 | Record | What must survive |
 | --- | --- |
@@ -189,6 +192,7 @@ Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` 
 1. Call `bindClose(head, ledger)`. The authority records its choice first. The recorder commits the same ledger ID and history digest. A fresh transaction checks the binding before the authority acknowledges it. If a write was interrupted, repeat this call with the **same ledger**.
 2. To inspect the unsigned canvass statement first, call `prepareCanvass(head, ledger, mode, voting)` with the expected guardian mode and voting signer. Lean authenticates the frozen history outside the transaction. Under the writer lock the recorder checks both freeze markers, the exact history, the empty pending slot and both ledger identities. For a scheduled election the two retained clock readings must agree and reach cutoff. No fresh time sample is taken.
 3. Call `prepareClosed(head, ledger, mode, { voting, canvass, witness })` to obtain the **witnessed closed record**. This call can start directly after binding or resume from the voting signature. After a lost reply, repeat the same call. A verified winner already in custody can be installed in the primary without another signing call. An acknowledged pair missing from the primary stops recovery.
+4. To obtain the **verified tally**, call `prepareTally(head, ledger, guardians, ops)` on the retained recorder. Supply either the external guardian callback or the explicit value `"rehearsal"`. Keep the same mode for every retry. The call can start directly after binding and returns both the closed record and the tally.
 
 The [shared rehearsal](../tests/guarded-canvass.ts) runs on [SQLite](../tests/test_guarded_canvass.ts) and [PostgreSQL](../deploy/postgres/test-guarded-canvass.ts). Competing canvass replies converge on the same witnessed result. If an earlier row changes while the witness response is being installed, the transaction rolls back. A restart uses the independently saved response. The dispatcher reads back the final acknowledgment itself before releasing the closed bytes.
 
@@ -196,11 +200,19 @@ If a restored database has the same ballots but predates the acknowledged bindin
 
 New SQLite recorder databases use schema version 2. Version 1 supports its earlier operations but cannot bind a close ledger. PostgreSQL needs the [current writer grants](../deploy/postgres/README.md#prepare-a-guarded-canvass). The organizer's ordinary poll does not opt into this procedure.
 
+### Recovering the count
+
+Suppose a two-contest election stops after the first contest has been signed. The journal holds the request for both contests. On restart the signer can receive that first statement again. Once the complete verified batch is durable, retries reuse both signed rows, even if the primary write was interrupted. A missing row after acknowledgment stops recovery.
+
+The [two-contest replay](../specs/mbt/guarded-tally.ts) checks that a change in writer authority stops the second signing call. When two callers race, the witness sees the checkpoint for the complete batch that won.
+
+The batch is the unit Lean verifies. Matching a signed row to its expected statement alone cannot establish the signature quorum or coverage of every contest. To resume in the middle of a batch, first add a Lean check for the ordered prefix and a durable acknowledgment for each verified row. Keep the whole-election check before requesting the witness.
+
 ### Authority and signing limits
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-**Guarded finalization is still disabled on the real SQLite and PostgreSQL primaries.** Both raw and retained guarded stores refuse `finalize` with `custody-unsupported`. A successful freeze issues no close signature and grants no permission to decrypt. The closed record contains the evidence needed to start the count. Guardian responses, each count row and the final witness still need independent custody. Signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. Independent signers still need to enforce the active writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
 
 ## Stop conditions and remaining work
 

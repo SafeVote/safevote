@@ -1,13 +1,20 @@
-// Experimental custody from the freeze sentinel through the close witness.
+// Experimental custody from the freeze sentinel through the count witness.
 // The controller authenticates the frozen history and exact stage requests
 // in Lean. It supplies only verified responses, including on every retry.
 // Persist each transition atomically against the entire prior state.
 import type { Head, Pins } from "./recording.ts";
 import { guardFreeze, initialCustody, type CustodyState } from "./reservation-custody.ts";
 
-export const closeStages: readonly ["freeze", "voting", "canvass", "close-witness"] = Object.freeze(
-  ["freeze", "voting", "canvass", "close-witness"],
-);
+const stages = [
+  "freeze",
+  "voting",
+  "canvass",
+  "close-witness",
+  "guardians",
+  "counts",
+  "count-witness",
+] as const;
+export const closeStages: typeof stages = Object.freeze(stages);
 export type CloseStage = (typeof closeStages)[number];
 export interface CloseSlot {
   request: Buffer;
@@ -27,7 +34,15 @@ export interface ClosePair {
 export type ClosePrimary = Record<CloseStage, ClosePair | null>;
 
 function emptySlots(): Record<CloseStage, null> {
-  return { freeze: null, voting: null, canvass: null, "close-witness": null };
+  return {
+    freeze: null,
+    voting: null,
+    canvass: null,
+    "close-witness": null,
+    guardians: null,
+    counts: null,
+    "count-witness": null,
+  };
 }
 
 export function emptyClosePrimary(): ClosePrimary {
@@ -38,8 +53,10 @@ export type CloseAction =
   | ({ kind: "retain" | "acknowledge"; stage: CloseStage } & ClosePair);
 
 // Stage requests include the framed finalization context. A voting reply
-// contains a length word each for the entry and its signed body.
-export const freezeRequestLimit: number = 16 * 1024 * 1024 + 1024;
+// contains a length word each for the entry and its signed body. All
+// signed count rows share one packet budget and one durable winner.
+const packetLimit = 16 * 1024 * 1024;
+export const freezeRequestLimit: number = packetLimit + 1024;
 export const votingRequestLimit: number = 1024 * 1024 + 1024;
 export const votingResponseLimit: number = 65535 + 1024 * 1024 + 8;
 
@@ -51,13 +68,14 @@ function match(ok: boolean): asserts ok {
 }
 export function requestLimit(stage: CloseStage): number {
   valid(closeStages.includes(stage));
-  if (stage === "freeze") return freezeRequestLimit;
-  return stage === "close-witness" ? 318 + 1024 : votingRequestLimit;
+  if (stage === "freeze" || stage === "guardians" || stage === "counts") return packetLimit + 1024;
+  return stage === "close-witness" || stage === "count-witness" ? 318 + 1024 : votingRequestLimit;
 }
 export function responseLimit(stage: CloseStage): number {
   valid(closeStages.includes(stage));
   if (stage === "freeze") return 1;
-  return stage === "close-witness" ? 1024 * 1024 : votingResponseLimit;
+  if (stage === "guardians" || stage === "counts") return packetLimit;
+  return stage === "close-witness" || stage === "count-witness" ? 1024 * 1024 : votingResponseLimit;
 }
 function request(stage: CloseStage, bytes: Buffer): Buffer {
   const limit = requestLimit(stage);
@@ -199,7 +217,7 @@ function signingIntent(
   return saved;
 }
 
-/** Recheck immediately before requesting a new signature. */
+/** Recheck before each external call, including each signer in a count batch. */
 export function guardCloseSigning(
   state: CloseState,
   custody: CustodyState,

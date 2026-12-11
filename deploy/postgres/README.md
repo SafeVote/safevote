@@ -4,11 +4,13 @@ To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-
 
 ## Install a fresh test database
 
-Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. A separate [guarded close rehearsal](#prepare-a-guarded-canvass) produces a witnessed closed record. Writer transfer and full finalization remain disabled for guarded elections.
+Each election stores its custody mode. The ordinary poll uses `ordinary`. The [guarded tests](test-custody-restart.ts) pin a separate journal identifier at creation and require it on reopen. The previous schema remains available for offline inspection. Writable access requires a fresh installation. The [guarded freeze rehearsal](#freeze-a-guarded-election) stops intake at a verified head. The [guarded close rehearsal](#prepare-a-guarded-canvass) can continue through a [witnessed tally](#prepare-a-guarded-tally). Guarded polls still refuse writer transfer and ordinary `finalize`.
 
 The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal. The older `001_intake.sql` belongs to the separate Format 1 storage tests.
 
 The [poll connection](poll-store.ts) checks each writer login and its [grants](poll-config.ts). Use one pool per login. Row security scopes reads to the authenticated login. Writers can read five tables and execute exactly ten functions in `sv_format2`, without permission to grant them to anyone else. These are `provision`, `lock_election`, `observe_window`, `reserve`, `complete`, `freeze`, `freeze_guarded`, `save`, `bind_guarded` and `save_guarded`. They cannot update the tables directly or replace the clock. Keep owner credentials out of the poll process.
+
+Earlier guarded installations can have the same ten grants but support only two or four journal stages. Before any guarded work, the [adapter](format2.ts) checks for the binding columns, the two guarded write privileges and both private helpers, `guarded_close_stages` and `guarded_stage_valid`. The helpers need no writer grant. If the check fails, preserve the original installation and its ledger for inspection.
 
 Use [`openPostgresRecordingStore`](format2.ts) with independent definition and election pins. Supply the opening history only for first creation. Lean authenticates the schedule from that history. Reopening rechecks the signed opening and the current head. The adapter compares the stored interval with the authenticated one under the election lock. Direct SQL provisioning accepts supplied fields and cannot authenticate a signed definition on its own.
 
@@ -55,7 +57,15 @@ After the guarded freeze is acknowledged, keep the same writer, reservation auth
 3. Call `prepareClosed(head, ledger, mode, { voting, canvass, witness })` to continue through the canvass and close-witness stages. It returns the Lean-checked closed record after both stores acknowledge the final note. You can skip step 2 when the unsigned statement is not needed separately.
 4. Stop if an acknowledged binding or response is missing, a copy disagrees or the writer is fenced. Preserve the evidence. Replacing a ledger or reconstructing a row by hand loses the continuity check.
 
-The SQL functions check the login, identifiers, frozen history, cutoff, stage order and byte limits. A direct writer can still insert plausible but unauthorized bytes or bind the wrong ledger. Only the supervised path compares independent evidence and checks the signed close. The [four-stage test](test-guarded-canvass.ts) exercises concurrent replies and recovery after an interrupted witness write. The tally still needs guardian responses, signed counts and a final witnessed checkpoint.
+The SQL functions check the login, identifiers, frozen history, cutoff, stage order and byte limits. A direct writer can still insert plausible but unauthorized bytes or bind the wrong ledger. Only the supervised path compares independent evidence and checks the signed close. The [PostgreSQL test](test-guarded-canvass.ts) exercises concurrent replies and recovery after an interrupted witness write.
+
+## Prepare a guarded tally
+
+After `bindClose`, call `prepareTally(head, ledger, guardians, ops)` on the retained store. It can run the close stages itself or reuse the witnessed close. Supply the same guardian mode throughout. Pass the guardian callback for external responses or the literal `"rehearsal"` for the deterministic test path. The [operator callbacks](../../remote/format2/operator.ts) provide voting, canvass, count and witness signatures.
+
+The [count rehearsal](../../tests/guarded-canvass.ts) continues with three journal entries. The first retains the verified guardian response. The second retains every contest’s signed count in a single batch. The third retains the witness note for that batch. Lean checks the complete count before a witness is requested. The call returns `{ closed, tally }` only after the final note has been checked and acknowledged.
+
+**What happens after an interruption?** Retry `prepareTally` with the same head, ledger and mode. Ordinary `replay-poll.ts` refuses a guarded journal even when all seven rows are present. The coordinator checks authority before and after each count callback. An interruption before the batch is retained can repeat earlier signing requests. After retention, recovery rechecks and reuses the whole batch. A fence stops the next dispatch but cannot cancel a signature already in flight. Stop if either copy has lost acknowledged evidence.
 
 ## Transfer and recovery
 

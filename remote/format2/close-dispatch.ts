@@ -1,4 +1,4 @@
-// Rehearsal port for the four stages shared with finalize. The host must
+// Rehearsal port for the seven stages shared with finalize. The host must
 // serialize work against the exact frozen history and its retained marker.
 // No signer or Lean call runs inside a primary transaction.
 import { createHash } from "node:crypto";
@@ -23,7 +23,7 @@ export interface ClosePrimaryStore {
   readonly head: Head;
   readonly pins: Pins;
   readonly historyDigest: string;
-  // A fresh read of both slots under the writer lock, with insert-if-absent.
+  // A fresh read of all slots under the writer lock, with insert-if-absent.
   // Resolve only after commit. No other stages may exist in this rehearsal.
   atomic<T>(
     work: (rows: ClosePrimary, insert: (stage: CloseStage, pair: ClosePair) => void) => T,
@@ -88,7 +88,7 @@ export function guardedVotingJournal(
   return {
     read(stage, request) {
       return locked((state) => {
-        // prepareCanvass verifies the SVA1 before it constructs this context.
+        // The finalizer verifies the SVA1 before it constructs this context.
         // Reject a valid request from another election or frozen checkpoint.
         const matches = (mode: "rehearsal" | "external") => {
           const context = closeContext(state.pins, state.head, mode);

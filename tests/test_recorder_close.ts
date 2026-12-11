@@ -35,10 +35,13 @@ const blocked = { voting: unexpected, canvass: unexpected, count: unexpected, wi
 function unavailable(store: RecordingStore) {
   assert.equal(store.bindClose, undefined);
   assert.equal(store.prepareCanvass, undefined);
+  assert.equal(store.prepareClosed, undefined);
+  assert.equal(store.prepareTally, undefined);
 }
 
 function retained(store: RecordingStore): asserts store is RecordingStore & RecorderClose {
   assert(typeof store.bindClose === "function" && typeof store.prepareCanvass === "function");
+  assert(typeof store.prepareClosed === "function" && typeof store.prepareTally === "function");
 }
 
 async function provision(path: string) {
@@ -112,6 +115,10 @@ async function bind(path: string) {
     assert.deepEqual(await prior.store.state(), { ...head, history, frozen: true });
     await assert.rejects(prior.store.bindClose(head, prior.ledger), unsupported);
     await assert.rejects(prior.replay(), unsupported);
+    await assert.rejects(
+      prior.store.prepareTally(head, prior.ledger, "rehearsal", blocked),
+      unsupported,
+    );
     assert.equal(prior.authority.closeBinding(), null);
     assert.deepEqual(prior.rows(), []);
   } finally {
@@ -147,6 +154,7 @@ async function bind(path: string) {
     assert.equal(db.prepare("SELECT ledger_id FROM close_binding").get()?.["ledger_id"], ledger.id);
     await assert.rejects(store.bindClose(head, other), mismatch);
     await assert.rejects(store.prepareCanvass(head, other, "rehearsal", unexpected), mismatch);
+    await assert.rejects(store.prepareTally(head, other, "rehearsal", blocked), mismatch);
     await assert.rejects(
       store.prepareCanvass(wrong, ledger, "rehearsal", unexpected),
       /stale-head/,
@@ -209,10 +217,14 @@ async function refuseChanges(path: string) {
     change.run(altered, head.size);
     await assert.rejects(replay(), mismatch);
     change.run(history, head.size);
-    db.exec("INSERT INTO journal VALUES(1,'canvass',x'01',x'01')");
-    await assert.rejects(replay(), mismatch);
-    assert.deepEqual(rows(), ["canvass"]);
-    db.exec("DELETE FROM journal");
+    // Later and unknown rows must stop even a shorter replay. A lookup
+    // limited to the first two slots would miss all these discrepancies.
+    for (const stage of ["canvass", "guardians", "counts", "count-witness", "unknown"]) {
+      db.prepare("INSERT INTO journal VALUES(1,?,x'01',x'01')").run(stage);
+      await assert.rejects(replay(), mismatch);
+      assert.deepEqual(rows(), [stage]);
+      db.exec("DELETE FROM journal");
+    }
     assert.deepEqual(ledger.snapshot(), before);
     assert.equal(authority.snapshot().freeze, "frozen");
   } finally {

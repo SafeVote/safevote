@@ -158,6 +158,14 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const tallySafety = [
+  "eachCall",
+  "currentReply",
+  "wholeBatch",
+  "exactCheckpoint",
+  "checkedWrite",
+  "finalNote",
+];
 const canvassSafety = [
   "exactRequest",
   "beforeWinner",
@@ -202,6 +210,41 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "guarded-tally",
+    step: "step",
+    holds: tallySafety,
+    simulate: ["guardedTally", 1000, 40],
+    enumerate: ["guardedTally"],
+  },
+  {
+    file: "guarded-tally",
+    step: "stepOnce",
+    holds: without(tallySafety, "eachCall"),
+    reaches: ["fencedCall", "redundantCall"],
+    enumerate: ["guardedTally"],
+  },
+  {
+    file: "guarded-tally",
+    step: "stepPartial",
+    holds: without(tallySafety, "wholeBatch"),
+    reaches: ["partialWinner"],
+    enumerate: ["guardedTally"],
+  },
+  {
+    file: "guarded-tally",
+    step: "stepStale",
+    holds: without(tallySafety, "exactCheckpoint"),
+    reaches: ["losingCheckpoint"],
+    enumerate: ["guardedTally"],
+  },
+  {
+    file: "guarded-tally",
+    step: "stepEarly",
+    holds: without(tallySafety, "finalNote"),
+    reaches: ["earlyTally"],
+    enumerate: ["guardedTally"],
+  },
   {
     file: "guarded-canvass",
     step: "step",
@@ -762,6 +805,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["guarded-tally", "guardedTally"],
   ["guarded-canvass", "guardedCanvass"],
   ["close-binding", "closeBinding"],
   ["guarded-close", "guardedClose"],
@@ -786,6 +830,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "guarded-tally",
   "guarded-canvass",
   "close-binding",
   "guarded-close",

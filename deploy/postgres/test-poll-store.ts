@@ -189,25 +189,32 @@ try {
   try {
     const inspect = () => checkReaderLogin(reader, "sv_poll", "postgres");
     await inspect();
-    // The previous two-stage schema had all ten writer signatures. It can
-    // still serve an ordinary poll, but must never begin a guarded close.
-    const stages = "sv_format2.guarded_close_stages()";
-    assert.deepEqual(
-      (await reader.query("SELECT has_function_privilege($1,'EXECUTE') AS granted", [stages])).rows,
-      [{ granted: false }],
-    );
-    await owner.query("ALTER FUNCTION sv_format2.guarded_close_stages() RENAME TO previous_stages");
-    await assert.rejects(guarded.head(), /custody-unsupported/);
-    await assert.rejects(reopen(), /custody-unsupported/);
-    await inspect();
-    process.env["SV_POLL_USER"] = "sv_poll";
-    const ordinary = await connectPollStore();
-    try {
-      (await ordinary.reopen(pins)).close();
-    } finally {
-      await ordinary.close();
+    // Both earlier close schemas had all ten writer signatures. Missing
+    // either private helper must stop guarded work before any intent.
+    for (const [name, args] of [
+      ["guarded_stage_valid", "text,bytea,bytea"],
+      ["guarded_close_stages", ""],
+    ] as const) {
+      const helper = `sv_format2.${name}(${args})`;
+      assert.deepEqual(
+        (await reader.query("SELECT has_function_privilege($1,'EXECUTE') AS granted", [helper]))
+          .rows,
+        [{ granted: false }],
+      );
+      await owner.query(`ALTER FUNCTION ${helper} RENAME TO prior_helper`);
+      await assert.rejects(guarded.head(), /custody-unsupported/);
+      await assert.rejects(reopen(), /custody-unsupported/);
+      assert.equal(authority.closeBinding(), null);
+      await inspect();
+      process.env["SV_POLL_USER"] = "sv_poll";
+      const ordinary = await connectPollStore();
+      try {
+        (await ordinary.reopen(pins)).close();
+      } finally {
+        await ordinary.close();
+      }
+      await owner.query(`ALTER FUNCTION sv_format2.prior_helper(${args}) RENAME TO ${name}`);
     }
-    await owner.query("ALTER FUNCTION sv_format2.previous_stages() RENAME TO guarded_close_stages");
     // The direct adapter must check both the columns and the capabilities
     // on every lock, even when the pool was opened before the change.
     await owner.query("ALTER TABLE sv_format2.frozen RENAME COLUMN close_id TO old_id");
@@ -222,7 +229,8 @@ try {
     await reject("sv_poll");
     await assert.rejects(inspect(), /invalid-poll-login/);
     await owner.query(`
-      DROP FUNCTION sv_format2.save_guarded, sv_format2.guarded_head, sv_format2.guarded_close_stages;
+      DROP FUNCTION sv_format2.save_guarded, sv_format2.guarded_head,
+        sv_format2.guarded_close_stages, sv_format2.guarded_stage_valid;
       ALTER TABLE sv_format2.frozen DROP COLUMN close_id, DROP COLUMN history_digest`);
     await reject("sv_poll");
     await inspect();

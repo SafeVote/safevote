@@ -317,7 +317,8 @@ try {
     await app.query(save, [...key, ...entry]);
     await refuse(stage, ack, ack);
   }
-  await refuse("guardians", ack, ack);
+  await refuse("counts", ack, ack);
+  await refuse("count-witness", ack, ack);
   assert.deepEqual(
     (await app.query("SELECT stage,request,response FROM sv_format2.journal ORDER BY stage")).rows,
     [third, fourth, first, second].map(([stage, request, response]) => ({
@@ -326,6 +327,47 @@ try {
       response,
     })),
   );
+  // Construct the large aggregate packets in PostgreSQL. Each whole
+  // batch occupies one journal slot regardless of the number of contests.
+  const saveSized = (stage: string, request: number, response: number) =>
+    app.query(
+      "SELECT sv_format2.save_guarded($1,$2,$3,$4,$5,$6,$7,repeat('x',$8)::bytea,repeat('y',$9)::bytea)",
+      [...key, stage, request, response],
+    );
+  for (const [stage, request, response] of [
+    ["guardians", 16778240, 16777216],
+    ["counts", 16778240, 16777216],
+    ["count-witness", 1342, 1048576],
+  ] as const) {
+    await assert.rejects(saveSized(stage, 0, 1), /custody-mismatch/);
+    await assert.rejects(saveSized(stage, 1, 0), /custody-mismatch/);
+    await assert.rejects(saveSized(stage, request + 1, 1), /custody-mismatch/);
+    await assert.rejects(saveSized(stage, 1, response + 1), /custody-mismatch/);
+    if (stage === "counts") {
+      await refuse("count-witness", ack, ack);
+      await refuse("count", ack, ack);
+    }
+    if (stage === "count-witness") {
+      // Reject a restored prefix with a missing predecessor even when it
+      // has the expected number of earlier rows.
+      await admin.query("UPDATE sv_format2.journal SET stage='other' WHERE stage='guardians'");
+      await refuse(stage, ack, ack);
+      await admin.query("UPDATE sv_format2.journal SET stage='guardians' WHERE stage='other'");
+    }
+    await saveSized(stage, request, response);
+    await refuse(stage, ack, ack);
+    assert.deepEqual(
+      (
+        await app.query(
+          "SELECT octet_length(request) AS request,octet_length(response) AS response FROM sv_format2.journal WHERE stage=$1",
+          [stage],
+        )
+      ).rows,
+      [{ request, response }],
+    );
+  }
+  await refuse("tally", ack, ack);
+  assert.equal((await app.query("SELECT FROM sv_format2.journal")).rowCount, 7);
   await assert.rejects(app.query("UPDATE sv_format2.election SET custody='ordinary'"), {
     code: "42501",
   });

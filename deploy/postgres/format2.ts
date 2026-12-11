@@ -374,6 +374,7 @@ async function checkCloseSupport(client: PoolClient) {
   // before the caller can write independent binding intent on an old schema.
   const result = await client.query<{ supported: boolean | null }>(
     `SELECT to_regprocedure('sv_format2.guarded_close_stages()') IS NOT NULL
+       AND to_regprocedure('sv_format2.guarded_stage_valid(text,bytea,bytea)') IS NOT NULL
        AND has_function_privilege(to_regprocedure('sv_format2.bind_guarded(text,text,integer,text,text,text,text)'), 'EXECUTE')
        AND has_function_privilege(to_regprocedure('sv_format2.save_guarded(text,text,integer,text,text,text,text,bytea,bytea)'), 'EXECUTE')
        AND (SELECT count(*)=2 FROM pg_catalog.pg_attribute

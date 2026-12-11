@@ -7,6 +7,7 @@ import { openPrefix } from "../../remote/format2/prefix.ts";
 import { withRetention } from "../../remote/format2/retained-store.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
 import { openPostgresRecordingStore as open } from "./format2.ts";
+import { replayPoll } from "./replay.ts";
 import { transferWriter } from "./transfer.ts";
 import {
   ballotNote,
@@ -136,6 +137,27 @@ async function frozenTransfer() {
     } finally {
       writer.close();
     }
+    // A complete, signed journal must not bypass guarded custody if either
+    // marker survives a mixed restore. Only the disposable owner changes it.
+    assert.deepEqual(await replayPoll(next, context, history), result.tally);
+    const scope = [destination, context.definition, context.election];
+    await owner.query(
+      `UPDATE sv_format2.frozen SET close_id=repeat('a',64),history_digest=encode(sha256($4),'hex')
+       WHERE tenant=$1 AND definition=$2 AND code=$3`,
+      [...scope, history],
+    );
+    await assert.rejects(replayPoll(next, context, history), /custody-unsupported/);
+    await owner.query(
+      "UPDATE sv_format2.election SET custody=repeat('b',64) WHERE tenant=$1 AND definition=$2 AND code=$3",
+      scope,
+    );
+    await assert.rejects(replayPoll(next, context, history), /custody-unsupported/);
+    await owner.query(
+      "UPDATE sv_format2.frozen SET close_id=NULL,history_digest=NULL WHERE tenant=$1 AND definition=$2 AND code=$3",
+      scope,
+    );
+    await assert.rejects(replayPoll(next, context, history), /custody-unsupported/);
+    assert.deepEqual(await journal(next), prior);
   } finally {
     old.close();
     prefix.close();

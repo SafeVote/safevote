@@ -22,11 +22,26 @@ try {
           response: Buffer.from(response),
         }));
       },
-      corruptWitnessWrite(enable) {
+      async refuseOrdinaryReplay() {
+        const mismatch = { message: "custody-mismatch" };
+        await assert.rejects(openRecordingStore(path, pins), mismatch);
+        // Even a restored ordinary election marker must not mask the
+        // independent binding, before or after the final acknowledgement.
+        const replace = db.prepare("UPDATE election SET custody_id=? WHERE id=1 AND custody_id=?");
+        const id = binding.authority.id;
+        assert.equal(replace.run("ordinary", id).changes, 1);
+        try {
+          await assert.rejects(openRecordingStore(path, pins), mismatch);
+        } finally {
+          assert.equal(replace.run(id, "ordinary").changes, 1);
+        }
+      },
+      corruptWrite(stage) {
         db.exec(
-          enable
-            ? `CREATE TRIGGER corrupt AFTER INSERT ON journal WHEN NEW.stage='close-witness'
-          BEGIN UPDATE journal SET response=x'00' WHERE stage='canvass'; END`
+          stage
+            ? `CREATE TRIGGER corrupt AFTER INSERT ON journal WHEN NEW.stage='${stage}'
+          BEGIN UPDATE journal SET response=x'00' WHERE stage=CASE NEW.stage
+            WHEN 'close-witness' THEN 'canvass' WHEN 'counts' THEN 'guardians' ELSE 'counts' END; END`
             : "DROP TRIGGER corrupt",
         );
       },

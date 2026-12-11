@@ -99,7 +99,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   try {
     const schema = new DatabaseSync(path, { readOnly: true });
     try {
-      assert.equal(schema.prepare("PRAGMA user_version").get()?.["user_version"], 2);
+      assert.equal(schema.prepare("PRAGMA user_version").get()?.["user_version"], 3);
     } finally {
       schema.close();
     }
@@ -145,24 +145,24 @@ async function exercise(dir: string, authority: SQLiteCustody) {
       db.close();
     }
   }
-  // A two-stage (v1) file cannot establish that the two later stages are
-  // empty. Reopen must leave it intact, even when re-provisioning is tried.
-  const legacy = join(dir, "legacy.sqlite");
-  copyFileSync(path, legacy);
-  edit(
-    legacy,
-    `PRAGMA user_version=1;
-    ALTER TABLE close_custody DROP COLUMN canvass_ack;
-    ALTER TABLE close_custody DROP COLUMN close_witness_ack;
-    ALTER TABLE close_custody DROP COLUMN canvass_request;
-    ALTER TABLE close_custody DROP COLUMN canvass_response;
-    ALTER TABLE close_custody DROP COLUMN close_witness_request;
-    ALTER TABLE close_custody DROP COLUMN close_witness_response;`,
-  );
-  const old = readFileSync(legacy);
-  assert.throws(() => open(legacy, pins, authority), invalid);
-  assert.throws(() => open(legacy, pins, authority, true), { code: "EEXIST" });
-  assert.deepEqual(readFileSync(legacy), old);
+  // Earlier ledgers cannot establish that the additional slots are empty.
+  // Preserve their files even when explicit provisioning is attempted.
+  for (const version of [1, 2]) {
+    const legacy = join(dir, `legacy-${version}.sqlite`);
+    copyFileSync(path, legacy);
+    const missing = ["guardians", "counts", "count_witness"];
+    if (version === 1) missing.push("canvass", "close_witness");
+    const drop = missing.flatMap((name) =>
+      ["ack", "request", "response"].map(
+        (field) => `ALTER TABLE close_custody DROP COLUMN ${name}_${field};`,
+      ),
+    );
+    edit(legacy, `PRAGMA user_version=${version}; ${drop.join(" ")}`);
+    const old = readFileSync(legacy);
+    assert.throws(() => open(legacy, pins, authority), invalid);
+    assert.throws(() => open(legacy, pins, authority, true), { code: "EEXIST" });
+    assert.deepEqual(readFileSync(legacy), old);
+  }
 
   const bytes = Buffer.from(freeze.request);
   const begun = step(initial, { kind: "begin", ...freeze, request: bytes });
@@ -229,7 +229,8 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     "DELETE FROM close_custody",
     "PRAGMA user_version=0",
     "PRAGMA user_version=1",
-    "PRAGMA user_version=3",
+    "PRAGMA user_version=2",
+    "PRAGMA user_version=4",
     "UPDATE close_custody SET authority_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET reservation_id=lower(hex(randomblob(32)))",
     "UPDATE close_custody SET writer='sv_other'",
@@ -289,6 +290,9 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   const later = [
     { stage: "canvass", request: Buffer.of(5, 0, 6), response: Buffer.of(7, 8) },
     { stage: "close-witness", request: Buffer.of(9, 10), response: Buffer.of(0, 11, 12) },
+    { stage: "guardians", request: Buffer.of(13, 14), response: Buffer.of(15, 16) },
+    { stage: "counts", request: Buffer.of(17, 18), response: Buffer.of(19, 20, 0, 21) },
+    { stage: "count-witness", request: Buffer.of(22, 23), response: Buffer.of(24, 25) },
   ] as const;
   assert.throws(
     () => step(current, { kind: "begin", stage: "close-witness", request: later[1].request }),
@@ -307,6 +311,17 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     });
     assert.throws(() => step(current, retained, started), mismatch);
     assert.throws(() => step(started, acknowledged), mismatch);
+    if (stage === "counts") {
+      // A partial batch must roll back to the durable intent. A later
+      // attempt can retain the complete batch, never a prefix of it.
+      edit(
+        path,
+        `CREATE TRIGGER truncate_batch AFTER UPDATE ON close_custody
+        BEGIN UPDATE close_custody SET counts_response=substr(NEW.counts_response,1,2); END`,
+      );
+      assert.throws(() => step(started, retained), invalid);
+      edit(path, "DROP TRIGGER truncate_batch");
+    }
     const kept = step(started, retained);
     assert.deepEqual(kept, {
       ...started,
@@ -316,6 +331,15 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     const other = Buffer.of(255);
     assert.deepEqual(step(kept, { ...retained, response: other }), kept);
     assert.throws(() => step(kept, { ...acknowledged, response: other }), mismatch);
+    if (stage === "count-witness") {
+      edit(
+        path,
+        `CREATE TRIGGER drop_ack BEFORE UPDATE ON close_custody
+        WHEN NEW.count_witness_ack=1 BEGIN SELECT RAISE(IGNORE); END`,
+      );
+      assert.throws(() => step(kept, acknowledged), invalid);
+      edit(path, "DROP TRIGGER drop_ack");
+    }
     current = step(kept, acknowledged);
     assert.deepEqual(current, {
       ...kept,
@@ -325,7 +349,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
     assert.deepEqual(step(current, acknowledged), current);
   }
 
-  for (const stage of ["canvass", "close-witness"] as const) {
+  for (const { stage } of later) {
     const name = stage.replace("-", "_");
     for (const assignment of [
       `${name}_ack=0`,
@@ -343,7 +367,7 @@ async function exercise(dir: string, authority: SQLiteCustody) {
   const final = open(path, pins, authority);
   try {
     const done = final.snapshot();
-    assert.equal(done.serial, 12);
+    assert.equal(done.serial, 21);
     assert.deepEqual(done, current);
     assert.deepEqual(final.change(done, finish), done);
     chmodSync(path, 0o644);
@@ -394,7 +418,7 @@ if (channel) {
       authority.close();
     }
     console.log(
-      "SQLite close custody checked four stages, restarts, competing winners, bindings and corruption.",
+      "SQLite close custody checked seven stages, restarts, competing winners, bindings and corruption.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

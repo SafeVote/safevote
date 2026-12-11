@@ -17,16 +17,27 @@ async function snapshot(pool: Pool, pins: Pins) {
     await client.query("SET LOCAL search_path = pg_catalog, pg_temp");
     // Select the latest history first. Joining before the limit could
     // silently accept a freeze pointing at an older prefix.
-    const result = await client.query<{ size: number; root: string; history: Buffer }>(
-      `SELECT h.size,h.root,h.history FROM (
+    const result = await client.query<{
+      size: number;
+      root: string;
+      history: Buffer;
+      ordinary: unknown;
+    }>(
+      `SELECT h.size,h.root,h.history,
+              (e.custody='ordinary' AND f.close_id IS NULL AND f.history_digest IS NULL) AS ordinary
+       FROM (
          SELECT tenant,definition,code,size,root,history FROM sv_format2.history
          WHERE tenant=session_user AND definition=$1 AND code=$2
          ORDER BY size DESC LIMIT 1
-       ) h JOIN sv_format2.frozen USING (tenant,definition,code,size,root)`,
+       ) h JOIN sv_format2.frozen f USING (tenant,definition,code,size,root)
+           JOIN sv_format2.election e USING (tenant,definition,code)`,
       args,
     );
     const frozen = result.rows[0];
     if (!frozen) throw Error("not-frozen");
+    // A complete signed journal cannot attest an independent acknowledgement.
+    // Guarded replay goes through prepareTally with all original stores.
+    if (frozen.ordinary !== true) throw Error("custody-unsupported");
     if (!Buffer.isBuffer(frozen.history)) throw Error("damaged-history");
     // Bound the snapshot to the seven finalization stages plus one row
     // to detect an unexpected stage. The schema bounds each byte string.

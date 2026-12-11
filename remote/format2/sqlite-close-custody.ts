@@ -36,6 +36,9 @@ const prefix = {
   voting: "voting",
   canvass: "canvass",
   "close-witness": "close_witness",
+  guardians: "guardians",
+  counts: "counts",
+  "count-witness": "count_witness",
 } as const satisfies Record<CloseStage, string>;
 type Prefix = (typeof prefix)[CloseStage];
 const stages = closeStages.map((stage) => prefix[stage]);
@@ -50,7 +53,7 @@ const schema = `
     checksum TEXT NOT NULL
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=2`;
+  PRAGMA user_version=3`;
 
 type Row = Head & {
   authority_id: string;
@@ -89,7 +92,7 @@ function encode(state: CloseState, id: string, reservation: string) {
   ]);
   // Include the boundary of every byte string and distinguish NULL from empty.
   const hash = createHash("sha256")
-    .update("SVCC2\0")
+    .update("SVCC3\0")
     .update(JSON.stringify([id, reservation, header, bodies.map((b) => b?.length ?? null)]));
   for (const body of bodies) if (body) hash.update(body);
   const checksum = hash.digest("hex");
@@ -125,6 +128,9 @@ function decode(row: Row): CloseState {
     voting: slot(row, "voting"),
     canvass: slot(row, "canvass"),
     "close-witness": slot(row, "close-witness"),
+    guardians: slot(row, "guardians"),
+    counts: slot(row, "counts"),
+    "count-witness": slot(row, "count-witness"),
   });
   if (encode(state, row.authority_id, row.reservation_id).checksum !== row.checksum)
     throw Error("invalid-custody");
@@ -209,7 +215,7 @@ export function openSqliteCloseCustody(
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 2)
+      if (app.get()?.application_id !== application || version.get()?.user_version !== 3)
         throw Error("invalid-custody");
     }
     checkVersion();

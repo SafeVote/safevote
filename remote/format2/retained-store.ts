@@ -156,10 +156,12 @@ export function withRetention(
     ...(attach &&
       store.bindClose &&
       store.prepareCanvass &&
-      store.prepareClosed && {
+      store.prepareClosed &&
+      store.prepareTally && {
         bindClose: store.bindClose,
         prepareCanvass: store.prepareCanvass,
         prepareClosed: store.prepareClosed,
+        prepareTally: store.prepareTally,
       }),
     async finalize(expected, ops, guardians) {
       if (attach) throw Error("custody-unsupported");

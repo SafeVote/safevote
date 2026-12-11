@@ -175,6 +175,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/close-binding.ts
 	node specs/mbt/guarded-close.ts
 	node specs/mbt/guarded-canvass.ts
+	node specs/mbt/guarded-tally.ts
 	node specs/mbt/management.ts
 	node specs/mbt/assignment-recovery.ts
 	node specs/mbt/recording.ts

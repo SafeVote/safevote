@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { guardedCanvass, writers, type JournalRow } from "../../tests/guarded-canvass.ts";
 import { openPostgresRecordingStore } from "./format2.ts";
+import { replayPoll } from "./replay.ts";
 import { connect, install, socket } from "./transfer-fixture.ts";
 
 const owner = connect("sv_owner");
@@ -10,11 +11,12 @@ try {
   await install(owner, ...writers);
   await owner.query(`CREATE OR REPLACE FUNCTION sv_format2.clock() RETURNS bigint LANGUAGE sql VOLATILE
     SET search_path=pg_catalog,pg_temp AS $$ SELECT 200::bigint $$;
-    CREATE FUNCTION sv_format2.corrupt_canvass() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION sv_format2.corrupt_predecessor() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       UPDATE sv_format2.journal SET response=decode('00','hex')
-        WHERE tenant=NEW.tenant AND definition=NEW.definition AND code=NEW.code AND stage='canvass';
-      IF NOT FOUND THEN RAISE EXCEPTION 'missing-canvass'; END IF;
+        WHERE tenant=NEW.tenant AND definition=NEW.definition AND code=NEW.code AND stage=CASE NEW.stage
+          WHEN 'close-witness' THEN 'canvass' WHEN 'counts' THEN 'guardians' ELSE 'counts' END;
+      IF NOT FOUND THEN RAISE EXCEPTION 'missing-predecessor'; END IF;
       RETURN NEW;
     END $$`);
   await guardedCanvass("PostgreSQL", socket, async (_path, pins, initial, binding) => {
@@ -25,14 +27,19 @@ try {
       raw,
       async rows() {
         return (
-          await pool.query<JournalRow>("SELECT stage,request,response FROM sv_format2.journal")
+          await pool.query<JournalRow>(
+            "SELECT stage,request,response FROM sv_format2.journal ORDER BY stage",
+          )
         ).rows;
       },
-      async corruptWitnessWrite(enable) {
+      async refuseOrdinaryReplay(history: Buffer) {
+        await assert.rejects(replayPoll(pool, pins, history), { message: "custody-unsupported" });
+      },
+      async corruptWrite(stage) {
         await owner.query(
-          enable
+          stage
             ? `CREATE TRIGGER corrupt AFTER INSERT ON sv_format2.journal
-          FOR EACH ROW WHEN (NEW.stage='close-witness') EXECUTE FUNCTION sv_format2.corrupt_canvass()`
+          FOR EACH ROW WHEN (NEW.stage='${stage}') EXECUTE FUNCTION sv_format2.corrupt_predecessor()`
             : "DROP TRIGGER corrupt ON sv_format2.journal",
         );
       },

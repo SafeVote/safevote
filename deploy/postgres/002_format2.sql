@@ -307,15 +307,28 @@ BEGIN
 END
 $$;
 
--- Private capability marker. A two-stage installation has the same writer
--- signatures but cannot persist a canvass or close-witness response.
+-- Private helpers. Older two- and four-stage installations have the same
+-- writer signatures. The adapter checks for both helpers before use.
 CREATE FUNCTION sv_format2.guarded_close_stages() RETURNS text[]
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT ARRAY['freeze','voting','canvass','close-witness']::text[]
+  SELECT ARRAY['freeze','voting','canvass','close-witness','guardians','counts','count-witness']::text[]
 $$;
 
 -- These limits mirror close-custody.ts. The independent ledger and Lean
 -- establish the winner. SQL enforces only the binding, order and framing.
+CREATE FUNCTION sv_format2.guarded_stage_valid(st text, req bytea, reply bytea) RETURNS boolean
+LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE
+    WHEN st='freeze' THEN octet_length(req) BETWEEN 1 AND 16778240 AND reply=decode('01','hex')
+    WHEN st IN ('voting','canvass') THEN octet_length(req) BETWEEN 1 AND 1049600
+                                      AND octet_length(reply) BETWEEN 1 AND 1114119
+    WHEN st IN ('close-witness','count-witness') THEN octet_length(req) BETWEEN 1 AND 1342
+                                                   AND octet_length(reply) BETWEEN 1 AND 1048576
+    WHEN st IN ('guardians','counts') THEN octet_length(req) BETWEEN 1 AND 16778240
+                                        AND octet_length(reply) BETWEEN 1 AND 16777216
+    ELSE false END
+$$;
+
 CREATE FUNCTION sv_format2.save_guarded(d text, c text, n integer, r text,
                                         custody_id text, ledger_id text, st text,
                                         req bytea, reply bytea)
@@ -332,17 +345,10 @@ BEGIN
   -- Validate the entire proposed prefix, including rows recovered from a
   -- backup. A count alone cannot detect a skipped or substituted stage.
   SELECT array_agg(stage ORDER BY array_position(stages,stage)) = stages[1:next_stage]
-     AND bool_and(CASE
-       WHEN stage='freeze' THEN octet_length(request) BETWEEN 1 AND 16778240
-                                  AND response=decode('01','hex')
-       WHEN stage IN ('voting','canvass') THEN octet_length(request) BETWEEN 1 AND 1049600
-                                               AND octet_length(response) BETWEEN 1 AND 1114119
-       WHEN stage='close-witness' THEN octet_length(request) BETWEEN 1 AND 1342
-                                        AND octet_length(response) BETWEEN 1 AND 1048576
-       ELSE false END)
+     AND bool_and(sv_format2.guarded_stage_valid(stage,request,response))
     INTO valid FROM (
       (SELECT stage,request,response FROM sv_format2.journal
-         WHERE tenant=session_user AND definition=d AND code=c LIMIT 4)
+         WHERE tenant=session_user AND definition=d AND code=c LIMIT cardinality(stages))
       UNION ALL SELECT st,req,reply
     ) AS proposed;
   IF valid IS NOT TRUE THEN RAISE EXCEPTION 'custody-mismatch'; END IF;

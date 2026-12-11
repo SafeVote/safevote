@@ -11,8 +11,8 @@ import {
 } from "./close-custody.ts";
 import { guardedVotingJournal, type ClosePrimaryStore, type Ledger } from "./close-dispatch.ts";
 import type { CustodyBinding } from "./custody-dispatch.ts";
-import { prepareCanvass, prepareClosed, type Mode } from "./finalize.ts";
-import type { Operators } from "./operator.ts";
+import { prepareCanvass, prepareClosed, prepareGuardedTally, type Mode } from "./finalize.ts";
+import type { Guardians, Operators, Outcome } from "./operator.ts";
 import type { CloseBinding, Persistence, RetainClock, Transaction } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import { verifiedWindowHead, type Head, type Pins } from "./recording.ts";
@@ -20,6 +20,12 @@ import { guardFreeze } from "./reservation-custody.ts";
 
 export interface RecorderClose {
   bindClose(expected: Head, ledger: Ledger): Promise<void>;
+  prepareTally(
+    expected: Head,
+    ledger: Ledger,
+    guardians: Guardians | "rehearsal",
+    ops: Operators,
+  ): Promise<Outcome>;
   prepareClosed(
     expected: Head,
     ledger: Ledger,
@@ -206,6 +212,18 @@ export function recorderClose(
   return {
     async bindClose(expected, ledger) {
       await (await session(expected, ledger)).bind();
+    },
+    async prepareTally(expected, ledger, guardians, ops) {
+      const { voting, canvass, count, witness } = ops;
+      const { primary, frozen } = await session(expected, ledger);
+      const journal = guardedVotingJournal(primary, authority, ledger);
+      return prepareGuardedTally(
+        pins,
+        frozen,
+        { voting, canvass, count, witness },
+        journal,
+        guardians,
+      );
     },
     async prepareClosed(expected, ledger, mode, ops) {
       const { voting, canvass, witness } = ops;

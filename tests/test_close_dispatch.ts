@@ -7,14 +7,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   checkClose,
+  checkCount,
   prepareCanvassClose,
   prepareVotingClose,
   proposeClose,
+  proposeCount,
   type SignedRow,
 } from "../remote/format2/close.ts";
 import {
   advanceClose,
   closeStages,
+  copyClose,
   copyClosePrimary,
   emptyClosePrimary,
 } from "../remote/format2/close-custody.ts";
@@ -29,12 +32,14 @@ import {
   closeContext,
   prepareCanvass,
   prepareClosed,
+  prepareGuardedTally,
   type VotingJournal,
 } from "../remote/format2/finalize.ts";
 import { frame, verifyHead } from "../remote/format2/recording.ts";
 import { openSqliteCloseCustody } from "../remote/format2/sqlite-close-custody.ts";
 import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
-import { setupTestElection } from "./setup-election.ts";
+import { advanceCustody } from "../remote/format2/reservation-custody.ts";
+import { twoContestFixture } from "./two-contest-fixture.ts";
 
 function copy(pair: ClosePair): ClosePair {
   return { request: Buffer.from(pair.request), response: Buffer.from(pair.response) };
@@ -84,7 +89,7 @@ function unexpected(): never {
   throw Error("unexpected-signer");
 }
 
-const { pins, history, operators } = await setupTestElection();
+const { pins, history, operators, guardians } = await twoContestFixture();
 const head = await verifyHead(pins, history);
 const frozen = { ...head, history };
 const statement = await prepareVotingClose(pins, history);
@@ -131,7 +136,7 @@ try {
       const changed = new Primary(ledger.id, authority.id);
       corrupt(changed);
       const wrong = guardedVotingJournal(changed, authority, ledger);
-      await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", unexpected, wrong), mismatch);
+      await assert.rejects(prepareCanvass(pins, frozen, "external", unexpected, wrong), mismatch);
       assert.deepEqual(changed.rows, emptyClosePrimary());
       assert.equal(ledger.snapshot().serial, 0);
     }
@@ -159,7 +164,7 @@ try {
       return {
         ...port,
         async validated(stage, request, response) {
-          if (stage === "canvass" || stage === "close-witness") {
+          if (stage !== "freeze" && stage !== "voting" && !ledger.snapshot()[stage]?.acknowledged) {
             // An apparently successful insert is insufficient. The winner
             // must actually be present in the next primary transaction.
             const chosen = ledger.snapshot();
@@ -181,11 +186,11 @@ try {
           assert(previous && primary.rows[previous]);
           assert.equal(before.serial, index * 3);
           const tag = frame(Buffer.from(stage));
-          const context = closeContext(pins, head, "rehearsal");
+          const context = closeContext(pins, head, "external");
           const payload = request.subarray(context.length + tag.length);
           const wrong = stage === "voting" ? "canvass" : "voting";
           for (const bad of [
-            Buffer.concat([closeContext(pins, head, "external"), tag, payload]),
+            Buffer.concat([closeContext(pins, head, "rehearsal"), tag, payload]),
             Buffer.concat([context, frame(Buffer.from(wrong)), payload]),
             Buffer.concat([context, tag, Buffer.alloc(4)]),
           ]) {
@@ -211,7 +216,7 @@ try {
         },
       };
     }
-    await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", sign, probe(journal)), {
+    await assert.rejects(prepareCanvass(pins, frozen, "external", sign, probe(journal)), {
       message: "primary-interrupted",
     });
     assert.equal(calls, 1);
@@ -231,10 +236,10 @@ try {
     authority = openSqliteCustody(path, pins);
     ledger = openSqliteCloseCustody(closePath, pins, authority);
     const resumed = guardedVotingJournal(primary, authority, ledger);
-    await assert.rejects(prepareCanvass(pins, frozen, "external", unexpected, resumed), mismatch);
+    await assert.rejects(prepareCanvass(pins, frozen, "rehearsal", unexpected, resumed), mismatch);
     assert.deepEqual(primary.rows, incomplete);
     assert.deepEqual(ledger.snapshot(), retained);
-    const retry = () => prepareCanvass(pins, frozen, "rehearsal", unexpected, resumed);
+    const retry = () => prepareCanvass(pins, frozen, "external", unexpected, resumed);
     const canvass = await retry();
     assert.deepEqual(primary.rows.voting, { request: winner.request, response: winner.response });
     const complete = ledger.snapshot();
@@ -257,7 +262,7 @@ try {
     assert.deepEqual(primary.rows, incomplete);
     assert.deepEqual(ledger.snapshot(), complete);
     primary.rows = committed;
-    // Complete the two remaining stages with real signers. Derive the
+    // Complete the witnessed close with real signers. Derive the
     // checkpoint independently from the exact primary voting and canvass rows.
     const vote = { entry, body };
     const signed: string[] = [];
@@ -291,37 +296,44 @@ try {
         return note;
       },
     };
-    // Losing the last acknowledgement must withhold SVT1 even if the
-    // ledger returns the predicted result without persisting that result.
-    const disabled = { voting: unexpected, canvass: unexpected, witness: unexpected };
-    for (const reply of ["stale", "predicted"] as const) {
-      let dropped = 0;
-      const faulty = guardedVotingJournal(primary, authority, {
-        ...ledger,
-        change(prior, action) {
-          if (action.kind !== "acknowledge" || action.stage !== "close-witness")
-            return ledger.change(prior, action);
-          dropped++;
-          assert.equal(prior.serial, 11);
-          return reply === "stale" ? prior : advanceClose(prior, authority.snapshot(), action);
-        },
-      });
-      await assert.rejects(
-        reply === "stale"
-          ? prepareClosed(pins, frozen, "rehearsal", closeOps, probe(faulty))
-          : prepareClosed(pins, frozen, "rehearsal", disabled, faulty),
-        mismatch,
-      );
-      assert.equal(dropped, 1);
-      const pending = ledger.snapshot();
-      assert.equal(pending.serial, 11);
-      assert(primary.rows["close-witness"]);
-      assert.deepEqual(pending["close-witness"], {
-        ...primary.rows["close-witness"],
-        acknowledged: false,
-      });
+    // Neither witnessed record may be released when the ledger returns a
+    // stale or predicted acknowledgement without persisting that result.
+    const disabled = {
+      voting: unexpected,
+      canvass: unexpected,
+      count: unexpected,
+      witness: unexpected,
+    };
+    async function dropAck(
+      stage: "close-witness" | "count-witness",
+      run: (port: VotingJournal, fresh: boolean) => Promise<unknown>,
+    ) {
+      const serial = 3 * closeStages.indexOf(stage) + 2;
+      for (const reply of ["stale", "predicted"] as const) {
+        let dropped = 0;
+        const faulty = guardedVotingJournal(primary, authority, {
+          ...ledger,
+          change(prior, action) {
+            if (action.kind !== "acknowledge" || action.stage !== stage)
+              return ledger.change(prior, action);
+            dropped++;
+            assert.equal(prior.serial, serial);
+            return reply === "stale" ? prior : advanceClose(prior, authority.snapshot(), action);
+          },
+        });
+        const fresh = reply === "stale";
+        await assert.rejects(run(fresh ? probe(faulty) : faulty, fresh), mismatch);
+        assert.equal(dropped, 1);
+        const pending = ledger.snapshot();
+        assert.equal(pending.serial, serial);
+        assert(primary.rows[stage]);
+        assert.deepEqual(pending[stage], { ...primary.rows[stage], acknowledged: false });
+      }
     }
-    const replay = () => prepareClosed(pins, frozen, "rehearsal", disabled, resumed);
+    await dropAck("close-witness", (port, fresh) =>
+      prepareClosed(pins, frozen, "external", fresh ? closeOps : disabled, port),
+    );
+    const replay = () => prepareClosed(pins, frozen, "external", disabled, resumed);
     const closed = await replay();
     assert.deepEqual(closed, expected);
     assert.equal(closed.subarray(0, 4).toString("ascii"), "SVT1");
@@ -339,6 +351,155 @@ try {
     primary.rows = saved;
     assert.deepEqual(await replay(), closed);
     assert.deepEqual(ledger.snapshot(), all);
+
+    // Both contests share one durable request and one verified winner.
+    const counts: SignedRow[] = [];
+    const messages: Buffer[] = [];
+    let tally: Buffer | undefined;
+    const tallyOps = {
+      ...disabled,
+      async count(bytes: Buffer) {
+        assert(!primary.locked);
+        const intent = ledger.snapshot();
+        assert.equal(intent.serial, 16);
+        assert.equal(intent.counts?.response, null);
+        assert.equal(primary.rows.counts, null);
+        messages.push(Buffer.from(bytes));
+        const row = await operators.count(bytes);
+        counts.push(row);
+        return row;
+      },
+      async witness(bytes: Buffer) {
+        assert(!primary.locked);
+        const current = ledger.snapshot();
+        assert.equal(current.serial, 19);
+        assert(current.counts?.acknowledged);
+        assert.equal(counts.length, 2);
+        assert.notDeepEqual(messages[0], messages[1]);
+        assert.deepEqual(
+          current.counts.response,
+          Buffer.concat(counts.flatMap((row) => [frame(row.entry), frame(row.body)])),
+        );
+        assert.deepEqual(bytes, await proposeCount(pins, closed, counts));
+        const note = await operators.witness(bytes);
+        tally = await checkCount(pins, closed, note, counts);
+        return note;
+      },
+    };
+    await dropAck("count-witness", (port, fresh) =>
+      prepareGuardedTally(
+        pins,
+        frozen,
+        fresh ? tallyOps : disabled,
+        port,
+        fresh
+          ? (request) => {
+              assert(!primary.locked);
+              assert.equal(ledger.snapshot().serial, 13);
+              return guardians(request);
+            }
+          : unexpected,
+      ),
+    );
+    const recover = () => prepareGuardedTally(pins, frozen, disabled, resumed, unexpected);
+    assert.deepEqual(await recover(), { closed, tally });
+    assert.deepEqual(probed, closeStages.slice(1));
+    const final = ledger.snapshot();
+    assert.equal(final.serial, 21);
+    const committedTally = primary.rows;
+    for (const stage of ["count-witness", "counts", "guardians"] as const) {
+      assert.deepEqual(final[stage], { ...committedTally[stage], acknowledged: true });
+      primary.rows = { ...primary.rows, [stage]: null };
+      await assert.rejects(recover(), mismatch);
+      assert.deepEqual(ledger.snapshot(), final);
+    }
+    primary.rows = committedTally;
+    assert.deepEqual(await recover(), { closed, tally });
+
+    // Fork the acknowledged close in memory. Each fork returns the actual
+    // signed bytes above, but loses authority at a different callback boundary.
+    const order = ["guardians", "counts", "counts", "count-witness"] as const;
+    for (const stop of [0, 1, "between", 2, 3] as const) {
+      const fork = new Primary(ledger.id, authority.id);
+      fork.rows = copyClosePrimary(saved);
+      let state = copyClose(all);
+      let active = authority.snapshot();
+      const fence = () => {
+        active = advanceCustody(active, { kind: "fence" });
+      };
+      const port = guardedVotingJournal(
+        fork,
+        { id: authority.id, snapshot: () => active },
+        {
+          id: ledger.id,
+          reservationId: ledger.reservationId,
+          snapshot: () => copyClose(state),
+          change(prior, action) {
+            assert.deepEqual(prior, state);
+            state = advanceClose(state, active, action);
+            return copyClose(state);
+          },
+        },
+      );
+      let issued = 0;
+      let refused = false;
+      function reply<T>(value: T) {
+        assert(!fork.locked && !active.fenced);
+        if (issued++ === stop) fence();
+        return value;
+      }
+      const guarded: VotingJournal = {
+        ...port,
+        async beforeSigning(key, stage) {
+          assert.equal(stage, order[issued]);
+          assert.deepEqual(key, committedTally[stage]?.request);
+          if (active.fenced) {
+            assert.equal(stop, "between");
+            refused = true;
+          }
+          await port.beforeSigning(key, stage);
+          assert(!active.fenced);
+        },
+        async afterSigning(key, stage) {
+          assert.equal(stage, order[issued - 1]);
+          assert.deepEqual(key, committedTally[stage]?.request);
+          if (active.fenced) refused = true;
+          await port.afterSigning(key, stage);
+          assert(!active.fenced);
+          if (stop === "between" && issued === 2) fence();
+        },
+      };
+      const guardian = committedTally.guardians;
+      const witness = committedTally["count-witness"];
+      assert(guardian && witness);
+      await assert.rejects(
+        prepareGuardedTally(
+          pins,
+          frozen,
+          {
+            ...disabled,
+            count(bytes) {
+              const index = issued - 1;
+              assert.deepEqual(bytes, messages[index]);
+              const row = counts[index];
+              assert(row);
+              return reply(row);
+            },
+            witness: () => reply(witness.response),
+          },
+          guarded,
+          () => reply(guardian.response),
+        ),
+        mismatch,
+      );
+      assert(refused && active.fenced);
+      const index = stop === "between" ? 1 : stop;
+      const stage = order[index];
+      assert.equal(issued, index + 1);
+      assert.equal(state.serial, 3 * closeStages.indexOf(stage) + 1);
+      assert.equal(state[stage]?.response, null);
+      assert.equal(fork.rows[stage], null);
+    }
     authority.change(authority.snapshot(), { kind: "fence" });
     await assert.rejects(retry(), mismatch);
 
@@ -351,7 +512,7 @@ try {
         prepareCanvass(
           pins,
           frozen,
-          "rehearsal",
+          "external",
           async (bytes) => {
             assert(!delayed.locked);
             assert.equal(second.snapshot().serial, 4);
@@ -378,5 +539,5 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 console.log(
-  "Guarded close checked all four stages, recovered the signed winner and refused rollback and fencing.",
+  "Guarded tally checked all seven stages, batch fencing, lost acknowledgements and rollback.",
 );

@@ -187,8 +187,9 @@ function closeAccess(
     };
   }
 
-  // Filter in SQLite before transferring bytes. Account for every row and
-  // require the append-only journal to be a prefix of the shared stage order.
+  // The v2 journal already fits a full guardian packet or count batch.
+  // Apply each stage's tighter limits in SQLite before transferring bytes.
+  // Check the complete append order, including both distinct witnesses.
   const count = statement<{ n: number }>(db, "SELECT count(*) AS n FROM journal");
   const bounds = closeStages.flatMap((stage) => [stage, requestLimit(stage), responseLimit(stage)]);
   const allowed = closeStages
@@ -211,7 +212,12 @@ function closeAccess(
     const result = emptyClosePrimary();
     for (const [i, { stage, request, response }] of found.entries()) {
       match(stage === closeStages[i]);
-      result[stage] = { request: Buffer.from(request), response: Buffer.from(response) };
+      // node:sqlite copies each BLOB into a fresh byte array. Reuse that
+      // range to avoid copying the guardian and count packets on every read.
+      result[stage] = {
+        request: Buffer.from(request.buffer, request.byteOffset, request.byteLength),
+        response: Buffer.from(response.buffer, response.byteOffset, response.byteLength),
+      };
     }
     return result;
   }

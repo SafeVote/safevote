@@ -5,6 +5,7 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
 // node tests/generate-views.ts --districts > build/districts.txt
+// --two-contest is called by two-contest-fixture.ts with four public keys on stdin.
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
 // node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
@@ -82,7 +83,8 @@ if (
   )
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
-const districts = options.length === 1 && options[0] === "--districts";
+const twoContest = options.length === 1 && options[0] === "--two-contest";
+const districts = twoContest || (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
 const closed = districts || tally || (options.length === 1 && options[0] === "--closed");
 const multi = mixed || amendedAudit || closed || (options.length === 1 && options[0] === "--multi");
@@ -211,6 +213,26 @@ definition[10] = [
     ],
   ],
 ];
+// The caller retains both checkpoint and both record signing capabilities.
+// Only public keys enter this process. Bind them before computing the pin.
+if (twoContest) {
+  const publicKeys = readFileSync(0);
+  assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
+  const roles = [...arrayAt(definition, 10)];
+  roles[2] = [origin, [rowType, publicKeys.subarray(0, 2049)]];
+  roles[3] = [
+    [
+      [
+        witnessName,
+        [rowType, publicKeys.subarray(2049, 4098)],
+        [recordType, publicKeys.subarray(4098, 6195)],
+      ],
+    ],
+    1n,
+  ];
+  roles[4] = [[[named(authority.row), [recordType, publicKeys.subarray(6195)]]], 1n];
+  definition[10] = roles;
+}
 // A pre-lock change binds the new ceremony and all later signatures to v2.
 // Keep v1 outside the SVT1 packet, as optional history (§4.8).
 const previousDefinition = bytes(definition);
@@ -317,6 +339,28 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
   point(13n),
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
+
+if (twoContest) {
+  assert(extra);
+  const entries = [...ceremony, lock].map((r) => r.entry);
+  await emitFields([
+    pin,
+    hk,
+    raw,
+    head,
+    lock.body,
+    checkpoint(entries),
+    ...entries,
+    ...ceremony.map((r) => r.body),
+    leaf,
+    oldKey,
+    extra.quiet.leaf,
+    extra.quiet.credential,
+    extra.active.leaf,
+    extra.active.credential,
+  ]);
+  process.exit(0);
+}
 
 // A complete roll and witnessed lock, then two readiness statements with
 // a canvass report between them. The report covers the first ready guardian.
