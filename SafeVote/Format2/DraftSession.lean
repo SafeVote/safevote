@@ -308,6 +308,66 @@ private theorem recovered_draft {s : DraftBallot.Snapshot} {u : DraftBallot.Unsi
   split at ok <;> cases ok
   rfl
 
+private theorem finish_taken {out : Completed} {q : Pending}
+    (taken : (t.take w).val = some q)
+    (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
+    ∃ (pin' code' : Digest) (y : AdmissionWire.Input)
+      (after : AdmissionReport.Checked .test pin' code' y false)
+      (b : AuthenticatedDraft.Authorized after q.draft.header.handle q.credential)
+      (r : DraftBallot.Reviewed b.snapshot Audit.work)
+      (p : CompleteDraft.Candidate after.final (AuthenticatedDraft.current after)
+        after.timeline.view.ids r q.credential signature),
+      DefinitionReport.digest definition = .ok pin' ∧ DefinitionReport.digest election = .ok code' ∧
+      AdmissionWire.read evidence = .ok y ∧ AdmissionReport.verify .test pin' code' y = .ok after ∧
+      AuthenticatedDraft.authorize after q.draft.header.handle q.credential = .ok b ∧
+      q.atReview = identityOf after ∧ r.val = q.draft ∧ DraftBallot.signingInput r = q.signingInput ∧
+      CompleteDraft.finish b r signature = .ok p ∧ out = ⟨p.entry, p.header, p.body⟩ := by
+  rw [finishFrom_step, taken] at ok
+  dsimp only at ok
+  obtain ⟨pin', pinned, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨code', coded, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨y, parsed, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨after, verified, ok⟩ := Profile.Checked.bind_ok.mp ok
+  unfold complete at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  rename_i unchanged
+  obtain ⟨b, authorized, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨r, recovered, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, checked, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
+  exact ⟨pin', code', y, after, b, r, p, pinned, coded, parsed, verified, authorized,
+    Decidable.byContradiction unchanged, recovered_draft recovered,
+    eq_of_beq (Profile.Checked.require_ok.mp checked), finished, (Profile.Checked.pure_ok.mp ok).symm⟩
+
+/-- Even without the original preparation witnesses, a successful refresh
+    supplies a reauthorized review with exactly the values taken from the token.
+    This does not assert how the original draft was made or displayed. -/
+theorem finish_rechecked {out : Completed}
+    (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
+    ∃ (pin code handle : Digest) (y : AdmissionWire.Input)
+      (after : AdmissionReport.Checked .test pin code y false) (credential : Bytes)
+      (b : AuthenticatedDraft.Authorized after handle credential)
+      (r : DraftBallot.Reviewed b.snapshot Audit.work)
+      (p : CompleteDraft.Candidate after.final (AuthenticatedDraft.current after)
+        after.timeline.view.ids r credential signature),
+      DefinitionReport.digest definition = .ok pin ∧ DefinitionReport.digest election = .ok code ∧
+      AdmissionWire.read evidence = .ok y ∧ AdmissionReport.verify .test pin code y = .ok after ∧
+      AuthenticatedDraft.authorize after handle credential = .ok b ∧ TookReview (a := b) t w r ∧
+      CompleteDraft.finish b r signature = .ok p ∧ out = ⟨p.entry, p.header, p.body⟩ := by
+  cases taken : (t.take w).val with
+  | none =>
+    rw [finishFrom_step, taken] at ok
+    cases ok
+  | some q =>
+    obtain ⟨pin, code, y, after, b, r, p, pinned, coded, parsed, verified, auth, same,
+      recovered, input, done, result⟩ := finish_taken taken ok
+    refine ⟨pin, code, _, y, after, q.credential, b, r, p, pinned, coded, parsed, verified, auth,
+      ?_, done, result⟩
+    unfold TookReview
+    rw [taken, ← same, recovered, input]
+
 private theorem finish_checked {out : Completed}
     (taken : TookReview (a := a) t w d)
     (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
@@ -321,25 +381,11 @@ private theorem finish_checked {out : Completed}
         b.snapshot.election = code ∧ CompleteDraft.finish b r signature = .ok p ∧
         out = ⟨p.entry, p.header, p.body⟩ := by
   unfold TookReview at taken
-  rw [finishFrom_step, taken] at ok
-  dsimp only at ok
-  obtain ⟨pin', _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨code', _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨y, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨after, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  unfold complete at ok
-  dsimp only at ok
-  split at ok
-  · cases ok
-  rename_i unchanged
-  have same := identityOf_eq_iff.mp (Decidable.byContradiction unchanged)
-  obtain ⟨b, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨r, recovered, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, checked, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
-  refine ⟨pin', code', y, after, b, r, p, ?_, eq_of_beq (Profile.Checked.require_ok.mp checked),
-    b.bound.1.trans (Subtype.ext same.2.1.symm), finished, (Profile.Checked.pure_ok.mp ok).symm⟩
-  exact recovered_draft recovered
+  obtain ⟨pin', code', y, after, b, r, p, _, _, _, _, _, unchanged, recovered, input,
+    finished, result⟩ := finish_taken taken ok
+  have same := identityOf_eq_iff.mp unchanged
+  exact ⟨pin', code', y, after, b, r, p, recovered, input,
+    b.bound.1.trans (Subtype.ext same.2.1.symm), finished, result⟩
 
 /-- A successful refresh of a taken review returned a candidate for the
     same unsigned draft and credential. The new report may use a different

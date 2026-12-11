@@ -29,4 +29,23 @@ theorem num_fixed {n width : Nat} (h : n < 256 ^ width) : num (fixed width n) = 
       Nat.mul_comm]
     exact Nat.div_add_mod n 256
 
+/-- Keeping the original width also recovers all the leading zero bytes. -/
+theorem fixed_num (b : Bytes) : fixed b.size (num b) = b := by
+  have h := Array.foldl_induction (as := b.data) (init := 0)
+    (f := fun (n : Nat) (x : UInt8) => n * 256 + x.toNat)
+    (fun i n => (fixed i n).data = b.data.extract 0 i)
+    (by simp [fixed]) (by
+      intro i n ih
+      have digit : (n * 256 + b.data[i].toNat).toUInt8 = b.data[i] := by
+        apply UInt8.toNat_inj.mp
+        rw [Nat.toUInt8_eq, UInt8.toNat_ofNat']
+        have := b.data[i].toNat_lt
+        omega
+      rw [fixed_succ_data, Array.extract_succ_right (by omega) i.isLt,
+        show (n * 256 + b.data[i].toNat) / 256 = n by have := b.data[i].toNat_lt; omega,
+        digit, ih]
+      rfl)
+  rw [Array.extract_eq_self_of_le (Nat.le_refl _)] at h
+  exact ByteArray.ext h
+
 end SafeVote.Profile

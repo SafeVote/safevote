@@ -24,6 +24,24 @@ private def pairs : List Bytes → Check (List (Bytes × Bytes))
   | x :: y :: rest => (pairs rest).map ((x, y) :: ·)
   | [_] => .error "invalid-wire"
 
+/-- Pairing amendment fields preserves every byte and consumes two fields
+    per returned amendment. -/
+theorem pairs_ok {xs : List Bytes} {ps : List (Bytes × Bytes)} (ok : pairs xs = .ok ps) :
+    ps.flatMap (fun p => [p.1, p.2]) = xs ∧ xs.length = 2 * ps.length := by
+  induction xs using pairs.induct generalizing ps with
+  | case1 => cases ok; exact ⟨rfl, rfl⟩
+  | case2 a b xs ih =>
+    rw [pairs] at ok
+    cases h : pairs xs with
+    | error => rw [h] at ok; contradiction
+    | ok rest =>
+      rw [h] at ok
+      obtain rfl := Except.ok.inj ok
+      obtain ⟨bytes, len⟩ := ih h
+      simp only [List.flatMap_cons, bytes, List.cons_append, List.nil_append, List.length_cons]
+      exact ⟨trivial, by omega⟩
+  | case3 => contradiction
+
 def read (input : Bytes) : Check Input := do
   require (input.size ≤ maxBytes) "limits.exceeded"
   require (20 ≤ input.size && input.extract 0 4 == "SVD1".toUTF8) "invalid-wire"

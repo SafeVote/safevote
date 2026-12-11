@@ -61,6 +61,26 @@ private theorem entry_depth {e : LogEntry} {h : BallotHeader}
   rw [same]
   simp [BallotHeader.publicFields, Cbor.Value.depth, Cbor.depths]
 
+private theorem read_completion {token : DraftSession.Token} {w : Void IO.RealWorld}
+    {definition election evidence signature : Bytes} {out : DraftSession.Completed}
+    (ok : (DraftSession.finishFrom token definition election evidence signature w).val = .ok out)
+    (fits : DraftMemory.Fits out) :
+    ∃ s code, read (PrivateDraft.submission out) = .ok s ∧ s.decoded = out.entry ∧
+      s.body = out.body ∧ DefinitionReport.digest election = .ok code ∧
+      BallotHeader.bind 1 code s.decoded s.body.header = .ok out.header ∧
+      out.header.signature.val = signature := by
+  obtain ⟨_, code, _, _, _, _, b, _, p, _, coded, _, _, _, _, _, rfl⟩ :=
+    DraftSession.finish_rechecked ok
+  have size : (LogEntry.codec.encode p.entry).size ≤ Log.maxEntryBytes :=
+    Nat.le_trans (p.field_sizes b).1.2 (by decide)
+  have decoded := LogEntry.decode_encode (limits := ⟨16, Log.maxEntryBytes⟩) (by decide)
+    p.entry (entry_depth (h := p.header) rfl) size size
+  obtain ⟨u⟩ := p.possible
+  have bound : BallotHeader.bind 1 b.snapshot.election p.entry p.body.header = .ok p.header :=
+    u.checked.1
+  rw [b.bound.1] at bound
+  exact ⟨_, code, read_submission _ fits size decoded, rfl, rfl, coded, bound, p.bound.2.2.2.1⟩
+
 /-- Successful named completion yields a well-framed candidate. In particular
     the ordered ciphertext parts and signed header are recovered by
     the actual submission reader, with no separate decoding assumption. -/
@@ -78,12 +98,26 @@ theorem finish_readback {pin code handle : Digest} {x : AdmissionWire.Input}
     ∃ s, read (PrivateDraft.submission out) = .ok s ∧ s.decoded = out.entry ∧ s.body = out.body := by
   refine ⟨DraftMemory.finish_exact m made taken ok, ?_⟩
   have fits := (DraftMemory.finish_fits m made taken ok).1
-  obtain ⟨_, _, _, _, b, _, p, _, _, rfl⟩ := DraftSession.finish_candidate taken ok
-  have size : (LogEntry.codec.encode p.entry).size ≤ Log.maxEntryBytes :=
-    Nat.le_trans (p.field_sizes b).1.2 (by decide)
-  have decoded := LogEntry.decode_encode (limits := ⟨16, Log.maxEntryBytes⟩) (by decide)
-    p.entry (entry_depth (h := p.header) rfl) size size
-  exact ⟨_, read_submission _ fits size decoded, rfl, rfl⟩
+  obtain ⟨s, _, parsed, entry, body, _⟩ := read_completion ok fits
+  exact ⟨s, parsed, entry, body⟩
+
+/-- Every successfully routed worker reply reads back under the refreshed
+    election code, even without a supplied review or preparation witness.
+    The route supplies the framing bounds. This says nothing about which
+    choices were displayed, delivery of the reply, or acceptance in a log. -/
+theorem routed_readback {token : DraftSession.Token} {w : Void IO.RealWorld}
+    {definition election evidence signature submission : Bytes}
+    (routed : DraftMemory.finishRoute (PrivateDraft.finish token definition election evidence signature w).val =
+      some (.ok submission)) :
+    ∃ out s code, (DraftSession.finishFrom token definition election evidence signature w).val = .ok out ∧
+      submission = PrivateDraft.submission out ∧ read submission = .ok s ∧
+      s.entry = LogEntry.codec.encode out.entry ∧ s.decoded = out.entry ∧ s.body = out.body ∧
+      DefinitionReport.digest election = .ok code ∧
+      BallotHeader.bind 1 code s.decoded s.body.header = .ok out.header ∧
+      out.header.signature.val = signature := by
+  obtain ⟨out, ok, fits, rfl⟩ := DraftMemory.finish_submitted routed
+  obtain ⟨s, code, parsed, entry, body, coded, bound, sig⟩ := read_completion ok fits
+  exact ⟨out, s, code, ok, rfl, parsed, by rw [s.canonical, entry], entry, body, coded, bound, sig⟩
 
 /-- For the actual routed reply, pin the typed input consumed by the
     recorder to the very same successful completion. -/
