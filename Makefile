@@ -93,7 +93,7 @@ test: proofs native archive verify verify-exchange research-test publication-tes
 	"$(LAKE)" env lean --run tests/Credential.lean
 	"$(LAKE)" build SafeVote.Format2.WebAuthnEnrollment
 	"$(LAKE)" env lean --run tests/WebAuthnPreview.lean
-	"$(LAKE)" exe test-webauthn-enrollment
+	"$(LAKE)" exe test-webauthn-enrollment tests/fixtures/webauthn-enrollment.txt
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
 	"$(LAKE)" env lean --run tests/Canvass.lean
@@ -931,6 +931,7 @@ run-election-with-voter: poll-assets
 .PHONY: holder-platform-test
 holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-install
 	node tests/test_platform_device.ts
+	"$(LAKE)" exe test-webauthn-enrollment
 
 holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_session.ts
