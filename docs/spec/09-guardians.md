@@ -210,15 +210,11 @@ covers all three incoming shares for guardian 2 in the four-guardian example.
 The [test final check](../../SafeVote/Format2/RecipientFinal.lean) replays the
 public commitments and deliveries, checks the reviewed record digest, and
 matches the incoming statement IDs to the private batch. The supplied combined
-scalar must reproduce this guardian’s derived public key. The output is the
-unsigned statement. The test opener supplies public evaluations. HPKE decryption, private key
-custody and the handling of real complaints remain outside these checks.
+scalar must reproduce this guardian’s derived public key. The output is the unsigned statement. The batch fixtures use public evaluations.
 
-PENDING(share-transport): the pin is to a draft, and no implementation has yet
-reproduced vector A.6 through this specification's `info`. The clause closes
-when the draft is published as an RFC and a test vector of chapter 14 agrees
-with it; if the published bytes differ from version 05, a new token is
-registered.
+A separate [two-recipient rehearsal](../../clients/go/guardiantransport/README.md) holds fresh transport keys in different local processes. Lean verifies each signed commitment, direction, packet length and digest before supplying the opening request. The Go provider parses the ML-KEM-1024 key and P-384 point and opens the ciphertext. Lean checks the result against the sender’s signed polynomial. The same provider opens both Appendix A.6 and a fixed [§14 election-context vector](14-test-vectors.md#guardian-ceremonies) produced by the draft authors’ Rust implementation. All polynomial coefficients and evaluations in this exercise are synthetic. Live guardian devices, durable private-key custody and complaint handling remain outside it.
+
+PENDING(share-transport): compare these vectors with the eventual RFC. A change to the bytes requires a new token.
 
 ## 9.4 Offline custody
 

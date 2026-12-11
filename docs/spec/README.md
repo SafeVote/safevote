@@ -98,7 +98,7 @@ what would settle it, for a reader who has not followed the work.
 | `curve-suite` | [1](01-notation-suites.md) | suite decided; its tag and its text embedding are open |
 | `voter-credential` | [5](05-roll-credentials.md) | types and derivation fixed; a pinned implementation and a device test are open |
 | `comfort-thresholds` | [6](06-ballot.md) | bounds fixed; measurements on phones are open |
-| `share-transport` | [9](09-guardians.md) | fixed to a draft; waits for its RFC and a vector |
+| `share-transport` | [9](09-guardians.md) | draft vector checked; compare the eventual RFC |
 | `export-profile` | [10](10-tally.md) | open |
 | `amendable-fields` | [4](04-definition-policy.md) | mechanism fixed; the table of stages is open |
 
@@ -258,8 +258,7 @@ phones, in the encoding of `sv2`.
 
 **Known.** HPKE is RFC 9180. The hybrid KEM is defined in
 draft-ietf-hpke-pq-05, with a test vector; the IANA registry lists its
-identifier with a reference to version 04 of the draft. No implementation has
-yet reproduced the vector through this specification's `info`.
+identifier with a reference to version 04 of the draft. The [transport rehearsal](../../clients/go/guardiantransport/README.md) reproduces A.6 and opens a separate election-specific vector across two implementations.
 
 **What settles it.** The draft's publication as an RFC and a test vector of
 [chapter 14](14-test-vectors.md) that agrees with it. If a byte changed, a new

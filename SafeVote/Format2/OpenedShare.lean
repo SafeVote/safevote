@@ -55,6 +55,22 @@ def request (recipient : CeremonyCommit.Checked 1 d a j re) (senderIndex : UInt6
     (wrapped : Bytes) : Request :=
   ⟨recipient.body.transportPub.val, info (ElectionContext.definition d) senderIndex j, .empty, wrapped⟩
 
+/-- An external opener receives precisely the packet and key authenticated by the two rows. -/
+structure Prepared (recipient : CeremonyCommit.Checked 1 d a j re)
+    (share : CeremonyShare.Checked 1 d a i j e) (wrapped : Bytes) where
+  input : Request
+  exactInput : input = request recipient i wrapped
+  width : wrapped.size = 1665 + 32 + 16
+  digest : share.body.wrappedDigest.val = sha wrapped
+
+def prepare (recipient : CeremonyCommit.Checked 1 d a j re)
+    (share : CeremonyShare.Checked 1 d a i j e) (wrapped : Bytes) :
+    Check (Prepared recipient share wrapped) := do
+  if width : wrapped.size = 1665 + 32 + 16 then
+    if digest : share.body.wrappedDigest.val = sha wrapped then
+      return ⟨request recipient i wrapped, rfl, width, digest⟩
+  throw "ceremony.share"
+
 structure Checked (sender : CeremonyCommit.Checked 1 d a i se)
     (recipient : CeremonyCommit.Checked 1 d a j re) (share : CeremonyShare.Checked 1 d a i j e)
     (wrapped : Bytes) (opener : Opener) where
@@ -69,16 +85,13 @@ structure Checked (sender : CeremonyCommit.Checked 1 d a i se)
 def verify (sender : CeremonyCommit.Checked 1 d a i se)
     (recipient : CeremonyCommit.Checked 1 d a j re) (share : CeremonyShare.Checked 1 d a i j e)
     (wrapped : Bytes) (opener : Opener) : Check (Checked sender recipient share wrapped opener) := do
-  if width : wrapped.size = 1665 + 32 + 16 then
-    if digest : share.body.wrappedDigest.val = sha wrapped then
-      match supplied : opener (request recipient i wrapped) with
-      | none => throw "ceremony.share"
-      | some opened =>
-        if valid : validOpening sender.body.commitments j opened then
-          return ⟨width, digest, opened, supplied, valid⟩
-        else throw "ceremony.share"
+  let packet ← prepare recipient share wrapped
+  match supplied : opener packet.input with
+  | none => throw "ceremony.share"
+  | some opened =>
+    if valid : validOpening sender.body.commitments j opened then
+      return ⟨packet.width, packet.digest, opened, packet.exactInput ▸ supplied, valid⟩
     else throw "ceremony.share"
-  else throw "ceremony.share"
 
 variable {sender : CeremonyCommit.Checked 1 d a i se}
     {recipient : CeremonyCommit.Checked 1 d a j re} {share : CeremonyShare.Checked 1 d a i j e}

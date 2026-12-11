@@ -71,6 +71,7 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const guardianTransport = options.length === 1 && options[0] === "--guardian-transport";
 const privacyWorlds = options.length === 1 && options[0] === "--privacy-worlds";
 const pendingBranches = options.length === 1 && options[0] === "--pending-branches";
 const disputeBranches =
@@ -179,13 +180,14 @@ const multi =
 assert(
   options.length === 0 ||
     scanPolicy !== undefined ||
+    guardianTransport ||
     populated ||
     revisionRivals ||
     witnessedOpening ||
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -488,17 +490,51 @@ const guardians = [
   { i: 1n, keys: east, coeff: [3n, 1n] },
   { i: 2n, keys: west, coeff: [4n, 2n] },
 ];
+// The two public contexts go to the independent test holders. Only public
+// transport keys and wrapped packets come back to the signed-row generator.
+async function guardianPackets(): Promise<Buffer[]> {
+  const contexts = guardians.map(({ i }) =>
+    Buffer.concat([Buffer.from("sv2/share\0"), bytes([hd, i, 3n - i])]),
+  );
+  await emitFields(contexts);
+  const packets = readFileSync(0, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((s) => Buffer.from(s, "base64"));
+  assert.deepEqual(
+    packets.map((x) => x.length),
+    [1665, 1665, 1713, 1713, 1713],
+  );
+  return packets;
+}
+const transportPackets = guardianTransport ? await guardianPackets() : undefined;
 const commits = guardians.map(({ i, keys: k, coeff }) => {
   const cs = coeff.map(point);
-  const transport = Buffer.alloc(1665, 160 + Number(i));
+  const transport = transportPackets
+    ? item(transportPackets, Number(i) - 1)
+    : Buffer.alloc(1665, 160 + Number(i));
   const ws = [40n + i, 50n + i];
   const c = fromBigEndian(digest("guardian", hd, i, cs, transport, ws.map(point))) % Q;
   const responses = coeff.map((a, j) => scalar(item(ws, j) - a * c));
   return row("ceremony-commit", [i, cs, transport, [scalar(c), responses]], [i], k.row);
 });
-const shares = guardians.map(({ i, keys: k }) =>
-  row("ceremony-share", [i, 3n - i, sha256(Uint8Array.of(Number(i)))], [i, 3n - i], k.row),
-);
+const shares = guardians.map(({ i, keys: k }) => {
+  const wrapped = transportPackets
+    ? item(transportPackets, Number(i) + 1)
+    : Uint8Array.of(Number(i));
+  return row("ceremony-share", [i, 3n - i, sha256(wrapped)], [i, 3n - i], k.row);
+});
+if (transportPackets) {
+  const wrong = row(
+    "ceremony-share",
+    [1n, 2n, sha256(item(transportPackets, 4))],
+    [1n, 2n],
+    east.row,
+  );
+  const fields = [raw, pin, ...[...commits, ...shares, wrong].flatMap((r) => [r.entry, r.body])];
+  await emitFields(fields);
+  process.exit(0);
+}
 const ids = (rows: typeof commits) => rows.map((r) => r.id);
 const record = digest("guardian-record", hd, ids(commits), ids(shares));
 const finals = guardians.map(({ i, keys: k }) =>

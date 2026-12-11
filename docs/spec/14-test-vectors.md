@@ -57,8 +57,7 @@ opener. All three transcripts hash a 1,713-byte mock envelope for each directed 
 In the four-guardian case, guardian 2 checks deliveries from 1, 3 and 4.
 In the five-guardian case, all five recipients check their incoming deliveries
 using public test scalars and reproduce their final signing inputs.
-These checks cover the signed context and polynomial equations. Private
-transport and full registry coverage remain open. The [standalone roll proof
+The [HPKE transport rehearsal](../../clients/go/guardiantransport/README.md) also uses two separately held keys and real ciphertexts. With Appendix A.6's public test recipient and encapsulation, the draft authors’ Rust sender seals the 32-byte big-endian scalar 5 using the §9.3 context for guardian 1 to guardian 2 in `OpenedShare.lean` and empty AAD. Its ciphertext is `6371a30f65a68e44a196de63ae862b1cdfc16bdde026c86cc6ebce1812fedb5161237225a05ec8ff30a7b025c00988bd`. Go must recover exactly 5 and refuse a changed recipient index. The [upstream vector](https://github.com/hpkewg/hpke-pq/blob/6433c8fce0b8b749dfc86c1095081a88698ccfab/test-vectors.json) retains its own published info, AAD and plaintext. Full registry coverage remains open. The [standalone roll proof
 vectors](../../tests/RollEvidence.lean) separately reconstruct a seven-leaf tree
 from the middle unit’s three leaves and three border hashes. They also check
 the full range, an empty unit, and changed leaves, hash order and proof lengths.
