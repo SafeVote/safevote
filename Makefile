@@ -514,6 +514,7 @@ check: format-check lint typecheck
 	python3 -IB tests/test_native_arithmetic.py
 	python3 -IB tests/test_ios_draft_benchmark.py
 	python3 -IB tests/test_ios_draft_routing.py
+	python3 -IB tests/test_desktop_draft_routing.py
 	python3 -IB tests/test_wasm_link_map.py
 	python3 -IB tests/test_hacl_extraction.py
 	python3 -IB tests/test_draft_routing.py

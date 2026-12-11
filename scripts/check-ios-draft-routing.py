@@ -71,6 +71,11 @@ def check(binary, listing, full):
             not re.search(r"(?m)^MH_MAGIC_64 +ARM64 +\w+ +\S+ +EXECUTE ", listing) or
             not re.search(r"(?m)^ +platform iossimulator$", listing)):
         raise ValueError("Expected an arm64 iOS simulator executable")
+    check_routes(binary, listing, routes(full), full)
+
+
+def check_routes(binary, listing, expected, full, *, stubs=None, forbidden=()):
+    """Match every direct site to the designated entries in one arm64 image."""
     sections = re.findall(r"sectname __text\s+segname __TEXT\s+addr (0x\w+)\s+"
                           r"size (0x\w+)\s+offset (\d+)", listing)
     if len(sections) != 1:
@@ -79,11 +84,12 @@ def check(binary, listing, full):
     if not size or (base | size | offset) % 4 or offset + size > len(binary):
         raise ValueError("Invalid text section extent")
 
-    expected = routes(full)
     targets = {name for row in expected.values() for name in row}
     required = targets.union(expected)
-    labels = {}
-    found = set()
+    labels = {addr - base: name for addr, name in (stubs or {}).items()}
+    if any(0 <= pos < size or pos % 4 for pos in labels):
+        raise ValueError("Invalid stub address")
+    found = set(labels.values())
     for addr, name in re.findall(r"(?m)^([0-9a-f]+) +[^\n]*?F __TEXT,__text (?:\.hidden )?(\S+)$",
                                  listing):
         if name == "__mh_execute_header":  # Mach header, before the first instruction
@@ -111,6 +117,8 @@ def check(binary, listing, full):
         if word & 0x7c000000 == 0x14000000:  # B and BL use signed imm26 in words
             delta = ((word & 0x3ffffff) ^ 0x2000000) - 0x2000000
             target = labels.get(pc + 4 * delta)
+            if owner in expected and target in forbidden:
+                raise ValueError(f"Unexpected fallback in {owner}: {target}")
             if target in targets:
                 actual[owner].append(target)
         elif owner in expected and word & 0xfffffc1f in (0xd61f0000, 0xd63f0000):

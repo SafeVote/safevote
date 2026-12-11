@@ -439,6 +439,20 @@ The ordinary library and runtime kept their previous hashes. This checks
 the desktop integration. Phone latency, memory use, native scratch
 cleanup and the timing of the complete private path remain open.
 
+On macOS arm64 inspect the linked, unstripped library with
+
+```sh
+python3 -IB scripts/check-desktop-draft-routing.py build/native-hacl/libsafevote.dylib
+```
+
+The [check](../scripts/check-desktop-draft-routing.py) follows direct
+calls and tail branches into the private power and product wrappers. It
+also identifies the ordinary power import stub used for public work.
+The candidate above passed. The default library failed because it lacks
+the private HACL* routines. [Portable tests](../tests/test_desktop_draft_routing.py)
+exercise the instruction checks without Xcode. They cannot establish
+runtime binding, timing or memory erasure.
+
 ### Native drafts with fixed-width scalar operations
 
 The [mixed build](../wasm/test-native-hacl.py) keeps ordinary Lean and GMP
