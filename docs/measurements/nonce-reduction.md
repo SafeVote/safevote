@@ -8,19 +8,32 @@ remains an open question.
 
 ## Checking the linked draft
 
-The [build check](../../wasm/check-draft-routing.py) now compares 38
-functions in the stripped draft with the expected direct calls. Rebuilding
-on 11 December 2026 with the check enabled produced the same SHA-256,
+The [build check](../../wasm/check-draft-routing.py) matches 10,423 function
+bodies to their ranges in the stripped draft’s link map and checks direct
+calls in 39 of them. Two local links on 11 December 2026 produced the same
+3,954,705 bytes, SHA-256
+`fa4381c6f9c87e82f03a19f73da6cab85c3d0b32bc63343cbd19737052644da5`.
+
+On this build `proveFixed` (1455) calls the first scan (1570), emits the
+commitments (1452) and calls the same scan again. Each branch encoder
+(1451) calls the fused product (9778) twice. Its two `power_words` calls
+(9774) each clear the HACL* scratch frame after exponentiation. The product
+also calls the same [stack clear](../../wasm/hacl-scratch.h) (9776) after
+multiplication and after reduction.
+
+The previous draft at `c72b5ac` had SHA-256
 `c815a9cc158f66c841f9301b71f513eaa4fa7ff9e74777230151e1ba71e90cdf`.
-It matched 10,422 function bodies to their ranges in the link map.
-A test copy with one ciphertext power routed to ordinary arithmetic
-still passed Wasm validation and retained both wrappers. The new check
-rejected it. Another valid copy changed a direct call to an indirect
-one in the word conversion helper. Extending the check to 18 generated
-Lean functions, seven adapter functions and 13 HACL* helpers caught it.
-The check ends at the Lean runtime and C library boundaries.
-[Rebuild with the map](../../wasm/README.md#build) to repeat
-the inspection.
+We compared the routing checker's decoded instructions for its 38 checked
+bodies with their counterparts above. With call indices resolved to names
+and the three new clear sites removed, all 38 instruction lists matched.
+The new helper adds one body. The check ends at the Lean runtime and C
+library boundaries. [Rebuild with the map](../../wasm/README.md#build)
+to repeat the routing check.
+
+Earlier controls retained both wrappers but redirected one ciphertext
+power to ordinary arithmetic or replaced a direct call in the word
+conversion helper with an indirect one. Both copies were valid Wasm.
+The routing check rejected both.
 
 The [Lean scalar proof](../assurance.md#fixed-width-integer-scalars) covers
 every 256-bit multiplier below the group order. A separate [compiled
@@ -58,12 +71,13 @@ individual factor, including `g^mark`, is converted to a Lean natural number.
 
 ## Repeat the inspection
 
-Run from the repository root with generated C and the installed draft.
+Run from the repository root with generated C and the draft with stack clearing.
 These commands used Homebrew LLVM 23.1.4 on macOS 27.2.1 arm64. They
 locate the two scans and their shared commitment loop by direct calls,
 without fixed addresses. The search uses this compiler's equality pattern
-and the product wrapper's 3,072-byte frame. If a pattern changes or becomes
-ambiguous, check the next build's link map before drawing conclusions.
+and the product wrapper's 3,072-byte frame and scratch clears. If a pattern
+changes or becomes ambiguous, check the next build's link map before
+drawing conclusions.
 
 ```sh
 D=/opt/homebrew/opt/llvm/bin/llvm-objdump
@@ -93,14 +107,17 @@ loop, = callers(pair)
 scan, = callers(loop)
 prove, = callers(scan, 2)
 product, = [i for i, s in body.items() if re.search(r"i32\.const\s+3072\b", s)
-            and callers(i, 2) and len(calls[i]) >= 5 and calls[i][-5] == calls[i][-4]]
+            and callers(i, 2) and len(calls[i]) >= 7 and calls[i][-7] == calls[i][-6]
+            and calls[i][-4] == calls[i][-2]]
+power, _, multiply, clear, reduce, _, result = calls[product][-7:]
+assert calls[power][-1] == clear and "memory.fill" in body[clear]
 encode, = callers(product, 2)
 emit, = callers(encode)
 assert callers(emit) == [prove]
 assert [f for f in calls[prove] if f in (scan, emit)] == [scan, emit, scan]
-for i in [prove, scan, loop, pair, eq, *calls[eq], emit, encode, product, calls[product][-5]]:
+for i in [prove, scan, loop, pair, eq, *calls[eq], emit, encode, product, power, clear]:
     print(i, body[i].split()[0], calls[i])
-print(body[eq], body[calls[product][-5]])
+print(body[eq], body[power], body[clear])
 PY
 ```
 

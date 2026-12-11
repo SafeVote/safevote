@@ -35,18 +35,18 @@ The predicate accepts the same alphabet. The observed Wasm checks digits,
 letters, the adjacent dash and dot, underscore and colon without exiting
 early on a character class.
 
-The 11 December 2026 HACL* draft was 3,954,602 bytes, SHA-256
-`c815a9cc158f66c841f9301b71f513eaa4fa7ff9e74777230151e1ba71e90cdf`.
+The 11 December 2026 HACL* draft was 3,954,705 bytes, SHA-256
+`fa4381c6f9c87e82f03a19f73da6cab85c3d0b32bc63343cbd19737052644da5`.
 All indices and hexadecimal instruction offsets below are specific to it.
 
 | Step | Observation |
 | --- | --- |
-| JSON envelope | The loop in 1282 calls `tokenClass` (418) at `df591`. The 34 instructions from `330a9` to `330e1` include two equalities, three unsigned range checks and four ORs. LLVM combined both letter ranges by masking with 223. |
-| Typed validation | `isToken` (420) passes the closure at `801f34` to `allBytes` (417) at `331d0`. Its table entry 207 points to `tokenClass___boxed` (419). The 47 instructions from `330e4` to `33134` include the same five checks and five Wasm `select` operations (opcode `1b`). Both classifiers have no branch, call, lookup table or early return. The outer validator still checks lengths and stops on invalid bytes. |
-| Prepare one key | `prepare` (924) obtains the UTF-8 bytes at `74e0a`. The shared zero template takes the copy path (199 at `74e33`). The length is stored at `74e40`, then `copySlice` (203 at `74e55`) writes the name starting at byte 1. Preparation still branches on reference counts and copies a variable number of bytes. |
-| Build the marks once | `align` (1259) calls 1255 at `d740d` to prepare selected names and 1257 at `d7419` to build the row. It sums that row with 7166 at `d745d` and checks the count before recursing at `d758e`. |
-| Visit every pair | In 1257 the outer loop at `d6b0d` visits canonical options. It calls `prepare` (924) at `d6c0c`. The inner loop at `d6c18` tests the list tag, calls `equal` (925) at `d6c4d`, ORs the result at `d6c55` and advances to the tail. The branch at `d6c5c` is unconditional. |
-| Compare both keys | In 925 the first two loads are at `74e91` and `74e96`, the last two at `75190` and `75195`. All 390 instructions match the expected sequence. They include 130 local reads, 130 single-byte loads at offsets 80 through 16 on both keys, 65 equalities, 64 ANDs and the final `end` at `7519a`. |
+| JSON envelope | The loop in 1282 calls `tokenClass` (418) at `df592`. The 34 instructions from `330aa` to `330e2` include two equalities, three unsigned range checks and four ORs. LLVM combined both letter ranges by masking with 223. |
+| Typed validation | `isToken` (420) passes the closure at `801f34` to `allBytes` (417) at `331d1`. Its table entry 207 points to `tokenClass___boxed` (419). The 47 instructions from `330e5` to `33135` include the same five checks and five Wasm `select` operations (opcode `1b`). Both classifiers have no branch, call, lookup table or early return. The outer validator still checks lengths and stops on invalid bytes. |
+| Prepare one key | `prepare` (924) obtains the UTF-8 bytes at `74e0b`. The shared zero template takes the copy path (199 at `74e34`). The length is stored at `74e41`, then `copySlice` (203 at `74e56`) writes the name starting at byte 1. Preparation still branches on reference counts and copies a variable number of bytes. |
+| Build the marks once | `align` (1259) calls 1255 at `d740e` to prepare selected names and 1257 at `d741a` to build the row. It sums that row with 7166 at `d745e` and checks the count before recursing at `d758f`. |
+| Visit every pair | In 1257 the outer loop at `d6b0e` visits canonical options. It calls `prepare` (924) at `d6c0d`. The inner loop at `d6c19` tests the list tag, calls `equal` (925) at `d6c4e`, ORs the result at `d6c56` and advances to the tail. The branch at `d6c5d` is unconditional. |
+| Compare both keys | In 925 the first two loads are at `74e92` and `74e97`, the last two at `75191` and `75196`. All 390 instructions match the expected sequence. They include 130 local reads, 130 single-byte loads at offsets 80 through 16 on both keys, 65 equalities, 64 ANDs and the final `end` at `7519b`. |
 
 This observation covers the emitted Wasm instructions. It gives no
 device timing guarantee. Decoding, validation of malformed input, copying,
@@ -58,7 +58,7 @@ The [native benchmark](../benchmark.md#how-much-does-the-identifier-alphabet-mat
 ### Repeat the inspection
 
 Run `python3 wasm/build.py --draft --keep-link-map` with the pinned build
-inputs. The map starts CODE at `57d2`, five bytes before its payload.
+inputs. The map starts CODE at `57d3`, five bytes before its payload.
 This digest-specific check uses Python 3 and Homebrew LLVM 23.1.4. That
 disassembler prints the untyped `select` opcode as `f32.select`.
 Recheck the addresses and instructions if the digest changes.
@@ -70,7 +70,7 @@ wasm = pathlib.Path("build/wasm/draft.wasm")
 raw = wasm.read_bytes()
 digest = hashlib.sha256(raw).hexdigest()
 print(digest, len(raw))
-assert digest == "c815a9cc158f66c841f9301b71f513eaa4fa7ff9e74777230151e1ba71e90cdf"
+assert digest == "fa4381c6f9c87e82f03a19f73da6cab85c3d0b32bc63343cbd19737052644da5"
 table = pathlib.Path(f"build/wasm-maps/draft.wasm.{digest}.map").read_text().splitlines()
 tool = "/opt/homebrew/opt/llvm/bin/llvm-objdump"
 def body(name):
@@ -94,16 +94,16 @@ for name, length, selects in [("Cbor_tokenClass", 34, 0), ("Cbor_tokenClass___bo
     assert sum(raw[pc] == 0x1b for pc, _ in instructions) == selects
     assert all(raw[pc] == 0x1b or op.split()[0] in allowed for pc, op in instructions)
     print(name, length, "instructions, no branches")
-assert (0xdf591, "call 418") in body("DraftSelection_envelope_spec__0")
-assert (0x331d0, "call 417") in body("Cbor_isToken")
-# The first data segment starts at 0x38e835 in the file and 0x800000 in memory.
+assert (0xdf592, "call 418") in body("DraftSelection_envelope_spec__0")
+assert (0x331d1, "call 417") in body("Cbor_isToken")
+# The first data segment starts at 0x38e89c in the file and 0x800000 in memory.
 # The closure starts at 0x801f34. Its function-table slot is at byte 8.
-assert (0x331bc, "i32.const 8396596") in body("Cbor_isToken")
-slot = 0x38e835 + (0x801f34 - 0x800000) + 8
+assert (0x331bd, "i32.const 8396596") in body("Cbor_isToken")
+slot = 0x38e89c + (0x801f34 - 0x800000) + 8
 assert int.from_bytes(raw[slot:slot+4], "little") == 207
 # One active element segment starting at table index 1, 4,965 ULEB128 entries.
-assert raw[0x3107:0x310e] == bytes.fromhex("01 00 41 01 0b e5 26")
-p = 0x310e
+assert raw[0x3108:0x310f] == bytes.fromhex("01 00 41 01 0b e5 26")
+p = 0x310f
 for i in range(1, 208):
     n = shift = 0
     while True:
@@ -114,14 +114,15 @@ for i in range(1, 208):
         shift += 7
 assert n == 419
 prepare = dict(body("ChoiceName_prepare"))
-assert prepare[0x74e0a] == "call 176" and prepare[0x74e33] == "call 199"
-assert prepare[0x74e40] == "i32.store8 16" and prepare[0x74e55] == "call 203"
+assert prepare[0x74e0b] == "call 176" and prepare[0x74e34] == "call 199"
+assert prepare[0x74e41] == "i32.store8 16" and prepare[0x74e56] == "call 203"
 align = dict(body("DraftChoices_align___redArg"))
-assert [align[pc] for pc in (0xd740d, 0xd7419, 0xd745d, 0xd758e)] == [
+assert [align[pc] for pc in (0xd740e, 0xd741a, 0xd745e, 0xd758f)] == [
     "call 1255", "call 1257", "call 7166", "call 1259"]
 columns = dict(body("DraftChoices_columns_spec__1"))
-assert columns[0xd6c0c] == "call 924" and columns[0xd6c4d] == "call 925"
-assert columns[0xd6c55] == "i32.or" and columns[0xd6c5c].split()[:2] == ["br", "1"]
+assert all(columns[pc].split()[0] == "loop" for pc in (0xd6b0e, 0xd6c19))
+assert columns[0xd6c0d] == "call 924" and columns[0xd6c4e] == "call 925"
+assert columns[0xd6c56] == "i32.or" and columns[0xd6c5d].split()[:2] == ["br", "1"]
 expected = []
 for i in range(80, 15, -1):
     expected += ["local.get 1", f"i32.load8_u {i}", "local.get 0", f"i32.load8_u {i}", "i32.eq"]
