@@ -44,8 +44,8 @@ export function approvalCheck(
       pin: Uint8Array,
       code: Uint8Array,
       packet: Uint8Array,
-    ): Promise<Uint8Array>;
-    close(): void;
+    ): Uint8Array | Promise<Uint8Array>;
+    close?(): void;
   }>,
 ): BallotClient["verifyObserverApproval"] {
   return async (input, fingerprint, file) => {
@@ -62,7 +62,7 @@ export function approvalCheck(
       const reply = await core.verifyObserverApproval("test", pin, code, packet);
       return approvalReport(reply, fingerprint);
     } finally {
-      core.close();
+      core.close?.();
     }
   };
 }

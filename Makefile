@@ -378,7 +378,7 @@ hosted-format2-browser-test: hosted-voter-browser-test hosted-postgres-browser-t
 hosted-voter-browser-test hosted-postgres-browser-test: organizer-session-test voter-session-test poll-cli review-web voter-web receipt dev-web hosted-install browser-install
 
 # The same local voter journeys also run in each engine selected by engines-test.
-HOSTED_VOTER_JOURNEYS := test_voter_retry test_concurrent_cast
+HOSTED_VOTER_JOURNEYS := test_voter_retry test_concurrent_cast test_voter_office_check
 hosted-voter-browser-test:
 	for journey in $(HOSTED_VOTER_JOURNEYS); do SV_A11Y=1 node tests/$$journey.ts || exit 1; done
 
@@ -653,6 +653,7 @@ format2-operator-test: poll-cli
 	node tests/test_observer_native.ts
 	node tests/test_observer_approval.ts
 	node tests/test_observer_recency.ts
+	node tests/test_receipt_sources.ts
 	node tests/test_signing_inputs.ts
 	node tests/test_device_signing_input.ts
 	node tests/test_signing.ts
@@ -912,6 +913,7 @@ holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_fork.ts
 	node tests/test_holder_draft.ts
 	node tests/test_holder_refresh.ts
+	node tests/test_connected_signing.ts
 
 poll-test: poll-assets browser-install holder-test
 	node tests/test_file_signer.ts

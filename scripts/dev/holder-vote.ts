@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, open, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { TestDevice } from "../../remote/format2/device.ts";
-import { readObserver, observerLimit } from "../../ui/format2-voter/observer.ts";
+import { connectedSigning } from "../../ui/format2-voter/signing-freshness.ts";
+import { readObserver, observerLimit, approvalLimit } from "../../ui/format2-voter/observer.ts";
 import { voterSession, type HolderPorts, type State } from "../../ui/format2-voter/session.ts";
 import { privateFolder, readRequestFile } from "./file-signer.ts";
 import { holderDraft } from "./holder-draft.ts";
@@ -18,6 +19,7 @@ interface Options {
   device: Pick<TestDevice, "sign"> | undefined;
   // Retained keys already have a retry slot, including on first use.
   existingSlot?: boolean;
+  connected?: boolean;
   file: File;
   expected: string;
   folder: string;
@@ -94,6 +96,38 @@ export async function runHolderVote(options: Options): Promise<void> {
   const draft = device ? holderDraft(await moduleBytes("draft"), signal) : undefined;
   const ports: HolderPorts = {
     ...service,
+    ...(options.connected && {
+      signingPolicy: () =>
+        connectedSigning(
+          {
+            nowSeconds: () => Math.floor(Date.now() / 1000),
+            async currentApproval() {
+              show(
+                "Confirm the current approval with the election office and its independent reviewer. Stop if either copy is unavailable, withdrawn or disputed.",
+              );
+              if (
+                (await prompt(
+                  "Type synchronized if you independently confirmed this device clock",
+                )) !== "synchronized"
+              )
+                throw Error("signing-freshness");
+              return prompt("Current office-confirmed approval SHA-256");
+            },
+            async files() {
+              const approval = await readRequestFile(
+                await prompt("Signed office approval file"),
+                approvalLimit,
+              );
+              const observer = await readRequestFile(
+                await prompt("Independent observer history (.svj)"),
+                observerLimit,
+              );
+              return { approval, observer };
+            },
+          },
+          verifier,
+        ),
+    }),
     observer: readObserver,
     nowSeconds: () => Math.floor(Date.now() / 1000),
     history: async (copy) => new Uint8Array(await copy.arrayBuffer()),
@@ -197,6 +231,10 @@ export async function runHolderVote(options: Options): Promise<void> {
         case "review":
         case "sign":
         case "start":
+          if (state.signingFreshness === "stopped")
+            show(
+              "Signing stopped. Check the current office approval, observer history and trusted clock before starting again.",
+            );
           if (state.emptyRecovery) throw new EmptyRecoveryError();
           throw Error("holder-unavailable");
       }

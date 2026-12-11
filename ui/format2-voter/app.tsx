@@ -3,6 +3,8 @@ import { render } from "solid-js/web";
 import { createBallotClient } from "../../scripts/dev/ballot.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
+import { connectedSigning } from "./signing-freshness.ts";
+import { officeChecks, type OfficeCheck } from "./office-check.ts";
 import { readNotice, readObserver } from "./observer.ts";
 import { browserApprovals } from "./approval-storage.ts";
 import { readAssignment } from "./assignment.ts";
@@ -22,6 +24,9 @@ const client = createBallotClient({
   publicCore: decode(SV_PUBLIC_CORE, 16 * 1024 * 1024),
   publicThread: SV_PUBLIC_THREAD,
 });
+const [connected, setConnected] = createSignal(false);
+const [prompt, setPrompt] = createSignal<OfficeCheck>();
+const office = officeChecks(setPrompt);
 const [state, setState] = createSignal<State>();
 // Keep the URL only while the browser picks up the local file.
 function download(request: Uint8Array, name: string) {
@@ -43,6 +48,7 @@ function download(request: Uint8Array, name: string) {
 const { admission, disputedHistory, ...session } = voterSession(
   {
     client,
+    signingPolicy: () => (connected() ? connectedSigning(office.start(), client) : undefined),
     async present(input, nextEvidence) {
       const reply = nextEvidence
         ? await refreshDraft(draft, SV_DRAFT_THREAD, { ...input, nextEvidence })
@@ -94,6 +100,7 @@ const actions: VoterActions = {
   reset() {
     clearDownload?.();
     clearDownload = undefined;
+    office.reset();
     session.reset();
   },
 };
@@ -116,6 +123,7 @@ render(() => {
     <Voter
       messages={messages()}
       selectLanguage={(locale) => setMessages(translate(locale))}
+      office={{ enabled: connected(), select: setConnected, prompt: prompt() }}
       state={current()}
       actions={actions}
     />

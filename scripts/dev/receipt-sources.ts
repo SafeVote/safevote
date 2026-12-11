@@ -1,0 +1,198 @@
+// The native verifier authenticates each signed input and compares exact log entries.
+import { fileURLToPath } from "node:url";
+import {
+  verifyAdmissions,
+  verifyDisposition,
+  verifyObserverApproval,
+  assessObserverHistory,
+  verifyObserverHistory,
+} from "../../clients/typescript/safevote.ts";
+import { approvalReport, observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
+import { digest, object } from "../../clients/typescript/admission-response.ts";
+import { verifyAdmissionPrefix, type Pins } from "../../remote/format2/recording.ts";
+import { observerInput, checkObserverLabels } from "../../ui/format2-voter/observer.ts";
+import {
+  observerMaxAge,
+  observerFutureSkew,
+  trustedObserverClock,
+} from "../../ui/format2-voter/signing-freshness.ts";
+import { savedReceipt, receiptRow, type SavedReceipt } from "../../ui/receipt/saved.ts";
+import { createSession } from "../../ui/receipt/session.ts";
+import { tallyLimit } from "../../clients/typescript/tally-response.ts";
+
+const executable = fileURLToPath(new URL("../../.lake/build/bin/safevote", import.meta.url));
+type Source = { fingerprint: string; approval: Buffer; bundle: Buffer };
+type Currency = "within-window" | "outside-window" | "unknown";
+type Inclusion = "present" | "missing" | "mismatch" | "unknown";
+interface Observation {
+  time: Currency;
+  receipt: Inclusion;
+}
+export interface ReceiptSources {
+  timeCheckedAt: number | null;
+  first: Observation;
+  second: Observation;
+  checkpoints: "agreement" | "first-extends" | "second-extends" | "conflict" | "unavailable";
+  finalRecord: "counted" | "excluded" | "missing" | "mismatch" | "unavailable";
+}
+interface Authenticated {
+  key: string;
+  identity: string;
+  source: string;
+  history: Buffer;
+  size: number;
+  packet: Uint8Array;
+  receipt: Inclusion;
+}
+async function authenticate(
+  pins: Pins,
+  input: Source | null,
+  saved: SavedReceipt | undefined,
+): Promise<Authenticated | undefined> {
+  if (!input || !digest(input.fingerprint)) return undefined;
+  const pin = Buffer.from(pins.definition, "hex");
+  const code = Buffer.from(pins.election, "hex");
+  const approval = Buffer.concat([Buffer.from(input.fingerprint, "hex"), input.approval]);
+  const reply = await verifyObserverApproval(executable, "test", pin, code, approval);
+  const { expected } = approvalReport(reply, input.fingerprint);
+  // This exact canonical handout was authenticated. Detect a reused physical key
+  // even when two notices give it different identities, source names and codes.
+  const notice: unknown = JSON.parse(approval.subarray(32).toString("utf8"));
+  if (!object(notice) || typeof notice["observerKey"] !== "string") return undefined;
+  const { packet, history } = await observerInput(expected.observerCode, async () => input.bundle);
+  const proof = await verifyObserverHistory(executable, "test", pin, code, packet);
+  if (Buffer.from(proof).toString() !== '{"check":"authenticated"}') return undefined;
+  checkObserverLabels(packet, expected);
+  const checked: unknown = JSON.parse(
+    Buffer.from(verifyAdmissions(executable, "test", pin, code, history)).toString(),
+  );
+  if (!object(checked) || !Array.isArray(checked["ballots"]) || typeof checked["size"] !== "number")
+    return undefined;
+  const row = saved && receiptRow(checked["ballots"], saved);
+  return {
+    ...expected,
+    key: notice["observerKey"],
+    history: Buffer.from(history),
+    size: checked["size"],
+    packet,
+    receipt: !row ? "unknown" : typeof row === "string" ? row : "present",
+  };
+}
+
+async function relation(
+  pins: Pins,
+  first: Authenticated | undefined,
+  second: Authenticated | undefined,
+): Promise<ReceiptSources["checkpoints"]> {
+  if (
+    !first ||
+    !second ||
+    first.key === second.key ||
+    first.identity === second.identity ||
+    first.source === second.source
+  )
+    return "unavailable";
+  const backwards = first.size > second.size;
+  try {
+    await verifyAdmissionPrefix(
+      pins,
+      backwards ? second.history : first.history,
+      backwards ? first.history : second.history,
+    );
+    if (first.size === second.size) return "agreement";
+    return backwards ? "first-extends" : "second-extends";
+  } catch (error) {
+    return error instanceof Error && error.message === "log.consistency"
+      ? "conflict"
+      : "unavailable";
+  }
+}
+
+async function count(
+  pins: Pins,
+  receipt: Buffer | null,
+  record: Buffer | null,
+): Promise<ReceiptSources["finalRecord"]> {
+  if (!receipt || !record) return "unavailable";
+  const session = createSession({
+    read: async (file) => (file.id === "receipt" ? receipt : record),
+    verify: async (pin, code, bytes) => verifyDisposition(executable, "test", pin, code, bytes),
+  });
+  await session.send({ type: "pin", value: pins.definition });
+  await session.send({ type: "code", value: pins.election });
+  for (const [type, bytes] of [
+    ["receipt", receipt],
+    ["record", record],
+  ] as const)
+    await session.send({ type, file: { id: type, name: "", size: bytes.length } });
+  const { status } = await session.send({ type: "check" });
+  if (
+    status === "counted" ||
+    status === "excluded" ||
+    status === "missing" ||
+    status === "mismatch"
+  )
+    return status;
+  return "unavailable";
+}
+
+export async function checkReceiptSources(
+  pins: Pins,
+  receipt: Buffer | null,
+  first: Source | null,
+  second: Source | null,
+  final: Buffer | null,
+  readClock?: () => number,
+): Promise<ReceiptSources> {
+  if (!digest(pins.definition) || !digest(pins.election)) throw Error("invalid-pin");
+  const saved = receipt && receipt.length <= 4096 ? savedReceipt(receipt) : undefined;
+  const ticket = saved?.pin === pins.definition && saved.code === pins.election ? saved : undefined;
+  const clock = readClock && trustedObserverClock(readClock);
+  const sample = () => {
+    try {
+      return clock?.();
+    } catch {
+      return undefined;
+    }
+  };
+  const start = sample();
+  const a = await authenticate(pins, first, ticket).catch(() => undefined);
+  const b = await authenticate(pins, second, ticket).catch(() => undefined);
+  const checkpoints = await relation(pins, a, b);
+  const finalRecord = await count(
+    pins,
+    receipt,
+    final && final.length <= tallyLimit ? final : null,
+  );
+  // Date the checks together, after the potentially long replays. Discard
+  // both time verdicts if the trusted clock regresses while verifying them.
+  const now = sample();
+  async function time(source: Authenticated | undefined): Promise<Currency> {
+    if (!source || now === undefined || start === undefined) return "unknown";
+    try {
+      const response = await assessObserverHistory(
+        executable,
+        "test",
+        Buffer.from(pins.definition, "hex"),
+        Buffer.from(pins.election, "hex"),
+        observerRecencyPacket(now, observerMaxAge, observerFutureSkew, source.packet),
+      );
+      const verdict = Buffer.from(response).toString();
+      if (verdict === '{"check":"recent"}') return "within-window";
+      if (verdict === '{"check":"outside-window"}') return "outside-window";
+    } catch {
+      /* Still report what the authenticated history contained. */
+    }
+    return "unknown";
+  }
+  const at = await time(a);
+  const bt = await time(b);
+  const trusted = sample() !== undefined;
+  return {
+    timeCheckedAt: trusted && (at !== "unknown" || bt !== "unknown") ? (now ?? null) : null,
+    first: { time: trusted ? at : "unknown", receipt: a?.receipt ?? "unknown" },
+    second: { time: trusted ? bt : "unknown", receipt: b?.receipt ?? "unknown" },
+    checkpoints,
+    finalRecord,
+  };
+}

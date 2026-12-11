@@ -43,3 +43,40 @@ The [browser](host.tsx) runs Lean locally and accepts Format 2 SVT1 records up t
 Run `make receipt` from the repository root. Open `build/web/remote/offline.html` directly or copy that one file to another computer. Use a trusted copy. Anyone who replaces the whole page can also replace its built-in script checks.
 
 Run `make receipt-test` for the session tests and both browser engines. Use `SV_A11Y=1 make receipt-test` to include accessibility checks. Keep the private draft module, test generator, server and TypeScript protocol implementations out of this build.
+
+## Compare two witnessed voting histories in a terminal
+
+For a Format 2 test election, obtain the definition pin and election code independently.
+Get a current office approval fingerprint for each observer from the office and its
+independent reviewer. Collect the corresponding approval files and SVJ1 histories
+from two separately operated sources. A fingerprint taken from the downloaded files
+cannot establish which observer is currently authorized.
+
+After `make build`, run this offline on the computer holding your receipt:
+
+```sh
+node scripts/check-receipt-sources.ts PIN CODE receipt.json \
+  FIRST_FINGERPRINT first-approval.json first.svj \
+  SECOND_FINGERPRINT second-approval.json second.svj final.svt
+```
+
+`checkpoints` reports agreement, which copy extends the other, a conflict between
+authenticated entries, or an unavailable comparison. Each source reports whether
+your tracker and revision are present in its voting history. A tracker can appear on
+both sides of a conflict. A missing or invalid copy leaves the result for the other
+source available. The checker requires distinct observer identities, source labels
+and keys. Independent custody and current approvals must be confirmed separately.
+
+Supply `--trusted-clock` before the election pins only after synchronizing this
+computer's clock with the rehearsal time source. Each observer's collection and
+witness quorum must be within 300 seconds before or 30 seconds after the sampled
+UTC second (`timeCheckedAt`). Without clock confirmation, or after an observed clock rollback during the
+check, the time status is unknown. A stale signed copy can still establish
+inclusion. A newer unseen history is always possible.
+
+The optional final SVT1 file supplies a separate count decision for that particular
+record. Agreement on two pre-close histories alone cannot decide which ballot
+counted or link a separately supplied final record to either history. Use the
+[admission dispute check](../../docs/disputes.md) with the saved position to check
+that link. The command prints statuses and the time used, with exit code 1 for conflicting
+or unavailable checkpoints.

@@ -1,6 +1,23 @@
 import type { en } from "../en/voter.ts";
 
 export const es: Readonly<Record<keyof typeof en, string>> = {
+  officeEnable: "Comprobar pruebas independientes antes de firmar",
+  officeEnableHelp:
+    "Para este simulacro, necesitas comunicarte con la oficina electoral y con su revisor independiente por un canal aparte y autenticado.",
+  officeTitle: "Confirma la aprobación vigente del observador",
+  officeHelp:
+    "Pide ahora a la oficina y a su revisor que confirmen la huella vigente para esta elección. Escríbela aquí y elige los archivos recibidos por separado. Si discrepan, no pueden confirmarla o han retirado la aprobación, detente.",
+  officeFingerprint: "Huella de aprobación vigente (64 caracteres hexadecimales en minúscula)",
+  officeHandout: "Aprobación firmada por la oficina (.json)",
+  officeHistory: "Punto de control del observador independiente (.svj)",
+  officeTime:
+    "La persona que dirige el simulacro confirma que el reloj de este dispositivo está sincronizado.",
+  officeCheck: "Comprobar estas pruebas",
+  officeStop: "Detener: aprobación retirada o no disponible",
+  officeRenew:
+    "El historial verificado o la aprobación ha cambiado. Revisa de nuevo la papeleta antes de firmar.",
+  officeStopped:
+    "La firma está en pausa. Antes de empezar de nuevo, obtén la aprobación vigente y un punto de control por el canal independiente y comprueba el reloj.",
   language: "Idioma",
   languageName: "Español",
   pageTitle: "SafeVote · Votación de prueba",

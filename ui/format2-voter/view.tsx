@@ -17,6 +17,8 @@ import { Input } from "../components/input.tsx";
 import { Masthead } from "../components/masthead.tsx";
 import { LanguageSwitch } from "../components/language-switch.tsx";
 import { voterCatalogues, type VoterMessages } from "../i18n/voter.ts";
+import { OfficeCheckDialog } from "./office-check-view.tsx";
+import type { OfficeCheck } from "./office-check.ts";
 import type { Actions, State } from "./session.ts";
 
 export type VoterActions = Omit<Actions, "admission" | "disputedHistory"> & {
@@ -457,6 +459,11 @@ function AdmissionDownload(
 export function Voter(
   props: Localized & {
     selectLanguage: (locale: string) => void;
+    office?: {
+      enabled: boolean;
+      select: (value: boolean) => void;
+      prompt: OfficeCheck | undefined;
+    };
     state: State;
     actions: VoterActions;
   },
@@ -481,7 +488,7 @@ export function Voter(
             page?.querySelector<HTMLElement>('#compare-history[aria-invalid="true"]') ??
             page?.querySelector<HTMLElement>("#comparison-result") ??
             page?.querySelector("h1");
-          target?.focus();
+          if (!page?.querySelector("dialog[open]")) target?.focus();
         });
       },
       { defer: true },
@@ -513,9 +520,28 @@ export function Voter(
           </p>
         </Show>
         <h1 tabIndex={-1}>{t(`phase.${phase()}` as const)}</h1>
+        <Show keyed when={props.office?.prompt}>
+          {(check) => <OfficeCheckDialog messages={props.messages} check={check} />}
+        </Show>
         <Panel class="voter-card">
           <Switch>
             <Match keyed when={props.state.phase === "start" && props.state}>
+              <Show when={props.office}>
+                {(host) => (
+                  <div class="voter-file">
+                    <label>
+                      <input
+                        id="enable-office"
+                        type="checkbox"
+                        checked={host().enabled}
+                        onChange={(event) => host().select(event.currentTarget.checked)}
+                      />{" "}
+                      {t("officeEnable")}
+                    </label>
+                    <p class="voter-note">{t("officeEnableHelp")}</p>
+                  </div>
+                )}
+              </Show>
               <Assignment messages={props.messages} actions={props.actions} />
               <details class="border-t border-border pt-2">
                 <summary class="py-2" data-testid="approval-settings">
@@ -634,6 +660,9 @@ export function Voter(
               <output>{t("waiting")}</output>
             </Match>
             <Match when={phase() === "choose"}>
+              <Show when={props.state.signingFreshness === "renew"}>
+                <output>{t("officeRenew")}</output>
+              </Show>
               <fieldset aria-describedby="choose-help">
                 <legend data-testid="question">
                   <bdi translate="no">{props.state.question}</bdi>
@@ -845,7 +874,9 @@ export function Voter(
               />
             </Match>
             <Match when={phase() === "error"}>
-              <p role="alert">{t("error")}</p>
+              <p role="alert">
+                {t(props.state.signingFreshness === "stopped" ? "officeStopped" : "error")}
+              </p>
             </Match>
           </Switch>
           <Show

@@ -7,6 +7,20 @@
     padding-block: 0.65rem;
     row-gap: 0.5rem;
   }
+  .voter-office {
+    width: min(100% - 2 * var(--page-gutter), 34rem);
+    max-height: 90svh;
+    margin: auto;
+    padding: 1.5rem;
+    overflow: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    color: var(--color-foreground);
+    background: var(--color-background);
+  }
+  .voter-office::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
   .voter-main {
     padding-block: clamp(1.6rem, 6svh, 4rem) max(1.5rem, env(safe-area-inset-bottom));
     overflow-wrap: anywhere;

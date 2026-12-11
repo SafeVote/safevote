@@ -7,7 +7,7 @@ import {
   type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
 import { createFormat2 } from "../../wasm/format2.ts";
-import { observerCheck } from "./observer-check.ts";
+import { approvalCheck, observerCheck } from "./observer-check.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import type { BallotClient, Evidence } from "./ballot.ts";
 
@@ -20,7 +20,7 @@ export function holderVerify(
   binary: Uint8Array,
   // Optional load-test observation. Never expose a packet, report or reactor.
   measured?: (setupMs: number, verifyMs: number) => void,
-): Pick<BallotClient, keyof Reports | "assessObserverHistory"> {
+): Pick<BallotClient, keyof Reports | "assessObserverHistory" | "verifyObserverApproval"> {
   const wasm = snapshot(binary, 16 * 1024 * 1024);
   async function replay<K extends keyof Reports>(
     kind: K,
@@ -47,6 +47,7 @@ export function holderVerify(
     }
   }
   return {
+    verifyObserverApproval: approvalCheck(() => createFormat2(wasm)),
     assessObserverHistory: observerCheck(() => createFormat2(wasm)),
     checkPending(input, saved) {
       return replay("checkPending", input, saved);

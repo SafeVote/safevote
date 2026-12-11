@@ -1,4 +1,19 @@
 export const en = {
+  officeEnable: "Check independent evidence before signing",
+  officeEnableHelp:
+    "For a connected rehearsal, have the election office and its independent reviewer available on a separate, authenticated channel.",
+  officeTitle: "Confirm the current observer approval",
+  officeHelp:
+    "Ask the office and its reviewer to confirm the current fingerprint for this election now. Enter it here and choose the separately supplied files. If they disagree, cannot confirm it or have withdrawn it, stop.",
+  officeFingerprint: "Current approval fingerprint (64 lowercase hexadecimal characters)",
+  officeHandout: "Signed office approval (.json)",
+  officeHistory: "Independent observer checkpoint (.svj)",
+  officeTime: "The rehearsal operator confirms that this device’s clock is synchronized.",
+  officeCheck: "Check this evidence",
+  officeStop: "Stop — approval withdrawn or unavailable",
+  officeRenew: "The verified history or approval changed. Review the ballot again before signing.",
+  officeStopped:
+    "Signing is paused. Obtain a current approval and checkpoint through the independent channel and check the clock before starting again.",
   language: "Language",
   languageName: "English",
   pageTitle: "SafeVote · Test ballot",

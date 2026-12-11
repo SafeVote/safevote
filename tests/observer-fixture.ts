@@ -18,12 +18,16 @@ interface ObserverKey {
   publicKey: Buffer;
 }
 
-function temporaryKey<T>(use: (cwd: string, observer: ObserverKey) => T) {
+function temporaryKey<T>(
+  use: (cwd: string, observer: ObserverKey) => T,
+  who: string = identity,
+  where: string = source,
+) {
   const cwd = mkdtempSync(join(tmpdir(), "sv-observer-key-"));
   try {
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], { cwd });
     const publicKey = readFileSync(join(cwd, key + ".pub"));
-    const line = execFileSync("python3", ["-IB", script, "code", identity, source, key + ".pub"], {
+    const line = execFileSync("python3", ["-IB", script, "code", who, where, key + ".pub"], {
       cwd,
       encoding: "ascii",
     });
@@ -42,8 +46,8 @@ export interface ObserverFixture extends ObserverKey {
   collectedAt: string;
 }
 
-function allowedKey(observer: ObserverKey) {
-  return identity + ' namespaces="' + namespace + '" ' + observer.publicKey.toString("ascii");
+function allowedKey(observer: ObserverKey, who = identity) {
+  return who + ' namespaces="' + namespace + '" ' + observer.publicKey.toString("ascii");
 }
 
 function signedHistory(
@@ -53,10 +57,12 @@ function signedHistory(
   pins: { definition: string; election: string },
   history: Uint8Array,
   collectedAt: string,
+  who: string = identity,
+  where: string = source,
 ): ObserverFixture {
   writeFileSync(join(cwd, "allowed"), allowed);
   writeFileSync(join(cwd, "history.sva"), history);
-  const scope = [pins.definition, pins.election, identity, source, "allowed", "history.sva"];
+  const scope = [pins.definition, pins.election, who, where, "allowed", "history.sva"];
   execFileSync("python3", ["-IB", script, "sign", ...scope, collectedAt, key, "observer.json"], {
     cwd,
     timeout: 120000,
@@ -67,8 +73,8 @@ function signedHistory(
   });
   return {
     ...observer,
-    identity,
-    source,
+    identity: who,
+    source: where,
     collectedAt,
     attestation: readFileSync(join(cwd, "observer.json")),
     bundle: readFileSync(join(cwd, "observer.svj")),
@@ -79,9 +85,23 @@ export function observerFixture(
   pins: { definition: string; election: string },
   history: Uint8Array,
   collectedAt = "2026-04-03T08:09:10Z",
+  who: string = identity,
+  where: string = source,
 ): ObserverFixture {
-  return temporaryKey((cwd, observer) =>
-    signedHistory(cwd, observer, allowedKey(observer), pins, history, collectedAt),
+  return temporaryKey(
+    (cwd, observer) =>
+      signedHistory(
+        cwd,
+        observer,
+        allowedKey(observer, who),
+        pins,
+        history,
+        collectedAt,
+        who,
+        where,
+      ),
+    who,
+    where,
   );
 }
 
@@ -89,6 +109,8 @@ export function observerFixture(
 export function observerNotice(
   pins: { definition: string; election: string },
   publicKey: Buffer,
+  who: string = identity,
+  where: string = source,
 ): Buffer {
   const cwd = mkdtempSync(join(tmpdir(), "sv-observer-notice-"));
   try {
@@ -101,8 +123,8 @@ export function observerNotice(
         "notice",
         pins.definition,
         pins.election,
-        identity,
-        source,
+        who,
+        where,
         "trusted.pub",
         "notice.json",
       ],
@@ -153,7 +175,10 @@ export function observerHandout(
       const file = `approved-${revision}.json`;
       const output = `handout-${revision}.json`;
       writeFileSync(join(cwd, "observer.pub"), value.publicKey);
-      writeFileSync(join(cwd, "notice.json"), observerNotice(pins, value.publicKey));
+      writeFileSync(
+        join(cwd, "notice.json"),
+        observerNotice(pins, value.publicKey, value.identity, value.source),
+      );
       writeFileSync(join(cwd, "sample.svj"), value.bundle);
       const scope = [
         pins.definition,

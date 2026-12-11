@@ -1,5 +1,6 @@
 // The receipt is a local reference, never an authority for either pin.
 // Only a successful Lean replay may supply counting decisions.
+import { receiptRow, savedReceipt } from "./saved.ts";
 import type { Picked, Session } from "../session.ts";
 import { digest, object } from "../../clients/typescript/admission-response.ts";
 import { tallyLimit } from "../../clients/typescript/tally-response.ts";
@@ -60,26 +61,6 @@ const hex = (s: string) =>
 function parse(bytes: Uint8Array): unknown {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
-function saved(bytes: Uint8Array) {
-  try {
-    const data = parse(bytes);
-    if (!object(data) || Object.keys(data).length !== 4) return undefined;
-    const { pin, code, tracker, revision } = data;
-    if (
-      digest(pin) &&
-      digest(code) &&
-      digest(tracker) &&
-      typeof revision === "number" &&
-      Number.isSafeInteger(revision) &&
-      revision >= 1 &&
-      revision <= 256
-    )
-      return { pin, code, tracker, revision };
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
 // The next useful control depends on what the check established. A new
 // receipt uses the same two trusted codes and replays the selected record.
 function nextControl({ status, pin }: State): State["next"] {
@@ -135,7 +116,7 @@ export function createSession(ports: Ports): Session<State, Intent> {
     };
     update({ ...inputs, status: "checking" });
     try {
-      const ticket = saved(await ports.read(receipt, work.signal));
+      const ticket = savedReceipt(await ports.read(receipt, work.signal));
       work.signal.throwIfAborted();
       if (!ticket) return done("invalidReceipt");
       if (ticket.pin !== pin || ticket.code !== code) return done("mismatch");
@@ -162,16 +143,9 @@ export function createSession(ports: Ports): Session<State, Intent> {
         }
       }
       const rows: unknown[] = result["ballots"];
-      const matches = rows.filter((row) => object(row) && row["tracker"] === ticket.tracker);
-      const [row] = matches;
-      if (matches.length === 0) return done("missing", "", ticket.tracker, ticket.revision);
-      if (
-        matches.length !== 1 ||
-        !object(row) ||
-        row["revision"] !== ticket.revision ||
-        typeof row["counted"] !== "boolean"
-      )
-        return done("mismatch");
+      const row = receiptRow(rows, ticket);
+      if (row === "missing") return done("missing", "", ticket.tracker, ticket.revision);
+      if (row === "mismatch" || typeof row["counted"] !== "boolean") return done("mismatch");
       return done(row["counted"] ? "counted" : "excluded", "", ticket.tracker, ticket.revision);
     } catch {
       return done("unavailable");

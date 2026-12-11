@@ -7,6 +7,7 @@ import type {
   Evidence,
   ObserverRecency,
 } from "../../scripts/dev/ballot.ts";
+import type { ConnectedSigning } from "./signing-freshness.ts";
 import type { Head, Pins } from "./transport.ts";
 import {
   checkObserverLabels,
@@ -46,6 +47,7 @@ export interface State {
   choice: Choice | "unset";
   tracker: string;
   requestDigest: string;
+  signingFreshness?: "renew" | "stopped";
   outsideWindow?: true;
   emptyRecovery?: true;
   conflict?: "seen" | "changed" | "displaced";
@@ -105,6 +107,7 @@ export interface Assignment {
 // prepare and retry.read hand the session fresh, owned arrays. Retry
 // storage snapshots save/clear inputs synchronously before its first await.
 interface CommonPorts {
+  signingPolicy?(): ConnectedSigning | undefined;
   client: Pick<
     BallotClient,
     "prepare" | "checkPending" | "checkPendingPair" | "assessObserverHistory"
@@ -180,6 +183,7 @@ export function voterSession(
   let state = initial;
   let generation = 0;
   let active: Assignment | undefined;
+  let policy: ConnectedSigning | undefined;
   let head: Head | undefined;
   let shown: Uint8Array | undefined;
   let expectedRevision: number | undefined;
@@ -193,7 +197,12 @@ export function voterSession(
   let baseline: { input: Evidence; report: PendingReport } | undefined;
   let notice: { review: ApprovalReview; previous: State; remember: boolean } | undefined;
   let handoff:
-    | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
+    | {
+        bytes: Uint8Array;
+        resolve: (bytes: Uint8Array) => void;
+        reject: (error?: unknown) => void;
+        authorize?: () => Promise<void>;
+      }
     | undefined;
   function set(next: State) {
     state = next;
@@ -213,6 +222,7 @@ export function voterSession(
     handoff = undefined;
     active?.retry.close();
     active = undefined;
+    policy = undefined;
     ticket = undefined;
     admission = undefined;
     disputed = undefined;
@@ -224,10 +234,15 @@ export function voterSession(
   function run(job: (epoch: number) => Promise<void>) {
     const epoch = generation;
     set({ ...initial, phase: "busy" });
-    void job(epoch).catch(() => {
+    void job(epoch).catch((error: unknown) => {
       if (epoch !== generation) return;
       discard();
-      set({ ...initial, phase: "error" });
+      set({
+        ...initial,
+        phase: "error",
+        ...(error instanceof Error &&
+          error.message === "signing-freshness" && { signingFreshness: "stopped" }),
+      });
     });
   }
   async function confirm(epoch: number, action: "cast" | "check", outsideWindow = false) {
@@ -365,12 +380,28 @@ export function voterSession(
       }
     }
   }
+  async function signingView(epoch: number, assignment: Assignment) {
+    const guard = policy;
+    try {
+      const read = () => readBeforeSigning(epoch, assignment.pins);
+      if (!guard) return { latest: await read(), agree: true, rotated: false, current: () => {} };
+      const decision = await guard.check(assignment.input, read, (input, next) =>
+        ports.present(input, next),
+      );
+      check(epoch === generation);
+      return decision;
+    } catch (error) {
+      if (guard) throw Error("signing-freshness", { cause: error });
+      throw error;
+    }
+  }
   async function display(
     epoch: number,
     assignment: Assignment,
     revision: string,
     observed: Awaited<ReturnType<CommonPorts["current"]>>,
     reissued?: Uint8Array,
+    renew = false,
   ) {
     const { input } = assignment;
     const current = { head: { ...observed.head }, history: new Uint8Array(observed.history) };
@@ -399,7 +430,14 @@ export function voterSession(
     active = { ...assignment, input: { ...input, evidence: current.history } };
     head = { size, root };
     shown = presentation;
-    set({ ...initial, phase: "choose", title: ballot.title, question: contest.title, options });
+    set({
+      ...initial,
+      phase: "choose",
+      title: ballot.title,
+      question: contest.title,
+      options,
+      ...(renew && { signingFreshness: "renew" }),
+    });
   }
   function compare(
     file: File,
@@ -559,6 +597,7 @@ export function voterSession(
     open(file, expected) {
       if (state.phase !== "start") return;
       run(async (epoch) => {
+        policy = ports.signingPolicy?.();
         let assignment: Assignment;
         try {
           if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
@@ -573,7 +612,7 @@ export function voterSession(
           return;
         }
         active = assignment;
-        const { input, prior, pins, retry } = assignment;
+        const { input, prior, retry } = assignment;
         const saved = await retry.read();
         if (epoch !== generation) {
           clearPacket(saved);
@@ -610,7 +649,8 @@ export function voterSession(
           set({ ...initial, phase: "error", emptyRecovery: true });
           return;
         }
-        await display(epoch, assignment, revision, await readBeforeSigning(epoch, pins), reissued);
+        const view = await signingView(epoch, assignment);
+        await display(epoch, assignment, revision, view.latest, reissued, !view.agree);
       });
     },
     select(choice) {
@@ -637,6 +677,23 @@ export function voterSession(
         let advanced: Awaited<ReturnType<CommonPorts["current"]>> | undefined;
         const stale = Error("review-changed");
         let called = false;
+        async function authorize() {
+          check(assignment && before && generation === epoch);
+          const decision = await signingView(epoch, assignment);
+          check(epoch === generation);
+          if (
+            !sameHistory(decision.latest.history, assignment.input.evidence) ||
+            !decision.agree ||
+            decision.rotated
+          ) {
+            advanced = decision.latest;
+            throw stale;
+          }
+          check(
+            decision.latest.head.root === before.root && decision.latest.head.size === before.size,
+          );
+          decision.current();
+        }
         const draft = await ports.client
           .prepare(
             assignment.input,
@@ -648,19 +705,21 @@ export function voterSession(
                 const { sign } = ports.holder;
                 check(sign);
                 const statement = new Uint8Array(bytes);
-                const latest = await readBeforeSigning(epoch, assignment.pins);
+                await authorize();
                 check(epoch === generation);
-                if (!sameHistory(latest.history, assignment.input.evidence)) {
-                  advanced = latest;
-                  throw stale;
-                }
-                check(latest.head.root === before.root && latest.head.size === before.size);
                 return sign(statement);
               }
               const requestDigest = await ports.digest(bytes.slice());
               check(epoch === generation);
+              if (policy) await authorize();
+              check(epoch === generation);
               return new Promise<Uint8Array>((resolve, reject) => {
-                handoff = { bytes, resolve, reject: () => reject(Error("cancelled")) };
+                handoff = {
+                  bytes,
+                  resolve,
+                  reject: (error) => reject(error ?? Error("cancelled")),
+                  ...(policy && { authorize }),
+                };
                 set({ ...initial, phase: "sign", requestDigest });
               });
             },
@@ -676,7 +735,7 @@ export function voterSession(
         }
         if (!draft) {
           check(advanced && expectedRevision !== undefined);
-          await display(epoch, assignment, String(expectedRevision), advanced);
+          await display(epoch, assignment, String(expectedRevision), advanced, undefined, !!policy);
           return;
         }
         pending = { head: before, ...draft };
@@ -688,8 +747,27 @@ export function voterSession(
     },
     request() {
       if (ports.holder) return;
-      if (state.phase === "sign" && handoff)
-        ports.download(handoff.bytes.slice(), "safevote-test-request.bin");
+      if (state.phase !== "sign" || !handoff) return;
+      const current = handoff;
+      if (!current.authorize) {
+        ports.download(current.bytes.slice(), "safevote-test-request.bin");
+        return;
+      }
+      const previous = state;
+      set({ ...initial, phase: "busy" });
+      void current
+        .authorize()
+        .then(() => {
+          if (current !== handoff) return;
+          ports.download(current.bytes.slice(), "safevote-test-request.bin");
+          return set(previous);
+        })
+        .catch((error) => {
+          if (current === handoff) {
+            handoff = undefined;
+            current.reject(error);
+          }
+        });
     },
     sign(file) {
       if (ports.holder) return;
@@ -698,7 +776,12 @@ export function voterSession(
       set({ ...initial, phase: "busy" });
       void ports
         .signature(file)
-        .then(current.resolve, current.reject)
+        .then(async (signature) => {
+          await current.authorize?.();
+          if (current === handoff) return current.resolve(signature);
+          return;
+        })
+        .catch(current.reject)
         .finally(() => {
           if (current === handoff) handoff = undefined;
         });

@@ -93,6 +93,7 @@ async function run(
   prompt: Prompt,
   mode: Mode,
   checkpoint: boolean,
+  connected: boolean,
   signal: AbortSignal,
 ) {
   const initial = await privateFolder(folder);
@@ -192,6 +193,7 @@ async function run(
       signal,
       device,
       existingSlot: mode !== "temporary",
+      connected,
       file,
       expected,
       folder,
@@ -208,7 +210,7 @@ class SaveInterrupted extends Error {}
 const quit = Error("quit");
 
 // A tty with no readline output or history keeps pasted values off the screen.
-async function terminal(folder: string, mode: Mode, checkpoint: boolean) {
+async function terminal(folder: string, mode: Mode, checkpoint: boolean, connected: boolean) {
   const input = createInterface({
     input: process.stdin,
     terminal: process.stdin.isTTY,
@@ -242,6 +244,7 @@ async function terminal(folder: string, mode: Mode, checkpoint: boolean) {
       },
       mode,
       checkpoint,
+      connected,
       controller.signal,
     );
   } finally {
@@ -250,25 +253,29 @@ async function terminal(folder: string, mode: Mode, checkpoint: boolean) {
 }
 
 process.umask(0o077);
-const flag = process.argv[2];
+const args = process.argv.slice(2);
+const connected = args[0] === "--connected";
+if (connected) args.shift();
+const flag = args[0];
 const mode: Mode =
   flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
-const checkpoint = (mode === "--keep" || mode === "--resume") && process.argv[3] === "--checkpoint";
-const folderIndex = mode === "temporary" ? 2 : checkpoint ? 4 : 3;
-const folder = process.argv[folderIndex];
+const checkpoint = (mode === "--keep" || mode === "--resume") && args[1] === "--checkpoint";
+const folderIndex = mode === "temporary" ? 0 : checkpoint ? 2 : 1;
+const folder = args[folderIndex];
 if (
-  process.argv.length !== folderIndex + 1 ||
+  args.length !== folderIndex + 1 ||
+  (connected && mode === "--recover") ||
   folder?.startsWith("--") ||
   !folder ||
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
   console.error(
-    "Usage: node scripts/dev/voter-device.ts [--keep [--checkpoint]|--resume [--checkpoint]|--recover] PRIVATE_FOLDER",
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER",
   );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), mode, checkpoint);
+    await terminal(resolve(folder), mode, checkpoint, connected);
   } catch (error) {
     if (error !== quit) {
       if (error instanceof SaveInterrupted)

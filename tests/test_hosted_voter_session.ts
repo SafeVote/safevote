@@ -6,6 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { BallotClient } from "../scripts/dev/ballot.ts";
 import { observerLimit, readNotice, readObserver } from "../ui/format2-voter/observer.ts";
+import type { ConnectedSigning } from "../ui/format2-voter/signing-freshness.ts";
 import type { Pending } from "../ui/format2-voter/retry.ts";
 import { voterSession, type State } from "../ui/format2-voter/session.ts";
 import { onBackground } from "../wasm/draft-lifecycle.ts";
@@ -91,6 +92,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
   const gate = Promise.withResolvers<void>();
   const host: {
     failure?: Failure;
+    policy?: ConnectedSigning;
     assessment?: "recent" | "outside-window";
     now?: number;
     primary?: boolean;
@@ -119,6 +121,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
   }
   const actions = voterSession(
     {
+      signingPolicy: () => host.policy,
       async open(assignment, expected) {
         opened.push([assignment, expected]);
         await step("open");
@@ -348,6 +351,38 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
     pairs,
     host,
   };
+}
+
+// The connected choice is latched on open. Every export or returned
+// signature needs another decision even if the signing dialog is already up.
+for (const operation of ["request", "signature", "prepare"] as const) {
+  for (const result of ["stop", "rotate"] as const) {
+    const run = harness();
+    run.host.sameHistory = true;
+    let checks = 0;
+    run.host.policy = {
+      async check(_input, read) {
+        checks++;
+        const latest = await read();
+        const target = checks === (operation === "prepare" ? 2 : 3);
+        if (target && result === "stop") throw Error("withdrawn");
+        return { latest, agree: true, rotated: target && result === "rotate", current() {} };
+      },
+    };
+    await run.begin();
+    delete run.host.policy;
+    if (operation !== "prepare") {
+      assert.equal(run.current().phase, "sign");
+      if (operation === "request") run.actions.request();
+      else run.actions.sign(file);
+      await setImmediate();
+    }
+    assert.equal(run.current().phase, result === "stop" ? "error" : "choose");
+    assert.equal(run.current().signingFreshness, result === "stop" ? "stopped" : "renew");
+    assert.equal(run.casts.length, 0);
+    assert.equal(run.downloads.length, 0);
+    assert.equal(run.saved.size, 0);
+  }
 }
 
 // Reset must remount even an unopened form to clear a partially typed digest.
