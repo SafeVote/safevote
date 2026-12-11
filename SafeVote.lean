@@ -20,7 +20,7 @@ import SafeVote.Profile.ScalarSchedule
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection
-import SafeVote.Reconcile.WitnessedSelection
+import SafeVote.Reconcile.ChannelInventory
 import SafeVote.Cbor
 import SafeVote.Cbor.Theorems
 import SafeVote.Cbor.Refusal

@@ -60,7 +60,8 @@ instance (v : Lifecycle.Checked d code x) (s : Snapshot) : Decidable (Context v 
   unfold Context
   infer_instance
 
-structure Checked (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot) (c : Claim) where
+structure Remote (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot)
+    (submissions : List Submission) where
   pinned : head v = anchor
   context : Context v s
   style : Definition.Style
@@ -68,11 +69,10 @@ structure Checked (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot
   shape : ContestShape
   single : style.ballot.contests = [shape]
   width : s.width = shape.columns
-  aligned : x.snapshot.ballots.mapM (extract code shape) = .ok (s.submissions.map project)
-  selection : Selection.Verified s c
+  aligned : x.snapshot.ballots.mapM (extract code shape) = .ok (submissions.map project)
 
-def verify (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot) (c : Claim) :
-    Check (Checked v anchor s c) := do
+def checkRemote (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot)
+    (submissions : List Submission) : Check (Remote v anchor s submissions) := do
   if pinned : head v = anchor then
     if context : Context v s then
       match chosen : d.election.styles.filter (fun a => a.ballot.id.val == s.style) with
@@ -83,15 +83,22 @@ def verify (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot) (c : 
             match read : x.snapshot.ballots.mapM (extract code shape) with
             | .error reason => throw reason
             | .ok rows =>
-              if same : rows = s.submissions.map project then
-                let selection ← Selection.verify s c
-                return ⟨pinned, context, style, chosen, shape, single, width, same ▸ read, selection⟩
+              if same : rows = submissions.map project then
+                return ⟨pinned, context, style, chosen, shape, single, width, same ▸ read⟩
               else throw "unwitnessed-inventory"
           else throw "invalid-width"
         | _ => throw "unsupported-inventory"
       | _ => throw "unsupported-inventory"
     else throw "invalid-context"
   else throw "wrong-checkpoint"
+
+structure Checked (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot) (c : Claim)
+    extends Remote v anchor s s.submissions where
+  selection : Selection.Verified s c
+
+def verify (v : Lifecycle.Checked d code x) (anchor : Head) (s : Snapshot) (c : Claim) :
+    Check (Checked v anchor s c) := do
+  return ⟨← checkRemote v anchor s s.submissions, ← Selection.verify s c⟩
 
 private theorem alignment {items : List LockedLog.Earlier} {rows : List Submission}
     {shape : ContestShape} (ok : items.mapM (extract code shape) = .ok (rows.map project)) :
