@@ -1,4 +1,4 @@
-/* Disposable, single-threaded NativeContest probe only. In a private copy
+/* Disposable, synthetic native probes only. In a private copy
    of Profile/Crypto.c, redirect lean_nat_powmod here. This translation unit
    calls the original runtime. Never print a base, exponent or result. */
 #include <lean/lean.h>
@@ -52,4 +52,35 @@ lean_object *sv_checked_public_power(lean_object *a, lean_object *e, lean_object
             unexpected();
     }
     unexpected();
+}
+
+/* Public replay of the wider part. Observe only the group power count,
+   including the startup inverse and fixture key, and leave evaluation to GMP. */
+lean_object *sv_verifier_power(lean_object *a, lean_object *e, lean_object *m) {
+    if (!lp_safevote_SafeVote_Profile_p || !lean_nat_dec_eq(m, lp_safevote_SafeVote_Profile_p))
+        unexpected();
+    fputc('P', stderr);
+    return lean_nat_powmod(a, e, m);
+}
+
+/* Relabel calls in the generated callers, not in the scalar definitions.
+   This records only the public operation schedule of the synthetic fixtures.
+   Borrowed arguments go straight through to the mixed link's HACL* adapter. */
+extern lean_object *lp_safevote_SafeVote_Profile_Scalar256_power(lean_object *, lean_object *);
+extern lean_object *lp_safevote_SafeVote_Profile_Scalar256_powerProduct(
+    lean_object *, lean_object *, lean_object *, lean_object *);
+
+lean_object *sv_draw_alpha(lean_object *a, lean_object *x) {
+    fputc('A', stderr);
+    return lp_safevote_SafeVote_Profile_Scalar256_power(a, x);
+}
+
+lean_object *sv_draw_beta(lean_object *a, lean_object *x, lean_object *b, lean_object *y) {
+    fputc('B', stderr);
+    return lp_safevote_SafeVote_Profile_Scalar256_powerProduct(a, x, b, y);
+}
+
+lean_object *sv_branch_commitment(lean_object *a, lean_object *x, lean_object *b, lean_object *y) {
+    fputc('C', stderr);
+    return lp_safevote_SafeVote_Profile_Scalar256_powerProduct(a, x, b, y);
 }

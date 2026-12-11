@@ -36,36 +36,89 @@ def scalar_edges(work, cc, leanc, injected, libraries):
     print("43 powers and 8 products agree with Lean, 9 invalid shapes trapped", flush=True)
 
 
-def contest_routes(work, cc, leanc, source, scalars, libraries, parts):
-    # Extra, untimed binaries. Observe calls from Profile.Crypto only.
-    # Neither the ordinary reference nor the timed mixed link uses this shim.
-    guard = work / "public-powers.o"
-    crypto = work / "checked-crypto.o"
+# The production builder makes all draws before the column proofs. The
+# aggregate draw and its proof come last. ABC describe call sites, not data.
+CITY = b"AB" * 2 + b"C" * 8 + b"AB" + b"C" * 4
+COUNCIL = b"AB" * 12 + b"C" * 48 + b"AB" + b"C" * 10
+
+
+def caller_objects(work, cc, leanc):
+    # Recompile only the callers for the untimed probe. A direct powmod in
+    # either module would bypass the scalar wrappers, so leave it undefined.
+    guard = work / "routing.o"
+    draw = work / "draw.o"
+    proof = work / "proof.o"
     run(*cc, "-c", SRC / "test-native-routing.c", "-o", guard)
+    scalar = "-Dlp_safevote_SafeVote_Profile_Scalar256_"
+    private = [*leanc, "-Dlean_nat_powmod=sv_forbidden_direct_powmod", "-c"]
+    run(*private, scalar + "power=sv_draw_alpha", scalar + "powerProduct=sv_draw_beta",
+        IR / "SafeVote/Format2/ContestProof.c", "-o", draw)
+    run(*private, scalar + "powerProduct=sv_branch_commitment",
+        IR / "SafeVote/Format2/ProofAssembly.c", "-o", proof)
+    return guard, draw, proof
+
+
+def check_route(program, args, status, expected, trace):
+    child = subprocess.run([program, *args], cwd=ROOT, capture_output=True, timeout=180)
+    if (child.returncode, child.stdout, child.stderr) != (status, expected, trace):
+        raise SystemExit(f"Unexpected power route for {program.name}")
+
+
+def contest_routes(work, leanc, source, callers, scalars, libraries, parts):
+    # The standalone fixtures have exactly three ordinary public powers.
+    crypto = work / "checked-crypto.o"
     run(*leanc, "-Dlean_nat_powmod=sv_checked_public_power", "-c",
         IR / "SafeVote/Profile/Crypto.c", "-o", crypto)
     routed = work / "NativeContest-routed"
     control = work / "NativeContest-control"
-    run(*leanc, "-o", routed, source, guard, crypto, work / "scalar.o", *scalars, *libraries)
+    mixed = [work / "scalar.o", *scalars, *libraries]
+    run(*leanc, "-o", routed, source, *callers, crypto, *mixed)
+    guard, draw, _ = callers
     run(*leanc, "-o", control, source, guard, crypto, *libraries)
-
-    def check(program, mark, status, expected, trace):
-        child = subprocess.run([program, mark], cwd=work, capture_output=True, timeout=60)
-        if (child.returncode, child.stdout, child.stderr) != (status, expected, trace):
-            raise SystemExit(f"Unexpected power route for {program.name} {mark}")
 
     init = b"ordinary inverse\n"
     public = init + b"ordinary fixture key\nordinary membership\n"
     private = b"SafeVote scalar calls: power=3 powerProduct=15\n"
-    check(routed, "invalid", 2, b"", init)
-    check(routed, "overvote", 1, b"refuse invalid-preparation\n", public)
+    check_route(routed, ["invalid"], 2, b"", init)
+    check_route(routed, ["overvote"], 1, b"refuse invalid-preparation\n", public)
     for mark, encoded in parts.items():
-        check(routed, mark, 0, encoded, public + private)
+        check_route(routed, [mark], 0, encoded, public + CITY + private)
     # Without the fixed-width callbacks, the first encryption nonce would
     # go through ordinary group power. Stop before evaluating it.
-    check(control, "left", 86, b"", public + b"unexpected ordinary power\n")
-    print("NativeContest Profile.Crypto calls matched inverse, fixture key and membership, "
-          "ordinary scalar fallback rejected", flush=True)
+    check_route(control, ["left"], 86, b"", public + b"unexpected ordinary power\n")
+    # A control with the original ProofAssembly still reaches HACL* and
+    # matches every output byte and total. Only the caller trace differs.
+    run(*leanc, "-o", control, source, guard, draw, crypto, *mixed)
+    check_route(control, ["left"], 0, parts["left"], public + b"AB" * 3 + private)
+    print("NativeContest public powers and private callers matched, "
+          "ordinary fallback and missing commitment trace distinguished", flush=True)
+
+    wide = work / "NativeWideContest.c"
+    ordinary = work / "council-lean"
+    run("lake", "env", "lean", "-c", wide, SRC / "NativeWideContest.lean")
+    run(*leanc, "-o", ordinary, wide, *libraries)
+    part = subprocess.check_output([ordinary, "seal"], cwd=work, timeout=60)
+    if len(part) != 14399:
+        raise SystemExit("Unexpected council ballot part size")
+    run(*leanc, "-o", routed, wide, *callers, crypto, *mixed)
+    check_route(routed, ["seal"], 0, part,
+                public + COUNCIL + b"SafeVote scalar calls: power=13 powerProduct=71\n")
+    # Fresh mixed process, observing (not replacing) ordinary GMP powers:
+    # three setup calls, membership of both coordinates in all 12 columns,
+    # then four public powers for each of 24 selection and five limit branches.
+    run(*leanc, "-Dlean_nat_powmod=sv_verifier_power", "-c",
+        IR / "SafeVote/Profile/Crypto.c", "-o", crypto)
+    run(*leanc, "-o", routed, wide, *callers, crypto, *mixed)
+    replay = b"P" * (3 + 2 * 12 + 4 * (24 + 5))
+    packet = work / "council.part"
+    packet.write_bytes(part)
+    check_route(routed, ["verify", packet], 0, b"", replay)
+    # Flip the last response byte before the trailing empty text array.
+    # The driver recomputes the digest so verification reaches the limit proof.
+    packet.write_bytes(part[:-2] + bytes([part[-2] ^ 1, part[-1]]))
+    check_route(routed, ["verify", packet], 1, b"", replay)
+    print("Council: 12 columns, five limit branches, 14399 bytes matched, "
+          "143 ordinary powers for valid and altered proofs", flush=True)
 
 
 def test(work, archive, trials, bits, draft_only):
@@ -106,6 +159,8 @@ def test(work, archive, trials, bits, draft_only):
     rename = [f"-Dlp_safevote_SafeVote_Profile_Scalar256_{name}=unused_{name}"
               for name in ("power", "powerProduct", "power___boxed", "powerProduct___boxed")]
     run(*leanc, *rename, "-c", IR / "SafeVote/Profile/ScalarPower.c", "-o", work / "scalar.o")
+
+    callers = caller_objects(work, cc, leanc)
 
     def compare(label, driver, args, data=b"", status=0, *, scalar_calls=None):
         variant = "mixed" if scalar_calls is not None else "hacl"
@@ -173,10 +228,15 @@ def test(work, archive, trials, bits, draft_only):
                               scalar_calls=(0, 0))
             if refusal != b"refuse invalid-preparation\n":
                 raise SystemExit("Unexpected overvote refusal")
-            contest_routes(work, cc, leanc, source, scalars, libraries, parts)
+            contest_routes(work, leanc, source, callers, scalars, libraries, parts)
             continue
         if driver == "AuthenticatedDraft":
-            compare("AuthenticatedDraft fixed scalars", driver, [], scalar_calls=(36, 180))
+            expected = compare("AuthenticatedDraft fixed scalars", driver, [], scalar_calls=(36, 180))
+            routed = work / "AuthenticatedDraft-routed"
+            run(*leanc, "-o", routed, source, *callers, work / "scalar.o", *scalars, *libraries)
+            check_route(routed, [], 0, expected,
+                        CITY * 12 + b"SafeVote scalar calls: power=36 powerProduct=180\n")
+            print("AuthenticatedDraft: twelve exact private caller traces matched", flush=True)
             if draft_only:
                 return
         run(*leanc, "-o", work / f"{driver}-hacl", source, *injected, *libraries)

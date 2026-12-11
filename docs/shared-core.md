@@ -434,8 +434,21 @@ three ordinary public powers in order. Startup computes the generator
 inverse, the test sets up the election key, then Lean checks that the key
 belongs to the group. The check verifies the operands without logging
 them. A control linked without the fixed-width callbacks stops at the first
-unexpected power. Calls made directly by other modules are outside this
-check.
+unexpected power. A second probe observes the compiled calls in `ContestProof`
+and `ProofAssembly` separately. It checks all three two-option choices,
+twelve authenticated drafts and a [four-of-twelve contest](../wasm/NativeWideContest.lean).
+Omitting just the commitment trace still gives the right total number of
+operations and the same ballot bytes. Checking the ordered callers catches
+that difference.
+
+At both word sizes the wider contest matched all 14,399 bytes from native
+Lean. Its 13 draws used 13 single powers and 13 power products. The
+24 selection branches and five aggregate branches used 58 more products
+for their commitments. Public verification through `Profile.Crypto` used
+143 ordinary powers including setup, with no private callbacks. Changing
+the last response byte and recomputing the part digest reached the same
+143 calls and failed verification. These tests exercise selected compiled
+callers on the host. They leave other modules and phone builds open.
 
 On an Apple M5 Max running macOS arm64 with Lean 4.36.0, each row used four
 pairs with alternating order. Times include process startup and the full
