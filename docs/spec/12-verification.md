@@ -271,6 +271,12 @@ The [SVT1 regressions](../../tests/tally-section-priority.ts) sign checkpoints o
     equals the file the record gives ([§10.4](10-tally.md)) — what officials
     publish is what the record proves.
 
+### Repeated challenges in the finite digest experiment
+
+The proof models a table that assigns a uniform independent 32-byte digest when a query first appears. Its input and target residue may depend on previous answers and must be fixed before that fresh answer. Later lookups of the same input return the stored digest. For a guardian share, equal encoded inputs fix the forced target because they fix the key, ciphertext, factor and commitments. For a selection proof, the same holds within an election with the same authenticated joint key. [Lean binding and counting theorems](../../SafeVote/Format2/ChallengeCount.lean)
+
+With `n` first assignments, the fraction of bad transcripts is at most `(2n + n(n−1)/2) / 2²⁵⁶` **if** each bad transcript exhibits a stored forced-target hit or equal full digests assigned to distinct inputs in that table. The first term counts at most two 32-byte preimages per target residue. The second counts pairs of fresh answers. Repeated lookups consume none of this budget. Applying the result to an election still requires accounting for all queried challenge and attachment inputs, surviving selection identities, and the use of the random-oracle assumption for SHA-256.
+
 ## 12.3 Conformance classes
 
 A class is a scope, not a subset of steps: every class runs all fifteen steps

@@ -375,4 +375,177 @@ theorem adaptive_of_recorded_hit (query : List Bytes → Bytes × Fin q) (past l
   | nil => simp [adaptiveHit, atQuery, reduced.2]
   | cons d ds ih => simp [adaptiveHit, ih]
 
+/-- The enforced guardian transcript layout determines the forced target even
+    when an adversary asks for the same bytes again after seeing their digest. -/
+theorem guardian_target_of_repeat {s t : SumShares.Scope} {k k' f f' u u' : Bytes}
+    {a b : Cipher} (ha : int4096.InGroup a) (hb : int4096.InGroup b)
+    (size : (Cbor.encode (s.fields k a f u)).size < 2^64)
+    (same : s.input k a f u = t.input k' b f' u') :
+    int4096.forcedChallenge g a.a (num k) (num f) u =
+      int4096.forcedChallenge g b.a (num k') (num f') u' := by
+  obtain ⟨_, rfl, rfl, rfl, rfl⟩ := SumShares.Scope.input_fixes ha hb size same
+  rfl
+
+/-- Selection input equality fixes its ciphertext and reconstructed
+    commitments. Its joint key is authenticated separately by the election. -/
+theorem selection_target_of_repeat (key : Nat) {s t : ContestProof.Scope} {a b : Cipher}
+    {u v : List Bytes} (ha : a.a < p ∧ a.b < p) (hb : b.a < p ∧ b.b < p)
+    (size : (Cbor.encode (s.fields a 1 u)).size < 2^64)
+    (same : s.input a 1 u = t.input b 1 v) :
+    int4096.forcedLimit key a u = int4096.forcedLimit key b v := by
+  obtain ⟨_, rfl, _, rfl⟩ := ContestProof.Scope.input_fixes ha hb size same
+  rfl
+
+/-- A table records the query and assigned digest at each first query, with
+    its target fixed before the response. Subsequent lookups reuse an entry. -/
+def assignments (query : List Bytes → Bytes × Fin q) : List Bytes → List ((Bytes × Fin q) × Bytes)
+  | [] => []
+  | d :: past => (query past, d) :: assignments query past
+
+/-- Returning a cached digest under its original target can only reproduce
+    a hit already charged at its first assignment. -/
+theorem cached_hit {query : List Bytes → Bytes × Fin q} {input d : Bytes} {c : Fin q}
+    {answers : List Bytes} (lookup : ((input, c), d) ∈ assignments query answers)
+    (hit : num d % q = c.val) : adaptiveHit (fun h => (query h).2) answers = true := by
+  induction answers with
+  | nil => simp [assignments] at lookup
+  | cons a past ih =>
+    rcases List.mem_cons.mp lookup with h | h
+    · have target := congrArg (fun (p : (Bytes × Fin q) × Bytes) => p.1.2) h
+      have value := congrArg Prod.snd h
+      simp only at target value
+      simp [adaptiveHit, ← value, ← target, hit]
+    · simp [adaptiveHit, ih h]
+
+/-- Distinct input bytes assigned the same digest produce a duplicate among
+    the fresh answers. Looking up the same entry twice imposes no such event. -/
+theorem assigned_collision {query : List Bytes → Bytes × Fin q} {x y d : Bytes} {c e : Fin q}
+    {answers : List Bytes} (hx : ((x,c),d) ∈ assignments query answers)
+    (hy : ((y,e),d) ∈ assignments query answers) (different : x ≠ y) : ¬answers.Nodup := by
+  have occurs {entry : (Bytes × Fin q) × Bytes} {xs : List Bytes}
+      (h : entry ∈ assignments query xs) : entry.2 ∈ xs := by
+    induction xs with
+    | nil => simp [assignments] at h
+    | cons a past ih =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih h)
+  induction answers with
+  | nil => simp [assignments] at hx
+  | cons a past ih =>
+    intro nodup
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp nodup
+    rcases List.mem_cons.mp hx with first | old <;> rcases List.mem_cons.mp hy with other | prior
+    · exact different (congrArg (fun (p : (Bytes × Fin q) × Bytes) => p.1.1)
+        (first.trans other.symm))
+    · exact fresh ((show d = a from congrArg Prod.snd first) ▸ (show d ∈ past from occurs prior))
+    · exact fresh ((show d = a from congrArg Prod.snd other) ▸ (show d ∈ past from occurs old))
+    · exact ih old prior tail
+
+private theorem earlier_count (past : List Bytes) :
+    digests.countP (fun d => decide (d ∈ past)) ≤ past.length := by
+  have bound := union_count (trials := digests) (event := fun d => d ∈ past)
+    past (fun x d => d = x) (fun _ => 1)
+    (fun d _ h => ⟨d, h, rfl⟩) (fun x _ => by
+      have equal : occurrences digests (· = x) = digests.count x :=
+        List.countP_congr (fun _ _ => by simp only [decide_eq_true_eq, beq_iff_eq])
+      rw [equal]
+      exact List.nodup_iff_count.mp digest_nodup x)
+  rw [List.map_const', List.sum_replicate_nat, Nat.mul_one] at bound
+  have equal : digests.countP (fun d => decide (d ∈ past)) =
+      occurrences digests (fun d => d ∈ past) :=
+    List.countP_congr (fun _ _ => by simp only [decide_eq_true_eq])
+  exact equal ▸ bound
+
+private theorem transcript_length {n : Nat} {answers : List Bytes}
+    (h : answers ∈ freshTranscripts n) : answers.length = n := by
+  induction n generalizing answers with
+  | zero => simpa [freshTranscripts] using h
+  | succ n ih =>
+    obtain ⟨past, mem, member⟩ := List.mem_flatMap.mp h
+    obtain ⟨d, _, rfl⟩ := List.mem_map.mp member
+    simp [ih mem]
+
+private theorem duplicate_step (n : Nat) (histories : List (List Bytes))
+    (len : ∀ past ∈ histories, past.length = n) :
+    (histories.flatMap fun past => digests.map (· :: past)).countP (fun ds => decide (¬ ds.Nodup)) ≤
+      histories.countP (fun ds => decide (¬ ds.Nodup)) * 2^256 + histories.length * n := by
+  induction histories with
+  | nil => simp
+  | cons past rest ih =>
+    have lower := ih (fun p m => len p (List.mem_cons_of_mem _ m))
+    have width := len past List.mem_cons_self
+    simp only [List.flatMap_cons, List.countP_append, List.countP_map, List.countP_cons,
+      List.length_cons, Nat.add_mul, Nat.succ_mul, decide_eq_true_eq]
+    by_cases h : past.Nodup
+    · have counts := earlier_count past
+      simp only [Function.comp_def, List.nodup_cons, h, and_true, Decidable.not_not, not_true_eq_false,
+        ite_false, Nat.zero_mul]
+      omega
+    · simp only [Function.comp_def, List.nodup_cons, h, and_false, not_false_eq_true,
+        decide_true, List.countP_true, digest_count, ite_true, Nat.one_mul]
+      omega
+
+/-- Number of unordered pairs among n fresh queries. -/
+def pairs : Nat → Nat
+  | 0 => 0
+  | n + 1 => pairs n + n
+
+theorem twice_pairs (n : Nat) : 2 * pairs n = n * (n - 1) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [pairs, Nat.mul_add, ih]
+    cases n with
+    | zero => rfl
+    | succ n => simp only [Nat.add_sub_cancel, Nat.mul_succ, Nat.succ_mul]; omega
+
+/-- Birthday union bound on the actual full 32-byte outputs, before reduction. -/
+theorem duplicate_count_bound (n : Nat) :
+    (freshTranscripts n).countP (fun ds => decide (¬ ds.Nodup)) * 2^256 ≤
+      pairs n * (freshTranscripts n).length := by
+  induction n with
+  | zero => simp [freshTranscripts, pairs]
+  | succ n ih =>
+    have step := Nat.mul_le_mul_right (2^256)
+      (duplicate_step n (freshTranscripts n) (fun _ h => transcript_length h))
+    apply Nat.le_trans step
+    rw [Nat.add_mul]
+    calc
+      _ ≤ (pairs n * (freshTranscripts n).length) * 2^256 +
+          (freshTranscripts n).length * n * 2^256 :=
+        Nat.add_le_add_right (Nat.mul_le_mul_right _ ih) _
+      _ = _ := by rw [pairs, transcript_count n, transcript_count (n+1), Nat.pow_succ _ n, Nat.add_mul]; ac_rfl
+
+/-- A bad trace exhibits either a forced target hit on an assigned entry
+    (possibly reached by a later lookup), or two distinct input strings
+    assigned the very same digest. Only first assignments consume a draw.
+    Choosing a new target after seeing a cached digest does not satisfy
+    the lookup premise. Hashes outside this table are outside the bound. -/
+theorem memoized_count_bound (n : Nat) (query : List Bytes → Bytes × Fin q)
+    (event : List Bytes → Prop)
+    (covers : ∀ t ∈ freshTranscripts n, event t →
+      (∃ x c d, ((x,c),d) ∈ assignments query t ∧ num d % q = c.val) ∨
+      (∃ x y c e d, x ≠ y ∧ ((x,c),d) ∈ assignments query t ∧ ((y,e),d) ∈ assignments query t)) :
+    occurrences (freshTranscripts n) event * 2^256 ≤
+      (2*n + pairs n) * (freshTranscripts n).length := by
+  let target := fun h => (query h).2
+  have covered := split_count (trials := freshTranscripts n) (event := event)
+    (first := fun t => adaptiveHit target t = true) (rest := fun t => ¬t.Nodup)
+    (fun t mem bad => by
+      obtain ⟨_, _, _, lookup, hit⟩ | ⟨_, _, _, _, _, diff, a, b⟩ := covers t mem bad
+      · exact .inl (cached_hit lookup hit)
+      · exact .inr (assigned_collision a b diff))
+  have hits : occurrences (freshTranscripts n) (fun t => adaptiveHit target t = true) =
+      (freshTranscripts n).countP (adaptiveHit target) :=
+    List.countP_congr (fun _ _ => by simp only [decide_eq_true_eq])
+  have collisions : occurrences (freshTranscripts n) (fun t => ¬t.Nodup) =
+      (freshTranscripts n).countP (fun t => decide (¬t.Nodup)) :=
+    List.countP_congr (fun _ _ => by simp only [decide_eq_true_eq])
+  rw [hits, collisions] at covered
+  calc
+    _ ≤ _ := Nat.mul_le_mul_right (2^256) covered
+    _ ≤ _ := by rw [Nat.add_mul, Nat.add_mul]; exact Nat.add_le_add
+                  (adaptive_count_bound target n) (duplicate_count_bound n)
+
 end SafeVote.Format2.ChallengeCount
