@@ -1309,6 +1309,27 @@ const relations: Relation[] = [
     enumerate: ["assignmentRecovery"],
   },
   {
+    file: "access-withdrawal",
+    step: "step",
+    holds: ["localChecks", "exactRecord", "withdrawalSurvives", "currentOnly"],
+    simulate: ["accessWithdrawal", 1000, 30],
+    enumerate: ["accessWithdrawal"],
+  },
+  {
+    file: "access-withdrawal",
+    step: "stepSerial",
+    holds: ["localChecks", "withdrawalSurvives"],
+    reaches: ["revived"],
+    enumerate: ["accessWithdrawal"],
+  },
+  {
+    file: "access-withdrawal",
+    step: "stepRollback",
+    holds: ["localChecks", "exactRecord"],
+    reaches: ["revived"],
+    enumerate: ["accessWithdrawal"],
+  },
+  {
     // Proposed promotion process. External roles and custody are assumptions.
     file: "release",
     step: "step",
@@ -1424,6 +1445,7 @@ const tests = [
   ["displacement-approval", "displacementApproval"],
   ["displacement-approval", "displacementHandoff"],
   ["assignment-recovery", "assignmentRecovery"],
+  ["access-withdrawal", "accessWithdrawal"],
   ["release", "release"],
   ["roster-approval", "rosterApproval"],
   ["roster-enrollment", "rosterEnrollment"],
@@ -1469,6 +1491,7 @@ const groups: [string[], string[], string[]] = [
     "recording",
     "displacement-approval",
     "assignment-recovery",
+    "access-withdrawal",
     "management",
   ],
   [

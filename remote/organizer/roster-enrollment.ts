@@ -1,11 +1,11 @@
 // Synthetic rehearsal only. The supervisor authenticates the fixed account
 // and opens the independent custodian with the reviewer's latest trusted prior.
 // No route, account session or signing key is provided here.
-import { hash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { EnrollmentClaim } from "../format2/enrollment-proof.ts";
 import type { RosterGrant } from "../format2/roster-approval.ts";
-import type { AccessCheckpoint } from "./access-checkpoint.ts";
+import { accessWithdrawalId, type AccessCheckpoint } from "./access-checkpoint.ts";
+import { pollCommitment } from "./access-withdrawal.ts";
 import { pollValues, type PollBinding, type openApprovalStore } from "./approval-store.ts";
 import type { RosterRecovery, RosterSnapshot } from "./roster-recovery.ts";
 
@@ -64,37 +64,22 @@ export function rosterEnrollmentClaim(
 // authenticates its inputs and keeps the original access checkpoint separately.
 // This commitment allows comparison but cannot reconstruct replacement bytes.
 type PollJournal = Pick<ReturnType<typeof openApprovalStore>, "checkRosterPoll">;
-type Access = Pick<AccessCheckpoint, "snapshot">;
 
 function checkPoll(
   journal: PollJournal,
   account: string,
   authority: RosterRecovery,
-  access: Access,
+  access: AccessCheckpoint,
   poll: PollBinding,
   action: "bind" | "read",
 ): RosterSnapshot {
-  const [id, registrar, definition, roll, code, issuer, operator, body, credential] =
-    pollValues(poll);
+  const values = pollValues(poll);
+  const [id, registrar, definition, roll, code, issuer, operator, body, credential] = values;
   const scope = { definition, roll, code };
   const pinned = { id, registrar, scope, issuer, operator, body, credential };
   const head = authority.latest();
   const last = head.log.at(-1);
-  const digest = hash(
-    "sha256",
-    "SafeVote/roster-poll/v1\0" +
-      JSON.stringify([
-        id,
-        registrar,
-        definition,
-        roll,
-        code,
-        issuer,
-        operator,
-        hash("sha256", body),
-        hash("sha256", credential),
-      ]),
-  );
+  const digest = pollCommitment(values, accessWithdrawalId(access));
   if (
     registrar !== account ||
     !last ||
@@ -120,7 +105,7 @@ export function inspectRosterPoll(
   journal: PollJournal,
   account: string,
   authority: RosterRecovery,
-  access: Access,
+  access: AccessCheckpoint,
   poll: PollBinding,
 ): RosterSnapshot {
   return checkPoll(journal, account, authority, access, poll, "read");
@@ -131,7 +116,7 @@ export function bindRosterPoll(
   journal: PollJournal,
   account: string,
   authority: RosterRecovery,
-  access: Access,
+  access: AccessCheckpoint,
   poll: PollBinding,
 ): RosterSnapshot {
   checkPoll(journal, account, authority, access, poll, "bind");

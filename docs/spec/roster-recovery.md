@@ -135,21 +135,11 @@ succeeded and that the account and assignments are authentic.
    role change or interruption between commits requires review. Never write
    the missing row from a retry.
 
-The private `pollDigest` is SHA-256 over `SafeVote/roster-poll/v1`, a zero
-byte and a compact UTF-8 JSON array of strings in this order — proposal ID,
-registrar account, definition, roll, election code, issuer origin, operator
-account, then lowercase SHA-256 hex of the exact replacement body and
-credential respectively. Neither replacement bytes nor account references
-are added to the exported packet.
+The private `pollDigest` binds the two original accounts to the approved poll. The [protected supervisor](../../scripts/dev/poll.ts) creates its access checkpoint with `{path: withdrawalPath}`. On a stopped rehearsal, reopen the checkpoint with `{path: withdrawalPath, id: retainedId}`, using the original independently retained **Role checkpoint ID**. Protected checkpoints require that file and ID. There is no in-place upgrade from an earlier rehearsal.
 
-The [test](../../tests/test_roster_enrollment.ts) restores the complete
-journal from just before binding, with every earlier approval intact. It
-also substitutes an operator in both local copies and retires a successor.
-The access file is checked separately and can change between checks.
-Restoring both role copies together can hide a later withdrawal. The live
-service and polls bound outside this rehearsal have no independent roster
-binding decision. Do not infer that an older unbound checkpoint permits a
-correction for such a poll.
+The [commitment](../../remote/organizer/access-withdrawal.ts) uses SHA-256 over `SafeVote/roster-poll/v2`, a zero byte and a compact UTF-8 JSON array. Its fields in order are proposal ID, registrar account, definition, roll, election code, issuer origin, operator account, lowercase SHA-256 hex of the replacement body and credential separately, and role checkpoint ID. The two-file control uses the v1 domain and omits the final ID. Neither replacement bytes nor account references are added to the exported packet.
+
+The [withdrawal authority](../hosting.md#supervised-role-handover) commits the digest of both role histories before either local copy advances. The [interruption tests](../../tests/test_registrar_withdrawal.ts) cover restores of both local files, a different authority and a substituted assignment at the same serial. A rollback of all three files can still hide a withdrawal. The access file can change between checks. The live service and polls bound outside this rehearsal have no independent roster binding decision. An older unbound checkpoint cannot establish permission to correct those polls.
 
 ### How does a reviewer check a restored custodian?
 

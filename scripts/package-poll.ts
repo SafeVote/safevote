@@ -96,6 +96,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "lifecycle",
       "approval-store",
       "access-checkpoint",
+      "access-withdrawal",
       "proposal",
     ].map((name) => "remote/organizer/" + name + ".ts"),
     "ui/i18n/index.ts",

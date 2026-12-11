@@ -76,11 +76,15 @@ export async function runPoll(options: Options): Promise<void> {
   }
 
   const assets = voterAssets(fileURLToPath(new URL("../../build/format2-voter/", import.meta.url)));
-  // A separate private copy survives closing and reopening the approval
-  // journal. This rehearsal keeps both stores on the same machine.
-  const checkpoint = openAccessCheckpoint(join(folder, "access.sqlite"), true);
+  // Keep the latest role decision across a restore of both local role files.
+  // The rehearsal keeps all three on the same host.
+  const checkpoint = openAccessCheckpoint(join(folder, "access.sqlite"), true, {
+    path: join(folder, "withdrawal.sqlite"),
+  });
   try {
     checkpoint.initialize(roles);
+    if (!checkpoint.withdrawalId) throw Error("missing-withdrawal-authority");
+    console.log("Role checkpoint ID " + checkpoint.withdrawalId);
     await supervise(pollAccess(checkpoint));
   } finally {
     checkpoint.close();

@@ -215,6 +215,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/roster-recovery.ts
 	node specs/mbt/roster-binding.ts
 	node specs/mbt/assignment-recovery.ts
+	node specs/mbt/access-withdrawal.ts
 	node specs/mbt/recording.ts
 	node specs/mbt/retention.ts
 
@@ -315,6 +316,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_approval_store.ts
 	node tests/test_enrollment_claim.ts
 	node tests/test_access_checkpoint.ts
+	node tests/test_registrar_withdrawal.ts
 	node tests/test_succession.ts
 	node tests/test_recent_accounts.ts
 	node tests/test_handover.ts

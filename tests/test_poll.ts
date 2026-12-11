@@ -426,6 +426,8 @@ try {
     assert.equal(readFileSync(proof).toString("hex", 0, 32), digest);
     await organizer.answer("Second voter enrollment response file", proof);
   }
+  const withdrawalId = await valueAfter("Role checkpoint ID");
+  assert.match(withdrawalId, /^[0-9a-f]{64}$/);
   const site = await valueAfter("Voter site");
   assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/);
   // Read the exact handoff before the first assignment. No private line
@@ -948,7 +950,11 @@ try {
       scope: { definition, roll, code: election },
     };
     const stale = openApprovalStore(snapshot, false);
-    const checkpoint = openAccessCheckpoint(checkpointPath, false);
+    assert.throws(() => openAccessCheckpoint(checkpointPath, false), /wrong-access-checkpoint/);
+    const checkpoint = openAccessCheckpoint(checkpointPath, false, {
+      path: join(folder, "withdrawal.sqlite"),
+      id: withdrawalId,
+    });
     try {
       const access = pollAccess(checkpoint);
       for (const role of ["registrar", "operator"] as const) {

@@ -314,7 +314,7 @@ Each role can have **one successor**. Choose an account that has never held eith
 
 Both code screens request `GET /manage/account-code`. Automatic dashboard checks on `GET /manage/reference` don’t qualify an account for handover. Better Auth checks each protected dashboard request.
 
-Keep `organizer-data/approvals.sqlite` and `build/reviews/<id>/private/access.sqlite` private. The [host compares them](hosting.md#supervised-role-handover) before allowing work. If they disagree, stop. Never edit or delete either file to restore access. After supervisor loss, the host can’t detect a coordinated rollback of both copies.
+Save the terminal’s **Role checkpoint ID** separately from the poll files. The [supervisor](hosting.md#supervised-role-handover) checks `organizer-data/approvals.sqlite` and two private files, `access.sqlite` and `withdrawal.sqlite`. Keep all three private. If they disagree, suspend access and preserve the files for review. Never recreate a missing file or restore an older decision to reopen access. Restoring all three together can hide a withdrawal.
 
 ### Restart the voter site during a poll
 
@@ -327,6 +327,7 @@ If you see **Signing paused**, a key replacement or freeze may already have take
 | File | What it protects |
 | --- | --- |
 | `access.sqlite` | Organizer roles and handovers, checked against the approval journal. |
+| `withdrawal.sqlite` | Latest decision for both roles, including each successor and retirement. |
 | `prefix.sqlite` | The witnessed voting history, its freeze marker and, for scheduled polls, the [highest second observed](hosting.md#retaining-the-clock). |
 | `reservation.sqlite` | The writer, pending request and signer checkpoint, verified witness note and history digests, and the decision to stop voting. [Version 6 required](recovery.md#guarded-restarts). |
 | `admission-<position>-signer.sqlite` | The signing time and progress for one ballot or key replacement. Keep each file as it appears. |

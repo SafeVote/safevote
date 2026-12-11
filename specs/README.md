@@ -24,6 +24,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
+| [access-withdrawal.qnt](access-withdrawal.qnt) | [Role withdrawals after joint rollback](#what-if-both-role-files-roll-back) | One bound poll, a fixed successor per role and a protected third copy of the assignment digest |
 | [observer-review.qnt](observer-review.qnt) | [Reviewing an observer notice](#can-a-reviewer-tell-which-observer-notice-is-current) across a key change or two signed successors | One authenticated root, one office and three revisions. The reviewer protects the register. No signature implementation or delivery guarantee. |
 | [observer-distribution.qnt](observer-distribution.qnt) | [Pausing distribution after a restore](#can-a-restored-register-hide-a-pause) | One authenticated successor and a separately retained reviewer register. Only paired operations are covered. |
 | [observer-pause.qnt](observer-pause.qnt) | [Independent pause record](#what-if-both-registers-are-restored) | One pinned approval and register pair. An independent authority must retain and report a stop even if both files roll back. |
@@ -68,6 +69,7 @@ Each file describes its assumptions. The models include the following failures.
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | displacementHandoff | An older journal still shows the exact reservation and spent approval. It can omit a signer checkpoint, a retained note or the successor’s authorization. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
+| accessWithdrawal | A supervisor can stop after either of the first two commits. Both local files can return to an earlier assignment or a different assignment at the same serial. |
 | observerReview | Another reviewer may advance the register first. The office can issue competing approvals or withhold one. A restart loses an unrecorded review. |
 | observerDistribution | The distributor can repeatedly restore an older copy. A crash can separate the two commits. The reviewer keeps the first commit independently. |
 | observerPause | A reviewer can crash before any of three commits. A publisher may have an earlier answer. The two local copies can roll back together. |
@@ -269,7 +271,13 @@ The design assumes authenticated accounts and an independent authority that surv
 | `permanentRetirement` | A retired successor stays recorded against a vacant role and cannot hold either role or start work. |
 | `serializedCheckpoints` | The serial number counts accepted writes. It equals the sum of the two role phases, from 0 for the original holder through 1 for withdrawal, 2 for takeover and 3 for final retirement. |
 
-The [local trace replays](#how-the-models-are-tied-to-the-code) cover the SQLite stores and grant checks. The rehearsal has no independent checkpoint authority or signer recovery after host loss.
+The [local trace replays](#how-the-models-are-tied-to-the-code) cover the SQLite stores and grant checks. Recovering lost signing keys and running an independent authority remain outside this rehearsal.
+
+### What if both role files roll back?
+
+The [withdrawal model](access-withdrawal.qnt) checks the supervised three-file rehearsal. It fixes the poll and the identity of the independent store. The registrar and operator each move from original holder to vacancy, successor and final retirement. The supervisor commits the digest of both role histories first, the access checkpoint second and the approval journal last. An interruption can block access to both roles. No copy repairs another.
+
+The model checks that a fresh supervisor reads the pinned authority and two agreeing files (`localChecks`), that every admitted assignment matches the full independent record (`exactRecord`), that accepted withdrawals survive a local restore (`withdrawalSurvives`) and that only the current holder gets access (`currentOnly`). It assumes authenticated accounts, exact digest comparisons and serialized decisions. It does not model work already underway. A third SQLite file on the same host demonstrates the protocol but cannot protect the files from a shared rollback.
 
 ### Can a reviewer tell which observer notice is current?
 
@@ -898,6 +906,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `displacementHandoff` | `stepReplacement` | 1000 | 25 | 7 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
+| `accessWithdrawal` | `step` | 1000 | 30 | 4 |
 | `observerReview` | `step` | 1000 | 30 | 5 |
 | `observerDistribution` | `step` | 1000 | 30 | 5 |
 | `observerPause` | `step` | 1000 | 30 | 4 |
@@ -978,6 +987,9 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementHandoff` | `stepTrustBackup` | 228 | All except `cleanTransfer` |
 | `displacementHandoff` | `stepIgnoreSuccessor` | 181 | All except `successorRecorded` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
+| `accessWithdrawal` | `step` | 942 | All 4 |
+| `accessWithdrawal` | `stepSerial` | 942 | `localChecks`, `withdrawalSurvives` |
+| `accessWithdrawal` | `stepRollback` | 5,025 | `localChecks`, `exactRecord` |
 | `observerReview` | `step` | 203 | All 5 |
 | `observerReview` | `stepRevision` | 339 | All except `continuity` and `exactReview` |
 | `observerReview` | `stepDigest` | 239 | All except `exactCopy` |
@@ -1129,6 +1141,8 @@ These are searched for, and the check fails if one is not found.
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
 | Compare the restored journal with independent evidence before promotion | `stepTrustBackup` of displacementHandoff | `lostSignerTransfer` promotes despite a signer checkpoint. `lostNoteTransfer` promotes despite a retained witness note. |
 | Check the separate successor authorization at commit | `stepIgnoreSuccessor` of displacementHandoff | `missingSuccessorCommit` lets the current writer finish from a backup that predates its authorization. |
+| Compare both role histories | `stepSerial` of accessWithdrawal | `revived` admits the withdrawn registrar when both restored files instead show an operator withdrawal at the same serial. |
+| Protect the independent role record | `stepRollback` of accessWithdrawal | `revived` admits the original registrar after all three files roll back together. |
 | Check the exact predecessor | `stepRevision` of observerReview | `switched` accepts Alt’s successor after A, even though the two approvals have different digests. |
 | Check the distribution digest | `stepDigest` of observerReview | `substituted` hands out B while A is pinned at the same revision. |
 | Require the reviewer’s copy | `stepLocal` of observerDistribution | `missingEvidence` hands out a notice without the reviewer. `lostPause` and `staleHandout` permit a paused notice or an earlier one. |
@@ -1218,6 +1232,7 @@ node specs/check.ts            # typecheck, scenario tests, simulation: Node onl
 node specs/check.ts recording  # the same for one model
 node specs/mbt/roster-approval.ts      # signed enrollment claims and lost replies
 node specs/mbt/assignment-recovery.ts  # all seven local assignment traces
+node specs/mbt/access-withdrawal.ts    # all ten three-file role traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
@@ -1248,6 +1263,7 @@ node specs/check.ts verify roster-binding # independent binding and restored enr
 node specs/check.ts verify roster-enrollment # independent and local enrollment commits
 node specs/check.ts verify roster-recovery # proposed registrar rotation and recovery
 node specs/check.ts verify assignment-recovery # proposed design only
+node specs/check.ts verify access-withdrawal # both local files restored
 node specs/check.ts verify signer-provisioning # proposed recovery before the first request
 node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
@@ -1317,6 +1333,8 @@ A lost reply closes and reopens one connection, leaving the other caller's grant
 `sameSerialTest` substitutes a complete journal with the original roles reversed. Neither the original account pair nor the swapped one can pass both stores. A [separate test](../tests/test_access_checkpoint.ts) checks two journals that differ only in which successor retired. In `lostCopyTest`, the local journal disappears after the operator loses access. Reopening fails until the test supplies a complete copy saved after withdrawal. The registrar can then work, and the former operator remains blocked.
 
 `restartTest` drains a registrar grant and reopens an unchanged approval journal. It withholds the role checkpoint, then the signer file for a pending key replacement. Each absence stops reopening. Restoring both files lets the supervisor replay the saved witness note without signing again. Only the new grant can retrieve the exact replacement result. The test uses local SQLite files and retains the original supervisor’s public roster. It does not recover lost signing keys or establish independent custody after host loss.
+
+The [withdrawal replay](mbt/access-withdrawal.ts) compares 67 states in ten traces. Fresh readers check both SQLite assignment rows and ask the [independent store](../remote/organizer/access-withdrawal.ts) to verify the expected full assignment after each commit. Exceptions interrupt the writer after the first or second commit. A new supervisor refuses a missing or misidentified authority, stale successors and a substituted pair that passes the weaker serial-only check. Restoring all three files deliberately revives the old account. The model’s historical high-water marks exist only in the checker.
 
 [mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding, SQLite approval journal and [separate local checkpoint](../remote/organizer/access-checkpoint.ts). A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
 
