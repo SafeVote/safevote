@@ -10,7 +10,7 @@ function isProbe(api: WebAssembly.Exports): api is Probe {
 }
 
 const module = await WebAssembly.compile(new Uint8Array(readFileSync(item(process.argv, 2))));
-const cases = [
+const valid = [
   "0^0",
   "1^1",
   "uint32 max",
@@ -19,6 +19,12 @@ const cases = [
   "q",
   "2^256 - 1",
   "other modulus",
+  "readiness cofactor (p - 1) / q",
+];
+const cases = [
+  ...valid,
+  "readiness cofactor - 1",
+  "readiness cofactor + 1",
   "base p",
   "exponent 2^256",
 ];
@@ -36,9 +42,9 @@ for (const [i, name] of cases.entries()) {
       assert.equal(api.hacl_edge(cases.length + j), 1, label);
     }
   }
-  if (i < 8) assert.equal(api.hacl_edge(i), 1, name);
+  if (i < valid.length) assert.equal(api.hacl_edge(i), 1, name);
   else assert.throws(() => api.hacl_edge(i), WebAssembly.RuntimeError, name);
 }
 console.log(
-  "HACL* agrees with Lean on 136 word positions and eight edge cases and traps for both out-of-range inputs.",
+  "HACL* agrees with Lean on 136 word positions and nine edge cases and traps for all four out-of-range inputs.",
 );

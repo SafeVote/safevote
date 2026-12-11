@@ -30,12 +30,31 @@ int hacl_edge(unsigned i) {
             m = lean_box(13); /* Non-group case must retain ordinary semantics. */
             break;
         case 8:
+        case 9:
+        case 10: {
+            /* Only the public readiness cofactor may exceed 256 bits.
+               Base 3 distinguishes its full value from a truncated exponent. */
+            lean_object *q = lean_nat_sub(limit, lean_box(189));
+            lean_object *cofactor = lean_nat_div(a, q); /* a = p - 1 */
+            lean_dec(q);
+            lean_dec(a);
+            a = lean_box(3);
+            if (i == 8) {
+                e = cofactor;
+            } else {
+                e = i == 9 ? lean_nat_sub(cofactor, lean_box(1))
+                           : lean_nat_add(cofactor, lean_box(1));
+                lean_dec(cofactor);
+            }
+            break;
+        }
+        case 11:
             lean_dec(a);
             lean_inc(p);
             a = p;
             e = lean_box(1);
             break;
-        case 9:
+        case 12:
             lean_inc(limit);
             e = limit;
             break;
@@ -43,13 +62,13 @@ int hacl_edge(unsigned i) {
             /* Exercise every word at its actual offset. Cubing a sparse
                base tests result reconstruction too. Use base 3 for exponent
                probes since (p - 1)^e would only observe the parity of e. */
-            if (i >= 10 + 128 + 8) {
+            if (i >= 13 + 128 + 8) {
                 lean_dec(a);
                 lean_dec(limit);
                 return 0;
             }
             lean_dec(a);
-            unsigned j = i - 10;
+            unsigned j = i - 13;
             if (j < 128) {
                 a = lean_nat_shiftl(lean_box(0x13579bdf), lean_box(32 * j));
                 e = lean_box(3);
@@ -62,8 +81,8 @@ int hacl_edge(unsigned i) {
             break;
         }
     }
-    lean_object *expected = __real_lean_nat_powmod(a, e, m);
     lean_object *actual = lean_nat_powmod(a, e, m);
+    lean_object *expected = __real_lean_nat_powmod(a, e, m);
     int equal = lean_nat_dec_eq(expected, actual);
     lean_dec(expected);
     lean_dec(actual);

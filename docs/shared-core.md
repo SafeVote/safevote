@@ -383,16 +383,19 @@ The archive matched the expected digest for HACL* commit
   owns the copied modulus and Montgomery constants. No pointer to the
   temporary modulus array escapes.
 - **Each power.** The [precomputed operation](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.SafeAPI.fst#L257-L276)
-  requires a live, valid 128-word context. The adapter enforces `a < p` and
-  `e < 2²⁵⁶` with a fixed 256-bit bound. The base, exponent and result occupy
-  separate live stack arrays of 128, eight and 128 words, least significant
-  first, disjoint from the context. The primitive may write only the result.
+  requires a live, valid 128-word context and a reduced base. Scalars use
+  eight words at a fixed 256-bit width. [Guardian openings](../SafeVote/Format2/ReadyBase.lean)
+  raise a public hash to the 3,841-bit cofactor `(p − 1) / q`. The adapter
+  checks that exact value before using a 128-word exponent at 4,096 bits.
+  Every other oversized exponent traps. The base and result each occupy
+  128 words. All three buffers are separate, least significant word first,
+  and disjoint from the context. The primitive may write only the result.
 - **Lifetime.** Wasm retains the public context until worker disposal. Native
   `pthread_once` publishes one immutable context and registers `atexit` cleanup.
   The modulus must remain initialized during use. All callers must finish
   before cleanup, including any exit handlers using the adapter. The atomic
   counter provides no shutdown synchronization.
-- **Temporary data.** Volatile writes clear the three arrays on normal return.
+- **Temporary data.** Volatile writes clear the base, scalar and result on normal return.
   Copies in Lean, library scratch space or registers may remain.
 
 **Allocation failures.** The initializer uses both limb allocations before

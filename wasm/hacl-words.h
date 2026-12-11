@@ -1,4 +1,4 @@
-/* The same public 4096-bit modulus and 256-bit bound on both paths.
+/* Both paths use 256-bit scalars and a separate public cofactor.
    Only the disposable native test may select 64-bit limbs. */
 #ifndef SAFEVOTE_HACL_WORDS_H
 #define SAFEVOTE_HACL_WORDS_H

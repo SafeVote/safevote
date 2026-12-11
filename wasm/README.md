@@ -602,6 +602,8 @@ python3 -B wasm/test-native-hacl.py "$HACL" --bits 32 --trials 4
 python3 -B wasm/test-native-hacl.py "$HACL" --bits 64 --trials 4
 ```
 
+The guardian opening check uses the public cofactor `(p − 1) / q` to map a hash into the group. The adapter accepts that exact value at full width. The probe compares its result with Lean and checks that both neighboring exponents trap. Ballot scalars keep their fixed 256-bit width.
+
 See the [allocation tests and limits of the timing claims](../docs/shared-core.md#hacl-context-and-buffer-review). Use the current Format 2 device tests to assess performance on a target phone.
 
 ## Pinned inputs and attribution
