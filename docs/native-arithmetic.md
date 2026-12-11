@@ -200,11 +200,17 @@ for image in build/ios-draft-benchmark/DraftBenchmark*HACL; do
 done
 ```
 
-A separate mixed simulator build used the [serial cleanup probe](../wasm/test-hacl-scratch.c)
-with the same Swift driver. As in [the desktop test](../wasm/test-native-hacl.py),
-compile the adapter with `SV_HACL_CHECK_CLEANUP` and redirect the fixed-width
-module’s Karatsuba multiply and square calls to the probe. It checked
-251,040 adapter bytes and 315 clears across 15 single powers and 75 products.
+Run the [serial cleanup probe](../wasm/test-hacl-scratch.c) separately
+with the same Swift driver and signed fixture. It builds only the
+instrumented mixed executable and discards it after the replay. It
+leaves existing comparison images in place and reports no timings.
+
+```sh
+python3 -IB scripts/benchmark-ios-draft.py --check-cleanup --simulator "$UDID" --standalone
+```
+
+The driver requires exactly 251,040 adapter bytes and 315 clears across
+15 single powers and 75 products, including the cancellation check.
 Each fresh 16 KiB array covered the observed 2 KiB work arrays and read
 back as zero. This checks one instrumented layout on normal return.
 It does not establish cleanup of every nested frame, register, heap copy

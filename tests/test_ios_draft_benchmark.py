@@ -23,6 +23,11 @@ def stand_in(log, name):
         print(json.dumps({"present": step, "select": select, "finish": 3}), flush=True)
     if source.read(1) != b"\x05":
         raise SystemExit(1)
+    if name in ("cleanup64", "short-buffer", "short-stack"):
+        checked = 251039 if name == "short-buffer" else 251040
+        clears = 314 if name == "short-stack" else 315
+        print(f"Checked {checked} cleared bytes and {clears} stack clears", file=sys.stderr)
+        name = "mixed64"
     if name in ("mixed64", "full64", "bad-group"):
         print("SafeVote scalar calls: power=15 powerProduct=75", file=sys.stderr)
     if name in ("fallback", "bad-scalar"):
@@ -59,8 +64,8 @@ class SimulatorDriverTests(unittest.TestCase):
             script = runpy.run_path(str(HERE.parents[1] / "scripts/benchmark-ios-draft.py"))
         cls.replay = staticmethod(script["replay"])
 
-    def exercise(self, portable="portable", mixed=None, full=None):
-        programs = {"portable": portable}
+    def exercise(self, portable="portable", mixed=None, full=None, cleanup=None):
+        programs = {"cleanup64": cleanup} if cleanup else {"portable": portable}
         if mixed:
             programs["mixed64"] = mixed
         if full:
@@ -98,6 +103,17 @@ class SimulatorDriverTests(unittest.TestCase):
                 if full:
                     self.assertEqual(report["full64CallsIncludingControls"],
                                      {**scalars, "groupPowers": GROUP_POWERS})
+
+    def test_cleanup_only(self):
+        report, order = self.exercise(cleanup="cleanup64")
+        self.assertEqual(order, "cccc")
+        self.assertEqual(report, {"checkedAdapterBytes": 251040, "stackClears": 315,
+                                  "callsIncludingControls": {"power": 15, "powerProduct": 75}})
+        for name in ("mixed64", "short-buffer", "short-stack"):
+            with self.subTest(child=name), self.assertRaisesRegex(SystemExit, "cleanup64"):
+                self.exercise(cleanup=name)
+        with self.assertRaisesRegex(SystemExit, "mixed64"):
+            self.exercise(mixed="cleanup64")
 
     def test_reject_bad_run(self):
         # Four valid rows are insufficient if the control phase or routing failed.

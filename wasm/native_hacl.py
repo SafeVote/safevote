@@ -9,7 +9,7 @@ import build as core  # noqa: E402
 SCALAR = core.IR / "SafeVote/Profile/ScalarPower.c"
 
 
-def scalar_objects(work, dist, cc, flags, objects, index):
+def scalar_objects(work, dist, cc, flags, objects, index, *, cleanup=False):
     # As in wasm/test-native-hacl.py, preserve the module initializer and
     # rename only the two private operations and their boxed thunks.
     rename = [f"-Dlp_safevote_SafeVote_Profile_Scalar256_{name}=unused_{name}"
@@ -23,9 +23,20 @@ def scalar_objects(work, dist, cc, flags, objects, index):
               f"-I{portable}", f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"]
     for name in ("Hacl_Bignum", "Hacl_Bignum4096"):
         obj = work / (name + ".o")
-        core.run(*common, "-include", core.SRC / "hacl-alloc.h", "-c", portable / (name + ".c"),
+        # Only the serial simulator diagnostic observes the fixed module's
+        # live work arrays. Hacl_Bignum still provides the actual arithmetic.
+        redirect = []
+        if cleanup and name == "Hacl_Bignum4096":
+            redirect = [f"-DHacl_Bignum_Karatsuba_bn_karatsuba_{op}_uint64=observe_{op}"
+                        for op in ("mul", "sqr")]
+        core.run(*common, "-include", core.SRC / "hacl-alloc.h", *redirect, "-c", portable / (name + ".c"),
                  "-o", obj)
         mixed.append(obj)
+    if cleanup:
+        monitor = work / "monitor.o"
+        core.run(*common, "-c", core.SRC / "test-hacl-scratch.c", "-o", monitor)
+        mixed.append(monitor)
+        common.append("-DSV_HACL_CHECK_CLEANUP")
     adapter = work / "adapter.o"
     core.run(*common, "-DSAFEVOTE_NATIVE_HACL", "-DSV_HACL_SCALARS_ONLY=1", "-c",
              core.SRC / "benchmark-hacl.c", "-o", adapter)

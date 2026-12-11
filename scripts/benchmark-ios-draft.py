@@ -24,6 +24,8 @@ integer arithmetic for verification. --compare-all adds a third process
 using that same private adapter plus HACL* for Profile.Crypto group powers.
 It rotates the order so each warm process goes first, second and third once.
 Both comparisons use the same signed fixture and check dispatch counts.
+--check-cleanup runs the mixed build alone with the serial scratch probe.
+It reports counts instead of timings and discards the instrumented image.
 No GMP, app installation, voter keys, device signing or physical phone
 measurement.
 """
@@ -69,12 +71,12 @@ def hacl_objects(work, dist, cc, flags, sources, objects, include_public):
     return mixed, [*full, group]
 
 
-def executables(work, jobs, compare, include_public):
+def executables(work, jobs, compare, include_public, *, cleanup=False):
     lean = core.checkout("lean4", core.LEAN, "LEAN4_SRC", False)
     vir = core.checkout("lean-vir", core.VIR, "LEAN_VIR_SRC", False)
     if core.output("lean", "--githash") != core.LEAN:
         raise SystemExit("Use the pinned Lean compiler")
-    dist = core.hacl_dist(work, core.hacl_archive(False)) if compare else None
+    dist = core.hacl_dist(work, core.hacl_archive(False)) if compare or cleanup else None
     sdk = core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path")
     prefix = Path(core.output("lean", "--print-prefix"))
     roots = core.output("lake", "env", "lean", "--run", "scripts/check-format2-imports.lean",
@@ -127,6 +129,9 @@ def executables(work, jobs, compare, include_public):
         core.run("codesign", "--force", "--sign", "-", program)
         return program
 
+    if cleanup:
+        observed, _ = scalar_objects(work, dist, cc, flags, objects, sources.index(SCALAR), cleanup=True)
+        return {"cleanup64": link("DraftBenchmarkObserved", observed)}
     programs = {"portable": link("DraftBenchmark", objects)}
     if dist:
         mixed, full = hacl_objects(work, dist, cc, flags, sources, objects, include_public)
@@ -194,7 +199,11 @@ def replay(programs, command):
         # then 81 present, 111 select and 139 finish calls per trial, plus
         # 192 in the controls. The timed build checks only their total.
         groups = 1 + 4 * (81 + 111 + 139) + 192
+        # A product clears two powers, then the multiply and reduction.
+        clears = 15 + 75 * 4
+        checked = 15 * (32 + 2 * 512) + 75 * (64 + 6 * 512)
         expected = {
+            "cleanup64": f"Checked {checked} cleared bytes and {clears} stack clears\n".encode() + scalars,
             "portable": b"",
             "mixed64": scalars,
             "full64": scalars + f"HACL* group powers: {groups}\n".encode(),
@@ -203,6 +212,9 @@ def replay(programs, command):
             extra, trace = child.communicate(input=b"\x05")
             if child.returncode or extra or trace != expected[name]:
                 raise SystemExit(f"{name}: simulator checks or power counts failed")
+    if "cleanup64" in children:
+        return {"checkedAdapterBytes": checked, "stackClears": clears,
+                "callsIncludingControls": {"power": 15, "powerProduct": 75}}
     if len(children) == 1:
         return {"trialsNs": [row[0]["ns"] for row in rounds]}
     calls = {"power": 15, "powerProduct": 75}
@@ -224,10 +236,14 @@ def main():
                             help="Compare portable Lean with 64-bit HACL* scalar operations")
     comparison.add_argument("--compare-all", action="store_true",
                             help="Also compare 64-bit HACL* for public group powers")
+    comparison.add_argument("--check-cleanup", action="store_true",
+                            help="Check the private adapter's live buffers and stack clears")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
     args = parser.parse_args()
     if args.standalone and args.build_only:
         parser.error("--standalone needs --simulator")
+    if args.check_cleanup and args.build_only:
+        parser.error("--check-cleanup needs --simulator")
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         parser.error("Use an Apple Silicon Mac with Xcode")
     if args.simulator:
@@ -237,7 +253,16 @@ def main():
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         compare = args.compare_hacl or args.compare_all
-        programs = executables(work, args.jobs, compare, args.compare_all)
+        programs = executables(work, args.jobs, compare, args.compare_all, cleanup=args.check_cleanup)
+        if args.check_cleanup:
+            image = programs["cleanup64"]
+            print(json.dumps({
+                "target": TARGET, "runtime": runtime, "standalone": args.standalone,
+                "sdk": core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
+                "observed64Sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+                "haclSourceSha256": core.HACL_SHA256, **replay(programs, command),
+            }))
+            return
         report = {
             "target": TARGET,
             "sdk": core.output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
