@@ -1206,6 +1206,15 @@ The [append replay](mbt/append-ack.ts) compares 20 states in two traces with SQL
 
 The [voter signing replay](mbt/voter-signing.ts) compares 77 states across nine traces with the SQLite vault and encrypted retry slot. It drops volatile handles on restart and reopens the same assignment. A second reader keeps the exact packet after the first clears it, then encounters a conflict and confirms the slot is empty. In a separate comparison with `splitTest`, SQLite refuses the stale second claim that the weakened model allows. The replay uses opaque vault bytes and treats message validation, signing, recording and receipt checks as symbolic.
 
+The [observer review replay](mbt/observer-review.ts) compares 15 CLI decisions
+from six traces and the first divergence in two weaker controls. Run
+`node tests/test_observer_authorization.ts --model` after building the verifier.
+The [signed fixture](../tests/test_observer_authorization.ts) checks all three
+comparison results, invalid pairs and handouts against an exact pin. The office
+signs one decision twice in different envelopes. A successor of the second
+passes review under that envelope and fails under the first. The replay
+supplies the reviewer’s pins. Register updates and pauses remain external.
+
 The [roster approval replay](mbt/roster-approval.ts) checks 44 states across all 14 scenarios. Two SQLite connections take turns claiming approved proposals. The native verifier prepares and checks statements signed with disposable Ed25519 keys. After each step a fresh reader checks the pinned policy, challenge, exact statement and signature, including unclaimed rows. The traces cover expiry, aliases, changed scopes and revision ordering across issuers and election references.
 
 A lost reply closes and reopens one connection, leaving the other caller's grant intact. In `lateTest` SQLite retains the claim before the lost reply. In `cachedTest` it checks the revision again under the lock. In each case the real journal must refuse the final claim that the weakened model permits. The replay assumes staging and approval, controls the clock and stops before device delivery. [Separate tests](../tests/test_roster_crash.ts) exercise process termination.

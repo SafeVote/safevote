@@ -206,6 +206,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/guarded-canvass.ts
 	node specs/mbt/guarded-tally.ts
 	node specs/mbt/management.ts
+	node tests/test_observer_authorization.ts --model
 	node specs/mbt/roster-approval.ts
 	node specs/mbt/roster-recovery.ts
 	node specs/mbt/roster-binding.ts

@@ -86,6 +86,7 @@ function run(args: string[], output = "refused", message?: string) {
     inventory().filter((entry) => readOnly || !message || entry.name !== output),
     before,
   );
+  return reply.stdout;
 }
 
 function previous(number: string, file: string, pin = digest(file)) {
@@ -123,7 +124,7 @@ function compare(
     ...right,
   ];
   if (!result) return run(args);
-  run(
+  return run(
     args,
     undefined,
     canonical({
@@ -149,7 +150,7 @@ function distribute(inputs: string[], revision: string, file: string, pin = dige
   ];
 }
 
-try {
+async function exercise() {
   save("history.sva", item(prefixes, 0));
   for (const name of ["office", "old", "new"]) {
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", name], { cwd });
@@ -169,6 +170,81 @@ try {
     previousSha256: digest("first"),
   };
   assert.equal(read("second").toString(), canonical({ ...statement, signature }));
+  run(approve(old, "1"), "fork", "Approved revision 2 with SHA-256 DIGEST.");
+  run(
+    approve(current, "2", "office", "second"),
+    "third",
+    "Approved revision 3 with SHA-256 DIGEST.",
+  );
+  // Both OpenSSH signatures are valid on the same exact statement. They
+  // cannot be used interchangeably as the digest of a future predecessor.
+  const alternateSignature = execFileSync(
+    "ssh-keygen",
+    ["-q", "-Y", "sign", "-n", namespace, "-O", "hashalg=sha256", "-f", "office"],
+    { cwd, input: canonical(statement), encoding: "ascii" },
+  );
+  save("resigned", canonical({ ...statement, signature: alternateSignature }));
+  assert.notEqual(digest("second"), digest("resigned"));
+
+  if (process.argv[2] === "--model") {
+    const { replayObserver } = await import("../specs/mbt/observer-review.ts");
+    // D links to Alt. A has the identical signed statement but a different
+    // signature, so D must fail review under A even at the right revision.
+    run(
+      approve(current, "2", "office", "resigned"),
+      "child",
+      "Approved revision 3 with SHA-256 DIGEST.",
+    );
+    run(
+      review(current, previous("2", "resigned"), "child"),
+      "child",
+      "Verified successor revision 3 with SHA-256 DIGEST.",
+    );
+    save("invalid", canonical({ ...signed, signature: "invalid" }));
+    const vectors = {
+      R: ["first", old, "1"],
+      A: ["second", current, "2"],
+      Alt: ["resigned", current, "2"],
+      B: ["fork", old, "2"],
+      C: ["third", current, "3"],
+      D: ["child", current, "3"],
+      Bad: ["invalid", current, "2"],
+    } as const;
+    replayObserver(cwd, {
+      compare(label, result) {
+        const [file, inputs] = vectors[label];
+        return compare(
+          current,
+          previous("1", "first"),
+          candidate(current, "second"),
+          candidate(inputs, file),
+          result,
+        );
+      },
+      review(prior, label, accepted) {
+        const [file, inputs, revision] = vectors[label];
+        const [predecessor, , priorRevision] = vectors[prior];
+        return run(
+          review(inputs, previous(priorRevision, predecessor), file),
+          file,
+          accepted ? `Verified successor revision ${revision} with SHA-256 DIGEST.` : undefined,
+        );
+      },
+      distribute(pin, label, accepted) {
+        const [file, inputs] = vectors[label];
+        const [retained, , revision] = vectors[pin];
+        const out = "copy-" + pin + "-" + label;
+        const reply = run(
+          distribute(inputs, revision, file, digest(retained)),
+          out,
+          accepted ? `Checked distribution copy for revision ${revision}.` : undefined,
+        );
+        if (reply) assert.deepEqual(read(out), read(item(inputs, 5)));
+        return reply;
+      },
+    });
+    return;
+  }
   save("office.allowed", "office " + publicKey("office.pub") + "\n");
   save("office.sig", signature);
   execFileSync(
@@ -199,7 +275,6 @@ try {
   run(distribute(current, "3", "second"));
   run(distribute(old, "2", "second")); // Both copies pass their own Lean check.
   // A conflicting genuine approval at the same revision has another digest.
-  run(approve(old, "1"), "fork", "Approved revision 2 with SHA-256 DIGEST.");
   run(distribute(old, "2", "fork", digest("second")));
 
   // Both prior approvals and both successor signatures are genuine. A
@@ -208,11 +283,6 @@ try {
     review(current, previous("1", "first"), "second"),
     "second",
     "Verified successor revision 2 with SHA-256 DIGEST.",
-  );
-  run(
-    approve(current, "2", "office", "second"),
-    "third",
-    "Approved revision 3 with SHA-256 DIGEST.",
   );
   run(
     approve(current, "2", "office", "fork"),
@@ -298,15 +368,6 @@ try {
   compare(current, prior, left, right, "signed-disagreement");
   compare(current, prior, right, left, "signed-disagreement");
 
-  // Both OpenSSH signatures are valid on the same exact statement. They
-  // cannot be used interchangeably as the digest of a future predecessor.
-  const alternateSignature = execFileSync(
-    "ssh-keygen",
-    ["-q", "-Y", "sign", "-n", namespace, "-O", "hashalg=sha256", "-f", "office"],
-    { cwd, input: canonical(statement), encoding: "ascii" },
-  );
-  save("resigned", canonical({ ...statement, signature: alternateSignature }));
-  assert.notEqual(digest("second"), digest("resigned"));
   compare(current, prior, left, candidate(current, "resigned"), "same-statement");
 
   // Reject rather than claiming conflict if either input fails. The valid
@@ -343,6 +404,10 @@ try {
   console.log(
     "Office notices checked against signed samples, pinned rotation and competing successors.",
   );
+}
+
+try {
+  await exercise();
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }
