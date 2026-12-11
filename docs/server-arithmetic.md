@@ -156,6 +156,14 @@ copies the packaged CLI from the poll image and checks it separately.
 The [Linux checks at `66330b5`](https://github.com/SafeVote/safevote/actions/runs/48745233462/job/149847227812) passed on the CLI and shared runtime. The [poll image at `68f91ae`](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) reached `__gmpz_powm` at `0x4d62cc0` in the packaged CLI. The trace establishes
 the call target. Timing and the behavior of other primitives need separate evidence.
 
+### Public arithmetic in the packaged poll
+
+At `17f54b06`, the Linux x86-64 poll image and the separately built CLI contained the same executable bytes. BuildKit emitted platform manifest `05f27fd513dd449b809e9de4cdeec018c01b23109a923f2ba656f0ec14d1fbe3` and image configuration `202c945ebb8750d642e1aaefc238c63b5e1d7f5ebfecd62a30b722fa82aa3dcb` for `safevote-poll:local`. The SHA-256 of its extracted CLI was `7d1b69b6a1f79851183586c168107f900ec3e87b457ea8d114a40da8ff23abc0`. Both public guardian commitment calls (at `0xc601f8` and `0xc6022d`) reached the executable’s own `__gmpz_powm` at `0x4d7adc0`. The identical CLI’s subgroup trace reached the same entry. The relocated host passed the signed-record check, including ownership of the API, Lean power and GMP functions. [Packaged poll build and trace](https://github.com/SafeVote/safevote/actions/runs/48853145121/job/150223890165) · [CLI, runtime and relocation steps](https://github.com/SafeVote/safevote/actions/runs/48853145121/job/150223890661)
+
+On macOS arm64 at `6a9424e6`, the CLI SHA-256 was `a5c0175ba465fea4ee1be76224f4cc0f9eeb898ef264e1920a86c5b22afc15fe`. The subgroup selector and both guardian commitment calls reached the in-image GMP entry at `0x1042d4cbc`. The relocated host library (SHA-256 `23e2f1e5936bf6541ab707d53debf2cf83e978c73d3b17aa78dd56060c642274`) verified the signed record using the pinned macOS runtime above.
+
+To qualify another public server target, build its CLI and host library. Run both CLI traces, the runtime trace, and `python3 -IB tests/test_core.py CoreTests.test_relocated_library -v` on that target. Retain the binary digests with the results and repeat the CLI traces on the executable extracted from each deployment image. These measurements cover public verification. Private client and guardian operations have separate requirements.
+
 ## Which primitives fit
 
 - [GMP §5.7](https://gmplib.org/manual/Integer-Exponentiation.html) requires a

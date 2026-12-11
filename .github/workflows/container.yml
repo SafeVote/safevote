@@ -122,7 +122,7 @@ jobs:
         run: make poll-image-test
       # Inspect the standalone image before the Compose rehearsal removes
       # local images in its exit trap. Keep both checks independent.
-      - name: Trace public guardian commitments to ordinary GMP in the poll image CLI
+      - name: Trace public subgroup and guardian operations in the poll image CLI
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
         run: |
           binary=$(mktemp "$RUNNER_TEMP/safevote-poll.XXXXXXXX")
@@ -133,7 +133,9 @@ jobs:
           }
           trap cleanup EXIT
           container=$(docker create --pull=never safevote-poll:local)
+          docker inspect --type container --format 'Poll image configuration {{.Image}}' "$container"
           docker cp "${container}:/app/.lake/build/bin/safevote" "$binary"
+          python3 -IB scripts/check-native-arithmetic.py --public-member "$binary"
           python3 -IB scripts/check-native-arithmetic.py --public-commitments "$binary"
       - name: Inspect the Compose images and run the Format 2 poll with Chromium
         if: ${{ !cancelled() && steps.poll_image.outcome == 'success' }}
