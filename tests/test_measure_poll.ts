@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { fileURLToPath } from "node:url";
+import { pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import {
   countNewAdmissions,
@@ -113,6 +114,65 @@ for (const args of [
     drainMs: 400,
   });
   assert.deepEqual(sent, [0, 1, 2, 5]);
+}
+
+// Simulate committed journal transitions. Time between reservations and
+// after the last ACK belongs to neither slot, nor does an exact retry.
+{
+  let now = 0;
+  const slots = pendingSlots(3, () => now);
+  for (const duration of [12, 6, 30]) {
+    slots.observe("reserve");
+    slots.observe("checkpoint");
+    now += duration - 2;
+    slots.observe("retain");
+    now += 2;
+    slots.observe("acknowledge");
+    now += 100;
+  }
+  assert.deepEqual(slots.report(2), {
+    scheduled: {
+      count: 2,
+      totalMs: 18,
+      reserveToWinnerMs: 14,
+      winnerToAckMs: 4,
+      p50Ms: 6,
+      p95Ms: 12,
+      maxMs: 12,
+    },
+    serial: {
+      count: 1,
+      totalMs: 30,
+      reserveToWinnerMs: 28,
+      winnerToAckMs: 2,
+      p50Ms: 30,
+      p95Ms: 30,
+      maxMs: 30,
+    },
+  });
+  assert.deepEqual(slots.report(3).serial, {
+    count: 0,
+    totalMs: 0,
+    reserveToWinnerMs: 0,
+    winnerToAckMs: 0,
+    p50Ms: null,
+    p95Ms: null,
+    maxMs: null,
+  });
+  for (const bad of [0, 1.5, 4]) assert.throws(() => slots.report(bad));
+  slots.observe("reserve");
+  assert.throws(() => slots.report(2));
+  for (const bad of ["reserve", "acknowledge"] as const) {
+    const broken = pendingSlots(2);
+    broken.observe("reserve");
+    broken.observe(bad);
+    for (let i = 0; i < 2; i++) {
+      if (i) broken.observe("reserve");
+      broken.observe("retain");
+      broken.observe("acknowledge");
+    }
+    assert.throws(() => broken.report(1));
+  }
 }
 
 // Position in the batch is unrelated to who wins a reservation. Only two

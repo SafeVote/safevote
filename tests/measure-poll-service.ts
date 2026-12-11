@@ -16,6 +16,7 @@ import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
+import { pendingSlots } from "./measure-poll-slots.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 
 export interface LoadFixture {
@@ -63,6 +64,26 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
   try {
     const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest, ballots } = fixture;
     const profile = process.argv.includes("--profile") ? new AdmissionProfile(count) : undefined;
+    const slots = process.argv.includes("--arrivals") ? pendingSlots(count) : undefined;
+    const measured: PollBackend = slots
+      ? {
+          ...backend,
+          open(scope, opening, binding) {
+            const { authority } = binding;
+            return backend.open(scope, opening, {
+              ...binding,
+              authority: {
+                ...authority,
+                change(prior, action) {
+                  const saved = authority.change(prior, action);
+                  slots.observe(action.kind);
+                  return saved;
+                },
+              },
+            });
+          },
+        }
+      : backend;
     const calls = { intake: 0, witness: 0 };
     function track(role: keyof typeof calls) {
       const signer = checkpointKeys[role];
@@ -78,7 +99,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       folder,
       pins,
       history,
-      backend,
+      measured,
       false,
       votingKeyDigest,
       canvassKeyDigest,
@@ -98,10 +119,11 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       try {
         assert(process.send && process.connected);
         const done = once(process, "disconnect");
-        if (profile || process.argv.includes("--memory"))
+        if (profile || slots || process.argv.includes("--memory"))
           process.on("message", (request: unknown) => {
             if (request === "memory") process.send?.(process.resourceUsage().maxRSS);
             else if (request === "report" && profile) process.send?.(profile.report());
+            else if (typeof request === "number" && slots) process.send?.(slots.report(request));
             else throw Error("Unknown measurement request");
           });
         process.send({

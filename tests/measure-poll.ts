@@ -921,6 +921,7 @@ export async function measurePoll(
     [
       ...(postgres ? ["--postgres"] : []),
       ...(profiling ? ["--profile"] : []),
+      ...(fresh && workload.intervalMs ? ["--arrivals"] : []),
       ...(memoryEnabled ? ["--memory"] : []),
       ...(fresh ? ["--new", String(count)] : []),
     ],
@@ -957,7 +958,7 @@ export async function measurePoll(
     samplePoll?.();
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     // Only one request is outstanding at a time, outside every timed interval.
-    async function diagnostic(kind: "memory" | "report") {
+    async function diagnostic(kind: "memory" | "report" | number) {
       const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
       child.send(kind);
       return Promise.race([
@@ -1007,6 +1008,12 @@ export async function measurePoll(
     ]);
     await highWater?.mark("recovered");
     const admissionProfile = profiling ? await diagnostic("report") : undefined;
+    // The serial pass starts only after every scheduled request has settled.
+    // Split the supervisor's durations at the verified number of scheduled winners.
+    const pendingSlots =
+      "newBallots" in result && result.newBallots.arrivals
+        ? await diagnostic(result.newBallots.arrivals.completed)
+        : undefined;
     const pollCgroupBeforeShutdown = samplePoll?.();
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
@@ -1035,6 +1042,7 @@ export async function measurePoll(
           },
           pollCgroupBeforeShutdown,
           admissionProfile,
+          pendingSlots,
           supervisorMaxRssBytes: highWater?.report(),
           sampledTreeRss: {
             idle: idle.poll,

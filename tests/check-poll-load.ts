@@ -108,9 +108,37 @@ function checkUploads(report: Record<string, unknown>, peak: number) {
   return group;
 }
 
+// The supervisor admits one outstanding reservation. Non-overlapping journal
+// intervals must fit inside the corresponding driver phase, allowing rounding.
+function checkSlots(raw: unknown, expected: number, budget: number) {
+  const row = fieldsOf(raw);
+  assert.equal(Object.keys(row).length, 7);
+  assert.equal(row["count"], expected);
+  function ms(name: string) {
+    const n = row[name];
+    assert(typeof n === "number" && Number.isFinite(n) && n >= 0, name);
+    return n;
+  }
+  const total = ms("totalMs");
+  const first = ms("reserveToWinnerMs");
+  const last = ms("winnerToAckMs");
+  assert(total <= budget + 0.011 && Math.abs(total - first - last) <= 0.011);
+  if (!expected) {
+    assert(total === 0 && first === 0 && last === 0);
+    for (const name of ["p50Ms", "p95Ms", "maxMs"]) assert.equal(row[name], null);
+    return;
+  }
+  const median = ms("p50Ms"),
+    tail = ms("p95Ms"),
+    max = ms("maxMs");
+  assert(0 < median && median <= tail && tail <= max && max <= total);
+  assert(total <= max * expected + (expected + 1) * 0.005 + 1e-8);
+  if (expected < 20) assert.equal(tail, max);
+}
+
 // The published 24-voter schedule is fixed. A conflict, a missed slot and
 // a late completion are different outcomes. Only the serial drain retries.
-function checkArrivals(result: Record<string, unknown>) {
+function checkArrivals(result: Record<string, unknown>, raw: unknown) {
   const schedule = fieldsOf(result["arrivals"]);
   function metric(name: string) {
     const n = schedule[name];
@@ -143,6 +171,10 @@ function checkArrivals(result: Record<string, unknown>) {
   assert(accepted > 0 && late >= 0 && late <= peak);
   const serial = count("serialCasts");
   assert.equal(accepted + serial, 24);
+  const slots = fieldsOf(raw);
+  assert.equal(Object.keys(slots).length, 2);
+  checkSlots(slots["scheduled"], accepted, 96000 + metric("drainMs"));
+  checkSlots(slots["serial"], serial, metric("serialMs"));
   const accounted = 96000 + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
   const elapsed = result["elapsedMs"];
   // The three phase durations and the total round independently to hundredths.
@@ -167,8 +199,8 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   assert.equal(result["verifiedReceipts"], Number(count));
   if (mode === "race") assert.equal(fieldsOf(result["race"])["width"], 3);
   else assert.equal(result["race"], undefined);
-  if (mode === "arrivals") checkArrivals(result);
-  else assert(!("arrivals" in result));
+  if (mode === "arrivals") checkArrivals(result, report["pendingSlots"]);
+  else assert(!("arrivals" in result) && !("pendingSlots" in report));
   if (mode === "profile") checkProfile(report["admissionProfile"], Number(count));
   else assert(!("admissionProfile" in report));
   if (mode === "profile" || mode === "uploads")

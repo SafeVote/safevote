@@ -231,6 +231,7 @@ for (const backend of ["sqlite", "postgres"]) {
     };
     const report = uploadMode ? uploaded : profileMode ? profiled : base;
     checkPollLoad(report, backend, workload);
+    assert.throws(() => checkPollLoad({ ...report, pendingSlots: {} }, backend, workload));
     assert.throws(() => checkPollLoad(profileMode ? base : profiled, backend, workload));
     if (uploadMode) {
       const check = (patch: Partial<Record<string, unknown>>) =>
@@ -354,6 +355,18 @@ for (const backend of ["sqlite", "postgres"]) {
   }
 }
 
+function slots(count: number, ms = 500) {
+  return {
+    count,
+    totalMs: count * ms,
+    reserveToWinnerMs: count * (ms - 1),
+    winnerToAckMs: count,
+    p50Ms: count ? ms : null,
+    p95Ms: count ? ms : null,
+    maxMs: count ? ms : null,
+  };
+}
+
 // Only the scheduled portion measures offered load. Serial completion
 // cannot disguise a missed slot, an unresolved admission or leaked detail.
 for (const backend of ["sqlite", "postgres"]) {
@@ -384,10 +397,12 @@ for (const backend of ["sqlite", "postgres"]) {
     endToEndMs: 125201,
     drainMs: 400,
   };
-  function checkArrival(change: Record<string, unknown>) {
+  const standard = { scheduled: slots(17), serial: slots(7) };
+  function checkArrival(change: Record<string, unknown>, pendingSlots: unknown = standard) {
     checkPollLoad(
       {
         backend,
+        pendingSlots,
         pollCgroupBeforeShutdown: usage,
         newBallots: {
           accepted: 24,
@@ -419,9 +434,35 @@ for (const backend of ["sqlite", "postgres"]) {
     serialReceiptCheckMs: 0,
     endToEndMs: 118201,
   };
-  checkArrival(allScheduled);
+  const onlyScheduled = { scheduled: slots(24), serial: slots(0) };
+  checkArrival(allScheduled, onlyScheduled);
+  assert.throws(() =>
+    checkArrival(allScheduled, { ...onlyScheduled, serial: { ...slots(0), p50Ms: 0 } }),
+  );
+  for (const wrong of [
+    null,
+    { ...standard, payload: "omitted" },
+    { ...standard, scheduled: slots(16) },
+    { ...standard, scheduled: slots(17, 6000) },
+    { ...standard, serial: slots(7, 2000) },
+  ])
+    assert.throws(() => checkArrival({}, wrong));
   for (const change of [
-    { ...allScheduled, serialReceiptCheckMs: 1, endToEndMs: 118202 },
+    { totalMs: 3510 },
+    { winnerToAckMs: -1 },
+    { reserveToWinnerMs: Infinity },
+    { p50Ms: 501 },
+    { p95Ms: 501 },
+    { maxMs: 4500 },
+    { position: 7 },
+  ])
+    assert.throws(() =>
+      checkArrival({}, { ...standard, serial: { ...standard.serial, ...change } }),
+    );
+  assert.throws(() =>
+    checkArrival({ ...allScheduled, serialReceiptCheckMs: 1, endToEndMs: 118202 }, onlyScheduled),
+  );
+  for (const change of [
     { sent: 23 },
     { peakInFlight: 4 },
     { peakInFlight: 2 }, // Could never have skipped a slot because all three were full.

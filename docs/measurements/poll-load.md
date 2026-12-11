@@ -415,6 +415,23 @@ replaying the final history and checking tracker order (`finalReplayMs`).
 It excludes setup and the later probes. The full-batch rate includes
 serial completion and cannot measure the offered load alone.
 
+The supervisor measures the time a reservation stays pending in the
+independent journal. `pendingSlots.scheduled` covers winners from the
+scheduled requests, including late completions. `pendingSlots.serial`
+covers the remaining ballots. Each reports the count, total, median,
+95th percentile and maximum in milliseconds. With no serial work, the
+total is zero and the percentiles and maximum are null.
+
+The [test observer](../../tests/measure-poll-slots.ts) timestamps each
+successful journal transition under the primary lock. `reserveToWinnerMs`
+sums the time from durable reservation to retention of the verified note.
+This includes signing and verification while the lock is released.
+`winnerToAckMs` sums the remaining time through primary commit, readback
+and journal acknowledgment. Together they account for `totalMs`.
+These intervals overlap the driver’s cast times. They exclude initial
+proposal checks and delivery of the HTTP reply. They do not measure
+continuous database lock time.
+
 Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
 
 The [local SQLite trial](poll-24-macos/sqlite.json) on macOS arm64 with
