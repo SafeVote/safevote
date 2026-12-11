@@ -1,0 +1,327 @@
+{
+  "run": {
+    "id": 48857970527,
+    "head_sha": "6d267444c26a4a6955bc1a2583b307e81fd7a0a4d5fc87cda56db782d67b84d6",
+    "run_attempt": 1,
+    "status": "completed",
+    "conclusion": "success",
+    "html_url": "https://github.com/SafeVote/safevote/actions/runs/48857970527",
+    "updated_at": "2026-12-11T20:41:32Z"
+  },
+  "arms": {
+    "cold": {
+      "id": 150240813527,
+      "name": "cold / Lean / core",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48857970527/job/150240813527",
+      "head_sha": "6d267444c26a4a6955bc1a2583b307e81fd7a0a4d5fc87cda56db782d67b84d6",
+      "runner_id": 1000005703,
+      "labels": [
+        "ubuntu-26.04"
+      ],
+      "started_at": "2026-12-11T19:25:14Z",
+      "completed_at": "2026-12-11T19:55:37Z",
+      "conclusion": "success",
+      "seconds": 1823,
+      "record": {
+        "arm": "cold",
+        "toolchain": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+        "lake": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+        "cli": "787dcf706aed362dc053a59974d344dd2a38fa0c4aad2b43900fc9a6fc091eea",
+        "image": "20261129.15.1",
+        "sha": "6d267444c26a4a6955bc1a2583b307e81fd7a0a4d5fc87cda56db782d67b84d6"
+      },
+      "restore": {
+        "toolchain": {
+          "primary_key": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+          "matched_key": null,
+          "exact_hit": false,
+          "saved": true,
+          "guard": "passed"
+        },
+        "lake": {
+          "primary_key": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+          "matched_key": null,
+          "exact_hit": false,
+          "saved": true,
+          "guard": "passed"
+        }
+      },
+      "steps": [
+        {
+          "number": 5,
+          "name": "Restore the pinned Lean toolchain",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:23Z",
+          "completed_at": "2026-12-11T19:25:23Z",
+          "seconds": 0
+        },
+        {
+          "number": 6,
+          "name": "Install checked elan and validate or install Lean",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:23Z",
+          "completed_at": "2026-12-11T19:25:37Z",
+          "seconds": 14
+        },
+        {
+          "number": 7,
+          "name": "Save the checked toolchain",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:37Z",
+          "completed_at": "2026-12-11T19:25:45Z",
+          "seconds": 8
+        },
+        {
+          "number": 8,
+          "name": "Restore the matching Lake build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:45Z",
+          "completed_at": "2026-12-11T19:25:46Z",
+          "seconds": 1
+        },
+        {
+          "number": 9,
+          "name": "Check prerequisites and the Lake cache",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:46Z",
+          "completed_at": "2026-12-11T19:25:46Z",
+          "seconds": 0
+        },
+        {
+          "number": 10,
+          "name": "Build and verify the standard CLI without npm or legacy code",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:25:46Z",
+          "completed_at": "2026-12-11T19:27:01Z",
+          "seconds": 75
+        },
+        {
+          "number": 11,
+          "name": "Build the shared executables",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:27:01Z",
+          "completed_at": "2026-12-11T19:27:03Z",
+          "seconds": 2
+        },
+        {
+          "number": 12,
+          "name": "Replay the signed election with the standalone TypeScript client",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:27:03Z",
+          "completed_at": "2026-12-11T19:27:03Z",
+          "seconds": 0
+        },
+        {
+          "number": 13,
+          "name": "Save the shared Lake build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:27:03Z",
+          "completed_at": "2026-12-11T19:27:07Z",
+          "seconds": 4
+        },
+        {
+          "number": 20,
+          "name": "Kernel replay and core tests",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:27:24Z",
+          "completed_at": "2026-12-11T19:49:11Z",
+          "seconds": 1307
+        },
+        {
+          "number": 21,
+          "name": "Replay selected proof terms with the Rust kernel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:49:11Z",
+          "completed_at": "2026-12-11T19:50:18Z",
+          "seconds": 67
+        },
+        {
+          "number": 23,
+          "name": "Format 2 voter sessions, browser assets and served files",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:50:18Z",
+          "completed_at": "2026-12-11T19:55:32Z",
+          "seconds": 314
+        }
+      ]
+    },
+    "warm": {
+      "id": 150259911890,
+      "name": "warm / Lean / core",
+      "html_url": "https://github.com/SafeVote/safevote/actions/runs/48857970527/job/150259911890",
+      "head_sha": "6d267444c26a4a6955bc1a2583b307e81fd7a0a4d5fc87cda56db782d67b84d6",
+      "runner_id": 1000005820,
+      "labels": [
+        "ubuntu-26.04"
+      ],
+      "started_at": "2026-12-11T19:55:39Z",
+      "completed_at": "2026-12-11T20:41:22Z",
+      "conclusion": "success",
+      "seconds": 2743,
+      "record": {
+        "arm": "warm",
+        "toolchain": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+        "lake": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+        "cli": "787dcf706aed362dc053a59974d344dd2a38fa0c4aad2b43900fc9a6fc091eea",
+        "image": "20261129.15.1",
+        "sha": "6d267444c26a4a6955bc1a2583b307e81fd7a0a4d5fc87cda56db782d67b84d6"
+      },
+      "restore": {
+        "toolchain": {
+          "primary_key": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+          "matched_key": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+          "exact_hit": true,
+          "saved": false,
+          "guard": "passed"
+        },
+        "lake": {
+          "primary_key": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+          "matched_key": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+          "exact_hit": true,
+          "saved": false,
+          "guard": "passed"
+        }
+      },
+      "steps": [
+        {
+          "number": 5,
+          "name": "Restore the pinned Lean toolchain",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:55:48Z",
+          "completed_at": "2026-12-11T19:55:57Z",
+          "seconds": 9
+        },
+        {
+          "number": 6,
+          "name": "Install checked elan and validate or install Lean",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:55:57Z",
+          "completed_at": "2026-12-11T19:55:58Z",
+          "seconds": 1
+        },
+        {
+          "number": 7,
+          "name": "Save the checked toolchain",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-11T19:55:58Z",
+          "completed_at": "2026-12-11T19:55:58Z",
+          "seconds": null
+        },
+        {
+          "number": 8,
+          "name": "Restore the matching Lake build",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:55:58Z",
+          "completed_at": "2026-12-11T19:56:00Z",
+          "seconds": 2
+        },
+        {
+          "number": 9,
+          "name": "Check prerequisites and the Lake cache",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:56:00Z",
+          "completed_at": "2026-12-11T19:56:00Z",
+          "seconds": 0
+        },
+        {
+          "number": 10,
+          "name": "Build and verify the standard CLI without npm or legacy code",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-11T19:56:00Z",
+          "completed_at": "2026-12-11T19:56:00Z",
+          "seconds": null
+        },
+        {
+          "number": 11,
+          "name": "Build the shared executables",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:56:00Z",
+          "completed_at": "2026-12-11T19:56:01Z",
+          "seconds": 1
+        },
+        {
+          "number": 12,
+          "name": "Replay the signed election with the standalone TypeScript client",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:56:01Z",
+          "completed_at": "2026-12-11T19:56:02Z",
+          "seconds": 1
+        },
+        {
+          "number": 13,
+          "name": "Save the shared Lake build",
+          "status": "completed",
+          "conclusion": "skipped",
+          "started_at": "2026-12-11T19:56:02Z",
+          "completed_at": "2026-12-11T19:56:02Z",
+          "seconds": null
+        },
+        {
+          "number": 20,
+          "name": "Kernel replay and core tests",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T19:56:24Z",
+          "completed_at": "2026-12-11T20:30:25Z",
+          "seconds": 2041
+        },
+        {
+          "number": 21,
+          "name": "Replay selected proof terms with the Rust kernel",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T20:30:25Z",
+          "completed_at": "2026-12-11T20:32:19Z",
+          "seconds": 114
+        },
+        {
+          "number": 23,
+          "name": "Format 2 voter sessions, browser assets and served files",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-12-11T20:32:19Z",
+          "completed_at": "2026-12-11T20:41:17Z",
+          "seconds": 538
+        }
+      ]
+    }
+  },
+  "cache_entries": [
+    {
+      "id": 11986449936,
+      "key": "core-trial-48857970527-1-pinned-lean-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7",
+      "ref": "refs/heads/main",
+      "created_at": "2026-12-11T19:25:45.646892Z",
+      "last_accessed_at": "2026-12-11T19:55:48.930073Z",
+      "size_in_bytes": 790950263
+    },
+    {
+      "id": 11986510849,
+      "key": "core-trial-48857970527-1-lake-build-v1-Linux-X64-d086751a40a7b90f358a1389b88eefba27750620bc8ef60f82077f3849c799e7-9e69a0f923704ff8971191e0745a7bb2538ec137cf2a9ed54ebb3c5c198e0282",
+      "ref": "refs/heads/main",
+      "created_at": "2026-12-11T19:27:07.470240Z",
+      "last_accessed_at": "2026-12-11T19:55:59.004358Z",
+      "size_in_bytes": 108062258
+    }
+  ]
+}
