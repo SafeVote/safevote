@@ -19,11 +19,17 @@ For a build with networking disabled, follow the [release kit guide](release-kit
 
 The [Format 2 Compose rehearsal](../deploy/container/README.md) uses the poll image and an isolated PostgreSQL 17 database. `make stack-test` exercises the two sites in Chromium. The manifest excludes container images and the temporary election files.
 
-The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds during [Full CI](development.md#continuous-integration) or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
+The [rebuild workflow](../.github/workflows/reproduce.yml) runs during [Full CI](development.md#continuous-integration) or on demand. It compares two clean Linux builds, then checks the full manifest against a separate Linux runner that rebuilds from a mirrored kit with networking disabled. A macOS job compares just the web files with Linux. All three jobs retain their manifests. Check the results for the exact commit before claiming a match.
 
 ## Current packaging
 
 The [native build](../scripts/build-native.sh) links the C bridge with the object files for its Lean entry modules and their transitive `SafeVote` and `Hash.Sha256` imports and the shared Lean runtime. The [import reader](../scripts/check-format2-imports.lean) sorts the complete list of module names before linking. This keeps Lake’s archive member order out of the library. The manifest compares the finished host library and the runtime under `native`. Intermediate object files and static archives are outside the comparison.
+
+### Linux native link order
+
+At [`0f9d5294`](https://github.com/SafeVote/safevote/actions/runs/48795316911/job/150032539413), the two online builds matched, but the offline rebuild differed in `build/libsafevote.so` alone. All 37 web files also [matched across macOS and Linux](https://github.com/SafeVote/safevote/actions/runs/48795316911/job/150032539572).
+
+After [sorting the imported SHA-256 objects](https://github.com/SafeVote/safevote/commit/91984c9fae085c927332b86fbfcfe19103e295c47b8287ee4a2e3241f7c1a9e6), the [Ubuntu 26.04 builds](https://github.com/SafeVote/safevote/actions/runs/48797940521/job/150027973210) and the [offline Ubuntu 24.04 rebuild](https://github.com/SafeVote/safevote/actions/runs/48797940521/job/150038436570) matched at `91984c9f`. Running `scripts/manifest.ts compare` on the downloaded Linux manifests confirmed byte-for-byte agreement on the tool versions and all 40 files (37 web files, the verifier, the host library and the Lean runtime). The SHA-256 of each manifest was `65a10168305f7404cdfd57fd6c092b2a7723063f95c98503f8213b5076543548`. The offline job also passed the relocated-library check and refused a changed page during activation. The two runners used the same project workflow.
 
 ### Browser target libraries
 

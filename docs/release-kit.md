@@ -264,6 +264,14 @@ The isolated worker reuses the [retained HACL* archive](#browser-arithmetic) and
 
 With `reproduce`, both builds run these checks. The worker compares the private library, runtime, `HACL-LICENSE` and `KaRaMeL-NOTICE` by SHA-256 separately before copying the ordinary manifest to the output directory. **Release attestations exclude the candidate.** Keep both private directories and the build log for review. A match does not establish constant-time behavior or authorize deployment.
 
+Two isolated builds on one macOS arm64 host reproduced the 44-file release manifest and all four private files from `584c8b8f`. Both passed the routing checks and the relocated Python ballot session. This trial used the external worker later committed in [`c64ca792`](https://github.com/SafeVote/safevote/commit/c64ca792) and a locally reconstructed test inventory. It tested the build procedure. Independent builders still need to repeat it on the proposed release.
+
+| File | SHA-256 |
+| --- | --- |
+| Test inventory | `79cbe869d05ea3ae5b5f798493745aa742ffba8a4346e6c79f5e98334b2397c0` |
+| Ordinary manifest | `d97d8a183e7d96b3c4ca6f39f21a3a99734f9506772c3865aa655d30bee43c3d` |
+| Private library | `f993c42fb38cd1f750dc2e0791143445cf1edbec3f936e0b71cf662ca8a657ef` |
+
 ### Rehearse the activation check
 
 After comparing the Linux builds, [CI](../.github/workflows/reproduce.yml) uses the reference manifest to select files from the offline build. It copies them to a temporary directory, checks [two reviews and a signed installation observation](change-management.md#recheck-the-accepted-installation-before-activation), then changes the copied offline page. The same accepted observation must now fail the activation check with a file digest mismatch.
