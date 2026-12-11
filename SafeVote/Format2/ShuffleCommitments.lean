@@ -76,6 +76,53 @@ def weightedElement (commitments batch generators permuted : List Nat)
 def linkElement (here previous challenge permuted link : Nat) : Value :=
   columnElement here challenge previous permuted (power g link)
 
+/-- Reconstruct ordered chain commitments and retain the last public chain element.
+    The verifier checks equal list lengths before this traversal. -/
+def chainElements (previous challenge : Nat) (chain : List Bytes) (permuted : List Nat)
+    (links : List Bytes) (acc : Array Value) : Nat × Array Value :=
+  match chain, permuted, links with
+  | d :: ds, s :: ss, r :: rs =>
+    let here := num d
+    chainElements here challenge ds ss rs
+      (acc.push (linkElement here previous challenge s (num r)))
+  | _, _, _ => (previous, acc)
+
+private def columnValues (ciphertexts shuffled : List (Nat × Nat)) (e k : Nat)
+    (columns : List Bytes) : List Value := Id.run do
+  let mut t4 := #[]
+  for (a,b) in ciphertexts, (x,y) in shuffled, response in columns do
+    let r := num response
+    t4 := t4.push (.array [columnElement a e g r x, columnElement b e k r y])
+  return t4.toList
+
+/-- Public fields hashed by the final Fiat–Shamir challenge. -/
+structure Fields where
+  t1 : Value
+  t2 : Value
+  t3 : Value
+  columns : List Value
+  links : List Value
+
+def Fields.value (f : Fields) : Value :=
+  .array [f.t1,f.t2,f.t3,.array f.columns,.array f.links]
+
+/-- The five public commitment fields after validation, in transcript order. -/
+def commitmentFields (input output : List Row) (w : Nat) (key h0 : Bytes)
+    (rest : List Bytes) (proof : ShuffleProof.Body) (batch : List Nat) : Fields :=
+  let e := num proof.challenge
+  let hs := rest.map num
+  let cs := proof.permutation.map num
+  let permuted := proof.permuted.map num
+  let initial := num h0
+  let total := batch.foldl (fun acc u => (acc * u) % q) 1
+  let (last,links) := chainElements initial e proof.chain permuted proof.links #[]
+  let t1 := blindingElement (sumStatement cs hs) e (num proof.sum)
+  let t2 := blindingElement (endStatement last initial total) e (num proof.product)
+  let t3 := weightedElement cs batch hs permuted e (num proof.weighted)
+  let columns := columnValues (columnProducts w input batch) (columnProducts w output permuted)
+    e (num key) proof.columns
+  ⟨t1,t2,t3,columns,links.toList⟩
+
 /-- Output order is t1, t2, t3, the ordered pairs t4, and the chain links.
     Responses use mask minus challenge times witness; their factors multiply
     the public challenge powers directly. The only inverse exponents occur in
@@ -95,28 +142,6 @@ def reconstruct (input output : List Row) (key : Bytes) (generators : List Bytes
     [proof.challenge,proof.sum,proof.product,proof.weighted].all (·.size == 32) &&
     proof.columns.all (·.size == 32) && proof.permuted.all (·.size == 32) &&
     proof.links.all (·.size == 32) && batch.all (· < q)) "proof.shuffle"
-  let e := num proof.challenge
-  let hs := rest.map num
-  let cs := proof.permutation.map num
-  let permuted := proof.permuted.map num
-  let initial := num h0
-  let total := batch.foldl (fun acc u => (acc * u) % q) 1
-  let mut previous := initial
-  let mut links := #[]
-  for d in proof.chain, s in permuted, r in proof.links do
-    let here := num d
-    links := links.push (linkElement here previous e s (num r))
-    previous := here
-  let t1 := blindingElement (sumStatement cs hs) e (num proof.sum)
-  let t2 := blindingElement (endStatement previous initial total) e (num proof.product)
-  let t3 := weightedElement cs batch hs permuted e (num proof.weighted)
-  let ciphertexts := columnProducts w input batch
-  let shuffled := columnProducts w output permuted
-  let k := num key
-  let mut t4 := #[]
-  for (a,b) in ciphertexts, (x,y) in shuffled, response in proof.columns do
-    let r := num response
-    t4 := t4.push (.array [columnElement a e g r x, columnElement b e k r y])
-  return .array [t1,t2,t3,.array t4.toList,.array links.toList]
+  return (commitmentFields input output w key h0 rest proof batch).value
 
 end SafeVote.Format2.ShuffleCommitments
