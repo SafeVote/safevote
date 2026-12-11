@@ -309,6 +309,47 @@ memory or task limit event during the run. After eight stalled requests
 disconnected, the first retry succeeded without another signature.
 The two memory readings cover different resources and overlap.
 
+### Upload reader comparison under Linux limits
+
+The [repeat on 11 December 2026 UTC](https://github.com/SafeVote/safevote/actions/runs/48793402759/job/150012127549)
+at `7e00a8bc` used the revised [request reader](../../remote/format2/routes.ts).
+It matched the [earlier run](#concurrent-uploads-under-linux-limits) at
+`a9d8b9b` on workload, Node version and record size. Both stores verified
+eight receipts in order before the two uploads reserved 33,554,432 wire
+bytes. The supervisor’s peak RSS rose less on both stores.
+
+| Store | Supervisor peak RSS increase, earlier → repeat | Repeat poll cgroup peak before → after uploads | Time to both 422 replies after final bytes | Retry and head read after disconnect |
+| --- | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48793402759/sqlite.json) | 196.1 → 157.4 MiB | 198.6 → 289.5 MiB | 243 ms | 2.151 s |
+| [PostgreSQL 18.7](poll-48793402759/postgres.json) | 164.7 → 134.0 MiB | 205.2 → 253.3 MiB | 330 ms | 2.160 s |
+
+On both stores the competing cast received 503, the head read succeeded
+and the first retry after disconnects returned the original receipt.
+Neither upload probe saw CPU throttling. Neither poll recorded memory or
+task limit events. The supervisor and poll-group peaks overlap.
+
+The measurement code was unchanged. The repeat used a different native
+verifier, SHA-256 `1cb153a920a415bea23ac2f9e26e1875e9d7f85b89a64c4d4ab78113707b11a7`.
+One run per revision on separate runners cannot isolate the reader’s
+contribution or establish an upper bound on memory use.
+
+Compare the two retained runs directly with Node from the repository root.
+
+```sh
+for store in sqlite postgres; do
+  node tests/compare-poll-uploads.ts \
+    "docs/measurements/poll-48786636182/$store.json" \
+    "docs/measurements/poll-48793402759/$store.json"
+done
+```
+
+The [comparison tool](../../tests/compare-poll-uploads.ts) checks both
+reports with the [workload validator](../../tests/check-poll-load.ts).
+It requires matching store, host settings, voter count, history sizes and
+wire bytes. It prints the memory readings in bytes and flags different
+verifier digests with `sameVerifier` set to `false`. The tool trusts the
+supplied files. Verify downloaded artifacts separately.
+
 ### Upload reader comparison on macOS
 
 On 11 December 2026 UTC, we ran these commands once at `a63d627c` and
@@ -335,8 +376,9 @@ original receipt and latest history after disconnects.
 
 Each value is the increase in the Node supervisor’s lifetime RSS high-water
 mark across the upload probe. An earlier peak can mask allocations. These
-few samples do not establish a memory bound or predict the change under
-Linux poll limits.
+few samples do not establish a memory bound. The
+[Linux comparison](#upload-reader-comparison-under-linux-limits) used
+eight voters and the poll’s resource limits.
 
 ### Independent arrivals on a growing history
 
@@ -656,7 +698,7 @@ command with `SV_LOAD_MEMORY=1`. For example, run
 `supervisorMaxRssBytes` fields report the OS peak resident set since
 process start, converted from Node’s KiB readings. The driver reads it
 at readiness, before and after the timed batch, before and after the
-16 MiB upload probe, and after recovery. The reads run outside the HTTP
+upload probe, and after recovery. The reads run outside the HTTP
 and batch timers. A flat reading means an earlier peak still stands. The
 counter cannot show how much memory was released. It includes setup and
 excludes device processes, native verifiers and PostgreSQL.
@@ -667,8 +709,8 @@ verified both SQLite receipts on macOS arm64 with Node 24.24.0 and the
 [same native verifier](#where-admission-time-goes) as the clock reuse run.
 The supervisor peak rose from 130,351,104 bytes before the 16 MiB upload
 probe to 356,040,704 bytes afterward. That 215 MiB increase in the high-water
-mark warrants tracing the request copies and decoding work. It cannot
-identify which allocations were live together or retained after recovery.
+mark prompted the reader changes below. It cannot identify which
+allocations were live together or retained after recovery.
 
 In three further runs per variant at `92d30b9`, the [reader](../../remote/format2/routes.ts)
 checked the canonical base64 text of the decoded submission either all at
@@ -684,7 +726,9 @@ before the separate CLI framing change.
 The reader now checks blocks on three-byte boundaries after checking the
 total encoded length. Only the last block can include padding. Comparing
 every block preserves exact spelling. Peak readings depend on when the
-runtime releases memory. Repeat under Linux limits before sizing a poll.
+runtime releases memory. The [Linux upload trials](#upload-reader-comparison-under-linux-limits)
+measure the whole request path with two concurrent uploads. They do not
+isolate the base64 check or establish how much memory to provision.
 
 The [CLI adapter](../../remote/format2/recording.ts) now writes the length
 headers and fields into a single request snapshot. For example, confirming
