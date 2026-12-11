@@ -12,6 +12,7 @@
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
 // node tests/generate-views.ts --tally > build/tally.txt
+// node tests/generate-views.ts --refusal-sections checks signed SVT1 refusal precedence.
 // node tests/generate-views.ts --districts > build/districts.txt
 // --two-contest and --many-contest N receive four public keys on stdin.
 // --scheduled-districts signs the handoff fixture for the [100, 200) clock tests.
@@ -127,13 +128,15 @@ const amendments =
   (options.length === 1 && options[0] === "--definition-amend");
 const guardedScale = options[0] === "--guarded-scale";
 const scaledRun = options[0] === "--scale" || laterLock || guardedScale;
+const refusalSections = options.length === 1 && options[0] === "--refusal-sections";
 const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
 const quorums = openingQuorum || (options.length === 1 && options[0] === "--witness-quorums");
 const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
-const scale = quorums || keyRoster || votingRoster ? 1 : scaledRun ? Number(options[1]) : 0;
+const scale =
+  refusalSections || quorums || keyRoster || votingRoster ? 1 : scaledRun ? Number(options[1]) : 0;
 if (
   scaledRun &&
   !(
@@ -182,7 +185,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --opening-signatures, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -2159,6 +2162,11 @@ if (scale) {
   const output = child.stdout.toString();
   assert.match(output, /^[^\r\n]+\n$/);
   assert.deepEqual(JSON.parse(output), expected);
+  if (refusalSections) {
+    const { checkSectionPriority } = await import("./tally-section-priority.ts");
+    checkSectionPriority(pins, evidence, count, note);
+    process.exit(0);
+  }
   if (quorums) {
     // Keep the common signed rows once. The additional signatures cover
     // exactly the same checkpoint texts and are not used as proof of time.

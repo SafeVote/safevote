@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "./reference/log.ts";
@@ -81,6 +82,11 @@ assert.equal(run(Buffer.alloc(0), 1, ["other", pin, election]), "refuse invalid-
 console.log(
   "Tally CLI matched both roots and totals and rejected altered evidence, pins and framing.",
 );
+
+// Fresh witnesses sign the exact bytes of the compound-fault records.
+execFileSync(process.execPath, ["tests/generate-views.ts", "--refusal-sections"], {
+  stdio: "inherit",
+});
 
 // The two published orders are alternatives, not extensions of one another.
 // Derive their roots from the original entries rather than either signed note.

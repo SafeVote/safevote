@@ -46,6 +46,10 @@ for (const [packet, entries, counted, groups] of [
 // Each signed alternate has a correct final checkpoint and entry digest.
 // The last two cases independently exchange its final note or its body.
 run(f.wrongTotal, "tally.combine");
+// Omitting an attachment preserves both authentic checkpoint roots. The SVC1
+// close must finish before the SVX1 verifier can reject the signed wrong total.
+run(f.missingClose, "row.missing");
+run(f.missingCloseWrongTotal, "row.missing");
 run(f.extraPart, "tally.group");
 run(f.substituted, "proof.share");
 run(f.wrongFingerprint, "log.fingerprint");

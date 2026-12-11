@@ -10,7 +10,7 @@ the draft conformance target.
 ## 12.1 Refusal-code registry
 
 Codes are tokens `area.reason`. A verifier that refuses reports exactly one
-code — the first that applies, in the order of the steps — and the row or field
+code — the first applicable under its verification procedure — and the row or field
 at fault. The intake refuses a submission with the same codes
 ([§11.5](11-cast-as-intended.md)), and with the two codes of its own at the end
 of the table.
@@ -162,10 +162,7 @@ Compare the style identifier and the entire ordered sequence of contest identifi
 
 ## 12.2 Verification steps and the claim each establishes
 
-A verifier runs these in order and stops at the first refusal. Each step uses
-only what earlier steps have established. The verification report lists each
-step, its claim, its counts, and pass or the code, and it prints the rule
-list of the election ([§4.13](04-definition-policy.md)).
+Full conformance requires running the numbered steps in order and stopping at the first refusal. The full report lists each step, its claim, its counts and its result, and prints the election's rule list ([§4.13](04-definition-policy.md)). For the running sum-tally profiles, the section order below determines which refusal appears first.
 
 | step | codes |
 | --- | --- |
@@ -187,6 +184,19 @@ list of the election ([§4.13](04-definition-policy.md)).
 
 `suite.element` is raised in whichever step reads the value, and
 `log.fingerprint` for a count row in the step that reads the row.
+
+### First refusal across complete sum-tally sections
+
+For `verify-tally` (SVT1) and `verify-amended-tally` (SVX1), finish each of these sections before starting the next. A refusal code in the registry can arise in any section that checks the corresponding evidence.
+
+1. **Arguments and envelope.** Check the mode and pin widths, then parse the bounded packet through EOF, including counts, frame lengths and attachment positions. A truncated final frame or a trailing byte (`invalid-wire`) takes precedence over a duplicate in the enclosed log. Apply other resource bounds when their inputs become available.
+2. **Admissions and closes.** In SVT1, check the pinned definition, then scan the admission prefix in log order using the [decode, duplicate and attachment rules](tally-wire.md#structural-refusal-order-for-the-admission-prefix). Verify the roll, signed ceremony, lock (including the supplied election code) and canvass checkpoint, then replay account changes and ballots. Check the decision and close schedule, both signed closes and their fingerprints. SVX1 first verifies its nested [amended canvass](amended-canvass-wire.md): its admission reader checks the pinned definition history and witnessed prefix root before scanning those entries, and replays admissions under the effective definitions. A missing close body takes precedence over a signed wrong total in either profile.
+3. **Final checkpoint and entry structure.** Verify the final note under the locked authorities and match its size and root to the exact prefix and count entries. On a match, scan the combined entries in log order, carrying duplicate IDs across the canvass boundary. A count entry encoded as the nonminimal integer zero (`18 00` in hex) gives `encoding.not-shortest`. If the prefix already repeats an ID, return `row.duplicate` first. If the prefix contains that malformed encoding and a count entry repeats a prefix ID, return `encoding.not-shortest` first. With a valid prefix and a stale final root, return `log.root` before decoding the malformed count entry.
+4. **Count semantics.** Require the number of count rows to match the declared contests. In supplied row order, check each signed body and its fingerprints, then its group inputs, proofs and totals. Finally check that each declared contest occurs exactly once. Only a complete successful pass returns totals.
+
+The [SVT1 regressions](../../tests/tally-section-priority.ts) sign checkpoints over each edited entry sequence. The [SVX1 regression](../../tests/test_amended_tally.ts) keeps both checkpoints valid while varying the close attachment and the signed count.
+
+### Claims of the full verification procedure
 
 1. **Decode.** Every body decodes under the four-type deterministic subset and
    has the shape of its type; every entry's id, public fields and body digest
