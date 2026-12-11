@@ -11,7 +11,8 @@ namespace SafeVote.Format2.ObserverApproval
 open Profile
 open Lean (Json toJson)
 
-def maxBytes := 32 + 8192
+def envelopeLimit := 8192
+def maxBytes := 32 + envelopeLimit
 
 structure Approval where
   identity : String
@@ -91,7 +92,7 @@ def canonical (pin code : Digest) (a : Approval) : Bytes × Bytes :=
 /-- The embedded notice, chain link, keys and signature text must reproduce
     the entire received envelope, including the final LF. -/
 def reconstruct (pin code : Digest) (raw : Bytes) : Check Approval := do
-  require (raw.size > 0 && raw.size ≤ 8192) "invalid-wire"
+  require (raw.size > 0 && raw.size ≤ envelopeLimit) "invalid-wire"
   let some a := parse raw | throw "observer.attestation"
   require (raw == (canonical pin code a).2) "observer.attestation"
   return a
@@ -107,7 +108,7 @@ theorem reconstruct_ok {pin code : Digest} {raw : Bytes} {a : Approval}
   · cases ok
 
 def authenticate (pin code : Digest) (expected raw : Bytes) : Check Approval := do
-  require (raw.size > 0 && raw.size ≤ 8192) "invalid-wire"
+  require (raw.size > 0 && raw.size ≤ envelopeLimit) "invalid-wire"
   require (sha raw == expected) "observer.identity"
   let a ← reconstruct pin code raw
   let signer ← ObserverSignature.verifyFor .approval (canonical pin code a).1 a.armor.toUTF8

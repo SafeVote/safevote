@@ -506,7 +506,12 @@ async function exercise() {
       Buffer.from(canonical({ ...statement, signature: armor })).toString("base64"),
     );
   }
+  // Every serialized newline costs two JSON bytes. A legal-size armor can
+  // otherwise produce a handout too large for the receiving office to read.
+  const padded = signature.replace("\n", "\n" + "\n".repeat(4096 - signature.length));
+  assert(Buffer.byteLength(canonical({ ...statement, signature: padded })) > 8192);
   for (const fields of [
+    [...officeFields, padded],
     [...officeFields.with(5, digest("second")), signature],
     [...officeFields.with(3, publicKey("office.pub")), signature],
     [...officeFields, signature, "trailing frame"],

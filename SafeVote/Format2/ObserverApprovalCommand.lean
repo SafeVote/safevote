@@ -42,7 +42,7 @@ private def request (operation : Operation) : PacketReader.Reader Request := do
   let pinned := operation == .inspect && !fingerprint.isEmpty
   unless observer.isSome || pinned do throw "observer.identity"
   unless pinned || ObserverApproval.validLink revision previous do throw "observer.attestation"
-  let payload ← PacketReader.frame (match operation with | .prepare => 0 | .attach => 4096 | .inspect => 8192)
+  let payload ← PacketReader.frame (match operation with | .prepare => 0 | .attach => 4096 | .inspect => ObserverApproval.envelopeLimit)
   let cursor ← get
   unless cursor.pos == cursor.input.size do throw "invalid-wire"
   return ⟨identity, source, office, observer, revision, previous, fingerprint, payload⟩
@@ -70,6 +70,7 @@ def check (operation : Operation) (pin code : Digest) (input : Bytes) : Check St
   let (statement, envelope) := ObserverApproval.canonical pin code a
   let common := [("statement", toJson (base64 statement))]
   if operation == .prepare then return (Json.mkObj common).compress
+  require (envelope.size ≤ ObserverApproval.envelopeLimit) "limits.exceeded"
   ObserverSignature.verifyOffice a.office statement a.armor.toUTF8
   return (Json.mkObj (common ++ [("signature", toJson a.armor), ("approval", toJson (base64 envelope))])).compress
 
