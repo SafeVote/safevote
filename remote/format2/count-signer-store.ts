@@ -180,6 +180,22 @@ function anchor(row: Row): SignerAnchor {
   return { identity: row.identity, revision: row.revision, digest: hash };
 }
 
+/** Compute a checkpoint without writing it. Handoff decisions bind both
+ * sides of a promotion using the same canonical bytes as the store. */
+export function signerAnchor(
+  identity: string,
+  revision: number,
+  binding: CountSignerBinding,
+  state: CountSignerState,
+): SignerAnchor {
+  return anchor({
+    identity,
+    revision,
+    binding: JSON.stringify(copyCountSignerBinding(binding)),
+    ...encode(state),
+  });
+}
+
 // Results are immutable even across a writer handoff. The signer policy
 // authenticates each transition before asking storage to commit it.
 function preserve(prior: CountSignerState, next: CountSignerState) {
@@ -281,12 +297,16 @@ export function openCountSignerStore(
           let changed: Row | undefined;
           let active = true;
           try {
-            const result = work(decode(current), (next) => {
-              if (!active || changed) mismatch();
-              const encoded = encode(next);
-              preserve(decode(current), next);
-              changed = { ...current, revision: current.revision + 1, ...encoded };
-            });
+            const result = work(
+              decode(current),
+              (next) => {
+                if (!active || changed) mismatch();
+                const encoded = encode(next);
+                preserve(decode(current), next);
+                changed = { ...current, revision: current.revision + 1, ...encoded };
+              },
+              Object.freeze({ ...before }),
+            );
             if (
               result &&
               (typeof result === "object" || typeof result === "function") &&

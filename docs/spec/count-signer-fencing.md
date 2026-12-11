@@ -36,7 +36,15 @@ The signer reads the authority and close ledger directly. The recorder checks th
 
 If the fence wins, the signer refuses a new grant. If a grant wins, the fence drains. Its acknowledgment waits for the signer to retain the exact entry and signed body. A draining signer can finish that admitted key operation. It rechecks authorization before releasing the result. Once the original writer is fenced, its old pipe cannot obtain the row.
 
-A crash after grant and before durable retention leaves an unresolved slot, including when the process stopped just before using the key. The surviving intent cannot distinguish that case from loss of an already generated randomized signature. The signer blocks another invocation, fence acknowledgment and promotion. When the result was retained before the crash, an authorized exact retry gets the same bytes. The signer core admits one successor only with independent authorization after the fence. The current frozen recording authority has no successor handoff through this interface. [Crash and fence tests](../../tests/test_count_signer_crash.ts)
+A crash after grant and before durable retention leaves an unresolved slot, including when the process stopped just before using the key. The surviving intent cannot distinguish that case from loss of an already generated randomized signature. The signer blocks another invocation, fence acknowledgment and promotion. When the result was retained before the crash, an authorized exact retry gets the same bytes. [Crash and fence tests](../../tests/test_count_signer_crash.ts)
+
+## When can another writer finish the count?
+
+The [supervised PostgreSQL handoff](frozen-count-handoff.md) covers a frozen election with exactly two of three count rows confirmed at ledger serial 16. Both writers stop. The supervisor verifies the complete request and both signed rows, including their order and signing slot identifiers. An extra slot, uncertain result or unconfirmed append blocks the move.
+
+The [signer administrator](../../remote/format2/frozen-signer.ts) compares each change against the original instance, binding, checkpoint and exact prior state under lock. The [transfer decision](../../remote/format2/frozen-decision.ts) commits to one successor and the expected signer checkpoints immediately before and after promotion. A lost reply can be reconciled from either side. A fresh signer with the same public key cannot take the original signer’s place.
+
+Once the close ledger and primary name the successor, the supervisor promotes the fenced signer from generation 0 to 1. Reservation custody must still activate the successor before its new pipe can recover a result or request the third signature. The old pipe remains blocked. [Handoff test](../../deploy/postgres/test-frozen-handoff.ts) · [Decision and checkpoint tests](../../tests/test_frozen_decision.ts)
 
 ## What survives a restore?
 
@@ -54,4 +62,4 @@ The [process test](../../tests/test_count_signer_crash.ts) kills a signer after 
 
 The local experiment shares an OS account and an unencrypted test key between canvass close and count signing. Separate capabilities restrict the two operations in the harness. A digest identifies the public key alone. It cannot distinguish another signer with the same key and separate state. The trusted supervisor must preserve the original signer instance and checkpoint. A rollback to before the first policy binding can erase the choice of signer, and a coherent restore of all copies including the checkpoint can conceal prior signatures.
 
-Network deployment would require isolated key custody, authenticated writer channels, an independently protected current checkpoint and an implementation of the [frozen recorder handoff](frozen-count-handoff.md).
+The [local handoff](../hosting.md#guarded-count-handoff) assumes one reachable, authoritative PostgreSQL primary and a trusted supervisor who excludes competing writers and writable copies. Network deployment still needs isolated key custody, authenticated writer channels and independent protection of the transfer decision and latest checkpoint. Recovery after primary loss remains open.

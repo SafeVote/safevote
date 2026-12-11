@@ -2,6 +2,7 @@
 // capabilities or administer the fence. Election rows keep their normal wire format.
 import { createHash } from "node:crypto";
 import type { AuthoritySigner } from "./authorities.ts";
+import type { SignerAnchor } from "./count-signer-checkpoint.ts";
 import { requestLimit, responseLimit } from "./close-custody.ts";
 import type { SignedRow } from "./close.ts";
 import { closeContext } from "./finalize.ts";
@@ -43,7 +44,13 @@ export interface CountSignerState {
 }
 export interface CountSignerStore {
   readonly binding: CountSignerBinding;
-  atomic<T>(work: (state: CountSignerState, save: (next: CountSignerState) => void) => T): T;
+  atomic<T>(
+    work: (
+      state: CountSignerState,
+      save: (next: CountSignerState) => void,
+      anchor: SignerAnchor,
+    ) => T,
+  ): T;
 }
 export interface CountAuthorization {
   (
@@ -239,7 +246,11 @@ function requireAcknowledged(s: CountSignerState, request: string, index: number
 function requireIdentity(s: CountSignerState, writer: string, generation: number) {
   match(s.writer === writer && s.generation === generation);
 }
-function requirePrior(s: CountSignerState, r: CountSignRequest, ids: string[]) {
+function requirePrior(
+  s: CountSignerState,
+  r: Pick<CountSignRequest, "index" | "prior">,
+  ids: string[],
+) {
   match(s.slots.length === r.index || s.slots.length === r.index + 1);
   for (const [i, bytes] of r.prior.entries()) {
     const slot = s.slots[i];
@@ -248,6 +259,46 @@ function requirePrior(s: CountSignerState, r: CountSignRequest, ids: string[]) {
   const slot = s.slots[r.index];
   if (slot) match(slot.id === ids[r.index]);
   return slot;
+}
+
+/** Verify the exact interrupted batch with the same slot derivation as dispatch. */
+export function checkSignerPrefix(
+  binding: CountSignerBinding,
+  state: CountSignerState,
+  request: Buffer,
+  pairs: readonly Buffer[],
+): number {
+  const { prior, statements, ids, requestId } = inspectBatch(binding, request, pairs);
+  const index = prior.length;
+  match(index > 0 && index < statements.length && state.slots.length === index);
+  requireAcknowledged(state, requestId, index);
+  requirePrior(state, { index, prior }, ids);
+  return statements.length;
+}
+
+/** Pure gate transitions shared by the test key holder and supervised handoff.
+ * The caller must check writer identity and authorize any promotion under lock. */
+export function signerGate(
+  s: CountSignerState,
+  action: "fence" | "acknowledge" | { promote: string },
+): CountSignerState {
+  if (action === "fence") return s.gate === "active" ? { ...s, gate: "draining" } : s;
+  if (action === "acknowledge") {
+    match(s.gate !== "active");
+    if (s.slots.some((slot) => slot.pair === null)) throw Error("count-signer-unresolved");
+    return s.gate === "draining" ? { ...s, gate: "fenced" } : s;
+  }
+  const next = action.promote;
+  match(
+    s.gate === "fenced" &&
+      s.ack !== "unknown" &&
+      s.generation === 0 &&
+      next !== s.writer &&
+      typeof next === "string" &&
+      /^[a-z_][a-z0-9_]{0,62}$/.test(next) &&
+      s.slots.every((slot) => slot.pair !== null),
+  );
+  return { ...s, writer: next, generation: 1, gate: "active" };
 }
 
 /** The store and authorize callback come from trusted provisioning. A writer
@@ -415,34 +466,26 @@ export function makeTestCountSigner(
     fence(writer, generation) {
       atomic((s, save) => {
         requireIdentity(s, writer, generation);
-        if (s.gate === "active") save({ ...s, gate: "draining" });
+        const next = signerGate(s, "fence");
+        if (next !== s) save(next);
       });
     },
     acknowledgeFence(writer, generation) {
       atomic((s, save) => {
         requireIdentity(s, writer, generation);
-        match(s.gate !== "active");
-        if (s.slots.some((slot) => slot.pair === null)) throw Error("count-signer-unresolved");
-        if (s.gate === "draining") save({ ...s, gate: "fenced" });
+        const next = signerGate(s, "acknowledge");
+        if (next !== s) save(next);
       });
     },
     promote(writer, generation, nextWriter) {
       atomic((s, save) => {
         requireIdentity(s, writer, generation);
-        match(
-          s.gate === "fenced" &&
-            s.ack !== "unknown" &&
-            s.generation === 0 &&
-            nextWriter !== writer &&
-            typeof nextWriter === "string" &&
-            /^[a-z_][a-z0-9_]{0,62}$/.test(nextWriter) &&
-            s.slots.every((slot) => slot.pair !== null),
-        );
+        const next = signerGate(s, { promote: nextWriter });
         match(
           hooks.authorizePromotion &&
             hooks.authorizePromotion(binding, writer, generation, nextWriter, s) === undefined,
         );
-        save({ ...s, writer: nextWriter, generation: 1, gate: "active" });
+        save(next);
       });
     },
   };

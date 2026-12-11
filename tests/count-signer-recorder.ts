@@ -53,7 +53,7 @@ export interface Session {
 interface RecorderFixture {
   keyDigest: string;
   pins: Pins;
-  session: (create?: boolean) => Promise<Session>;
+  session: (create?: boolean, activeWriter?: string) => Promise<Session>;
 }
 export async function prepareSignerRecorder(
   dir: string,
@@ -69,14 +69,17 @@ export async function prepareSignerRecorder(
     openTestCountKey(path, "close-row"),
   );
   const head = await verifyHead(pins, history);
-  async function session(create = false) {
+  async function session(create = false, activeWriter = writer) {
     const authority = openSqliteCustody(
       join(dir, "authority"),
       pins,
       create ? { writer, head } : undefined,
     );
     const prefix = await openPrefix(join(dir, "prefix"), pins, create ? history : undefined);
-    const db = await primary(pins, create ? history : undefined, { writer, authority });
+    const db = await primary(pins, create ? history : undefined, {
+      writer: activeWriter,
+      authority,
+    });
     const store = withRetention(db, pins, prefix);
     assert(store.bindClose && store.prepareTally);
     if (create) await store.freeze(head);
@@ -102,9 +105,11 @@ export async function prepareSignerRecorder(
         });
       },
       tally(client: CountSignerClient, live = ledger) {
-        return prepare(head, live, mode === "external" ? guardians : "rehearsal", {
-          voting: operators.voting,
-          canvass: operators.canvass,
+        // A successor gets only the remaining count and witness capabilities.
+        const shares = activeWriter === writer ? guardians : unreachable;
+        return prepare(head, live, mode === "external" ? shares : "rehearsal", {
+          voting: activeWriter === writer ? operators.voting : unreachable,
+          canvass: activeWriter === writer ? operators.canvass : unreachable,
           witness: operators.witness,
           countSigner: client,
         });
@@ -303,8 +308,12 @@ async function misprovisioned(dir: string, recorder: Session) {
   }
 }
 
-export function writeSignerConfig(dir: string, binding: CountSignerBinding): string {
-  const config = join(dir, "endpoint.json");
+export function writeSignerConfig(
+  dir: string,
+  binding: CountSignerBinding,
+  successor?: string,
+): string {
+  const config = join(dir, successor ? "successor.json" : "endpoint.json");
   writeFileSync(
     config,
     JSON.stringify({
@@ -314,8 +323,8 @@ export function writeSignerConfig(dir: string, binding: CountSignerBinding): str
       authorityPath: join(dir, "authority"),
       closePath: join(dir, "ledger"),
       binding,
-      writer,
-      generation: 0,
+      writer: successor ?? writer,
+      generation: successor ? 1 : 0,
     }),
     { flag: "wx", mode: 0o600 },
   );

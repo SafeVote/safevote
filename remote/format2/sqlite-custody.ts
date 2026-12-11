@@ -163,6 +163,76 @@ function decode(row: Row) {
   return { state, pin, checksum, base };
 }
 
+const columns =
+  "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,close_id,close_history,close_ack,checksum";
+const params = columns
+  .split(",")
+  .map(() => "?")
+  .join(",");
+
+function custodyReader(db: DatabaseSync, schemaName: "main" | "reservation") {
+  const app = statement<{ application_id: number }>(db, `PRAGMA ${schemaName}.application_id`);
+  const version = statement<{ user_version: number }>(db, `PRAGMA ${schemaName}.user_version`);
+  // Earlier schemas cannot establish whether a close ledger was already chosen.
+  const layout = statement<{ names: string }>(
+    db,
+    `SELECT group_concat(name, ',' ORDER BY cid) AS names FROM pragma_table_info('custody','${schemaName}')
+    WHERE (name <> 'freeze' OR (type='TEXT' AND "notnull"=1))
+      AND (name NOT IN ('close_id','close_history') OR type='TEXT')
+      AND (name <> 'close_ack' OR type='INTEGER')`,
+  );
+  function checkVersion() {
+    if (
+      app.get()?.application_id !== application ||
+      version.get()?.user_version !== 4 ||
+      layout.get()?.names !== "id,authority_id," + columns
+    )
+      throw Error("invalid-custody");
+  }
+  checkVersion();
+  const row = statement<Row>(
+    db,
+    `SELECT authority_id,${columns}
+    FROM ${schemaName}.custody WHERE id=1 AND (SELECT count(*) FROM ${schemaName}.custody)=1
+    AND length(CAST(authority_id AS BLOB))=64
+    AND (close_id IS NULL OR length(CAST(close_id AS BLOB))=64)
+    AND (close_history IS NULL OR length(CAST(close_history AS BLOB))=64)
+    AND (close_ack IS NULL OR close_ack IN (0,1))
+    AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
+    AND instr(writer,char(0))=0 AND instr(retired,char(0))=0
+    AND freeze IN ('open','intent','frozen') AND instr(freeze,char(0))=0
+    AND serial BETWEEN 0 AND 9007199254740991 AND size BETWEEN 1 AND 256
+    AND (position IS NULL OR position BETWEEN 1 AND 255)
+    AND length(CAST(writer AS BLOB)) BETWEEN 1 AND 63 AND fenced IN (0,1)
+    AND length(CAST(retired AS BLOB)) BETWEEN 2 AND 16897 AND length(CAST(root AS BLOB))=64
+    AND (payload IS NULL OR length(payload) BETWEEN 1 AND 16777216)
+    AND (credential IS NULL OR length(credential)<=1048576) AND length(CAST(checksum AS BLOB))=64`,
+  );
+  return { row, checkVersion };
+}
+
+/** Read the attached reservation under the supervisor's joint transaction. */
+export function frozenReservationRow(
+  db: DatabaseSync,
+  binding: CloseBinding,
+): { state: CustodyState; checksum: string; checksumFor(next: CustodyState): string } {
+  const stored = custodyReader(db, "reservation").row.get();
+  if (!stored) throw Error("invalid-custody");
+  const { state, checksum, pin } = decode(stored);
+  if (
+    stored.authority_id !== binding.reservationId ||
+    !pin?.acknowledged ||
+    pin.id !== binding.id ||
+    pin.historyDigest !== binding.historyDigest
+  )
+    throw Error("custody-mismatch");
+  return {
+    state,
+    checksum,
+    checksumFor: (next) => values(next, stored.authority_id, pin).checksum,
+  };
+}
+
 /** Creation is explicit and exclusive. Reopening never seeds a missing file. */
 export function openSqliteCustody(
   path: string,
@@ -199,12 +269,6 @@ export function openSqliteCustody(
   const db = new DatabaseSync(url.href + "?mode=rw");
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
-    const columns =
-      "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,close_id,close_history,close_ack,checksum";
-    const params = columns
-      .split(",")
-      .map(() => "?")
-      .join(",");
     const created = seed && randomBytes(32).toString("hex");
     if (seed && created) {
       db.exec("BEGIN IMMEDIATE;" + schema);
@@ -214,43 +278,7 @@ export function openSqliteCustody(
       );
       db.exec("COMMIT");
     }
-    const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
-    const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
-    // Earlier schemas cannot establish whether a close ledger was already chosen.
-    const layout = statement<{ names: string }>(
-      db,
-      `SELECT group_concat(name, ',' ORDER BY cid) AS names FROM pragma_table_info('custody')
-      WHERE (name <> 'freeze' OR (type='TEXT' AND "notnull"=1))
-        AND (name NOT IN ('close_id','close_history') OR type='TEXT')
-        AND (name <> 'close_ack' OR type='INTEGER')`,
-    );
-    function checkVersion() {
-      if (
-        app.get()?.application_id !== application ||
-        version.get()?.user_version !== 4 ||
-        layout.get()?.names !== "id,authority_id," + columns
-      )
-        throw Error("invalid-custody");
-    }
-    checkVersion();
-    const row = statement<Row>(
-      db,
-      `SELECT authority_id,${columns}
-      FROM custody WHERE id=1 AND (SELECT count(*) FROM custody)=1
-      AND length(CAST(authority_id AS BLOB))=64
-      AND (close_id IS NULL OR length(CAST(close_id AS BLOB))=64)
-      AND (close_history IS NULL OR length(CAST(close_history AS BLOB))=64)
-      AND (close_ack IS NULL OR close_ack IN (0,1))
-      AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
-      AND instr(writer,char(0))=0 AND instr(retired,char(0))=0
-      AND freeze IN ('open','intent','frozen') AND instr(freeze,char(0))=0
-      AND serial BETWEEN 0 AND 9007199254740991 AND size BETWEEN 1 AND 256
-      AND (position IS NULL OR position BETWEEN 1 AND 255)
-      AND length(CAST(writer AS BLOB)) BETWEEN 1 AND 63 AND fenced IN (0,1)
-      AND length(CAST(retired AS BLOB)) BETWEEN 2 AND 16897 AND length(CAST(root AS BLOB))=64
-      AND (payload IS NULL OR length(payload) BETWEEN 1 AND 16777216)
-      AND (credential IS NULL OR length(credential)<=1048576) AND length(CAST(checksum AS BLOB))=64`,
-    );
+    const { row, checkVersion } = custodyReader(db, "main");
     const storedId =
       created ??
       db
@@ -269,7 +297,7 @@ export function openSqliteCustody(
       AND authority_id=? AND (SELECT count(*) FROM custody)=1`);
     // Binding changes leave the admission serial untouched. Remember both
     // orders so another handle may advance the pin but never erase or replace it.
-    let seen: { serial: number; base: string; pin: ClosePin | null } | undefined;
+    let seen: { serial: number; base: string; pin: ClosePin | null; writer: string } | undefined;
     function observe() {
       if (!db.isOpen) throw Error("custody-closed");
       checkFile();
@@ -282,6 +310,7 @@ export function openSqliteCustody(
         stored.authority_id !== id ||
         state.pins.definition !== trusted.definition ||
         state.pins.election !== trusted.election ||
+        (seen && state.freeze === "frozen" && state.writer !== seen.writer) ||
         (seen &&
           (state.serial < seen.serial || (state.serial === seen.serial && base !== seen.base))) ||
         (seen?.pin &&
@@ -290,7 +319,7 @@ export function openSqliteCustody(
             (seen.pin.acknowledged && !pin.acknowledged)))
       )
         throw Error("custody-mismatch");
-      seen = { serial: state.serial, base, pin };
+      seen = { serial: state.serial, base, pin, writer: state.writer };
       return current;
     }
     type Entry = { state: CustodyState; pin: ClosePin | null };
@@ -312,7 +341,7 @@ export function openSqliteCustody(
         checkFile();
         checkVersion();
         db.exec("COMMIT");
-        seen = { serial: state.serial, base: data.base, pin };
+        seen = { serial: state.serial, base: data.base, pin, writer: state.writer };
         return state;
       } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");

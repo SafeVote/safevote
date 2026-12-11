@@ -6,7 +6,7 @@ The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the wr
 
 After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) before investigating custody and pending signatures. Keep admissions paused even when the copies agree.
 
-For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal), [recovering an interrupted freeze](#recovering-an-interrupted-freeze) and [the voting signature rehearsal](#voting-signature-rehearsal). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
+For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal), [recovering an interrupted freeze](#recovering-an-interrupted-freeze), [the voting signature rehearsal](#voting-signature-rehearsal) and [handing off a frozen count](#hand-off-a-frozen-count). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
 
 The following sections describe a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
 
@@ -98,7 +98,7 @@ For an election already frozen, [`recoverBoard`](../deploy/postgres/intake.ts) r
 
 In Format 2, two copies of the same signed history can disagree about an unfinished ballot or whether voting has stopped. The [reservation journal](../remote/format2/reservation-custody.ts) holds the election pins, active writer, prior writers, last acknowledged size and root, freeze phase and any exact pending request. The credential and payload are separate byte strings. Treat this as private voting material.
 
-The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. While the freeze phase is `open`, the authority can accept a fresh writer identity with the same head and pending bytes. Once freeze intent is recorded, promotion is disabled. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
+The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. While the freeze phase is `open`, the authority can accept a fresh writer identity with the same head and pending bytes. The ordinary `promote` action refuses a writer change from the first freeze intent onward. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
 
 The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with a simulated primary and witness. The [PostgreSQL test](../deploy/postgres/test-custody.ts) saves the outstanding request before the primary reservation commits, loses the primary and tests a backup taken in the same second. Its signed head and clock match. The journal still refuses the backup.
 
@@ -116,7 +116,7 @@ The [process interruption test](../tests/test_custody_crash.ts) stops a journal 
 
 Each new primary stores either `ordinary` or the independent journal’s random 32-byte identifier. Guarded setup requires a fresh journal with the same writer, verified opening and election pins. The recorder checks the identifier at open and under the primary lock. It compares the current writer, head and pending request with the journal before resuming. A different journal for the same election fails even when its contents otherwise match.
 
-The [SQLite](../tests/test_custody_restart.ts) and [PostgreSQL](../deploy/postgres/test-custody-restart.ts) tests reopen empty, pending and acknowledged elections. They also exercise omitted and substituted bindings. The PostgreSQL transfer command refuses a guarded source until a coordinated handoff exists.
+The [SQLite](../tests/test_custody_restart.ts) and [PostgreSQL](../deploy/postgres/test-custody-restart.ts) tests reopen empty, pending and acknowledged elections. They also exercise omitted and substituted bindings. The ordinary PostgreSQL `transferWriter` operation refuses a guarded source. The [frozen count rehearsal](#hand-off-a-frozen-count) uses a separate supervisor.
 
 **Journal compatibility.** The independent SQLite reservation journal requires `user_version = 4`. It records the original close ledger identifier and the digest of the exact frozen history. Version 3 could record a freeze but could not identify its close ledger. The [compatibility tests](../tests/test_custody_identity.ts) and [journal tests](../tests/test_sqlite_custody.ts) reject older versions and malformed schemas. The primary and retained prefix have separate schemas. Preserve the original files for [offline comparison](hosting.md#compare-stopped-copies). There is no automatic migration. Use fresh stores and a new test election for the rehearsal.
 
@@ -258,6 +258,29 @@ The recorder asks the signer to confirm the current list of signed rows, even wh
 If an append disappears **before** the signer records it, the loss still looks like a lost signing reply. Only the original signed bytes can be recovered this way. Once the signer records the append, it rejects a shorter list even if the recorder never received confirmation.
 
 The test processes share an OS account and the same test key serves both canvass close and count roles. The digest identifies the key. A second signer instance with that key and a fresh checkpoint could have a different history. Keep one trusted signer and protect its latest checkpoint independently. A coordinated restore that also rolls back the checkpoint can hide prior work. [Deployment limits](spec/count-signer-fencing.md#evidence-and-limits)
+
+### Hand off a frozen count
+
+Use this rehearsal to change the recorder login on the **original, reachable PostgreSQL primary** while voting stays frozen. Writer A has saved two of three contest rows and the local signer has confirmed both. The key holder has yet to grant the third signing slot. Writer B can finish the count without signing the first two rows again. This is a TypeScript test interface, unavailable in the organizer poll.
+
+Run from the repository root as an ordinary user with the [PostgreSQL prerequisites](hosting.md#reproduce-without-a-cloud-account). The last command creates and removes a disposable cluster.
+
+```sh
+make poll-cli hosted-install
+node tests/test_frozen_count_custody.ts
+node tests/test_frozen_decision.ts
+node tests/test_frozen_evidence.ts
+./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts
+```
+
+The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) loses a reply after each of eight committed changes. It reopens the stores each time, rejects the old writer and verifies the finished tally for a three-contest election with no ballots.
+
+1. **Prepare before counting.** Provision a distinct successor login. Save the original [signer binding](#run-the-local-count-signer) and signer instance identity independently. Create an empty decision store once. Protect it and the latest signer checkpoint separately from the working stores.
+2. **Stop dispatch.** Close the recorder and signer endpoint. Keep both writers stopped and exclude competing transfers and other writable copies. Confirm the identity of the original primary. Preserve all original files, including the cleanly closed retained prefix.
+3. **Run the supervisor.** Call `await transferFrozenCount(scope, ports)` with the [original stores and trusted inputs](spec/frozen-count-handoff.md#what-establishes-authority). After a lost reply, reopen those stores and repeat with the same scope while the count is still stopped. The supervisor checks which changes committed.
+4. **Resume only after success.** Start a fresh signer endpoint for B at generation 1. Reopen the guarded recorder as B with the original binding. Repeat `prepareTally` with the original guardian mode. Once B advances the count, use normal [count recovery](#recovering-the-count) for subsequent interruptions.
+
+Keep the count paused if the primary is lost, a key operation is unresolved, the signer and checkpoint disagree or any required evidence is missing or inconsistent. Preserve the copies for investigation. Creating a new decision, signer or checkpoint could erase the only record of earlier work.
 
 ### Authority and signing limits
 

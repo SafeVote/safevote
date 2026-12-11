@@ -57,7 +57,11 @@ function refused(): never {
 // Rebuild the exact closed SVT1 from the frozen SVA1 and the signed winners.
 // The same Lean producers and validators used by the recorder replay these
 // independently read rows. An absent stage must never dispatch any signer.
-async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseState) {
+export async function checkAuthorityEvidence(
+  binding: CountSignerBinding,
+  state: CloseState,
+  expectedHistory?: Buffer,
+): Promise<{ closed: Buffer; statements: readonly Buffer[]; keyDigest: string }> {
   const freeze = state.freeze?.request;
   match(!!freeze);
   const mode = (["external", "rehearsal"] as const).find((candidate) => {
@@ -69,6 +73,7 @@ async function checkAuthorityEvidence(binding: CountSignerBinding, state: CloseS
   const offset = context.length + frame(Buffer.from("freeze")).length;
   match(offset + 4 < freeze.length && freeze.readUInt32BE(offset) === freeze.length - offset - 4);
   const history = freeze.subarray(offset + 4);
+  if (expectedHistory !== undefined) match(history.equals(expectedHistory));
   match(createHash("sha256").update(history).digest("hex") === binding.historyDigest);
   const journal: VotingJournal = {
     async read(stage, request) {

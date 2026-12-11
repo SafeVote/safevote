@@ -38,9 +38,11 @@ This order differs from saving witnessed history and the freeze marker, which fo
 
 ## Format 2 writer handoff
 
-The [PostgreSQL rehearsal](../deploy/postgres/test-transfer.ts) changes the writer login for one election within the same database. The interactive poll and Compose stack keep their original login. Changing the organizer who can close the poll is a [separate operation](#supervised-role-handover).
+A trusted supervisor can change the writer login for one test election on a reachable PostgreSQL primary. The [ordinary handoff](../deploy/postgres/test-transfer.ts) and the [guarded count handoff](#guarded-count-handoff) have different starting conditions. The interactive poll and Compose stack keep their original login. Changing the organizer who can close the poll is a [separate operation](#supervised-role-handover).
 
-This command accepts only elections provisioned in ordinary mode. A [guarded election](recovery.md#guarded-restarts) must stay paused during a writer change.
+### Ordinary elections
+
+`transferWriter` accepts only elections provisioned in ordinary mode.
 
 Use the [current schema and writer grants](../deploy/postgres/README.md#install-a-fresh-test-database). The handoff requires the schedule columns and clock checks as well as the writer lock. A trusted supervisor calls [`transferWriter`](../deploy/postgres/transfer.ts) with the owner pool, definition pin, election code, two separately granted writer logins and the retained history store. Lean verifies the retained history under both pins. With the source election locked, the latest history must match the retained size, root and exact signed bytes. Even a valid earlier history is insufficient.
 
@@ -57,7 +59,19 @@ make poll-cli hosted-install
 ./deploy/test-postgres.sh deploy/postgres/test-window.ts
 ```
 
-Both logins use one PostgreSQL primary. The rehearsal depends on a trusted supervisor and database owner. It cannot recover an unavailable cluster, detect a coordinated rollback of the primary and retained copy, or establish independent custody of signing keys.
+### Guarded count handoff
+
+Can a successor finish a count without signing the first two contests again? The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) covers one case. Voting is frozen, the [guarded recorder](recovery.md#guarded-restarts) and its signer have confirmed exactly two of three rows, and the close ledger still holds them separately at serial 16. No ballot reservation or signing grant may be outstanding. The primary has the five completed stages through guardian verification.
+
+Stop both writers. The supervisor calls [`transferFrozenCount`](../remote/format2/frozen-transfer.ts) with the original stores and an owner connection to the [same primary](../deploy/postgres/transfer.ts). It checks the frozen history, any scheduled cutoff, the signed close and both count rows. It fences the old writer at the signer and reservation authority, records one decision, assigns the original close ledger and election rows to the successor, then advances the original signer to generation 1. Reservation custody activates the successor last. Voting stays closed.
+
+If a reply is lost, keep both writers stopped and repeat the same handoff with the same successor. The test drops a reply after each of eight commits. It checks that the signer refuses the former writer’s delayed request and verifies the final tally after the successor signs only the third row. Run it with the prerequisites above.
+
+```sh
+./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts
+```
+
+Protect the [transfer decision and signer checkpoint](spec/frozen-count-handoff.md) independently. The supervisor must authenticate both writers, keep grants stable and rule out other writable copies. A restored cluster can share the original database identity. Neither handoff recovers a lost primary or detects a coordinated rollback of all trusted copies. The local test shares a host and cannot establish independent key custody.
 
 ### Losing the primary database
 

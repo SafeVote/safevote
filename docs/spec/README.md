@@ -26,6 +26,7 @@ See the [cutover plan](../open-work.md#replace-format-1).
 | [Lock and recording](../assurance.md#signed-lock-and-recording) | Both record signatures, an independent election code, revision history and the exact ballot entry in a later witnessed view. The [integrated reader](../assurance.md#signed-ceremony-replay) derives the roster and keys from a pinned definition and the ordered signed ceremony. Private share transport remains open. |
 | [Integer sum path](../assurance.md#signed-integer-tallies) | Reconstructs the encrypted products and checks the partition, signed count rows, guardian share proofs and totals against an extended witnessed log. The [local evidence packet](tally-wire.md) covers the unamended integer profile. |
 | [Local count signer](#local-count-signer) | Guarded SQLite and PostgreSQL recorders can ask a separate test process to sign each contest row. It retains the verified signature for retry and confirms each append and the final compaction against the close ledger. |
+| [Frozen count handoff](frozen-count-handoff.md) | A supervisor can change writers once on one reachable PostgreSQL primary after the signer confirms two of three contest rows. Voting stays frozen. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) and the [integer recount](../../wasm/README.md#recount-a-signed-integer-election) derive those keys from the pinned definition. |
 
 The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
@@ -408,9 +409,18 @@ the recorder has combined them into a single batch. Its acknowledgment
 covers the close ledger. The recorder checks the primary database.
 [Signing, fencing and recovery](count-signer-fencing.md)
 
-The rehearsal shares an operating-system account and relies on the
-supervisor to preserve the signer instance and its current checkpoint.
-A network authorization protocol still needs a wire format that
-authenticates the writer and its generation. Deployment also requires
-isolated key custody, independent checkpoint protection and a way to
-transfer authority over a frozen recorder.
+A [supervised handoff](frozen-count-handoff.md) can move a stopped
+guarded count between two logins on the same PostgreSQL primary. The
+handoff starts after the signer confirms the first two rows of a
+three-contest count and before it grants the third signing request.
+The supervisor checks the exact rows, obtains
+an independent transfer decision and activates the successor only after
+the primary, close ledger and signer agree. The successor reuses both
+rows and requests the last signature.
+
+The rehearsal shares an operating-system account. It relies on the
+supervisor to exclude other writable copies and protect the original
+signer’s latest checkpoint and the transfer decision against rollback.
+Deployment still needs isolated key custody and a network protocol
+that authenticates the writer and its generation. Recovery after loss
+of the primary remains open.

@@ -1,10 +1,13 @@
 import type { Pool, PoolClient } from "pg";
+import { copyClosePrimary } from "../../remote/format2/close-custody.ts";
+import type { FrozenPrimary } from "../../remote/format2/frozen-evidence.ts";
 import type { PrefixStore } from "../../remote/format2/prefix.ts";
 import { verifiedWindowHead, type Head, type Pins } from "../../remote/format2/recording.ts";
 import { checkWindow, transaction } from "./format2.ts";
+import { inspectFrozen, compareFrozen } from "./frozen-primary.ts";
 import { checkPollRole, checkWriterGrants } from "./poll-config.ts";
 
-async function checkLogins(client: PoolClient, source: string, destination: string) {
+async function checkLogins(client: PoolClient, source: string, destination: string): Promise<void> {
   const result = await client.query<{ database: string }>(
     `SELECT current_database() AS database FROM pg_namespace n
      WHERE n.nspname='sv_format2' AND current_user=session_user
@@ -83,33 +86,119 @@ export async function transferWriter(
     );
     if (inconsistent.rowCount) throw Error("damaged-history");
 
-    // Carry the exact database high-water mark, even on an open election
-    // whose last request was refused. Never resample time during handoff.
-    const args = [...key, destination];
-    const claimed = await client.query(
-      `INSERT INTO sv_format2.election(tenant,definition,code,opens,closes,high,custody)
-       SELECT $4,definition,code,opens,closes,high,custody FROM sv_format2.election WHERE ${scope}
-       ON CONFLICT DO NOTHING`,
-      args,
-    );
-    if (claimed.rowCount !== 1) throw Error("election-exists");
-
-    // Copy parents before moving children so immediate foreign keys hold.
-    // Keep the source election key occupied, permanently fencing provision.
-    await client.query(
-      `INSERT INTO sv_format2.history(tenant,definition,code,size,root,history)
-       SELECT $4,definition,code,size,root,history FROM sv_format2.history WHERE ${scope}`,
-      args,
-    );
-    await client.query(
-      `INSERT INTO sv_format2.frozen(tenant,definition,code,size,root)
-       SELECT $4,definition,code,size,root FROM sv_format2.frozen WHERE ${scope}`,
-      args,
-    );
-    await client.query(`UPDATE sv_format2.slots SET tenant=$4 WHERE ${scope}`, args);
-    await client.query(`UPDATE sv_format2.journal SET tenant=$4 WHERE ${scope}`, args);
-    await client.query(`DELETE FROM sv_format2.frozen WHERE ${scope}`, key);
-    await client.query(`DELETE FROM sv_format2.history WHERE ${scope}`, key);
+    await moveElectionRows(client, key, destination);
     return { size, root };
   });
+}
+
+/** Internal owner transaction. The caller must hold the source lock and
+ * authenticate the applicable ordinary or frozen transfer policy. */
+async function moveElectionRows(
+  client: PoolClient,
+  key: string[],
+  destination: string,
+): Promise<void> {
+  // Carry the exact database high-water mark, even on an open election
+  // whose last request was refused. Never resample time during handoff.
+  const args = [...key, destination];
+  const claimed = await client.query(
+    `INSERT INTO sv_format2.election(tenant,definition,code,opens,closes,high,custody)
+     SELECT $4,definition,code,opens,closes,high,custody FROM sv_format2.election WHERE ${scope}
+     ON CONFLICT DO NOTHING`,
+    args,
+  );
+  if (claimed.rowCount !== 1) throw Error("election-exists");
+
+  // Copy parents before moving children so immediate foreign keys hold.
+  // Keep the source election key occupied, permanently fencing provision.
+  await client.query(
+    `INSERT INTO sv_format2.history(tenant,definition,code,size,root,history)
+     SELECT $4,definition,code,size,root,history FROM sv_format2.history WHERE ${scope}`,
+    args,
+  );
+  await client.query(
+    `INSERT INTO sv_format2.frozen(tenant,definition,code,size,root,close_id,history_digest)
+     SELECT $4,definition,code,size,root,close_id,history_digest FROM sv_format2.frozen WHERE ${scope}`,
+    args,
+  );
+  await client.query(`UPDATE sv_format2.slots SET tenant=$4 WHERE ${scope}`, args);
+  await client.query(`UPDATE sv_format2.journal SET tenant=$4 WHERE ${scope}`, args);
+  await client.query(`DELETE FROM sv_format2.frozen WHERE ${scope}`, key);
+  await client.query(`DELETE FROM sv_format2.history WHERE ${scope}`, key);
+}
+
+function match(ok: boolean) {
+  if (!ok) throw Error("custody-mismatch");
+}
+
+export interface FrozenPrimaryStore {
+  read(): Promise<FrozenPrimary>;
+  move(expected: FrozenPrimary, beforeMove: () => void): Promise<void>;
+}
+
+/** Supervisor only. Verify signed history before locking, then compare the
+ * complete storage commitment again under the election lock. The synchronous
+ * approval check must use the independently held transfer decision. */
+export function frozenPrimary(
+  owner: Pool,
+  source: string,
+  destination: string,
+  pins: Pins,
+): FrozenPrimaryStore {
+  const trusted = { definition: pins.definition, election: pins.election };
+  async function read() {
+    return transaction(owner, async (client) => {
+      await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+      await checkLogins(client, source, destination);
+      return inspectFrozen(client, source, destination, trusted);
+    });
+  }
+  return {
+    async read() {
+      return (await read()).snapshot;
+    },
+    async move(expected, beforeMove) {
+      const prior = {
+        ...expected,
+        pins: { ...expected.pins },
+        head: { ...expected.head },
+        history: Buffer.from(expected.history),
+        rows: copyClosePrimary(expected.rows),
+      };
+      match(
+        prior.source === source &&
+          prior.destination === destination &&
+          (prior.writer === source || prior.writer === destination),
+      );
+      const { snapshot, window } = await read();
+      compareFrozen(prior, snapshot);
+      await transaction(owner, async (client) => {
+        await checkLogins(client, source, destination);
+        const { snapshot: current } = await inspectFrozen(
+          client,
+          source,
+          destination,
+          trusted,
+          window,
+        );
+        compareFrozen(prior, current);
+        match(
+          current.writer === destination || (snapshot.writer === source && prior.writer === source),
+        );
+        match(beforeMove() === undefined);
+        if (current.writer === destination) return;
+        await moveElectionRows(client, [source, trusted.definition, trusted.election], destination);
+        await checkLogins(client, source, destination);
+        const { snapshot: installed } = await inspectFrozen(
+          client,
+          source,
+          destination,
+          trusted,
+          window,
+        );
+        match(installed.writer === destination);
+        compareFrozen(prior, installed);
+      });
+    },
+  };
 }

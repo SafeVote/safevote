@@ -1179,7 +1179,11 @@ The [prefix acknowledgment model](../specs/README.md#acknowledging-a-count-prefi
 
 The [signer process](../remote/format2/test-count-key-host.ts) checks successive rows in one native Lean session. Its [session test](../tests/test_key_verifier.ts) checks exact replay after a lost response, restart from a retained prefix, refusal of a changed predecessor or statement, and process cleanup after partial work and verifier loss. The in-process test adapter also exercises the one-shot Lean prefix checker.
 
-The model assumes that a custodian protects its latest checkpoint against rollback. In the local tests the supervisor chooses the signer instance and a single operating account controls all stores. Restoring every copy together can erase evidence of earlier progress.
+The [frozen handoff model](../specs/README.md#handoff-during-a-frozen-count) checks five invariants across 259 states for one writer change after two confirmed contest rows out of three. The [evidence test](../tests/test_frozen_evidence.ts) checks one approval digest across all eight writer and fence states. It rejects a second signer instance with the same key, a stale checkpoint, a different first signature with the same last row, a missing guardian stage and inconsistent clock or reservation evidence.
+
+The [PostgreSQL test](../deploy/postgres/test-frozen-handoff.ts) stops before the third signing grant and loses a reply after each of eight durable changes. On the same primary, the successor retains the first two rows byte for byte and requests only the third. The old writer’s request fails. Repeating the completed count returns the same tally without another signing request. The public verifier checks all three contests in this zero-ballot fixture.
+
+The [supervisor](spec/frozen-count-handoff.md) must authenticate both writers and the original stores, stop competing work and exclude other writable copies. The transfer decision and latest signer checkpoint must survive independently. One operating-system account controls the local test stores. A coordinated rollback can hide earlier progress. The rehearsal requires a reachable primary and leaves unresolved grants blocked.
 
 ### Witnessed tally suffix
 

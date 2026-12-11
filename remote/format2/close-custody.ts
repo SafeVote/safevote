@@ -102,6 +102,16 @@ function statementCount(data: Buffer): number {
   return count;
 }
 
+/** A stopped count can move only between contests, before compaction. */
+export function partialCounts(state: CloseState): boolean {
+  return (
+    state.serial === 16 &&
+    !!state.counts &&
+    state.countPrefix.length > 0 &&
+    state.countPrefix.length < statementCount(state.counts.request)
+  );
+}
+
 function checkPairs(data: Buffer, count: number) {
   let pos = 0;
   for (let i = 0; i < count; i++) pos = frameEnd(data, frameEnd(data, pos, 65535), packetLimit);
