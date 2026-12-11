@@ -221,6 +221,27 @@ before the first zero byte. If a chunk has no entry in the table, a non-zero
 byte follows a zero byte, or the bytes are not well-formed text, the slot is
 **undecodable**: its column still counts as a write-in vote, without a name.
 
+For the integer suite, let `width = (maxBytes + 1) / 2` using integer division.
+The flat vector has exactly `slots * width` ciphertexts. Position `i` belongs
+to slot `i / width`, mark column `numberOfOptions + i / width`, and chunk
+`i % width`, all zero-based. The effective contest supplies the dimensions.
+Equal ciphertext bytes at different positions still have distinct owners.
+Decoding starts anew at each slot. For an odd byte limit the final low byte
+must be zero. All-zero words give the empty name.
+
+[WriteInChunks](../../SafeVote/Format2/WriteInChunks.lean) checks this layout
+on a canonical, digest-bound part. Its local reconstruction check requires one
+supplied result per ciphertext, in that exact order. A missing assignment
+rejects the reconstruction. A supplied result with no 16-bit discrete log
+makes only its own slot undecodable. The caller must authenticate the opened
+words separately. The wire carries no claimed owner inside the ciphertext.
+
+The [independent vectors](../../tests/Parts.lean) exercise this structural
+boundary. The running admission profile still requires zero write-in text
+ciphertexts. A future counter or open tally must authenticate positions in its final
+shuffled row. Publishing an input ballot-part digest beside opened names
+would link the input to that row and defeat the shuffle.
+
 ## 6.8 Marks and interpretation
 
 The encrypted ballot records the voter's **marks** (which option is marked, how
