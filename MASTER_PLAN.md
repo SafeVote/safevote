@@ -86,6 +86,8 @@ Work in this order when goals compete.
 
 **Signature encoding.** [SIG-03](docs/open-work.md#sig-03) checks uncompressed and hybrid EC keys, small-order Ed25519 keys and signature points, and the identity of two valid ECDSA signatures for one statement. The native clients and both browser engines use the same acceptance cases.
 
+**Release inputs.** [KIT-02](docs/open-work.md#kit-02) now checks transitive npm dependency links against the actual retained package manifests. The [release kit](docs/release-kit.md) still needs end-to-end provenance for compilers, host tools, generated inputs and other non-npm artifacts.
+
 **Client codecs.** All five client bindings and the browser worker expose the [Lean log-entry decoder](docs/spec/02-encoding.md#reading-a-compact-log-entry-in-a-client). Fourteen shared vectors cover the fields, canonical bytes, refusals and size and nesting limits.
 
 **Witness interchange.** [LOG-02](docs/open-work.md#log-02) covers offline C2SP witness exchange. [Independent fixtures](tests/log/c2sp/README.md) reproduce the signing bytes and verification verdicts.

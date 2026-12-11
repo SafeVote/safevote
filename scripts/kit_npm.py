@@ -16,6 +16,7 @@ from typing import NamedTuple, Optional
 
 TREES = (".", "deploy", "remote/federation", "remote/organizer", "specs", "tests", "ui/storybook")
 DIRECT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?")
+PACKAGE_NAME = re.compile(r"(?:@[\w.-]+/)?[\w.-]+", re.ASCII)
 TARBALL = re.compile(r"https://registry\.npmjs\.org/(?:@[\w.-]+/)?[\w.-]+/-/[\w.+-]+\.tgz", re.ASCII)
 
 
@@ -88,11 +89,13 @@ def _locked_packages(root: Path, tree: str, lock: bytes) -> dict:
                 raise ValueError(f"npm {group} mismatch for {name!r} between {manifest} and its lockfile")
             version = deps[name]
             entry = packages.get("node_modules/" + name)
-            if (not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII)
+            if (not PACKAGE_NAME.fullmatch(name)
                     or not isinstance(version, str) or not DIRECT_VERSION.fullmatch(version)
                     or not isinstance(entry, dict) or entry.get("name", name) != name
                     or entry.get("version") != version):
                 raise ValueError(f"Expected exact npm resolution for {name!r} in {manifest} ({group})")
+    if project.get("peerDependenciesMeta", {}) != declared.get("peerDependenciesMeta", {}):
+        raise ValueError(f"npm peerDependenciesMeta mismatch for {manifest}")
     return packages
 
 
@@ -128,16 +131,73 @@ def _veil_workspace(files: dict[str, bytes], version: str) -> dict:
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
 
 
+def _requirements(package: dict, label: str, *, root=False) -> list:
+    groups = ["dependencies", "optionalDependencies", "peerDependencies"]
+    if root:
+        groups.append("devDependencies")
+    meta = package.get("peerDependenciesMeta", {})
+    optional = package.get("optionalDependencies", {})
+    if not isinstance(optional, dict):
+        raise ValueError(f"Invalid npm optionalDependencies for {label}")
+    if not isinstance(meta, dict):
+        raise ValueError(f"Invalid npm peerDependenciesMeta for {label}")
+    result = []
+    for group in groups:
+        deps = package.get(group, {})
+        if not isinstance(deps, dict):
+            raise ValueError(f"Invalid npm {group} for {label}")
+        for name, requested in sorted(deps.items()):
+            if (not PACKAGE_NAME.fullmatch(name) or name.rsplit("/", 1)[-1] in (".", "..")
+                    or not isinstance(requested, str) or not requested.strip()):
+                raise ValueError(f"Invalid npm dependency in {label}: {name!r}")
+            # npm gives optionalDependencies precedence over dependencies.
+            if group == "dependencies" and name in optional:
+                continue
+            optional_peer = False
+            if group == "peerDependencies":
+                flags = meta.get(name, {})
+                if not isinstance(flags, dict) or not isinstance(flags.get("optional", False), bool):
+                    raise ValueError(f"Invalid npm peer metadata for {label}: {name}")
+                optional_peer = flags.get("optional", False)
+            result.append((group, name, requested, optional_peer))
+    return result
+
+
+def _links(packages: dict, tree: str, path: str, requirements: list) -> list:
+    links = []
+    for group, name, requested, optional_peer in requirements:
+        # A peer must be available beside the consumer or at an ancestor.
+        parent = path.rpartition("/node_modules/")[0] if group == "peerDependencies" else path
+        while True:
+            target = (parent + "/" if parent else "") + "node_modules/" + name
+            if target in packages:
+                break
+            if not parent:
+                if not optional_peer:
+                    raise ValueError(f"Missing npm target for {tree}/{path}: {group} {name}")
+                target = None
+                break
+            parent = parent.rpartition("/node_modules/")[0]
+        edge = {"group": group, "name": name, "requested": requested, "target": target}
+        if optional_peer:
+            edge["optionalPeer"] = True
+        links.append(edge)
+    return links
+
+
 class _Archive(NamedTuple):
     url: str
     # Paths within the npm archive after stripping its top-level directory.
     manifests: dict[str, tuple[str, str]]
     veil: Optional[dict] = None
+    # Widget locks have their own verifier. The seven SafeVote trees supply both fields.
+    metadata: Optional[dict] = None
 
 
 def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
     _check_projects(root)
     locks = {}
+    roots = {}
     entries = []
     blobs = {}
     veil = None
@@ -145,6 +205,7 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
         lock = (root / tree / "package-lock.json").read_bytes()
         packages = _locked_packages(root, tree, lock)
         locks[tree] = hashlib.sha256(lock).hexdigest()
+        roots[tree] = _links(packages, tree, "", _requirements(packages[""], tree, root=True))
         for path, package in sorted(packages.items()):
             if not path:
                 continue
@@ -173,9 +234,13 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
             if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
                 raise ValueError(f"Missing npm identity for {tree}/{path}")
             manifest = path.removeprefix(source + "/") + "/package.json" if path != source else "package.json"
-            archive = blobs.setdefault(digest, _Archive(url, {}))
+            requirements = _requirements(package, f"{tree}/{path}")
+            archive = blobs.setdefault(digest, _Archive(url, {}, metadata={}))
             if archive.manifests.setdefault(manifest, (name, version)) != (name, version):
                 raise ValueError(f"Conflicting npm identities for {tree}/{path}")
+            facts = (license_name, requirements)
+            if archive.metadata.setdefault(manifest, facts) != facts:
+                raise ValueError(f"Conflicting npm license or dependencies for {tree}/{path}")
             if tree == "specs" and path == "node_modules/@informalsystems/quint":
                 pins = root / "scripts/kit_veil.json"
                 if pins.is_symlink() or not pins.is_file():
@@ -187,9 +252,9 @@ def _inventory(root: Path) -> tuple[bytes, dict[str, _Archive]]:
                 "tree": tree, "path": path,
                 "name": name, "version": version, "license": license_name,
                 "source": source, "resolved": url, "integrity": integrity,
-                "blob": digest + ".tgz",
+                "blob": digest + ".tgz", "dependencies": _links(packages, tree, path, requirements),
             })
-    inventory = {"lockSha256": locks, "packages": entries}
+    inventory = {"lockSha256": locks, "roots": roots, "packages": entries}
     if veil is not None:
         inventory["veil"] = veil
     return (json.dumps(inventory, sort_keys=True, indent=2) + "\n").encode(), blobs
@@ -237,6 +302,12 @@ def _check(data: bytes, digest: str, archive: _Archive) -> None:
                 package = _project_json(content, Path(path))
                 if (package.get("name"), package.get("version")) != archive.manifests[path]:
                     raise ValueError(f"Wrong npm identity for {path} in {archive.url}")
+                if archive.metadata is not None:
+                    license_name, requirements = archive.metadata[path]
+                    if package.get("license") != license_name:
+                        raise ValueError(f"Wrong npm license for {path} in {archive.url}")
+                    if _requirements(package, path) != requirements:
+                        raise ValueError(f"Wrong npm dependency declarations for {path} in {archive.url}")
     except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         raise ValueError(f"Invalid npm archive for {archive.url}") from exc
     if archive.veil is not None:

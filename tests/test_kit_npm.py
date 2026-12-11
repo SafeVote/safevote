@@ -23,8 +23,8 @@ INNER = "node_modules/inner/package.json"
 BUNDLED = (INNER, b'{"name":"inner","version":"2.0.0","license":"ISC"}')
 
 
-def tarball(name, *, version="1.0.0", directory="package", extra=()):
-    data = json.dumps({"name": name, "version": version, "license": "MIT"}).encode()
+def tarball(name, *, version="1.0.0", directory="package", extra=(), metadata=None):
+    data = json.dumps({"name": name, "version": version, "license": "MIT", **(metadata or {})}).encode()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as archive:
         for path, content in [("package.json", data), *extra]:
@@ -137,6 +137,58 @@ class NpmKit(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     kit_npm.acquire(self.root, target)
                 self.assertFalse((target / "npm/inventory.json").exists())
+
+    def test_archive_dependency_graph(self):
+        # Normal children may be nested; peers resolve beside the consumer.
+        path = self.root / "ui/storybook/package-lock.json"
+        lock = json.loads(path.read_bytes())
+        packages = lock["packages"]
+        parent = "node_modules/other"
+        child = parent + "/node_modules/inner"
+        fixture = "node_modules/fixture"
+        requirements = {"dependencies": {"inner": "^2"},
+                        "peerDependencies": {"fixture": "^1", "@demo/missing": "*"},
+                        "peerDependenciesMeta": {"@demo/missing": {"optional": True}}}
+        self.optional = tarball("other", extra=[BUNDLED], metadata=requirements)
+        packages[parent].update(locked("other", self.optional), **requirements)
+        packages[parent + "/node_modules/fixture"] = packages[fixture]
+        path.write_text(json.dumps(lock))
+        self.collect()
+        kit_npm.verify(self.root, self.kit)
+        inventory = json.loads(self.inventory.read_bytes())
+        edges = next(row["dependencies"] for row in inventory["packages"] if row["path"] == parent)
+        self.assertEqual(edges, [
+            {"group": "dependencies", "name": "inner", "requested": "^2", "target": child},
+            {"group": "peerDependencies", "name": "@demo/missing", "requested": "*", "target": None,
+             "optionalPeer": True},
+            {"group": "peerDependencies", "name": "fixture", "requested": "^1", "target": fixture},
+        ])
+        self.assertEqual(inventory["roots"]["ui/storybook"], [
+            {"group": "dependencies", "name": "fixture", "requested": "1.0.0", "target": fixture}])
+        # Removing an edge changes the exact inventory covered by approval.
+        edges.pop(0)
+        self.inventory.write_text(json.dumps(inventory, sort_keys=True, indent=2) + "\n")
+        with self.assertRaisesRegex(ValueError, "inventory differs"):
+            kit_npm.verify(self.root, self.kit)
+
+        # Even an inventory regenerated from a reduced lock cannot remove an
+        # upstream declaration or change its license. The archive still speaks.
+        with patch("subprocess.run", side_effect=AssertionError("unexpected fetch")):
+            locked_child = packages.pop(child)
+            path.write_text(json.dumps(lock))
+            with self.assertRaisesRegex(ValueError, "Missing npm target.*inner"):
+                kit_npm.verify(self.root, self.kit)
+            del packages[parent]["dependencies"]
+            path.write_text(json.dumps(lock))
+            self.inventory.write_bytes(kit_npm._inventory(self.root)[0])
+            with self.assertRaisesRegex(ValueError, "Wrong npm dependency declarations"):
+                kit_npm.prepare(self.root, self.kit, self.work)
+            packages[child] = {**locked_child, "license": "MIT"}
+            packages[parent]["dependencies"] = {"inner": "^2"}
+            path.write_text(json.dumps(lock))
+            self.inventory.write_bytes(kit_npm._inventory(self.root)[0])
+            with self.assertRaisesRegex(ValueError, "Wrong npm license.*inner"):
+                kit_npm.verify(self.root, self.kit)
 
     def test_bundled_version_rechecked_offline(self):
         self.collect()
@@ -276,6 +328,16 @@ class NpmKit(unittest.TestCase):
             inventory, _ = kit_npm._inventory(self.root)
         data = json.loads(inventory)
         self.assertEqual(set(data["lockSha256"]), set(kit_npm.TREES))
+        for tree, roots in data["roots"].items():
+            nodes = {row["path"]: row["dependencies"] for row in data["packages"] if row["tree"] == tree}
+            pending = [edge["target"] for edge in roots if edge["target"] is not None]
+            reached = set()
+            while pending:
+                target = pending.pop()
+                if target not in reached:
+                    reached.add(target)
+                    pending.extend(edge["target"] for edge in nodes[target] if edge["target"] is not None)
+            self.assertEqual(reached, nodes.keys(), tree)
         self.assertEqual(data["veil"]["lean"], "leanprover/lean4:v4.35.0")
         self.assertEqual(len(data["veil"]["sources"]), 12)
 
@@ -388,7 +450,7 @@ class NpmKit(unittest.TestCase):
         path = self.root / "deploy/package-lock.json"
         original = path.read_bytes()
         path.write_bytes(original.replace(b'"MIT"', b'"ISC"'))
-        with self.assertRaisesRegex(ValueError, "inventory"):
+        with self.assertRaisesRegex(ValueError, "Conflicting npm license"):
             kit_npm.verify(self.root, self.kit)
         path.write_bytes(original)
         outside = self.kit / "outside"

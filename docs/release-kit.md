@@ -53,6 +53,10 @@ Offline verification and preparation repeat the digest check. The builder sets `
 
 During collection and offline verification, the [npm collector](../scripts/kit_npm.py) checks the SHA-512 digest of each archive, then reads the package names and versions directly from its manifests. It checks each installation in the seven lockfiles, including bundled packages. An alias must match the original published package name. A missing, duplicate or conflicting manifest stops the build.
 
+The `roots` and `packages[].dependencies` entries in `npm/inventory.json` trace each project's direct dependencies and each installed package's runtime, optional and peer dependencies. Each link records the requested range or alias and the target installation path in the same tree. An optional peer absent from the lock has a null target. The offline verifier reconstructs the links and checks each package’s effective declarations and declared license against its pinned tarball. A missing required target or a lock that omits a published dependency stops verification. npm checks version compatibility during installation. Use the original trusted tools for older kits without these links.
+
+This graph covers the seven SafeVote npm trees. The optional Veil widget locks, host tools and output-to-input links need separate review. A package's license declaration alone does not establish redistribution rights or upstream authorization.
+
 The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive and 1 MiB per required manifest. The [tests](../tests/test_kit_npm.py) include valid archive digests paired with incorrect package identities. Reviewers still need to establish who published the code and approve the pinned inputs.
 
 ### Veil bootstrap
