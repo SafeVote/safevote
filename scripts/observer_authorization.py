@@ -11,7 +11,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_attest import _json, _read, _ssh, signature_key
-from observer_history import DIGEST, MAX_PUBLIC_KEY, check_notice, observer_code, publish, regular
+from observer_history import DIGEST, MAX_PUBLIC_KEY, check_notice, notice_fields, observer_code, publish, regular
 
 NAMESPACE = "safevote-observer-authorization-v1"
 MAX_REVISION = 2**53 - 1
@@ -32,9 +32,67 @@ def snapshot(directory, name, source, limit):
     return path, data
 
 
+def statement(number, data, observer_key, office_key, previous):
+    if observer_key == office_key:
+        raise ValueError("separate keys required")
+    fields = dict(format=NAMESPACE, revision=number, notice=data.decode("ascii"),
+                  observerKey=observer_key.decode("ascii"), officeKey=office_key.decode("ascii"))
+    # Revision one is the externally established root. Every later signature
+    # commits to the exact preceding envelope, including its signature and LF.
+    if number > 1:
+        if not isinstance(previous, str) or not DIGEST.fullmatch(previous):
+            raise ValueError("missing predecessor")
+        fields["previousSha256"] = previous
+    return fields
+
+
+def read_approval(path, expected=None):
+    raw = _read(regular(path), 8192)
+    if expected is not None and (not DIGEST.fullmatch(expected)
+                                 or hashlib.sha256(raw).hexdigest() != expected):
+        raise ValueError("unexpected approval digest")
+    record = json.loads(raw)
+    if not isinstance(record, dict) or not isinstance(record.get("signature"), str):
+        raise ValueError("malformed approval")
+    return raw, record
+
+
+def verify(raw, fields, signature, office_key, policy):
+    if raw != _json(dict(fields, signature=signature)):
+        raise ValueError("unexpected authorization")
+    signer = signature_key(_json(fields), signature, namespace=NAMESPACE,
+                           identity="office", policy=policy)
+    if signer != office_key + b"\n":
+        raise ValueError("wrong office key")
+
+
+def predecessor(args, directory, number, office_key, policy):
+    if number == 1:
+        if (args.operation != "approve" or args.prior_authorization is not None
+                or args.prior_digest is not None):
+            raise ValueError("only an explicit first approval can start a sequence")
+        return None
+    if not args.prior_authorization or not args.prior_digest:
+        raise ValueError("missing prior approval")
+    raw, prior = read_approval(args.prior_authorization, args.prior_digest)
+    # The observer key can rotate. Reconstruct the old notice for the same
+    # election, identity and source under the independently pinned office.
+    key = prior.get("observerKey")
+    if not isinstance(key, str):
+        raise ValueError("missing prior observer key")
+    path = directory / "previous.pub"
+    key_bytes = key.encode("ascii")
+    path.write_bytes(key_bytes)
+    old = notice_fields(args.definition, args.election, args.identity, args.source, path)
+    fields = statement(number - 1, _json(old), b" ".join(key_bytes.split()[:2]),
+                       office_key, prior.get("previousSha256"))
+    verify(raw, fields, prior["signature"], office_key, policy)
+    return args.prior_digest
+
+
 def checked(args, directory):
-    signing = args.operation == "approve"
-    number = revision(args.prior_revision) + 1 if signing else revision(args.current_revision)
+    distributing = args.operation == "distribute"
+    number = revision(args.current_revision) if distributing else revision(args.prior_revision) + 1
     if not 1 <= number <= MAX_REVISION:
         raise ValueError("out of range")
 
@@ -48,44 +106,44 @@ def checked(args, directory):
     observer_code(args.identity, args.source, office)
     observer_key = b" ".join(observer_bytes.split()[:2])
     office_key = b" ".join(office_bytes.split()[:2])
-    if observer_key == office_key:
-        raise ValueError("separate keys required")
     policy = directory / "office.allowed"
     policy.write_bytes(f'office namespaces="{NAMESPACE}" '.encode("ascii") + office_key + b"\n")
 
-    # The notice string includes its final LF and all four scope fields.
-    statement = dict(format=NAMESPACE, revision=number, notice=data.decode("ascii"),
-                     observerKey=observer_key.decode("ascii"), officeKey=office_key.decode("ascii"))
-    message = _json(statement)
-    if signing:
-        signature = _ssh("sign", message, "-f", regular(args.signing_key),
-                         namespace=NAMESPACE).decode("ascii")
-        approval = _json(dict(statement, signature=signature))
+    if distributing:
+        # A distributor already has a trusted pin for the exact current
+        # approval. Only the reviewer advances trust, one step at a time.
+        approval, record = read_approval(args.authorization, args.current_digest)
+        previous = record.get("previousSha256")
     else:
-        approval = _read(regular(args.authorization), 8192)
-        if (not DIGEST.fullmatch(args.current_digest)
-                or hashlib.sha256(approval).hexdigest() != args.current_digest):
-            raise ValueError("not the current authorization")
-        record = json.loads(approval)
-        signature = record.get("signature") if isinstance(record, dict) else None
-        if not isinstance(signature, str) or approval != _json(dict(statement, signature=signature)):
-            raise ValueError("unexpected authorization")
-    signer = signature_key(message, signature, namespace=NAMESPACE, identity="office", policy=policy)
-    if signer != office_key + b"\n":
-        raise ValueError("wrong office key")
-    return number, approval if signing else data
+        previous = predecessor(args, directory, number, office_key, policy)
+    fields = statement(number, data, observer_key, office_key, previous)
+    if args.operation == "approve":
+        signature = _ssh("sign", _json(fields), "-f", regular(args.signing_key),
+                         namespace=NAMESPACE).decode("ascii")
+        approval = _json(dict(fields, signature=signature))
+    else:
+        if not distributing:
+            approval, record = read_approval(args.authorization)
+        signature = record["signature"]
+    verify(approval, fields, signature, office_key, policy)
+    return number, data if distributing else approval
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     operations = parser.add_subparsers(dest="operation", required=True)
     approve = operations.add_parser("approve", allow_abbrev=False)
+    review = operations.add_parser("review", allow_abbrev=False)
     distribute = operations.add_parser("distribute", allow_abbrev=False)
-    for command in (approve, distribute):
+    for command in (approve, review, distribute):
         for field in ("definition", "election", "identity", "source", "observer_key",
                       "notice", "bundle", "office_key"):
             command.add_argument(field)
-    approve.add_argument("--prior-revision", required=True, help="last issued revision, initially 0")
+    for command in (approve, review):
+        command.add_argument("--prior-revision", required=True, help="last trusted revision")
+        command.add_argument("--prior-authorization", help="previously verified approval")
+        command.add_argument("--prior-digest", help="independently retained approval SHA-256")
+    review.add_argument("--authorization", required=True)
     approve.add_argument("--signing-key", required=True)
     distribute.add_argument("--current-revision", required=True)
     distribute.add_argument("--current-digest", required=True, help="independently pinned approval SHA-256")
@@ -96,12 +154,14 @@ def main(argv):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             number, output = checked(args, Path(tmp))
-        publish(args.output, output)
+        if args.operation != "review":
+            publish(args.output, output)
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         print("Could not authorize observer notice.", file=sys.stderr)
         return 1
-    if args.operation == "approve":
-        print(f"Approved revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
+    if args.operation != "distribute":
+        action = "Approved" if args.operation == "approve" else "Verified successor"
+        print(f"{action} revision {number} with SHA-256 {hashlib.sha256(output).hexdigest()}.")
     else:
         print(f"Checked distribution copy for revision {number}.")
     return 0

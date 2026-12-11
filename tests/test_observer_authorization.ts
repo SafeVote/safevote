@@ -67,7 +67,9 @@ function inventory() {
 
 function run(args: string[], output = "refused", message?: string) {
   const before = inventory();
-  const reply = spawnSync("python3", ["-IB", script, ...args, "--output", output], {
+  const readOnly = args[0] === "review";
+  const destination = readOnly ? [] : ["--output", output];
+  const reply = spawnSync("python3", ["-IB", script, ...args, ...destination], {
     cwd,
     encoding: "utf8",
     timeout: 120000,
@@ -78,16 +80,25 @@ function run(args: string[], output = "refused", message?: string) {
   assert.equal(reply.stderr, message ? "" : "Could not authorize observer notice.\n");
   if (message) {
     assert.equal(reply.stdout, message.replace("DIGEST", digest(output)) + "\n");
-    assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
+    if (!readOnly) assert.equal(lstatSync(join(cwd, output)).mode & 0o777, 0o600);
   } else assert.equal(reply.stdout, "");
   assert.deepEqual(
-    inventory().filter((entry) => !message || entry.name !== output),
+    inventory().filter((entry) => readOnly || !message || entry.name !== output),
     before,
   );
 }
 
-function approve(inputs: string[], prior: string, signingKey = "office") {
-  return ["approve", ...inputs, "--prior-revision", prior, "--signing-key", signingKey];
+function previous(number: string, file: string, pin = digest(file)) {
+  return ["--prior-revision", number, "--prior-authorization", file, "--prior-digest", pin];
+}
+
+function approve(inputs: string[], prior: string, signingKey = "office", file = "first") {
+  const from = prior === "0" ? ["--prior-revision", "0"] : previous(prior, file);
+  return ["approve", ...inputs, ...from, "--signing-key", signingKey];
+}
+
+function review(inputs: string[], from: string[], candidate: string) {
+  return ["review", ...inputs, ...from, "--authorization", candidate];
 }
 
 function distribute(inputs: string[], revision: string, file: string, pin = digest(file)) {
@@ -120,6 +131,7 @@ try {
     observerKey: publicKey("new.pub"),
     officeKey: publicKey("office.pub"),
     revision: 2,
+    previousSha256: digest("first"),
   };
   assert.equal(read("second").toString(), canonical({ ...statement, signature }));
   save("office.allowed", "office " + publicKey("office.pub") + "\n");
@@ -155,13 +167,74 @@ try {
   run(approve(old, "1"), "fork", "Approved revision 2 with SHA-256 DIGEST.");
   run(distribute(old, "2", "fork", digest("second")));
 
+  // Both prior approvals and both successor signatures are genuine. A
+  // reviewer has retained "second", while a restored office used "fork".
+  run(
+    review(current, previous("1", "first"), "second"),
+    "second",
+    "Verified successor revision 2 with SHA-256 DIGEST.",
+  );
+  run(
+    approve(current, "2", "office", "second"),
+    "third",
+    "Approved revision 3 with SHA-256 DIGEST.",
+  );
+  run(
+    approve(current, "2", "office", "fork"),
+    "parallel",
+    "Approved revision 3 with SHA-256 DIGEST.",
+  );
+  assert.notEqual(digest("third"), digest("parallel"));
+  run(
+    review(current, previous("2", "second"), "third"),
+    "third",
+    "Verified successor revision 3 with SHA-256 DIGEST.",
+  );
+  run(
+    review(current, previous("2", "fork"), "parallel"),
+    "parallel",
+    "Verified successor revision 3 with SHA-256 DIGEST.",
+  );
+  // The distributor's stale pin is sufficient for a local copy. The reviewer
+  // can still reject that successor against their independently held prior.
+  run(
+    distribute(current, "3", "parallel"),
+    "parallel-copy",
+    "Checked distribution copy for revision 3.",
+  );
+  run(review(current, previous("2", "second"), "parallel"));
+  run(review(current, previous("2", "fork", digest("second")), "parallel"));
+  run(review(current, previous("1", "first"), "third")); // skipped
+  run(review(current, previous("2", "second"), "second")); // replay
+  run(review(old, ["--prior-revision", "0"], "first")); // no first-contact shortcut
+  run(["approve", ...current, "--prior-revision", "1", "--signing-key", "office"]);
+  run([
+    ...approve(current, "0"),
+    "--prior-authorization",
+    "first",
+    "--prior-digest",
+    digest("first"),
+  ]);
+  run([
+    "approve",
+    ...current,
+    ...previous("2", "fork", digest("second")),
+    "--signing-key",
+    "office",
+  ]);
+  // The linked digest itself is covered by the signature.
+  const parallel = fieldsOf(parse(read("parallel").toString()));
+  save("retargeted", canonical({ ...parallel, previousSha256: digest("second") }));
+  run(review(current, previous("2", "second"), "retargeted"));
+  run(approve(current, "3", "office", "retargeted"));
+
   for (const prior of ["-1", "00", "9007199254740991"]) run(approve(current, prior));
   run(distribute(current, "02", "second"));
   run(approve(current, "1", "old"));
   run(distribute(current.with(7, "old.pub"), "2", "second"));
   // Keep the same actual observer key under another name and comment.
   save("alias.pub", publicKey("new.pub") + " office\n");
-  run(approve(current.with(7, "alias.pub"), "1", "new"));
+  run(approve(current.with(7, "alias.pub"), "0", "new"));
 
   save("changed", canonical({ ...signed, revision: 3 }));
   run(distribute(current, "3", "changed"));

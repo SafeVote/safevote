@@ -48,29 +48,63 @@ take a replacement key from the sample.
 
 ## Approve a revision for distribution
 
-Use a separate OpenSSH Ed25519 office key. Both the approving officer
-and the distributor must obtain `OFFICE_PUBLIC` from a trusted source
+Use a separate OpenSSH Ed25519 office key. The officer, reviewer and
+distributor must each obtain `OFFICE_PUBLIC` from a trusted source
 independent of the notice, signed sample and approval file. Keep
 `OFFICE_KEY` with the officer. Use private output directories.
 
 The office keeps one revision sequence for the two election identifiers,
 observer identity and source, including across observer key changes.
-Serialize approvals. Set `PRIOR` to the last issued revision from the
-office register, starting at 0 only for a new sequence.
+Serialize approvals. Only for a new sequence, use `--prior-revision 0`
+to issue revision 1. The reviewer must authenticate that first decision
+through a separate trusted channel.
 
 ```sh
 python3 -IB scripts/observer_authorization.py approve \
   "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
-  "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --signing-key "$OFFICE_KEY" \
+  "$OFFICE_PUBLIC" --prior-revision 0 --signing-key "$OFFICE_KEY" \
   --output "$OUT/approval.json"
 ```
 
-Record the printed revision and SHA-256 of the complete approval file in
-the independent register before releasing it. Each invocation signs the
-supplied prior plus one, up to 9007199254740991. The tool keeps no counter.
-If the result is uncertain, stop and reconcile the last decision before
-issuing another. A second officer using the same prior could sign a
-conflicting approval at the same revision.
+Keep the signed file, its printed revision and SHA-256 independently
+of the distributor. For every subsequent approval, set `PRIOR`,
+`PRIOR_FILE` and `PRIOR_DIGEST` from the office register. Use the
+proposed observer key, notice and signed sample in this command.
+
+```sh
+python3 -IB scripts/observer_authorization.py approve \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" \
+  --prior-digest "$PRIOR_DIGEST" --signing-key "$OFFICE_KEY" --output "$OUT/next.json"
+```
+
+## Review one successor independently
+
+The reviewer uses their own retained prior file, revision and digest. Set
+`PROPOSED` to the new signed approval. Confirm the proposed observer key
+and notice separately and obtain a signed sample for that key.
+
+```sh
+python3 -IB scripts/observer_authorization.py review \
+  "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" "$PUBLIC_KEY" "$NOTICE" "$BUNDLE" \
+  "$OFFICE_PUBLIC" --prior-revision "$PRIOR" --prior-authorization "$PRIOR_FILE" \
+  --prior-digest "$PRIOR_DIGEST" --authorization "$PROPOSED"
+```
+
+Both operations verify the signed prior under the same office key, election
+pins, observer identity and source. The observer key may change. The next
+revision must be exactly one higher, at most 9007199254740991. Its signed
+`previousSha256` covers the complete prior approval including the signature
+and final newline. Only revision 1 omits this field. An older unlinked
+approval above revision 1 cannot establish continuity.
+
+Review prints the verified revision and digest without changing the register.
+Keep the approved file and update the trusted register before distribution.
+A restored distributor can accept a different branch using its own stale
+register. The reviewer rejects a successor of that other branch even at
+the expected revision. Two successors of the very same prior can both
+verify. On conflict or an uncertain result, stop and reconcile the decision
+before proceeding. Verification cannot prove that no other approval exists.
 
 ## Make a checked distribution copy
 
@@ -86,7 +120,7 @@ python3 -IB scripts/observer_authorization.py distribute \
   --authorization "$APPROVAL" --output "$OUT/handout.json"
 ```
 
-Both commands repeat the signed sample check. The office signature in
+All three commands repeat the signed sample check. The office signature in
 the `safevote-observer-authorization-v1` namespace covers the revision,
 the exact notice including its final newline, and both public keys without
 comments. It approves the notice, so another valid sample from the same
