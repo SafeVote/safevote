@@ -176,7 +176,8 @@ async function checkAssignments(election: PublicElection, roll: TestRoll) {
   const fields = [history, handle, credential, key].map((part) => frame(part));
   const packet = Buffer.concat(fields);
   cli(packet);
-  cli(packet, "invalid-arguments", "live");
+  // Live mode exits before reading a packet, so a pipe write can fail first.
+  cli(Buffer.alloc(0), "invalid-arguments", "live");
   cli(packet.subarray(0, -1), "invalid-wire");
   cli(Buffer.concat([packet, Buffer.of(0)]), "invalid-wire");
   for (const [i, limit] of [16 * 1024 * 1024, 32, 1024 * 1024, 2049].entries()) {

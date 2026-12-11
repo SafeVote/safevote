@@ -52,7 +52,8 @@ const args = ["clock-decision", "test"];
 const input = Buffer.alloc(33);
 input.writeBigUInt64BE(100n, 1);
 input.writeBigUInt64BE(200n, 9);
-refuse(["verify-window", "live", pin, election], valid, "invalid-arguments");
+// The mode is refused before the CLI reads stdin. Avoid racing its exit with a history write.
+refuse(["verify-window", "live", pin, election], Buffer.alloc(0), "invalid-arguments");
 refuse(["clock-decision", "live"], input, "invalid-arguments");
 refuse([...args, "extra"], input, "invalid-arguments");
 refuse(args, input.subarray(1), "invalid-wire");

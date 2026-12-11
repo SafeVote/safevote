@@ -64,7 +64,9 @@ export function observerCases(browser = false): ObserverCase[] {
     const result = runPublicVerifier(
       ".lake/build/bin/safevote",
       ["verify-observer-history", current.mode, current.definition, current.election],
-      bytes,
+      // The CLI rejects live mode before reading stdin. A pipe write can
+      // race its exit. Keep the full packet below for the Wasm clients.
+      current.mode === "live" ? Buffer.alloc(0) : bytes,
     );
     assert.ifError(result.error);
     assert.equal(result.stderr.length, 0, label);
@@ -178,6 +180,8 @@ async function checkClient(example: ObserverCase) {
     packet,
   );
   assert.equal(Buffer.from(verified).toString(), example.reply);
+  const live = await verifyObserverHistory(".lake/build/bin/safevote", "live", pin, code, packet);
+  assert.equal(Buffer.from(live).toString(), "refuse invalid-arguments");
   assert.equal(pin.toString("hex"), example.definition);
   assert.equal(code.toString("hex"), example.election);
   assert(packet.equals(example.input));
