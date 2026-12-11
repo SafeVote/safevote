@@ -24,6 +24,7 @@ import { confirmedTracker } from "../ui/format2-voter/pending.ts";
 import { boundedJson, voterTransport } from "../ui/format2-voter/transport.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { pollInterval, prepareLoadGroup } from "./poll-container.ts";
+import { checkedStorage } from "./measure-poll-storage.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
 const round = (x: number) => Math.round(x * 100) / 100;
@@ -269,6 +270,7 @@ const phases = [
 ] as const;
 type Phase = (typeof phases)[number];
 interface Sampling {
+  storageFrom?: number;
   mixed: boolean;
   mark?: (phase: Phase) => Promise<void>;
 }
@@ -789,6 +791,7 @@ async function growing(
   );
   assert(!reply.error && reply.status === 0, "Final admission verification failed");
   const accepted = countNewAdmissions(parse(reply.stdout.toString()), opening, latest, order);
+  sampling.storageFrom = opening.size;
   const verified = performance.now();
   // The same never-admitted bytes now meet a stale head. A previously
   // accepted packet would instead return its original signed history.
@@ -981,7 +984,7 @@ export async function measurePoll(
     samplePoll?.();
     const idle = await memory(fixture.pid, postgres?.pid, !fresh);
     // Only one request is outstanding at a time, outside every timed interval.
-    async function diagnostic(kind: "memory" | "report" | number) {
+    async function diagnostic(kind: "memory" | "report" | number | { storageFrom: number }) {
       const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
       child.send(kind);
       return Promise.race([
@@ -1037,6 +1040,14 @@ export async function measurePoll(
       "newBallots" in result && result.newBallots.arrivals
         ? await diagnostic(result.newBallots.arrivals.completed)
         : undefined;
+    let admissionSignerStorage;
+    if (fresh) {
+      assert(sampling.storageFrom !== undefined);
+      admissionSignerStorage = checkedStorage(
+        await diagnostic({ storageFrom: sampling.storageFrom }),
+        count,
+      );
+    }
     const pollCgroupBeforeShutdown = samplePoll?.();
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
@@ -1065,6 +1076,7 @@ export async function measurePoll(
           },
           pollCgroupBeforeShutdown,
           admissionProfile,
+          admissionSignerStorage,
           pendingSlots,
           supervisorMaxRssBytes: highWater?.report(),
           sampledTreeRss: {

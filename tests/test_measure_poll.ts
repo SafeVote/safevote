@@ -1,9 +1,17 @@
 // The same parser and final-history accounting as both load drivers. No
-// poll, database, timing threshold or fixture generation in this check.
+// poll, timing threshold or generated voting fixture in this check.
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { admissionSignerPath } from "../remote/format2/admission-files.ts";
+import { openCountSignerCheckpoint } from "../remote/format2/count-signer-checkpoint.ts";
+import { openWitnessStore } from "../remote/format2/witness-store.ts";
+import { signerStorage } from "./measure-poll-storage.ts";
 import { fileURLToPath } from "node:url";
 import { pendingSlots } from "./measure-poll-slots.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
@@ -427,4 +435,50 @@ assert.deepEqual(memory.report(), {
   afterUpload: 81920,
   recovered: 81920,
 });
-console.log("Poll workload bounds, stage timing, memory, head races and ordered history checked.");
+// Use the same signer store with opaque signature-sized test bytes. Only
+// complete, consecutive files belong to the measurement, never checkpoints.
+const folder = mkdtempSync(join(tmpdir(), "sv-load-storage-"));
+try {
+  const inspect = () => signerStorage(folder, 10, 2);
+  let logicalBytes = 0;
+  for (const position of [10, 11]) {
+    const path = admissionSignerPath(folder, position);
+    const checkpoint = openCountSignerCheckpoint(join(folder, "checkpoint-" + position), true);
+    const store = openWitnessStore(path, checkpoint, "ab".repeat(32), true);
+    try {
+      store.begin("cd".repeat(32), 100);
+      for (const index of [0, 1]) {
+        store.grant(index, () => undefined);
+        if (position === 11 && index === 1) assert.throws(inspect);
+        store.retain(index, Buffer.alloc(3405, index));
+      }
+    } finally {
+      store.close();
+      checkpoint.close();
+    }
+    if (position === 10) assert.throws(inspect);
+    logicalBytes += statSync(path).size;
+  }
+  const totalsOnly = { files: 2, logicalBytes, fileChanges: 14 };
+  assert.deepEqual(inspect(), totalsOnly);
+  assert.throws(() => signerStorage(folder, 11, 2));
+  assert.throws(() => signerStorage(folder, 10, 65));
+  const sidecar = admissionSignerPath(folder, 10) + "-journal";
+  writeFileSync(sidecar, "");
+  assert.throws(inspect);
+  rmSync(sidecar);
+  assert.deepEqual(inspect(), totalsOnly);
+  // Even a valid-looking final revision must not hide extra writes.
+  const db = new DatabaseSync(admissionSignerPath(folder, 11));
+  try {
+    db.exec("UPDATE witness SET signed_at=signed_at+1");
+  } finally {
+    db.close();
+  }
+  assert.throws(inspect);
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}
+console.log(
+  "Poll workload bounds, stage timing, memory, signer storage, head races and ordered history checked.",
+);

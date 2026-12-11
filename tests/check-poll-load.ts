@@ -1,6 +1,7 @@
 // Only publish a completed, quota-measured run of the requested workload.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { checkedStorage } from "./measure-poll-storage.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 
 // The supervisor reports only fixed operation labels and aggregate numbers.
@@ -240,6 +241,9 @@ export function checkPollLoad(raw: unknown, backend: string, workload: string): 
   const [count, mode] = workload.split("-");
   const report = fieldsOf(raw);
   assert.equal(report["backend"], backend);
+  // Historical reports predate stopped signer file accounting.
+  if ("admissionSignerStorage" in report)
+    checkedStorage(report["admissionSignerStorage"], Number(count));
   const result = fieldsOf(report["newBallots"]);
   assert.equal(result["accepted"], Number(count));
   assert.equal(result["verifiedReceipts"], Number(count));

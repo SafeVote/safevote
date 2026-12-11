@@ -102,6 +102,25 @@ generation. These small sequential runs exercise correctness as the history
 grows. Other work was running on the host, so use controlled repeated runs
 to compare stores or estimate capacity.
 
+### What the admission signers retain
+
+Every `--new` run [checks the signer files](../../tests/measure-poll-storage.ts)
+after the timed requests and retry probes. Both backends use one local
+SQLite file per verified position. The `admissionSignerStorage` report gives
+the number of completed files, their total length in bytes and the sum of
+their [SQLite file change counters](https://www.sqlite.org/fileformat.html#file_change_counter).
+Each fresh rollback journal database records seven changes. Creating the
+schema, setting the initial state and starting the request account for three.
+Each of the two signatures adds a grant and a saved reply.
+
+On 11 December 2026, both backends reported 12,288 bytes and seven changes
+per verified admission on macOS arm64 with Node 24.24.0. Runs with four,
+eight (`--profile`) and sixteen voters gave the same per-file result.
+The sixteen-voter run totaled 196,608 bytes and 112 changes on each backend.
+The totals exclude temporary journals and the separate reservation checkpoint. They
+do not measure physical disk writes, sync calls or allocated disk space.
+Older reports omit this section.
+
 ### Where admission time goes
 
 Use `--profile` with sequential `--new` to measure how service work changes

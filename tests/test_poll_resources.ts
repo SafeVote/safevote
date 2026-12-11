@@ -231,7 +231,21 @@ for (const backend of ["sqlite", "postgres"]) {
       recovery: { refused: 0, retryMs: 4, headMs: 1, elapsedMs: 5 },
     };
     const report = uploadMode ? uploaded : profileMode ? profiled : base;
-    checkPollLoad(report, backend, workload);
+    checkPollLoad(report, backend, workload); // Older report without signer storage.
+    const storage = { files: count, logicalBytes: count * 12288, fileChanges: count * 7 };
+    const withStorage = (admissionSignerStorage: unknown) =>
+      checkPollLoad({ ...report, admissionSignerStorage }, backend, workload);
+    withStorage(storage);
+    for (const change of [
+      { files: count + 1 },
+      { fileChanges: count * 7 - 1 },
+      { logicalBytes: 0 },
+      { logicalBytes: 12345 },
+      { logicalBytes: Number.MAX_SAFE_INTEGER },
+      { name: "private" },
+    ])
+      assert.throws(() => withStorage({ ...storage, ...change }));
+    assert.throws(() => withStorage(null));
     assert.throws(() => checkPollLoad({ ...report, pendingSlots: {} }, backend, workload));
     assert.throws(() => checkPollLoad(profileMode ? base : profiled, backend, workload));
     if (uploadMode) {

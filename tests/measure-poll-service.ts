@@ -17,6 +17,7 @@ import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recordi
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { AdmissionProfile } from "./measure-poll-profile.ts";
 import { pendingSlots } from "./measure-poll-slots.ts";
+import { signerStorage } from "./measure-poll-storage.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 
 export interface LoadFixture {
@@ -120,11 +121,19 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       try {
         assert(process.send && process.connected);
         const done = once(process, "disconnect");
-        if (profile || slots || process.argv.includes("--memory"))
+        if (count || process.argv.includes("--memory"))
           process.on("message", (request: unknown) => {
             if (request === "memory") process.send?.(process.resourceUsage().maxRSS);
             else if (request === "report" && profile) process.send?.(profile.report());
             else if (typeof request === "number" && slots) process.send?.(slots.report(request));
+            else if (
+              count &&
+              request &&
+              typeof request === "object" &&
+              "storageFrom" in request &&
+              typeof request.storageFrom === "number"
+            )
+              process.send?.(signerStorage(folder, request.storageFrom, count));
             else throw Error("Unknown measurement request");
           });
         process.send({
