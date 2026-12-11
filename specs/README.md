@@ -32,6 +32,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | Proposed key-holder policy. Fixed election and request, one signing slot, trusted outside checkpoint. |
 | [count-prefix-ack.qnt](count-prefix-ack.qnt) | [Acknowledging a count prefix](#acknowledging-a-count-prefix) after a row append or final compaction | Two ordered rows and a separate durable observation of the recorder’s progress. |
+| [frozen-count-handoff.qnt](frozen-count-handoff.qnt) | Proposed [handoff during a frozen count](#handoff-during-a-frozen-count) after two signed rows | One reachable primary, one successor and a trusted signer checkpoint. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -62,6 +63,7 @@ Each file describes its assumptions. The models include the following failures.
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
 | countSignerFence | The writer can lose authority after its request was sent. The signer can lose contact or crash before retaining a result, and a restore can shorten the local prefix at the same serial or roll all local state back together. |
 | countPrefixAck | A recorder can stop between appending, recording an independent observation and replying. A restored copy can keep the same serial or final row while changing earlier progress. |
+| frozenCountHandoff | A writer can stop partway through transfer. A restored copy can have the same frozen head and a different signed count prefix. |
 | primaryLoss | The old database disappears after a witnessed head, an unsigned reservation, a commit or a freeze. The retained copy may still describe the previous step. |
 | writerTransfer | A witness can reply after its writer retires, a transfer can present an old or conflicting copy, and a caller can retry a previously committed packet. |
 | freeze | The coordinator may stop or be overtaken by a reservation or commit after inspecting the head. Proposals can finish after freeze. A restart loses the pending head check but keeps the freeze. |
@@ -303,7 +305,7 @@ The [signer model](count-signer-fence.qnt) asks what happens when a count reques
 | `fenceWaits` | An acknowledged fence has no unresolved call. |
 | `firstResultWins`, `atMostOneKeyCall` | Every reply carries the first durably retained signature. The key runs at most once for the slot, including after retry or takeover. |
 
-The model assumes authenticated callers, an honest outside authority that preserves its latest checkpoint, and atomic commitment of each completed signer update with that checkpoint. A single Boolean represents exact agreement on the pinned key, election, ledgers, frozen head, count request, statement and predecessor. The finite checks cover the proposed policy. Authenticating those inputs, isolating a real key, recovering a lost signing result and guaranteeing progress remain implementation work. The present recorder checks the writer around its callback. [Count signer design](../docs/spec/count-signer-fencing.md)
+The model assumes authenticated callers, an honest outside authority that preserves its latest checkpoint, and atomic commitment of each completed signer update with that checkpoint. A single Boolean represents exact agreement on the pinned key, election, ledgers, frozen head, count request, statement and predecessor. The [local test signer](../docs/spec/count-signer-fencing.md) checks the authenticated key roster and reads the recorder’s evidence independently. Its checkpoint and signer store commit separately. A crash between those writes stops service on a mismatch. Isolated key custody, recovery of an unresolved result and handoff of a frozen recorder remain open.
 
 Run `node specs/check.ts count-signer-fence` for nine scenarios and simulation and `node specs/check.ts verify count-signer-fence` for exhaustive checks and counterexamples.
 
@@ -320,6 +322,26 @@ The [count-prefix model](count-prefix-ack.qnt) follows two ordered rows through 
 | `ackHashes`, `ackPhase` | An acknowledgment covers the same ordered row hashes and compaction phase as the independent checkpoint. |
 
 Run `node specs/check.ts count-prefix-ack` for eleven scenarios and seeded simulation. Run `node specs/check.ts verify count-prefix-ack` for all five step relations and five [counterexamples](#expected-violations). The model fixes one election, writer and request. Symbols stand for exact hashes of valid signed rows, and the outside checkpoint survives every recorder restore. This bounded design check assumes a working signer and durable, non-equivocating checkpoint. It abstracts cryptography, database transactions and network delivery. Signer crashes and writer takeover have a [separate model](#fencing-an-independent-count-signer).
+
+### Handoff during a frozen count
+
+Suppose the recorder must change writers after two of three contests have signed rows. The ballot history is already frozen. The close ledger still holds the two individual rows at serial 16. What must the successor verify before it can ask for the last signature?
+
+The [handoff model](frozen-count-handoff.qnt) explores a proposed transfer from writer A at generation 0 to writer B at generation 1. The signer first stops accepting work, drains outstanding work and acknowledges its fence. An unresolved grant blocks the handoff. The reservation authority then fences A. After independent authorization, the transfer rebinds the close ledger, moves the primary and advances the signer to B. Only then can B become active.
+
+A crash can interrupt any stage. On restart, the caller can supply the original evidence, a different signer, an old or unavailable checkpoint, a missing signer slot, a shorter prefix or a different first row with the same last row. Retrying a completed write still requires the matching evidence. An old writer can retain its pipe and try to use it after transfer.
+
+| Invariants | What the check requires |
+| --- | --- |
+| `oneWriter` | Each permitted use agrees with the writer at the reservation authority, close ledger, primary and signer. |
+| `fenceBeforeMove` | Authorization requires both fences and no unresolved grant. Rebinding, moving and promoting require authorization. The ledger moves before the primary. |
+| `currentSigner` | Every accepted operation requires the expected signer and a current, available checkpoint. |
+| `exactPrefix` | Authorization, subsequent transfer steps and signer use require the retained slot and both exact rows in order. |
+| `activationLast` | B’s reservation gate opens only after the ledger, primary and signer all name B. |
+
+Run `node specs/check.ts frozen-count-handoff` for eleven scenarios and seeded simulation. Run `node specs/check.ts verify frozen-count-handoff` for all three relations and both [counterexamples](#expected-violations).
+
+The model assumes one reachable primary, an acknowledged freeze with no pending ballot, independent authorization and a current checkpoint that identifies the signer instance, revision and state digest. The signed history, clock, key, count request and stages through guardian verification are fixed. Symbols stand for exact row hashes. The [local signer rehearsal](../docs/recovery.md#run-the-local-count-signer) checks count progress. The handoff itself is a design exercise. Recovery of a lost primary and eventual completion of a transfer remain open.
 
 ### Format 2 primary loss
 
@@ -452,7 +474,7 @@ Seven further invariants say what each honest witness keeps on disk. Together wi
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-All twenty-four files typecheck. The 196 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 12 for guarded canvass, 16 for guarded tally, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
+All twenty-seven files typecheck. The 227 scenario tests cover 2 for release review, 7 for assignment recovery, 4 for management, 6 for guardian exchange, 4 for recording, 8 for retention, 10 for the voting window, 5 for clock retention, 7 for reservation custody, 12 for guarded freeze, 10 for close binding, 13 for guarded close, 12 for guarded canvass, 16 for guarded tally, 9 for count signer fencing, 11 for count prefix acknowledgment, 11 for frozen count handoff, 7 for primary loss, 4 for writer transfer, 3 for freeze, 3 for reissue, 15 for intake, 16 for hosted, 6 for witness and 26 for handoff. Each is a named run with expectations. The traces of the findings and of the expected violations are among them.
 
 ### Simulated
 
@@ -476,6 +498,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `guardedTally` | `step` | 1000 | 40 | 7 |
 | `countSignerFence` | `step` | 1000 | 40 | 5 |
 | `countPrefixAck` | `step` | 1000 | 40 | 5 |
+| `frozenCountHandoff` | `step` | 1000 | 40 | 5 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -488,7 +511,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `handoff` | `step` | 200 | 40 | 16 |
 | `handoff` | Seven fault relations | 40 each | 40 | Those that hold under each |
 
-Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, guarded canvass, guarded tally, count signer fencing, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
+Assignment recovery, management, guardian exchange, recording, retention, the voting window, clock retention, reservation custody, guarded freeze, close binding, guarded close, guarded canvass, guarded tally, count signer fencing, count prefix acknowledgment, frozen count handoff, primary loss, writer transfer, freeze and reissue each use the same instance for both checks. The other simulations use larger instances. `intake` and `hosted` have two voters and a key outside the roll, three revisions, and a ballot whose proof is bad. `handoff` has three bindings, three databases and three returns.
 
 ### Every state at a bound
 
@@ -547,6 +570,9 @@ Assignment recovery, management, guardian exchange, recording, retention, the vo
 | `countPrefixAck` | `stepLast` | 108 | All except `ackHashes` |
 | `countPrefixAck` | `stepNoPhase` | 107 | All except `ackPhase` |
 | `countPrefixAck` | `stepEarlyAck` | 108 | All except `ackHashes` and `ackPhase` |
+| `frozenCountHandoff` | `step` | 259 | All 5 |
+| `frozenCountHandoff` | `stepEarly` | 282 | All except `activationLast` |
+| `frozenCountHandoff` | `stepHeadOnly` | 283 | All except `exactPrefix` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -621,6 +647,8 @@ These are searched for, and the check fails if one is not found.
 | Compare every ordered row | `stepLast` of countPrefixAck | `forkAcknowledged` acknowledges a substituted first row because the final row and stage still match. |
 | Compare the compaction phase | `stepNoPhase` of countPrefixAck | `lostCompaction` acknowledges two loose rows after the checkpoint already observed their compacted batch. |
 | Observe before acknowledging | `stepEarlyAck` of countPrefixAck | `prematureAppend` acknowledges the first row before observation. `prematureCompaction` acknowledges a complete batch while the checkpoint still holds the loose rows. |
+| Activate the successor last | `stepEarly` of frozenCountHandoff | `earlyActivation` opens B’s reservation gate while the signer is still fenced. Subsequent use still requires the new signer generation. |
+| Compare the signed count rows at transfer | `stepHeadOnly` of frozenCountHandoff | `forkTransferred` permits a move with a different first row despite an unchanged frozen head, serial and second row. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | The database file is not rolled back | `stepRollback` of intake | `receiptOutsideRecord`, `receiptSlotConflict`: a receipt the record no longer backs |
 | The primary keeps its rows | `stepRollback` of hosted | `receiptMissingFromPrimary`. Freeze then refuses with `stale-primary`. |

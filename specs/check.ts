@@ -158,6 +158,13 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const frozenHandoffSafety = [
+  "oneWriter",
+  "fenceBeforeMove",
+  "currentSigner",
+  "exactPrefix",
+  "activationLast",
+];
 const prefixAckSafety = [
   "observedWinners",
   "boundedWinners",
@@ -225,6 +232,27 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "frozen-count-handoff",
+    step: "step",
+    holds: frozenHandoffSafety,
+    simulate: ["frozenCountHandoff", 1000, 40],
+    enumerate: ["frozenCountHandoff"],
+  },
+  {
+    file: "frozen-count-handoff",
+    step: "stepEarly",
+    holds: without(frozenHandoffSafety, "activationLast"),
+    reaches: ["earlyActivation"],
+    enumerate: ["frozenCountHandoff"],
+  },
+  {
+    file: "frozen-count-handoff",
+    step: "stepHeadOnly",
+    holds: without(frozenHandoffSafety, "exactPrefix"),
+    reaches: ["forkTransferred"],
+    enumerate: ["frozenCountHandoff"],
+  },
   {
     file: "count-prefix-ack",
     step: "step",
@@ -897,6 +925,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["frozen-count-handoff", "frozenCountHandoff"],
   ["count-prefix-ack", "countPrefixAck"],
   ["count-signer-fence", "countSignerFence"],
   ["guarded-tally", "guardedTally"],
@@ -924,6 +953,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "frozen-count-handoff",
   "count-prefix-ack",
   "count-signer-fence",
   "guarded-tally",

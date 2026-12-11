@@ -54,4 +54,4 @@ The [process test](../../tests/test_count_signer_crash.ts) kills a signer after 
 
 The local experiment shares an OS account and an unencrypted test key between canvass close and count signing. Separate capabilities restrict the two operations in the harness. A digest identifies the public key alone. It cannot distinguish another signer with the same key and separate state. The trusted supervisor must preserve the original signer instance and checkpoint. A rollback to before the first policy binding can erase the choice of signer, and a coherent restore of all copies including the checkpoint can conceal prior signatures.
 
-Network deployment would require isolated key custody, authenticated writer channels, an independently protected current checkpoint and a handoff policy for the frozen recorder.
+Network deployment would require isolated key custody, authenticated writer channels, an independently protected current checkpoint and an implementation of the [frozen recorder handoff](frozen-count-handoff.md).
