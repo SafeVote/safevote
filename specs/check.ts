@@ -158,6 +158,15 @@ const exchangeSafety = [
   "checkedBeforeSigning",
   "lockAfterChecks",
 ];
+const closeSafety = [
+  "currentWriter",
+  "exactIntent",
+  "noReissue",
+  "verifiedWinner",
+  "matchingWrite",
+  "orderedStages",
+  "linkedCanvass",
+];
 const guardedSafety = [
   "drainedIntent",
   "windowBeforeIntent",
@@ -177,6 +186,34 @@ const reservationSafety = [
   "acknowledgedReply",
 ];
 const relations: Relation[] = [
+  {
+    file: "guarded-close",
+    step: "step",
+    holds: closeSafety,
+    simulate: ["guardedClose", 1000, 30],
+    enumerate: ["guardedClose"],
+  },
+  {
+    file: "guarded-close",
+    step: "stepNoIntent",
+    holds: without(closeSafety, "exactIntent"),
+    reaches: ["missingIntent", "rivalRelease"],
+    enumerate: ["guardedClose"],
+  },
+  {
+    file: "guarded-close",
+    step: "stepTrustReply",
+    holds: without(closeSafety, "verifiedWinner"),
+    reaches: ["badWinner"],
+    enumerate: ["guardedClose"],
+  },
+  {
+    file: "guarded-close",
+    step: "stepHeadOnly",
+    holds: without(closeSafety, "linkedCanvass"),
+    reaches: ["lostWinner", "substitutedWinner"],
+    enumerate: ["guardedClose"],
+  },
   {
     file: "guarded-freeze",
     step: "step",
@@ -639,6 +676,7 @@ const relations: Relation[] = [
   },
 ];
 const tests = [
+  ["guarded-close", "guardedClose"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
@@ -660,6 +698,7 @@ const tests = [
   ["handoff", "handoff"],
 ] as const;
 const files = [
+  "guarded-close",
   "guarded-freeze",
   "reservation-journal",
   "guardian-exchange",
