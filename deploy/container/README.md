@@ -72,6 +72,15 @@ Run `make poll-image-test` or `make stack-test` with a local Linux cgroup v2 hos
 
 Each counter covers container startup through its own read. This includes the supervisor, signing and verification children, voter-site restarts and handover. It excludes shutdown, offline replay, PostgreSQL, provisioning and Chromium. Hidden, missing or inconsistent counters produce `unavailable`. A poll that exits early may produce no sample. These observations have no pass threshold. The three-ballot journey cannot establish sustained capacity. Run `node tests/test_poll_resources.ts` for [synthetic counter checks](../../tests/test_poll_resources.ts) without Docker.
 
+The [hosted Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48763824097/job/149910320579) at `62b37c3` returned counters for both runs. The poll shared a two-CPU quota, 2 GiB memory limit and 512-task limit across its processes.
+
+| Poll | Peak memory in bytes | CPU seconds | Throttled periods | Throttled time |
+| --- | ---: | ---: | ---: | ---: |
+| Standalone | 292,401,152 | 111.675 | 4 of 1,127 | 194,286 µs |
+| Compose | 290,377,728 | 112.996 | 5 of 1,135 | 214,710 µs |
+
+Both runs recorded zero memory limit events, out-of-memory events, OOM kills and task limit events. Both completed the replacement, handover, tally and offline receipt checks.
+
 ## Format 2 poll image
 
 `make poll-image` builds `safevote-poll:local`. The image contains the [standalone poll package](../../docs/organizer.md#package-the-postgresql-poll) with the Format 2 Lean executable. It needs a separately provisioned database.

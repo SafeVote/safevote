@@ -175,7 +175,11 @@ and the browser run separately. The [container tests](../tests/poll-container.ts
 inspect Docker’s configured limits. On a supported Linux host they also
 [report cgroup counters](../deploy/container/README.md#poll-resource-use)
 for the poll through its final tally readback, including peak memory, CPU
-throttling and out-of-memory events. The [Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48748556262/job/149858272014) passed both the standalone poll and the Compose browser journey.
+throttling and out-of-memory events. The [Linux rehearsal](https://github.com/SafeVote/safevote/actions/runs/48763824097/job/149910320579)
+measured 292,401,152 bytes at peak for the standalone poll and 290,377,728
+for Compose. CPU throttling affected four and five periods respectively.
+Neither run hit a memory or task limit. These small rehearsals exclude
+the database, provisioning and browser from the poll counters.
 
 In a [desktop measurement](measurements/verifier-load.md), four concurrent
 native verifiers took a median 555 ms to accept a small public tally and
