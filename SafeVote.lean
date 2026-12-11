@@ -14,6 +14,7 @@ import SafeVote.Profile.FixedWords
 import SafeVote.Profile.ScalarWords
 import SafeVote.Profile.ScalarProduct
 import SafeVote.Profile.NativeScalarWords
+import SafeVote.Profile.ScalarSchedule
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.Selection
