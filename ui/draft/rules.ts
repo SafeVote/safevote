@@ -1,6 +1,10 @@
+import {
+  isRuleRow,
+  type AmendmentReview,
+  type Rule,
+} from "../../clients/typescript/definition-review.ts";
 // This is a presentation catalogue schema, not a definition parser. Lean supplies the
 // §4.13 rows from the authenticated current election. Keep unknown rows for display.
-import { isToken } from "../../clients/typescript/text.ts";
 
 const uint = Symbol("uint");
 const id = Symbol("identifier");
@@ -85,22 +89,17 @@ const forms: Form[] = [
     ] as Pattern[],
   })),
 ];
-type RuleValue = string | readonly RuleValue[];
+type RuleValue = string | Rule;
 export interface RuleLine {
   readonly key: string;
   readonly args: readonly string[];
 }
 export interface RuleList {
+  readonly review?: AmendmentReview;
   readonly known: boolean;
   readonly lines: readonly RuleLine[];
 }
 
-function safe(x: unknown, depth: number): x is RuleValue {
-  if (typeof x === "string") return isToken(x);
-  return (
-    depth > 0 && Array.isArray(x) && x.length <= 20 && x.every((v: unknown) => safe(v, depth - 1))
-  );
-}
 function match(p: Pattern, v: RuleValue, args: string[]): boolean {
   if (typeof p === "symbol") {
     if (typeof v !== "string") return false;
@@ -124,8 +123,7 @@ export function readRules(rows: unknown): RuleList {
     throw Error("presentation");
   let known = true;
   const lines = rows.map((row: unknown, i): RuleLine => {
-    if (!safe(row, 4) || !Array.isArray(row) || typeof row[0] !== "string")
-      throw Error("presentation");
+    if (!isRuleRow(row) || typeof row[0] !== "string") throw Error("presentation");
     if (row[0] === (ordered[i] ?? "contest")) {
       for (const form of forms) {
         const args: string[] = [];

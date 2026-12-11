@@ -239,19 +239,19 @@ for (const [from, to] of [
 }
 for (const [from, to] of [
   ['"test"', '"live"'],
-  ['"version":2', '"version":3'],
+  ['"title":"Example","version":3', '"title":"Example","version":4'],
   ['"size":12', '"size":0'],
   ['"revision":"2"', '"revision":"02"'],
   ['"definitionPin":"', '"definitionPin":"X'],
   ['"title":"Example"', '"title":" "'],
-  ['"Corrected measure"', '"Hidden\\nline"'],
+  ['"title":"Corrected measure"', '"title":"Hidden\\nline"'],
   ['"canonicalIndex":1', '"canonicalIndex":0'],
   ['"id":"yes"', '"id":"no"'],
   ['"votesAllowed":"1"', '"votesAllowed":"3"'],
   ['"kind":"choice"', '"kind":"candidate"'],
   ['"candidateId":null', '"candidateId":"bad"'],
   ['"styleId":"west"', '"styleId":"bad id"'],
-  ['"version":2', '"version":2,"extra":true'],
+  ['"title":"Example","version":3', '"title":"Example","version":3,"extra":true'],
 ] as const) {
   assert(text.includes(from));
   const b = bench({ present: async () => encode(text.replace(from, to)) });
@@ -370,7 +370,7 @@ for (const action of ["edit", "confirm"] as const) {
 // The retiring review may not overlap a refresh. The new choices must
 // reference the new presentation even if all option IDs still exist.
 {
-  const changed = encode(text.replace("Corrected measure", "New measure"));
+  const changed = encode(text.replace('"title":"Corrected measure"', '"title":"New measure"'));
   const scenarios: string[] = [];
   const checked: Uint8Array[] = [];
   const b = bench({

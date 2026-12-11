@@ -43,4 +43,35 @@ export const es = {
   "n-of-m": "selección de opciones de una lista",
   contest:
     "La contienda {a} usa {b}. Máximo de marcas: {c}. Escaños: {d}. Sin clasificación por preferencias. Cada opción admite cero o una marca. Las marcas cifradas se suman sin grupo de mezcla, barajado ni votos por nombres escritos. El recuento usa mayoría relativa sin parámetros ni controles adicionales.",
+  amendIntro:
+    "El registro firmado parte de la definición fijada {locked}. Los cambios siguientes corresponden a esta copia. No acreditan que un servicio haya adoptado un horario nuevo ni que la ley local permita un cambio.",
+  amendTitle: "Cambios desde que se fijó la definición",
+  amendAt:
+    "Definición firmada {version}, posición {position} del registro (antes del cierre de la votación).",
+  amendSameId:
+    "En la contienda {contest}, la opción {slot} conserva el identificador {id}. Cambiaron sus datos firmados.",
+  amendChangedId:
+    "En la contienda {contest}, la opción {slot} cambió de identificador de {before} a {after}.",
+  amendDelta: "{field} {path}: antes {before}, ahora {after}.",
+  amendCount:
+    "{contest}: este cambio conserva las marcas anteriores de esta contienda si la papeleta se cuenta y su modelo sigue incluyendo la contienda.",
+  amendVoid:
+    "{contest}: las marcas anteriores de esta contienda quedan anuladas. Una corrección posterior no las restablece.",
+  amendNoEffect: "Esta modificación no designa ninguna contienda para conservar o anular marcas.",
+  amendRule: "Regla {position} de la lista ordenada: al fijarse {before}, ahora {after}.",
+  amendMarked: "Modificada desde que se fijó. {rule}",
+  amendAbsent: "ausente",
+  amendField: "Campo de la definición",
+  amendVersion: "Enlace de versión",
+  amendContestTitle: "Título de la contienda",
+  amendOptionId: "Identificador de la opción",
+  amendOptionKind: "Tipo de opción",
+  amendCandidates: "Identificadores de candidaturas de esta opción",
+  amendEndorsements: "Identificadores de partidos que respaldan la opción",
+  amendOptionLabel: "Texto de la opción",
+  amendOptions: "Opciones de la contienda",
+  amendContest: "Campo de la contienda",
+  amendStyle: "Modelo de papeleta",
+  amendPolicy: "Política de la elección",
+  amendCloses: "Cierre de la votación (segundos Unix)",
 } as const;

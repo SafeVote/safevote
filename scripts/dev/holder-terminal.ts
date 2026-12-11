@@ -66,6 +66,10 @@ export function holderTerminal(
       const { title, question, options } = render(ballot);
       show("Election " + title);
       const rules = describeRules(ballot.rules, "en");
+      if (rules.amendments.length) {
+        show(rules.amendmentTitle);
+        rules.amendments.forEach(show);
+      }
       show(rules.heading);
       show(rules.evidence);
       rules.lines.forEach(show);

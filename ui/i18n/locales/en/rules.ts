@@ -37,4 +37,33 @@ export const en = {
   "n-of-m": "choose from a list",
   contest:
     "Contest {a} uses {b}. Maximum marks: {c}. Seats: {d}. No rankings. Each option takes zero or one mark. Encrypted marks are summed, with no mixing group, shuffle or write-ins. The counting rule is plurality with no extra parameters or controls.",
+  amendIntro:
+    "The signed record starts at locked definition {locked}. The changes below apply to this copy. They do not establish that a service adopted a new schedule or that local law permits a change.",
+  amendTitle: "Changes since the definition was locked",
+  amendAt: "Signed definition {version}, log position {position} (before voting closed).",
+  amendSameId:
+    "Contest {contest}, option {slot} keeps identifier {id}. Its signed details changed.",
+  amendChangedId: "Contest {contest}, option {slot} changed identifier from {before} to {after}.",
+  amendDelta: "{field} {path} changed from {before} to {after}.",
+  amendCount:
+    "{contest}: this change preserves earlier marks in this contest if the ballot is otherwise counted and the style still includes it.",
+  amendVoid:
+    "{contest}: earlier marks in this contest are void. A later correction does not restore them.",
+  amendNoEffect: "This amendment specifies no contest to preserve or void.",
+  amendRule: "Rule {position} in the ordered list: locked {before}, current {after}.",
+  amendMarked: "Changed since lock. {rule}",
+  amendAbsent: "absent",
+  amendField: "Definition field",
+  amendVersion: "Version link",
+  amendContestTitle: "Contest title",
+  amendOptionId: "Option identifier",
+  amendOptionKind: "Option type",
+  amendCandidates: "Candidate identifiers for this option",
+  amendEndorsements: "Endorsing party identifiers",
+  amendOptionLabel: "Option label",
+  amendOptions: "Contest options",
+  amendContest: "Contest field",
+  amendStyle: "Ballot style",
+  amendPolicy: "Election policy",
+  amendCloses: "Voting deadline (Unix seconds)",
 } as const;

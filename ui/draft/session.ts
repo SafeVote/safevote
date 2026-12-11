@@ -1,3 +1,4 @@
+import { readAmendmentReview } from "../../clients/typescript/definition-review.ts";
 import { readRules, type RuleList } from "./rules.ts";
 // Offline synthetic exercise. Only the host owns workers, randomness and
 // signing bytes. This session never signs, submits, logs or persists a vote.
@@ -146,10 +147,10 @@ export function readPresentation(
   const x: unknown = JSON.parse(
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
-  object(x, 14);
+  object(x, 17);
   if (expected)
     check(x["definitionPin"] === expected.definition && x["electionCode"] === expected.election);
-  check(x["version"] === 2 && x["mode"] === "test");
+  check(x["version"] === 3 && x["mode"] === "test");
   for (const key of ["definitionPin", "electionCode", "definition", "stateDigest", "root"]) {
     const value = x[key];
     check(typeof value === "string" && /^[a-f0-9]{64}$/.test(value));
@@ -183,7 +184,7 @@ export function readPresentation(
     return { id: id(c["id"]), title: label(c["title"]), votesAllowed: Number(votes), options };
   });
   const ballot = Object.freeze({
-    rules: readRules(x["rules"]),
+    rules: Object.freeze({ ...readRules(x["rules"]), review: readAmendmentReview(x, state) }),
     title: label(x["title"]),
     styleId: id(x["styleId"]),
     state,

@@ -1,5 +1,9 @@
+import { readAmendmentReview } from "../clients/typescript/definition-review.ts";
+import { readRules } from "../ui/draft/rules.ts";
+import { describeRules } from "../ui/i18n/rules.ts";
 // Independently frame signed test evidence for the native definition reader.
 // The generator supplies signatures and checkpoints, and Lean checks them.
+import { amendmentExample } from "./rule-review-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -46,41 +50,33 @@ function run(input: Buffer, refusal?: string, args = pins, command = "verify-def
 const final = fieldsOf(parse(run(packet)));
 const amendments = itemsOf(final["amendments"]);
 assert.equal(amendments.length, 2);
-for (const [i, effect, changed] of [
-  [
-    0,
-    "count",
-    [
-      [3, 0],
-      [3, 1, 0],
-      [8, 0, 2, 0, 1],
-    ],
-  ],
-  [
-    1,
-    "void",
-    [
-      [3, 0],
-      [3, 1, 0],
-      [8, 0, 9, 0, 0],
-      [8, 0, 9, 0, 4, 0, 1],
-      [8, 0, 9, 1, 0],
-      [8, 0, 9, 1, 4, 0, 1],
-    ],
-  ],
-] as const) {
-  assert.deepEqual(item(amendments, i), {
-    position: 7 + i,
-    version: 2 + i,
-    state: 1 + i,
-    stateDigest: hex(raw(53 + i)),
-    definition: hex(sha256(raw(3 + i))),
-    effects: [["city", effect]],
-    changed,
-    stage: "pre-close",
-  });
+for (const i of [0, 1]) {
+  assert.deepEqual(
+    item(amendments, i),
+    amendmentExample(i, 7 + i, hex(raw(53 + i)), pin, hex(sha256(raw(3))), hex(sha256(raw(3 + i)))),
+  );
 }
+const ruleRows = itemsOf(final["rules"]);
+assert.equal(ruleRows.length, 20);
+assert.deepEqual(ruleRows[19], [
+  "contest",
+  "city",
+  "plurality",
+  "1",
+  "0",
+  "0",
+  "1",
+  "dl",
+  "sum",
+  [],
+  [],
+  [],
+  ["plurality", []],
+  [],
+]);
 assert.deepEqual(final, {
+  rules: ruleRows,
+  ruleChanges: [],
   version: 3,
   lockedVersion: 1,
   oldest: 1,
@@ -190,9 +186,66 @@ const generated = parseDefinitionLines(
     maxBuffer: 2 << 20,
   }),
 );
-assert.equal(generated.length, 70);
+assert.equal(generated.length, 77);
 const fresh = definitionFixture(generated);
 const trustedHistory = ["test", fresh.pin, fresh.election];
+// Both branches are independently signed and witnessed. The option keeps its
+// identifier and label but changes from a choice to a blank. Keeping earlier
+// parts would change their meaning. A retention change also marks §4.13 row 16.
+for (const [i, effect] of [
+  [71, "void"],
+  [74, "count"],
+] as const) {
+  const evidence = frame({
+    ...fresh.view,
+    entries: [...fresh.view.entries.slice(0, 7), fresh.raw(i)],
+    note: fresh.raw(i + 2),
+    changes: [[fresh.raw(i + 1), fresh.raw(70)]],
+  });
+  const output = run(evidence, effect === "count" ? "amend.contests" : undefined, trustedHistory);
+  if (effect === "count") continue;
+  const checked = fieldsOf(parse(output));
+  assert.deepEqual(checked["ruleChanges"], [
+    [16, ["retention", ["30", "40"]], ["retention", ["31", "41"]]],
+  ]);
+  const change = fieldsOf(item(itemsOf(checked["amendments"]), 0));
+  for (const invalid of [
+    { values: [] },
+    { values: [[null, null]] },
+    { options: [[0, 0, null, null]] },
+    { position: 8 },
+    { stage: "after-close" },
+    { version: 3 },
+  ]) {
+    assert.throws(
+      () => readAmendmentReview({ ...checked, amendments: [{ ...change, ...invalid }] }, 1),
+      /invalid-definition-response/,
+    );
+  }
+  assert.deepEqual(change["effects"], [["city", "void"]]);
+  assert.deepEqual(change["options"], [[0, 0, "yes", "yes"]]);
+  const rules = { ...readRules(checked["rules"]), review: readAmendmentReview(checked, 1) };
+  for (const [locale, id, meaning, marker] of [
+    ["en", "keeps identifier yes", "are void", "Changed since lock"],
+    ["es", "conserva el identificador yes", "quedan anuladas", "Modificada desde"],
+  ] as const) {
+    const shown = describeRules(rules, locale);
+    assert(shown.amendments.some((line) => line.includes(id)));
+    assert(shown.amendments.some((line) => line.includes(meaning)));
+    assert(shown.amendments.some((line) => line.includes('"choice"') && line.includes('"blank"')));
+    assert(item(shown.lines, 16).includes(marker));
+  }
+  const paths = itemsOf(change["changed"]);
+  assert.deepEqual(
+    change["values"] &&
+      item(
+        itemsOf(change["values"]),
+        paths.findIndex((p) => JSON.stringify(p) === "[8,0,9,0,1]"),
+      ),
+    ["choice", "blank"],
+  );
+  assert(!paths.some((p) => JSON.stringify(p) === "[8,0,9,0,0]"));
+}
 // Even a cosigned, witnessed critical amendment cannot introduce an unsupported version.
 run(
   frame({
@@ -293,8 +346,11 @@ try {
   };
   const history = (prior: Buffer[], reason?: string) =>
     run(frame({ ...later, prior }), reason, trusted);
-  assert.deepEqual(parse(history([])), expected);
-  assert.deepEqual(parse(history([previous])), { ...expected, oldest: 1 });
+  const published = fieldsOf(parse(history([])));
+  const unchanged = { ...expected, rules: published["rules"], ruleChanges: [] };
+  assert.equal(itemsOf(published["rules"]).length, 20);
+  assert.deepEqual(published, unchanged);
+  assert.deepEqual(parse(history([previous])), { ...unchanged, oldest: 1 });
   history([locked], "row.body-digest");
   history([previous, previous], "definition.history");
   console.log("Verified a version-two lock and tally, with and without the optional first draft.");

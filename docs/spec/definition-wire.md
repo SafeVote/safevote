@@ -70,6 +70,23 @@ arrays from the root, starting at zero. An insertion or deletion can move
 many slots. An extra subtree contributes one path. The reader caps reports
 at 8,192 paths across the packet and 16 MiB of UTF-8.
 
+Each entry of `values` gives the old and new values at the corresponding
+`changed` path. Arrays and text retain their types. Unsigned integers use
+`{"uint":"<decimal>"}` and byte strings use `{"hex":"<lowercase hex>"}`.
+A missing slot is `null`. For each edited option slot, `options` lists its
+zero-based contest and option positions, then its old and new identifiers.
+The identifiers can match even when the option's meaning and the signed
+effect on prior marks have changed.
+
+The report returns the full current [§4.13 list](04-definition-policy.md#413-the-rules-of-an-election)
+in definition order, with unsigned parameters as decimal strings. Each
+`ruleChanges` entry gives a zero-based position, its locked rule and its
+current rule. An appended or removed rule has one missing side. Edits that
+restore a rule to its locked value still appear in the amendment history.
+A `count` effect preserves eligibility subject to style and the other tally
+checks. A `void` effect excludes the affected earlier contest part even
+if a later definition restores the old layout.
+
 The [recorder’s SVD1 round trip](../../SafeVote/Format2/DefinitionReadback.lean)
 requires the total byte bound and at most 64 prior drafts, 4,096 log
 entries, 256 ceremony items and 64 changes. Under those bounds the reader

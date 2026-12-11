@@ -1,5 +1,5 @@
 import SafeVote.Format2.DefinitionTimeline
-import SafeVote.Format2.DefinitionDiff
+import SafeVote.Format2.AmendmentReview
 import SafeVote.Format2.DefinitionBallot
 import Lean.Data.Json
 
@@ -13,34 +13,15 @@ def digest (b : Bytes) : Check Digest :=
 
 private def hex (d : Digest) := Hash.Sha256.Hex.encode d.val
 
--- Preserve the full unsigned version in clients with binary64 JSON numbers.
-private def version (n : UInt64) : Json :=
-  if n.toNat < 2^53 then toJson n.toNat else toJson (toString n)
-
-private def change (c : Change) (paths : List (List Nat)) : Json :=
-  Json.mkObj [("position",toJson c.position), ("state",toJson c.state),
-    ("stateDigest",toJson (hex c.digest)), ("version",version c.version),
-    ("definition",toJson (hex c.definition)), ("changed",toJson paths),
-    ("effects",toJson (c.effects.map fun p => [p.1.val,p.2.val])),
-    ("stage",toJson "pre-close")]
-
 def report {mode : Definition.Mode} (code : Digest) (r : Result mode) : Check String := do
   let current := r.view.current
   let final := r.checkpoint.checkpoint
-  let mut changes := []
-  let mut count := 0
-  for c in r.view.changes do
-    let paths := DefinitionDiff.changed c.before c.after
-    count := count + paths.length
-    require (count ≤ 8192) "limits.exceeded"
-    changes := change c paths :: changes
-  let text := (Json.mkObj [("version",version current.number),
-    ("lockedVersion",version r.start.number), ("oldest",version r.oldest),
+  let text := (Json.mkObj ((← AmendmentReview.fields r) ++ [("version",AmendmentReview.version current.number),
+    ("oldest",AmendmentReview.version r.oldest),
     ("state",toJson r.view.ids.length),
     ("stateDigest",toJson (hex (ElectionContext.state code r.view.ids))),
     ("definition",toJson (hex current.pin)), ("size",toJson final.size),
-    ("root",toJson (Hash.Sha256.Hex.encode final.root)),
-    ("amendments",toJson changes.reverse)]).compress
+    ("root",toJson (Hash.Sha256.Hex.encode final.root))])).compress
   require (text.utf8ByteSize ≤ DefinitionWire.maxBytes) "limits.exceeded"
   return text
 

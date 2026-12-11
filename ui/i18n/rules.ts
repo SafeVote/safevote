@@ -1,3 +1,4 @@
+import { describeAmendments } from "./amendments.ts";
 import { createI18n, type Catalogue } from "./index.ts";
 import { en } from "./locales/en/rules.ts";
 import { es } from "./locales/es/rules.ts";
@@ -13,7 +14,13 @@ function date(seconds: string | undefined): string {
 export function describeRules(
   rules: RuleList,
   locale: string,
-): { heading: string; evidence: string; lines: string[] } {
+): {
+  heading: string;
+  evidence: string;
+  lines: string[];
+  amendmentTitle: string;
+  amendments: string[];
+} {
   const messages = createI18n<Catalogue>(ruleCatalogues, { locale, pseudo: false });
   const lines = rules.lines.map(({ key, args }) => {
     const fields = [...args];
@@ -37,5 +44,15 @@ export function describeRules(
       Object.fromEntries(fields.map((v, i) => [String.fromCharCode(97 + i), v])),
     );
   });
-  return { heading: messages.t("heading", {}), evidence: messages.t("evidence", {}), lines };
+  for (const change of rules.review?.ruleChanges ?? []) {
+    const line = lines[change.index];
+    if (line !== undefined) lines[change.index] = messages.t("amendMarked", { rule: line });
+  }
+  return {
+    amendmentTitle: messages.t("amendTitle", {}),
+    amendments: describeAmendments(rules.review, messages),
+    heading: messages.t("heading", {}),
+    evidence: messages.t("evidence", {}),
+    lines,
+  };
 }

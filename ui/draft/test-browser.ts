@@ -144,6 +144,7 @@ try {
   await phase("choosing");
   const title = page.locator("legend bdi");
   assert.equal(await title.textContent(), "Measure");
+  assert.equal(await control("amendments").count(), 0);
   assert.equal(await control("updated").count(), 0);
   await yes.check();
   await control("prepare").click();
@@ -155,6 +156,15 @@ try {
   await phase("choosing");
   assert(await control("updated").isVisible());
   assert.equal(await title.textContent(), "Corrected measure");
+  const changes = await control("amendments").innerText();
+  for (const expected of [
+    '"Measure"',
+    '"Corrected measure"',
+    "preserves earlier marks",
+    "earlier marks in this contest are void",
+    'changed identifier from "yes" to "no"',
+  ])
+    assert(changes.includes(expected), expected);
   assert.equal(await page.locator("input:checked").count(), 0);
   assert(await control("prepare").isDisabled());
   await checkPage(page, "practice updated");

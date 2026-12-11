@@ -1722,6 +1722,17 @@ if (amendments) {
   const first = [...prefix, stale.entry];
   const changedAfterFirst = [...first, title.entry, optionsChanged.entry];
   // Each alternate has a fresh cosigned checkpoint over its own entries.
+  const originalCity = arrayAt(definition, 8, 0);
+  const opts = arrayAt(originalCity, 9);
+  const sameId = bytes(
+    linked
+      .with(8, [originalCity.with(9, opts.with(0, arrayAt(opts, 0).with(1, "blank")))])
+      .with(11, policy.with(10, [31n, 41n])),
+  );
+  const identityBranches = (["void", "count"] as const).flatMap((effect) => {
+    const change = amend(1n, pin, sameId, effect, correction);
+    return pairBytes(change).concat(note([...prefix, change.entry]));
+  });
   const fields = [
     raw,
     pin,
@@ -1761,8 +1772,10 @@ if (amendments) {
     note([...prefix, shrink.entry, restore.entry]), // 63–66
     ...pairBytes(future),
     note([...prefix, future.entry]), // 67–69
+    sameId,
+    ...identityBranches, // 70–76
   ];
-  assert.equal(fields.length, 70);
+  assert.equal(fields.length, 77);
   await emitFields(fields);
   process.exit(0);
 }

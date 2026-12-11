@@ -420,7 +420,7 @@ try {
         "invalid-draft-input",
       );
       for (const payload of [
-        '{"version":2,"mode":"live"}',
+        '{"version":3,"mode":"live"}',
         '{"version":1,"mode":"test"}',
         "{}",
         "not json",

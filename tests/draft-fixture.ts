@@ -1,5 +1,6 @@
 // Public, deterministic synthetic choices only. Reuse the signed amended
 // election and its two checkpoints without generating or saving a signing key.
+import { amendmentExample } from "./rule-review-fixture.ts";
 import assert from "node:assert/strict";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { readCheckpoint, readNote, sha256 } from "./reference/log.ts";
@@ -56,8 +57,10 @@ export function draftFixture(): {
   const code = raw(2);
   // The title and option-order amendments precede West's credential change.
   let state: Uint8Array = code;
+  const states: string[] = [];
   for (const index of [17, 19]) {
     state = sha256(Buffer.concat([Buffer.from("sv2/state\0"), pack([state, bytes(index, 3)])]));
+    states.push(hex(state));
   }
   // Keep the statement from the actual signed header. The tracker comes
   // independently from its log entry, not from hashing our expected reply.
@@ -73,6 +76,16 @@ export function draftFixture(): {
   const checkpoint = readCheckpoint(readNote(raw(47)).text);
   const presentation = Buffer.from(
     JSON.stringify({
+      amendments: [0, 1].map((i) =>
+        amendmentExample(
+          i,
+          8 + 2 * i,
+          item(states, i),
+          hex(raw(1)),
+          hex(sha256(raw(40))),
+          hex(sha256(raw(i === 0 ? 40 : 42))),
+        ),
+      ),
       contests: [
         {
           canonicalIndex: 0,
@@ -93,9 +106,11 @@ export function draftFixture(): {
       definition: hex(sha256(raw(42))),
       definitionPin: hex(raw(1)),
       electionCode: hex(code),
+      lockedVersion: 1,
       mode: "test",
       revision: "2",
       root: hex(checkpoint.root),
+      ruleChanges: [],
       rules: [
         ["suite", "sv2-int4096-sha256"],
         ["mode", "test"],
@@ -138,7 +153,7 @@ export function draftFixture(): {
       stateDigest: hex(state),
       styleId: "west",
       title: "Example",
-      version: 2,
+      version: 3,
     }),
   );
   return {

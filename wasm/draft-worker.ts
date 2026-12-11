@@ -419,7 +419,7 @@ async function readPresentation(
       !value ||
       typeof value !== "object" ||
       !("version" in value) ||
-      value.version !== 2 ||
+      value.version !== 3 ||
       !("definitionPin" in value) ||
       value.definitionPin !== definition ||
       !("electionCode" in value) ||

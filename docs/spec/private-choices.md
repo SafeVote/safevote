@@ -26,13 +26,14 @@ that the prefix is the newest one.
 The successful result is UTF-8 JSON, at most 16 MiB. It is local view
 data. Do not publish it, persist it as a receipt or treat it as signed
 evidence. It omits the handle and credential but can reveal a style and
-revision. Fields in version 2 are as follows.
+revision. Fields in version 3 are as follows.
 
 | Fields | Meaning |
 | --- | --- |
-| `version`, `mode` | Number 2 and string `test`. No live mode. |
+| `version`, `mode` | Number 3 and string `test`. No live mode. |
 | `rules` | The checked current definition’s complete [§4.13 list](04-definition-policy.md#413-the-rules-of-an-election) in order. Arrays and text retain their structure. Unsigned parameters are decimal strings preserving the full 64-bit value. |
 | `definitionPin`, `electionCode`, `definition` | Original pin, election code and effective definition digest. All digests use 64 lowercase hex digits. |
+| `lockedVersion`, `amendments`, `ruleChanges` | The same chronological edits, signed contest effects and differences from the lock that anyone can reproduce from the [public rules report](definition-wire.md). |
 | `root`, `size`, `state`, `stateDigest` | Checkpoint root and numeric size, amendment count and amendment digest. Decode the digest to 32 bytes for the choices packet. |
 | `styleId`, `revision`, `title`, `contests` | Assigned style, next revision as decimal text, election title and contests in display order. |
 | Contest | `id`, `title`, `kind`, `variation`, `votesAllowed` as decimal text, `canonicalIndex` and `options` in display order. |
