@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   checkAdmissionSigner,
   createAdmissionSigner,
+  type AdmissionWitnessCustody,
 } from "../../remote/format2/admission-signer.ts";
 import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
 import { openCanvassSigner } from "../../remote/format2/canvass-signer.ts";
@@ -73,6 +74,7 @@ export async function openPollRecording(
   votingKeyDigest: string,
   canvassKeyDigest: string,
   checkpointKeys: CheckpointKeys,
+  custody?: AdmissionWitnessCustody,
 ): Promise<PollRecording> {
   const trusted = Object.freeze({ ...pins });
   const keys = await checkedCheckpointKeys(trusted, history, checkpointKeys);
@@ -189,7 +191,7 @@ export async function openPollRecording(
     await checkAdmissionSigner(folder, trusted, writer, authority, prefix, keys);
     return {
       store,
-      witness: createAdmissionSigner(folder, trusted, writer, authority, prefix, keys),
+      witness: createAdmissionSigner(folder, trusted, writer, authority, prefix, keys, custody),
       async finish(head, operators) {
         const target = { size: head.size, root: head.root };
         const { voting, canvass, count } = operators;

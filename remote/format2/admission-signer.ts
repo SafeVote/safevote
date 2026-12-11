@@ -85,6 +85,13 @@ export function admissionRequestDigest(scope: string, planDigest: string): strin
   return digest(JSON.stringify([scope, planDigest]));
 }
 
+/** Optional evidence sink for one independently approved test checkpoint.
+ * It can withhold a receipt for the public replies, never issue a grant. */
+export interface AdmissionWitnessCustody {
+  readonly checkpointDigest: string;
+  retain(intake: Uint8Array, witness: Uint8Array): Promise<void>;
+}
+
 function admission(
   folder: string,
   trusted: Pins,
@@ -92,7 +99,10 @@ function admission(
   authority: SQLiteCustody,
   prefix: PrefixStore,
   keys: CheckpointKeys,
+  custody?: AdmissionWitnessCustody,
 ) {
+  const checkpointDigest = custody?.checkpointDigest;
+  const retain = custody?.retain.bind(custody);
   const pins = { ...trusted };
   const captured = captureCheckpointKeys(keys);
   const { origin, name, intake, witness } = captured;
@@ -189,6 +199,7 @@ function admission(
       );
       const requestDigest = admissionRequestDigest(scope, plan.digest);
       if (input) {
+        if (custody) match(checkpointDigest === plan.digest);
         return await signWitnessRound(
           store,
           {
@@ -199,6 +210,7 @@ function admission(
           requestDigest,
           signedAt,
           authorize,
+          retain ? (first, second) => refreshed(retain(first, second)) : undefined,
         );
       }
 
@@ -244,8 +256,9 @@ export function createAdmissionSigner(
   authority: SQLiteCustody,
   prefix: PrefixStore,
   keys: CheckpointKeys,
+  custody?: AdmissionWitnessCustody,
 ): Witness {
-  const sign = admission(folder, pins, writer, authority, prefix, keys);
+  const sign = admission(folder, pins, writer, authority, prefix, keys, custody);
   return async (text) => {
     const note = await sign(frame(text, 318).subarray(4));
     match(note);

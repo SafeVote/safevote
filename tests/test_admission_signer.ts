@@ -8,7 +8,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   renameSync,
+  statSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -16,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  type AdmissionWitnessCustody,
   admissionScope,
   checkAdmissionSigner,
   createAdmissionSigner,
@@ -36,6 +40,7 @@ import { openSqliteCustody, type SQLiteCustody } from "../remote/format2/sqlite-
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { openWitnessStore } from "../remote/format2/witness-store.ts";
 import { checkedCheckpointKeys } from "../remote/format2/witness-signer.ts";
+import { prepareAdmissionCustody } from "../scripts/admission-witness-custody.ts";
 import { item } from "./helpers.ts";
 import { unexpected } from "./recorder-crash.ts";
 import { encode } from "./reference/cbor.ts";
@@ -95,6 +100,7 @@ async function open(
   keys: CheckpointKeys,
   create = false,
   pause?: 1 | 2 | 4 | "winner",
+  custody?: AdmissionWitnessCustody,
 ) {
   if (create) mkdirSync(folder);
   const opened = create ? history : undefined;
@@ -124,7 +130,7 @@ async function open(
   });
   const store = withRetention(raw, pins, prefix);
   const args = [folder, pins, writer, bound, prefix, keys] as const;
-  const signer = createAdmissionSigner(...args);
+  const signer = createAdmissionSigner(...args, custody);
   return {
     store,
     signer,
@@ -426,6 +432,76 @@ async function lostReply(role: Role) {
   return join(folder, `admission-${head.size}-signer.sqlite`);
 }
 
+// One holder approves a fixed public checkpoint and second independently.
+// A failed delivery after a key call leaves the grant unanswered even if a
+// complete note is subsequently found outside the signer.
+async function custodyFailure() {
+  const { checkpoint } = await proposeReissue(pins, history, reissue, replacement.credential);
+  const holder = join(dir, "holder");
+  mkdirSync(holder, { mode: 0o700 });
+  const target = join(holder, "admission.note");
+  const wrong = await prepareAdmissionCustody(holder, pins, history, checkpoint, start + 1);
+  const test = await instrument();
+  const unapproved = await open(join(dir, "unapproved"), test.keys, true, undefined, wrong);
+  try {
+    await assert.rejects(unapproved.request(), mismatch);
+    assert.equal(unapproved.authority.snapshot().signer?.revision, 0);
+    assert.deepEqual(test.calls, []);
+    assert.deepEqual(readdirSync(holder), []);
+  } finally {
+    unapproved.close();
+  }
+
+  const archive = await prepareAdmissionCustody(holder, pins, history, checkpoint, start);
+  const folder = join(dir, "undelivered");
+  const { keys, calls, samples, signatures } = await instrument();
+  const partial = await open(folder, keys, true, 4, archive);
+  try {
+    await assert.rejects(partial.request(), /before-checkpoint/);
+    assert.equal(partial.authority.snapshot().signer?.revision, 3);
+    assert.deepEqual(calls, ["intake"]);
+    assert.deepEqual(readdirSync(holder), []);
+  } finally {
+    partial.close();
+  }
+  // A genuine different checkpoint for this proposal already occupies the
+  // destination. Resume with the saved intake reply and the original time.
+  const other = readFileSync(join(dir, "renewed.note"));
+  writeFileSync(target, other, { flag: "wx", mode: 0o600 });
+  const resumed = await open(folder, keys, false, undefined, archive);
+  try {
+    await assert.rejects(resumed.store.resume(resumed.signer), /witness-custody-mismatch/);
+    assert.equal(resumed.authority.snapshot().signer?.revision, 4);
+    assert.deepEqual(readdirSync(holder), ["admission.note"]);
+    assert(readFileSync(target).equals(other));
+    await assert.rejects(resumed.check(), unresolved);
+  } finally {
+    resumed.close();
+  }
+
+  renameSync(target, join(dir, "previous.note"));
+  const first = item(signatures, 0);
+  const second = item(signatures, 1);
+  await assert.rejects(archive.retain(second, first));
+  await assert.rejects(wrong.retain(first, second));
+  assert.deepEqual(readdirSync(holder), []);
+  await archive.retain(first, second);
+  const kept = statSync(target);
+  await archive.retain(first, second);
+  assert.equal(statSync(target).ino, kept.ino);
+  await checkReissue(pins, history, reissue, replacement.credential, readFileSync(target));
+  const retry = await open(folder, keys);
+  try {
+    await assert.rejects(retry.check(), unresolved);
+    await assert.rejects(retry.store.resume(retry.signer), unresolved);
+    assert.equal(retry.authority.snapshot().signer?.revision, 4);
+    assert.deepEqual(calls, ["intake", "witness"]);
+    assert.deepEqual(samples, [start]);
+  } finally {
+    retry.close();
+  }
+}
+
 async function concurrent() {
   const folder = join(dir, "concurrent");
   const called = Promise.withResolvers<void>();
@@ -461,6 +537,7 @@ async function concurrent() {
 try {
   writeFileSync(join(dir, "opening.sva"), history, { flag: "wx", mode: 0o600 });
   await stopped();
+  await custodyFailure();
   const other = await lostReply("intake");
   await lostReply("witness");
   await resumePartial(other);

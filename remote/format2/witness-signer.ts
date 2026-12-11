@@ -101,6 +101,7 @@ export async function signWitnessRound(
   requestDigest: string,
   signedAt: number,
   authorize: () => void,
+  beforeWitnessSave?: (intake: Uint8Array, witness: Uint8Array) => Promise<void>,
 ): Promise<Buffer> {
   match(plan.length === 2);
   match(authorize() === undefined);
@@ -115,6 +116,13 @@ export async function signWitnessRound(
     store.grant(index, authorize);
     const signature = await plan.sign(index);
     await plan.verify(index, signature);
+    if (index === 1 && beforeWitnessSave) {
+      // A failed handoff leaves the existing grant unresolved. Neither
+      // public copy is shared with the buffers retained by this signer.
+      const intake = signatures[0];
+      match(intake);
+      await beforeWitnessSave(new Uint8Array(intake), new Uint8Array(signature));
+    }
     // A fence blocks release. The separate close journal can still save
     // the verified reply. Admission needs the writer's authorization to
     // advance its checkpoint, so the grant can remain unresolved.

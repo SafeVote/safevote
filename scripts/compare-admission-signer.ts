@@ -4,7 +4,10 @@ import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { admissionRequestDigest, admissionScope } from "../remote/format2/admission-signer.ts";
-import { prepareCheckpointPorts } from "../remote/format2/checkpoint-ports.ts";
+import {
+  prepareCheckpointPorts,
+  type CheckpointSigner,
+} from "../remote/format2/checkpoint-ports.ts";
 import { frame, operatorField, type Pins } from "../remote/format2/recording.ts";
 import type { CustodyState } from "../remote/format2/reservation-custody.ts";
 import { stoppedSQLite } from "../remote/format2/stopped-sqlite.ts";
@@ -20,7 +23,16 @@ function sign(): never {
   throw Error("read-only");
 }
 
-async function enrolled(pins: Pins, opening: Buffer) {
+/** Reconstruct the approved public roster with no signing capability. */
+export async function publicCheckpointKeys(
+  pins: Pins,
+  opening: Buffer,
+): Promise<{
+  origin: string;
+  name: string;
+  intake: CheckpointSigner;
+  witness: CheckpointSigner;
+}> {
   const roster = await operatorField(
     pins,
     "checkpoint-roster",
@@ -62,7 +74,7 @@ export async function compareAdmissionSigner(
   if (!info) return { check: "missing" };
   const file = stoppedSQLite(path);
   match(info.nlink === 1 && !(info.mode & 0o077));
-  const keys = await enrolled(state.pins, opening);
+  const keys = await publicCheckpointKeys(state.pins, opening);
   const scope = admissionScope(id, state, hash("sha256", history), text, keys);
   const db = new DatabaseSync(file.uri, { readOnly: true });
   let saved;
