@@ -235,6 +235,29 @@ structure RowAt (code root : Digest) (keys : ElectionContext.Keys) (s : OpenRow.
   checked : checkBallot ⟨code,root,s.unit,(offset Array.size s.chunks.toList k+r).toUInt64⟩
     keys (quorumWeights tables) row guardians layout ballot = .ok ()
 
+/-- A signed ballots body has exactly as many ballots as the corresponding
+final-stage chunk has ciphertext rows. -/
+theorem chunk_length {code root keys threshold stage layout tables bodies}
+    (ok : checkBodies code root keys threshold stage layout tables bodies = .ok ())
+    {k : Nat} {rows : Array WriteInOpening.Row} {b : BallotsRow.Body}
+    (chunkAt : stage.chunks[k]? = some rows) (bodyAt : bodies[k]? = some b) :
+    rows.size = b.ballots.val.length := by
+  unfold checkBodies at ok
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp rest
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp rest
+  obtain ⟨_,_,chunksOk⟩ := Profile.Checked.bind_ok.mp rest
+  have inList : stage.chunks.toList[k]? = some rows := by simpa using chunkAt
+  obtain ⟨_,_,chunk⟩ := walk_at chunksOk inList
+  simp only [Nat.zero_add] at chunk
+  unfold visitChunk at chunk
+  rw [bodyAt] at chunk
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp chunk
+  obtain ⟨_,shape,_⟩ := Profile.Checked.bind_ok.mp rest
+  have counts := Profile.Checked.require_ok.mp shape
+  simp only [Bool.and_eq_true,beq_iff_eq] at counts
+  exact counts.2.symm
+
 theorem row_at {code root keys threshold stage layout tables bodies}
     (ok : checkBodies code root keys threshold stage layout tables bodies = .ok ())
     {k r : Nat} {b : BallotsRow.Body} {ballot : BallotsRow.Opened}
