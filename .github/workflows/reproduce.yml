@@ -9,6 +9,7 @@ on:
       - scripts/reproduce.sh
       - scripts/release-kit.py
       - scripts/kit_*.py
+      - scripts/kit_elan.sha256
       - scripts/android_maven.py
       - ui/kotlin/maven.sha256
       - ui/kotlin/gradle.sha256

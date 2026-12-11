@@ -40,12 +40,15 @@ class ToolchainTests(unittest.TestCase):
         self.work = self.root / "clean work"
         self.cache = self.root / "downloads"
         self.cache.mkdir()
-        for name in (".node-version", "lean-toolchain"):
+        (self.root / "specs").mkdir()
+        (self.root / "scripts").mkdir()
+        for name in (".node-version", "lean-toolchain", "specs/package.json"):
             shutil.copyfile(ROOT / name, self.root / name)
-        node, lean = tools._releases(ROOT)
+        node, lean, elan = tools._releases(ROOT)
         for url, data, pins in (
             (node, archive(("node", "npm"), True), "node-toolchain.sha256"),
             (lean, archive(("lean", "lake"), False), "lean-toolchain.sha256"),
+            (elan, archive(("elan-init",), True), "scripts/kit_elan.sha256"),
         ):
             (self.cache / Path(url).name).write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
@@ -53,6 +56,7 @@ class ToolchainTests(unittest.TestCase):
         self.directory = self.kit / "toolchain"
         self.node = self.directory / Path(node).name
         self.lean = self.directory / Path(lean).name
+        self.elan = self.directory / Path(elan).name
 
     def acquire(self):
         with patch.dict(os.environ, SAFEVOTE_KIT_DOWNLOADS=str(self.cache)), \
@@ -64,6 +68,9 @@ class ToolchainTests(unittest.TestCase):
         shutil.rmtree(self.cache)
         tools.verify(self.root, self.kit)
         env = tools.prepare(self.root, self.kit, self.work)
+        self.assertFalse(list(self.work.rglob("elan-init")))
+        pins = (self.root / "scripts/kit_elan.sha256").read_bytes()
+        self.assertIn(pins, (self.directory / "SHA256SUMS").read_bytes())
         self.assertTrue(Path(env["LAKE"]).is_absolute())
         self.assertEqual(shutil.which("lake", path=env["PATH"]), env["LAKE"])
         for program in ("node", "npm", "lean", "lake", env["LAKE"]):
@@ -83,6 +90,32 @@ class ToolchainTests(unittest.TestCase):
     def test_wrong_cache_never_falls_back_to_network(self):
         (self.cache / self.node.name).write_bytes(b"wrong")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.acquire()
+
+    def test_veil_bootstrap_cache_and_offline_verification(self):
+        cached = self.cache / self.elan.name
+        original = cached.read_bytes()
+        cached.write_bytes(b"substitute")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch for elan-"):
+            self.acquire()
+        shutil.rmtree(self.kit)
+        cached.write_bytes(original)
+        self.acquire()
+        shutil.rmtree(self.cache)
+        self.elan.write_bytes(self.node.read_bytes())
+        with patch("subprocess.run", side_effect=AssertionError("unexpected extraction or network")):
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch for elan-"):
+                tools.verify(self.root, self.kit)
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch for elan-"):
+                tools.prepare(self.root, self.kit, self.work)
+            self.elan.unlink()
+            with self.assertRaisesRegex(ValueError, "Unexpected toolchain"):
+                tools.verify(self.root, self.kit)
+
+    def test_quint_upgrade_requires_review(self):
+        (self.root / "specs/package.json").write_text(
+            '{"devDependencies":{"@informalsystems/quint":"0.36.0"}}')
+        with self.assertRaisesRegex(ValueError, "Veil bootstrap pins"):
             self.acquire()
 
     def test_exact_inventory_and_provenance(self):
@@ -125,9 +158,12 @@ class PlatformTests(unittest.TestCase):
             ):
                 with patch("platform.system", return_value=system), \
                         patch("platform.machine", return_value=machine):
-                    node, lean = tools._releases(ROOT)
+                    node, lean, elan = tools._releases(ROOT)
                     self.assertTrue(node.endswith(f"-{system.lower()}-{node_arch}.tar.gz"))
                     self.assertTrue(lean.endswith(f"-{system.lower()}{lean_arch}.tar.zst"))
+                    cpu = "x86_64" if machine == "x86_64" else "aarch64"
+                    target = "apple-darwin" if system == "Darwin" else "unknown-linux-gnu"
+                    self.assertTrue(elan.endswith(f"/v4.2.4/elan-{cpu}-{target}.tar.gz"))
         with patch("platform.machine", return_value="unsupported"):
             with self.assertRaises(ValueError):
                 tools._releases(ROOT)

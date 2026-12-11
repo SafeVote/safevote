@@ -1,6 +1,7 @@
-"""Retain the host's pinned Node and Lean releases. Only acquire uses the network."""
+"""Retain pinned Node, Lean and Veil bootstrap archives. Only acquire uses the network."""
 
 import hashlib
+import json
 import os
 import platform
 import re
@@ -41,9 +42,17 @@ def _releases(root: Path) -> dict[str, str]:
     lean_name = f"lean-{lean}-{system}{'_aarch64' if arm else ''}.tar.zst"
     node_url = f"https://nodejs.org/dist/v{node}/{node_name}"
     lean_url = f"https://github.com/leanprover/lean4/releases/download/v{lean}/{lean_name}"
+    specs = json.loads((root / "specs/package.json").read_text(encoding="utf-8"))
+    deps = specs.get("devDependencies") if isinstance(specs, dict) else None
+    if not isinstance(deps, dict) or deps.get("@informalsystems/quint") != "0.35.0":
+        raise ValueError("Review the Veil bootstrap pins for this Quint version")
+    target = "apple-darwin" if system == "darwin" else "unknown-linux-gnu"
+    triple = f"{'aarch64' if arm else 'x86_64'}-{target}"
+    elan_url = f"https://github.com/leanprover/elan/releases/download/v4.2.4/elan-{triple}.tar.gz"
     return {
         node_url: _pin(root / "node-toolchain.sha256", node_url),
         lean_url: _pin(root / "lean-toolchain.sha256", lean_url),
+        elan_url: _pin(root / "scripts/kit_elan.sha256", elan_url),
     }
 
 
@@ -113,7 +122,8 @@ def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     tools.mkdir(parents=True)
     node, lean = tools / "node", tools / "lean"
     with tempfile.TemporaryDirectory(dir=tools) as stage:
-        node_tar, lean_tar = _checked(root, kit, Path(stage))
+        # Verify and retain Elan for Veil. The core build uses Lean directly.
+        node_tar, lean_tar, _ = _checked(root, kit, Path(stage))
         node.mkdir()
         lean.mkdir()
         options = ["--strip-components", "1", "--no-same-owner"]

@@ -30,18 +30,24 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | Kit directory | Contents |
 | --- | --- |
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
-| `toolchain/` | Host Node and Lean release archives and their pinned SHA-256 sums |
+| `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory covering all seven npm lockfiles and the registry tarballs checked against their SHA-512 values |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Git packs for the pinned Lean and Lean VIR revisions, the host WASI SDK archive and its inventory |
 
-For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
+For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean, Elan and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
 
 ### npm package identities
 
 During collection and offline verification, the [npm collector](../scripts/kit_npm.py) checks the SHA-512 digest of each archive, then reads the package names and versions directly from its manifests. It checks each installation in the seven lockfiles, including bundled packages. An alias must match the original published package name. A missing, duplicate or conflicting manifest stops the build.
 
 The collector allows 64 MiB of uncompressed tar data, 8,192 entries per archive and 1 MiB per required manifest. The [tests](../tests/test_kit_npm.py) include valid archive digests paired with incorrect package identities. Reviewers still need to establish who published the code and approve the pinned inputs.
+
+### Veil bootstrap
+
+[Quint 0.35.0](../specs/package.json) uses Elan 4.2.4 to install the Lean toolchain for its optional Veil checker. For a local collection, choose the host archive from the [Elan pins](../scripts/kit_elan.sha256), for example `elan-aarch64-apple-darwin.tar.gz` on Apple silicon. The [collector](../scripts/kit_toolchain.py) checks its SHA-256 during collection, offline verification and build preparation. A missing or changed archive stops preparation before extraction.
+
+Keep this download separate from the Elan archive used by [the Lean installer](../scripts/install-lean.sh). Their filenames match even when the versions differ. The kit keeps Elan compressed. The core build and `--checks` use the kit’s Lean release directly. Offline `make spec-verify` still needs Veil’s separate Lean toolchain and workspace dependencies. When changing Quint, review the installer version, target names and digests in the locked package’s `dist/src/veil.js` and `dist/src/download.js` before updating the pins and [tests](../tests/test_kit_toolchain.py).
 
 ### Android inputs
 
