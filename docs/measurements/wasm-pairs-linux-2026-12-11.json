@@ -1,0 +1,1554 @@
+{
+  "commit": "0d6155215b8ee176e14d254a9c21678b0a908f7ef0911f37a13a26e6bdd61805",
+  "runId": "48864229018",
+  "attempt": "1",
+  "runnerEnvironment": "github-hosted",
+  "imageOS": "ubuntu26",
+  "imageVersion": "20261129.15.1",
+  "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+  "node": "v24.24.0",
+  "lean": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+  "runs": [
+    {
+      "engine": "chromium",
+      "kind": "format2",
+      "fixture": "tally",
+      "browserVersion": "159.0.8154.6",
+      "evidenceSha256": "10c047b7b47a85436fb3af9dceec35a815172cb0618f4bdab8b0acee8cc492c5",
+      "nativeReportSha256": "6a64ad11a14e8aeec45aafbcc6d2e28c6dfce8b2ff588189ae903a9323e16a15",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "4e947321bf1620a3712b62e546107d7938687b7603e7df8d69f7cb1f98a45937",
+      "haclSha256": "6920ae2bce031546db7c9e74902243e9aa41d652c02aa15069f5bea5f712637a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 501,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020040.1379023,
+                "loadAverage": [
+                  4.083984375,
+                  4.33154296875,
+                  2.68212890625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2592,
+          "haclMs": 2201
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "busy",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 501,
+                    "idle": 257,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 500,
+                    "idle": 479,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020055.4736347,
+                "loadAverage": [
+                  3.400390625,
+                  4.16748046875,
+                  2.654296875
+                ]
+              },
+              {
+                "status": "busy",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 404,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 500,
+                    "idle": 296,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 483,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5.001,
+                "endUnixTime": 1797020060.4743042,
+                "loadAverage": [
+                  3.1279296875,
+                  4.09814453125,
+                  2.6396484375
+                ]
+              },
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5.001,
+                "endUnixTime": 1797020065.4748962,
+                "loadAverage": [
+                  2.95751953125,
+                  4.04638671875,
+                  2.63037109375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2578,
+          "haclMs": 2204
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 498,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 496,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020080.676483,
+                "loadAverage": [
+                  2.5107421875,
+                  3.89599609375,
+                  2.60400390625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2586,
+          "haclMs": 2212
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 501,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 501,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 500,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5.001,
+                "endUnixTime": 1797020095.9068706,
+                "loadAverage": [
+                  2.095703125,
+                  3.73681640625,
+                  2.572265625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2608,
+          "haclMs": 2209
+        }
+      ],
+      "medianMs": {
+        "portable": 2589,
+        "hacl": 2206.5
+      },
+      "loadedMacMedianMs": {
+        "portable": 3562,
+        "hacl": 3170.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    },
+    {
+      "engine": "chromium",
+      "kind": "format2",
+      "fixture": "districts",
+      "browserVersion": "159.0.8154.6",
+      "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+      "nativeReportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "4e947321bf1620a3712b62e546107d7938687b7603e7df8d69f7cb1f98a45937",
+      "haclSha256": "6920ae2bce031546db7c9e74902243e9aa41d652c02aa15069f5bea5f712637a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 487,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 477,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 498,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 495,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020112.6736553,
+                "loadAverage": [
+                  1.7724609375,
+                  3.58544921875,
+                  2.54052734375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3738,
+          "haclMs": 3007
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 500,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 501,
+                    "idle": 500,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020125.5971484,
+                "loadAverage": [
+                  1.5205078125,
+                  3.44189453125,
+                  2.51025390625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3720,
+          "haclMs": 3003
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 500,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020138.4108388,
+                "loadAverage": [
+                  1.35986328125,
+                  3.34423828125,
+                  2.48828125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3761,
+          "haclMs": 3022
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020151.3067725,
+                "loadAverage": [
+                  1.267578125,
+                  3.228515625,
+                  2.46337890625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3733,
+          "haclMs": 3026
+        }
+      ],
+      "medianMs": {
+        "portable": 3735.5,
+        "hacl": 3014.5
+      },
+      "loadedMacMedianMs": {
+        "portable": 5744,
+        "hacl": 4296.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    },
+    {
+      "engine": "webkit",
+      "kind": "format2",
+      "fixture": "tally",
+      "browserVersion": "27.2",
+      "evidenceSha256": "10c047b7b47a85436fb3af9dceec35a815172cb0618f4bdab8b0acee8cc492c5",
+      "nativeReportSha256": "6a64ad11a14e8aeec45aafbcc6d2e28c6dfce8b2ff588189ae903a9323e16a15",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "4e947321bf1620a3712b62e546107d7938687b7603e7df8d69f7cb1f98a45937",
+      "haclSha256": "6920ae2bce031546db7c9e74902243e9aa41d652c02aa15069f5bea5f712637a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 497,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 459,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 501,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020168.081516,
+                "loadAverage": [
+                  1.12744140625,
+                  3.10205078125,
+                  2.43359375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2706,
+          "haclMs": 2262
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 500,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 501,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 496,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020183.0772307,
+                "loadAverage": [
+                  1.1728515625,
+                  3.0146484375,
+                  2.41552734375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2624,
+          "haclMs": 2284
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 500,
+                    "idle": 500,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020198.0369163,
+                "loadAverage": [
+                  1.12158203125,
+                  2.9150390625,
+                  2.39208984375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2626,
+          "haclMs": 2292
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 494,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020212.9912987,
+                "loadAverage": [
+                  1.01416015625,
+                  2.8037109375,
+                  2.36328125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 2647,
+          "haclMs": 2275
+        }
+      ],
+      "medianMs": {
+        "portable": 2636.5,
+        "hacl": 2279.5
+      },
+      "loadedMacMedianMs": {
+        "portable": 2006,
+        "hacl": 1896.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    },
+    {
+      "engine": "webkit",
+      "kind": "format2",
+      "fixture": "districts",
+      "browserVersion": "27.2",
+      "evidenceSha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+      "nativeReportSha256": "d18f340f166d4c684ccc35e228e38096a033acc4fd38a98b3bb3b4ba79a1a4e8",
+      "nativeMatch": true,
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "4e947321bf1620a3712b62e546107d7938687b7603e7df8d69f7cb1f98a45937",
+      "haclSha256": "6920ae2bce031546db7c9e74902243e9aa41d652c02aa15069f5bea5f712637a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 498,
+                    "idle": 494,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 488,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020229.6465843,
+                "loadAverage": [
+                  1.0654296875,
+                  2.70166015625,
+                  2.33935546875
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3837,
+          "haclMs": 3078
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 500,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 498,
+                    "idle": 494,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5.001,
+                "endUnixTime": 1797020242.0957687,
+                "loadAverage": [
+                  0.97509765625,
+                  2.62890625,
+                  2.3193359375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3763,
+          "haclMs": 3098
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 498,
+                    "idle": 496,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5.001,
+                "endUnixTime": 1797020254.5012012,
+                "loadAverage": [
+                  0.89892578125,
+                  2.55810546875,
+                  2.29931640625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3834,
+          "haclMs": 3106
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 501,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 498,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 493,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 498,
+                    "idle": 497,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020266.9529958,
+                "loadAverage": [
+                  0.84130859375,
+                  2.46435546875,
+                  2.27197265625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 3769,
+          "haclMs": 3141
+        }
+      ],
+      "medianMs": {
+        "portable": 3801.5,
+        "hacl": 3102
+      },
+      "loadedMacMedianMs": {
+        "portable": 3418.5,
+        "hacl": 2498.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    },
+    {
+      "engine": "chromium",
+      "kind": "draft",
+      "fixture": "draft",
+      "browserVersion": "159.0.8154.6",
+      "evidenceSha256": "3a4951e25ae8c3ad4678c738b1f71b0e8d5d97a7fa6d8940fa3e374f1197ae17",
+      "reviewSha256": "72df69dfac35cdf0e059708e9ad5b207f0ccce09ac62ef92a4a6b4ccc7d5b44c",
+      "submissionSha256": "74fd1b6b4371bca571683fdbb60839edb79b3620244017f1ac59fbb7a78be96a",
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "162c533594d01f454a965569467981ce74f9c8dccede1e2ce48bb0a9bf2c5eb4",
+      "haclSha256": "64387a63723cd3dae6fbd8376d698c1e5b61852413e68282b53b56694a243f6a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 493,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 497,
+                    "idle": 492,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 495,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 492,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020461.635929,
+                "loadAverage": [
+                  3.94287109375,
+                  3.49267578125,
+                  2.7314453125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5132,
+          "haclMs": 4958
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020477.729316,
+                "loadAverage": [
+                  3.21044921875,
+                  3.353515625,
+                  2.69775390625
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5127,
+          "haclMs": 4927
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 500,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 498,
+                    "idle": 498,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020493.694061,
+                "loadAverage": [
+                  2.64013671875,
+                  3.220703125,
+                  2.66455078125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5169,
+          "haclMs": 4946
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 498,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 501,
+                    "idle": 499,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020509.728227,
+                "loadAverage": [
+                  2.09375,
+                  3.0595703125,
+                  2.6220703125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5193,
+          "haclMs": 4910
+        }
+      ],
+      "medianMs": {
+        "portable": 5150.5,
+        "hacl": 4936.5
+      },
+      "loadedMacMedianMs": {
+        "portable": 4553.5,
+        "hacl": 4091.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    },
+    {
+      "engine": "webkit",
+      "kind": "draft",
+      "fixture": "draft",
+      "browserVersion": "27.2",
+      "evidenceSha256": "3a4951e25ae8c3ad4678c738b1f71b0e8d5d97a7fa6d8940fa3e374f1197ae17",
+      "reviewSha256": "72df69dfac35cdf0e059708e9ad5b207f0ccce09ac62ef92a4a6b4ccc7d5b44c",
+      "submissionSha256": "74fd1b6b4371bca571683fdbb60839edb79b3620244017f1ac59fbb7a78be96a",
+      "installed": "hacl",
+      "disposable": "portable",
+      "includesWorkerStartup": true,
+      "portableSha256": "162c533594d01f454a965569467981ce74f9c8dccede1e2ce48bb0a9bf2c5eb4",
+      "haclSha256": "64387a63723cd3dae6fbd8376d698c1e5b61852413e68282b53b56694a243f6a",
+      "samples": [
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 501,
+                    "idle": 488,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 492,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020526.5595474,
+                "loadAverage": [
+                  1.85107421875,
+                  2.9580078125,
+                  2.595703125
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5269,
+          "haclMs": 5099
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 497,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 500,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020542.4237955,
+                "loadAverage": [
+                  1.8720703125,
+                  2.91015625,
+                  2.5859375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5243,
+          "haclMs": 5096
+        },
+        {
+          "order": [
+            "portable",
+            "hacl"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 497,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 496,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020558.2807117,
+                "loadAverage": [
+                  1.59814453125,
+                  2.7998046875,
+                  2.55419921875
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5272,
+          "haclMs": 5111
+        },
+        {
+          "order": [
+            "hacl",
+            "portable"
+          ],
+          "host": {
+            "system": "Linux",
+            "kernel": "7.0.0-1020-azure",
+            "arch": "x86_64",
+            "windows": [
+              {
+                "status": "quiet",
+                "cpuTicks": {
+                  "cpu0": {
+                    "total": 500,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu1": {
+                    "total": 499,
+                    "idle": 494,
+                    "steal": 0
+                  },
+                  "cpu2": {
+                    "total": 499,
+                    "idle": 499,
+                    "steal": 0
+                  },
+                  "cpu3": {
+                    "total": 499,
+                    "idle": 498,
+                    "steal": 0
+                  }
+                },
+                "durationSeconds": 5,
+                "endUnixTime": 1797020574.1373446,
+                "loadAverage": [
+                  1.384765625,
+                  2.69384765625,
+                  2.5234375
+                ]
+              }
+            ],
+            "affinity": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "cgroupV2CpuMax": null,
+            "status": "quiet"
+          },
+          "portableMs": 5290,
+          "haclMs": 5075
+        }
+      ],
+      "medianMs": {
+        "portable": 5270.5,
+        "hacl": 5097.5
+      },
+      "loadedMacMedianMs": {
+        "portable": 4099.5,
+        "hacl": 3747.5
+      },
+      "quietPairs": 4,
+      "comparison": "same median direction"
+    }
+  ]
+}

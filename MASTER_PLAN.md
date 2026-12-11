@@ -30,6 +30,8 @@ Work in this order when goals compete.
 
 **Native release inventory.** The [release kit](docs/release-kit.md) checks the native verifier against the pinned compiler, its build recipe and every project module listed by the linker. Both builders sign that evidence. The browser release also binds the actual public and private Wasm modules, linked sources and math providers to the independently approved candidate and checks the embedded bytes. [KIT-02](docs/open-work.md#kit-02) remains open for the rest of the release artifacts.
 
+**Browser arithmetic.** All 24 paired trials on a dedicated Ubuntu runner took less time with HACL* than with portable Lean arithmetic. Both Chromium and WebKit reproduced the earlier Mac result for ballot preparation and for two signed recount workloads. The [timings and source data](docs/measurements/wasm-pairs-linux-2026-12-11.md) close [DEVICE-06](docs/open-work.md#device-06). Physical-phone trials have their own criteria.
+
 **Mixed-style recount.** [TALLY-03](docs/open-work.md#tally-03) finished the paired Chromium and WebKit comparison on the same signed record with replacement ballots. All sixteen workers matched native Lean and the expected results. [Workload and medians](wasm/README.md#mixed-styles-and-replacement-ballots)
 
 **Phone measurements.** The [offline device page](docs/native-arithmetic.md#measure-the-current-phone-path) reports Wasm memory capacity at startup and after display, preparation and completion. The [tally page](wasm/README.md#test-a-signed-tally-on-a-phone) follows one worker through recount and optional agreement. Only the standalone test pages collect these figures. Collect device timings alongside platform memory profiles through cancellation and retry.

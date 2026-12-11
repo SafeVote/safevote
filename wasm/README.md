@@ -950,6 +950,8 @@ Immediately before each pair the harness reads the guest's per-CPU counters over
 
 The Actions summary compares median direction against the [loaded Mac runs](../docs/shared-core.md#paired-backend-measurements) and the [mixed-style samples](../docs/measurements/tally-mixed-styles.json) for workloads with four quiet pairs. The `wasm-hacl-pairs-RUN-ATTEMPT` artifact retains the build log and JSON report for 30 days, including the exact commit, browser versions, module and evidence hashes, execution order, timings and CPU windows.
 
+The [December Linux run](../docs/measurements/wasm-pairs-linux-2026-12-11.md) preserves all 24 pairs, the guest CPU observations and both browser versions. HACL* was faster in each pair.
+
 #### Mixed styles and replacement ballots
 
 `SV_HACL_PAIRS=4 make wasm-hacl-pairs` also measures the [signed district election](../tests/districts-fixture.ts) in offline Chromium and WebKit. West casts an initial ballot, replaces its credential and casts again. East casts once, and a third registrant abstains. The two selected ballots contribute to city. Only West's replacement contributes to library.
