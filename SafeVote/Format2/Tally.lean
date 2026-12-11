@@ -159,6 +159,43 @@ def orderedPrefix (v : Lifecycle.Checked d code base) (rows : List TallyLog.Row)
         outputs.property, order.1, order.2⟩
   throw "tally.rows"
 
+/-- A continuation starts at the fingerprint stream obtained by absorbing
+    the exact rows of the first segment. -/
+theorem Rows.append {v : Lifecycle.Checked d code base} {state : Sig.Keccak.Shake256}
+    {rs ss : List TallyLog.Row} {xs ys : List Result}
+    (first : Rows v state rs xs)
+    (next : Rows v (rs.foldl TallyLog.advance state) ss ys) :
+    Rows v state (rs ++ ss) (xs ++ ys) := by
+  induction first with
+  | nil => exact next
+  | cons ok _ ih => exact .cons ok (ih next)
+
+/-- Truncating a checked stream preserves the matching public results. -/
+theorem Rows.take {v : Lifecycle.Checked d code base} {state : Sig.Keccak.Shake256}
+    {rows : List TallyLog.Row} {outputs : List Result}
+    (all : Rows v state rows outputs) (k : Nat) :
+    Rows v state (rows.take k) (outputs.take k) := by
+  induction all generalizing k with
+  | nil => simp only [List.take_nil]; exact .nil
+  | cons ok _ ih =>
+    cases k with
+    | zero => exact .nil
+    | succ k => exact .cons ok (ih k)
+
+/-- A shorter nonempty recovery prefix retains the same contest order and
+    exactly the first `k` authenticated outputs. -/
+theorem OrderedPrefix.take {v : Lifecycle.Checked d code base} {rows : List TallyLog.Row}
+    (p : OrderedPrefix v rows) {k : Nat} (positive : 0 < k) (bound : k ≤ rows.length) :
+    ∃ q : OrderedPrefix v (rows.take k), q.results = p.results.take k := by
+  have len := List.length_take_of_le bound
+  refine ⟨⟨List.ne_nil_of_length_pos (len.symm ▸ positive), ?_, p.results.take k,
+    p.checked.take k, ?_, ?_⟩, rfl⟩
+  · rw [len]
+    exact Nat.le_trans bound p.bounded
+  · rw [List.map_take, p.ordered, List.take_take, Nat.min_eq_left bound, len]
+  · rw [List.map_take]
+    exact p.distinct.sublist (List.take_sublist k _)
+
 theorem OrderedPrefix.coverage {v : Lifecycle.Checked d code base} {rows : List TallyLog.Row}
     (p : OrderedPrefix v rows) (full : rows.length = (declared d).length) :
     TallyLog.Coverage (declared d) (p.results.map Result.contest) := by

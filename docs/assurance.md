@@ -1180,6 +1180,8 @@ theorem.
 
 ### Signed integer tallies
 
+[OrderedPrefix.take](../SafeVote/Format2/Tally.lean) proves that any nonempty initial segment of an authenticated count prefix has exactly the corresponding initial results. `Rows.append` joins two verified segments when the second starts from the fingerprint state obtained by processing every row of the first. These statements concern authenticated rows. A storage adapter still has to preserve the signed bytes.
+
 [OrderedPrefix.coverage](../SafeVote/Format2/Tally.lean) proves that an authenticated prefix reaching the declared contest count covers every declared contest exactly once. The checker verifies rows from the initial fingerprint state in declaration order. The [two-contest test](../tests/test_count_prefix.ts) accepts the first row on its own and requires both for a checkpoint. It also rejects a correctly attached row with an invalid signature. A witnessed result still requires the final note.
 
 [Tally.verify](../SafeVote/Format2/Tally.lean) requires a checked canvass.
