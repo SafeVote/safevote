@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { mock } from "node:test";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { openHolderAssignment } from "../scripts/dev/holder-retry.ts";
 import { openRetry, type Pending, type Retry } from "../ui/format2-voter/retry.ts";
@@ -84,7 +85,31 @@ async function staleClear(a: Retry, b: Retry, saved: Pending) {
   assert.deepEqual(await a.read(), saved);
 }
 
+// A stalled read must not keep the pending comparison packet live after close.
+async function interruptedClear() {
+  const waiting = Promise.withResolvers<undefined>();
+  const retry = await openRetry(code(original), new Uint8Array(32).fill(7), async () => ({
+    access: () => waiting.promise,
+    close() {},
+  }));
+  const pending = packet(19);
+  const set = mock.method(Uint8Array.prototype, "set");
+  try {
+    const clearing = retry.clear(pending);
+    const comparison = set.mock.calls.find((call) => call.arguments[0] === pending.tracker)?.this;
+    assert(comparison instanceof Uint8Array && comparison[36] === 19 && comparison[68] === 20);
+    retry.close();
+    assert(comparison.every((byte) => byte === 0));
+    assert.deepEqual(pending, packet(19));
+    waiting.reject(Error("interrupted"));
+    await assert.rejects(clearing, /interrupted/);
+  } finally {
+    set.mock.restore();
+  }
+}
+
 async function run() {
+  await interruptedClear();
   await assert.rejects(open(), unavailable);
   await assert.rejects(open(true, original, "ff".repeat(32)), mismatch);
   await assert.rejects(open(true, privateAssignment(pins, handle, current, current)), {

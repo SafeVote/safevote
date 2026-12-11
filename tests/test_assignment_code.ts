@@ -89,6 +89,8 @@ try {
   assert.equal(storage, 0);
   await assert.rejects(readAssignment(assignment, expected), { message: "retry-unavailable" });
   assert.equal(imported.mock.callCount(), 1);
+  const key = imported.mock.calls[0]?.arguments[1];
+  assert(key instanceof Uint8Array && key.length === 32 && key.every((b) => b === 0));
   assert.equal(storage, 1);
 } finally {
   mock.restoreAll();

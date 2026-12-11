@@ -21,21 +21,37 @@ async function sha256(input: BufferSource) {
   const digest = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
 }
+// File.arrayBuffer returns a fresh copy. Both it and the digest snapshot
+// contain the retry key. The File and immutable JS strings remain outside
+// this best-effort cleanup.
+async function verifiedText(file: File, expected: string) {
+  if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
+  const size = file.size;
+  if (!Number.isSafeInteger(size) || size < 1 || size > 46 * mib) throw Error("assignment");
+  const raw = await file.arrayBuffer();
+  if (!(raw instanceof ArrayBuffer)) throw Error("assignment");
+  const source = new Uint8Array(raw);
+  let snapshot: Uint8Array<ArrayBuffer>;
+  try {
+    if (source.length !== size) throw Error("assignment");
+    snapshot = source.slice();
+  } finally {
+    source.fill(0);
+  }
+  try {
+    if ((await sha256(snapshot)) !== expected) throw Error("assignment-mismatch");
+    return new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(snapshot);
+  } finally {
+    snapshot.fill(0);
+  }
+}
+
 async function withAssignment<T>(
   file: File,
   expected: string,
   use: (assignment: Omit<Assignment, "retry">, scope: string, key: Uint8Array) => T | Promise<T>,
 ): Promise<T> {
-  if (!validAssignmentDigest(expected)) throw Error("assignment-mismatch");
-  const size = file.size;
-  if (!Number.isSafeInteger(size) || size < 1 || size > 46 * mib) throw Error("assignment");
-  const raw = await file.arrayBuffer();
-  if (!(raw instanceof ArrayBuffer) || raw.byteLength !== size) throw Error("assignment");
-  // Decode the very same bytes that passed the comparison. A mismatch must
-  // never reach the JSON reader, the retry key or the local retry store.
-  const snapshot = raw.slice(0);
-  if ((await sha256(snapshot)) !== expected) throw Error("assignment-mismatch");
-  const text = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(snapshot);
+  const text = await verifiedText(file, expected);
   const data: unknown = JSON.parse(text);
   if (
     !Array.isArray(data) ||
@@ -65,7 +81,9 @@ async function withAssignment<T>(
   const key = bytes(data[8], 32);
   try {
     if (key.length !== 32) throw Error("assignment");
-    return await use({ pins: { definition, election }, input, prior }, scope, key);
+    // openRetry snapshots its key before its first await. Do not keep the
+    // decoded key alive while the browser is opening storage.
+    return use({ pins: { definition, election }, input, prior }, scope, key);
   } finally {
     key.fill(0);
   }

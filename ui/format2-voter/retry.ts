@@ -22,6 +22,17 @@ const tagSize = 16;
 export const maxRetryBytes: number = ivSize + header + tagSize + limit;
 const unavailable = () => Error("retry-unavailable");
 
+// Only pass owned temporary buffers. WebCrypto snapshots BufferSource inputs
+// synchronously, so import/encrypt need not keep these copies until settlement.
+// This cannot erase a CryptoKey, a caller's bytes or browser-internal copies.
+function consume<T>(bytes: Bytes, use: (value: Bytes) => T): T {
+  try {
+    return use(bytes);
+  } finally {
+    bytes.fill(0);
+  }
+}
+
 function hex(bytes: Bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -142,18 +153,19 @@ export async function openRetry(
   const additionalData = new TextEncoder().encode("SafeVote/format2/retry/v1/" + scope);
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw unavailable();
-  let secret: CryptoKey | undefined = await subtle
-    .importKey("raw", new Uint8Array(key), "AES-GCM", false, ["encrypt", "decrypt"])
-    .catch(() => {
-      throw unavailable();
-    });
+  let secret: CryptoKey | undefined = await consume(new Uint8Array(key), (bytes) =>
+    subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]),
+  ).catch(() => {
+    throw unavailable();
+  });
   const index = hex(new Uint8Array(await subtle.digest("SHA-256", additionalData)));
   const storage = await open(index);
+  const comparing = new Set<Bytes>();
   function activeKey() {
     if (!secret) throw unavailable();
     return secret;
   }
-  async function decrypt(raw: Bytes) {
+  async function decrypt<T>(raw: Bytes, use: (bytes: Bytes) => T) {
     try {
       if (raw.length <= ivSize + header + tagSize || raw.length > maxRetryBytes)
         throw unavailable();
@@ -162,7 +174,11 @@ export async function openRetry(
         activeKey(),
         raw.subarray(ivSize),
       );
-      return new Uint8Array(plain);
+      return consume(new Uint8Array(plain), (bytes) => {
+        // A backgrounded session can close while decryption is still pending.
+        activeKey();
+        return use(bytes);
+      });
     } catch {
       throw unavailable();
     }
@@ -170,29 +186,41 @@ export async function openRetry(
   return {
     async read() {
       const raw = await storage.access();
-      return raw ? unpack(await decrypt(raw)) : undefined;
+      return raw ? decrypt(raw, unpack) : undefined;
     },
     async save(pending) {
-      const plain = pack(pending);
-      const iv = crypto.getRandomValues(new Uint8Array(ivSize));
-      const encrypted = await subtle
-        .encrypt({ name: "AES-GCM", iv, additionalData }, activeKey(), plain)
-        .catch(() => {
-          throw unavailable();
-        });
+      const iv = new Uint8Array(ivSize);
+      const encrypted = await consume(pack(pending), (plain) => {
+        crypto.getRandomValues(iv);
+        return subtle.encrypt({ name: "AES-GCM", iv, additionalData }, activeKey(), plain);
+      }).catch(() => {
+        throw unavailable();
+      });
       const raw = new Uint8Array(ivSize + encrypted.byteLength);
       raw.set(iv);
       raw.set(new Uint8Array(encrypted), ivSize);
       await storage.access({ add: raw });
     },
     async clear(pending) {
+      activeKey();
       const expected = pack(pending);
-      const raw = await storage.access();
-      if (!raw || !same(expected, await decrypt(raw))) throw Error("retry-conflict");
+      comparing.add(expected);
+      let raw: Bytes | undefined;
+      try {
+        raw = await storage.access();
+        if (!raw || !(await decrypt(raw, (bytes) => same(expected, bytes))))
+          throw Error("retry-conflict");
+      } finally {
+        comparing.delete(expected);
+        expected.fill(0);
+      }
+      activeKey();
       await storage.access({ remove: raw });
     },
     close() {
       secret = undefined;
+      for (const expected of comparing) expected.fill(0);
+      comparing.clear();
       storage.close();
     },
   };

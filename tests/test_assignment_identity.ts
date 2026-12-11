@@ -27,6 +27,7 @@ Object.defineProperty(globalThis, "indexedDB", {
     throw Error("storage-disabled");
   },
 });
+const reads = mock.method(File.prototype, "arrayBuffer");
 const imported = mock.method(crypto.subtle, "importKey");
 const cleared = mock.method(Uint8Array.prototype, "fill");
 try {
@@ -66,7 +67,22 @@ try {
   assert.equal(imported.mock.callCount(), 0);
   assert.equal(accesses, 0);
   const erased = cleared.mock.calls.map((call) => call.result);
-  assert.deepEqual(erased, [new Uint8Array(32), new Uint8Array(32), new Uint8Array(31)]);
+  const files = reads.mock.calls.map((call) => {
+    assert(call.this instanceof File);
+    return call.this.size;
+  });
+  assert(files.length > 0);
+  // Each actual file read yields two owned buffers, including on a code
+  // mismatch or a malformed assignment. Only decoded keys are 31–32 bytes.
+  assert(erased.every((bytes) => bytes?.every((b) => b === 0)));
+  assert.deepEqual(
+    erased.filter((bytes) => bytes && bytes.length > 32).map((bytes) => bytes?.length),
+    files.flatMap((size) => [size, size]),
+  );
+  assert.deepEqual(
+    erased.filter((bytes) => bytes && bytes.length <= 32),
+    [new Uint8Array(32), new Uint8Array(32), new Uint8Array(31)],
+  );
 } finally {
   mock.restoreAll();
   if (original) Object.defineProperty(globalThis, "indexedDB", original);

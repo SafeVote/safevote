@@ -62,8 +62,26 @@ async function exercise(afterReload: boolean) {
       { submission: new Uint8Array(16 * 1024 * 1024 + 1) },
     ])
       await refusal(a.save({ ...p, ...change }), "retry-invalid");
+    // WebCrypto takes its own snapshot. The packed caller-side buffer
+    // must be zero even before encryption settles, including on rejection.
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let packed: Uint8Array | undefined;
+    let fail = true;
+    crypto.subtle.encrypt = (...args) => {
+      const bytes = args[2];
+      need(bytes instanceof Uint8Array && bytes[36] === 41 && bytes[68] === 42);
+      packed = bytes;
+      return fail ? Promise.reject(Error("injected")) : encrypt(...args);
+    };
+    const wiped = () => need(packed?.length === 68 + 256 && packed.every((b) => b === 0));
+    await refusal(a.save(p), "retry-unavailable");
+    wiped();
+    fail = false;
+    packed = undefined;
     const extra = { ...p, marks: "must not be serialized", seed: key };
     const saving = a.save(extra);
+    crypto.subtle.encrypt = encrypt;
+    wiped();
     p.tracker.fill(0);
     p.submission.fill(0);
     p.head.root = "00".repeat(32);
@@ -71,6 +89,39 @@ async function exercise(afterReload: boolean) {
     // Leave the connection open for the navigation.
     return;
   }
+  // Pause after real WebCrypto decryption. A closed handle must discard
+  // the late result without returning the packet or deleting the ciphertext.
+  const originalDecrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+  for (const operation of ["read", "clear"] as const) {
+    const late = await open(scope, key);
+    const ready = Promise.withResolvers<Uint8Array>();
+    const resume = Promise.withResolvers<void>();
+    crypto.subtle.decrypt = async (...args) => {
+      const plain = await originalDecrypt(...args);
+      ready.resolve(new Uint8Array(plain));
+      await resume.promise;
+      return plain;
+    };
+    const action = operation === "read" ? late.read() : late.clear(packet(41));
+    const bytes = await Promise.race([
+      ready.promise,
+      action.then(() => {
+        throw Error("expected a paused decryption");
+      }),
+    ]);
+    need(bytes[36] === 41 && bytes[68] === 42);
+    late.close();
+    crypto.subtle.decrypt = originalDecrypt;
+    resume.resolve();
+    await refusal(action, "retry-unavailable");
+    need(bytes.every((b) => b === 0));
+  }
+  const outputs: Uint8Array[] = [];
+  crypto.subtle.decrypt = async (...args) => {
+    const plain = await originalDecrypt(...args);
+    outputs.push(new Uint8Array(plain));
+    return plain;
+  };
   const restored = await a.read();
   need(restored !== undefined && restored.head.root === root && restored.head.size === 256);
   need(restored.tracker.length === 32 && restored.tracker.every((x) => x === 41));
@@ -88,6 +139,8 @@ async function exercise(afterReload: boolean) {
     { submission: packet(7).submission },
   ])
     await refusal(b.clear({ ...restored, ...diff }), "retry-conflict");
+  crypto.subtle.decrypt = originalDecrypt;
+  need(outputs.length === 5 && outputs.every((bytes) => bytes.every((v) => v === 0)));
   await refusal(b.save(restored), "retry-conflict");
   const clears = await Promise.allSettled([a.clear(restored), b.clear(restored)]);
   need(clears.filter((r) => r.status === "fulfilled").length === 1);
