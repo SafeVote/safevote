@@ -13,7 +13,8 @@ import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item, parse } from "./helpers.ts";
-import { preparedRoll } from "./measure-poll-roll.ts";
+import { checkAdmissionCapacity } from "./admission-capacity.ts";
+import { signedRollFixture } from "./measure-poll-roll.ts";
 
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
 const { view, prefixes, valid, pin, election } = amendedFixture(fields);
@@ -160,7 +161,9 @@ run(packet(evidence, submission, Buffer.alloc((1 << 20) + 1)), "limits.exceeded"
 // Both fixed steps above have definition amendments. Exercise the plain
 // ballot append with a real prior ballot and two independently signed notes.
 async function unchangedRoll() {
-  const { pins, history, ballots, checkpointKeys: keys } = await preparedRoll(2);
+  const fixture = await signedRollFixture(2);
+  await checkAdmissionCapacity(fixture);
+  const { pins, history, ballots, checkpointKeys: keys } = fixture;
   const parameters = ["test", pins.definition, pins.election];
   async function witnessed(prefix: Buffer, index: number) {
     const { submission: ballot } = item(ballots, index);

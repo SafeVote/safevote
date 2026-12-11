@@ -8,21 +8,21 @@ import { createCheckpointSigner, signWithCheckpointPorts } from "../remote/forma
 import { frame } from "../remote/format2/recording.ts";
 import type { PublicElection } from "../remote/format2/setup.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
-import { frameAdmissions } from "./amended-fixture.ts";
+import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { checkpointNames } from "./guarded-rival-fixture.ts";
 import { item } from "./helpers.ts";
 import type { LoadFixture } from "./measure-poll-service.ts";
 
-export async function preparedRoll(
+type SignedRoll = Pick<
+  PublicElection,
+  "pins" | "history" | "checkpointKeys" | "votingKeyDigest" | "canvassKeyDigest"
+> &
+  Pick<LoadFixture, "ballots">;
+
+export async function signedRollFixture(
   count: number,
-): Promise<
-  Pick<
-    PublicElection,
-    "pins" | "history" | "checkpointKeys" | "votingKeyDigest" | "canvassKeyDigest"
-  > &
-    Pick<LoadFixture, "ballots">
-> {
+): Promise<SignedRoll & { view: AdmissionsView }> {
   assert(Number.isInteger(count) && count >= 2 && count <= 64);
   const intake = createCheckpointSigner(),
     witness = createCheckpointSigner();
@@ -52,7 +52,7 @@ export async function preparedRoll(
     get(19 + i * 2),
     get(20 + i * 2),
   ]);
-  const history = frameAdmissions({
+  const view: AdmissionsView = {
     rules: {
       locked: get(2),
       head: get(3),
@@ -66,7 +66,7 @@ export async function preparedRoll(
     leaves,
     ballots: [],
     replacements: [],
-  });
+  };
   const ballots = leaves.map(([, credential], i) => {
     const start = 19 + 2 * count + 4 * i;
     const submission = Buffer.concat([
@@ -82,10 +82,17 @@ export async function preparedRoll(
   let clock = signedAt;
   return {
     pins,
-    history,
+    history: frameAdmissions(view),
+    view,
     ballots,
     checkpointKeys: { origin, name, intake, witness, now: () => ++clock },
     votingKeyDigest: hash("sha256", voting),
     canvassKeyDigest: hash("sha256", canvass),
   };
+}
+
+// The load benchmark retains only the encoded history and the pre-signed ballots.
+export async function preparedRoll(count: number): Promise<SignedRoll> {
+  const { view: _view, ...fixture } = await signedRollFixture(count);
+  return fixture;
 }

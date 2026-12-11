@@ -132,6 +132,12 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 [Lean proves](../../SafeVote/Format2/SubmissionExact.lean) that appending any nonempty suffix to a valid SVB1 produces `invalid-wire` within the limit or `limits.exceeded` above it. Updating the enclosing frame length still cannot make the extended ballot pass `check-recording`.
 
+## When a valid ballot exceeds the remaining history capacity
+
+The developer preview refuses the new admission and preserves the witnessed history. The 3,814,556-byte bound covers one successfully completed, signed binary named ballot. Earlier rows, credentials and ballot parts already occupy part of the election’s audit budget. The preview reserves no quota per voter, so a ballot that fits on its own can exceed the remaining space. [Signed submission bound](../../SafeVote/Format2/DraftFits.lean) · [Projected limits](../../SafeVote/Format2/Submission.lean)
+
+For a fresh submission, Lean returns `limits.exceeded` before the recorder reserves a position or asks for a checkpoint signature. The hosted cast endpoint returns HTTP 422 with `{"error":"cast-rejected"}`. The browser and terminal keep the exact signed submission for a recording check or an explicit retry. Neither issues a receipt on refusal. Retrying against the same full history gives the same result. A voter who still lacks a receipt should keep the saved packet private and contact the organizer. This decision covers the developer preview only. [Signed capacity regression](../../tests/admission-capacity.ts) · [Browser session](../../tests/test_hosted_voter_session.ts) · [Terminal session](../../tests/test_holder_session.ts)
+
 ## Result
 
 [Lean](../../SafeVote/Format2/Submission.lean) authenticates the history and uses the same account transition as the public audit. The response names `check` as `candidate`, the prior checkpoint `root`, the proposed zero-based `position`, the ballot `revision` and its `tracker`. A refusal returns `refuse CODE` and exits with status 1.
