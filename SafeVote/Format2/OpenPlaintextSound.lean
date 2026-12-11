@@ -1,4 +1,5 @@
 import SafeVote.Format2.OpenPlaintext
+import SafeVote.Format2.ShuffleOpening
 
 /-! Complete mark-column coverage for a final stage in the marks-only profile.
 Contest and row origins are supplied by the checked unit. -/
@@ -108,5 +109,92 @@ theorem RowAt.honest_row {code root keys stage layout tables k r ballot}
   have equal := Option.some.inj (hd.symm.trans dsAt)
   rw [← id,equal]
   exact truthful t w hw guardian (List.mem_iff_getElem?.mpr ⟨gi,hg⟩) f hf
+
+/-- Honesty at the actual signed factor and key for each selected guardian
+of this final-stage row. -/
+def RowAt.Truthful {code root keys stage layout tables k r ballot}
+    (e : RowAt code root keys stage layout tables k r ballot) : Prop :=
+  ∀ (t : Nat) (cell : ShuffleOpening.Cell), e.row[t]? = some cell →
+    ∀ guardian ∈ e.guardians, ∀ (f : SumShares.Factor), guardian.2[t]? = some f →
+      ∃ registered, keys.shares[guardian.1.toNat-1]? = some registered ∧
+        int4096.SameLog g (ShuffleOpening.decode cell).a registered (num f.1)
+
+private theorem choose_nonces {key : Nat} {row : List ShuffleOpening.Cell} {values : List Nat}
+    (aligned : ShuffleOpening.Aligned (ShuffleOpening.Encrypts key) row values) :
+    ∃ ws : List (Nat × Nat), ws.map Prod.snd = values ∧ ws.length = row.length ∧
+      (∀ w ∈ ws, w.2 < q) ∧ ∀ (t : Nat) (w : Nat × Nat), ws[t]? = some w →
+        row[t]? = some (ShuffleOpening.encode (int4096.lifted key w.1 w.2)) := by
+  induction aligned with
+  | nil => exact ⟨[],rfl,rfl,by simp,by simp⟩
+  | @cons cell m cells ms enc _ ih =>
+    obtain ⟨bound,nonce,rfl⟩ := enc
+    obtain ⟨ws,values,sz,small,atCell⟩ := ih
+    refine ⟨(nonce,m)::ws,by simp [values],by simp [sz],?_,?_⟩
+    · intro w hw
+      rcases List.mem_cons.mp hw with rfl | h
+      · exact bound
+      · exact small w h
+    · intro t w hw
+      cases t with
+      | zero => cases hw; rfl
+      | succ t => exact atCell t w hw
+
+private theorem roster {code root keys threshold stage layout tables bodies}
+    (checked : checkBodies code root keys threshold stage layout tables bodies = .ok ()) :
+    0 < unitWidth layout ∧ tables.length = threshold ∧ ∀ t ∈ tables,
+      1 ≤ t.guardian.toNat ∧ t.guardian.toNat ≤ keys.count.toNat := by
+  unfold checkBodies at checked
+  obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp checked
+  obtain ⟨_,hw,tail⟩ := Profile.Checked.bind_ok.mp tail
+  obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp tail
+  obtain ⟨_,hq,_⟩ := Profile.Checked.bind_ok.mp tail
+  have w := Profile.Checked.require_ok.mp hw
+  have a := Profile.Checked.require_ok.mp hq
+  simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,List.all_eq_true] at a w
+  refine ⟨w.1,a.1.1.2,?_⟩
+  intro t ht
+  obtain ⟨⟨lo,hi⟩,_⟩ := a.2 t ht
+  exact ⟨UInt64.lt_iff_toNat_lt.mp lo,UInt64.le_iff_toNat_le.mp hi⟩
+
+/-- A row arriving from the shuffle relation already has an aligned
+plaintext vector. Honest factors under the registered ceremony keys make
+the signed mark vector exactly that vector, with no nonce supplied by the caller. -/
+theorem RowAt.honest_values {code root keys stage layout tables k r ballot}
+    (e : RowAt code root keys stage layout tables k r ballot) {threshold : Nat}
+    {bodies : Array BallotsRow.Body} {values : List Nat}
+    (plain : ∀ c ∈ layout, c.text = none)
+    (aligned : ShuffleOpening.Aligned (ShuffleOpening.Encrypts keys.joint) e.row.toList values)
+    (certified : CeremonyKeys.ShareKeys keys threshold)
+    (checked : checkBodies code root keys threshold stage layout tables bodies = .ok ())
+    (truthful : e.Truthful) : (rowMarks ballot).map UInt64.toNat = values := by
+  obtain ⟨positive,sz,ranges⟩ := roster checked
+  have hasMark : 0 < (rowMarks ballot).length := by rw [e.all_mark_columns plain,e.width]; exact positive
+  obtain ⟨i,j,c,ms,hc,hm,hv,_,_⟩ := e.flat_mark plain (List.getElem?_eq_getElem hasMark)
+  have order : WriteInOpening.indices e.guardians = tables.map (fun t => t.guardian.toNat) :=
+    (e.mark hc hm hv).guardian_order
+  have length := congrArg List.length order
+  simp only [WriteInOpening.indices,List.length_map] at length
+  obtain ⟨rest,degree,members,registeredAt⟩ := certified
+  obtain ⟨ws,hvalues,n,small,selected⟩ := choose_nonces aligned
+  rw [← hvalues]
+  refine e.honest_row plain rest ws members (by omega) (by simpa using n) ?_ small ?_
+  · intro t w hw
+    let ct := int4096.lifted keys.joint w.1 w.2
+    have enc : e.row[t]? = some (ShuffleOpening.encode ct) := by simpa [ct] using selected t w hw
+    exact ⟨_,_,enc,ShuffleOpening.decode_encode (int4096_laws.lifted_inGroup keys.member _ _)⟩
+  · intro t w hw guardian hg f hf
+    let ct := int4096.lifted keys.joint w.1 w.2
+    have enc : e.row[t]? = some (ShuffleOpening.encode ct) := by simpa [ct] using selected t w hw
+    obtain ⟨key,found,honest⟩ := truthful t _ enc guardian hg f hf
+    have memberId : guardian.1.toNat ∈ WriteInOpening.indices e.guardians :=
+      List.mem_map.mpr ⟨guardian,hg,rfl⟩
+    rw [order] at memberId
+    obtain ⟨table,ht,id⟩ := List.mem_map.mp memberId
+    have limits := ranges table ht
+    rw [id] at limits
+    rw [registeredAt _ limits.1 limits.2] at found
+    rw [← Option.some.inj found,ShuffleOpening.decode_encode
+      (int4096_laws.lifted_inGroup (key := keys.joint) keys.member w.1 w.2)] at honest
+    exact honest
 
 end SafeVote.Format2.OpenPlaintext

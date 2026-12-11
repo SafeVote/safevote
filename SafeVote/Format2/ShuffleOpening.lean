@@ -17,7 +17,7 @@ def decode (cell : Cell) : Cipher := ⟨num cell.1, num cell.2⟩
 
 def encode (ct : Cipher) : Cell := (point ct.a, point ct.b)
 
-private theorem decode_encode {ct : Cipher} (h : int4096.InGroup ct) :
+theorem decode_encode {ct : Cipher} (h : int4096.InGroup ct) :
     decode (encode ct) = ct := by
   obtain ⟨a, b⟩ := ct
   obtain ⟨ha, hb⟩ := h
