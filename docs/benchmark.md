@@ -123,6 +123,75 @@ These runs used the encoding in `a743da5` on the same shared Mac. The earlier en
 
 The change reduces bytes sent between processes. The signer still reads saved rows and verifies new signatures. The [reconnect test](../tests/test_count_signer_pipe.ts) checks the full first observation after a lost reply and the return to short messages. `make retention-test` runs the one-contest benchmark with an exact byte check and no timing threshold.
 
+#### Reconnecting and handing over a count
+
+Run this [benchmark](../deploy/postgres/benchmark-count-handover.ts) with
+PostgreSQL's server tools on the path or set `PG_BINDIR`. The launcher creates
+and removes a local cluster. All ballots, roles and keys are synthetic.
+
+```sh
+make poll-cli
+sh deploy/test-postgres.sh deploy/postgres/benchmark-count-handover.ts
+```
+
+Each run keeps the city and library contests fixed. East votes Yes on the
+city question only. West replaces its credential and votes No on the city
+question and Yes on the library question. The verifier checks every ballot's
+disposition, including the voided first West ballot, the participating cells
+and the exact option totals. East alone produces one group. West alone and
+both together produce two, with both units combined for the city result.
+
+The original writer stops after the signer acknowledges the city row. The
+same writer reconnects to a fresh signer process and repeats that observation.
+A [frozen transfer](../remote/format2/frozen-transfer.ts) then moves the
+PostgreSQL journal to a successor and advances the signer generation. The
+successor opens a third connection, checks the first row and signs only the
+library row. The benchmark reopens the signer against its independent checkpoint,
+compares both rows byte for byte with the recorder and checks that the
+signer acknowledged compaction.
+
+One run per case on 11 December 2026 on a shared Apple M5 Max with Node
+24.24.0 and PostgreSQL 17.12, using `574c2e98` plus the benchmark. Times are wall-clock milliseconds.
+Other work ran concurrently. West also adds a reissue, so elapsed time
+cannot isolate group count. Setup includes generation, admission and freezing. The source and successor times include signer startup and
+shutdown. The two SQLite ledger appends are included in those times. The
+last column is a separate native check of the completed signed record.
+
+| Counted voters | Setup | Source | Reconnect | Transfer | Successor | Both appends | Final verification |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| East | 8,968.81 | 9,804.72 | 3,583.88 | 22,492.39 | 16,510.93 | 4.97 | 980.17 |
+| West | 10,342.88 | 12,524.50 | 5,377.73 | 36,346.99 | 20,416.73 | 6.02 | 914.10 |
+| Both | 13,678.96 | 11,477.02 | 4,595.86 | 35,614.97 | 15,614.34 | 4.46 | 672.95 |
+
+The benchmark measures command and reply bytes directly on the local pipes.
+It replays the same rows on one uninterrupted pipe for comparison. Each new
+connection adds exactly one full observation of the count request and city
+row, including framing. The reconnect and successor each incur that cost.
+All columns below are bytes. Replies cover all three real connections.
+
+| Counted voters | Uninterrupted commands | Source | Reconnect | Successor | All commands | All replies |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| East | 47,515 | 27,471 | 24,910 | 44,954 | 97,335 | 42,160 |
+| West | 54,608 | 29,834 | 27,274 | 52,048 | 109,156 | 44,524 |
+| Both | 54,647 | 29,873 | 27,300 | 52,074 | 109,247 | 44,537 |
+
+After the tally, a separate pass copies the signed pairs from all eight
+command prefixes and compares each copy with the corresponding saved winner.
+The copy and comparison timers each cover 1,000 passes. The pipe replay and
+the independent Lean stream check each run once. The latter checks both
+signed rows against the statements derived from the close. These are
+isolated measurements. They do not estimate time saved in the live count.
+
+| Counted voters | Pair bytes per pass | Copy, ms | Compare, ms | Uninterrupted pipe, ms | Lean stream, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| East | 172,176 | 30.33 | 10.82 | 13.33 | 523.64 |
+| West | 176,900 | 30.63 | 10.01 | 5.71 | 949.59 |
+| Both | 176,978 | 24.71 | 9.32 | 4.24 | 600.34 |
+
+The byte comparison covers local signer traffic. It excludes database
+traffic and key provisioning. These short runs do not measure remote
+network latency or predict the cost of transferring a long prefix.
+
 ## Mapping named choices
 
 Run `make signed-ballot-test drivers=BenchmarkChoiceNames` for the native

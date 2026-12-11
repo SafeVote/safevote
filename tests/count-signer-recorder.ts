@@ -61,6 +61,7 @@ export async function prepareSignerRecorder(
   primary: Primary,
   mode: Mode,
   contests?: number | "districts",
+  turnout: "east" | "west" | "both" = "both",
 ): Promise<RecorderFixture> {
   const path = join(dir, "count-key");
   const publicKey = provisionTestCountKey(path);
@@ -95,15 +96,17 @@ export async function prepareSignerRecorder(
         );
         ballots.push({ position, revision, tracker });
       }
-      await cast(submissions.original);
-      await store.reissue(
-        authority.snapshot().head,
-        submissions.amendment,
-        submissions.credential,
-        witness,
-      );
-      await cast(submissions.east);
-      await cast(submissions.replacement);
+      if (turnout !== "east") {
+        await cast(submissions.original);
+        await store.reissue(
+          authority.snapshot().head,
+          submissions.amendment,
+          submissions.credential,
+          witness,
+        );
+      }
+      if (turnout !== "west") await cast(submissions.east);
+      if (turnout !== "east") await cast(submissions.replacement);
     }
     const head = authority.snapshot().head;
     if (create) await store.freeze(head);
