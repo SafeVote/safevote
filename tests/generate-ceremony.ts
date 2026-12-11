@@ -1,6 +1,7 @@
 // node tests/generate-ceremony.ts > tests/fixtures/ceremony-three.txt
 // node tests/generate-ceremony.ts --four > tests/fixtures/ceremony-four.txt
 // node tests/generate-ceremony.ts --five > tests/fixtures/ceremony-five.txt
+// node tests/generate-ceremony.ts --readiness  # ephemeral input to ReadinessRow.lean
 // Keep the public test definition's other authorities. Generate fresh guardian
 // signing keys in memory. Review with the corresponding compiled ceremony test.
 import assert from "node:assert/strict";
@@ -30,7 +31,11 @@ const key = (record: boolean) => ({
 const args = process.argv.slice(2);
 const four = args.length === 1 && args[0] === "--four";
 const five = args.length === 1 && args[0] === "--five";
-assert(args.length === 0 || four || five, "expected --four, --five or no flag");
+const readiness = args.length === 1 && args[0] === "--readiness";
+assert(
+  args.length === 0 || four || five || readiness,
+  "expected --four, --five, --readiness or no flag",
+);
 const quadratic = four || five;
 const names = ["east", "west", "north"];
 if (quadratic) names.push("south");
@@ -140,11 +145,30 @@ for (const field of [
   ceremony,
   ...rows.map((r) => r.entry),
   ...rows.map((r) => r.body),
-  wrong.entry,
-  wrong.body,
+  ...(readiness ? [] : [wrong.entry, wrong.body]),
   ...(short ? [short.entry, short.body] : []),
   ...(alternate ? [alternate.entry, alternate.body] : []),
   ...(otherSigner ? [otherSigner.entry, otherSigner.body] : []),
   ...(missingResponse ? [missingResponse.entry, missingResponse.body] : []),
 ])
   console.log(Buffer.from(field).toString("base64"));
+
+if (readiness) {
+  const { readinessVectors } = await import("./readiness-vectors.ts");
+  const rollHead = Buffer.alloc(32, 7);
+  const shareKeys = guardians.map(({ i }) => point(polynomial(i)));
+  const code = digest(
+    "keys",
+    digest("roll", hd, rollHead),
+    ceremony,
+    point(polynomial(0n)),
+    shareKeys,
+  );
+  const vectors = readinessVectors(
+    code,
+    guardians.map(({ row }) => row),
+    polynomial,
+  );
+  for (const field of [rollHead, code, ...vectors])
+    console.log(Buffer.from(field).toString("base64"));
+}

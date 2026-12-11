@@ -83,6 +83,10 @@ including three signed alternatives. To refresh the fixtures, put the reviewed f
 `tests/fixtures/` and run `make signed-ballot-test`. The tests read those
 paths directly.
 
+### Readiness
+
+[Independent arithmetic vectors](../../tests/Readiness.lean) check the integer base, challenge, responses and factor. The [signed replay](../../tests/ReadinessRow.lean) generates fresh statements from the same keys as a two-of-three ceremony. Guardians 3 and 1 together meet the threshold. A single valid guardian falls short. A repeated guardian, wrong signer, substituted factor or proof made for a different base fails. Run `make signed-ballot-test drivers="Readiness ReadinessRow"`.
+
 ### Zero reports
 
 The [signed report tests](../../tests/ZeroReport.lean) generate a fresh two-member canvass and sign roots over existing log prefixes. They cover an empty log, the seven entries before the first ballot, a report published later, and a signed prefix with a ballot in the middle. The last case must fail with `report.zero`. The tests also change the root, size, signer set, public fields and entry position.

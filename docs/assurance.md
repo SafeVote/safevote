@@ -1001,6 +1001,16 @@ exercise two accounts at the admission stage with synthetic changes.
 
 The audit still holds the signed snapshot in memory. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. Streaming the authenticated log remains open.
 
+### Guardian readiness
+
+Each guardian can demonstrate that it still holds its share before voting begins. The [integer base](../SafeVote/Format2/ReadyBase.lean) comes from the election code. Lean hashes seventeen blocks for each counter, raises the expanded integer to the group cofactor and checks membership. It tries counters 0 through 15, advancing only for the identity. A zero result is outside the group and fails. The verifier refuses if it exhausts the counter budget.
+
+The [equation checker](../SafeVote/Format2/Readiness.lean) reconstructs both commitments and recomputes the challenge from the election code, index, share key, base, factor and commitments. The [signed row](../SafeVote/Format2/ReadinessRow.lean) binds the proof to the roster member at that same index. A zero share has an identity key and factor. The base must still be nonidentity.
+
+The [quorum checker](../SafeVote/Format2/ReadinessQuorum.lean) replays the signed ceremony against a pinned definition and checks the election code using the supplied roll head. It verifies every supplied statement, including those after the threshold, and rejects repeated guardians. The quorum theorem counts distinct members of the declared roster. A valid set below threshold returns a negative quorum decision. A successful check says nothing about who will still be available when voting closes.
+
+[Lean proves](../SafeVote/Format2/ReadinessSound.lean) that honest responses pass the equation check for a valid base and matching share key. Given a second canonical response with a different challenge and the same reconstructed commitments, the extraction theorem gives a common exponent. It cannot extract a share from a single published statement. These results assume the group laws and do not establish the hardness of computing discrete logarithms or the security of Fiat–Shamir.
+
 ### Signed zero reports
 
 Before voting opens, the canvass team can sign a statement that the log held no ballots through a given size. The [Lean checker](../SafeVote/Format2/ZeroReport.lean) checks the canvass threshold, ordered distinct row-key signatures, signed size and Merkle root. It reads every covered entry and rejects a ballot header even if its version or critical flag changes. The [log reader](../SafeVote/Format2/ZeroReportLog.lean) takes the report entry from its actual position. A report can cover an earlier prefix. Later ballots can appear before or after the report itself.
