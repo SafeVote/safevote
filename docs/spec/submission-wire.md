@@ -139,6 +139,10 @@ The [reader](../../SafeVote/Format2/SubmissionWire.lean) requires exact EOF and 
 
 `check-recording test PIN CODE` takes a framed SVA1 history, a framed SVB1 return, then the raw signed note through EOF (at most 1 MiB). Lean reconstructs the entire next SVA1, checks its witness quorum and root, and compares the signed text with the proposal. It preserves prior attachments. The two pins must be obtained independently as before.
 
+Lean verifies the original history once and validates the proposed ballot against it. When there have been no definition amendments or credential changes, it extends that account table and receipt list with the checked ballot. Earlier votes by the same voter are allowed. Lean still authenticates the extended timeline, including the new checkpoint and witness signatures. Reissuing a credential and recording after a change use full replay. No state carries over to the next call.
+
+[Recording.record_eq_full](../../SafeVote/Format2/Recording.lean) proves that the optimized call returns the same result as full replay, including refusal codes. The signer checks its own proposal independently.
+
 On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Witnessed.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
 
 ## Check an interrupted submission

@@ -32,6 +32,7 @@ export async function preparedRoll(
     execFileSync(process.execPath, ["tests/generate-views.ts", "--guarded-scale", String(count)], {
       input: Buffer.concat([intake.publicKey, witness.publicKey, voting, canvass]),
       encoding: "utf8",
+      stdio: "pipe", // Keep generator diagnostics and fixture bytes out of measurement logs.
       maxBuffer: 2 * 1024 * 1024,
     }),
   );

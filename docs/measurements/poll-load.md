@@ -481,12 +481,42 @@ the first winner. The host was also running other builds.
 | Of which, final recording check | 598.15 | 558.48 |
 | Verified note through acknowledgment | 3.97 | 9.99 |
 
-The [recording check](../../SafeVote/Format2/Recording.lean) replays the
+At this baseline the [recording check](../../SafeVote/Format2/Recording.lean) replayed the
 original and extended histories. It accounted for 48% of the first interval
 on both stores. Keep the signer’s independent check when investigating
 repeated work inside the final replay. Repeat under Linux limits before
 drawing conclusions about service capacity. The native verifier SHA-256
 was `14dd481a6e8ebafc67e05761ec77623f6a0bd35c80df58058d42c41ca26a0036`.
+
+### Reusing the verified account scan
+
+A ballot confirmation starts by checking the history and the proposed vote.
+When the election definition and credentials have stayed fixed, Lean can
+[extend the checked account table](../../SafeVote/Format2/AdmissionAppend.lean)
+while it verifies the new signed timeline. The signer still makes an
+independent check.
+
+On 11 December 2026, we ran the same signed requests through two native
+builds on an Apple M5 Max with Node 24.24.0. All 40 responses matched
+byte for byte, including the returned histories. Times are medians in
+milliseconds for one successful `check-recording` call.
+
+| Ballots including this one | Full replay | Reuse | Reduction |
+| ---: | ---: | ---: | ---: |
+| 1 | 430.44 | 394.46 | 8.4% |
+| 2 | 490.54 | 426.06 | 13.1% |
+| 4 | 619.89 | 495.29 | 20.1% |
+| 8 | 865.67 | 617.53 | 28.7% |
+
+After `make poll-cli`, run
+[`node tests/measure-recording.ts BEFORE AFTER`](../../tests/measure-recording.ts)
+with paths to both executables. The driver prepares an eight-voter roll,
+warms each build once per history size and alternates execution order over
+four measured pairs. Each sample includes process startup and standard
+input and output. Setup, proposal generation and signing happen outside
+the timer. The [samples and executable digests](recording-paired.json)
+describe this local comparison. Service capacity needs a separate run
+with competing requests and a database.
 
 ### 24 arrivals under Linux poll limits
 

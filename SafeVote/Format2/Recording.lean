@@ -1,13 +1,15 @@
-import SafeVote.Format2.Submission
+import SafeVote.Format2.AdmissionAppend
+import SafeVote.Format2.TimelineAppend
 import SafeVote.Format2.ClockCommand
 
 /-! # One witnessed append in a synthetic election
 
 Start with the exact SVA1 history and an SVB1 submission. Preserve the old
 attachments and append only the submitted entry and its ballot. Re-read the
-new packet, require equality with that extension and replay it independently
-under both original pins. The caller supplies the signed note, never a new
-trust policy. This offline operation neither stores nor publishes a record. -/
+new packet and require equality with that extension. Verify the new signed
+timeline under both original pins. For a plain ballot append, the prior
+scan and validated candidate give the exact result of a full replay. The caller
+supplies the signed note, never a new trust policy. This offline operation neither stores nor publishes a record. -/
 namespace SafeVote.Format2.Recording
 open Profile
 open Lean (Json toJson)
@@ -23,12 +25,7 @@ private def parse : Reader (Bytes × Bytes × Bytes) := do
   unless s.input.size - s.pos ≤ Log.maxNoteBytes do throw "limits.exceeded"
   return (history, ballot, s.input.extract s.pos s.input.size)
 
-def extend (x : AdmissionWire.Input) (s : SubmissionWire.Input) (note : Bytes) :
-    AdmissionWire.Input :=
-  { x with
-    rules := { x.rules with note, entries := x.rules.entries ++ [s.entry] }
-    rows := x.rows ++ [⟨s.entry, none⟩]
-    ballots := x.ballots ++ [s.body] }
+abbrev extend := AdmissionAppend.next
 
 private def put (out field : Bytes) : Bytes := out ++ fixed 4 field.size ++ field
 
@@ -125,7 +122,7 @@ theorem Recorded.appended {v : AdmissionReport.Checked .test pin code x false}
   have next := DefinitionTimeline.verifyRows_pins r.replay.replayed
   constructor
   · rw [← next.length, ← prior.length]
-    simp [extend]
+    simp [extend, AdmissionAppend.next]
   · rw [← next.root, next.entries, ← s.canonical]
     rfl
 
@@ -146,18 +143,34 @@ theorem Recorded.prefix {v : AdmissionReport.Checked .test pin code x false}
   rw [size, ← s.canonical]
   have root := prior.root
   rw [prior.entries] at root
-  simp [extend, root]
+  simp [extend, AdmissionAppend.next, root]
+
+/-- A replay strategy can return only the exact result of the ordinary
+    checked verifier, including the refusal code. Delay the work until
+    after the extended packet has round-tripped. -/
+abbrev Replay (pin code : Digest) (y : AdmissionWire.Input) :=
+  Unit → { result : Check (AdmissionReport.Checked .test pin code y false) //
+    result = AdmissionReport.verify .test pin code y false }
+
+private def complete (pin code : Digest) (y : AdmissionWire.Input) : Replay pin code y :=
+  fun _ => ⟨AdmissionReport.verify .test pin code y false, rfl⟩
+
+private def certified {α : Type} (op : Check α) : Check { v // op = .ok v } :=
+  match op with
+  | .error e => .error e
+  | .ok value => .ok ⟨value, rfl⟩
 
 def confirm (v : AdmissionReport.Checked .test pin code x false)
     (entry : Bytes) (next : AdmissionWire.Input)
-    (extension : next.rules.entries = x.rules.entries ++ [entry]) :
+    (extension : next.rules.entries = x.rules.entries ++ [entry])
+    (run : Replay pin code next := complete pin code next) :
     Check (Witnessed v entry next) := do
   let history := encode next
   match parsed : AdmissionWire.read history with
   | .error e => throw e
   | .ok recovered =>
     if eq : recovered = next then
-      match verified : AdmissionReport.verify .test pin code next with
+      match verified : (run ()).val with
       | .error e => throw e
       | .ok replay =>
         let old := v.timeline.checkpoint.checkpoint
@@ -165,7 +178,8 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
           match read : Log.readNote next.rules.note, proposed : Submission.proposalFor x entry old with
           | some signed, .ok text =>
             if exactText : text = signed.text then
-              return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay, verified, signed, read,
+              return ⟨extension, history, parsed.trans (congrArg Except.ok eq), replay,
+                (run ()).property.symm.trans verified, signed, read,
                 proposed.trans (congrArg Except.ok exactText), origin⟩
             else throw "log.checkpoint"
           | _, _ => throw "log.checkpoint"
@@ -173,9 +187,44 @@ def confirm (v : AdmissionReport.Checked .test pin code x false)
     else throw "invalid-wire"
 
 def record (v : AdmissionReport.Checked .test pin code x false)
-    (s : SubmissionWire.Input) (note : Bytes) : Check (Recorded v s note) := do
-  let candidate ← Submission.validate v s
-  return ⟨← confirm v s.entry (extend x s note) rfl, candidate⟩
+    (s : SubmissionWire.Input) (note : Bytes)
+    (strategy : ∀ c : Submission.Candidate v s, Submission.validate v s = .ok c →
+      Replay pin code (extend x s note) := fun _ _ => complete pin code (extend x s note)) :
+    Check (Recorded v s note) := do
+  let candidate ← certified (Submission.validate v s)
+  return ⟨← confirm v s.entry (extend x s note) rfl (strategy candidate.val candidate.property),
+    candidate.val⟩
+
+/-- Verify the next signed timeline independently. Reuse is confined to
+    the verified prefix and candidate of this one request. -/
+def afterBallot (v : AdmissionReport.Checked .test pin code x false)
+    (s : SubmissionWire.Input) (note : Bytes)
+    (prior : AdmissionReport.verify .test pin code x false = .ok v)
+    (c : Submission.Candidate v s) (accepted : Submission.validate v s = .ok c) :
+    Replay pin code (extend x s note) := fun _ =>
+  let y := extend x s note
+  if fixed : x.rules.changes = [] then
+    if unchanged : v.changes.isEmpty then
+      match checked : DefinitionTimeline.verifyRows .test pin code y.rules y.rows false with
+      | .error _ => complete pin code y ()
+      | .ok later =>
+        have stable := DefinitionTimeline.same_rules v s c note fixed checked
+        match AdmissionAppend.reuse v s c note later prior accepted
+            (List.isEmpty_iff.mp unchanged) checked stable.1 stable.2.1 stable.2.2 with
+        | some replay => ⟨.ok replay.val, replay.property.symm⟩
+        | none => complete pin code y ()
+    else complete pin code y ()
+  else complete pin code y ()
+
+theorem record_eq_full (v : AdmissionReport.Checked .test pin code x false)
+    (s : SubmissionWire.Input) (note : Bytes)
+    (prior : AdmissionReport.verify .test pin code x false = .ok v) :
+    record v s note (afterBallot v s note prior) = record v s note := by
+  have same : afterBallot v s note prior =
+      fun _ _ => complete pin code (extend x s note) := by
+    funext c ok u
+    exact Subtype.ext (afterBallot v s note prior c ok u).property
+  rw [same]
 
 def check (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
@@ -189,8 +238,9 @@ def check (mode : UInt32) (definition election input : Bytes) : Check String := 
   -- SVB1 marker and replace the previous note before allocating the packet.
   require (prefixBytes.size - x.rules.note.size + note.size + (ballotBytes.size - 4) ≤
     DefinitionWire.maxBytes) "limits.exceeded"
-  let v ← AdmissionReport.verify .test pin code x
-  let r ← record v ballot note
+  let checked ← certified (AdmissionReport.verify .test pin code x)
+  let v := checked.val
+  let r ← record v ballot note (afterBallot v ballot note checked.property)
   let some history := String.fromUTF8? (Log.base64 r.history) | throw "invalid-wire"
   let hex := Hash.Sha256.Hex.encode
   return (Json.mkObj [("check", toJson "recorded"),

@@ -4,12 +4,15 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { signWithCheckpointPorts } from "../remote/format2/checkpoint.ts";
+import { checkRecording, propose, verifyHead } from "../remote/format2/recording.ts";
 import { decode } from "./reference/cbor.ts";
-import { readNote, treeHash } from "./reference/log.ts";
+import { printNote, readCheckpoint, readNote, treeHash } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { item, parse } from "./helpers.ts";
+import { preparedRoll } from "./measure-poll-roll.ts";
 
 const fields = definitionLines("tests/fixtures/amended-audit.txt");
 const { view, prefixes, valid, pin, election } = amendedFixture(fields);
@@ -152,6 +155,63 @@ run(packet(evidence, submission, Buffer.alloc(0)), "invalid-wire");
 run(packet(evidence, Buffer.concat([submission, Buffer.of(0)]), note), "invalid-wire");
 run(Buffer.concat([request, Buffer.of(0)]), "log.checkpoint");
 run(packet(evidence, submission, Buffer.alloc((1 << 20) + 1)), "limits.exceeded");
+
+// Both fixed steps above have definition amendments. Exercise the plain
+// ballot append with a real prior ballot and two independently signed notes.
+async function unchangedRoll() {
+  const { pins, history, ballots, checkpointKeys: keys } = await preparedRoll(2);
+  const parameters = ["test", pins.definition, pins.election];
+  async function witnessed(prefix: Buffer, index: number) {
+    const { submission: ballot } = item(ballots, index);
+    const { checkpoint } = await propose(pins, prefix, ballot);
+    const signedAt = keys.now();
+    const signed = await signWithCheckpointPorts({
+      mode: "test",
+      origin: keys.origin,
+      text: checkpoint,
+      intake: { signer: keys.intake, signedAt },
+      witnesses: [{ signer: keys.witness, name: keys.name, signedAt }],
+    });
+    return { ballot, signed: Buffer.from(signed) };
+  }
+  const first = await witnessed(history, 0);
+  const before = await checkRecording(pins, history, first.ballot, first.signed);
+  const { ballot, signed } = await witnessed(before.history, 1);
+  const { text, lines } = readNote(signed);
+  const next = readCheckpoint(text);
+  assert.equal(next.size, 9);
+  const recorded = await checkRecording(pins, before.history, ballot, signed);
+  const head = { size: 9, root: Buffer.from(next.root).toString("hex") };
+  assert.deepEqual(await verifyHead(pins, recorded.history), head);
+  const check = (candidate: Buffer, reason: string) =>
+    run(packet(before.history, ballot, candidate), reason, parameters);
+  check(first.signed, "log.root");
+  check(damageWitness(signed), "log.signature");
+  check(Buffer.from(printNote({ text, lines: lines.slice(0, 1) })), "log.cosignature");
+  // Both subtree signatures cover the same size and root even with an
+  // extra checkpoint line. Recording also requires the exact proposed text.
+  const extended = Buffer.from(
+    printNote({ text: Buffer.concat([text, Buffer.from("extra\n")]), lines }),
+  );
+  const full = recorded.history;
+  const at = full.indexOf(frame(signed));
+  assert(at >= 20);
+  const alternate = Buffer.concat([
+    full.subarray(0, at),
+    frame(extended),
+    full.subarray(at + 4 + signed.length),
+  ]);
+  // The enclosing SVD1 frame follows the four-word SVA1 header.
+  alternate.writeUInt32BE(full.readUInt32BE(16) + extended.length - signed.length, 16);
+  assert.deepEqual(await verifyHead(pins, alternate), head);
+  check(extended, "log.checkpoint");
+  // Prior ballot bodies must still be replayed before checking the new note.
+  const damaged = Buffer.from(before.history);
+  damaged[damaged.length - 1] = damaged.readUInt8(damaged.length - 1) ^ 1;
+  run(packet(damaged, ballot, damageWitness(signed)), "ballot.part", parameters);
+}
+await unchangedRoll();
+
 console.log(
-  "Checked two exact recorded histories, alternate checkpoints, altered submissions and framing.",
+  "Checked plain and amended recordings, alternate checkpoints, altered submissions and framing.",
 );

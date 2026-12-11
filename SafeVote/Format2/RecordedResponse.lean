@@ -110,8 +110,9 @@ theorem check_readback {pin code : Digest} {prefixBytes submission note : Bytes}
   obtain ⟨s, read, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨prior, initial, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨before, verified, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨⟨before, verified⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨r, recorded, ok⟩ := Profile.Checked.bind_ok.mp ok
+  rw [record_eq_full] at recorded
   split at ok <;> try contradiction
   exact ⟨s, prior, before, r, _, read, initial, verified, recorded, by assumption, (Except.ok.inj ok).symm⟩
 
