@@ -113,6 +113,7 @@ import SafeVote.Format2.Decision
 import SafeVote.Format2.Close
 import SafeVote.Format2.CountPath
 import SafeVote.Format2.ZeroReportLog
+import SafeVote.Format2.CheckReport
 import SafeVote.Format2.ZeroReportSound
 import SafeVote.Format2.ReadinessSound
 import SafeVote.Format2.ReadinessQuorum
