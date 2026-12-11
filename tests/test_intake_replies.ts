@@ -16,10 +16,13 @@ const history = item(fields, 3);
 const executable = ".lake/build/bin/safevote";
 type Kind = "received" | "refusal";
 const limits = { depth: 16, size: 1 << 20 };
+function lengthPrefix(length: number): Buffer {
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32BE(length);
+  return prefix;
+}
 function frame(bytes: Buffer): Buffer {
-  const size = Buffer.alloc(4);
-  size.writeUInt32BE(bytes.length);
-  return Buffer.concat([size, bytes]);
+  return Buffer.concat([lengthPrefix(bytes.length), bytes]);
 }
 function altered(bytes: Buffer): Buffer {
   const copy = Buffer.from(bytes);
@@ -62,7 +65,7 @@ function check(
   const output = r.stdout.toString().trimEnd();
   if (typeof expected === "string") {
     assert.equal(r.status, 1, output);
-    assert.equal(output, "refuse " + expected);
+    assert.deepEqual(r.stdout, Buffer.from("refuse " + expected + "\n"));
   } else {
     assert.equal(r.status, 0, output);
     assert.deepEqual(JSON.parse(output) as unknown, expected);
@@ -136,7 +139,16 @@ check("refusal", edit(refusal, 3, ["a", "b"]), "encoding.shape");
 check("received", received, "invalid-wire", {
   input: Buffer.concat([frame(history), frame(received), Buffer.of(0)]),
 });
-check("refusal", Buffer.alloc((1 << 20) + 1), "row.oversize");
+// An allowed length needs a body. One byte over the limit must be refused
+// from the length prefix alone, before the verifier attempts to read a body.
+for (const [length, reason] of [
+  [1 << 20, "invalid-wire"],
+  [(1 << 20) + 1, "row.oversize"],
+] as const) {
+  check("refusal", refusal, reason, {
+    input: Buffer.concat([frame(history), lengthPrefix(length)]),
+  });
+}
 
 const chapter = readFileSync("docs/spec/12-verification.md", "utf8");
 const table = chapter.slice(
