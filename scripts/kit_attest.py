@@ -134,8 +134,8 @@ def _verified(kit, digest, authority):
                                    identity=authority.identity, policy=policy)
 
 
-def compare(kit: Path, digest: str, first: Authority, second: Authority) -> str:
-    """Check both signatures and return the agreed manifest's lowercase SHA-256."""
+def signed_pair(kit: Path, digest: str, first: Authority, second: Authority):
+    """Verify both signatures. The caller must validate the agreed manifest against the kit."""
     if first.identity == second.identity or first.allowed_signers.samefile(second.allowed_signers):
         raise ValueError("use distinct builder identities and separate allowed-signers files")
     left, key = _verified(kit, digest, first)
@@ -144,8 +144,14 @@ def compare(kit: Path, digest: str, first: Authority, second: Authority) -> str:
         raise ValueError("the two builders signed with the same key")
     if left != right:
         raise ValueError("build manifests differ")
-    _validate(kit, digest, left)
-    return hashlib.sha256(left).hexdigest()
+    return left, (key, other)
+
+
+def compare(kit: Path, digest: str, first: Authority, second: Authority) -> str:
+    """Check both signatures and return the agreed manifest's lowercase SHA-256."""
+    manifest, _ = signed_pair(kit, digest, first, second)
+    _validate(kit, digest, manifest)
+    return hashlib.sha256(manifest).hexdigest()
 
 
 def main(argv):

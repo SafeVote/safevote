@@ -15,6 +15,7 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "kit_change.py"
 sys.path.insert(0, str(SCRIPT.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_attest
 import kit_inventory
 import kit_source
 from test_kit_manifest import encode, fixture
@@ -257,7 +258,8 @@ class ChangeTests(unittest.TestCase):
             params.update(installed=self.installed, operator_key=self.operator)
         if action == "issue-challenge":
             del params["challenge"]
-        if action in ("issue-challenge", "retire-challenge", "recover-observation", "check-activation"):
+        if action in ("issue-challenge", "retire-challenge", "recover-observation",
+                      "check-activation", "check-release"):
             del params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
@@ -435,7 +437,75 @@ class ChangeTests(unittest.TestCase):
             self.observe(**accept, error="already recorded")
             self.assertEqual(accepted.read_bytes(), damaged)
 
-    def rehearse_activation(self):
+    def build_evidence(self, side, *, key=None, manifest=None, digest=None, source=None):
+        # Signed messages supplied by disposable builder roles. Real builds
+        # and build-tree validation are covered by test_kit_attest.
+        identity = side + "@example.org"
+        if key is None:
+            key = self.root / side
+            if not key.exists():
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key],
+                               env={"PATH": os.environ["PATH"]}, check=True)
+        policy = self.root / (side + ".allowed")
+        policy.write_text(identity + " " + key.with_suffix(".pub").read_text())
+        attestation = self.root / (side + ".json")
+        if source is not None:
+            kit_attest.attest(self.kit, source / "build/manifest.json",
+                              self.inputs["inventory_sha256"], identity, key, attestation)
+            key.unlink()
+        else:
+            statement = kit_attest._statement(digest or self.inputs["inventory_sha256"], identity,
+                                              manifest or self.manifest.read_bytes())
+            signature = kit_attest._ssh("sign", canonical(statement), "-f", key).decode("ascii")
+            attestation.write_bytes(canonical(dict(statement, signature=signature)))
+        return {side + "_identity": identity, side + "_allowed_signers": policy,
+                side + "_attestation": attestation}
+
+    def test_release_requires_builders_of_the_accepted_installation(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        self.assertEqual(self.observe(action="accept-observation", challenge_store=store), digest)
+        check = dict(action="check-release", challenge_store=store, installed=self.installed,
+                     accepted_sha256=digest, **self.build_evidence("first"), **self.build_evidence("second"))
+        report = json.loads(self.observe(**check))
+        self.assertEqual(report["format"], "safevote-release-check-v1")
+        self.assertEqual(report["inventory_sha256"], self.inputs["inventory_sha256"])
+        self.assertEqual(report["installation"], json.loads(self.inspect_installation()))
+        self.assertEqual(report["observation_sha256"], digest)
+        self.assertEqual([b["identity"] for b in report["builders"]],
+                         ["first@example.org", "second@example.org"])
+        self.assertEqual(len({b["key_sha256"] for b in report["builders"]}), 2)
+        self.observe(**dict(check, accepted_sha256="0" * 64), error="accepted observation digest mismatch")
+        self.observe(**dict(check, first_identity="alice"), error="distinct builder")
+        self.observe(**dict(check, first_allowed_signers=self.policy), error="separate builder policies")
+        self.observe(**dict(check, first_attestation=check["second_attestation"]),
+                     error="unexpected attestation")
+        self.observe(**{k: v for k, v in check.items() if k != "second_attestation"},
+                     error="--second-attestation")
+        self.build_evidence("first", digest="0" * 64)
+        self.observe(**check, error="unexpected attestation")
+        for key in ("alice", "bob", "carol"):
+            self.build_evidence("first", key=self.root / key)
+            self.observe(**check, error="another release role used the same key")
+        self.build_evidence("first", key=self.root / "second")
+        self.observe(**check, error="two builders signed with the same key")
+        changed = self.manifest.read_bytes() + b" "
+        self.build_evidence("first", manifest=changed)
+        self.observe(**check, error="build manifests differ")
+        self.build_evidence("second", manifest=changed)
+        self.observe(**check, error="builders signed a different release manifest")
+        self.build_evidence("first")
+        self.build_evidence("second")
+        (self.installed / ".lake/build/bin/safevote").write_bytes(b"drift")
+        self.observe(**check, error="installed artifact SHA-256 mismatch")
+
+    def rehearse_release(self):
+        self.rehearse_activation(second=Path(os.environ["REHEARSAL_SECOND_SOURCE"]))
+
+    def rehearse_activation(self, second=None):
         # Explicitly selected after the offline rebuild. The ordinary kit suite
         # needs no retained kit or compiler. Keep the test tag in a local clone.
         self.addCleanup(os.umask, os.umask(0o077))
@@ -475,6 +545,16 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(report["installation"]["manifest_sha256"], self.inputs["manifest_sha256"])
         count = sum(map(len, files.values()))
         self.assertEqual(report["installation"]["files"], count)
+
+        if second is not None:
+            self.assertFalse(built.samefile(second))
+            check.update(action="check-release", **self.build_evidence("first", source=built),
+                         **self.build_evidence("second", source=second))
+            release = json.loads(self.observe(**check))
+            self.assertEqual(release["format"], "safevote-release-check-v1")
+            self.assertEqual(release["installation"], report["installation"])
+            self.assertEqual(len(release["builders"]), 2)
+            print("Both builder attestations matched the reviewed installation.")
 
         # Change a copy only. A valid, already accepted observation must not
         # authorize a different page, even when its path and owner still match.

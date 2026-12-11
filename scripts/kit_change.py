@@ -13,7 +13,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_approval import _external
-from kit_attest import _ssh, _validate as validate_release, signature_key
+from kit_attest import Authority, signed_pair, _ssh, _validate as validate_release, signature_key
 import kit_manifest
 
 MAX_DETAILS = 64 * 1024
@@ -21,9 +21,10 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
 OBSERVATION = "safevote-installation-observation-v1"
-SAVED_REPLY = ("recover-observation", "check-activation")
+PREFLIGHT = ("check-activation", "check-release")
+SAVED_REPLY = ("recover-observation", *PREFLIGHT)
 EXAMINER = ("issue-challenge", "retire-challenge", "accept-observation", *SAVED_REPLY)
-INSPECT = ("verify-installed", "attest-installed", "check-activation")
+INSPECT = ("verify-installed", "attest-installed", *PREFLIGHT)
 
 
 def _canonical(value):
@@ -304,6 +305,32 @@ def _recover(target):
     return data
 
 
+def _builders(args, root, baseline, other_keys):
+    """Bind the agreed build to the exact manifest already checked by _review_statement."""
+    identities = {args.authority_identity, args.reviewer_identity, args.operator_identity}
+    policies = [args.authority_allowed_signers, args.reviewer_allowed_signers,
+                args.operator_allowed_signers]
+    builders = []
+    for side in ("first", "second"):
+        identity = getattr(args, side + "_identity")
+        policy = _review_file(root, args.kit, getattr(args, side + "_allowed_signers"))
+        evidence = _review_file(root, args.kit, getattr(args, side + "_attestation"))
+        if identity in identities:
+            raise ValueError("expected distinct builder and installation identities")
+        if policy.stat().st_nlink != 1 or any(policy.samefile(p) for p in policies):
+            raise ValueError("use separate builder policies")
+        identities.add(identity)
+        policies.append(policy)
+        builders.append(Authority(identity, policy, evidence))
+    manifest, keys = signed_pair(args.kit, baseline["inventory_sha256"], *builders)
+    if hashlib.sha256(manifest).hexdigest() != baseline["manifest_sha256"]:
+        raise ValueError("builders signed a different release manifest")
+    if any(key in other_keys for key in keys):
+        raise ValueError("a builder and another release role used the same key")
+    return [dict(identity=builder.identity, key_sha256=hashlib.sha256(key).hexdigest())
+            for builder, key in zip(builders, keys)]
+
+
 def _observation(args, root, report, statement, keys):
     """Reconstruct the signed observation entirely from independently checked inputs."""
     if args.command == "issue-challenge":
@@ -374,11 +401,16 @@ def _observation(args, root, report, statement, keys):
     elif args.command == "accept-observation":
         _retain(decision, record)
     digest = hashlib.sha256(record).hexdigest()
-    if args.command == "check-activation":
+    if args.command in PREFLIGHT:
         if args.accepted_sha256 != digest:
             raise ValueError("accepted observation digest mismatch")
-        sys.stdout.buffer.write(_canonical(dict(format="safevote-activation-check-v1", site=args.site,
-                                                observation_sha256=digest, installation=report)))
+        result = dict(format="safevote-activation-check-v1", site=args.site,
+                      observation_sha256=digest, installation=report)
+        if args.command == "check-release":
+            baseline = statement["baseline"]
+            result.update(format="safevote-release-check-v1", inventory_sha256=baseline["inventory_sha256"],
+                          builders=_builders(args, root, baseline, (*keys, signer)))
+        sys.stdout.buffer.write(_canonical(result))
     else:
         print(digest)
 
@@ -417,7 +449,12 @@ def main():
             if name in ("verify-installed", *observations):
                 cmd.add_argument("--owner-uid", type=_owner_uid, required=True,
                                  help="expected POSIX owner UID from the installation policy")
-            if name == "check-activation":
+            if name == "check-release":
+                for side in ("first", "second"):
+                    cmd.add_argument(f"--{side}-identity", required=True)
+                    cmd.add_argument(f"--{side}-allowed-signers", type=Path, required=True)
+                    cmd.add_argument(f"--{side}-attestation", type=Path, required=True)
+            if name in PREFLIGHT:
                 cmd.add_argument("--accepted-sha256", required=True,
                                  help="independently retained SHA-256 from the examiner's acceptance")
             if name in observations:

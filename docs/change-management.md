@@ -229,6 +229,23 @@ This repeats both review checks and the installed-file and configuration checks.
 
 Retain the `safevote-activation-check-v1` JSON report with the decision. It contains the site, accepted observation digest and current installation report. Keep the checked files and settings unchanged until activation. The report is unsigned and the check is repeatable. It does not start the service, establish that this is the latest decision, lift a freeze or authorize resumption.
 
+## Match the installation to both builders
+
+Use `check-release` for the final evidence review. It repeats `check-activation` and verifies the [two signed build results](release-kit.md#compare-signed-results-from-two-builders) against the inventory and manifest in the reviewed proposal. This catches a pair of matching builds that belong to a different release.
+
+Use the shell function above and the examiner’s independently provisioned builder identities and allowed-signers files. Keep both builder policies and attestations outside the checkout and kit. Supply a different identity, policy file and plain Ed25519 signing key for each of the five roles.
+
+```sh
+check_installation_observation check-release --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE" --accepted-sha256 "$ACCEPTED_SHA256" --installed "$INSTALLED" \
+  --first-identity north@example.org --first-allowed-signers "$HOME/approvals/north" \
+  --first-attestation "$HOME/north.json" \
+  --second-identity south@example.org --second-allowed-signers "$HOME/approvals/south" \
+  --second-attestation "$HOME/south.json"
+```
+
+Keep the `safevote-release-check-v1` report with the signed evidence. It adds the inventory digest and both builder identities and key digests to the installation result. The report is unsigned. Recheck the original evidence before relying on it. The examiner still needs to establish who controlled the builders and keys, when the decisions were made and whether the election can open or resume.
+
 ## Proposed approval and release freeze
 
 1. **Assign responsibilities.** Protect the release branch and tags, require signed commits and name the author, independent reviewers and deploying operator. Keep those duties separate. Include specialists for changes to cryptography, proofs or election rules.
