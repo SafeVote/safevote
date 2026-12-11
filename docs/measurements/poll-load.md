@@ -704,6 +704,35 @@ check took 13.76 and 13.73 seconds respectively. These totals identify work
 inside the occupied slot. The time for all 24 voter checks cannot explain
 a pending-slot conflict.
 
+### Linux arrivals after reusing the verified account scan
+
+The [next Linux run at `3853c0fb`](https://github.com/SafeVote/safevote/actions/runs/48806665522/job/150058790469)
+used the optimized recording check. It preceded the later changes to
+credential reissue, the ceremony and the lock. The schedule and validator
+were unchanged. Both stores again finished 19 of 24 casts and head reads in
+96 seconds, one during drain and four on serial retry after pending
+conflicts. All 24 receipts verified on each store.
+
+The table compares the [previous run](#separating-wasm-startup-from-receipt-verification)
+with this one. All times are seconds. The first three rows sum time across
+the 20 initial winners **and** the four retries. Reserve through
+acknowledgment includes the two preceding checks. The receipt row sums
+verification in the driver, excluding Wasm startup.
+
+| Stage | [SQLite](poll-48806665522/sqlite.json) | [PostgreSQL](poll-48806665522/postgres.json) |
+| --- | ---: | ---: |
+| Recording confirmation | 35.977 → 28.888 | 36.320 → 29.019 |
+| Independent proposal check during reservation | 18.574 → 23.222 | 18.521 → 23.235 |
+| Reserve through acknowledgment | 68.400 → 61.101 | 64.833 → 61.872 |
+| Receipt verification | 90.354 → 101.116 | 91.050 → 100.984 |
+| Final replay | 1.237 → 1.569 | 1.242 → 1.574 |
+| End to end | 212.403 → 221.395 | 211.600 → 221.774 |
+
+Confirmation time fell by about 20% on both stores. The run took longer
+overall and needed the same number of retries. These were separate CI
+runs, with several source changes between them. To isolate the effect of
+one change, run both binaries on the same host with matched signed input.
+
 ### Reusing receipt evidence in the browser
 
 A voter who finds the exact signed ballot at the saved position can reuse
