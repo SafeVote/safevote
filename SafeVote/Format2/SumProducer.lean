@@ -20,14 +20,10 @@ structure Closed (pin code : Digest) where
 
 variable {pin code : Digest}
 
-/-- Use the existing SVT1 reader with an explicitly empty suffix. The
-    repeated note must be byte-identical, so there is only one signed view. -/
+/-- The producer supports the standard sum profile on a verified unamended close. -/
 def read (pin code : Digest) (input : Bytes) : Check (Closed pin code) := do
-  let (raw, base, suffix) ← TallyWire.read input
-  require (suffix.rows.isEmpty && suffix.note == base.snapshot.note) "tally.suffix"
-  let d ← Definition.read TallyReport.limits .test pin raw
-  let verified ← Lifecycle.verify d code base
-  return ⟨raw,base,d,verified⟩
+  let closed ← TallyWire.readClosed TallyReport.limits pin code input
+  return ⟨closed.raw,closed.base,closed.definition,closed.verified⟩
 
 structure Prepared (e : Closed pin code) (id : Token) where
   groups : List Group

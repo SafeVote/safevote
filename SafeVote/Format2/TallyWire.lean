@@ -48,4 +48,22 @@ def read (input : Bytes) : Check (Bytes × Lifecycle.Input × TallyLog.Input) :=
   require (input.size ≤ maxBytes) "limits.exceeded"
   return (← parse.run {input}).1
 
+/-- A verified unamended test election through its witnessed canvass close.
+    The caller chooses the supported definition profile and supplies both pins. -/
+structure Closed (caps : Definition.Caps) (pin code : Digest) where
+  raw : Bytes
+  base : Lifecycle.Input
+  definition : Definition.Checked caps .test pin raw
+  verified : Lifecycle.Checked definition code base
+
+/-- Replay the closed form of SVT1. At this boundary the suffix has zero
+    rows and repeats the canvass checkpoint note byte for byte. -/
+def readClosed (caps : Definition.Caps) (pin code : Digest) (input : Bytes) :
+    Check (Closed caps pin code) := do
+  let (raw,base,suffix) ← read input
+  require (suffix.rows.isEmpty && suffix.note == base.snapshot.note) "tally.suffix"
+  let definition ← Definition.read caps .test pin raw
+  let verified ← Lifecycle.verify definition code base
+  return ⟨raw,base,definition,verified⟩
+
 end SafeVote.Format2.TallyWire
