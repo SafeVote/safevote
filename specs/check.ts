@@ -93,6 +93,7 @@ const displacementSafety = [
   "separateBallot",
   "freezeStopsIntake",
   "freezeWaits",
+  "currentRecoveryWriter",
 ];
 const exchangeSafety = [
   "scheduledOnly",
@@ -818,6 +819,13 @@ const relations: Relation[] = [
     step: "stepEarlyFreeze",
     holds: without(displacementSafety, "freezeWaits"),
     reaches: ["frozePending"],
+    enumerate: ["displacementApproval"],
+  },
+  {
+    file: "displacement-approval",
+    step: "stepUnfenced",
+    holds: without(displacementSafety, "currentRecoveryWriter"),
+    reaches: ["retiredFinish", "retiredReturn"],
     enumerate: ["displacementApproval"],
   },
   {

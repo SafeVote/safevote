@@ -151,23 +151,45 @@ or authorize a different ballot on the strength of absence.
    disputed revision was 1, the next revision is 2. Changing a key never
    resets that number. The case approval cannot reserve or count a vote.
 
-The [Quint model](../../specs/displacement-approval.qnt) follows one disputed
-revision in scheduled and manual polls. It takes the evidence finding and
-the two decisions as inputs. [Nine rules](../../specs/README.md#proposed-approval-after-displacement)
-held across 3,188 reachable states. Weakening the rules exposed twelve
-outcomes, including a second use of one approval and a freeze overtaking
-an unfinished reservation.
-
 A manual poll needs a trusted clock to enforce approval expiry. That clock
 check belongs to the proposed approval process. Ordinary manual intake has
 no scheduled cutoff. If an amendment is pending, resolve it first and retry
-freeze at the updated head. The model treats freeze as one step and ends
-the fresh ballot path at reservation. A lookup after freeze reads a retained
-decision. It cannot call intake again.
+freeze at the updated head. A lookup after freeze reads a retained decision.
+It cannot call intake again.
 
-The checks assume an independent record survives a rollback. Transfer to a
-different writer after reservation remains open. This proposal has no live
-approval endpoint.
+### If the writer changes after reservation
+
+Before reservation, a change of writer requires fresh review. Once the
+recorder reserves the amendment, the approval is spent. Only the pending
+request can pass to a successor. The handoff grants no extra voting time.
+
+1. **Stop the outgoing writer.** Record the fence durably with the
+   independent authority. Until it confirms a successor, neither writer can
+   finish the amendment or return a case result. A restart preserves this
+   pause.
+2. **Reconcile the pending case.** Check the private journal’s record of
+   the approval’s use against the [independent reservation journal](../recovery.md#independent-reservation-journal)
+   and the recorder. Require the same case, election, reviewed head, position,
+   exact signed amendment and replacement credential. Even a backup with the
+   same root and clock can lack the reservation. If a copy is missing,
+   conflicts or shows an unused approval, stop.
+3. **Authorize one successor.** Preserve the original approval and its
+   writer generation. Record the successor separately against the same
+   pending reservation. Recheck current authority at completion and on
+   every subsequent lookup, including after restart. A delayed request
+   from the former writer must fail even if its bytes match. Once witnessed,
+   the only remaining case operation is to return the verified result.
+
+The [Quint model](../../specs/displacement-approval.qnt) covers one disputed
+revision and one writer change while the amendment is pending. It assumes
+authenticated participants, independently durable evidence and an effective
+fence. It takes the finding and both review decisions as inputs, treats
+freeze as one step and ends the fresh ballot path at reservation. It also
+combines completion and journal acknowledgment. A crash between those
+commits requires separate treatment. The
+[model checks](../../specs/README.md#proposed-approval-after-displacement)
+do not establish recovery if all copies roll back together. This proposal
+has no live approval or handoff endpoint.
 
 ### Deadline and failure cases
 
@@ -184,11 +206,13 @@ finish at 201. It voids earlier ballots. A fresh ballot first submitted at
 for appeal if time runs out.
 
 **Checks before enabling this route.** Race two uses of one approval,
-interrupt the reservation and restore an older decision journal. Verify
-that only the same amendment can finish. Replay the old ballot before and
-after reissue, advance the head during review, change the writer and exercise
-both sides of the deadline. Include a fork after a common ballot and an old
-credential restored while a delayed request is still possible.
+interrupt the reservation and restore an older decision journal. Restart
+between fencing and promotion. Check that only the successor can finish
+the same amendment and that the retired writer cannot retrieve its result.
+Replay the old ballot before and after reissue, advance the head during
+review and exercise both sides of the deadline. Include a fork after a
+common ballot and an old credential restored while a delayed request is
+still possible.
 
 **Decisions still open.** The election authority would have to designate
 independent reviewers and a dispute process, set proof and appeal standards,

@@ -132,12 +132,15 @@ The [approval model](displacement-approval.qnt) starts with intake open at 198 a
 | `separateBallot` | Reserve a fresh ballot only after the witnessed amendment and within the ballot’s own voting window. |
 | `freezeStopsIntake` | Freeze prevents both new reservations, even if the caller inspected an unexpired approval. |
 | `freezeWaits` | Freeze cannot overtake a pending amendment. |
+| `currentRecoveryWriter` | Only the current writer can finish the pending change or return a verified case result. |
 
 An amendment reserved in time can finish after approval expiry. If manual intake remains open, a new ballot can follow. In `manualDrainTest`, freeze refuses while the amendment is pending. Resolve the reservation separately, then retry freeze at the resulting head. The model represents freeze intent through acknowledgment as one transition.
 
 After freeze, `return` is a proposed read-only lookup of previously verified evidence in a private case journal. It cannot resubmit the amendment or call intake. The [guarded recorder](../remote/format2/custody-dispatch.ts) refuses even exact intake retries from freeze intent onward. Its separate [dashboard recovery check](../tests/test_custody_window.ts) requires a confirmed freeze to reconstruct a frozen poll.
 
-The model ends the ballot path at reservation. It assumes a surviving independent copy, omits writer transfer after reservation and provides no live approval endpoint.
+If the writer fails after reservation, [the proposed handoff](../docs/spec/interrupted-recovery.md#if-the-writer-changes-after-reservation) first revokes its authority. Until a successor is confirmed neither writer can recover the case. The successor needs the exact pending amendment, the matching head and a record that the approval was used. A backup with the right head and no pending request fails this check. The old writer stays fenced even if it receives a valid delayed reply.
+
+The model allows one handoff, assumes independently surviving evidence and combines completion and acknowledgment in one step. It ends the fresh ballot path at reservation. It leaves the gap between the primary commit and the independent acknowledgment open. The [PostgreSQL service](../deploy/postgres/transfer.ts) still refuses transfer of a guarded poll while voting is open. This approval process is a proposal.
 
 ### Proposed assignment recovery
 
@@ -544,7 +547,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 27 files define 269 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 27 files define 275 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -554,7 +557,7 @@ Random walks from a fixed seed. None violated an invariant.
 | --- | --- | --- | --- | --- |
 | `release` | `step` | 1000 | 40 | 6 |
 | `voterSigning` | `step` | 1000 | 40 | 8 |
-| `displacementApproval` | `step` | 1000 | 40 | 9 |
+| `displacementApproval` | `step` | 1000 | 40 | 10 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `guardianExchange` | `step` | 1000 | 30 | 6 |
@@ -593,14 +596,15 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `voterSigning` | `stepSplit` | 213 | All except `oneGrant` and `oneSignature` |
 | `voterSigning` | `stepRestore` | 247 | `spentFirst`, `cachedCopy`, `savedBeforeSend`, `exactRetry`, `receiptFirst` |
 | `voterSigning` | `stepSend` | 96 | All except `savedBeforeSend` |
-| `displacementApproval` | `step` | 3,188 | All 9 |
-| `displacementApproval` | `stepAbsence` | 5,120 | All except `displacementRequired` |
-| `displacementApproval` | `stepCached` | 15,764 | All except `reviewedContext` and `oneUse` |
-| `displacementApproval` | `stepSubstitute` | 6,728 | All except `exactAmendment` |
-| `displacementApproval` | `stepJournal` | 3,536 | All except `decisionRequired` |
-| `displacementApproval` | `stepTime` | 3,238 | All except `onTime` and `separateBallot` |
-| `displacementApproval` | `stepFrozen` | 3,662 | All except `freezeStopsIntake` |
-| `displacementApproval` | `stepEarlyFreeze` | 3,601 | All except `freezeWaits` |
+| `displacementApproval` | `step` | 5,209 | All 10 |
+| `displacementApproval` | `stepAbsence` | 8,393 | All except `displacementRequired` |
+| `displacementApproval` | `stepCached` | 19,851 | All except `reviewedContext` and `oneUse` |
+| `displacementApproval` | `stepSubstitute` | 12,081 | All except `exactAmendment` |
+| `displacementApproval` | `stepJournal` | 5,785 | All except `decisionRequired` |
+| `displacementApproval` | `stepTime` | 5,279 | All except `onTime` and `separateBallot` |
+| `displacementApproval` | `stepFrozen` | 5,956 | All except `freezeStopsIntake` |
+| `displacementApproval` | `stepEarlyFreeze` | 5,949 | All except `freezeWaits` |
+| `displacementApproval` | `stepUnfenced` | 6,745 | All except `currentRecoveryWriter` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
 | `management` | `step` | 1,460 | All 5 |
 | `guardianExchange` | `step` | 2,002 | All 6 |
@@ -705,6 +709,7 @@ These are searched for, and the check fails if one is not found.
 | The amendment and new ballot each need a timely reservation | `stepTime` of displacementApproval | `expiredReview` and `manualExpiryIgnored` reserve at approval expiry in scheduled and manual polls. `inheritedTime` lets a fresh ballot use the amendment’s earlier reservation time. |
 | Check manual freeze under the recording lock | `stepFrozen` of displacementApproval | `frozenApproval` reserves an inspected amendment after freeze. `frozenBallot` admits a fresh ballot after freeze. In both cases the approval has time left. |
 | Drain the pending amendment before freezing | `stepEarlyFreeze` of displacementApproval | `frozePending` freezes a manual poll with an unfinished amendment. |
+| Recheck the writer on every recovery | `stepUnfenced` of displacementApproval | In `retiredFinish` the old writer completes the successor’s pending change. In `retiredReturn` it returns a result after losing authority. |
 | Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
 | A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
@@ -794,7 +799,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 92 exhaustive checks and 94 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 93 exhaustive checks and 96 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 

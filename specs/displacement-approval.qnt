@@ -1,5 +1,6 @@
 // Proposal in docs/spec/interrupted-recovery.md, not an intake policy.
-// One case, one handle and two callers racing for the same approval.
+// One case, one handle, two callers racing for the same approval and
+// one possible handoff while the exact reservation is pending.
 // A binds the exact signed void-earlier amendment AND the new credential.
 // All other case fields are fixed. Evidence, signatures, consent, a ruling
 // and current copies are externally checked facts, never inferred here.
@@ -10,17 +11,21 @@ module displacementApproval {
   type State = {
     manual: bool, frozen: bool, finding: str, decision: str, expires: int, now: int, context: str,
     callers: int, reserved: str, witnessed: bool, fresh: bool, event: str,
-    // Ghost count of new reservations. A resume is never a new use.
-    uses: int,
+    // The approval names "old" throughout. An empty writer is a durable fence.
+    writer: str,
+    // Observations only. A resume is never a new use. No further handoff
+    // is modeled after the first successful recovery.
+    uses: int, recoveredBy: str,
   }
   var s: State
   action start(manual: bool): bool = s' = {
     manual: manual, frozen: false, finding: "", decision: "", expires: 0, now: 198, context: "current",
-    callers: 0, reserved: "", witnessed: false, fresh: false, event: "init", uses: 0,
+    callers: 0, reserved: "", witnessed: false, fresh: false, event: "init",
+    writer: "old", uses: 0, recoveredBy: "",
   }
   action init = any { start(false), start(true) }
   val refused = { ...s, event: "refused" }
-  val current = s.context == "current"
+  val current = s.context == "current" and s.writer == "old"
   val inWindow = s.manual or s.now < 200
   val timely = inWindow and s.now < s.expires
 
@@ -38,7 +43,7 @@ module displacementApproval {
     s.now < value, s' = { ...s, now: value, event: "time" },
   }
   // Each label is one way the approved context can cease to match before
-  // reservation. A pending case transfer or a new review is out of scope.
+  // reservation. A new review is out of scope.
   action change(reason: str): bool = all {
     current, not(s.frozen), s.reserved == "", s' = { ...s, context: reason, event: "change" },
   }
@@ -49,7 +54,7 @@ module displacementApproval {
   // already refuses all retries from intent. A fresh ballot reservation is
   // the end of this model's voting path.
   action freeze(early: bool): bool = all {
-    current, not(s.frozen), not(s.fresh), s.manual or s.now >= 200,
+    s.context == "current", s.writer != "", not(s.frozen), not(s.fresh), s.manual or s.now >= 200,
     s' = if (s.reserved == "" or (s.witnessed and s.decision == "used") or
              (early and not(s.witnessed)))
       { ...s, frozen: true, event: "freeze" } else refused,
@@ -77,23 +82,39 @@ module displacementApproval {
     s.reserved != "", s.decision == "used",
     s' = { ...s, callers: 0, decision: prior, event: "restore" },
   }
+  // The surviving authority serializes an effective fence with recovery.
+  // The old writer's inspected callers may remain, but the successor
+  // inherits the exact pending work, never an unused approval. sameHead
+  // and packet represent independently verified evidence at promotion.
+  action fence = all {
+    current, s.reserved != "", not(s.witnessed), not(s.frozen),
+    s' = { ...s, writer: "", event: "fence" },
+  }
+  action promote(sameHead: bool, packet: str): bool = all {
+    s.writer == "",
+    s' = if (sameHead and packet == s.reserved and packet == "A" and
+             s.decision == "used" and not(s.witnessed))
+      { ...s, writer: "new", event: "promote" } else refused,
+  }
   // 'finish' verifies the witness reply for a reservation still open after
   // expiry. Under the ordinary rules, 'return' reads an existing result from
   // the proposed private case journal. Only the event label changes. After
   // freeze this lookup cannot resubmit the amendment or call intake.
-  action recover(packet: str, weak: str): bool =
-    s' = if (s.reserved != "" and (not(s.frozen) or s.witnessed) and (s.decision == "used" or weak == "journal") and
+  action recoverAs(writer: str, packet: str, weak: str): bool =
+    s' = if ((writer == s.writer or (weak == "unfenced" and writer == "old")) and
+             s.reserved != "" and (not(s.frozen) or s.witnessed) and (s.decision == "used" or weak == "journal") and
              (packet == s.reserved or weak == "substitute"))
-      { ...s, reserved: packet, witnessed: true,
+      { ...s, reserved: packet, witnessed: true, recoveredBy: writer,
         event: if (s.witnessed) "return" else "finish" }
       else refused
+  action recover(packet: str, weak: str): bool = recoverAs("old",packet,weak)
 
   // Separate ordinary intake. The disputed revision 1 was consumed and
   // cannot be used again. The witnessed amendment voids it but never resets
   // the revision. This action stops at a new reservation, before counting.
   action ballot(packet: str, weak: str): bool = all {
     s.finding == "displaced",
-    s' = if (s.witnessed and not(s.fresh) and packet == "new2" and
+    s' = if (s.writer != "" and s.witnessed and not(s.fresh) and packet == "new2" and
              (inWindow or weak == "time") and (not(s.frozen) or weak == "frozen"))
       { ...s, fresh: true, event: "ballot" } else refused,
   }
@@ -109,7 +130,10 @@ module displacementApproval {
     advance(199), advance(200), advance(201), inspect, restart,
     reserve("A",weak), reserve("otherBytes",weak), reserve("otherKey",weak),
     restore("approved"), restore("missing"), restore("conflict"),
-    recover("A",weak), recover("otherBytes",weak), recover("otherKey",weak),
+    fence, promote(false,"A"), promote(true,""), promote(true,"otherKey"), promote(true,"A"),
+    { nondet w = Set("old","new").oneOf()
+      nondet p = Set("A","otherBytes","otherKey").oneOf()
+      recoverAs(w,p,weak) },
     ballot("old1",""), ballot("new1",""), ballot("new2",weak),
   }
   action step = attempt("")
@@ -120,12 +144,14 @@ module displacementApproval {
   action stepTime = attempt("time")
   action stepFrozen = attempt("frozen")
   action stepEarlyFreeze = attempt("early")
+  action stepUnfenced = attempt("unfenced")
 
   invariant displacementRequired = s.decision == "" or s.finding == "displaced"
   invariant reviewedContext = s.event == "reserve" implies current
   invariant oneUse = s.uses <= 1
   invariant exactAmendment = s.reserved == "" or s.reserved == "A"
   invariant decisionRequired = Set("finish","return").contains(s.event) implies s.decision == "used"
+  invariant currentRecoveryWriter = s.witnessed implies s.writer != "" and s.recoveredBy == s.writer
   invariant onTime = s.event == "reserve" implies timely
   invariant separateBallot = s.event == "ballot" implies s.witnessed and inWindow
   invariant freezeStopsIntake = s.frozen implies not(Set("reserve","ballot").contains(s.event))
@@ -142,6 +168,8 @@ module displacementApproval {
   observation frozenApproval = s.manual and s.frozen and s.event == "reserve" and timely
   observation frozenBallot = s.manual and s.frozen and s.event == "ballot" and timely
   observation frozePending = s.manual and s.event == "freeze" and s.reserved != "" and not(s.witnessed)
+  observation retiredFinish = s.event == "finish" and s.writer == "new" and s.recoveredBy == "old"
+  observation retiredReturn = s.event == "return" and s.writer == "new" and s.recoveredBy == "old"
 
   run approved = start(false).then(approve("displaced",true,200,false))
   run checked = approved.then(inspect)
@@ -161,6 +189,25 @@ module displacementApproval {
     .expect(s.reserved == "" and s.uses == 0)
   run headTest = checked.then(change("head")).then(reserve("A","")).expect(s.event == "refused")
   run writerTest = checked.then(change("writer")).then(reserve("A","")).expect(s.event == "refused")
+  run handoffTest = raced.then(fence).then(restart).then(advance(201))
+    .then(promote(true,"A")).then(restart).then(recoverAs("new","A",""))
+    .expect(s.event == "finish" and s.uses == 1 and s.recoveredBy == "new")
+    .then(freeze(false)).then(restart).then(recoverAs("new","A",""))
+    .expect(s.frozen and s.event == "return" and s.uses == 1)
+  run wrongWriterTest = raced.then(recoverAs("new","A","")).expect(not(s.witnessed))
+    .then(fence).then(recover("A","")).then(recoverAs("new","A","")).expect(not(s.witnessed))
+    .then(promote(true,"A")).then(reserve("A","")).expect(s.event == "refused" and s.uses == 1)
+    .then(recover("A","")).then(recoverAs("new","otherBytes","")).expect(not(s.witnessed))
+    .then(recoverAs("new","A","")).then(recover("A",""))
+    .expect(s.witnessed and s.event == "refused" and s.recoveredBy == "new")
+  run handoffMismatchTest = pending.then(fence).then(promote(false,"A")).then(promote(true,""))
+    .then(promote(true,"otherKey")).expect(s.writer == "" and s.reserved == "A")
+    .then(restore("approved")).then(promote(true,"A")).then(restart)
+    .expect(s.writer == "" and s.uses == 1 and not(s.witnessed))
+  run promoted = pending.then(fence).then(promote(true,"A"))
+  run unfencedTest = promoted.then(recover("A","unfenced")).expect(retiredFinish)
+  run unfencedReturnTest = promoted.then(recoverAs("new","A","")).then(restart)
+    .then(recover("A","unfenced")).expect(retiredReturn)
   run keyTest = checked.then(change("credential")).then(reserve("A","")).expect(s.event == "refused")
   run pendingTest = checked.then(change("pending")).then(reserve("A","")).expect(s.event == "refused")
   run freezeTest = checked.then(advance(200)).then(freeze(false)).expect(s.frozen)
@@ -185,6 +232,10 @@ module displacementApproval {
   run manualApproved = start(true).then(approve("displaced",true,200,false))
   run manualChecked = manualApproved.then(inspect)
   run manualPending = manualChecked.then(reserve("A",""))
+  run manualHandoffTest = manualPending.then(fence).then(promote(true,"A"))
+    .then(freeze(false)).expect(not(s.frozen)).then(advance(201))
+    .then(recoverAs("new","A","")).then(ballot("new2",""))
+    .expect(s.fresh and not(timely) and s.uses == 1)
   run explicitExpiryTest = start(true).then(approve("displaced",true,0,false))
     .expect(s.event == "refused" and s.decision == "")
   run scheduledExpiryBoundTest = start(false).then(approve("displaced",true,201,false))
