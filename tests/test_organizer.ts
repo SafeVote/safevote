@@ -202,13 +202,15 @@ const unanswered: Readonly<Record<string, string>> = {
 const answerable = [...codeTexts()].filter(
   (text) => !otherTexts.includes(text) && !Object.hasOwn(unanswered, text),
 );
-// The organizer catalogue of every locale.
+// Check every shipped organizer catalogue. Other tools can ship more locales.
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 const catalogues = new Map<string, Readonly<Record<string, unknown>>>();
 const locales = new URL("../ui/i18n/locales/", import.meta.url);
 for (const locale of readdirSync(locales)) {
-  const module: unknown = await import(new URL(locale + "/organizer.ts", locales).href);
+  const file = new URL(locale + "/organizer.ts", locales);
+  if (!statSync(file, { throwIfNoEntry: false })) continue;
+  const module: unknown = await import(file.href);
   const catalogue = isRecord(module) ? Object.values(module)[0] : undefined;
   assert(isRecord(catalogue), locale);
   catalogues.set(locale, catalogue);

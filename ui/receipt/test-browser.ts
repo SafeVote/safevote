@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { launchBrowser, chosenEngine } from "../../tests/browser.ts";
+import { receiptCatalogues } from "../i18n/receipt.ts";
 import { checkPage } from "../../tests/accessibility.ts";
 const directory = mkdtempSync(join(tmpdir(), "sv-receipt-"));
 const file = join(directory, "receipt.html");
@@ -78,7 +79,27 @@ try {
     await picker.setFiles(example + name);
     await focused(key);
   }
+  const { en, es } = receiptCatalogues;
+  async function translated(locale: keyof typeof receiptCatalogues) {
+    const catalogue = receiptCatalogues[locale];
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
+    assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
+    assert.equal(await page.title(), catalogue.pageTitle);
+    assert.equal(await page.locator("h1").innerText(), catalogue.title);
+    assert.equal(await button(catalogue.languageName).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('[aria-pressed="true"]').count(), 1);
+  }
+  await translated("en");
   await checkPage(page, "offline receipt form");
+  await tabTo("language-en");
+  await tabTo("language-es");
+  await page.keyboard.press("Enter");
+  await translated("es");
+  await button(es.check).press("Enter");
+  await verdict("invalid");
+  assert.equal(await page.locator("#outcome-message").innerText(), es["body.invalid"]);
+  await button(en.languageName).press("Enter");
+  await translated("en");
   await check("invalid");
   await check("invalid");
   await tabTo("next");
@@ -134,6 +155,27 @@ try {
   assert(read("receipt-2.json").includes(secondTracker));
   assert.notEqual(firstTracker, secondTracker);
   await checkPage(page, "counted ballot");
+
+  // Language changes neither clear the form nor trigger a new verification.
+  await button(es.languageName).press("Enter");
+  await translated("es");
+  assert.equal(await page.locator("#verdict").innerText(), es.counted);
+  assert.equal(await page.locator(".receipt-result code").first().innerText(), secondTracker);
+  assert.equal(await page.inputValue("#record"), record);
+  assert.equal(workers, 3);
+  await button(es.check).press("Enter");
+  await verdict("counted");
+  assert.equal(workers, 4);
+  assert.equal(choosers, 3);
+  assert.equal(await page.locator(".receipt-result strong").innerText(), "2");
+  assert.equal(await page.locator("#outcome-message").innerText(), es["body.counted"]);
+  await checkPage(page, "Spanish counted ballot");
+  await tabTo("next");
+  assert(await button(es.another).isVisible());
+  await button(en.languageName).press("Enter");
+  await translated("en");
+  assert.equal(await page.locator("#verdict").innerText(), en.counted);
+  assert.equal(await page.locator(".receipt-result code").first().innerText(), secondTracker);
   const change = async (name: string, content: Buffer) =>
     page.setInputFiles("#" + name, {
       name: "sample",

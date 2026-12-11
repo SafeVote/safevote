@@ -2,6 +2,10 @@
 
 Check your saved receipt against the final election record offline. Both files stay on your computer. Your receipt doesn’t show your choice.
 
+Choose **English** or **Español** at the top of the checker. You can switch languages without losing the files or result. The checker opens in English each time.
+
+Para usar el verificador en español, selecciona **Español** en la parte superior. Puedes cambiar de idioma sin perder los archivos seleccionados ni el resultado. Cada vez que abras la página, se mostrará primero en inglés.
+
 ## Check your receipt
 
 1. Open `offline.html` in Chromium or WebKit. If you need a copy, [build the checker](#build-and-test-the-checker).

@@ -1,4 +1,7 @@
 export const en = {
+  language: "Language",
+  languageName: "English",
+  pageTitle: "Check your receipt · SafeVote",
   unchecked: "Lean did not check these additional signature fingerprints.",
   brand: "SafeVote",
   badge: "Offline · Test only",
@@ -49,7 +52,7 @@ export const en = {
   "body.unavailable":
     "The file reader or local verifier could not finish. Try again with the original files. No ballot status can be confirmed.",
   tracker: "Tracker",
-  revision: "Ballot revision",
+  revision: "Ballot revision <strong>{revision, number}</strong>",
   reason: "Verifier response",
   limit:
     "This checks a synthetic format 2 record. It cannot tell you whether a newer record exists.",

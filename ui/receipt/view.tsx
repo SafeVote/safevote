@@ -3,16 +3,18 @@ import { Button } from "../components/button.tsx";
 import { Input } from "../components/input.tsx";
 import { Panel } from "../components/card.tsx";
 import { Masthead } from "../components/masthead.tsx";
-import { i18n } from "../i18n/receipt.ts";
+import { receiptCatalogues, type ReceiptMessages } from "../i18n/receipt.ts";
 import type { Picked } from "../session.ts";
 import type { Intent, State } from "./session.ts";
-const { t } = i18n;
 interface Props {
+  messages: ReceiptMessages;
+  selectLanguage: (locale: string) => void;
   state: State;
   send: (intent: Intent) => void;
   pick: (file: File) => Picked;
 }
 export function View(props: Props): JSX.Element {
+  const t: ReceiptMessages["t"] = (key, ...args) => props.messages.t(key, ...args);
   const busy = () => props.state.status === "checking";
   const outcome = () => {
     const { status, next } = props.state;
@@ -59,7 +61,26 @@ export function View(props: Props): JSX.Element {
   }
   return (
     <>
-      <Masthead name={t("brand")} badge={t("badge")} class="receipt-width" />
+      <Masthead name={t("brand")} badge={t("badge")} class="receipt-width max-sm:gap-x-2">
+        <fieldset class="flex items-center gap-1 border-0 px-0 py-2">
+          <legend class="sr-only">{t("language")}</legend>
+          <For each={Object.entries(receiptCatalogues)}>
+            {([locale, messages]) => (
+              <Button
+                size="sm"
+                class="aria-pressed:underline aria-pressed:underline-offset-4"
+                id={"language-" + locale}
+                lang={locale}
+                aria-pressed={props.messages.locale === locale}
+                variant={props.messages.locale === locale ? "secondary" : "ghost"}
+                onClick={() => props.selectLanguage(locale)}
+              >
+                {messages.languageName}
+              </Button>
+            )}
+          </For>
+        </fieldset>
+      </Masthead>
       <main class="receipt-width">
         <h1>{t("title")}</h1>
         <p class="lead">{t("lead")}</p>
@@ -172,7 +193,11 @@ export function View(props: Props): JSX.Element {
               <p id="outcome-message">{t(`body.${status}` as const)}</p>
               <Show when={props.state.tracker}>
                 <p>
-                  {t("revision")} <strong>{props.state.revision}</strong>
+                  {props.messages.rich(
+                    "revision",
+                    { strong: (value) => <strong>{value}</strong> },
+                    { revision: props.state.revision },
+                  )}
                 </p>
                 <p>
                   {t("tracker")} <code>{props.state.tracker}</code>

@@ -1,6 +1,6 @@
 # Messages and locales
 
-Browser messages live in [locales](locales/) or directly in the registry files listed below. English is the source and the only shipped locale. The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
+Browser messages live in [locales](locales/) or directly in the registry files listed below. English is the source language. The offline receipt checker also ships in [Spanish](locales/es/receipt.ts). The [message layer](index.ts) has no dependencies, is bundled into each classic script and works from `file://`.
 
 | Surface | Source catalogue | Registry | Used by |
 | --- | --- | --- | --- |
@@ -57,7 +57,9 @@ TypeScript rejects an unknown key, a missing or misspelled parameter, a paramete
 
 ## How a locale is chosen
 
-The first available match wins: an explicit `createI18n(…, { locale })` option, then the tag saved by `storeLocale(tag)` under the `sv.locale` site-storage key, then `navigator.languages`, then English. An exact tag beats a shared language, so `fr-CA` falls back to `fr`. The choice is fixed when the page loads. To switch, call `storeLocale` and reload. Nothing is stored unless a page calls `storeLocale`.
+The offline receipt checker starts in English. Its **English** and **Español** buttons switch the catalogue, page language and title without reloading or reading site storage. The selected files and the last result stay in place. The host owns the language choice, so the receipt session and verifier see the same inputs in either language. `node tests/test_i18n.ts` compares the receipt catalogues’ keys, placeholders, formatting styles and tags.
+
+By default, `createI18n` first checks its explicit `locale` option. Without that option it reads the tag saved by `storeLocale(tag)` under the `sv.locale` site-storage key. If no match is available it tries `navigator.languages` and falls back to English. An exact tag beats a shared language, so `fr-CA` falls back to `fr`. On these pages the choice is fixed when the page loads. To switch, call `storeLocale` and reload. Nothing is stored unless a page calls `storeLocale`.
 
 The result is written to `<html lang dir>`. Dates and numbers keep the reader’s region when it shares the catalogue’s language, so an `en-GB` browser reads English messages with British dates.
 
@@ -67,4 +69,4 @@ Two pseudo-locales are derived from English at run time. `en-XA` accents every l
 
 ## Not yet covered
 
-Page titles and fallback text in each `index.html` are in English until a script replaces them. The Format 2 voter, organizer action panel and standalone tools select English explicitly. Server-side validation messages are not translated.
+Page titles and fallback text in each `index.html` are in English until a script replaces them. The Format 2 voter, organizer action panel and other standalone tools select English explicitly. Native file pickers follow the browser or operating system language. Server-side validation messages are not translated.
