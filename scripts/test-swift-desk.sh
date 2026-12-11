@@ -18,7 +18,7 @@ swiftc -parse-as-library -enable-testing -module-name SafeVoteDesk \
   -emit-library ui/swift/VotingDesk.swift -o "$bin/libSafeVoteDesk.dylib" \
   -Xlinker -install_name -Xlinker @executable_path/libSafeVoteDesk.dylib
 swiftc -parse-as-library -I "$tmp" -L "$bin" -lSafeVoteDesk \
-  tests/SwiftDeskTest.swift -o "$bin/PracticeCheck"
+  tests/PracticeWalkthrough.swift tests/SwiftDeskTest.swift -o "$bin/PracticeCheck"
 cat >"$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -33,4 +33,4 @@ codesign --force --sign - "$app"
 open -n -W --stdout "$tmp/result" "$app"
 cat "$tmp/result"
 if grep -q '^No visible start screen\.' "$tmp/result"; then exit 77; fi
-grep -Fxq 'Practice review cleared on hide and stayed blank after return.' "$tmp/result"
+grep -Fxq 'Cleared review on hide, edited yes to skip, finished practice and reopened a blank ballot.' "$tmp/result"

@@ -32,7 +32,8 @@ def build(work):
         "-emit-module-path", work / "SafeVoteDesk.swiftmodule", "-emit-library",
         "ui/swift/VotingDesk.swift", "-o", library, "-Xlinker", "-install_name",
         "-Xlinker", "@executable_path/Frameworks/libSafeVoteDesk.dylib")
-    run(*swift, "-I", work, "-L", frameworks, "-lSafeVoteDesk", "tests/IOSDeskTest.swift",
+    run(*swift, "-I", work, "-L", frameworks, "-lSafeVoteDesk", "tests/PracticeWalkthrough.swift",
+        "tests/IOSDeskTest.swift",
         "-o", app / "PracticeCheck")
     (app / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": BUNDLE, "CFBundleExecutable": "PracticeCheck",
@@ -75,7 +76,7 @@ def exercise(device, app):
     if run(*launch) != original:
         raise SystemExit("Practice app restarted instead of resuming.")
     wait("passed")
-    print("Cancelled a live preparation, reviewed yes, switched apps and returned to a blank ballot.")
+    print("Cancelled preparation, cleared review on background, then edited yes to skip, finished and reopened a blank ballot.")
 
 
 def main():

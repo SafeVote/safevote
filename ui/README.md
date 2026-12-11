@@ -43,7 +43,7 @@ On first use, `make android-deps` downloads about 315 MB into `build/android-mav
 
 To build from a separately retained Maven copy, run `python3 -IB scripts/android_maven.py stage /path/to/maven build/android-maven` before the first build. The SDK, JDK, Gradle and inputs for `make wasm-practice` must also be available. The [Android workflow](../.github/workflows/android.yml) prepares the page before launching Gradle with an empty home.
 
-Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge.
+Both the SwiftUI and Kotlin builds run `make wasm-practice`. They bundle the page as `web/index.html` on Apple platforms and `assets/index.html` on Android. Lean runs in a WebAssembly worker inside the page. The native apps display it in a WebView without a native voting bridge. For this offline walkthrough, keep SwiftUI and the Android activity as thin shells. The page already shares the controls, accessibility labels and session transitions. Another cross-platform widget toolkit would duplicate that surface and would still need platform-specific navigation and background handling.
 
 ### Check cancellation and app switching in iOS Simulator
 
@@ -67,7 +67,7 @@ offline rules and bundled page as SafeVote Desk. It cancels a preparation
 with a live worker, reviews a new answer, switches to Settings and returns.
 It checks that the page removed the review and called worker termination
 while hidden. The same app and page must then show an unmarked ballot with
-review disabled. A reload fails the check.
+review disabled. A reload fails the check. From that blank ballot the test reviews **yes**, edits it to **Skip this question**, checks that the new review says **Skipped**, finishes and opens a blank practice ballot again.
 
 Only the test app drives the page controls and tracks worker lifetimes.
 It does not inspect messages or save screenshots. Check touch targets,
@@ -130,7 +130,7 @@ Desk through Recents within 90 seconds. Look for both
 `INSTRUMENTATION_RESULT: practice=passed` and `INSTRUMENTATION_CODE: -1`.
 The page must have removed the review and called worker termination while
 hidden. The same activity, WebView and document must return with an unmarked
-ballot and review disabled. This checks the app’s reset behavior. It cannot
+ballot and review disabled. The test then reviews **yes**, edits it to an explicit skip, checks the second review, finishes and opens another blank ballot. This checks the app’s reset and practice controls. It cannot
 confirm memory erasure or what appears in the system preview.
 
 The instrumentation is confined to the test APK. Remove it afterward with
@@ -150,7 +150,7 @@ scripts/test-swift-desk.sh
 
 The test opens the practice ballot, chooses an answer, waits for review
 and hides its own app. It checks that the answer disappears while the app
-is hidden and that the next ballot opens with no selection. A hidden start
+is hidden and that the next ballot opens with no selection. On that ballot it edits a reviewed **yes** to a skip and checks the second review, completion screen and blank next attempt. A hidden start
 screen returns status 77. This means the foreground check could not run.
 Keep the visibility guard enabled. Run the iOS check separately.
 

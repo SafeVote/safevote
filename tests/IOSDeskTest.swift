@@ -58,6 +58,7 @@ final class PracticeScene: UIResponder, UIWindowSceneDelegate {
                 guard try await web.evaluateJavaScript("window.deskClearedOnHide") as? Bool == true
                 else { throw Failure.refused }
                 try await start()
+                try await finishPracticeWalkthrough(click: click, wait: wait)
                 report(.passed)
             } catch { report(.failed) }
         }

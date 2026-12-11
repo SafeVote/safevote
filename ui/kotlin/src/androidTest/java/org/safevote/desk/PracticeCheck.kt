@@ -143,6 +143,23 @@ class PracticeCheck : Instrumentation() {
         check(ui { findViews(activity.window.decorView).single() === web })
         waitFor("opening", "window.deskClearedOnHide === true && ($empty)")
         blank()
+        stage = "edit"
+        click("toggle/city/yes")
+        click("prepare")
+        waitFor("review", """document.querySelector('[data-testid="answer/city"]')?.textContent === 'yes'""")
+        click("edit")
+        waitFor("choosing", """document.querySelector('[data-testid="toggle/city/yes"]')?.checked""")
+        click("skip/city")
+        waitFor("choosing", """
+            document.querySelector('[data-testid="skip/city"]')?.checked &&
+            !document.querySelector('[data-testid="toggle/city/yes"]').checked
+        """)
+        click("prepare")
+        waitFor("review", """document.querySelector('[data-testid="answer/city"]')?.textContent === 'Skipped'""")
+        stage = "finish"
+        click("confirm")
+        waitFor("done", """document.querySelector('h1')?.textContent === 'Practice complete' && ($empty)""")
+        blank()
     }
 
     override fun onStart() {

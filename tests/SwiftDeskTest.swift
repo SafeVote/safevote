@@ -36,7 +36,7 @@ final class SwiftDeskTest: NSObject, NSApplicationDelegate {
         Task {
             do {
                 try await exercise()
-                print("Practice review cleared on hide and stayed blank after return.")
+                print("Cleared review on hide, edited yes to skip, finished practice and reopened a blank ballot.")
             } catch Failure.noForeground {
                 print("No visible start screen. Run with the display awake and the test window in front.")
             } catch {
@@ -102,9 +102,16 @@ final class SwiftDeskTest: NSObject, NSApplicationDelegate {
         try await wait("review", check: #"document.querySelector('[data-testid="answer/city"] strong')"#)
         NSApp.hide(nil)
         try await wait("opening", hidden: true, check: #"!document.querySelector('input,[data-testid^="answer/"]')"#)
+        // Reopen the existing test application as a voter returning from the Dock would.
+        let app = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL,
+                                                                configuration: .init())
+        guard app.processIdentifier == ProcessInfo.processInfo.processIdentifier else { throw Failure.refused }
         show()
         try await wait("opening")
         try await click("start")
         try await wait("choosing", check: "document.querySelector('input') && !document.querySelector('input:checked')")
+        try await finishPracticeWalkthrough(click: click) { phase, condition in
+            try await self.wait(phase, check: condition)
+        }
     }
 }
