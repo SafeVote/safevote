@@ -132,7 +132,38 @@ node scripts/export-history.ts --live "$DEFINITION" "$ELECTION" "$OPENING" "$RET
 
 This mode opens SQLite read-only under its normal locking rules. It checks only committed entries. If a writer commits during replay, collection stops and the observer can try again. The observer never needs a voter’s tracker. Use the default stopped-copy check for a backup or investigation, even if an unexpected sidecar prevents export.
 
-Provide only `history.sva` through a separately authenticated channel. Record where the copy came from and when it was obtained. A voter can [compare it on their device](../ui/format2-voter/README.md#compare-another-record). This export covers voting entries and can be made before the count. It does not certify the latest checkpoint, the freeze or a tally. Running it on the same operator’s copy exercises the file exchange. Independent corroboration requires separate custody.
+Keep a record of where and when you obtained this copy. You can authenticate its origin for the recipient using the procedure below. Independent corroboration requires separate custody. A copy from the same operator can still be useful for rehearsing the exchange.
+
+### Authenticate an observer’s copy
+
+A voter investigating an interrupted submission can ask an observer for a copy of the voting history. The observer signs a statement identifying the exact file. A reviewer can then check the sender and verify the election signatures offline before opening the file in the voter page.
+
+Both parties need a trusted checkout, `make poll-cli`, Python 3.9 or later and [OpenSSH signing support](release-kit.md). Agree on the definition pin, election code, observer identity and source label independently of the incoming files. For example, use `OBSERVER=observer@example.test` and `SOURCE=west-archive`. The source names the collection point. Use a dedicated Ed25519 key for this observer. Each party’s `POLICY` must point to a trusted OpenSSH allowed-signers file. Provision that file separately using the approved public key in place of the placeholder.
+
+```text
+observer@example.test namespaces="safevote-observer-history-v1" ssh-ed25519 PUBLIC_KEY_BASE64
+```
+
+**Observer.** After [exporting the history](#export-a-retained-voting-history), set `COLLECTED_AT` to the UTC time you obtained that copy, for example `2026-04-03T08:09:10Z`. Set `KEY` to the observer’s private key file. Keep the key with the observer.
+
+```sh
+python3 -IB scripts/observer_history.py sign "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
+  "$POLICY" "$OUT/history.sva" "$COLLECTED_AT" "$KEY" "$OUT/observer.json"
+```
+
+Send only `history.sva` and `observer.json` to the recipient over a private channel. This exchange requires no tracker, voter identity or saved ballot.
+
+**Recipient.** Set `IN` to the directory containing both files. Use the identity, source, pins and local policy you confirmed separately.
+
+```sh
+CHECKED=$(mktemp -d)
+python3 -IB scripts/observer_history.py verify "$DEFINITION" "$ELECTION" "$OBSERVER" "$SOURCE" \
+  "$POLICY" "$IN/history.sva" "$IN/observer.json" "$CHECKED/history.sva"
+```
+
+On success, [compare the verified copy](../ui/format2-voter/README.md#compare-another-record) from `$CHECKED` on the voter’s device. Keep the two original files together. If verification fails, request a new copy and preserve the saved ballot.
+
+The [command](../scripts/observer_history.py) checks the witnessed voting history in Lean and verifies the observer signature against the supplied policy. It binds the observer and source, both election identifiers, test mode, claimed collection time, checkpoint size and root, byte count and SHA-256 of the complete file. Both commands require a new output name in a private directory. The time is the observer’s statement. The exchange cannot establish how current the record is, who controls the archive, whether voting has closed or which ballots counted.
 
 ### Compare stopped copies
 

@@ -22,9 +22,10 @@ from the open policy questions below.
    that the history reaches the saved root and that the signed ballot and
    tracker were valid there. Keep the private packet off the review channel.
 3. For a second view, an observer can [export a signed history](../hosting.md#export-a-retained-voting-history)
-   without the voter’s tracker. Independent review needs separately controlled
-   custody, an authenticated delivery channel and a record of who collected
-   each copy and when. Two downloads from the same operator cannot establish
+   without the voter’s tracker. The [offline handoff](../hosting.md#authenticate-an-observers-copy)
+   authenticates the observer’s statement of where and when they collected
+   those exact bytes. Provision the expected identity, source and allowed
+   signing key independently. Keep the observer’s journal under separate control. Two downloads from the same operator cannot establish
    independence. A signed checkpoint alone cannot establish freshness.
 
 ## What the evidence permits
