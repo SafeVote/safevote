@@ -1,7 +1,7 @@
 // Check the complete private file against a digest supplied independently
 // of the file and the ballot service. Never fetch either from that service.
 import { decode } from "./transport.ts";
-import { openRetry } from "./retry.ts";
+import { openRetry, type OpenRetryStorage } from "./retry.ts";
 import { validAssignmentDigest, type Assignment } from "./session.ts";
 const mib = 1024 * 1024;
 function bytes(text: unknown, max: number) {
@@ -78,10 +78,27 @@ export function readAssignment(file: File, expected: string): Promise<Assignment
   }));
 }
 
-/** Check the complete assignment without importing a retry key or opening storage. */
+/** An original-key holder cannot use a replacement assignment or its retry slot. */
+export function readOriginalAssignment(
+  file: File,
+  expected: string,
+  storage: OpenRetryStorage,
+): Promise<Assignment> {
+  return withAssignment(file, expected, async (assignment, scope, key) => {
+    if (assignment.prior || typeof storage !== "function") throw Error("assignment");
+    return { ...assignment, retry: await openRetry(scope, key, storage) };
+  });
+}
+
+/** Check the complete assignment without opening storage. The original-key
+ * terminal must reject a replacement before its one-time device binding. */
 export function readAssignmentIdentity(
   file: File,
   expected: string,
+  kind: "any" | "original" = "any",
 ): Promise<{ pins: Assignment["pins"]; handle: Uint8Array }> {
-  return withAssignment(file, expected, ({ pins, input }) => ({ pins, handle: input.handle }));
+  return withAssignment(file, expected, ({ pins, input, prior }) => {
+    if (kind === "original" && prior) throw Error("assignment");
+    return { pins, handle: input.handle };
+  });
 }

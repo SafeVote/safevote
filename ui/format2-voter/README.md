@@ -76,7 +76,7 @@ Only the [final record](../receipt/README.md) can show whether your ballot count
 
 Keep the terminal beside the voter page. For the first voter, type `primary` followed by a space and the full request path. Keep any spaces in the path and omit quotation marks. Compare the terminal digest with the one on the page. If they match, type `sign` and use the signature file at the printed path.
 
-With a [separate voter terminal](../../docs/organizer.md#let-the-second-voter-hold-the-signing-key), give that terminal the request path directly. In the default rehearsal, use `second` for the second voter. After the registrar replaces the first voter’s key, use `replacement` with the new assignment. The old and new devices can’t sign each other’s requests. While voting is open, enter the active device name alone to see its assignment path and original code again.
+In the default rehearsal, use `second` for the second voter. If you enrolled with the [voter terminal](../../docs/organizer.md#let-the-second-voter-hold-the-signing-key), make your choice and cast the ballot directly in that terminal. It checks the record and saves your receipt. Keep the private folder for [recovery](../../docs/organizer.md#recover-a-saved-terminal-ballot). After the registrar replaces the first voter’s key, use `replacement` with the new assignment. The old and new devices can’t sign each other’s requests. While voting is open, enter the active device name alone to see its assignment path and original code again.
 
 ## Privacy and recovery
 

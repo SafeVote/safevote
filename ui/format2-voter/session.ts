@@ -68,12 +68,24 @@ export interface Assignment {
   prior: { credential: Uint8Array; evidence: Uint8Array } | null;
   retry: Retry;
 }
-interface Ports {
-  client: BallotClient;
+interface CommonPorts {
   present(input: BallotInput, nextEvidence?: Uint8Array): Promise<Uint8Array>;
   open(file: File, expected: string): Promise<Assignment>;
   current(pins: Pins): Promise<{ head: Head; history: Uint8Array }>;
   cast(pins: Pins, head: Head, submission: Uint8Array): Promise<Uint8Array>;
+}
+export interface HolderPorts extends CommonPorts {
+  client: Pick<BallotClient, "prepare" | "checkPending">;
+  holder: {
+    // Recovery has no signer and cannot create a new ballot.
+    sign: ((statement: Uint8Array) => Promise<Uint8Array>) | undefined;
+    retryRead(): Promise<boolean>;
+    saveReceipt(bytes: Uint8Array): Promise<void>;
+  };
+}
+interface BrowserPorts extends CommonPorts {
+  holder?: never;
+  client: BallotClient;
   download(request: Uint8Array, name: string): void;
   digest(bytes: Uint8Array): Promise<string>;
   history(file: File): Promise<Uint8Array>;
@@ -99,11 +111,18 @@ function checkpointReference({ size, root }: PendingReport): Head {
   check(typeof root === "string" && /^[0-9a-f]{64}$/.test(root));
   return { size, root };
 }
-export function voterSession(ports: Ports, show: (state: State) => void): Actions {
+function sameHistory(left: Uint8Array, right: Uint8Array) {
+  return left.length === right.length && left.every((byte, i) => byte === right[i]);
+}
+export function voterSession(
+  ports: BrowserPorts | HolderPorts,
+  show: (state: State) => void,
+): Actions {
   let state = initial;
   let generation = 0;
   let active: Assignment | undefined;
   let head: Head | undefined;
+  let shown: Uint8Array | undefined;
   let expectedRevision: number | undefined;
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
   let admission: WitnessedAdmission | undefined;
@@ -133,6 +152,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     pending = undefined;
     baseline = undefined;
     head = undefined;
+    shown = undefined;
     expectedRevision = undefined;
   }
   function run(job: (epoch: number) => Promise<void>) {
@@ -214,16 +234,23 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       }
       const tracker = confirmedTracker(item, revision, report, observed ? "history" : "cast");
       check(tracker !== undefined);
-      await assignment.retry.clear(item);
-      if (epoch !== generation) return;
-      discard();
-      admission = { evidence, position };
-      ticket = {
+      const verified = {
         pin: assignment.pins.definition,
         code: assignment.pins.election,
         tracker,
         revision,
       };
+      if (ports.holder) {
+        // A crash before the receipt is durable must leave the signed packet
+        // available for another check with the same assignment.
+        await ports.holder.saveReceipt(new TextEncoder().encode(JSON.stringify(verified)));
+        if (epoch !== generation) return;
+      }
+      await assignment.retry.clear(item);
+      if (epoch !== generation) return;
+      discard();
+      admission = { evidence, position };
+      ticket = verified;
       set({ ...initial, phase: "recorded", tracker });
     } catch (error) {
       // A server time refusal cannot prove the fate of an earlier attempt.
@@ -244,6 +271,60 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     if (state.phase !== "retry") return;
     const outsideWindow = state.outsideWindow;
     run((epoch) => confirm(epoch, action, outsideWindow));
+  }
+  // A transport outage before a key call is safe to retry. A key error,
+  // an invalid history or an ambiguous cast cannot take this path.
+  async function readBeforeSigning(epoch: number, pins: Pins) {
+    for (;;) {
+      check(epoch === generation);
+      try {
+        return await ports.current(pins);
+      } catch (error) {
+        if (
+          epoch !== generation ||
+          !ports.holder?.sign ||
+          !(error instanceof Error && error.message === "unavailable") ||
+          !(await ports.holder.retryRead())
+        )
+          throw error;
+      }
+    }
+  }
+  async function display(
+    epoch: number,
+    assignment: Assignment,
+    revision: string,
+    observed: Awaited<ReturnType<CommonPorts["current"]>>,
+    reissued?: Uint8Array,
+  ) {
+    const { input } = assignment;
+    const current = { head: { ...observed.head }, history: new Uint8Array(observed.history) };
+    if (epoch !== generation) return;
+    const same = sameHistory(current.history, input.evidence);
+    const presentation = new Uint8Array(
+      same && reissued ? reissued : await ports.present(input, same ? undefined : current.history),
+    );
+    const { ballot, size, root } = readPresentation(presentation);
+    if (epoch !== generation) return;
+    const [contest] = ballot.contests;
+    check(
+      current.head.size === size &&
+        current.head.root === root &&
+        ballot.revision === revision &&
+        ballot.contests.length === 1 &&
+        contest?.id === "city" &&
+        contest.votesAllowed === 1 &&
+        contest.options.length === 2,
+    );
+    const options = contest.options.map(({ id, title }): State["options"][number] => {
+      check(id === "yes" || id === "no");
+      return { id, label: title };
+    });
+    check(options[0]?.id !== options[1]?.id);
+    active = { ...assignment, input: { ...input, evidence: current.history } };
+    head = { size, root };
+    shown = presentation;
+    set({ ...initial, phase: "choose", title: ballot.title, question: contest.title, options });
   }
   set(initial);
   return {
@@ -270,52 +351,28 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         // Original assignments start at the opening. Replacing a key can
         // precede the first ballot, so use Lean's revision at reissue. On
         // retry the live head may already contain the pending ballot.
-        const reissued = prior
-          ? readPresentation(
-              await ports.client.checkReissue({
-                ...input,
-                ...prior,
-                nextEvidence: input.evidence,
-                replacement: input.credential,
-              }),
-            )
-          : undefined;
+        if (ports.holder) check(!prior);
+        const reissued =
+          prior && !ports.holder
+            ? new Uint8Array(
+                await ports.client.checkReissue({
+                  ...input,
+                  ...prior,
+                  nextEvidence: input.evidence,
+                  replacement: input.credential,
+                }),
+              )
+            : undefined;
         if (epoch !== generation) return;
-        const revision = reissued?.ballot.revision ?? "1";
+        const revision = reissued ? readPresentation(reissued).ballot.revision : "1";
         expectedRevision = Number(revision);
         if (saved) {
           pending = saved;
           set({ ...initial, phase: "retry" });
           return;
         }
-        const current = await ports.current(pins);
-        if (epoch !== generation) return;
-        const same =
-          current.history.length === input.evidence.length &&
-          current.history.every((b, i) => input.evidence[i] === b);
-        const { ballot, size, root } =
-          same && reissued
-            ? reissued
-            : readPresentation(await ports.present(input, same ? undefined : current.history));
-        if (epoch !== generation) return;
-        const [contest] = ballot.contests;
-        check(
-          current.head.size === size &&
-            current.head.root === root &&
-            ballot.revision === revision &&
-            ballot.contests.length === 1 &&
-            contest?.id === "city" &&
-            contest.votesAllowed === 1 &&
-            contest.options.length === 2,
-        );
-        const options = contest.options.map(({ id, title }): State["options"][number] => {
-          check(id === "yes" || id === "no");
-          return { id, label: title };
-        });
-        check(options[0]?.id !== options[1]?.id);
-        active = { ...assignment, input: { ...input, evidence: current.history } };
-        head = { size, root };
-        set({ ...initial, phase: "choose", title: ballot.title, question: contest.title, options });
+        check(!ports.holder || ports.holder.sign);
+        await display(epoch, assignment, revision, await readBeforeSigning(epoch, pins), reissued);
       });
     },
     select(choice) {
@@ -334,17 +391,54 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       run(async (epoch) => {
         const assignment = active,
           before = head;
-        check(assignment && before);
-        const draft = await ports.client.prepare(assignment.input, choice, async (bytes) => {
-          check(epoch === generation);
-          const requestDigest = await ports.digest(bytes.slice());
-          check(epoch === generation);
-          return new Promise<Uint8Array>((resolve, reject) => {
-            handoff = { bytes, resolve, reject: () => reject(Error("cancelled")) };
-            set({ ...initial, phase: "sign", requestDigest });
+        const presentation = shown;
+        check(assignment && before && presentation);
+        // The holder signs only a statement produced locally for this review.
+        // If the log moved, dispose of the draft before asking Lean to check
+        // that the new record extends the one the voter just reviewed.
+        let advanced: Awaited<ReturnType<CommonPorts["current"]>> | undefined;
+        const stale = Error("review-changed");
+        let called = false;
+        const draft = await ports.client
+          .prepare(
+            assignment.input,
+            choice,
+            async (bytes) => {
+              check(epoch === generation && !called);
+              called = true;
+              if (ports.holder) {
+                const { sign } = ports.holder;
+                check(sign);
+                const statement = new Uint8Array(bytes);
+                const latest = await readBeforeSigning(epoch, assignment.pins);
+                check(epoch === generation);
+                if (!sameHistory(latest.history, assignment.input.evidence)) {
+                  advanced = latest;
+                  throw stale;
+                }
+                check(latest.head.root === before.root && latest.head.size === before.size);
+                return sign(statement);
+              }
+              const requestDigest = await ports.digest(bytes.slice());
+              check(epoch === generation);
+              return new Promise<Uint8Array>((resolve, reject) => {
+                handoff = { bytes, resolve, reject: () => reject(Error("cancelled")) };
+                set({ ...initial, phase: "sign", requestDigest });
+              });
+            },
+            presentation.slice(),
+          )
+          .catch((error: unknown) => {
+            if (error !== stale) throw error;
+            return undefined;
           });
-        });
         if (epoch !== generation) return;
+        if (!draft) {
+          check(advanced && expectedRevision !== undefined);
+          await display(epoch, assignment, String(expectedRevision), advanced);
+          return;
+        }
+        check(called && !advanced);
         const item = { head: before, ...draft };
         await assignment.retry.save(item);
         if (epoch !== generation) return;
@@ -353,10 +447,12 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       });
     },
     request() {
+      if (ports.holder) return;
       if (state.phase === "sign" && handoff)
         ports.download(handoff.bytes.slice(), "safevote-test-request.bin");
     },
     sign(file) {
+      if (ports.holder) return;
       const current = handoff;
       if (state.phase !== "sign" || !current) return;
       set({ ...initial, phase: "busy" });
@@ -368,6 +464,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         });
     },
     receipt() {
+      if (ports.holder) return;
       if (state.phase === "recorded" && ticket)
         ports.download(
           new TextEncoder().encode(JSON.stringify(ticket)),
@@ -388,6 +485,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
       return disputed?.slice();
     },
     saveCheckpoints() {
+      if (ports.holder) return;
       if (state.phase === "conflict" && checkpoints)
         ports.download(
           new TextEncoder().encode(JSON.stringify(checkpoints)),
@@ -395,6 +493,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
         );
     },
     compareHistory(file) {
+      if (ports.holder) return;
       const base = baseline;
       if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
       const previous = state;

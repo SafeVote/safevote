@@ -5,6 +5,7 @@ import {
   checkReissue,
   presentDraft,
   type PresentationInput,
+  type DraftSource,
 } from "../../wasm/draft-worker.ts";
 import {
   pendingEvidence,
@@ -50,6 +51,7 @@ export interface BallotClient {
     input: BallotInput,
     choice: "yes" | "no" | null,
     sign: (message: Uint8Array) => Promise<Uint8Array>,
+    presentation?: Uint8Array,
   ): Promise<{ submission: Uint8Array; tracker: Uint8Array }>;
   checkReissue(
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
@@ -69,6 +71,59 @@ function capture({ pin, code, evidence }: Evidence): Evidence {
     pin: snapshot(pin, 32),
     code: snapshot(code, 32),
     evidence: snapshot(evidence, 16 * mib),
+  };
+}
+
+/** Both hosts prepare the synthetic city ballot with the same one-shot review. */
+export function prepareCity(
+  draft: Uint8Array,
+  draftThread: DraftSource,
+  signal?: AbortSignal,
+): BallotClient["prepare"] {
+  const options = signal && { signal };
+  return async (input, choice, sign, presentation) => {
+    if (choice !== null && choice !== "yes" && choice !== "no") throw RangeError("invalid-choice");
+    const saved = {
+      ...capture(input),
+      handle: snapshot(input.handle, 32),
+      credential: snapshot(input.credential, mib),
+    };
+    // Lean checks the digest of the exact bytes displayed before signing.
+    let view: Uint8Array;
+    if (presentation === undefined) {
+      const shown = await presentDraft(draft, draftThread, saved, options);
+      if (!shown.ok) throw Error(shown.error);
+      view = shown.presentation;
+    } else {
+      view = snapshot(presentation, 16 * mib);
+    }
+    const seed = crypto.getRandomValues(new Uint8Array(32));
+    const review = await beginSelection(
+      draft,
+      draftThread,
+      {
+        ...saved,
+        presentation: view,
+        seed,
+        selections: [["city", choice === null ? [] : [choice]]],
+      },
+      options,
+    ).finally(() => seed.fill(0));
+    if (!review.ok) throw Error(review.error);
+    let signature: Uint8Array;
+    try {
+      // An abort can arrive after the worker reply, before this continuation.
+      signal?.throwIfAborted();
+      signature = await sign(review.signingInput);
+      signal?.throwIfAborted();
+    } catch (error) {
+      // Visibility loss may already have consumed the one-shot worker.
+      await review.cancel().catch(() => undefined);
+      throw error;
+    }
+    const completed = await review.finish({ ...saved, signature });
+    if (!completed.ok) throw Error(completed.error);
+    return { submission: completed.submission, tracker: review.tracker };
   };
 }
 
@@ -115,36 +170,7 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
   }
 
   return {
-    async prepare(input, choice, sign) {
-      if (choice !== null && choice !== "yes" && choice !== "no")
-        throw RangeError("invalid-choice");
-      const saved = {
-        ...capture(input),
-        handle: snapshot(input.handle, 32),
-        credential: snapshot(input.credential, mib),
-      };
-      const shown = await presentDraft(draft, draftThread, saved);
-      if (!shown.ok) throw Error(shown.error);
-      const seed = crypto.getRandomValues(new Uint8Array(32));
-      const review = await beginSelection(draft, draftThread, {
-        ...saved,
-        presentation: shown.presentation,
-        seed,
-        selections: [["city", choice === null ? [] : [choice]]],
-      }).finally(() => seed.fill(0));
-      if (!review.ok) throw Error(review.error);
-      let signature: Uint8Array;
-      try {
-        signature = await sign(review.signingInput);
-      } catch (error) {
-        // Visibility loss may already have consumed the one-shot worker.
-        await review.cancel().catch(() => undefined);
-        throw error;
-      }
-      const completed = await review.finish({ ...saved, signature });
-      if (!completed.ok) throw Error(completed.error);
-      return { submission: completed.submission, tracker: review.tracker };
-    },
+    prepare: prepareCity(draft, draftThread),
     async checkReissue(input) {
       const checked = await checkReissue(draft, draftThread, input);
       if (!checked.ok) throw Error(checked.error);

@@ -116,16 +116,26 @@ export async function boundedJson(
   }
 }
 
-async function post(path: "/api/head" | "/api/cast", body: string) {
+type Path = "/api/head" | "/api/cast";
+type FetchPort = (
+  path: Path,
+  request: {
+    method: "POST";
+    headers: { "Content-Type": "application/json" };
+    signal: AbortSignal;
+    body: string;
+  },
+) => Promise<Response>;
+export interface VoterTransport {
+  readonly current: (pins: Pins) => Promise<{ head: Head; history: Uint8Array }>;
+  readonly cast: (pins: Pins, head: Head, submission: Uint8Array) => Promise<Uint8Array>;
+}
+
+async function post(send: FetchPort, path: Path, body: string) {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await send(path, {
       method: "POST",
-      mode: "same-origin",
-      credentials: "omit",
-      cache: "no-store",
-      redirect: "error",
-      referrerPolicy: "origin",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(120000),
       body,
@@ -157,33 +167,47 @@ async function post(path: "/api/head" | "/api/cast", body: string) {
   return { ...value, history: value.history };
 }
 
-export async function readHead(pins: Pins): Promise<{ head: Head; history: Uint8Array }> {
-  const data = await post("/api/head", JSON.stringify(context(pins)));
-  if (
-    Object.keys(data).length !== 3 ||
-    !("size" in data) ||
-    !size(data.size) ||
-    !("root" in data) ||
-    !digest(data.root)
-  )
-    invalid();
-  return { head: { size: data.size, root: data.root }, history: decode(data.history, limit) };
+/** The host binds the destination once. Calls can supply only protocol fields. */
+export function voterTransport(send: FetchPort): VoterTransport {
+  return {
+    async current(pins) {
+      const data = await post(send, "/api/head", JSON.stringify(context(pins)));
+      if (
+        Object.keys(data).length !== 3 ||
+        !("size" in data) ||
+        !size(data.size) ||
+        !("root" in data) ||
+        !digest(data.root)
+      )
+        invalid();
+      return { head: { size: data.size, root: data.root }, history: decode(data.history, limit) };
+    },
+    async cast(pins, { size: count, root }, submission) {
+      if (!size(count) || !digest(root)) throw Error("invalid-request");
+      const data = await post(
+        send,
+        "/api/cast",
+        JSON.stringify({
+          ...context(pins),
+          head: { size: count, root },
+          submission: encode(submission),
+        }),
+      );
+      if (Object.keys(data).length !== 1) invalid();
+      return decode(data.history, limit);
+    },
+  };
 }
 
-export async function castBallot(
-  pins: Pins,
-  { size: count, root }: Head,
-  submission: Uint8Array,
-): Promise<Uint8Array> {
-  if (!size(count) || !digest(root)) throw Error("invalid-request");
-  const data = await post(
-    "/api/cast",
-    JSON.stringify({
-      ...context(pins),
-      head: { size: count, root },
-      submission: encode(submission),
-    }),
-  );
-  if (Object.keys(data).length !== 1) invalid();
-  return decode(data.history, limit);
-}
+const browser = voterTransport((path, request) =>
+  fetch(path, {
+    ...request,
+    mode: "same-origin",
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    referrerPolicy: "origin",
+  }),
+);
+export const readHead: VoterTransport["current"] = browser.current;
+export const castBallot: VoterTransport["cast"] = browser.cast;

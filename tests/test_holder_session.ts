@@ -1,0 +1,247 @@
+// Exercise the orchestration between authenticated display, fresh history,
+// the one-shot key and receipt persistence. Actual Lean jobs and SQLite
+// recovery have their own integration tests.
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import { voterSession, type State, type HolderPorts } from "../ui/format2-voter/session.ts";
+import type { Pending } from "../ui/format2-voter/retry.ts";
+import { draftFixture } from "./draft-fixture.ts";
+import { fieldsOf, parse } from "./helpers.ts";
+
+const fixture = draftFixture();
+const file = new File([], "test");
+const digest = "aa".repeat(32);
+const pins = { definition: fixture.pin.toString("hex"), election: fixture.code.toString("hex") };
+const view = fieldsOf(parse(fixture.presentation.toString()));
+const roots = ["01".repeat(32), "02".repeat(32)];
+const history = (n: number) => Uint8Array.of(n);
+function head(n: number) {
+  const root = roots[n - 1];
+  assert(root);
+  return { root, size: n + 4 };
+}
+function screen(n: number) {
+  return Buffer.from(JSON.stringify({ ...view, revision: "1", ...head(n), title: "Review " + n }));
+}
+function run(
+  failure?:
+    | "read"
+    | "head"
+    | "signature"
+    | "receipt"
+    | "stale"
+    | "pause"
+    | "rollback"
+    | "closed"
+    | "lost",
+) {
+  const events: string[] = [];
+  const screens: State[] = [];
+  const gate = Promise.withResolvers<void>();
+  let pending: Pending | undefined;
+  let observations = 0;
+  let fail = failure;
+  let expected = 1;
+  const ports: HolderPorts = {
+    async open() {
+      return {
+        pins,
+        prior: null,
+        input: {
+          pin: fixture.pin,
+          code: fixture.code,
+          handle: fixture.handle,
+          credential: fixture.credential,
+          evidence: history(1),
+        },
+        retry: {
+          async read() {
+            return pending;
+          },
+          async save(item) {
+            events.push("save");
+            assert(!pending);
+            pending = structuredClone(item);
+          },
+          async clear(item) {
+            events.push("clear");
+            assert.deepEqual(item, pending);
+            pending = undefined;
+          },
+          close() {
+            events.push("close");
+          },
+        },
+      };
+    },
+    async current() {
+      events.push("current");
+      if (++observations === 2) {
+        switch (failure) {
+          case "read":
+            throw Error("unavailable");
+          case "head":
+            return { head: head(2), history: history(1) };
+          case "pause":
+            await gate.promise;
+            break;
+          case "stale":
+          case "rollback":
+          case "closed":
+            expected = 2;
+            break;
+          case undefined:
+          case "signature":
+          case "lost":
+          case "receipt":
+            break;
+        }
+      }
+      return { head: head(expected), history: history(expected) };
+    },
+    async present(input, updated) {
+      events.push("present");
+      if (updated) {
+        assert.deepEqual(input.evidence, history(1));
+        assert.deepEqual(updated, history(2));
+        if (fail === "rollback") throw Error("log.consistency");
+      }
+      if (fail === "closed" && updated)
+        return Buffer.from(JSON.stringify({ ...view, ...head(2), revision: "2" }));
+      return screen(expected);
+    },
+    client: {
+      async prepare(input, choice, sign, presentation) {
+        events.push("prepare");
+        assert.deepEqual(input.evidence, history(expected));
+        assert.deepEqual(Buffer.from(presentation ?? []), screen(expected));
+        assert.equal(choice, expected === 1 ? "yes" : "no");
+        const signature = await sign(fixture.review);
+        assert.deepEqual(Buffer.from(signature), fixture.signature);
+        return { submission: Uint8Array.of(5), tracker: new Uint8Array(32) };
+      },
+      async checkPending(_input, item) {
+        events.push("verify");
+        assert.deepEqual(item, pending);
+        return {
+          root: digest,
+          size: item.head.size + 1,
+          position: item.head.size,
+          revision: 1,
+          status: "exact",
+          resolution: "seen",
+        };
+      },
+    },
+    holder: {
+      async retryRead() {
+        events.push("read-again");
+        return true;
+      },
+      async sign(statement) {
+        events.push("sign");
+        assert.deepEqual(Buffer.from(statement), fixture.review);
+        if (fail === "signature") throw Error("unavailable");
+        return fixture.signature;
+      },
+      async saveReceipt(bytes) {
+        events.push("receipt");
+        assert(pending);
+        assert.deepEqual(parse(new TextDecoder().decode(bytes)), {
+          pin: pins.definition,
+          code: pins.election,
+          tracker: "00".repeat(32),
+          revision: 1,
+        });
+        if (fail === "receipt") {
+          fail = undefined;
+          throw Error("write");
+        }
+      },
+    },
+    async cast(_pins, position, bytes) {
+      events.push("cast");
+      assert.deepEqual(position, pending?.head);
+      assert.deepEqual(bytes, pending?.submission);
+      if (fail === "lost") {
+        fail = undefined;
+        throw Error("unavailable");
+      }
+      return history(2);
+    },
+  };
+  const actions = voterSession(ports, (state) => screens.push(state));
+  const state = () => screens.at(-1);
+  async function start() {
+    actions.open(file, digest);
+    await setImmediate();
+    assert.equal(state()?.phase, "choose");
+    await approve("yes");
+  }
+  async function approve(choice: "yes" | "no") {
+    actions.select(choice);
+    actions.review();
+    actions.prepare();
+    actions.prepare();
+    await setImmediate();
+  }
+  return { start, approve, actions, events, gate, state, pending: () => pending };
+}
+
+const success = [
+  "current",
+  "present",
+  "prepare",
+  "current",
+  "sign",
+  "save",
+  "cast",
+  "verify",
+  "receipt",
+  "clear",
+  "close",
+];
+for (const failure of [undefined, "read", "lost", "receipt"] as const) {
+  const test = run(failure);
+  await test.start();
+  if (failure === "lost" || failure === "receipt") {
+    assert.equal(test.state()?.phase, "retry");
+    assert(test.pending());
+    assert(!test.events.includes("clear"));
+    test.actions.retry();
+    await setImmediate();
+  }
+  assert.equal(test.state()?.phase, "recorded");
+  const expected = success.slice();
+  if (failure === "read") expected.splice(4, 0, "read-again", "current");
+  if (failure === "lost") expected.splice(6, 0, "cast");
+  if (failure === "receipt") expected.splice(6, 0, "cast", "verify", "receipt");
+  assert.deepEqual(test.events, expected);
+  assert.equal(test.pending(), undefined);
+}
+{
+  const test = run("stale");
+  await test.start();
+  assert.equal(test.state()?.phase, "choose");
+  assert.equal(test.state()?.title, "Review 2");
+  assert.equal(test.state()?.choice, "unset");
+  assert.deepEqual(test.events, ["current", "present", "prepare", "current", "present"]);
+  await test.approve("no");
+  assert.equal(test.state()?.phase, "recorded");
+  assert.deepEqual(test.events.slice(5), success.slice(2));
+}
+for (const failure of ["head", "signature", "rollback", "closed", "pause"] as const) {
+  const test = run(failure);
+  await test.start();
+  if (failure === "pause") {
+    test.actions.reset();
+    test.gate.resolve();
+    await setImmediate();
+    assert.equal(test.state()?.phase, "start");
+  } else assert.equal(test.state()?.phase, "error");
+  assert.equal(test.events.filter((e) => e === "sign").length, failure === "signature" ? 1 : 0);
+  assert(!test.events.some((e) => ["cast", "save", "clear", "read-again"].includes(e)));
+}
+console.log(
+  "Holder session rechecks the reviewed history, cancels stale choices, saves before cast and persists receipts before clearing.",
+);

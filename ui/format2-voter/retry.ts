@@ -19,6 +19,7 @@ const limit = 16 * 1024 * 1024;
 const header = 4 + 32 + 32;
 const ivSize = 12;
 const tagSize = 16;
+export const maxRetryBytes: number = ivSize + header + tagSize + limit;
 const unavailable = () => Error("retry-unavailable");
 
 function hex(bytes: Bytes) {
@@ -59,11 +60,17 @@ function connect(): Promise<IDBDatabase> {
   });
 }
 
-type Change = { add: Bytes } | { remove: Bytes };
+export type RetryChange = { add: Bytes } | { remove: Bytes };
+/** Add only to an empty slot. Remove only the exact ciphertext supplied. */
+export interface RetryStorage {
+  access(change?: RetryChange): Promise<Bytes | undefined>;
+  close(): void;
+}
+export type OpenRetryStorage = (index: string) => Promise<RetryStorage>;
 // WebCrypto must run outside IDB transactions. An atomic add arbitrates
 // competing writers. Deletion rechecks the exact encrypted version that was
 // authenticated and compared, so a later save cannot be erased by a stale tab.
-function access(db: IDBDatabase, index: string, change?: Change): Promise<Bytes | undefined> {
+function access(db: IDBDatabase, index: string, change?: RetryChange): Promise<Bytes | undefined> {
   return new Promise((resolve, reject) => {
     let value: Bytes | undefined;
     let conflict = false;
@@ -91,7 +98,7 @@ function access(db: IDBDatabase, index: string, change?: Change): Promise<Bytes 
             !(raw instanceof Uint8Array) ||
             !(raw.buffer instanceof ArrayBuffer) ||
             raw.length <= ivSize + header + tagSize ||
-            raw.length > ivSize + header + tagSize + limit
+            raw.length > maxRetryBytes
           ) {
             tx.abort();
             return;
@@ -111,7 +118,18 @@ function access(db: IDBDatabase, index: string, change?: Change): Promise<Bytes 
   });
 }
 
-export async function openRetry(scope: string, key: Uint8Array): Promise<Retry> {
+async function browserStorage(index: string): Promise<RetryStorage> {
+  const db = await connect().catch(() => {
+    throw unavailable();
+  });
+  return { access: (change) => access(db, index, change), close: () => db.close() };
+}
+
+export async function openRetry(
+  scope: string,
+  key: Uint8Array,
+  open: OpenRetryStorage = browserStorage,
+): Promise<Retry> {
   if (
     typeof scope !== "string" ||
     !digest.test(scope) ||
@@ -130,15 +148,15 @@ export async function openRetry(scope: string, key: Uint8Array): Promise<Retry> 
       throw unavailable();
     });
   const index = hex(new Uint8Array(await subtle.digest("SHA-256", additionalData)));
-  const db = await connect().catch(() => {
-    throw unavailable();
-  });
+  const storage = await open(index);
   function activeKey() {
     if (!secret) throw unavailable();
     return secret;
   }
   async function decrypt(raw: Bytes) {
     try {
+      if (raw.length <= ivSize + header + tagSize || raw.length > maxRetryBytes)
+        throw unavailable();
       const plain = await subtle.decrypt(
         { name: "AES-GCM", iv: raw.subarray(0, ivSize), additionalData },
         activeKey(),
@@ -151,7 +169,7 @@ export async function openRetry(scope: string, key: Uint8Array): Promise<Retry> 
   }
   return {
     async read() {
-      const raw = await access(db, index);
+      const raw = await storage.access();
       return raw ? unpack(await decrypt(raw)) : undefined;
     },
     async save(pending) {
@@ -165,17 +183,17 @@ export async function openRetry(scope: string, key: Uint8Array): Promise<Retry> 
       const raw = new Uint8Array(ivSize + encrypted.byteLength);
       raw.set(iv);
       raw.set(new Uint8Array(encrypted), ivSize);
-      await access(db, index, { add: raw });
+      await storage.access({ add: raw });
     },
     async clear(pending) {
       const expected = pack(pending);
-      const raw = await access(db, index);
+      const raw = await storage.access();
       if (!raw || !same(expected, await decrypt(raw))) throw Error("retry-conflict");
-      await access(db, index, { remove: raw });
+      await storage.access({ remove: raw });
     },
     close() {
       secret = undefined;
-      db.close();
+      storage.close();
     },
   };
 }

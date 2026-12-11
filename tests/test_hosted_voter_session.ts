@@ -137,7 +137,11 @@ function harness(pause?: Step) {
       },
       async present(_, next) {
         await step("present");
-        assert.equal(next, host.sameHistory ? undefined : sample.changedEvidence);
+        assert.deepEqual(
+          next,
+          host.sameHistory ? undefined : new Uint8Array(sample.changedEvidence),
+        );
+        if (next) assert.notEqual(next.buffer, sample.changedEvidence.buffer);
         return presentation(host.displayedRevision ?? host.assignedRevision ?? 2);
       },
       async cast(scope, expected, submission) {

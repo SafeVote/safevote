@@ -91,7 +91,13 @@ if (postgres) {
   for (const name of [".lake/build/bin/safevote", "remote/organizer/node_modules"])
     symlinkSync(resolve(name), join(root, name));
 }
-assert(!existsSync(join(root, "scripts/dev/voter-device.ts")));
+assert.deepEqual(
+  readdirSync(join(root, "scripts/dev")).filter(
+    (name) => name === "voter-device.ts" || name.startsWith("holder-"),
+  ),
+  [],
+  "the poll package cannot include the voter’s terminal",
+);
 for (const name of [
   "sqlite-custody.ts",
   "sqlite-close-custody.ts",
@@ -167,11 +173,11 @@ const child = spawn(
   },
 );
 const exit = once(child, "close");
-let emitted = "";
-function capture(chunk: Buffer) {
-  emitted += chunk.toString();
-}
 function terminal(proc: typeof child) {
+  let emitted = "";
+  function capture(chunk: Buffer) {
+    emitted += chunk.toString();
+  }
   proc.stdout.on("data", capture);
   proc.stderr.on("data", capture);
   const input = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
@@ -180,7 +186,7 @@ function terminal(proc: typeof child) {
       const line = await input.next();
       assert(!line.done, "CLI stopped before " + pattern.source);
       assert(
-        !/^(No signature (file issued|saved)|Enrollment refused|Assignment refused)/.test(
+        !/^(No signature file issued|Enrollment refused|Assignment refused|Choose check, retry or stop)/.test(
           line.value,
         ),
         "CLI refused while waiting for " + pattern.source,
@@ -195,6 +201,10 @@ function terminal(proc: typeof child) {
     lines: input,
     expectLine: read,
     send: write,
+    expectPrivate(...values: string[]) {
+      for (const value of values)
+        assert(!emitted.includes(value), "CLI printed a private identifier");
+    },
     async answer(prompt: string, reply: string) {
       await read(new RegExp("^" + prompt));
       write(reply);
@@ -216,19 +226,20 @@ function startHolder() {
   });
   const stopped = once(device, "close");
   const io = terminal(device);
-  async function file(label: string, size: number) {
+  async function file(label: string, size?: number) {
     const path = await io.valueAfter(label);
     assert(isAbsolute(path));
     assert.equal(realpathSync(dirname(path)), realpathSync(folder));
     const stat = lstatSync(path);
-    assert(stat.isFile() && stat.size === size && !(stat.mode & 0o077));
+    assert(stat.isFile() && !(stat.mode & 0o077));
+    if (size === undefined) assert(stat.size > 0 && stat.size <= 512);
+    else assert.equal(stat.size, size);
     return path;
   }
   return {
     ...io,
     file,
-    async quit() {
-      io.send("quit");
+    async expectExit() {
       assert.equal((await stopped)[0], 0);
     },
     async close() {
@@ -493,14 +504,16 @@ try {
   }
   expectCustody(false);
 
-  // Compare with the actual signed bytes returned to each browser before
-  // another operation or restart has a chance to catch up the private copy.
-  async function expectRetained(size: number, history: string) {
+  // Read the private copy before another operation can catch it up. For
+  // the terminal vote only the holder sees the cast reply, so compare
+  // against the public head after checking the retained size and custody.
+  async function expectRetained(size: number, history?: string) {
     assert(prefix);
     retained = await prefix.read();
     assert.equal(retained.size, size);
-    assert(retained.history.toString("base64") === history);
     expectCustody(false);
+    if (history === undefined) await expectPublicHead();
+    else assert(retained.history.toString("base64") === history);
   }
 
   async function expectReopened(registrarRevoked: boolean) {
@@ -513,6 +526,9 @@ try {
     expectCustody(!!completed);
     assert(prefix);
     assert.deepEqual(await prefix.read(), retained);
+    await expectPublicHead();
+  }
+  async function expectPublicHead() {
     const response = await voter.request.post(site + "/api/head", {
       headers: { origin: site },
       data: pins,
@@ -526,6 +542,14 @@ try {
   async function restart(registrarRevoked = false) {
     send("restart");
     await expectReopened(registrarRevoked);
+  }
+  function checkReceipt(receipt: Buffer, revision: number, shownTracker?: string | null) {
+    const ticket = fieldsOf(parse(receipt.toString()));
+    const tracker = ticket["tracker"];
+    assert(typeof tracker === "string" && /^[a-f0-9]{64}$/.test(tracker));
+    if (shownTracker !== undefined) assert.equal(shownTracker, tracker);
+    assert.deepEqual(ticket, { pin: definition, code: election, tracker, revision });
+    return { tracker, receipt };
   }
   async function vote(role: "primary" | "replacement" | "second") {
     if (role !== "primary") send(role);
@@ -549,6 +573,32 @@ try {
     }
     assert.equal(dirname(assignment.path), folder);
     assert.equal(existsSync(ballotDatabase), !postgres);
+    if (role === "second" && holder) {
+      // The organizer must decline even a real, readable ballot request.
+      // The second voter supplies the assignment only to their own terminal.
+      send("second " + join(cwd, "replacement request.bin"));
+      assert.equal(
+        await expectLine(/^(The second voter signs|SHA-256|That device is not active)/),
+        "The second voter signs on their own device.",
+      );
+      await holder.answer("Private assignment file", assignment.path);
+      await holder.answer("Assignment code", assignment.code);
+      await holder.answer("Type bind to approve", "bind");
+      await holder.answer("Voter site", site);
+      assert.equal(await holder.valueAfter("Election"), JSON.stringify(title));
+      assert.equal(await holder.valueAfter("Question"), JSON.stringify(question));
+      assert.equal(await holder.valueAfter("yes"), JSON.stringify("Yes"));
+      assert.equal(await holder.valueAfter("no"), JSON.stringify("No"));
+      await holder.answer("Choose yes, no or skip", "no");
+      assert.equal(await holder.valueAfter("Your choice"), JSON.stringify("No"));
+      await holder.answer("Type cast to approve", "cast");
+      const receipt = readFileSync(await holder.file("Receipt"));
+      await holder.expectExit();
+      await expectRetained(11);
+      const recorded = checkReceipt(receipt, 1);
+      holder.expectPrivate(definition, roll, election, assignment.code, recorded.tracker);
+      return recorded;
+    }
     await voter.bringToFront();
     await voter.goto(site);
     await voter.getByTestId("assignment-code").fill(assignment.code);
@@ -560,26 +610,12 @@ try {
     const path = join(cwd, role + " request.bin");
     await (await download(voter, "request")).saveAs(path);
     const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
-    const independent = role === "second" && holder;
     send(role + " " + path);
-    if (independent) {
-      assert.equal(
-        await expectLine(/^(The second voter signs|SHA-256|That device is not active)/),
-        "The second voter signs on their own device.",
-      );
-      await independent.answer("Private assignment file", assignment.path);
-      await independent.answer("Assignment code", assignment.code);
-      await independent.answer("Type bind to approve", "bind");
-      await independent.answer("Ballot request file", path);
-    }
-    const signer = independent || organizer;
-    assert.equal(await signer.valueAfter("SHA-256"), digest);
-    await signer.expectLine(/type sign to approve/i);
+    assert.equal(await valueAfter("SHA-256"), digest);
+    await expectLine(/type sign to approve/i);
     assert.equal(await voter.getByTestId("request-digest").textContent(), digest);
-    signer.send("sign");
-    const signature = independent
-      ? await independent.file("Signature", 3405)
-      : await valueAfter("Signature file");
+    send("sign");
+    const signature = await valueAfter("Signature file");
     assert(isAbsolute(signature));
     const [response] = await Promise.all([
       voter.waitForResponse(site + "/api/cast"),
@@ -590,15 +626,8 @@ try {
     assert(typeof signed === "string");
     await expectRetained(role === "primary" ? 8 : role === "replacement" ? 10 : 11, signed);
     const tracker = await voter.getByTestId("tracker").textContent();
-    assert(tracker && /^[a-f0-9]{64}$/.test(tracker));
     const receipt = readFileSync(await (await download(voter, "receipt")).path());
-    assert.deepEqual(parse(receipt.toString()), {
-      pin: definition,
-      code: election,
-      tracker,
-      revision: role === "replacement" ? 2 : 1,
-    });
-    return { tracker, receipt };
+    return checkReceipt(receipt, role === "replacement" ? 2 : 1, tracker);
   }
   async function operate(page: Page, size: number, target?: string) {
     await page.bringToFront();
@@ -652,7 +681,6 @@ try {
   await expectNoOperation(admin);
   const replacement = await vote("replacement");
   const second = await vote("second");
-  await holder?.quit();
   await revoke("operator", false);
   const tally = await operate(operator.page, 11);
   const report = verify("verify-disposition", tally);
@@ -811,8 +839,9 @@ try {
     writeFileSync(join(socket, "browser-record.svt"), tally, { flag: "wx", mode: 0o600 });
   }
   assert.deepEqual(await unfrozen.state(), { ...retained, frozen: false });
-  for (const account of [registrar.account, operator.account, successor.account, unknownAccount])
-    assert(!emitted.includes(account));
+  const accounts = [registrar.account, operator.account, successor.account, unknownAccount];
+  organizer.expectPrivate(...accounts);
+  holder?.expectPrivate(...accounts);
   for (const url of [site, origin])
     await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2000) }), TypeError);
   await checkReceipts(
@@ -846,7 +875,9 @@ try {
     }
   }
   console.log(
-    "Poll CLI: three passkey accounts, three file signatures, replacement, guarded reservations and close, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
+    "Poll CLI: three passkey accounts, " +
+      (holder ? "two file signatures and one terminal vote" : "three file signatures") +
+      ", replacement, guarded reservations and close, revocation, operator handover, verified count, clean shutdown and offline receipts passed.",
   );
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");

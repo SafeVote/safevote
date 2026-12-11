@@ -1,5 +1,5 @@
 // Exercise the actual second-voter terminal with its own ephemeral key. Only
-// the independently approved transcript and a matching header may be signed.
+// the verified enrollment and assignment may reach the voter-site prompt.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { hash, randomBytes } from "node:crypto";
@@ -15,30 +15,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { prepareEnrollment, verifyEnrollment } from "../remote/format2/enrollment-proof.ts";
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
+import { holderTerminal, type HolderBallot } from "../scripts/dev/holder-terminal.ts";
 import { item } from "./helpers.ts";
-import { encode, type Value } from "./reference/cbor.ts";
-import { ask, request } from "./sig/harness.ts";
-
-function packed(value: Value) {
-  const encoded = encode({ depth: 16, size: 1 << 20 }, value);
-  assert(encoded.ok);
-  return encoded.bytes;
-}
-
 const script = fileURLToPath(new URL("../scripts/dev/voter-device.ts", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "sv-holder-"));
 const folder = join(root, "out");
 const keyPath = join(folder, "enrollment-key.bin");
 const proofPath = join(folder, "enrollment-proof.bin");
 const pin = () => randomBytes(32).toString("hex");
-function refuse(path: string) {
-  const test = spawnSync(process.execPath, [script, path], {
+function refuse(path: string, ...args: string[]) {
+  const test = spawnSync(process.execPath, [script, ...args, path], {
     input: "quit\n",
     encoding: "utf8",
     timeout: 15000,
@@ -48,8 +40,9 @@ function refuse(path: string) {
   assert(!test.stderr.includes(path));
 }
 
-async function exercise() {
-  const child = spawn(process.execPath, [script, folder], {
+async function exercise(mode: "cancel" | "invalid" | "recover") {
+  const args = mode === "recover" ? [script, "--recover", folder] : [script, folder];
+  const child = spawn(process.execPath, args, {
     cwd: root,
     timeout: 60000,
     killSignal: "SIGKILL",
@@ -70,6 +63,19 @@ async function exercise() {
     if (answer !== undefined) child.stdin.write(answer + "\n");
   }
   try {
+    const path = join(root, "private-request");
+    if (mode === "recover") {
+      // This run stops at the site prompt, before opening the retry store.
+      // It must not generate a new key or offer to bind an assignment.
+      await prompt("Private assignment file", path);
+      await prompt("Assignment code", hash("sha256", readFileSync(path)));
+      await prompt("Voter site", "quit");
+      assert.equal(await done, 0);
+      assert((await lines.next()).done);
+      assert.equal(errors, "");
+      return;
+    }
+    const cancel = mode === "cancel";
     await prompt("Public key " + keyPath);
     const pk = readFileSync(keyPath);
     assert.equal(pk.length, 2049);
@@ -82,7 +88,6 @@ async function exercise() {
     const keys = others.map((key, i) => (i === 2 ? pk : key.publicKey));
     const messages = await prepareEnrollment(scope, challenge, keys);
     const digest = hash("sha256", item(messages, 2));
-    const path = join(root, "private-request");
     const requestBytes = Buffer.concat([challenge, ...keys]);
     writeFileSync(path, requestBytes);
     async function enroll(expected: string, approval: string) {
@@ -113,8 +118,7 @@ async function exercise() {
 
     const pins = { definition: scope.definition, election: scope.code };
     const handle = randomBytes(32);
-    const credential = Buffer.from(packed(["voter-hybrid", pk, []]));
-    const current = { credential, history: Buffer.of(1) };
+    const current = { credential: Buffer.of(2), history: Buffer.of(1) };
     const valid = privateAssignment(pins, handle, current);
     async function assign(bytes: Buffer, code = hash("sha256", bytes)) {
       writeFileSync(path, bytes);
@@ -132,69 +136,112 @@ async function exercise() {
     await assign(valid);
     await prompt("Type bind to approve", "bind");
 
-    const parts = [["city", randomBytes(32)]];
-    function header(holder: Buffer) {
-      const fields = [
-        ["public", holder],
-        hash("sha256", credential, "buffer"),
-        2n,
-        2n,
-        "west",
-        parts,
-      ];
-      return Buffer.concat([
-        Buffer.from("sv2/id\0"),
-        packed([Buffer.from(scope.code, "hex"), "ballot-header", 1n, fields]),
-      ]);
-    }
-    async function ballot(message: Buffer, approval: string) {
-      writeFileSync(path, message);
-      await prompt("Ballot request file", path);
-      await prompt("Synthetic ballot request (" + message.length + " bytes)");
-      await prompt("SHA-256 " + hash("sha256", message));
-      await prompt(
-        "Compare this digest with the one shown by the voter. Type sign to approve.",
-        approval,
-      );
-    }
-    const message = header(handle);
-    await ballot(message, "yes");
-    assert.match(await read(), /^No signature saved\./);
-    await ballot(header(randomBytes(32)), "sign");
-    assert.match(await read(), /^No signature saved\./);
-    assert.equal(readdirSync(folder).length, 2);
-    await ballot(message, "sign");
-    const result = await read();
-    assert.match(result, /^Signature .*\/signature-[0-9a-f-]+\.bin$/);
-    const file = result.slice("Signature ".length);
-    assert.equal(dirname(file), folder);
-    const sig = readFileSync(file);
-    assert.deepEqual(
-      await ask([
-        request({
-          type: "composite:mldsa65-ecdsa-p384-sha512",
-          pk,
-          M: message,
-          sig,
-          ctx: Buffer.from("sv2/mldsa65-p384/ballot-header"),
-        }),
-      ]),
-      ["1"],
-    );
-    await ballot(message, "quit");
-    assert.equal(await done, 0);
+    const origin = "http://127.0.0.1:9090/private-site";
+    await prompt("Voter site", cancel ? "quit" : origin);
+    assert.equal(await done, cancel ? 0 : 1);
     assert((await lines.next()).done);
-    assert.equal(errors, "");
-    assert.equal(readdirSync(folder).length, 3);
-    for (const name of [keyPath, proofPath, file])
-      assert.equal(lstatSync(name).mode & 0o777, 0o600);
+    if (cancel) assert.equal(errors, "");
+    else {
+      assert.match(errors, /Keep the folder for --recover/);
+      for (const secret of [
+        origin,
+        path,
+        digest,
+        scope.code,
+        handle.toString("hex"),
+        hash("sha256", valid),
+      ])
+        assert(!errors.includes(secret));
+    }
+    assert.deepEqual(readdirSync(folder).toSorted(), [
+      "enrollment-key.bin",
+      "enrollment-proof.bin",
+    ]);
+    for (const name of [keyPath, proofPath]) assert.equal(lstatSync(name).mode & 0o777, 0o600);
   } finally {
     if (child.exitCode === null) child.kill("SIGKILL");
     await done;
   }
 }
 
+async function dialog() {
+  const ballot: HolderBallot = {
+    title: 'Library "A" – café',
+    question: "Open on Sundays?",
+    options: [
+      { id: "no", label: "Non" },
+      { id: "yes", label: "Oui" },
+    ],
+  };
+  const output: string[] = [];
+  const commands: string[] = [];
+  const view = holderTerminal(
+    async (question) => {
+      output.push(question);
+      const answer = commands.shift();
+      assert(answer);
+      return answer;
+    },
+    (line) => output.push(line),
+  );
+
+  // Refuse before displaying even the first label or accepting a choice.
+  for (const hazard of [
+    "\x1b[2J",
+    "\u009b",
+    "\r",
+    "\n",
+    "\u007f",
+    "\u2028",
+    "\u2029",
+    "\u202e",
+    "\u2067",
+    "\u200b",
+    "\udc00",
+  ]) {
+    const text = "spoof" + hazard;
+    for (const bad of [
+      { ...ballot, title: text },
+      { ...ballot, question: text },
+      { ...ballot, options: [item(ballot.options, 0), { id: "yes" as const, label: text }] },
+    ]) {
+      await assert.rejects(view.choose(bad), /unsafe-display/);
+      await assert.rejects(view.approve(bad, "no"), /unsafe-display/);
+    }
+    assert.throws(() => view.receipt(text), /unsafe-display/);
+  }
+  assert.equal(output.length, 0);
+  commands.push("YES", "no", " cast", "cast", "skip", "cast");
+  assert.equal(await view.choose(ballot), "no");
+  assert.deepEqual(output.slice(0, 4), [
+    "Election " + JSON.stringify(ballot.title),
+    "Question " + JSON.stringify(ballot.question),
+    'no  "Non"',
+    'yes  "Oui"',
+  ]);
+  assert.equal(await view.approve(ballot, "no"), false);
+  assert.equal(output.at(-2), 'Your choice "Non"');
+  assert.equal(await view.approve(ballot, "yes"), true);
+  assert.equal(output.at(-2), 'Your choice "Oui"');
+  assert.equal(await view.choose(ballot), "skip");
+  assert.equal(await view.approve(ballot, "skip"), true);
+  assert.equal(output.at(-2), "Your choice (blank)");
+  commands.push("cast", "check", "retry", "stop");
+  assert.equal(await view.retry({ recordingCheck: "pending" }), "check");
+  assert.equal(await view.retry({ recordingCheck: "unavailable", outsideWindow: true }), "retry");
+  assert.equal(await view.retry({ recordingCheck: "occupied" }), "stop");
+  assert.equal(commands.length, 0);
+  const cancelled = holderTerminal(
+    async () => {
+      throw Error("quit");
+    },
+    (line) => output.push(line),
+  );
+  await assert.rejects(cancelled.approve(ballot, "yes"), /quit/);
+}
+
 try {
+  await dialog();
   mkdirSync(folder);
   chmodSync(folder, 0o755);
   refuse(folder);
@@ -203,14 +250,21 @@ try {
   symlinkSync(folder, link);
   refuse(link);
   assert.deepEqual(readdirSync(folder), []);
-  await exercise();
+  refuse(folder, "--recover");
+  await exercise("cancel");
+  rmSync(folder, { recursive: true });
+  mkdirSync(folder, { mode: 0o700 });
+  await exercise("invalid");
   // The spent holder folder cannot silently be reused by a fresh device.
   const key = readFileSync(keyPath);
   refuse(folder);
+  const retry = join(folder, "retry.sqlite");
+  const marker = randomBytes(32);
+  writeFileSync(retry, marker, { mode: 0o600 });
+  await exercise("recover");
+  assert.deepEqual(readFileSync(retry), marker);
   assert.deepEqual(readFileSync(keyPath), key);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
-console.log(
-  "Separate voter terminal checked enrollment, assignment and an approved ballot signature.",
-);
+console.log("Voter terminal checked enrollment, assignment, cancellation and safe ballot review.");

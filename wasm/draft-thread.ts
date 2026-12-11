@@ -74,7 +74,7 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
 
 let active: Reactor | undefined;
 let started = false;
-async function run(job: Job) {
+export async function runDraftJob(job: Job): Promise<Uint8Array<ArrayBuffer>> {
   try {
     if ("binary" in job) {
       if (started) throw Error("wasm-order");
@@ -98,14 +98,20 @@ async function run(job: Job) {
     const r = active;
     if (!r) throw Error("wasm-order");
     if (job.kind !== "begin" && job.kind !== "select") active = undefined;
-    const reply = call(r, job);
-    globalThis.postMessage({ kind: job.kind, reply }, { transfer: [reply.buffer] });
+    return call(r, job);
   } finally {
     if (job.kind === "select") job.presentation.fill(0);
     for (const bytes of job.fields) bytes.fill(0);
   }
 }
-globalThis.addEventListener("message", ({ data }: MessageEvent<Job>) => {
-  void run(data).catch(() => postMessage(null));
-});
-globalThis.addEventListener("messageerror", () => postMessage(null));
+// The Node worker entry point supplies its own message port.
+if (typeof globalThis.postMessage === "function") {
+  globalThis.addEventListener("message", ({ data }: MessageEvent<Job>) => {
+    void runDraftJob(data)
+      .then((reply) =>
+        globalThis.postMessage({ kind: data.kind, reply }, { transfer: [reply.buffer] }),
+      )
+      .catch(() => postMessage(null));
+  });
+  globalThis.addEventListener("messageerror", () => postMessage(null));
+}

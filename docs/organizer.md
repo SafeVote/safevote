@@ -104,27 +104,43 @@ For a second opinion on an interrupted submission, a custodian can [export a ver
 
 ### Let the second voter hold the signing key
 
-The second voter can use a separate terminal to enroll and sign. Only that terminal can ask the temporary device to sign for the second voter. Keep it running until the voter has saved the receipt. Closing it destroys the key. Use a private channel for the files and a separate trusted channel to confirm the codes.
+The second voter can read the question, choose an answer, sign and check the receipt in a terminal they control. The terminal prepares the ballot with the same Lean code as the browser. The organizer receives the public key and proof of enrollment.
 
-On the organizer’s computer, start the poll with the following command.
+Use two terminals on the same computer for this rehearsal. The voter site listens only on the loopback address. Both terminals need the same [development tools](development.md). Keep the voter’s files private. Confirm codes separately from the files they identify.
+
+**Organizer** — start the poll in the first terminal.
 
 ```sh
 make run-election-with-voter
 ```
 
-On the voter’s computer, use a checkout of the same revision with the [development tools](development.md) installed. Run these commands in the repository root.
+**Voter** — after the organizer site starts, open a second terminal in the repository root. Save the folder path for recovery.
 
 ```sh
-make poll-cli
-node scripts/dev/voter-device.ts "$(mktemp -d)"
+VOTER_DIR="$(mktemp -d)"
+echo "$VOTER_DIR"
+node scripts/dev/voter-device.ts "$VOTER_DIR"
 ```
 
-1. **Enroll the key.** After signing in both organizer accounts, the organizer supplies the voter’s public key file and the SHA-256 value confirmed with the voter. This happens before the registrar creates the election proposal.
-2. **Check the election.** The registrar reviews and approves the proposal. The organizer presses Enter and sends the enrollment request file to the voter. The voter checks the definition, voter list digest and election code against the approved proposal, then enters those three values and the separately confirmed enrollment digest. This digest identifies the exact message to sign. The voter types `enroll` and returns the enrollment proof file. The organizer enters its path.
-3. **Connect the assignment.** At the voter site stage, the organizer enters `second` to issue the assignment. The voter gives the [voter terminal](../scripts/dev/voter-device.ts) the private file and its separately confirmed assignment code, then types `bind`. Use that same file and code on the voter page.
-4. **Sign and submit.** The voter reviews the answer in the browser, downloads the signing request and enters its path in the voter terminal. Compare the full SHA-256 value on both screens before typing `sign`. Submit the resulting signature file in the browser. Save the receipt, then type `quit` in the voter terminal. The organizer can finish the count without that key.
+1. **Enroll the key.** After signing in both organizer accounts, the organizer supplies the voter’s public key file and the SHA-256 value confirmed with the voter. Do this before creating the election proposal.
+2. **Check the election.** The registrar reviews and approves the proposal. The organizer presses Enter and gives the voter the enrollment request file. The voter checks the definition, voter list digest and election code against the approved proposal, then enters those three values and the separately confirmed enrollment digest. This digest identifies the exact message to sign. The voter types `enroll` and returns the enrollment proof file. The organizer enters its path.
+3. **Connect the assignment.** When voting starts, the organizer enters `second` to issue the assignment. In the voter terminal, enter the private file path, the separately confirmed assignment code and `bind`. Paste the printed voter site address including the port. Keep the terminal open until you have a receipt or a saved ballot.
+4. **Vote in the terminal.** Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
+5. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
 
-The [browser rehearsal](../tests/test_poll.ts) runs the two terminals as separate processes on one machine. It checks that the organizer refuses the second voter’s signing request. The temporary device checks the election, handle and enrolled key. The signed header contains digests of the ballot parts. Independent review of the choices and current voting eligibility still requires a voter-controlled ballot preparation and authorization step.
+#### Recover a saved terminal ballot
+
+If the service stops responding before signing, type `retry` when prompted to check again. Before transmission the terminal saves the signed ballot in an encrypted local database. If the reply is lost, choose `check` to look for it in the signed voting record. Choose `retry` to resend the exact saved ballot, or `stop` to leave it in the folder. Preserve the original assignment and its code.
+
+After closing the terminal, use the same folder path to resume.
+
+```sh
+node scripts/dev/voter-device.ts --recover "$VOTER_DIR"
+```
+
+Enter the original assignment file, its code and the voter site address. Recovery can verify the record or resend a saved ballot without a signing key. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
+
+The key lives only while the original process is running. If it exits before saving a ballot, start a new rehearsal. The [integration test](../tests/test_poll.ts) checks separate processes on one computer. The assignment and voting record still come from one operator. A second read can detect a changed record, but a service can return the same old signed copy twice.
 
 ### Withdraw organizer access
 
@@ -267,7 +283,7 @@ The assignment code checks the exact file. Both come from one computer, so anyon
 
 An organizer passkey signs the account in. A separate voting key signs the encrypted ballot. The computer running each key can ask its [temporary device](../remote/format2/device-child.ts) to sign while the poll is running. The assignment file, receipt and approval journal cannot restore that key.
 
-A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the devices alive. Closing the terminal ends them. If that happens during voting, start a new election. Persistent voter-controlled keys, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
+A [supervised restart](#restart-the-voter-site-during-a-poll) keeps the devices alive. Closing the terminal ends them. A [saved terminal ballot](#recover-a-saved-terminal-ballot) can still be checked while the poll runs. If the supervisor loses its own devices during voting, start a new rehearsal. Persistent voter-controlled keys, authenticated delivery and recovery after losing a device remain [open work](open-work.md#one-record-format).
 
 ## Authentication and deployment
 
@@ -288,7 +304,8 @@ Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequi
 | Command | What it checks |
 | --- | --- |
 | `make hosted-browser-test` | The SQLite poll, scheduled approval, account isolation, passkey sign-in and sign-out. |
-| `make poll-test` | The [terminal and browser journey](../tests/test_poll.ts) with SQLite, including organizer-held and voter-held file signing, operator handover, supervised restarts, replay after shutdown and offline receipts. |
+| `make holder-test` | Local Lean draft and recount, review after a changed record, cancellation, encrypted storage and recovery without a key. |
+| `make poll-test` | The [terminal and browser journey](../tests/test_poll.ts) with SQLite, including the default signature files, a direct vote from the separate terminal, operator handover, supervised restarts, replay after shutdown and offline receipts. |
 | `make hosted-format2-test` | Organizer assignments, approval storage, service roles, voting and PostgreSQL recording and recovery. |
 | `make postgres-poll-test` | The packaged poll on a disposable PostgreSQL cluster, including byte-for-byte replay after shutdown. |
 | `make receipt-test` | Offline receipt checks in Chromium and WebKit. |

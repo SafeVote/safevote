@@ -97,8 +97,15 @@ function checkSubmission(b: Bytes) {
   if (offset !== b.length) throw Error("wasm-reply");
 }
 
-// Keep the transport's closure separate from the original private inputs.
-function channel(source: string, signal: AbortSignal | undefined, timeoutMs: number) {
+/** Trusted host transport. Each factory call must start a fresh, isolated worker. */
+export interface DraftPort {
+  subscribe(reply: (data: unknown) => void, fail: () => void): void;
+  postMessage(job: Job, transfer: ArrayBuffer[]): void;
+  terminate(): void;
+}
+export type DraftSource = string | (() => DraftPort);
+
+function browserPort(source: string): DraftPort {
   const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   let worker: Worker;
   try {
@@ -106,19 +113,37 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   } finally {
     URL.revokeObjectURL(url);
   }
+  return {
+    subscribe(reply, fail) {
+      worker.addEventListener("error", (event) => {
+        event.preventDefault();
+        fail();
+      });
+      worker.addEventListener("messageerror", fail);
+      worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => reply(data));
+    },
+    postMessage: (job, transfer) => worker.postMessage(job, transfer),
+    terminate: () => worker.terminate(),
+  };
+}
+
+// Keep the transport's closure separate from the original private inputs.
+function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs: number) {
+  const browser = typeof source === "string";
+  const worker = browser ? browserPort(source) : source();
   let closed = false;
   let pending:
     | {
         kind: Job["kind"];
         resolve: (b: Bytes) => void;
         reject: (error: Error) => void;
-        timer: number;
+        timer: ReturnType<typeof setTimeout>;
       }
     | undefined;
   function stop(error: Error = Error("session.consumed")) {
     if (closed) return;
     closed = true;
-    unsubscribe();
+    unsubscribe?.();
     worker.terminate();
     signal?.removeEventListener("abort", abort);
     if (pending) {
@@ -130,37 +155,35 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   function abort() {
     stop(new DOMException("Cancelled", "AbortError"));
   }
-  const unsubscribe = onBackground(abort);
+  const unsubscribe = browser ? onBackground(abort) : undefined;
   signal?.addEventListener("abort", abort, { once: true });
-  worker.addEventListener("error", (event) => {
-    event.preventDefault();
-    stop(Error("wasm-worker"));
-  });
-  worker.addEventListener("messageerror", () => stop(Error("wasm-worker")));
-  worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-    if (document.hidden) {
-      abort();
-      return;
-    }
-    if (
-      !pending ||
-      !data ||
-      typeof data !== "object" ||
-      !("kind" in data) ||
-      data.kind !== pending.kind ||
-      !("reply" in data) ||
-      !(data.reply instanceof Uint8Array) ||
-      !(data.reply.buffer instanceof ArrayBuffer) ||
-      !data.reply.length ||
-      data.reply.length > 16 * mib
-    ) {
-      stop(Error("wasm-reply"));
-      return;
-    }
-    clearTimeout(pending.timer);
-    pending.resolve(new Uint8Array(data.reply));
-    pending = undefined;
-  });
+  worker.subscribe(
+    (data) => {
+      if (browser && document.hidden) {
+        abort();
+        return;
+      }
+      if (
+        !pending ||
+        !data ||
+        typeof data !== "object" ||
+        !("kind" in data) ||
+        data.kind !== pending.kind ||
+        !("reply" in data) ||
+        !(data.reply instanceof Uint8Array) ||
+        !(data.reply.buffer instanceof ArrayBuffer) ||
+        !data.reply.length ||
+        data.reply.length > 16 * mib
+      ) {
+        stop(Error("wasm-reply"));
+        return;
+      }
+      clearTimeout(pending.timer);
+      pending.resolve(new Uint8Array(data.reply));
+      pending = undefined;
+    },
+    () => stop(Error("wasm-worker")),
+  );
   function send(job: Job): Promise<Bytes> {
     if (closed || pending) throw Error("session.consumed");
     return new Promise((resolve, reject) => {
@@ -168,7 +191,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
         kind: job.kind,
         resolve,
         reject,
-        timer: window.setTimeout(() => stop(Error("wasm-timeout")), timeoutMs),
+        timer: setTimeout(() => stop(Error("wasm-timeout")), timeoutMs),
       };
       try {
         const transfer = job.fields.map((field) => field.buffer);
@@ -182,7 +205,7 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
   }
   let used = false;
   function take() {
-    if (document.hidden) abort();
+    if (browser && document.hidden) abort();
     if (used || closed) throw Error("session.consumed");
     used = true;
   }
@@ -221,12 +244,13 @@ function channel(source: string, signal: AbortSignal | undefined, timeoutMs: num
 
 type Options = { signal?: AbortSignal; timeoutMs?: number };
 
-function checkWorker(source: string, signal: AbortSignal | undefined, timeoutMs: number) {
-  if (signal?.aborted || document.hidden) throw new DOMException("Cancelled", "AbortError");
+function checkWorker(source: DraftSource, signal: AbortSignal | undefined, timeoutMs: number) {
+  if (signal?.aborted || (typeof source === "string" && document.hidden))
+    throw new DOMException("Cancelled", "AbortError");
   if (
-    typeof source !== "string" ||
-    !source.length ||
-    source.length > mib ||
+    (typeof source === "string"
+      ? !source.length || source.length > mib
+      : typeof source !== "function") ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 2147483647
@@ -248,7 +272,7 @@ function presentationFields(input: PresentationInput): PresentationFields {
  * owned JSON bytes. The worker terminates even on refusal or malformed output. */
 export async function presentDraft(
   binary: Uint8Array,
-  source: string,
+  source: DraftSource,
   input: PresentationInput,
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
@@ -264,7 +288,7 @@ export async function presentDraft(
  * The caller supplies the next evidence and decides how to obtain a fresh view. */
 export async function refreshDraft(
   binary: Uint8Array,
-  source: string,
+  source: DraftSource,
   input: PresentationInput & { nextEvidence: Uint8Array },
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
@@ -280,7 +304,7 @@ export async function refreshDraft(
  * an old review. Require an explicit restart before collecting selections. */
 export async function checkReissue(
   binary: Uint8Array,
-  source: string,
+  source: DraftSource,
   input: PresentationInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Refusal | { ok: true; presentation: Bytes }> {
@@ -297,7 +321,7 @@ export async function checkReissue(
 }
 
 async function readPresentation(
-  source: string,
+  source: DraftSource,
   signal: AbortSignal | undefined,
   timeoutMs: number,
   job: Extract<Job, { kind: "present" | "refresh" | "reissue" }>,
@@ -334,7 +358,7 @@ async function readPresentation(
  * even while replaying a prefix. Always finish, cancel or abort after review. */
 export async function beginDraft(
   binary: Uint8Array,
-  source: string,
+  source: DraftSource,
   input: DraftInput,
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Review | Refusal> {
@@ -388,7 +412,7 @@ function selectionBytes(rows: SelectionInput["selections"]) {
  * Requires WebCrypto. The worker snapshots no state across reviews. */
 export async function beginSelection(
   binary: Uint8Array,
-  source: string,
+  source: DraftSource,
   input: SelectionInput,
   { signal, timeoutMs = 120000 }: Options = {},
 ): Promise<Review | Refusal> {
@@ -413,7 +437,7 @@ export async function beginSelection(
 }
 
 async function openReview(
-  source: string,
+  source: DraftSource,
   signal: AbortSignal | undefined,
   timeoutMs: number,
   job: Extract<Job, { kind: "select" | "begin" }>,

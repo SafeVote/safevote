@@ -14,8 +14,11 @@ const prior = { credential: Buffer.of(3), history: Buffer.of(4) };
 const initial = privateAssignment(pins, handle, current);
 const replacement = privateAssignment(pins, handle, current, prior);
 const code = (raw: Buffer) => hash("sha256", raw);
+function file(raw: Buffer) {
+  return new File([Uint8Array.from(raw)], "assignment.json");
+}
 function read(raw: Buffer, expected = code(raw)) {
-  return readAssignmentIdentity(new File([Uint8Array.from(raw)], "assignment.json"), expected);
+  return readAssignmentIdentity(file(raw), expected);
 }
 
 const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
@@ -32,6 +35,15 @@ const cleared = mock.method(Uint8Array.prototype, "fill");
 try {
   const expected = { pins, handle: Uint8Array.from(handle) };
   for (const raw of [initial, replacement]) assert.deepEqual(await read(raw), expected);
+  // The pins and handle match, and each code authenticates its own file.
+  // The original device must still decline the replacement before binding.
+  await assert.rejects(readAssignmentIdentity(file(replacement), code(replacement), "original"), {
+    message: "assignment",
+  });
+  assert.deepEqual(
+    await readAssignmentIdentity(file(initial), code(initial), "original"),
+    expected,
+  );
   await assert.rejects(read(replacement, code(initial)), /assignment-mismatch/);
   await assert.rejects(read(initial, "F".repeat(64)), /assignment-mismatch/);
 
@@ -55,7 +67,10 @@ try {
   assert.equal(imported.mock.callCount(), 0);
   assert.equal(accesses, 0);
   const erased = cleared.mock.calls.map((call) => call.result);
-  assert.deepEqual(erased, [new Uint8Array(32), new Uint8Array(32), new Uint8Array(31)]);
+  assert.deepEqual(
+    erased,
+    [32, 32, 32, 32, 31].map((length) => new Uint8Array(length)),
+  );
 } finally {
   mock.restoreAll();
   if (original) Object.defineProperty(globalThis, "indexedDB", original);

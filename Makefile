@@ -729,7 +729,17 @@ run-election: poll-assets
 run-election-with-voter: poll-assets
 	node scripts/dev/organizer-review.ts --vote --external-second
 
-poll-test: poll-assets browser-install
+.PHONY: holder-test
+holder-test: poll-cli dev-cores node_modules/.safevote-stamp
+	node tests/test_holder_session.ts
+	node tests/test_holder_transport.ts
+	node tests/test_holder_retry.ts
+	node tests/test_holder_verify.ts
+	node tests/test_holder_recovery.ts
+	node tests/test_holder_draft.ts
+	node tests/test_holder_refresh.ts
+
+poll-test: poll-assets browser-install holder-test
 	node tests/test_file_signer.ts
 	node tests/test_poll.ts
 	node tests/test_poll.ts --external-second
