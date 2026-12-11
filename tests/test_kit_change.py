@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,12 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "kit_change.py"
+sys.path.insert(0, str(SCRIPT.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_inventory
+import kit_source
+from test_kit_manifest import encode, fixture
+
 DETAILS = dict(rationale="Check the approved history", requirements=["history continuity"],
                risk="A stale checkpoint can hide rollback", compatibility="No wire or storage change",
                tests=["Replay passed"], recovery="Restore the prior build and check the retained head")
@@ -133,17 +140,29 @@ class ChangeTests(unittest.TestCase):
 
     def review_fixture(self):
         self.fixture()
+        self.kit = self.root / "kit"
+        self.manifest = self.root / "manifest.json"
+        built = self.root / "built"
+        raw = fixture(self.repo, self.kit, built, self.candidate, *kit_inventory._host())
+        self.candidate = self.commit("track the release inputs")
+        self.assertEqual(kit_source.acquire(self.repo, self.kit), self.candidate)
+        self.inventory = self.kit / "inventory.json"
+        self.inventory.unlink()
+        inventory_digest = kit_inventory.write(self.kit, self.candidate)
+        self.manifest.write_bytes(encode(dict(json.loads(raw), commit=self.candidate)))
+        shutil.rmtree(built)  # Independent review needs no builder working tree.
         self.git("tag", "poll-1")
         digest = self.cli("create")
         self.configuration = self.root / "private-effective.cfg"
         self.configuration.write_bytes(b"private-fixture-setting=true\r\n")
         self.inputs = dict(tag="poll-1", definition="1" * 64, election="2" * 64,
-                           inventory_sha256="3" * 64, manifest_sha256="4" * 64,
+                           inventory_sha256=inventory_digest,
+                           manifest_sha256=hashlib.sha256(self.manifest.read_bytes()).hexdigest(),
                            configuration_sha256=hashlib.sha256(self.configuration.read_bytes()).hexdigest())
         self.baseline = self.root / "baseline.json"
         self.baseline.write_bytes(canonical(self.inputs))
         self.names = ["--baseline", self.baseline, "--configuration", self.configuration,
-                      "--authority-identity", "alice",
+                      "--kit", self.kit, "--manifest", self.manifest, "--authority-identity", "alice",
                       "--reviewer-identity", "bob"]
         self.statement = self.cli("statement", *self.names).encode("ascii")
         self.assertEqual(self.statement, canonical(dict(
@@ -175,7 +194,7 @@ class ChangeTests(unittest.TestCase):
         for field in self.inputs.keys() - {"tag"}:
             with self.subTest(field=field):
                 self.baseline.write_bytes(canonical({**self.inputs, field: "a" * 64}))
-                self.verify("digest mismatch" if field == "configuration_sha256" else "failed to verify")
+                self.verify("digest mismatch" if field.endswith("_sha256") else "failed to verify")
         self.baseline.write_bytes(canonical(self.inputs))
         self.git("tag", "-f", "poll-1", self.base)
         self.verify("does not identify")
@@ -193,7 +212,63 @@ class ChangeTests(unittest.TestCase):
         self.git("tag", "-f", "poll-1")
         self.record.unlink()
         self.cli("create")
-        self.verify("failed to verify")
+        self.verify("release evidence does not identify the candidate")
+
+    def refuse_evidence(self, error):
+        self.cli("statement", *self.names, error=error)
+        self.verify(error)
+
+    def test_review_checks_inventory_and_source(self):
+        self.review_fixture()
+        original = self.inventory.read_bytes()
+        self.inventory.write_bytes(original + b" ")
+        self.refuse_evidence("inventory digest mismatch")
+        self.inventory.write_bytes(original)
+        raw = self.kit / "source/commit.raw"
+        raw.write_bytes(raw.read_bytes() + b"changed")
+        self.refuse_evidence("Kit contents")
+        # A matching inventory digest cannot attest a false Git object.
+        self.inventory.unlink()
+        digest = kit_inventory.write(self.kit, self.candidate)
+        self.baseline.write_bytes(canonical(dict(self.inputs, inventory_sha256=digest)))
+        self.refuse_evidence("commit object mismatch")
+        self.inventory.unlink()
+        self.refuse_evidence("error:")
+
+    def test_review_checks_manifest_and_changed_hashes(self):
+        self.review_fixture()
+        report = json.loads(self.manifest.read_bytes())
+        report["files"]["verifier"][".lake/build/bin/safevote"] = "b" * 64
+        self.manifest.write_bytes(encode(report))
+        self.refuse_evidence("manifest digest mismatch")
+        # Even a new valid manifest with a corresponding new baseline needs
+        # two fresh reviews. A missing part or wrong commit fails sooner.
+        for change, reason in (({}, "failed to verify"), ({"commit": self.base}, "canonical"),
+                               ({"files": {}}, "release parts")):
+            raw = encode({**report, **change})
+            self.manifest.write_bytes(raw)
+            self.baseline.write_bytes(canonical(dict(
+                self.inputs, manifest_sha256=hashlib.sha256(raw).hexdigest())))
+            if change:
+                self.refuse_evidence(reason)
+            else:
+                self.cli("statement", *self.names)
+                self.verify(reason)
+
+    def test_review_external_evidence(self):
+        self.review_fixture()
+        self.options[1] = self.inventory
+        self.verify("outside")
+        self.options[1] = self.root / "authority.allowed"
+        for file, reason in ((self.inventory, "inventory"), (self.manifest, "manifest")):
+            saved = file.with_suffix(".original")
+            file.rename(saved)
+            file.symlink_to(saved)
+            self.refuse_evidence("invalid release " + reason)
+            file.unlink()
+            saved.rename(file)
+        self.manifest.unlink()
+        self.refuse_evidence("invalid release manifest")
 
     def test_effective_configuration(self):
         self.review_fixture()

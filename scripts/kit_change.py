@@ -11,11 +11,13 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_approval import _external
-from kit_attest import signature_key
+from kit_attest import _validate as validate_release, signature_key
+import kit_manifest
 
 MAX_DETAILS = 64 * 1024
 MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
+MAX_INVENTORY = 8 * 1024 * 1024
 
 
 def _canonical(value):
@@ -141,29 +143,39 @@ def request(base, candidate, details):
     return data
 
 
-def _check_configuration(root, path, expected):
-    # Hash the exact effective bytes. Neither the path nor the contents belong
-    # in a review statement or diagnostic. Reject aliases into the checkout.
+def _review_file(root, kit, path):
+    # Expected inputs and signer policies must come from outside both trees.
+    return _external(kit, _external(root, path))
+
+
+def _checked_bytes(root, kit, path, expected, limit, label):
+    # Neither paths nor file contents belong in the statement or diagnostic.
     try:
-        file = _external(root, path)
+        file = _review_file(root, kit, path)
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open(file, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
             if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
-                    not 0 < info.st_size <= MAX_CONFIGURATION):
+                    not 0 < info.st_size <= limit):
                 raise ValueError
-            data = stream.read(MAX_CONFIGURATION + 1)
+            data = stream.read(limit + 1)
             if len(data) != info.st_size:
                 raise ValueError
     except (OSError, RuntimeError, ValueError):
-        raise ValueError("invalid effective configuration file") from None
+        raise ValueError(f"invalid {label} file") from None
     if hashlib.sha256(data).hexdigest() != expected:
-        raise ValueError("effective configuration digest mismatch")
+        raise ValueError(f"{label} digest mismatch")
+    return data
 
 
 def _review_statement(args, root, data):
     # Independently supplied commitments, never read from either signature.
-    raw = _read(_external(root, args.baseline), MAX_DETAILS)
+    kit = args.kit
+    directory = kit.resolve()
+    if (kit.is_symlink() or not kit.is_dir() or
+            any(parent.samefile(root) for parent in (directory, *directory.parents))):
+        raise ValueError("expected a release kit outside the checkout")
+    raw = _read(_review_file(root, kit, args.baseline), MAX_DETAILS)
     baseline = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     digests = {"definition", "election", "inventory_sha256", "manifest_sha256",
                "configuration_sha256"}
@@ -171,7 +183,8 @@ def _review_statement(args, root, data):
             any(not isinstance(baseline[k], str) or not re.fullmatch("[0-9a-f]{64}", baseline[k])
                 for k in digests)):
         raise ValueError("expected a release tag, both pins and three SHA-256 digests")
-    _check_configuration(root, args.configuration, baseline["configuration_sha256"])
+    _checked_bytes(root, kit, args.configuration, baseline["configuration_sha256"],
+                   MAX_CONFIGURATION, "effective configuration")
     tag = baseline["tag"]
     if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", tag):
         raise ValueError("invalid release tag")
@@ -185,22 +198,32 @@ def _review_statement(args, root, data):
     if identities[0] == identities[1] or any(
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9@._+-]{0,254}", name) for name in identities):
         raise ValueError("expected two distinct review identities")
+    manifest = _checked_bytes(root, kit, args.manifest, baseline["manifest_sha256"],
+                              kit_manifest.MAX_BYTES, "release manifest")
+    inventory = (kit / "inventory.json").lstat()
+    if not stat.S_ISREG(inventory.st_mode) or not 0 < inventory.st_size <= MAX_INVENTORY:
+        raise ValueError("invalid release inventory file")
+    # The same validation as the builder comparison ties the supplied bytes
+    # to the host, kit tree, archived source and complete release profile.
+    validate_release(kit, baseline["inventory_sha256"], manifest)
+    if json.loads(manifest)["commit"] != args.candidate:
+        raise ValueError("release evidence does not identify the candidate")
     return dict(format="safevote-change-review-v1", baseline=baseline, tag_object=oid,
                 base=args.base, candidate=args.candidate, request_sha256=hashlib.sha256(data).hexdigest(),
                 authority=identities[0], reviewer=identities[1])
 
 
 def _verify_reviews(args, root, message):
-    policies = [_external(root, path) for path in
+    policies = [_review_file(root, args.kit, path) for path in
                 (args.authority_allowed_signers, args.reviewer_allowed_signers)]
-    if policies[0].samefile(policies[1]):
+    if policies[0].samefile(policies[1]) or any(p.stat().st_nlink != 1 for p in policies):
         raise ValueError("use separate review policies")
     keys = []
     for role, identity, policy, file in (
         ("authority", args.authority_identity, policies[0], args.authority_signature),
         ("reviewer", args.reviewer_identity, policies[1], args.reviewer_signature),
     ):
-        signature = _read(_external(root, file), 4096).decode("ascii")
+        signature = _read(_review_file(root, args.kit, file), 4096).decode("ascii")
         keys.append(signature_key(message, signature, policy=policy, identity=identity,
                                   namespace=f"safevote-change-{role}-v1"))
     if keys[0] == keys[1]:
@@ -218,6 +241,8 @@ def main():
         cmd.add_argument("record", type=Path, help="change request JSON")
         if name in ("statement", "verify-reviews"):
             cmd.add_argument("--baseline", type=Path, required=True, help="expected release inputs")
+            cmd.add_argument("--kit", type=Path, required=True, help="complete offline release kit directory")
+            cmd.add_argument("--manifest", type=Path, required=True, help="agreed release manifest file")
             cmd.add_argument("--configuration", type=Path, required=True,
                              help="effective configuration file outside the checkout (1 byte to 1 MiB)")
             for role in ("authority", "reviewer"):
@@ -249,7 +274,7 @@ def main():
                 return
             _verify_reviews(args, root, data)
         print(hashlib.sha256(data).hexdigest())
-    except (ValueError, OSError, RecursionError) as error:
+    except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
 
 

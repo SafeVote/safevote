@@ -50,7 +50,7 @@ Compare the printed digest with the retained one. The [request tool](../scripts/
 
 Suppose the narrow-screen fix passes review, but a feature flag changes before installation. The Git diff might be identical. The reviewers also need to agree on the configuration that will actually run.
 
-Prepare `$REVIEW/baseline.json` outside the checkout from independently checked evidence. Use exactly these six fields. Each digest and pin must be 64 lowercase hexadecimal characters. Replace every placeholder before running the commands.
+Prepare `$REVIEW/baseline.json` outside the checkout and the kit from independently checked evidence. Use exactly these six fields. Each digest and pin must be 64 lowercase hexadecimal characters. Replace every placeholder before running the commands.
 
 ```json
 {
@@ -63,7 +63,11 @@ Prepare `$REVIEW/baseline.json` outside the checkout from independently checked 
 }
 ```
 
-Save the effective configuration as `$REVIEW/effective-config` outside the checkout. Include the infrastructure settings, migration versions and resolved feature flags. Keep secrets out of the file. Use a regular file with no hard links or symbolic link at the filename, from 1 byte through 1 MiB (1,048,576 bytes). Keep it stable during each check.
+Set `KIT` to the [complete retained kit](release-kit.md#retain-a-mirror-and-rehearse-recovery) outside the checkout. Run on the kit’s operating system and CPU architecture. Set `MANIFEST` to an exact copy of the agreed [build manifest](release-kit.md#build-and-compare-offline), for example `$REVIEW/manifest.json`. Keep this regular file outside the kit and checkout, without links. Use the original bytes, including the final newline. The inventory limit is 8 MiB and the manifest limit is 1 MiB.
+
+Both commands compare `$KIT/inventory.json` and `$MANIFEST` with the separately retained digests. They check the kit’s files and directories, reconstruct its source commit and tree, and validate the manifest’s platform, tools and list of artifacts against that kit. The source, manifest and tag must identify the candidate. Keep the evidence stable while the commands run. A reviewer can repeat these checks without either builder’s working tree.
+
+Save the effective configuration as `$REVIEW/effective-config` outside the checkout and kit. Include the infrastructure settings, migration versions and resolved feature flags. Keep secrets out of the file. Use a regular file with no hard links or symbolic link at the filename, from 1 byte through 1 MiB (1,048,576 bytes). Keep it stable during each check.
 
 Obtain the expected `configuration_sha256` independently from the reviewed configuration. Both commands hash the supplied file byte for byte, including line endings, and compare it with that digest. At verification, supply the actual configuration prepared for installation. Reusing an earlier copy would only check the earlier settings. Neither the file path nor its contents appear in the signed statement.
 
@@ -74,7 +78,7 @@ Create the unsigned statement for the two roles. Use the election authority’s 
 ```sh
 python3 -IB scripts/kit_change.py statement "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-  --configuration "$REVIEW/effective-config" \
+  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   > "$REVIEW/statement.json"
 ```
@@ -88,20 +92,20 @@ For a rehearsal, use disposable keys and keep private keys outside the checkout.
 | Election authority | `safevote-change-authority-v1` | `authority.sig` |
 | Independent reviewer | `safevote-change-reviewer-v1` | `reviewer.sig` |
 
-Use separate, independently provisioned OpenSSH allowed-signers files for the two roles. Set `POLICY` to their directory outside the checkout. Use OpenSSH with `-O print-pubkey` support. Reconstruct the proposal again from the expected inputs at verification time.
+Use separate, independently provisioned OpenSSH allowed-signers files for the two roles. Set `POLICY` to their directory outside the checkout and kit. Use distinct regular files without links. Use OpenSSH with `-O print-pubkey` support. Reconstruct the proposal again from the expected inputs at verification time.
 
 ```sh
 python3 -IB scripts/kit_change.py verify-reviews "$BASE" "$CANDIDATE" \
   "$REVIEW/details.json" "$REVIEW/request.json" --baseline "$REVIEW/baseline.json" \
-  --configuration "$REVIEW/effective-config" \
+  --kit "$KIT" --manifest "$MANIFEST" --configuration "$REVIEW/effective-config" \
   --authority-identity "$AUTHORITY" --reviewer-identity "$REVIEWER" \
   --authority-allowed-signers "$POLICY/authority.allowed" --authority-signature "$REVIEW/authority.sig" \
   --reviewer-allowed-signers "$POLICY/reviewer.allowed" --reviewer-signature "$REVIEW/reviewer.sig"
 ```
 
-Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, changed configuration bytes, an altered manifest digest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
+Success prints the SHA-256 of the **review statement**. Retain it with both signatures. The [tests](../tests/test_kit_change.py) reject missing or stale evidence, changed configuration bytes, a substituted kit or manifest, a signature for the wrong role and reuse of one Ed25519 key under two names. Verification requires distinct identities, policy files and actual plain Ed25519 signing keys.
 
-This check establishes which proposal those keys reviewed and whether the supplied configuration file matches. It cannot discover omitted settings or observe the running service. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
+This check establishes which proposal those keys reviewed and whether the supplied evidence matches. Run the separate [builder comparison](release-kit.md#compare-signed-results-from-two-builders) to verify who signed the manifest. Review verification does not rehash installed artifacts, discover omitted settings or observe the running service. People must still check who controls the keys, whether the review is current, how the digests were obtained and whether the installed files and settings match. The tool does not verify tag signatures, authorize installation, override a release freeze or authorize resumption after an incident.
 
 ## Proposed approval and release freeze
 
