@@ -14,6 +14,11 @@ proofs: build
 	"$(LAKE)" env leanchecker --fresh SafeVote
 	"$(LAKE)" env lean scripts/check-axioms.lean
 
+.PHONY: independent-kernel
+independent-kernel:
+	"$(LAKE)" build SafeVote
+	LAKE="$(LAKE)" python3 -B scripts/check-independent-kernel.py
+
 archive:
 	python3 scripts/verify-archive.py
 
