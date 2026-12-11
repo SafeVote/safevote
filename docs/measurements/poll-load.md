@@ -102,6 +102,53 @@ generation. These small sequential runs exercise correctness as the history
 grows. Other work was running on the host, so use controlled repeated runs
 to compare stores or estimate capacity.
 
+### Where admission time goes
+
+Use `--profile` with sequential `--new` to measure how service work changes
+as the history grows. Both stores still require every verified receipt and
+the final ordered history.
+
+```sh
+node tests/measure-poll.ts --new 8 --profile
+sh deploy/test-postgres.sh deploy/postgres/measure-poll.ts --new 8 --profile
+```
+
+The [profiler](../../tests/measure-poll-profile.ts) reports calls and total
+wall milliseconds per stage in `admissionProfile.firstHalf` and `secondHalf`.
+Divide by that half’s `cast.calls` for cost per ballot. The second half
+gets the extra ballot for odd counts. Only successful new service calls
+contribute. HTTP transport, separate head requests, client checks and
+probes stay outside these times. An unused CLI operation has zero calls.
+
+Each asynchronous Lean command runs from process launch through stream
+closure. Each signing callback includes its synchronous `signing-input` call.
+`other` is the remaining service time, including database work, journal writes
+and host code. The profiler rejects overlapping stages. Its output contains
+only fixed operation names, counts and times.
+
+On 11 December 2026 a shared Apple silicon host ran the service at `6d4e348`
+with Node 24.24.0 and native verifier SHA-256
+`07a694bac6742c6e8d60349cc0ccc569d4934422cc0aae7532d2702bedde39f4`. These are mean
+milliseconds per new ballot, grouped by the first and last four admissions.
+
+| Stage | Calls per ballot | SQLite 1–4 | SQLite 5–8 | PostgreSQL 17.12 1–4 | PostgreSQL 17.12 5–8 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole service cast | 1 | 3306 | 4348 | 3048 | 3743 |
+| `propose-recording` | 2 | 817 | 1231 | 808 | 1006 |
+| `check-recording` | 1 | 905 | 1121 | 755 | 988 |
+| `verify-window` | 1 | 475 | 582 | 379 | 518 |
+| `verify-admission-prefix` | 1 | 734 | 1064 | 687 | 922 |
+| Prepare checkpoint, verify both parts and finish | 4 | 222 | 217 | 226 | 177 |
+| Intake and witness signing | 2 | 96 | 93 | 93 | 70 |
+| Other service work | 1 | 56 | 40 | 101 | 63 |
+
+Both the coordinator and the independent admission signer reconstructed
+the proposal. In the SQLite sample that pair grew by about 413 ms per
+ballot, followed by the retained-prefix check at 329 ms. On PostgreSQL
+the prefix and recording checks each grew by about 235 ms. The small
+samples help locate repeated work. They do not establish capacity or
+isolate the cost of storage.
+
 ### Competing for one head
 
 Add `--race W` to send up to W different ballots against the same

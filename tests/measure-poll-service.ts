@@ -15,6 +15,7 @@ import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { openPollRecording, type PollBackend } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
+import { AdmissionProfile } from "./measure-poll-profile.ts";
 import { preparedRoll } from "./measure-poll-roll.ts";
 
 export interface LoadFixture {
@@ -61,6 +62,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
     : await originalPair();
   try {
     const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest, ballots } = fixture;
+    const profile = process.argv.includes("--profile") ? new AdmissionProfile(count) : undefined;
     const calls = { intake: 0, witness: 0 };
     function track(role: keyof typeof calls) {
       const signer = checkpointKeys[role];
@@ -68,7 +70,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
         publicKey: signer.publicKey,
         sign(message: Uint8Array) {
           calls[role]++;
-          return signer.sign(message);
+          return profile ? profile.sign(role, () => signer.sign(message)) : signer.sign(message);
         },
       };
     }
@@ -84,10 +86,19 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
     );
     try {
       const { voter } = electionService(poll.store, poll.witness);
-      const site = await startVoterServer({ pins, voter });
+      const site = await startVoterServer({
+        pins,
+        voter: profile
+          ? {
+              head: voter.head,
+              cast: (head, submission) => profile.cast(() => voter.cast(head, submission)),
+            }
+          : voter,
+      });
       try {
         assert(process.send && process.connected);
         const done = once(process, "disconnect");
+        if (profile) process.once("message", () => process.send?.(profile.report()));
         process.send({
           pid: process.pid,
           origin: site.origin,

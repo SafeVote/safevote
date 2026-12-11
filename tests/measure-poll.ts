@@ -1,6 +1,7 @@
 // Synthetic loopback measurement only. Never accept a target, record or key.
 // --new N (2..64) supplies N independently signed ballots from the scale
 // fixture. Add --race W to compete in waves of up to W packets (2..8).
+// Or use --new N --profile to time sequential service admission stages.
 // Run after make poll-cli wasm with lake and Node on PATH. The
 // disposable PostgreSQL launcher accepts the same arguments as SQLite.
 // Keep HTTP clients, public checks and the RSS sampler outside the timed tree.
@@ -608,7 +609,7 @@ async function growing(
 export function pollWorkload(
   args: readonly string[],
 ):
-  | { count: number; race?: number }
+  | { count: number; race?: number; profile?: true }
   | { workers: number; rounds: number; rate: number | undefined } {
   const [width = "4", batches = "8", flag, frequency, ...extra] = args;
   const scheduled = flag === "--rate";
@@ -616,6 +617,7 @@ export function pollWorkload(
   const fresh = width === "--new";
   const count = fresh ? Number(batches) : 0;
   const racing = flag === "--race";
+  const profiling = flag === "--profile";
   if (
     fresh
       ? !upTo100.test(batches) ||
@@ -623,7 +625,7 @@ export function pollWorkload(
         count > 64 ||
         (racing
           ? args.length !== 4 || !/^[2-8]$/.test(frequency ?? "") || Number(frequency) > count
-          : args.length !== 2)
+          : args.length !== (profiling ? 3 : 2))
       : !(scheduled ? /^([1-9]|1[0-6])$/ : /^[1-8]$/).test(width) ||
         (flag !== undefined && (!scheduled || !upTo100.test(frequency ?? ""))) ||
         !upTo100.test(batches) ||
@@ -631,10 +633,10 @@ export function pollWorkload(
         extra.length
   )
     throw Error(
-      "Use --new <voters 2..64> [--race <width 2..min(8,voters)>], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
+      "Use --new <voters 2..64> [--race <width 2..min(8,voters)> | --profile], [workers 1..8] [triples 1..100] or <in-flight cap 1..16> <triples 1..100> --rate <requests/s 1..100>",
     );
   return fresh
-    ? { count, ...(racing && { race: Number(frequency) }) }
+    ? { count, ...(racing && { race: Number(frequency) }), ...(profiling && { profile: true }) }
     : {
         workers: Number(width),
         rounds: Number(batches),
@@ -654,11 +656,16 @@ export async function measurePoll(
   const workload = pollWorkload(args);
   const fresh = "count" in workload;
   const count = fresh ? workload.count : 0;
+  const profiling = fresh && workload.profile;
   const binarySha256 = binaryDigest();
   const group = fresh && process.env["SV_LOAD_QUOTA"] === "1" ? prepareLoadGroup() : undefined;
   const child = fork(
     new URL("./measure-poll-service.ts", import.meta.url),
-    [...(postgres ? ["--postgres"] : []), ...(fresh ? ["--new", String(count)] : [])],
+    [
+      ...(postgres ? ["--postgres"] : []),
+      ...(profiling ? ["--profile"] : []),
+      ...(fresh ? ["--new", String(count)] : []),
+    ],
     {
       execPath: "/usr/bin/time",
       execArgv: ["-p", ...(group?.launcher ?? []), process.execPath],
@@ -719,6 +726,17 @@ export async function measurePoll(
       }),
       sampler(),
     ]);
+    let admissionProfile: unknown;
+    if (profiling) {
+      const reply = new Promise<unknown>((resolve) => child.once("message", resolve));
+      child.send("report");
+      admissionProfile = await Promise.race([
+        reply,
+        stopped.then(() => {
+          throw Error("Missing admission profile");
+        }),
+      ]);
+    }
     const pollCgroupBeforeShutdown = samplePoll?.();
     child.disconnect();
     const status: unknown = (await stopped)[0][0];
@@ -746,6 +764,7 @@ export async function measurePoll(
             combinedPeakBytes,
           },
           pollCgroupBeforeShutdown,
+          admissionProfile,
           sampledTreeRss: {
             idle: idle.poll,
             mixedPeakBytes: mixedPeakBytes || null,

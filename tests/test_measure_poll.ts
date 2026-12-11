@@ -1,9 +1,14 @@
 // The same parser and final-history accounting as both load drivers. No
 // poll, database, timing threshold or fixture generation in this check.
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
+import { fileURLToPath } from "node:url";
+import { AdmissionProfile } from "./measure-poll-profile.ts";
 import { countNewAdmissions, pollWorkload, raceWinner } from "./measure-poll.ts";
 
 for (const count of [2, 3, 64]) assert.deepEqual(pollWorkload(["--new", String(count)]), { count });
+assert.deepEqual(pollWorkload(["--new", "8", "--profile"]), { count: 8, profile: true });
 assert.deepEqual(pollWorkload(["--new", "2", "--race", "2"]), { count: 2, race: 2 });
 assert.deepEqual(pollWorkload(["--new", "64", "--race", "8"]), { count: 64, race: 8 });
 assert.deepEqual(pollWorkload([]), { workers: 4, rounds: 8, rate: undefined });
@@ -14,6 +19,10 @@ for (const args of [
   ...["", "0", "1", "-2", "65", "02", "2.0", "2e1", "+4", " 4", "4 "].map((n) => ["--new", n]),
   ["--new", "4", "--rate", "1"],
   ["--new", "4", "--race"],
+  ["--new", "4", "--race", "2", "--profile"],
+  ["--new", "4", "--profile", "--race", "2"],
+  ["--new", "4", "--profile", "1"],
+  ["2", "3", "--profile"],
   ...["1", "02", "9", "2.0"].map((w) => ["--new", "12", "--race", w]),
   ["--new", "2", "--race", "3"],
   ["--new", "4", "--race", "2", "--rate", "3"],
@@ -93,4 +102,67 @@ assert.throws(() =>
     trackers,
   ),
 );
-console.log("Poll workload bounds, head races and ordered admission accounting checked.");
+// Simulate spawn and close with a deterministic clock. Neither streams nor
+// any caller-provided argument may appear as a stage in the report.
+let now = 0;
+const profile = new AdmissionProfile(3, () => now);
+const spawnEvent = channel("tracing:child_process.spawn:start");
+const exe = fileURLToPath(new URL("../.lake/build/bin/safevote", import.meta.url));
+function command(name: string, duration: number) {
+  const child = Object.assign(new ChildProcess(), {
+    spawnfile: exe,
+    spawnargs: [exe, name, "test", "omitted"],
+  });
+  spawnEvent.publish({ process: child });
+  now += duration;
+  child.emit("close", 0);
+}
+function signFor(ms: number) {
+  now += ms;
+  return Promise.resolve("omitted");
+}
+async function stages(window: boolean) {
+  command("propose-recording", 2);
+  command("propose-recording", 3);
+  await profile.sign("intake", () => signFor(4));
+  await profile.sign("witness", () => signFor(5));
+  command("check-recording", 6);
+  if (window) command("verify-window", 7);
+  now += 8;
+}
+await assert.rejects(
+  profile.cast(() => {
+    command("propose-recording", 100);
+    return Promise.reject(Error("rejected"));
+  }),
+  /rejected/,
+);
+await assert.rejects(
+  profile.cast(() => {
+    command("omitted", 100);
+    return stages(true);
+  }),
+  /Incomplete/,
+);
+await assert.rejects(
+  profile.cast(() => profile.sign("intake", () => stages(true))),
+  /overlapping/,
+);
+await assert.rejects(
+  profile.cast(() => Promise.resolve()),
+  /Missing admission stage/,
+);
+await profile.cast(() => stages(true));
+assert.throws(() => profile.report());
+await profile.cast(() => stages(false));
+await profile.cast(() => stages(false));
+await profile.cast(() => stages(true)); // Historical duplicate, outside the fresh interval.
+const totals = profile.report();
+assert.deepEqual(totals.firstHalf["cast"], { calls: 1, wallMs: 35 });
+assert.deepEqual(totals.firstHalf["verify-window"], { calls: 1, wallMs: 7 });
+assert.deepEqual(totals.secondHalf["cast"], { calls: 2, wallMs: 56 });
+assert.deepEqual(totals.secondHalf["propose-recording"], { calls: 4, wallMs: 10 });
+assert.deepEqual(totals.secondHalf["verify-window"], { calls: 0, wallMs: 0 });
+assert.deepEqual(totals.secondHalf["other"], { calls: 2, wallMs: 16 });
+assert(!JSON.stringify(totals).includes("omitted"));
+console.log("Poll workload bounds, admission stages, head races and ordered history checked.");
