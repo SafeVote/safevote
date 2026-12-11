@@ -51,6 +51,7 @@ on:
       - tests/browser.ts
       - tests/helpers.ts
       - tests/generate-views.ts
+      - tests/dispute-branches.ts
       - tests/ViewParts.lean
       - tests/fuzz/read.ts
       - tests/fuzz/rsa.ts

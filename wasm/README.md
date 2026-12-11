@@ -1,6 +1,6 @@
 # SafeVote in WebAssembly
 
-SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record and recounts the election. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
+SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record, recounts the election and can compare a private saved submission with a witnessed history. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
 
 ## Try it
 
@@ -156,7 +156,7 @@ and Keccak constants that the original Merkle-only tests did not cover.
 
 ## Use the experimental format 2 verifier
 
-Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. This is a separate module for public data. The vector readers run in their own test module.
+Run `python3 wasm/build.py --fetch --format2` to create `build/wasm/format2.wasm`. Most operations use public evidence. The [interrupted submission check](#check-an-interrupted-submission) also reads sensitive ballot data. The vector readers run in their own test module.
 
 Use the [worker adapter](format2-worker.ts) for the browser. Bundle [its entry](format2-thread.ts) as a self-contained classic script. The [browser test](test-format2.ts) shows how to obtain the source with esbuild. Supply the trusted script text and authenticated Wasm bytes together. The page must allow Blob workers. No election data supplies executable code.
 
@@ -319,6 +319,22 @@ compares the direct and worker APIs against native Lean. It includes
 signed ballot histories with a retired credential and an incorrect state.
 Each reported ballot was admitted at its own position. Later eligibility
 and revision selection require a separate canvass.
+
+### Check an interrupted submission
+
+After a lost reply, create a dedicated worker and call
+`await verifier.checkPending("test", pin, code, input)` with the
+[saved candidate and current witnessed history](../docs/spec/submission-wire.md#check-an-interrupted-submission).
+Keep the saved tracker and signed ballot on the device. Close the worker
+afterward and clear the caller’s temporary input. The bridge clears its
+input buffers but cannot guarantee erasure of every browser or runtime copy.
+
+The UTF-8 reply is a refusal or a JSON report. At the saved position,
+`pending` means the supplied history ends just before the slot, `exact`
+means the saved submission matches, and `occupied` means a different
+record is there. The check neither sends a ballot nor proves the history
+is current. The [offline test](test-pending.ts) uses the same signed
+cases as the native command.
 
 ### Verify an amended canvass
 

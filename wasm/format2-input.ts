@@ -4,6 +4,12 @@ import {
   type ReviewShape,
   sourceOverhead,
 } from "../clients/typescript/review-response.ts";
+import {
+  admissionShape,
+  digest,
+  object,
+  within,
+} from "../clients/typescript/admission-response.ts";
 import { definitionShape } from "../clients/typescript/definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
@@ -222,6 +228,72 @@ export function packetInput(
   const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
   bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
   return bytes;
+}
+
+type PendingShape = { position: number; root: string; size: number };
+
+// Only the public head and expected position survive into the response
+// validator. The transferable copy owns just the submitted byte range.
+export function pendingInput(
+  mode: "test" | "live",
+  definitionPin: Uint8Array,
+  electionCode: Uint8Array,
+  input: Uint8Array,
+): { bytes: Uint8Array<ArrayBuffer>; shape: PendingShape | undefined } {
+  const length = evidenceLength(input, 72 + 2 * tallyLimit);
+  const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
+  bytes.set(new Uint8Array(input.buffer, input.byteOffset, length), 64);
+  const invalid = { bytes, shape: undefined };
+  if (mode !== "test" || length < 72) return invalid;
+  const view = new DataView(bytes.buffer, 64);
+  const position = view.getUint32(0);
+  const ballot = view.getUint32(68);
+  const history = bytes.subarray(64 + 72 + ballot);
+  if (
+    position === 0 ||
+    position >= 256 ||
+    !ballot ||
+    ballot > tallyLimit ||
+    history.length < 40 ||
+    history.length > tallyLimit ||
+    view.getUint32(72) !== 0x53564231 ||
+    view.getUint32(72 + ballot) !== 0x53564131
+  )
+    return invalid;
+  const root = Array.from(bytes.subarray(68, 100), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { bytes, shape: { position, root, size: admissionShape(history).size } };
+}
+
+export function pendingResponse(value: unknown, shape: PendingShape | undefined): Uint8Array {
+  if (value instanceof Uint8Array && value.length > 0 && value.length <= 256) {
+    const bytes = snapshot(value, 256);
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (/^refuse [a-z][a-z0-9.-]{0,62}$/.test(text)) return bytes;
+      const report: unknown = JSON.parse(text);
+      if (
+        shape &&
+        object(report) &&
+        Object.keys(report).length === 5 &&
+        JSON.stringify(report) === text &&
+        report["position"] === shape.position &&
+        report["size"] === shape.size &&
+        within(shape.size, 256) &&
+        digest(report["root"]) &&
+        within(report["revision"], 256) &&
+        report["revision"] > 0
+      ) {
+        const status = report["status"];
+        if (status === "pending" && shape.size === shape.position && report["root"] === shape.root)
+          return bytes;
+        if ((status === "exact" || status === "occupied") && shape.size > shape.position)
+          return bytes;
+      }
+    } catch {
+      // Never include reply text or ballot inputs in a bridge error.
+    }
+  }
+  throw Error("wasm-reply");
 }
 
 export function recordedInput(

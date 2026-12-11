@@ -1,4 +1,4 @@
-// Only public inputs cross into the offline browser. Check all reported
+// Use synthetic inputs in the offline browser. Check all reported
 // lengths, refusal codes, leaf bytes and proof decisions against native Lean.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,6 +21,7 @@ import { testAgreementReport } from "./test-agreement-report.ts";
 import { testAmendedAgreement } from "./test-amended-agreement.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
+import { testPending } from "./test-pending.ts";
 import { testReview } from "./test-review.ts";
 import { testRecorded, testRevision, testViews } from "./test-recorded.ts";
 import { testWorkerLifecycle } from "./test-format2-worker.ts";
@@ -264,6 +265,8 @@ try {
   console.log(chosenEngine() + ": verified amended tallies and rejected voided contributions.");
   await testAmendedCanvass(page, wasm, thread);
   console.log(chosenEngine() + ": verified witnessed closes and amended canvass selections.");
+  await testPending(page, wasm, thread);
+  console.log(chosenEngine() + ": checked saved ballots against witnessed admission histories.");
   await testOpening(page, wasm, thread);
   console.log(chosenEngine() + ": verified witnessed opening statements and zero reports.");
   await testAdmissions(page, wasm, thread);

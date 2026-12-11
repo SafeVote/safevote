@@ -1,4 +1,4 @@
-// Experimental, synchronous public-data checks. Supply authenticated module
+// Experimental, synchronous Format 2 checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
 import {
   dispositionResponse,
@@ -29,6 +29,8 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  pendingInput,
+  pendingResponse,
   bounded,
   checkOperation,
   proofInputs,
@@ -99,6 +101,13 @@ export type Format2 = {
     definitionPin: Uint8Array,
     electionCode: Uint8Array,
     evidence: Uint8Array,
+  ): Uint8Array;
+  /** Sensitive input. Use a dedicated worker and close it after the check. */
+  checkPending(
+    mode: "test" | "live",
+    definitionPin: Uint8Array,
+    electionCode: Uint8Array,
+    input: Uint8Array,
   ): Uint8Array;
   /** Verify SVO1 witnessed opening evidence. The report can describe a partial quorum. */
   verifyOpening(
@@ -244,6 +253,7 @@ type Reactor = {
   verify_disposition(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
+  check_pending(this: void, mode: number, address: number, length: number): number;
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
@@ -298,6 +308,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_disposition",
     "verify_tally",
     "verify_definition",
+    "check_pending",
     "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
@@ -401,6 +412,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_disposition,
     verify_tally,
     verify_definition,
+    check_pending,
     verify_opening,
     verify_admissions,
     verify_amended_canvass,
@@ -536,6 +548,21 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         const result = verify_amended_canvass(mode === "test" ? 0 : 1, address, length);
         return canvassResponse(replyView(result, tallyLimit + 1).slice(), shape);
       });
+    },
+    checkPending(mode, definitionPin, electionCode, input) {
+      const { bytes, shape } = pendingInput(mode, definitionPin, electionCode, input);
+      try {
+        return withInput(bytes, (address, length) => {
+          try {
+            const ptr = check_pending(mode === "test" ? 0 : 1, address, length);
+            return pendingResponse(replyView(ptr, 257), shape);
+          } finally {
+            new Uint8Array(memory.buffer, address, length).fill(0);
+          }
+        });
+      } finally {
+        bytes.fill(0);
+      }
     },
     verifyOpening(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

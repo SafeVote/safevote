@@ -1,5 +1,5 @@
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
-// fallback to the caller thread, or queue of pending public records.
+// fallback to the caller thread, or queue of pending requests.
 import {
   dispositionResponse,
   dispositionShape,
@@ -38,6 +38,8 @@ import {
   agreementInput,
   reviewInput,
   packetInput,
+  pendingInput,
+  pendingResponse,
   recordedInput,
   extensionInput,
   extensionResult,
@@ -62,6 +64,7 @@ export type Job =
         | AgreementKind
         | "definition"
         | "amended-ballot"
+        | "pending"
         | "opening"
         | "admissions"
         | "amended-canvass"
@@ -369,6 +372,13 @@ export async function createFormat2Worker(
         (value) => canvassResponse(value, shape),
         [bytes.buffer],
       );
+    },
+    async checkPending(mode, definitionPin, electionCode, input) {
+      available();
+      const { bytes, shape } = pendingInput(mode, definitionPin, electionCode, input);
+      return request({ kind: "pending", mode, bytes }, (value) => pendingResponse(value, shape), [
+        bytes.buffer,
+      ]);
     },
     async verifyOpening(mode, definitionPin, electionCode, evidence) {
       available();

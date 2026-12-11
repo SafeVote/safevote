@@ -64,7 +64,12 @@ export async function ballotBundle(entry: string): Promise<string> {
       "draft_finish",
       "draft_reissue",
     ]),
-    SV_PUBLIC_CORE: reactor("format2", ["verify_disposition", "verify_admissions", "verify_tally"]),
+    SV_PUBLIC_CORE: reactor("format2", [
+      "verify_disposition",
+      "verify_admissions",
+      "verify_tally",
+      "check_pending",
+    ]),
     SV_DRAFT_THREAD: JSON.stringify(await bundle("wasm/draft-thread.ts", "draft")),
     SV_PUBLIC_THREAD: JSON.stringify(await bundle("wasm/format2-thread.ts", "format2")),
   });
