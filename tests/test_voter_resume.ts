@@ -578,7 +578,11 @@ for (const flags of [
   });
   assert.equal(result.status, 2);
   assert.equal(result.stdout, "");
-  assert.match(result.stderr, /^Usage: node scripts\/dev\/voter-device\.ts [^\n]+\n$/);
+  assert.equal(
+    result.stderr,
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n" +
+      "       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n",
+  );
 }
 await exercise("interrupted-save");
 await exercise("spent-before-save");
