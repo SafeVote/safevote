@@ -27,7 +27,7 @@ def Body.fingerprints (b : Body) : List (Token × Bytes) :=
 def Body.signatures (b : Body) : List (UInt64 × Bytes) :=
   b.signers.val.map fun (index, value) => (index, value.val)
 
-private def pair {α : Type} (key : Codec α) : Codec (α × Field) :=
+def pair {α : Type} (key : Codec α) : Codec (α × Field) :=
   (Codec.record (.field key (.field (.bytesUpTo headerLimit) .nil))).iso
     (fun (k,v,()) => (k,v)) (fun (k,v) => (k,v,()))
 
@@ -69,11 +69,11 @@ private def refusal : Refusal → String
   | e => e.code
 
 /-- A linear scan suffices for strict order, including bytewise token order. -/
-private def increasing {α : Type} [LT α] [DecidableLT α] : List α → Bool
+def increasing {α : Type} [LT α] [DecidableLT α] : List α → Bool
   | a :: b :: tail => decide (a < b) && increasing (b :: tail)
   | _ => true
 
-private theorem increasing_ok {α : Type} [LT α] [DecidableLT α]
+theorem increasing_ok {α : Type} [LT α] [DecidableLT α]
     [Trans (α := α) (β := α) (γ := α) (· < ·) (· < ·) (· < ·)]
     {xs : List α} (ok : increasing xs = true) : xs.Pairwise (· < ·) := by
   induction xs with

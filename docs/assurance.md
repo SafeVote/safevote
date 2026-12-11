@@ -1001,6 +1001,12 @@ exercise two accounts at the admission stage with synthetic changes.
 
 The audit still holds the signed snapshot in memory. It caps the roll at 64 leaves, the log and ceremony at 256 entries each, encrypted parts at 4,096 and evidence beyond the separately bounded definition at 4 MiB. It cannot establish registration eligibility, freshness, decisions, closing or counting. Streaming the authenticated log remains open.
 
+### Signed zero reports
+
+Before voting opens, the canvass team can sign a statement that the log held no ballots through a given size. The [Lean checker](../SafeVote/Format2/ZeroReport.lean) checks the canvass threshold, ordered distinct row-key signatures, signed size and Merkle root. It reads every covered entry and rejects a ballot header even if its version or critical flag changes. The [log reader](../SafeVote/Format2/ZeroReportLog.lean) takes the report entry from its actual position. A report can cover an earlier prefix. Later ballots can appear before or after the report itself.
+
+The [proofs](../SafeVote/Format2/ZeroReportSound.lean) bind the signed bytes to the prefix, show that every covered position decodes to a non-ballot entry and show that appending rows preserves this property of the prefix. A separate history with the same root and size has the same covered bytes or exhibits a SHA-256 collision. The [signed tests](../tests/ZeroReport.lean) use fresh canvass keys with existing log entries. The caller supplies an authenticated log, election code and roster. The rehearsal does not yet issue or require these reports.
+
 ### Signed decisions and closes
 
 The [decision reader](../SafeVote/Format2/Decision.lean) checks the signed

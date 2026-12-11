@@ -83,6 +83,10 @@ including three signed alternatives. To refresh the fixtures, put the reviewed f
 `tests/fixtures/` and run `make signed-ballot-test`. The tests read those
 paths directly.
 
+### Zero reports
+
+The [signed report tests](../../tests/ZeroReport.lean) generate a fresh two-member canvass and sign roots over existing log prefixes. They cover an empty log, the seven entries before the first ballot, a report published later, and a signed prefix with a ballot in the middle. The last case must fail with `report.zero`. The tests also change the root, size, signer set, public fields and entry position.
+
 ## Conformance plan
 
 The table lists required coverage. Vectors must be synthetic and deterministic,
