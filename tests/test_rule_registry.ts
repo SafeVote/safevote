@@ -144,6 +144,8 @@ const refused: readonly [number[], Value, string][] = [
   [[11, 10], [40n, 30n], "definition.invalid"],
   [[11, 11, 0], 257n, "limits.exceeded"],
   [[11, 12], [Buffer.alloc(32)], "class.unsupported"],
+  [[8, 0, 1], "candidate", "definition.invalid"], // zero seats
+  [[8, 0, 9, 0, 1], "candidate", "class.unsupported"], // missing candidate reference
   [[8, 0, 4], "rcv", "class.unsupported"],
   [[8, 0, 5], 0n, "definition.invalid"],
   [[8, 0, 6], 1n, "definition.invalid"],
