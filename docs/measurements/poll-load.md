@@ -298,6 +298,24 @@ They account for about 45% of elapsed time in this workload, which waits
 for each winner before continuing. The sequential workload times its
 receipt checks separately.
 
+### Sixteen voters competing under Linux limits
+
+In the [three-lane run](https://github.com/SafeVote/safevote/actions/runs/48780001539/job/149965648100)
+at `9110052`, both stores accepted 16 ballots in 45 attempts. All 29
+conflicts per store were pending reservations. Each receipt verified
+before the next round, and the final tracker order matched the winners.
+The history grew from 172,819 to 305,060 bytes.
+
+| Store | Elapsed | Receipt checks within elapsed | Median winning cast | CPU periods throttled during admission | Poll peak, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SQLite](poll-48780001539/sqlite.json) | 122.594 s | 65.600 s | 3.517 s | 136 of 600 | 283,066,368 |
+| [PostgreSQL 18.7](poll-48780001539/postgres.json) | 124.170 s | 65.423 s | 3.568 s | 140 of 625 | 275,775,488 |
+
+Waiting for receipt checks outside the poll group accounted for 53.5%
+of elapsed time on SQLite and 52.7% on PostgreSQL. Neither poll hit its
+memory or task limit. The sequential run checks receipts outside the timer,
+so the elapsed difference cannot measure the cost of contention alone.
+
 ## Fixed-rate arrivals
 
 To offer work independently of replies, append `--rate` and the total
