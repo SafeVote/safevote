@@ -8,7 +8,7 @@ abbrev Session := ExceptT String IO
 
 -- Never read ahead into the next frame. The sender can wait for acceptance
 -- of the current row before providing any part of the next one.
-private def readExact (input : IO.FS.Stream) (size : Nat) (empty : String) :
+def readExact (input : IO.FS.Stream) (size : Nat) (empty : String) :
     Session Bytes := do
   let mut bytes := ByteArray.emptyWithCapacity size
   while bytes.size < size do

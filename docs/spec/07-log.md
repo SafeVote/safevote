@@ -210,6 +210,14 @@ exports/results.json    exports/cvr/…    exports/events.json
 `blob/<definitionDigest>`. The roll is served as tiles but is not a log
 ([§5.1](05-roll-credentials.md)).
 
+To replay the public entries between two independently authenticated checkpoints of the same log, concatenate the entry bundles from position zero through the newer checkpoint in order and run:
+
+```sh
+.lake/build/bin/safevote check-log-prefix-stream OLD_SIZE OLD_ROOT NEW_SIZE NEW_ROOT < entries.bin
+```
+
+Supply decimal counts and 32-byte roots in hex. The reader checks the earlier prefix and the entire stream. It consumes two-byte big-endian lengths, one entry of up to 65,535 bytes at a time, and rejects missing or trailing data. The [Lean fold](../../SafeVote/Log/Stream.lean) retains one subtree result per level. Its `roots_exact` theorem establishes both roots against complete RFC tree replay on the same leaves. The [native test](../../tests/test_log_stream.ts) compares the result to a signed example and to the independent reference across a tile boundary. This command takes already trusted heads. Use the record verifier for checkpoint signatures, canonical row bodies, ceremony keys and election rules.
+
 The proposed streaming interface would add `open`, `feed` and `finish`
 operations to verify county-size records incrementally. The current
 [Format 2 bindings](../clients.md) take bounded packets per operation.

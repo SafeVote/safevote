@@ -102,6 +102,7 @@ SafeVote.Format2.Lifecycle
 SafeVote.Format2.LockedLog
 SafeVote.Format2.LogEntry
 SafeVote.Format2.LogRow
+SafeVote.Format2.LogStream
 SafeVote.Format2.Nonce
 SafeVote.Format2.ObserverApproval
 SafeVote.Format2.ObserverHistory
@@ -180,6 +181,7 @@ SafeVote.Log.Quorum
 SafeVote.Log.Recency
 SafeVote.Log.Signature
 SafeVote.Log.Sound
+SafeVote.Log.Stream
 SafeVote.Log.Text
 SafeVote.Log.Times
 SafeVote.Profile.Bytes

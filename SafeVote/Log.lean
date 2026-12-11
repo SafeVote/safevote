@@ -1,4 +1,5 @@
 import SafeVote.Log.Merkle
+import SafeVote.Log.Stream
 import SafeVote.Log.Sound
 import SafeVote.Log.Text
 import SafeVote.Log.Note

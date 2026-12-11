@@ -184,6 +184,7 @@ engine-test: build node_modules/.safevote-stamp
 	"$(LAKE)" build SafeVote.Log.Exchange
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/C2SPExchange.lean
 	node tests/test_log.ts
+	node tests/test_log_stream.ts
 	node tests/fuzz_log.ts --cases 300
 
 # Compare signed Format 2 outcomes on native Lean and browser Wasm.

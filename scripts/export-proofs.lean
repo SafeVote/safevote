@@ -309,6 +309,7 @@ private def required : List Name := [
   `SafeVote.Log.readNote_unique,
   `SafeVote.Log.readSigned_canonical,
   `SafeVote.Log.readSigned_unique,
+  `SafeVote.Log.Stream.roots_exact,
   `SafeVote.Log.verifyCheckpoint_canonical,
   `SafeVote.Log.readCheckpoint_canonical,
   `SafeVote.Log.readCheckpoint_iff_print,
