@@ -21,10 +21,20 @@ admission journal.
 
 | Operation | Code and data reaching arithmetic | Decision |
 | --- | --- | --- |
-| Cast, replace a credential, replay a saved record | [Service](../remote/format2/service.ts) → [coordinator](../remote/format2/coordinator.ts) → [native commands](../remote/format2/recording.ts) propose and check the append. [Admission replay](../SafeVote/Format2/AdmissionReport.lean) checks signatures, ceremony commitments, group membership, ciphertexts and [range proofs](../SafeVote/Format2/ContestProof.lean). | Keep GMP for the public equations, including [P-384 verification](../SafeVote/Sig/Ecdsa.lean). A submitted packet can still identify its holder. Keep it out of logs. |
+| Cast, replace a credential, replay a saved record | [Service](../remote/format2/service.ts) → [coordinator](../remote/format2/coordinator.ts) → [native commands](../remote/format2/recording.ts) propose and check the append. [Admission replay](../SafeVote/Format2/AdmissionReport.lean) checks the supplied prefix, including signatures, ceremony commitments, group membership, ciphertexts and [range proofs](../SafeVote/Format2/ContestProof.lean). | Keep GMP for the public equations, including [P-384 verification](../SafeVote/Sig/Ecdsa.lean). A submitted packet can still identify its holder. Keep it out of logs. |
 | Freeze, close and count | [Poll custody](../scripts/dev/poll-recording.ts) checks the frozen record. [Finalization](../remote/format2/finalize.ts) verifies both closes, aggregates selected ciphertexts, checks guardian responses and replays the signed count prefix. [SumShares](../SafeVote/Format2/SumShares.lean) verifies public factors and proofs and combines them with public interpolation weights. | Keep GMP for those public inputs. The producer stops at the recovered total, with at most 524,288 candidate comparisons per group. If results must remain embargoed, isolate that work and its timing. Ordinary recount checks supplied totals without this search. |
 | Sign admissions, closing rows and counts | [Admission signer](../remote/format2/admission-signer.ts) records grants and verified results. [SigningInput](../SafeVote/Format2/SigningInput.lean) validates the statement and derives the representative. [Node crypto](../remote/format2/composite.ts) uses ML-DSA-65 and P-384, plus [SLH-DSA for record keys](../remote/format2/signing.ts). The [device child](../remote/format2/device-child.ts) keeps voter signing keys locally. | Keep private key operations out of Lean integer arithmetic. Review the actual provider, randomness, key isolation and erasure separately. Journaling controls retries and supplies no timing guarantee. |
 | Count key custody | The supervised poll passes the [test authority's count callback](../remote/format2/setup.ts). The separate [test key process](../remote/format2/test-count-key-host.ts) uses an inherited pipe and [independently replays evidence](../remote/format2/count-signer-adapter.ts) before signing. | The test process shares the supervisor’s OS account. Independent production key custody remains open. |
+
+Within one [ballot confirmation](../SafeVote/Format2/Recording.lean) or
+[credential replacement](../SafeVote/Format2/Reissue.lean), Lean verifies
+the old prefix and checks the candidate once. It reads back the extended
+packet and verifies the new signed timeline. For an exact single-row
+extension it [reuses the verified setup](../SafeVote/Format2/DefinitionTimeline.lean)
+from the same request, including the guardian ceremony.
+It [reuses the checked account result](../SafeVote/Format2/AdmissionAppend.lean)
+with a proof of equality to full replay. Separate proposal, signer and
+confirmation calls still check their own inputs.
 
 ## Paths that would need secret arithmetic
 

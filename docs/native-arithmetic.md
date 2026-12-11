@@ -3,8 +3,10 @@
 **You can time the WebAssembly ballot and recount on a phone today.** The
 [SwiftUI desk](../ui/swift/VotingDesk.swift) and
 [Android desk](../ui/kotlin/src/main/java/org/safevote/desk/VotingDesk.kt)
-run the practice ballot in a WebView. Both [Wasm workers](../wasm/build.py)
-use 32-bit HACL* for 4096-bit group powers. The Swift and Kotlin bindings
+run the [practice ballot](../ui/draft/build.ts) in a WebView with the private
+`draft.wasm` worker. The separate tally page uses `format2.wasm`. Both
+[installed modules](../wasm/build.py) use 32-bit HACL* for 4096-bit group
+powers. The Swift and Kotlin bindings
 call native Lean on desktop hosts. The [Swift simulator comparison](#run-the-swift-draft-in-the-ios-simulator)
 also runs the native ballot code on an arm64 iOS simulator. Physical
 phone builds of the native library remain open.
@@ -292,8 +294,10 @@ Run the [native comparison](../wasm/README.md#compare-hacl-with-the-portable-and
 with `make native-hacl-test`. It builds temporary programs for two comparisons.
 One redirects group exponentiation throughout the fixture. The other keeps
 public verification on Lean and GMP and redirects just the 32-byte scalar
-operations. Start with the [64-bit mixed build](shared-core.md#native-drafts-with-fixed-width-scalar-operations)
-on arm64. Its smaller overhead on this Mac is a reason to measure it first.
+operations. On arm64 compare both routes with a baseline built for the same target.
+The [mixed build on this Mac](shared-core.md#native-drafts-with-fixed-width-scalar-operations)
+keeps GMP for public powers. The [iOS simulator](#accelerating-public-group-powers)
+uses portable Lean for those powers unless the public HACL* route is enabled.
 For physical native measurements, implement these steps.
 
 1. Build the [C bridge and Lean runtime](../scripts/build-native.sh) for
@@ -322,7 +326,7 @@ fixed-width integer reduction, [encryption](../SafeVote/Format2/ContestProof.lea
 of zero and nonzero marks, and [proof construction](../SafeVote/Format2/ProofAssembly.lean).
 The integer prover makes two [masked passes](../SafeVote/Format2/SimulationScan.lean)
 over the full branch list. The default native [group powers](../SafeVote/Profile/ScalarPower.lean)
-still decode secret exponents into Lean natural numbers. In Wasm and the
+still decode secret exponents into Lean natural numbers. In the installed Wasm draft and the
 [optional desktop library](shared-core.md#try-the-private-arithmetic-in-the-desktop-library),
 the adapter receives the fixed-width bytes directly.
 Check secret-dependent branches, indexing, allocation and scalar arithmetic

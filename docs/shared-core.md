@@ -44,7 +44,7 @@ message chooses that library.
 | Native public verification | Lean uses GMP on the tested Mac. | Keep it where available. Check the actual linked library and repeat the tests on each mobile target. |
 | Browser public verification | 32-bit HACL* for group powers in the public verifier. | Measure signed records at realistic sizes, cancellation and peak memory. |
 | Browser sealing | 32-bit HACL* for group powers in the private draft worker. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
-| Native sealing | Ordinary Lean arithmetic in synthetic tests. | Compare vetted constant-time paths independently. Public verification speed does not qualify GMP for private exponents. |
+| Native sealing | `make native` uses Lean and GMP on the tested hosts. The [optional desktop build](#try-the-private-arithmetic-in-the-desktop-library) uses 64-bit HACL* for two private operations. | Use synthetic inputs only. Public verification speed does not qualify GMP for private exponents. |
 
 ### Why speed changes by platform
 
@@ -316,7 +316,13 @@ from this fix.
 
 ## Fixed public subgroup checks
 
-The portable comparison build uses [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
+The [public proof selector](../SafeVote/Profile/PublicProof.lean) uses the
+[build target](../wasm/build.py). The poll CLI keeps Lean’s native power
+operation. Both installed browser modules identify themselves to Lean as
+`wasm32-wasip1-hacl` and route powers modulo the group prime through
+the HACL* wrapper. Powers with other moduli keep Lean’s implementation.
+
+Only the plain `wasm32-wasip1` comparison and profiling builds select [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
 
 ## Arithmetic experiments
 
@@ -345,7 +351,7 @@ axiom and does not import an F* proof into Lean.
 The integer draft keeps nonces, blinders, challenges and response candidates in
 [32-byte scalars](assurance.md#fixed-width-integer-scalars).
 [`Scalar256.power` and `powerProduct`](../SafeVote/Profile/ScalarPower.lean)
-borrow one or two base and scalar pairs. Native and portable Wasm builds
+borrow one or two base and scalar pairs. The default native client and portable Wasm comparison
 evaluate the Lean definitions, decoding each exponent to a natural number.
 Both functions stay out of line so the installed draft can
 [wrap their calls at link time](../wasm/build.py). The
