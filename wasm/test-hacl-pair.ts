@@ -2,7 +2,7 @@
 // signed fixture and an independent expected answer. Never install stdin bytes.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ import { chosenEngine, launchBrowser } from "../tests/browser.ts";
 import { draftFixture } from "../tests/draft-fixture.ts";
 import { item } from "../tests/helpers.ts";
 import { tallyFixture } from "../tests/tally-fixture.ts";
+import { testBinary } from "./test-binary.ts";
 
 import type * as DraftWorker from "./draft-worker.ts";
 import type * as PublicWorker from "./format2-worker.ts";
@@ -26,8 +27,8 @@ assert(process.argv.length === 3 && (kind === "draft" || kind === "format2"));
 const configured = process.env["SV_HACL_PAIRS"] ?? "1";
 assert(/^(?:[1-9]|10)$/.test(configured), "SV_HACL_PAIRS must be between 1 and 10");
 const pairs = Number(configured);
-const portable = readFileSync("build/wasm/" + kind + ".wasm");
-const hacl = readFileSync(0);
+const hacl = testBinary(kind, "installed");
+const portable = testBinary(kind, "stdin");
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const abi = (bytes: Buffer) =>
   WebAssembly.Module.exports(new WebAssembly.Module(Uint8Array.from(bytes)))
@@ -189,6 +190,8 @@ try {
     JSON.stringify({
       engine: chosenEngine(),
       kind,
+      installed: "hacl",
+      disposable: "portable",
       includesWorkerStartup: true,
       portableSha256,
       haclSha256,

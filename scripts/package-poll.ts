@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { coreNotices } from "./web-notices.ts";
+import { coreNotices, readCoreNotices } from "./web-notices.ts";
 
 const source = resolve(import.meta.dirname, "..");
 const executable = ".lake/build/bin/safevote";
@@ -151,6 +151,7 @@ export function copyPollFiles(
   backend: "sqlite" | "postgres" = "sqlite",
 ): void {
   for (const path of pollFiles(backend)) copy(destination, path);
+  readCoreNotices(join(destination, "build/format2-voter"));
   writeFileSync(
     join(destination, "package.json"),
     JSON.stringify(

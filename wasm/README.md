@@ -1,6 +1,6 @@
 # SafeVote in WebAssembly
 
-SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record, recounts the election and can compare a private saved submission with one or two witnessed histories. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules.
+SafeVote runs two Lean modules in the browser. [`draft.wasm`](#private-format-2-review) prepares a private test ballot. [`format2.wasm`](#use-the-experimental-format-2-verifier) checks the public record, recounts the election and can compare a private saved submission with one or two witnessed histories. The TypeScript adapters pass requests and replies between the page and the workers. Lean applies the election rules. Both modules use [32-bit HACL* arithmetic](../docs/shared-core.md#fixed-width-powers) for powers modulo the fixed 4096-bit group prime. The build selects the arithmetic. A failed operation stops without switching implementations.
 
 ## Try it
 
@@ -8,7 +8,7 @@ Run `make dev` for a temporary election or `make receipt` to build [the offline 
 
 | Goal | Command |
 | --- | --- |
-| Build both portable Format 2 modules | `make wasm` |
+| Build both Format 2 modules with HACL* | `make wasm` |
 | Build the [four web interfaces](../docs/development.md#pick-a-starting-point) | `make web` |
 | Check both modules, the receipt checker and the rehearsal in Chromium and WebKit | `make wasm-test` |
 | [Compare HACL* and portable arithmetic](#test-the-hacl-power-operation) in both browsers | `make wasm-hacl` |
@@ -136,16 +136,16 @@ python3 wasm/build.py --fetch --format2
 python3 wasm/build.py --fetch --draft
 ```
 
-The script fetches two Git revisions and checks the SHA-256 of the SDK archive before unpacking it. Supported download hosts are arm64 and x86_64 on macOS and Linux. It keeps the dependencies in `build/wasm-deps/`. Subsequent builds can use the local inputs directly.
+The script fetches the pinned Lean and Lean VIR revisions and checks the SHA-256 digests of the WASI SDK and [HACL* source archive](#pinned-inputs-and-attribution) before unpacking them. Supported download hosts are arm64 and x86_64 on macOS and Linux. It keeps the dependencies in `build/wasm-deps/`. Subsequent builds can use the local inputs directly.
 
 ```sh
 python3 wasm/build.py --format2
 python3 wasm/build.py --draft
 ```
 
-For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source checkouts at the revisions below and `WASI_SDK_PATH` to the unpacked SDK directory. The local SDK is trusted. The build checks its version file. The archive digest check runs only on downloads. `WASM_JOBS` controls parallel compilation, defaulting to the smaller of ten or the host CPU count.
+For an existing installation, set `LEAN4_SRC` and `LEAN_VIR_SRC` to clean source checkouts at the revisions below and `WASI_SDK_PATH` to the unpacked SDK directory. The local SDK is trusted. The build checks its version file. The SDK archive digest check runs only on downloads. Set `HACL` to use a local copy of the pinned HACL* archive. The builder checks its digest on every extraction. `WASM_JOBS` controls parallel compilation, defaulting to the smaller of ten or the host CPU count.
 
-These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Without a module flag, `python3 wasm/build.py` defaults to the portable public verifier (`--format2`). The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
+These commands produce `build/wasm/format2.wasm` and `build/wasm/draft.wasm` with license files beside them. Without a module flag, `python3 wasm/build.py` defaults to the HACL* public verifier (`--format2`). The script prints the SHA-256 of each result. To compare builds, run the build twice from clean checkouts at the same SafeVote commit with the same toolchain and compare the reported digests. Files are compiled into a fresh temporary directory each time. A failed compile or link leaves the previous binary in place.
 
 The generated Lean C files use `LEAN_EMSCRIPTEN` solely for the pinned
 header’s wasm32 scalar layout. The runtime and link target remain WASI.
@@ -517,14 +517,14 @@ needed.
 ### Profile the signed recount locally
 
 Run `make wasm-profile` with the pinned Node version. It uses
-`python3 wasm/build.py --fetch --profile-tally`. The build preserves function names in a temporary Wasm module,
+`python3 wasm/build.py --fetch --profile-tally`. The build preserves function names in a temporary **portable Lean** module,
 runs [one public fixture](profile-tally.ts) twice in local V8 and discards
 the module. Both replies must match the native CLI byte for byte.
 Only the second call is sampled. The report counts a function at most
 once per sampled stack, including time in its callees. Percentages
 overlap. No remote debugging listener, saved trace, voter input or
-production counter is involved. Compare the result with actual browser
-timings before choosing an optimization.
+production counter is involved. Use the browser benchmark below to time
+the installed HACL* verifier. Its arithmetic differs from the profiled module.
 
 For [larger signed samples](../docs/shared-core.md#format-2-integer-recount),
 build the CLI and browser module first. Supply up to eight sizes from 1 to
@@ -576,19 +576,19 @@ position. The reported elapsed times are diagnostic samples.
 
 The [binary client test](test-format2.ts) checks the direct and worker clients in the same offline engines. Only local Blob worker scripts may load. [Lifecycle tests](test-format2-worker.ts) exercise cancellation, timeouts, stale replies and termination. It compares the encoding vectors, additional log-entry checks and all inclusion and consistency decisions with native Lean. It also checks unsupported operations, out-of-range arguments and a module with the wrong ABI.
 
-The disposable encoding module exposes just the two test readers and their runtime support. The build removes it after testing and leaves both portable modules in place.
+The disposable encoding module exposes just the two test readers and their runtime support. The build removes it after testing and leaves both installed HACL* modules in place.
 
 ## Test the HACL* power operation
 
-Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compile temporary versions of the public verifier and private draft module with HACL* arithmetic for bounded 4096-bit group powers. It passes each module over standard input to the corresponding [public](test-format2.ts) or [draft](test-draft.ts) suite in Chromium and WebKit. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts). The portable files in `build/wasm/` stay unchanged.
+Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compare the installed HACL* modules with temporary portable Lean builds. The [public](test-format2.ts) and [draft](test-draft.ts) suites run in Chromium and WebKit with both backends. Only the test harness receives the portable binaries over standard input. They never replace the files in `build/wasm/`. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts).
 
-The [paired check](test-hacl-pair.ts) compares each temporary module with its portable counterpart in both browsers. It requires distinct module digests and matching export names and kinds. For the public verifier it checks a signed tally and refusal of an altered total. For the private module it checks the signed draft review and completed submission. The full suite uses one pair per browser and operation by default. Matching these fixtures establishes neither general equivalence nor constant-time execution.
+The [paired check](test-hacl-pair.ts) compares each installed module with its portable counterpart in both browsers. It requires distinct module digests and matching export names and kinds. For the public verifier it checks a signed tally and refusal of an altered total. For the private module it checks the signed draft review and completed submission. The full suite uses one pair per browser and operation by default. Matching these fixtures establishes neither general equivalence nor constant-time execution.
 
 Run `make wasm-hacl-pairs` to measure four pairs for each operation in each browser. This shorter command runs the arithmetic probes and signed fixtures. Run `make wasm-hacl` separately for the full browser suites. Set `SV_HACL_PAIRS` to an integer from 1 to 10 to adjust either command. Use an even number so each build runs first equally often. Each trial starts a fresh worker on the same offline page. The JSON output records both module digests, execution order, individual times and medians. The [desktop measurements](../docs/shared-core.md#paired-backend-measurements) include an example.
 
 ### Compare HACL* with the portable and native builds
 
-For a single browser suite, set `HACL` to the path of the [pinned source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446). The builder checks SHA-256 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4` before extraction. After building the portable modules and installing the browser dependencies, choose either command.
+To test a fresh, disposable HACL* module on its own, set `HACL` to the path of the [pinned source archive](#pinned-inputs-and-attribution). After installing the browser dependencies and running `make build`, choose either command. These tests leave the installed modules untouched.
 
 ```sh
 python3 wasm/build.py --benchmark-hacl-format2 "$HACL"
@@ -606,6 +606,7 @@ See the [allocation tests and limits of the timing claims](../docs/shared-core.m
 
 ## Pinned inputs and attribution
 
+- [HACL* source archive](https://codeload.github.com/hacl-star/hacl-star/tar.gz/f557259007db9933442dde10aa995c1b00bd3446) at `f557259007db9933442dde10aa995c1b00bd3446`, SHA-256 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`, supplies the 32-bit modular power and its support code. The build retains `HACL-LICENSE` and `KaRaMeL-NOTICE` beside both modules. The [web packager](../scripts/web-notices.ts) checks both notices by digest.
 - [Lean 4.36.0](https://github.com/leanprover/lean4/tree/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9) at `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9` supplies the compiler, stage0 standard library C and runtime sources. Apache-2.0. The build copies its [license](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/LICENSE) and bundled notices.
 - [Lean VIR](https://github.com/leanprover/lean-vir/tree/64497b98aaa39378bc581f2f1e87c4412e2d4154/wasm/upstream_shim/runtime) at `64497b98aaa39378bc581f2f1e87c4412e2d4154` supplies only `once.cpp` and `io_stubs.cpp`. Copyright 2026 Lean FRO LLC, Apache-2.0. The build retains its license and [NOTICE](https://github.com/leanprover/lean-vir/blob/64497b98aaa39378bc581f2f1e87c4412e2d4154/NOTICE). Compiler defines redirect the native once functions and a duplicate stderr symbol.
 - [WASI SDK 33.0](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-33) at `c10c0507deb3e5aad506f1f9f32084e49a21834b` provides Clang and the WASI sysroot. [SDK license](https://github.com/WebAssembly/wasi-sdk/blob/c10c0507deb3e5aad506f1f9f32084e49a21834b/LICENSE) and [LLVM 22.1.0 license](https://github.com/llvm/llvm-project/blob/4434dabb69916856b824f68a64b029c67175e532/llvm/LICENSE.TXT) are Apache-2.0 with LLVM exceptions. [wasi-libc](https://github.com/WebAssembly/wasi-libc/blob/161b3195fc2558d2b1ba3eb9ffae3b2b47407623/LICENSE) lists Apache-2.0 with LLVM exceptions, Apache-2.0, MIT and component-specific notices. Review and retain the applicable libc notices alongside the copied licenses for distribution.

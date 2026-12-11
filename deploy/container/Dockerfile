@@ -44,7 +44,7 @@ RUN example=examples/sv2/rehearsal \
       "$(cat "$example/definition.txt")" "$(cat "$example/election.txt")" \
       < "$example/record.svt" > /dev/null
 
-# --- Portable Format 2 reactors, sharing one pinned WASI SDK ------------------
+# --- Format 2 reactors, sharing pinned HACL* and WASI SDK inputs ------------------
 FROM lean AS reactors
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 \

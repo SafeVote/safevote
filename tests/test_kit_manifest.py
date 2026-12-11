@@ -84,7 +84,10 @@ class ReleaseManifestTests(unittest.TestCase):
                     kit_manifest.verify(root, kit, raw, sha1)
                     kit_manifest.verify(root, kit, raw, sha1, built)
                     files = json.loads(raw)["files"]
-                    self.assertEqual(len(files["web"]), 33)
+                    self.assertEqual(len(files["web"]), 37)
+                    for folder in ("web/licenses", "format2-voter"):
+                        for notice in ("HACL-LICENSE", "KaRaMeL-NOTICE"):
+                            self.assertIn(f"build/{folder}/{notice}", files["web"])
                     self.assertIn("build/web/remote/offline.html", files["web"])
                     self.assertIn("build/organizer-review/index.html", files["web"])
                     self.assertIn("build/format2-voter/index.html", files["web"])

@@ -7,25 +7,11 @@ import { fileURLToPath } from "node:url";
 import { build, type Metafile } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
 import { withIntegrity } from "./integrity.ts";
-import { checkWasmInput, type WasmScope } from "./wasm-inputs.ts";
-import { coreNotices } from "./web-notices.ts";
+import { checkWasmInput, readReactor, type WasmScope } from "./wasm-inputs.ts";
+import { readCoreNotices } from "./web-notices.ts";
 
-function reactor(name: string, required: string[]) {
-  const bytes = readFileSync("build/wasm/" + name + ".wasm");
-  const module = new WebAssembly.Module(new Uint8Array(bytes));
-  const names = new Set(
-    WebAssembly.Module.exports(module)
-      .filter((e) => e.kind === "function")
-      .map((e) => e.name),
-  );
-  if (
-    !required.every((entry) => names.has(entry)) ||
-    WebAssembly.Module.imports(module).some(
-      (i) => i.module !== "wasi_snapshot_preview1" || i.kind !== "function",
-    )
-  )
-    throw Error("Unexpected Lean module interface: " + name);
-  return JSON.stringify(bytes.toString("base64"));
+function reactor(name: "draft" | "format2", required: string[]) {
+  return JSON.stringify(readReactor(name, required).toString("base64"));
 }
 
 function checkGraph(meta: Metafile, scope: WasmScope) {
@@ -90,6 +76,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const path of Object.keys(server.metafile.inputs))
     if (!/^(scripts\/dev\/|remote\/format2\/|remote\/(fields|sqlite)\.ts$)/.test(path))
       throw Error("Unexpected rehearsal server dependency: " + path);
+  const notices = readCoreNotices();
   const folder = "build/web/scripts/dev";
   mkdirSync(folder, { recursive: true });
   const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
@@ -109,7 +96,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(folder, "index.html"), html);
   cpSync("ui/web/fonts", "build/web/ui/web/fonts", { recursive: true });
   mkdirSync("build/web/licenses", { recursive: true });
-  for (const name of coreNotices)
-    cpSync(join("build/wasm", name), join("build/web/licenses", name));
+  for (const [name, bytes] of notices) writeFileSync(join("build/web/licenses", name), bytes);
   cpSync("ui/components/LICENSE.md", "build/web/ui/web/shadcn-solid-LICENSE.md");
 }

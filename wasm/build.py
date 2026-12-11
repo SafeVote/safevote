@@ -121,7 +121,7 @@ HACL_SHA256 = "194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4"
 
 
 def hacl_archive(fetch):
-    """Fetch the pinned source for browser parity tests, or use a local archive."""
+    """Fetch the pinned browser arithmetic source, or use a local archive."""
     if os.environ.get("HACL"):
         return Path(os.environ["HACL"]).resolve()
     path = DEPS / f"hacl-{HACL}.tar.gz"
@@ -163,7 +163,7 @@ def hacl_dist(work, path):
 
 
 def test_hacl_alloc(work, dist, sdk=None, wide=False):
-    """Inject failures in a separate executable, never the benchmark itself."""
+    """Inject failures only in a separate test executable."""
     portable = dist / "portable-gcc-compatible"
     flags = [os.environ.get("CC", "cc")] if not sdk else [
         sdk / "bin/clang", "--target=wasm32-wasip1", "-D__USE_SYSTEM_ENDIAN_H__"]
@@ -191,24 +191,35 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False):
         print("Native HACL* context passed and all three allocation failures trapped.", flush=True)
 
 
-def notices(lean, vir):
-    return [
-        (ROOT / "LICENSE", "SafeVote-LICENSE"),
-        (ROOT / "third_party/lean4-hash/LICENSE", "lean4-hash-LICENSE"),
-        (lean / "LICENSE", "Lean-LICENSE"), (lean / "LICENSES", "Lean-LICENSES"),
-        (vir / "LICENSE", "VIR-LICENSE"), (vir / "NOTICE", "VIR-NOTICE"),
-    ]
+def notices(lean, vir, dist):
+    return {
+        "SafeVote-LICENSE": (ROOT / "LICENSE").read_bytes(),
+        "lean4-hash-LICENSE": (ROOT / "third_party/lean4-hash/LICENSE").read_bytes(),
+        "Lean-LICENSE": (lean / "LICENSE").read_bytes(),
+        "Lean-LICENSES": (lean / "LICENSES").read_bytes(),
+        "VIR-LICENSE": (vir / "LICENSE").read_bytes(),
+        "VIR-NOTICE": (vir / "NOTICE").read_bytes(),
+        "HACL-LICENSE": (dist / "LICENSE.txt").read_bytes(),
+        "KaRaMeL-NOTICE": (b"KaRaMeL headers. Copyright (c) INRIA and Microsoft Corporation. "
+                           b"All rights reserved. Licensed under the Apache 2.0 and MIT Licenses.\n"),
+    }
 
 
 def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure_only=False,
-          profile_tally=False, tally_ballots=None):
-    if kind not in ("draft", "format2", "cbor") or (compare and not hacl) or (measure_only and not compare):
+          benchmark=False, profile_tally=False, tally_ballots=None):
+    if (kind not in ("draft", "format2", "cbor") or (measure_only and not compare)
+            or (compare and benchmark) or ((compare or benchmark) and not hacl)
+            or bool(hacl) != (kind != "cbor" and not profile_tally)):
         raise SystemExit("Invalid reactor configuration")
-    if hacl and (kind == "cbor" or profile_tally):
-        raise SystemExit("HACL* parity requires its own disposable reactor")
     if (profile_tally and kind != "format2") or (tally_ballots and not profile_tally):
         raise SystemExit("Tally profiling requires the Format 2 verifier")
     dist = hacl_dist(work, hacl) if hacl else None
+    use_hacl = dist is not None and not compare
+    if compare:
+        for name, content in notices(lean, vir, dist).items():
+            notice = BUILD / name
+            if not notice.is_file() or notice.read_bytes() != content:
+                raise SystemExit(f"Installed browser notice mismatch: {name}")
     if kind == "draft":
         run("lake", "build", "SafeVote.Format2.PrivateDraft")
         module, driver = "BrowserDraft", "draft.c"
@@ -222,7 +233,7 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
         target, exports = work / "cbor.wasm", ["cbor_line", "log_line"]
         run("lake", "build", "SafeVote.Cbor.Tool", "SafeVote.Log.Command", "safevote-diagnostics")
     # The verifier parity suite also checks the CBOR and log batch corpora.
-    if kind == "format2" and dist:
+    if kind == "format2" and (compare or benchmark) and not measure_only:
         run("lake", "build", "safevote", "safevote-diagnostics")
     elif profile_tally:
         run("lake", "build", "safevote")
@@ -233,25 +244,27 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
     (inc / "lean").mkdir(parents=True)
     prefix = Path(output("lake", "env", "lean", "--print-prefix"))
     shutil.copyfile(prefix / "include/lean/version.h", inc / "lean/version.h")
-    # Portable builds select the WASI public proof path. HACL* parity keeps
-    # the host selection so all group powers reach the arithmetic adapter.
+    # A fixed target keeps the build host out of the Wasm bytes. The plain
+    # WASI target selects Lean's portable proof paths. The HACL* variant
+    # routes group powers through the wrapped runtime operation instead.
+    platform_target = "wasm32-wasip1-hacl" if use_hacl else "wasm32-wasip1"
     config = "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
-    if not dist:
-        config += '#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "wasm32-wasip1"\n'
+    config += f'#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "{platform_target}"\n'
     (inc / "lean/config.h").write_text(config)
     (inc / "githash.h").write_text(f'#define LEAN_GITHASH "{LEAN}"\n')
     runtime = lean / "src/runtime"
     shim = vir / "wasm/upstream_shim/runtime"
     sources = [runtime / (name + ".cpp") for name in RUNTIME]
     sources += [shim / "once.cpp", SRC / driver, SRC / "host.cpp", shim / "io_stubs.cpp"]
+    arithmetic = []
     if dist:
         portable = dist / "portable-gcc-compatible"
-        sources += [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
-                    portable / "Hacl_Bignum4096_32.c"]
+        arithmetic = [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
+                      portable / "Hacl_Bignum4096_32.c"]
     generated = dependencies(lean / "stage0/stdlib", [adapter])
     sources += generated
     generated_paths = set(generated)
-    print(f"Compiling {len(sources)} files with {jobs} workers", flush=True)
+    print(f"Compiling {len(sources) + len(arithmetic)} files with {jobs} workers", flush=True)
     flags = [
         "--target=wasm32-wasip1", "-DNDEBUG", "-DLEAN_BUILD_TYPE=Release",
         "-DLEAN_DEFAULT_INTERPRETER_PREFER_NATIVE=false",
@@ -291,14 +304,24 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
         return obj
 
     with ThreadPoolExecutor(jobs) as pool:
-        objects = list(pool.map(compile_one, enumerate(sources)))
-    if dist:
-        objects.append("-Wl,--wrap=lean_nat_powmod")
-    run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
+        objects = list(pool.map(compile_one, enumerate(sources + arithmetic)))
+    # The disposable portable comparison must link neither the adapter nor
+    # its wrapper. Only the separate edge probe uses them in that build.
+    wrapped = [*objects, "-Wl,--wrap=lean_nat_powmod"]
+    linked = wrapped if use_hacl else objects[:len(sources)]
+    link_map = work / "reactor.map"
+    run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *linked,
+        "-Xlinker", f"-Map={link_map}",
         "-Wl,--export=start", *(f"-Wl,--export={name}" for name in exports),
         "-Wl,--export=malloc,--export=free,--max-memory=268435456",
         "-Wl,--gc-sections,-z,stack-size=8388608",
         "-Wl,--strip-debug" if profile_tally else "-Wl,--strip-all", "-o", target)
+    # Check live sections after garbage collection, before installing the
+    # stripped binary. Compiling an adapter alone does not prove it was linked.
+    symbols = {line.split()[-1] for line in link_map.read_text().splitlines() if line.strip()}
+    for symbol in ("__wrap_lean_nat_powmod", "Hacl_Bignum4096_32_mod_exp_consttime_precomp"):
+        if (symbol in symbols) != use_hacl:
+            raise SystemExit(f"Unexpected arithmetic backend in {kind}: {symbol}")
     if profile_tally:
         # Function names are for local sampling only. Never install this module.
         if tally_ballots:
@@ -310,25 +333,28 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
         else:
             run("node", "wasm/profile-tally.ts", target)
         return
-    if dist:
-        # Keep the probes out of the module tested in the browsers.
+    if compare or benchmark:
+        # Keep the probes out of both shipped and comparison modules.
         probe = work / "edges.wasm"
-        run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *objects,
+        run(sdk / "bin/clang++", "--target=wasm32-wasip1", "-mexec-model=reactor", *wrapped,
             compile_one(("edges", SRC / "test-hacl.c")), "-Wl,--export=start,--export=hacl_edge",
             "-Wl,--max-memory=268435456,--gc-sections,--strip-all,-z,stack-size=8388608", "-o", probe)
         run("node", "wasm/test-hacl.ts", probe)
         test_hacl_alloc(work, dist, sdk)
-        # Both suites receive the exact bytes hashed here. These modules
-        # are never installed as portable outputs or included in a web package.
         binary = target.read_bytes()
-        print(f"Disposable HACL* {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
-        suites = [] if measure_only else [(f"wasm/test-{kind}.ts", "--benchmark-hacl")]
-        if compare:
-            suites.append(("wasm/test-hacl-pair.ts", kind))
-        for suite, argument in suites:
-            for engine in ("chromium", "webkit"):
-                subprocess.run(["node", suite, argument], cwd=ROOT, input=binary, check=True,
-                               env={**os.environ, "SV_ENGINE": engine})
+        backend = "portable" if compare else "hacl"
+        print(f"Disposable {backend} {kind} parity", hashlib.sha256(binary).hexdigest(), flush=True)
+        for engine in ("chromium", "webkit"):
+            env = {**os.environ, "SV_ENGINE": engine}
+            if not measure_only:
+                suite = ["node", f"wasm/test-{kind}.ts"]
+                if compare:
+                    subprocess.run(suite, cwd=ROOT, check=True, env=env)
+                subprocess.run([*suite, f"--benchmark-{backend}"], cwd=ROOT, input=binary,
+                               check=True, env=env)
+            if compare:
+                subprocess.run(["node", "wasm/test-hacl-pair.ts", kind], cwd=ROOT, input=binary,
+                               check=True, env=env)
         return
     if kind == "cbor":
         print("Disposable CBOR and log module", hashlib.sha256(target.read_bytes()).hexdigest(), flush=True)
@@ -336,8 +362,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, hacl=None, compare=False, measure
             subprocess.run(["node", "wasm/test-cbor.ts", target], cwd=ROOT, check=True,
                            env={**os.environ, "SV_ENGINE": engine})
         return
-    for source, name in notices(lean, vir):
-        shutil.copyfile(source, BUILD / name)
+    for name, content in notices(lean, vir, dist).items():
+        (BUILD / name).write_bytes(content)
     artifact = BUILD / target.name
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     target.replace(artifact)
@@ -349,13 +375,13 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="download missing pinned inputs")
     reactor = parser.add_mutually_exclusive_group()
     reactor.add_argument("--format2", action="store_true",
-                         help="build the portable Format 2 verifier (default)")
+                         help="build the HACL* Format 2 verifier (default)")
     reactor.add_argument("--draft", action="store_true",
-                         help="build the isolated private draft reactor")
+                         help="build the isolated HACL* private draft reactor")
     reactor.add_argument("--test-cbor", action="store_true",
                          help="test the encoding and log vectors offline in both browsers")
     reactor.add_argument("--hacl-web", action="store_true",
-                         help="compare both disposable HACL* reactors with portable builds from make wasm")
+                         help="compare both installed HACL* reactors with disposable portable builds")
     reactor.add_argument("--measure-hacl-pairs", action="store_true",
                          help="time both backends on signed fixtures only, without the full browser suite")
     for name in ("draft", "format2"):
@@ -383,8 +409,8 @@ def main():
     # Parallel make targets share downloads, never partially populated inputs.
     with (DEPS / ".fetch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        archive = (hacl_archive(args.fetch) if compare else
-                   args.benchmark_hacl_draft or args.benchmark_hacl_format2)
+        benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
+        archive = None if args.test_cbor or args.profile_tally else benchmark or hacl_archive(args.fetch)
         lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
         vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
         sdk = sdk_path(args.fetch)
@@ -393,11 +419,7 @@ def main():
         kinds = ("format2", "draft")
         for kind in kinds:
             if not (BUILD / f"{kind}.wasm").is_file():
-                raise SystemExit("Run make wasm to build both portable reactors")
-        for source, name in notices(lean, vir):
-            notice = BUILD / name
-            if not notice.is_file() or notice.read_bytes() != source.read_bytes():
-                raise SystemExit(f"Portable browser notice mismatch: {name}")
+                raise SystemExit("Run make wasm to build both HACL* reactors")
     elif args.draft or args.benchmark_hacl_draft:
         kinds = ("draft",)
     elif args.test_cbor:
@@ -407,7 +429,7 @@ def main():
     for kind in kinds:
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
             build(Path(tmp), lean, vir, sdk, jobs, kind, hacl=archive, compare=compare,
-                  measure_only=args.measure_hacl_pairs,
+                  measure_only=args.measure_hacl_pairs, benchmark=bool(benchmark),
                   profile_tally=args.profile_tally, tally_ballots=args.tally_ballots)
 
 

@@ -165,11 +165,13 @@ See [offline integer ballots](#offline-integer-ballot) and the [review session](
 
 ### Shared arithmetic
 
-The [joint power calculation](../SafeVote/Profile/Joint.lean) evaluates two public powers together. `PublicProof.product_eq_joint` proves that it equals the product of separate modular powers. The reducer checks a reciprocal estimate and falls back to the ordinary remainder when necessary. `subgroupPower_eq` proves that the fixed chain computes the q-th power. In [PublicProof.lean](../SafeVote/Profile/PublicProof.lean), `product_eq_selected` and `publicMember_eq_selected` justify the Wasm substitutions for public proof responses and membership checks. These equalities give no constant-time guarantee.
+The [joint power calculation](../SafeVote/Profile/Joint.lean) evaluates two public powers together. `PublicProof.product_eq_joint` proves that it equals the product of separate modular powers. The reducer checks a reciprocal estimate and falls back to the ordinary remainder when necessary. `subgroupPower_eq` proves that the fixed chain computes the q-th power. In [PublicProof.lean](../SafeVote/Profile/PublicProof.lean), `product_eq_selected` and `publicMember_eq_selected` justify the portable comparison build’s substitutions for public proof responses and membership checks. These equalities give no constant-time guarantee.
 
 [`PublicProof.splitPower_eq`](../SafeVote/Profile/Joint.lean) relates the subgroup computation to the three shifted powers used in a four-way comb. [`Comb.evaluate_eq`](../SafeVote/Profile/Comb.lean) proves that two prepared tables and 64 rounds give the original power product, with a fallback for larger exponents. [`CombLimit.check_eq`](../SafeVote/Format2/CombLimit.lean) preserves the result of the public limit check, including its response guards, challenge and commitment order. [Arithmetic tests](../tests/PublicProof.lean) exercise the compiled calculations.
 
-[FixedWords.power_eq](../SafeVote/Profile/FixedWords.lean) shows that an implementation satisfying the 4096-bit exponentiation contract returns exactly the words of Lean's group power. The model checks the conversion for reduced bases and exponents below 2²⁵⁶. `context_guards` proves that the fixed modulus has bit length 4096 and low bit one. `power_guards` covers exponents from zero through `q`, including the subgroup check. `assemble_power` proves exact reconstruction of the natural number result under that contract. The native 64-bit model `Wide.bridge` proves the same conversion as twice as many 32-bit words, with exact reconstruction under the corresponding numerical contract in `Wide.assemble_power`. `make wasm-hacl` checks the [compiled HACL* adapter](shared-core.md#fixed-width-powers) separately on Format 2 drafts and public records. Its memory handling, compilation and timing are outside the theorem.
+[FixedWords.power_eq](../SafeVote/Profile/FixedWords.lean) shows that an implementation satisfying the 4096-bit exponentiation contract returns exactly the words of Lean's group power. The model checks the conversion for reduced bases and exponents below 2²⁵⁶. `context_guards` proves that the fixed modulus has bit length 4096 and low bit one. `power_guards` covers exponents from zero through `q`, including the subgroup check. `assemble_power` proves exact reconstruction of the natural number result under that contract. The native 64-bit model `Wide.bridge` proves the same conversion as twice as many 32-bit words, with exact reconstruction under the corresponding numerical contract in `Wide.assemble_power`.
+
+The installed browser modules use the [32-bit HACL* adapter](shared-core.md#fixed-width-powers) for these powers. `make wasm-test` exercises those modules. `make wasm-hacl` compares them with portable Lean on signed drafts and public records. The theorem assumes the arithmetic contract and leaves the compiled adapter, memory handling and timing outside its scope.
 
 The [fixed-base experiment](../SafeVote/Profile/FixedBase.lean) proves `powers_correct` for every natural exponent. The [test](../tests/FixedBase.lean) compares the results with ordinary powers. Timing, compiler behavior and platform arithmetic remain separate obligations.
 
@@ -359,7 +361,7 @@ Given an independently checked effective style with unique contest identifiers, 
 ### Integer contest proofs
 
 [ContestProof.verifyPortable_eq](../SafeVote/Format2/ContestProof.lean)
-proves that the Wasm public verifier returns exactly the original result
+proves that the portable comparison verifier returns exactly the original result
 for every shape, budget, ballot digest, key, part digest and byte string.
 This includes malformed inputs and the order of refusal checks.
 [CombLimit.check_eq](../SafeVote/Format2/CombLimit.lean) preserves the

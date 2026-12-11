@@ -33,9 +33,15 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory covering all seven npm lockfiles and the registry tarballs checked against their SHA-512 values |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
-| `wasm/` | Git packs for the pinned Lean and Lean VIR revisions, the host WASI SDK archive and its inventory |
+| `wasm/` | Git packs for Lean and Lean VIR, the host WASI SDK archive, the HACL* source archive and an inventory of the pins |
 
 For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean, Elan and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
+
+### Browser arithmetic
+
+For local collection, set `HACL` to the original compressed HACL* source archive. Otherwise the [Wasm collector](../scripts/kit_wasm.py) downloads the pinned revision. It checks the SHA-256 from the archived [browser build script](../wasm/build.py) and stores the exact bytes as `wasm/hacl-<revision>.tar.gz`. Keep the archive compressed.
+
+Offline verification and preparation repeat the digest check. The builder sets `HACL` to the verified kit file for both browser modules. The release manifest requires `HACL-LICENSE` and `KaRaMeL-NOTICE` in both web distributions.
 
 ### npm package identities
 

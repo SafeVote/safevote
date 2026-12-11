@@ -95,6 +95,9 @@ try {
   const voter = "build/format2-voter/index.html";
   const offline = "build/web/remote/offline.html";
   assert(webFiles.has(voter) && webFiles.has(offline));
+  for (const folder of ["web/licenses", "format2-voter"])
+    for (const name of ["HACL-LICENSE", "KaRaMeL-NOTICE"])
+      assert(webFiles.has("build/" + folder + "/" + name));
 
   // The bytes of a manifest do not depend on the order its parts were gathered in.
   const manifest: Manifest = {
@@ -175,7 +178,7 @@ try {
   assert(first && second && changed && spaced);
   const same = run("compare", first, second);
   assert.equal(same.code, 0, same.err);
-  assert.match(same.out, /same bytes: 36 files of web, verifier, native\./);
+  assert.match(same.out, /same bytes: 40 files of web, verifier, native\./);
   const differing = run("compare", first, changed);
   assert.equal(differing.code, 1);
   assert.match(differing.err, /differs: build\/web\/remote\/offline\.html/);
@@ -194,7 +197,7 @@ try {
   put("second.json", serialize(mac));
   const cross = run("compare", first, second, "web");
   assert.equal(cross.code, 0, cross.err);
-  assert.match(cross.out, /33 files of web/);
+  assert.match(cross.out, /37 files of web/);
   assert.equal(run("compare", first, second).code, 1);
   put("second.json", serialize({ ...mac, commit: "d".repeat(64) }));
   assert.equal(run("compare", first, second, "web").code, 1);

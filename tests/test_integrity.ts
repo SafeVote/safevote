@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { integrityOf, withIntegrity } from "../scripts/integrity.ts";
-import { coreNotices } from "../scripts/web-notices.ts";
+import { coreNotices, readCoreNotices } from "../scripts/web-notices.ts";
 
 const root = resolve(import.meta.dirname, "..");
 assert.equal(process.argv.length, 2, "Usage: node tests/test_integrity.ts");
@@ -105,6 +105,8 @@ const served = new Map<string, { source: string; assets: Assets }>([
 ]);
 
 const offline = "web/remote/offline.html";
+const notices = readCoreNotices(join(built, "wasm"));
+for (const name of ["HACL-LICENSE", "KaRaMeL-NOTICE"]) assert(notices.has(name));
 assert.deepEqual(readdirSync(join(built, "web/remote")), ["offline.html"]);
 const folders = ["web", "format2-voter", "organizer-review"];
 const pages = folders.flatMap((folder) =>
@@ -128,6 +130,12 @@ for (const file of pages) {
       assert.equal(matches.length, 1);
       const source = matches[0]?.[1];
       assert(source && text.includes(tag + "-src 'sha256-" + digest(bytes(source)) + "'"));
+    }
+    const licenses = /<template id="licenses">([\s\S]*?)<\/template>/.exec(text)?.[1];
+    assert(licenses);
+    for (const [name, notice] of notices) {
+      const escaped = notice.toString("utf8").replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+      assert(licenses.includes("build/wasm/" + name + "\n" + escaped), name);
     }
     assert.deepEqual(loads, ["<script>"]);
     assert(text.includes("default-src 'none'") && !text.includes("connect-src"));
@@ -227,18 +235,49 @@ try {
     "web/remote/index.html",
     "web/remote/wasm.enabled",
     "web/remote/safevote.wasm",
-    "web/licenses/HACL-LICENSE",
+    "web/licenses/old-NOTICE",
     "web/ui/web/verifier.js",
     "organizer-review/protocol.js",
     "format2-voter/safevote.wasm",
-    "format2-voter/KaRaMeL-NOTICE",
+    "format2-voter/old-LICENSE",
   ];
   for (const name of stale) {
     const file = join(output, name);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, "stale");
   }
+  // A stale copy with a required name must be replaced, not just left behind.
+  for (const dir of ["web/licenses", "format2-voter"])
+    for (const name of ["HACL-LICENSE", "KaRaMeL-NOTICE"])
+      writeFileSync(join(output, dir, name), "stale");
+  function refuse(entry: string, error: RegExp) {
+    assert.throws(
+      () => execFileSync(process.execPath, [entry], { cwd: scratch, stdio: "pipe" }),
+      error,
+    );
+  }
+  for (const name of ["HACL-LICENSE", "KaRaMeL-NOTICE"]) {
+    const file = join(output, "wasm", name);
+    rmSync(file);
+    refuse("scripts/build-voter.ts", /ENOENT/);
+    writeFileSync(file, "wrong notice");
+    refuse("ui/receipt/build.ts", /Unexpected reactor notice/);
+    cpSync(join(built, "wasm", name), file);
+  }
+
+  // A valid module in the wrong slot must fail before the bundle is written.
+  for (const [name, other] of [
+    ["draft", "format2"],
+    ["format2", "draft"],
+  ] as const) {
+    const file = join(output, "wasm", name + ".wasm");
+    cpSync(join(built, "wasm", other + ".wasm"), file);
+    refuse("scripts/build-voter.ts", new RegExp("Unexpected Lean module interface: " + name));
+    cpSync(join(built, "wasm", name + ".wasm"), file);
+  }
   execFileSync(process.execPath, ["scripts/build-current-web.ts"], { cwd: scratch });
+  for (const dir of ["web/licenses", "format2-voter"])
+    assert.deepEqual(readCoreNotices(join(output, dir)), notices);
   for (const name of stale) assert(!existsSync(join(output, name)), "Stale asset: " + name);
   for (const name of pages) assert(existsSync(join(output, name)), "Missing page: " + name);
   // Server policy can bundle without Node builtins. Keep it off the dashboard.

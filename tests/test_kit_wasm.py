@@ -61,11 +61,16 @@ class WasmTests(unittest.TestCase):
             member = tarfile.TarInfo("wasi-sdk-33.0-arm64-linux/VERSION")
             member.size = len(data)
             tar.addfile(member, io.BytesIO(data))
+        self.revision = "c" * 40
+        self.hacl = self.root / "local HACL.tar.gz"
+        self.hacl_bytes = b"pinned HACL* archive fixture"
+        self.hacl.write_bytes(self.hacl_bytes)
+        self.packed = self.base / f"hacl-{self.revision}.tar.gz"
         (self.root / "wasm").mkdir()
         self.pins()
         for context in (
             patch.dict(os.environ, LEAN4_SRC=str(self.lean), LEAN_VIR_SRC=str(self.vir),
-                       WASI_SDK_ARCHIVE=str(self.archive)),
+                       WASI_SDK_ARCHIVE=str(self.archive), HACL=str(self.hacl)),
             patch("platform.system", return_value="Linux"),
             patch("platform.machine", return_value="aarch64"),
         ):
@@ -77,12 +82,20 @@ class WasmTests(unittest.TestCase):
         (self.root / "wasm/build.py").write_text(
             f'LEAN = "{self.heads[0]}"\nVIR = "{self.heads[1]}"\n'
             f'SDK_DIGESTS = {{"arm64-linux": "{digest}"}}\n'
+            f'HACL = "{self.revision}"\n'
+            f'HACL_SHA256 = "{hashlib.sha256(self.hacl_bytes).hexdigest()}"\n'
             'raise RuntimeError("Do not run the build to inspect its pins")\n')
 
     def test_independent_replay(self):
         kit_wasm.acquire(self.root, self.kit)
         info = json.loads((self.base / "inventory.json").read_text())
         self.assertEqual(info["sources"]["lean4"]["commit"], self.heads[0])
+        self.assertEqual(info["hacl"], {
+            "commit": self.revision, "archive": self.packed.name,
+            "url": "https://codeload.github.com/hacl-star/hacl-star/tar.gz/" + self.revision,
+            "sha256": hashlib.sha256(self.hacl_bytes).hexdigest(),
+        })
+        self.hacl.unlink()
         shutil.rmtree(self.lean)
         shutil.rmtree(self.vir)
         self.archive.unlink()
@@ -99,6 +112,63 @@ class WasmTests(unittest.TestCase):
             self.assertFalse((repo / ".git/objects/info/alternates").exists())
             self.assertEqual((repo / "link").read_bytes(), (repo / "source").read_bytes())
         self.assertTrue((Path(paths["WASI_SDK_PATH"]) / "VERSION").is_file())
+        self.assertEqual(Path(paths["HACL"]), self.packed)
+        self.assertEqual(self.packed.read_bytes(), self.hacl_bytes)
+
+    def test_fetch_hacl_by_revision(self):
+        run = subprocess.run
+        downloads = []
+
+        def collect(args, **kwargs):
+            if args[0] != "curl":
+                return run(args, **kwargs)
+            downloads.append(args[-1])
+            Path(args[args.index("-o") + 1]).write_bytes(self.hacl_bytes)
+
+        with patch.dict(os.environ), patch("subprocess.run", side_effect=collect):
+            del os.environ["HACL"]
+            kit_wasm.acquire(self.root, self.kit)
+            kit_wasm.verify(self.root, self.kit)
+        self.assertEqual(downloads, [
+            "https://codeload.github.com/hacl-star/hacl-star/tar.gz/" + self.revision])
+        self.assertEqual(self.packed.read_bytes(), self.hacl_bytes)
+
+    def test_hacl_must_match_archived_source_pins(self):
+        kit_wasm.acquire(self.root, self.kit)
+        inventory = self.base / "inventory.json"
+        original = inventory.read_bytes()
+        self.packed.write_bytes(b"substitute")
+        with self.assertRaisesRegex(ValueError, "SHA-256"), \
+                patch("subprocess.run", side_effect=AssertionError("unverified extraction")):
+            kit_wasm.prepare(self.root, self.kit, self.work)
+        forged = json.loads(original)
+        forged["hacl"]["sha256"] = hashlib.sha256(self.packed.read_bytes()).hexdigest()
+        inventory.write_bytes(kit_wasm._inventory(forged))
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            kit_wasm.verify(self.root, self.kit)
+        inventory.write_bytes(original)
+        self.packed.unlink()
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            kit_wasm.verify(self.root, self.kit)
+        self.packed.symlink_to(self.hacl)
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            kit_wasm.verify(self.root, self.kit)
+
+    def test_changed_hacl_during_collection(self):
+        self.hacl.write_bytes(b"wrong archive")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            kit_wasm.acquire(self.root, self.kit)
+        self.assertFalse((self.base / "inventory.json").exists())
+
+    def test_missing_or_invalid_hacl_pins(self):
+        path = self.root / "wasm/build.py"
+        original = path.read_text()
+        for key in ("HACL", "HACL_SHA256"):
+            for change in ("MISSING = ", key + ' = "Z" '):
+                path.write_text(original.replace(key + " = ", change))
+                with self.subTest(key=key, change=change), self.assertRaisesRegex(ValueError, "HACL"):
+                    kit_wasm.acquire(self.root, self.kit)
+                self.assertFalse(self.base.exists())
 
     def test_dirty_source(self):
         (self.lean / "source").write_text("changed")
@@ -118,7 +188,8 @@ class WasmTests(unittest.TestCase):
 
     def test_offline_refusals(self):
         kit_wasm.acquire(self.root, self.kit)
-        for name in ("lean4.pack", "lean-vir.pack", "inventory.json", "wasi-sdk-33.0-arm64-linux.tar.gz"):
+        for name in ("lean4.pack", "lean-vir.pack", "inventory.json", self.packed.name,
+                     "wasi-sdk-33.0-arm64-linux.tar.gz"):
             with self.subTest(name=name):
                 path = self.base / name
                 data = path.read_bytes()

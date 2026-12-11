@@ -5,9 +5,10 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ballotBundle } from "./build-dev.ts";
 import { withIntegrity } from "./integrity.ts";
-import { coreNotices } from "./web-notices.ts";
+import { readCoreNotices } from "./web-notices.ts";
 
 const root = "build/format2-voter";
+const notices = readCoreNotices();
 mkdirSync(root, { recursive: true });
 writeFileSync(join(root, "app.js"), await ballotBundle("ui/format2-voter/app.tsx"));
 const theme = execFileSync("node_modules/.bin/tailwindcss", ["-i", "ui/styles.css", "--minify"], {
@@ -24,5 +25,5 @@ writeFileSync(
     return readFileSync(join(root, address));
   }),
 );
-for (const name of coreNotices) copyFileSync(join("build/wasm", name), join(root, name));
+for (const [name, bytes] of notices) writeFileSync(join(root, name), bytes);
 copyFileSync("ui/components/LICENSE.md", join(root, "shadcn-solid-LICENSE.md"));

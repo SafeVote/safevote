@@ -1,4 +1,4 @@
-/* Browser preview arithmetic adapter, also used by native and WASI benchmarks.
+/* Browser group arithmetic adapter, also used by disposable native benchmarks.
    HACL*'s exponent guarantee does not cover Lean Nats, these conversions,
    the compiler or the Wasm engine. Never accept real ballot inputs here. */
 #include <lean/lean.h>

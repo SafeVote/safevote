@@ -33,8 +33,8 @@ message chooses that library.
 | Operation | Current Lean build | Direction and evidence required |
 | --- | --- | --- |
 | Native public verification | Lean uses GMP on the tested Mac. | Keep it where available. Check the actual linked library and repeat the tests on each mobile target. |
-| Browser public verification | Portable Lean arithmetic with public proof optimizations. | Measure signed records at realistic sizes, cancellation and peak memory. |
-| Browser sealing | Portable Lean arithmetic in the private draft worker. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
+| Browser public verification | 32-bit HACL* for group powers in the public verifier. | Measure signed records at realistic sizes, cancellation and peak memory. |
+| Browser sealing | 32-bit HACL* for group powers in the private draft worker. | Compare against native ballot bytes. Review the complete secret path and measure on phones before real use. |
 | Native sealing | Ordinary Lean arithmetic in synthetic tests. | Compare vetted constant-time paths independently. Public verification speed does not qualify GMP for private exponents. |
 
 ### Why speed changes by platform
@@ -42,7 +42,7 @@ message chooses that library.
 For a large modular power, [Lean's runtime](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/object.cpp#L1629-L1642)
 calls `mpz::powm`. The Mac executable calls
 [GMP's `mpz_powm`](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/mpz.cpp#L216-L222).
-The [ordinary Wasm build](../wasm/build.py) compiles without
+The [portable Wasm comparison build](../wasm/build.py) compiles without
 `LEAN_USE_GMP`. Its [portable loop](https://github.com/leanprover/lean4/blob/611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9/src/runtime/mpz.cpp#L841-L858)
 repeatedly multiplies and takes remainders. Profiling found long division
 expensive. HACL* precomputes values for the fixed public modulus and
@@ -62,7 +62,9 @@ tables for values that are already public.
 
 [Paired measurements](#paired-backend-measurements) guide the choice.
 The [adapter review](#hacl-context-and-buffer-review) separates F*
-assumptions, Lean proofs and checks on the compiled code. The format 2 developer rehearsal currently uses the portable private and public reactors. Promote the accelerated builds after measuring those same operations and checking their outputs.
+assumptions, Lean proofs and checks on the compiled code. Both installed browser modules use the 32-bit HACL* power operation.
+The [comparison tests](../wasm/README.md#test-the-hacl-power-operation) build temporary portable Lean modules.
+The browser never switches to a portable module after a failure.
 
 ## Browser rollout
 
@@ -101,7 +103,7 @@ The separate [format 2 worker](../wasm/README.md#use-the-experimental-format-2-v
 ### Format 2 private review on desktop
 
 On 10 December 2026 the [offline device page](../wasm/README.md#time-a-private-test-ballot-on-a-phone)
-ran three complete trials per engine on an Apple M5 Max with macOS 27.2.1.
+ran three complete trials per engine with portable Lean on an Apple M5 Max with macOS 27.2.1.
 These were desktop browsers with a 390 CSS pixel viewport. Other tests were
 running. The public fixture has one contest, two options, a replaced key
 and an existing signature. Each trial uses two fresh workers and checks
@@ -133,6 +135,9 @@ The native executable, C ABI and both browser adapters call
 [public packet](spec/tally-wire.md). The test record is 249,333 bytes,
 with three registrations, a credential replacement, two selected ballots,
 two guardians and one sum contest. Each call rechecks the full history.
+
+The browser timings and profiles in this section predate the HACL* default.
+See the [paired measurements](#paired-backend-measurements) for a direct comparison.
 
 On 10 December 2026 on an Apple M5 Max, three CLI runs including process
 startup took 456, 452 and 457 ms. After module initialization one direct
@@ -302,15 +307,14 @@ from this fix.
 
 ## Fixed public subgroup checks
 
-The [public arithmetic](../SafeVote/Profile/Joint.lean) speeds up verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
+The portable comparison build uses [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
 
 ## Arithmetic experiments
 
 ### Fixed-width powers
 
 Follow the [backend decision](crypto-reuse.md#4096-bit-modular-powers). Keep protocol decisions in Lean and use the upstream F* proof for a
-primitive when its contract matches. The preferred candidate for the
-4096-bit group is the pinned [HACL* interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti).
+primitive when its contract matches. The installed browser modules use the pinned [HACL* interface](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum4096_32.fsti).
 Its [precomputed exponentiation contract](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/code/bignum/Hacl.Bignum.SafeAPI.fst)
 requires a valid Montgomery context, live buffers, disjoint memory as
 specified there, a reduced base and an exponent below the declared bound.
@@ -366,7 +370,7 @@ remains a separate requirement on every platform.
 
 ### HACL* context and buffer review
 
-The [synthetic adapter](../wasm/benchmark-hacl.c) uses the [pinned archive](../wasm/build.py).
+The [browser adapter](../wasm/benchmark-hacl.c) uses the [pinned archive](../wasm/build.py).
 The archive matched the expected digest for HACL* commit
 `f557259007db9933442dde10aa995c1b00bd3446`, SHA-256
 `194ea0fe7e79b2a3f385712f9e47258a4a138a3633358a689ce0a52937efd4f4`.

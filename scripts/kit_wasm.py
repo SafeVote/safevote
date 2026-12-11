@@ -18,7 +18,7 @@ def _pins(root: Path) -> dict:
     tree = ast.parse((root / "wasm/build.py").read_text())
     pins = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id in ("LEAN", "VIR", "SDK_DIGESTS")}
+            and node.targets[0].id in ("LEAN", "VIR", "SDK_DIGESTS", "HACL", "HACL_SHA256")}
     arch = {"aarch64": "arm64"}.get(platform.machine(), platform.machine())
     system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
     target = f"{arch}-{system}"
@@ -33,9 +33,18 @@ def _pins(root: Path) -> dict:
             raise ValueError(f"Invalid {name} revision")
         sources[name] = {"commit": commit, "pack": f"{name}.pack",
                          "url": f"https://github.com/leanprover/{name}.git"}
+    revision, sha = pins.get("HACL"), pins.get("HACL_SHA256")
+    if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Invalid HACL* revision")
+    if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha):
+        raise ValueError("Invalid HACL* SHA-256 pin")
     url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/"
-    return {"sources": sources, "sdk": {"archive": archive, "sha256": digest,
-                                        "url": url + archive}}
+    return {
+        "sources": sources,
+        "sdk": {"archive": archive, "sha256": digest, "url": url + archive},
+        "hacl": {"archive": f"hacl-{revision}.tar.gz", "commit": revision, "sha256": sha,
+                 "url": f"https://codeload.github.com/hacl-star/hacl-star/tar.gz/{revision}"},
+    }
 
 
 def _inventory(pins: dict) -> bytes:
@@ -124,14 +133,14 @@ def _checkout(base, info, repo):
         raise ValueError("External Git LFS pointer in Wasm source")
 
 
-def _archive(base, sdk):
-    archive = base / sdk["archive"]
+def _archive(base, info, name):
+    archive = base / info["archive"]
     digest = hashlib.sha256()
     with archive.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1048576), b""):
             digest.update(chunk)
-    if digest.hexdigest() != sdk["sha256"]:
-        raise ValueError("WASI SDK archive failed SHA-256 verification")
+    if digest.hexdigest() != info["sha256"]:
+        raise ValueError(f"{name} archive failed SHA-256 verification")
     return archive
 
 
@@ -142,30 +151,33 @@ def acquire(root: Path, kit: Path) -> None:
     for name, variable in (("lean4", "LEAN4_SRC"), ("lean-vir", "LEAN_VIR_SRC")):
         info = pins["sources"][name]
         _collect(info, variable, base / info["pack"])
-    sdk = pins["sdk"]
-    archive = base / sdk["archive"]
-    if "WASI_SDK_ARCHIVE" in os.environ:
-        shutil.copyfile(os.environ["WASI_SDK_ARCHIVE"], archive)
-    else:
-        subprocess.run(["curl", "--disable", "--fail", "--location", "--proto", "=https",
-                        "-o", archive, sdk["url"]], check=True)
-    _archive(base, sdk)
+    for key, name, variable in (("sdk", "WASI SDK", "WASI_SDK_ARCHIVE"),
+                                ("hacl", "HACL*", "HACL")):
+        info = pins[key]
+        archive = base / info["archive"]
+        if variable in os.environ:
+            shutil.copyfile(os.environ[variable], archive)
+        else:
+            subprocess.run(["curl", "--disable", "--fail", "--location", "--proto", "=https",
+                            "-o", archive, info["url"]], check=True)
+        _archive(base, info, name)
     (base / "inventory.json").write_bytes(_inventory(pins))
 
 
 def _restore(root, kit, work):
     base = kit / "wasm"
     pins = _pins(root)
-    names = {"inventory.json", pins["sdk"]["archive"]}
+    names = {"inventory.json", pins["sdk"]["archive"], pins["hacl"]["archive"]}
     names.update(info["pack"] for info in pins["sources"].values())
     if (base.is_symlink() or {p.name for p in base.iterdir()} != names or
             any(p.is_symlink() or not p.is_file() for p in base.iterdir()) or
             (base / "inventory.json").read_bytes() != _inventory(pins)):
         raise ValueError("Unexpected Wasm inventory")
-    archive = _archive(base, pins["sdk"])
+    archive = _archive(base, pins["sdk"], "WASI SDK")
+    hacl = _archive(base, pins["hacl"], "HACL*")
     for name, info in pins["sources"].items():
         _checkout(base, info, work / name)
-    return archive
+    return archive, hacl
 
 
 def verify(root: Path, kit: Path) -> None:
@@ -176,7 +188,7 @@ def verify(root: Path, kit: Path) -> None:
 def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     work = work.resolve() / "wasm"
     work.mkdir()
-    archive = _restore(root, kit, work)
+    archive, hacl = _restore(root, kit, work)
     # Only extract after matching the host archive's independently pinned digest.
     subprocess.run(["tar", "-xzf", archive, "-C", work], check=True)
     sdk = work / archive.name.removesuffix(".tar.gz")
@@ -186,4 +198,4 @@ def prepare(root: Path, kit: Path, work: Path) -> dict[str, str]:
     }.issubset(version):
         raise ValueError("Unexpected WASI SDK version")
     return {"LEAN4_SRC": str(work / "lean4"), "LEAN_VIR_SRC": str(work / "lean-vir"),
-            "WASI_SDK_PATH": str(sdk)}
+            "WASI_SDK_PATH": str(sdk), "HACL": str(hacl.resolve())}

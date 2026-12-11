@@ -59,8 +59,8 @@ for (const name of workflows) {
   );
 }
 
-// Check the browser toolchain and the pinned HACL* source used for the
-// disposable parity tests. Both fetched and local archives use this digest.
+// Both browser workers use the same pinned HACL* source. Check that the
+// documented revision and digest match the fetched and offline inputs.
 const wasm = read("wasm/build.py");
 for (const name of ["LEAN", "VIR", "HACL"])
   assert.match(wasm, new RegExp("^" + name + ' = "[0-9a-f]{40}"$', "m"));

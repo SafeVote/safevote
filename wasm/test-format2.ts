@@ -1,7 +1,6 @@
 // Use synthetic inputs in the offline browser. Check all reported
 // lengths, refusal codes, leaf bytes and proof decisions against native Lean.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { districtsFixture } from "../tests/districts-fixture.ts";
@@ -19,6 +18,7 @@ import {
 } from "./test-admissions.ts";
 import { testAgreementReport } from "./test-agreement-report.ts";
 import { testAmendedAgreement } from "./test-amended-agreement.ts";
+import { suiteBinary } from "./test-binary.ts";
 import { testDefinition } from "./test-definition.ts";
 import { testCheckpoints } from "./test-checkpoint.ts";
 import { testPending } from "./test-pending.ts";
@@ -231,9 +231,7 @@ const cases = proofs.map((vector) => {
     path: itemsOf(inclusion ? left : right).map(hash),
   };
 });
-const wasm = readFileSync(
-  process.argv[2] === "--benchmark-hacl" ? 0 : "build/wasm/format2.wasm",
-).toString("base64");
+const wasm = suiteBinary("format2");
 async function bundle(file: string, globalName: string): Promise<string> {
   const result = await build({
     entryPoints: ["wasm/" + file + ".ts"],

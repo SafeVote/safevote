@@ -55,7 +55,7 @@ try {
     assets: voterAssets(join(root, "build/format2-voter")),
   });
   try {
-    assert.match(await run("voter", vote.origin), /Matched 10 public voter routes/);
+    assert.match(await run("voter", vote.origin), /Matched 12 public voter routes/);
   } finally {
     await vote.close();
   }
@@ -86,6 +86,8 @@ try {
     assert.equal(req.headers.cookie, undefined);
     assert.equal(req.headers["accept-encoding"], "identity");
     if (attack) {
+      if (route === "/web/licenses/HACL-LICENSE") return res.end("wrong license");
+      if (route === "/format2-voter/KaRaMeL-NOTICE") return res.writeHead(404).end();
       if (route === "/organizer-review/organizer.js")
         return res.writeHead(302, { Location: "/untrusted" }).end();
       if (route === "/format2-voter/index.html") return res.end("different");
@@ -112,6 +114,8 @@ try {
     assert.deepEqual(seen.toSorted(), [...files.keys()].toSorted());
     attack = true;
     const failures = await run("mirror", origin, 1);
+    assert.match(failures, /HACL-LICENSE expected [\da-f]{64}, received [\da-f]{64}/);
+    assert.match(failures, /KaRaMeL-NOTICE .*HTTP 404/);
     assert.match(failures, /organizer\.js .*HTTP 302/);
     assert.match(failures, /index\.html expected [\da-f]{64}, received [\da-f]{64}/);
     assert.match(failures, /sans\.woff2 .*HTTP 404/);

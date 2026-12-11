@@ -23,8 +23,8 @@ def _files(mac: bool) -> dict[str, set[str]]:
     # The Node producer discovers the web and desk trees recursively. Keep
     # their release inventory explicit here so even a signed manifest without
     # a local build cannot silently omit an interface, font or license.
-    licenses = ("Lean-LICENSE", "Lean-LICENSES", "SafeVote-LICENSE", "VIR-LICENSE",
-                "VIR-NOTICE", "lean4-hash-LICENSE")
+    licenses = ("HACL-LICENSE", "KaRaMeL-NOTICE", "Lean-LICENSE", "Lean-LICENSES",
+                "SafeVote-LICENSE", "VIR-LICENSE", "VIR-NOTICE", "lean4-hash-LICENSE")
     fonts = ("source-sans-3-LICENSE.txt", "stix-two-text-LICENSE.txt")
     web = set()
     for folder, names in (

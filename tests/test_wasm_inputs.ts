@@ -32,6 +32,11 @@ for (const scope of ["draft", "format2", "both"] as const) {
   checkWasmInput("remote/organizer/format2.ts", scope);
   // Even a bundle using both workers must exclude legacy, test and unreviewed inputs.
   for (const path of [
+    "wasm/hacl-alloc.h",
+    "wasm/hacl-words.h",
+    "wasm/benchmark-hacl.c",
+    "wasm/test-hacl-pair.ts",
+    "wasm/test-binary.ts",
     "wasm/client.ts",
     "wasm/worker.ts",
     "wasm/safevote.wasm",

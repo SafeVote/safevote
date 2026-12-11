@@ -1,6 +1,6 @@
 // Offline, synthetic, in-memory only. Never include fixture values in diagnostics.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,6 +9,7 @@ import { amendmentPractice, draftFixture, reissuePractice } from "../tests/draft
 import { item } from "../tests/helpers.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { suiteBinary } from "./test-binary.ts";
 import type * as Client from "./draft-worker.ts";
 import type * as Reactor from "./reactor.ts";
 
@@ -28,6 +29,7 @@ async function bundle(file: string) {
   return item(result.outputFiles, 0).text;
 }
 const b64 = (bytes: Buffer) => bytes.toString("base64");
+const wasm = suiteBinary("draft");
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 const scratch = mkdtempSync(join(tmpdir(), "safevote-draft-"));
 try {
@@ -503,9 +505,7 @@ try {
       };
     },
     {
-      wasm: readFileSync(
-        process.argv[2] === "--benchmark-hacl" ? 0 : "build/wasm/draft.wasm",
-      ).toString("base64"),
+      wasm,
       thread: await bundle("thread"),
       pin: b64(f.pin),
       code: b64(f.code),

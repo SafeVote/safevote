@@ -1,11 +1,12 @@
 # Reuse proofs before writing primitives
 
-Keep the normal Lean build small. Before implementing a primitive, identify the exact statement we need, look for an existing proof, then decide whether the dependency belongs in a proof package, executable code or an independent test. This survey concerns the [format 2 draft](spec/README.md). The browser preview additionally links the pinned arithmetic library below.
+Keep the normal Lean build small. Before implementing a primitive, identify the exact statement we need, look for an existing proof, then decide whether the dependency belongs in a proof package, executable code or an independent test. This survey concerns the [format 2 draft](spec/README.md). Both browser modules link the pinned arithmetic library below.
 
 ## 4096-bit modular powers
 
-Use the **HACL* integer API directly** for the browser preview.
-Keep the reference operation and voting rules in Lean. Choose the backend
+The public verifier and private ballot worker use the **32-bit HACL* integer API**
+for powers modulo the fixed 4096-bit group prime. The [comparison builds](../wasm/README.md#test-the-hacl-power-operation)
+use portable Lean arithmetic. Lean defines the reference operation and the voting rules. Choose the backend
 per platform and per operation. Require identical bytes and refusals for
 the same input. Treat secret arithmetic separately from public verification.
 

@@ -69,6 +69,7 @@ on:
       - tests/fixtures/**
       - tests/*-fixture.ts
       - tests/test_observer_native.ts
+      - tests/test_observer_recency.ts
       - scripts/observer_history.py
       - scripts/kit_*.py
       - tests/sig/**
@@ -108,12 +109,15 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Install the browser engines
         run: make browser-engines ENGINES="chromium webkit" ENGINE_FLAGS=--with-deps
-      - name: Check the Format 2 sites and portable workers in both engines
+      - name: Check the Format 2 sites and installed HACL* workers in both engines
         run: make wasm-test
-      - name: Check signed drafts and tallies with both arithmetic backends in each order
+      - name: Compare installed HACL* and temporary portable workers in both orders
         env:
           SV_HACL_PAIRS: "2"
-        run: make wasm-hacl
+        run: |
+          sha256sum build/wasm/{format2.wasm,draft.wasm,HACL-LICENSE,KaRaMeL-NOTICE} > "$RUNNER_TEMP/installed.sha256"
+          make wasm-hacl
+          sha256sum --check "$RUNNER_TEMP/installed.sha256"
       - name: Check the Format 2 encoding and log corpora in both offline engines
         run: python3 wasm/build.py --test-cbor
       - name: Check the private ballot device page and offline practice
@@ -124,7 +128,7 @@ jobs:
         run: make wasm-opening-test
       - name: Compare signed public records offline
         run: make wasm-compare-test
-      - name: Exercise the signed tally device page and profile a Format 2 recount
+      - name: Check the HACL* tally page and profile a portable Lean recount
         run: make wasm-tally-device-test wasm-profile
       - name: Check that only the current browser reactors were installed
         run: |

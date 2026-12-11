@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { solidPlugin } from "esbuild-plugin-solid";
-import { checkWasmInput } from "../scripts/wasm-inputs.ts";
+import { checkWasmInput, readReactor } from "../scripts/wasm-inputs.ts";
+import { readCoreNotices } from "../scripts/web-notices.ts";
 
 function font(file: string, family: string, weight: string): string {
   const data = readFileSync("ui/web/fonts/" + file + ".woff2").toString("base64");
@@ -34,13 +35,8 @@ export async function buildOffline({
 }: OfflinePage): Promise<void> {
   assert.equal(module, page === "draft" ? "draft" : "format2");
   const out = page === "receipt" ? "build/web/remote/offline.html" : `build/wasm/${page}.html`;
-  const wasm = readFileSync(`build/wasm/${module}.wasm`);
-  const exports = WebAssembly.Module.exports(new WebAssembly.Module(wasm));
-  for (const name of required)
-    assert(
-      exports.some((item) => item.kind === "function" && item.name === name),
-      "Rebuild the " + module + " module with " + name,
-    );
+  const wasm = readReactor(module, required);
+  const core = readCoreNotices();
   assert(!/[<&]/.test(title + fallback));
 
   const options = {
@@ -99,14 +95,6 @@ export async function buildOffline({
 
   // Carry the module, font and UI notices when the page is copied on its own.
   const notices = [
-    ...[
-      "SafeVote-LICENSE",
-      "lean4-hash-LICENSE",
-      "Lean-LICENSE",
-      "Lean-LICENSES",
-      "VIR-LICENSE",
-      "VIR-NOTICE",
-    ].map((file) => "build/wasm/" + file),
     "ui/web/fonts/source-sans-3-LICENSE.txt",
     "ui/web/fonts/stix-two-text-LICENSE.txt",
     "ui/components/LICENSE.md",
@@ -123,8 +111,10 @@ export async function buildOffline({
     assert(file, "Missing package license in " + dir);
     notices.push(dir + "/" + file);
   }
-  const licenses = notices
-    .map((file) => file + "\n" + readFileSync(file, "utf8"))
+  const licenses = [
+    ...Array.from(core, ([name, bytes]) => "build/wasm/" + name + "\n" + bytes.toString("utf8")),
+    ...notices.map((file) => file + "\n" + readFileSync(file, "utf8")),
+  ]
     .join("\n\n")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;");
