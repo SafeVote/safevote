@@ -140,6 +140,62 @@ function storedHistories(file: string, version: number) {
   }
 }
 
+async function retainedPair() {
+  const prior = { ...head(12), history: middle };
+  const latest = { ...head(13), history: valid };
+  // The same root can have different valid witness bytes. Replaying the
+  // last append alone would lose this distinction when it replaces the note.
+  const fields = definitionLines("tests/fixtures/amended-audit.txt");
+  const signed = readNote(item(fields, 47));
+  fields[47] = Buffer.from(printNote({ text: signed.text, lines: signed.lines.toReversed() }));
+  const renewed = item(amendedFixture(fields).prefixes, 4);
+  assert(!renewed.equals(middle));
+  assert.deepEqual(await verifyHead(pins, renewed), head(12));
+
+  // A retained tip by itself or after a multi-position jump is insufficient.
+  for (const initial of [valid, opening]) {
+    const one = await openPrefix(join(dir, initial === valid ? "seeded" : "jump"), pins, initial);
+    try {
+      await one.retain(valid);
+      const checkPair = one.confirmPrevious?.bind(one);
+      assert(checkPair);
+      assert.throws(() => checkPair(prior, latest), /stale-prefix/);
+      assert.throws(() => checkPair({ ...head(8), history: opening }, latest), /stale-prefix/);
+    } finally {
+      one.close();
+    }
+  }
+
+  const full = await openPrefix(join(dir, "limited"), pins, middle, middle.length);
+  try {
+    await assert.rejects(full.retain(valid), /limits\.exceeded/);
+    assert.deepEqual(await full.read(), prior);
+    const checkPair = full.confirmPrevious?.bind(full);
+    assert(checkPair);
+    assert.throws(() => checkPair(prior, latest), /stale-prefix/);
+  } finally {
+    full.close();
+  }
+
+  const reader = await openPrefix(path, pins);
+  const confirm = reader.confirmPrevious?.bind(reader);
+  assert(confirm);
+  try {
+    confirm(prior, latest);
+    assert.throws(() => confirm({ ...prior, history: renewed }, latest), /stale-prefix/);
+    assert.throws(() => confirm({ ...prior, root: latest.root }, latest), /stale-prefix/);
+    assert.throws(() => confirm(prior, { ...latest, history: middle }), /stale-prefix/);
+    assert.throws(() => confirm(prior, { ...latest, size: 14 }), /stale-prefix/);
+    edit(path, "PRAGMA user_version=0; PRAGMA user_version=1");
+    assert.throws(() => confirm(prior, latest), /stale-prefix/);
+    await reader.state();
+    confirm(prior, latest);
+  } finally {
+    reader.close();
+  }
+  assert.throws(() => confirm(prior, latest), /prefix-closed/);
+}
+
 async function storageVersions() {
   const original = join(dir, "original.sqlite");
   originalStore(original);
@@ -147,6 +203,9 @@ async function storageVersions() {
   try {
     assert.deepEqual(await reopened.read(), { ...head(12), history: middle });
     assert.deepEqual(await reopened.retain(valid), head(13));
+    const checkPair = reopened.confirmPrevious?.bind(reopened);
+    assert(checkPair);
+    checkPair({ ...head(12), history: middle }, { ...head(13), history: valid });
   } finally {
     reopened.close();
   }
@@ -166,7 +225,13 @@ async function storageVersions() {
 
   const legacy = await openPrefix(original, pins);
   try {
-    await legacy.freeze({ ...head(13), history: valid });
+    const confirm = legacy.confirmPrevious?.bind(legacy);
+    assert(confirm);
+    const prior = { ...head(12), history: middle };
+    const latest = { ...head(13), history: valid };
+    confirm(prior, latest);
+    await legacy.freeze(latest);
+    assert.throws(() => confirm(prior, latest), /stale-prefix/);
     assert.deepEqual(storedHistories(original, 2), full);
   } finally {
     legacy.close();
@@ -366,6 +431,7 @@ async function competing() {
 
 try {
   await storage();
+  await retainedPair();
   await storageVersions();
   await freezing();
   await corruption();

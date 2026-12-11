@@ -11,13 +11,17 @@ import { decodeDelta, deltaLimit, encodeDelta, historyLimit } from "./prefix-del
 import { verifyAdmissionPrefix, verifiedWindowHead, type Head, type Pins } from "./recording.ts";
 
 type Prefix = Head & { history: Buffer };
-type Tip = Prefix & { stored: Uint8Array; frozen: boolean };
+type Stored = Prefix & { stored: Uint8Array };
+type Tip = Stored & { frozen: boolean; previous: Stored | undefined };
 export interface PrefixStore {
   read(): Promise<Prefix>;
   state(): Promise<Prefix & { frozen: boolean }>;
   /** Under a primary lock, confirm a frozen tip already verified by state().
    * An external commit requires another state() outside the lock. */
   confirmFrozen?(expected: Prefix): void;
+  /** Immediately before an operator acknowledgement, require both exact
+   * witnessed packets at consecutive positions in the current open copy. */
+  confirmPrevious?(prior: Prefix, latest: Prefix): void;
   freeze(expected: Prefix): Promise<void>;
   retain(history: Buffer): Promise<Head>;
   /** Scheduled polls only. Passing the same value twice compares without advancing. */
@@ -34,6 +38,17 @@ function copy(bytes: Buffer) {
 }
 function same(a: Head, b: Head) {
   return a.size === b.size && a.root === b.root;
+}
+
+function exact(a: Prefix, b: Prefix) {
+  return same(a, b) && Buffer.isBuffer(b.history) && a.history.equals(b.history);
+}
+
+// Only the immediately preceding packet can support an interrupted append.
+// Do not retain the rest of the chain or confuse a delta with its decoded SVA1.
+function predecessor(prior: Tip | undefined, size: number): Stored | undefined {
+  if (!prior || prior.size + 1 !== size) return undefined;
+  return { size: prior.size, root: prior.root, history: prior.history, stored: prior.stored };
 }
 
 /** A smaller diagnostic budget limits new history bytes on this handle only.
@@ -181,8 +196,17 @@ async function connect(
     const insert = db.prepare(
       "INSERT INTO prefix(size,root,history,previous,definition,code) VALUES(?,?,?,?,?,?)",
     );
-    const write = (head: Head, history: Buffer, previous: number) =>
-      insert.run(head.size, head.root, history, previous, trusted.definition, trusted.election);
+    const write = (head: Head, history: Buffer, previous: number) => {
+      const result = insert.run(
+        head.size,
+        head.root,
+        history,
+        previous,
+        trusted.definition,
+        trusted.election,
+      );
+      if (result.changes !== 1) throw Error("invalid-prefix");
+    };
     if (initial && first) {
       write(first, initial, 0);
       db.exec("COMMIT");
@@ -298,7 +322,14 @@ async function connect(
             throw Error("invalid-prefix");
           if (!same(checked, row)) throw Error("invalid-prefix");
           if (known && same(known, row) && known.history.equals(history)) found = true;
-          prior = { size: row.size, root: row.root, history, stored: row.history, frozen: false };
+          prior = {
+            size: row.size,
+            root: row.root,
+            history,
+            stored: row.history,
+            frozen: false,
+            previous: predecessor(prior, row.size),
+          };
           if (!db.isOpen) throw Error("prefix-closed");
         }
         // Read both the marker and its required-presence flag from one
@@ -362,11 +393,37 @@ async function connect(
         return { size, root, history: Buffer.from(history), frozen };
       },
       confirmFrozen(expected) {
+        if (!cached?.frozen || !exact(cached, expected) || revision() !== verifiedVersion)
+          throw Error("stale-prefix");
+      },
+      confirmPrevious(prior, latest) {
         if (
-          !cached?.frozen ||
-          !same(cached, expected) ||
-          !Buffer.isBuffer(expected.history) ||
-          !cached.history.equals(expected.history) ||
+          !cached?.previous ||
+          cached.frozen ||
+          !exact(cached.previous, prior) ||
+          !exact(cached, latest)
+        )
+          throw Error("stale-prefix");
+        // Read the physical pair in one snapshot. Compare the original full
+        // or delta bytes that produced the authenticated histories above.
+        const before = cached.previous;
+        if (
+          revision() !== verifiedVersion ||
+          !db
+            .prepare(`SELECT 1 FROM prefix a JOIN prefix b ON a.size=b.previous
+            WHERE b.size=(SELECT max(size) FROM prefix)
+              AND a.definition=b.definition AND a.code=b.code AND b.definition=? AND b.code=?
+              AND a.size=? AND a.root=? AND a.history=? AND b.size=? AND b.root=? AND b.history=?`)
+            .get(
+              trusted.definition,
+              trusted.election,
+              before.size,
+              before.root,
+              before.stored,
+              cached.size,
+              cached.root,
+              cached.stored,
+            ) ||
           revision() !== verifiedVersion
         )
           throw Error("stale-prefix");
@@ -448,7 +505,14 @@ async function connect(
             if (db.isTransaction) db.exec("ROLLBACK");
             throw error;
           }
-          cached = { size, root, history, stored, frozen: false };
+          cached = {
+            size,
+            root,
+            history,
+            stored,
+            frozen: false,
+            previous: predecessor(before, size),
+          };
           return { size, root };
         }
       },
