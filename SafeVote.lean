@@ -39,6 +39,7 @@ import SafeVote.Format2.ContestProof
 import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse
+import SafeVote.Format2.WitnessedResponse
 import SafeVote.Format2.SealComplete
 import SafeVote.Format2.DraftBallot
 import SafeVote.Format2.PrepareComplete
