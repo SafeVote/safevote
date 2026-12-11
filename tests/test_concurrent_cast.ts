@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, openTestRoll, type TestRoll } from "../remote/format2/enrollment.ts";
+import { checkRecording, propose } from "../remote/format2/recording.ts";
 import { electionService, type ElectionService } from "../remote/format2/service.ts";
 import { provisionTestElection, type PublicElection } from "../remote/format2/setup.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
@@ -15,7 +16,7 @@ import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { voterAssets } from "../scripts/dev/voter-assets.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
-import { fieldsOf, parse } from "./helpers.ts";
+import { fieldsOf, parse, textOf } from "./helpers.ts";
 
 function upload(page: Page, id: string, buffer: Buffer) {
   return page
@@ -46,6 +47,21 @@ async function savedDigest(page: Page) {
   });
 }
 
+// Observe even writes that would restore identical bytes. A fresh page
+// after reload gets a fresh prototype and a new observer when needed.
+function watchRetryWrites(page: Page) {
+  return page.evaluateHandle(() => {
+    const writes: string[] = [];
+    // oxlint-disable-next-line typescript/unbound-method -- Forward the original receiver with apply.
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (this.name === "safevote.format2.retry" && args[1] === "readwrite") writes.push(this.name);
+      return transaction.apply(this, args);
+    };
+    return writes;
+  });
+}
+
 type Device = "primary" | "second";
 
 async function race(
@@ -62,6 +78,10 @@ async function race(
     const first = await browser.newPage();
     const second = await browser.newPage();
     const calls: string[] = [];
+    let networkRequests = 0;
+    first.context().on("request", (request) => {
+      if (/^https?:/.test(request.url())) networkRequests++;
+    });
     first.on("request", (request) => {
       const path = new URL(request.url()).pathname;
       if (path.startsWith("/api/")) calls.push(path);
@@ -119,7 +139,9 @@ async function race(
         await conflict.locator('output[data-testid="conflict-displaced"]').waitFor();
         assert.equal(await first.getByTestId("retry").count(), 0);
         assert.equal(await first.getByTestId("check-recording").count(), 0);
-        assert.equal(await first.getByRole("button").count(), 1);
+        // The native file picker is also exposed as a button.
+        assert.equal(await first.locator("button").count(), 1);
+        assert(await first.getByTestId("compare-history").isVisible());
         assert(await first.getByTestId("reset").isVisible());
       } else {
         await first
@@ -141,7 +163,123 @@ async function race(
 
     const saved = await stale(delayed.submit);
     const encrypted = await savedDigest(first);
+    assert.equal(await first.getByTestId("compare-history").count(), 0);
     await checkOccupied();
+
+    async function compareLocal(initial: "pending" | "occupied" | "displaced") {
+      const before = networkRequests;
+      await first.context().setOffline(true);
+      const writes = await watchRetryWrites(first);
+      const picker = first.getByTestId("compare-history");
+      const disclosure = first.getByTestId("fork-options");
+      const download = first.getByTestId("fork-download");
+      async function noExport() {
+        assert.equal(await disclosure.count(), 0);
+        assert.equal(await download.count(), 0);
+      }
+      await noExport();
+      const original = initial === "displaced" ? "displaced" : "unresolved";
+      const conflict = first.locator('main[data-phase="conflict"]');
+      async function choose(buffer: Buffer) {
+        assert.equal(await picker.getAttribute("accept"), ".sva");
+        await picker.setInputFiles({
+          name: "independent.sva",
+          mimeType: "application/octet-stream",
+          buffer,
+        });
+      }
+      async function unchanged() {
+        assert.deepEqual(await savedDigest(first), encrypted);
+        assert.deepEqual(await writes.jsonValue(), []);
+        assert.equal(networkRequests, before);
+        for (const id of [
+          "receipt",
+          "tracker",
+          "admission-options",
+          "signature",
+          "request",
+          "prepare",
+        ])
+          assert.equal(await first.getByTestId(id).count(), 0);
+      }
+      async function compare(
+        bytes: Buffer,
+        relation: "same" | "first-shorter" | "second-shorter" | "fork",
+        secondFinding: "exact" | "unresolved" | "displaced",
+      ) {
+        await choose(bytes);
+        await conflict.getByTestId("comparison-" + relation).waitFor();
+        const finding = conflict.getByTestId("conflict-" + original);
+        assert(await finding.isVisible());
+        if (initial !== "displaced") {
+          assert.match(
+            await finding.innerText(),
+            initial === "pending" ? /ends just before/ : /A different entry appears/,
+          );
+        }
+        assert(await conflict.getByTestId("second-" + secondFinding).isVisible());
+        assert.equal(await first.getByTestId("retry").count(), 0);
+        assert.equal(await first.getByTestId("check-recording").count(), 0);
+        assert.equal(await first.getByTestId("comparison-unavailable").count(), 0);
+        const position = first.getByTestId("first-difference");
+        if (relation === "fork") {
+          assert.equal(await position.textContent(), String(opening.size));
+          assert.equal(await picker.count(), 0);
+          assert.equal(await download.isVisible(), false);
+          await disclosure.click();
+          const event = first.waitForEvent("download");
+          await download.click();
+          const file = await event;
+          assert.equal(file.suggestedFilename(), "disputed-history.sva");
+          assert.deepEqual(readFileSync(await file.path()), recorded.history);
+          assert(await position.isVisible());
+          assert.equal(await picker.count(), 0);
+        } else {
+          await noExport();
+          assert.equal(await position.count(), 0);
+          assert(await picker.isVisible());
+        }
+        assert(await conflict.getByTestId("reset").isVisible());
+        await unchanged();
+      }
+
+      if (initial === "displaced") {
+        async function invalid() {
+          await choose(recorded.history.subarray(0, -1));
+          await first.getByTestId("comparison-unavailable").waitFor();
+          await noExport();
+          assert(await conflict.getByTestId("conflict-displaced").isVisible());
+          assert.equal(await first.getByTestId("retry").count(), 0);
+          await unchanged();
+        }
+        await invalid();
+        await compare(opening.history, "second-shorter", "unresolved");
+        await invalid();
+        assert(await conflict.getByTestId("comparison-second-shorter").isVisible());
+        assert(await conflict.getByTestId("second-unresolved").isVisible());
+        await compare(recorded.history, "same", "displaced");
+
+        // These test signers can witness two branches. Admit the exact saved
+        // submission on a fork offline, leaving the live service untouched.
+        const packet = Buffer.from(textOf(fieldsOf(parse(saved))["submission"]), "base64");
+        const proposal = await propose(pins, opening.history, packet);
+        const note = Buffer.from(await election.operators.witness(proposal.checkpoint));
+        const fork = await checkRecording(pins, opening.history, packet, note);
+        assert.equal(fork.position, opening.size);
+        assert.notEqual(fork.root, recorded.root);
+        await compare(fork.history, "fork", "exact");
+      } else {
+        await compare(
+          recorded.history,
+          initial === "pending" ? "first-shorter" : "same",
+          "unresolved",
+        );
+      }
+      await writes.dispose();
+      await first.context().setOffline(false);
+    }
+
+    if (winnerDevice === "primary") await compareLocal("displaced");
     assert.deepEqual(await savedDigest(first), encrypted);
     assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head"]);
     // A new session must recover the encrypted original without starting
@@ -156,6 +294,29 @@ async function race(
       const replay = await stale(() => first.getByTestId("retry").click());
       assert(replay === saved, "retry changed the signed submission or expected head");
       assert.deepEqual(calls, ["/api/head", "/api/cast", "/api/head", "/api/head", "/api/cast"]);
+      await checkOccupied();
+      await compareLocal("occupied");
+      await first.getByTestId("reset").click();
+      await delayed.open();
+      await first.getByTestId("retry").waitFor();
+      // The next check receives a real, older witnessed head. A local file
+      // can extend that view even though neither copy contains this ballot.
+      await first.route(
+        origin + "/api/head",
+        (route) =>
+          route.fulfill({
+            headers: { "cache-control": "no-store" },
+            json: {
+              size: opening.size,
+              root: opening.root,
+              history: opening.history.toString("base64"),
+            },
+          }),
+        { times: 1 },
+      );
+      await first.getByTestId("check-recording").click();
+      await first.locator('main[data-phase="retry"] [data-testid="compare-history"]').waitFor();
+      await compareLocal("pending");
     }
     assert.deepEqual(await savedDigest(first), encrypted);
     assert(await second.getByTestId("receipt").isVisible());
@@ -193,5 +354,5 @@ for (const winnerDevice of ["second", "primary"] as const) {
 }
 console.log(
   chosenEngine() +
-    " retained both interrupted ballots after reload and offered no retry for a displaced revision.",
+    " preserved both interrupted ballots and compared signed histories offline without retrying or issuing a receipt.",
 );

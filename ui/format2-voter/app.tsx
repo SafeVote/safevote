@@ -37,7 +37,7 @@ function download(request: Uint8Array, name: string) {
   };
 }
 
-const { admission, ...session } = voterSession(
+const { admission, disputedHistory, ...session } = voterSession(
   {
     client,
     async present(input, nextEvidence) {
@@ -55,6 +55,12 @@ const { admission, ...session } = voterSession(
       const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
       return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
     },
+    async history(file) {
+      if (!file.size || file.size > 16 * 1024 * 1024) throw Error("history");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (bytes.length !== file.size) throw Error("history");
+      return bytes;
+    },
     async signature(file) {
       if (file.size < 1 || file.size > 4096) throw Error("signature");
       return new Uint8Array(await file.arrayBuffer());
@@ -65,6 +71,12 @@ const { admission, ...session } = voterSession(
 let clearDownload: (() => void) | undefined;
 const actions: VoterActions = {
   ...session,
+  saveDisputedHistory() {
+    const copy = disputedHistory();
+    if (!copy) return;
+    clearDownload?.();
+    clearDownload = download(copy, "disputed-history.sva");
+  },
   saveAdmission() {
     const copy = admission();
     if (!copy) return undefined;

@@ -10,6 +10,7 @@ import {
   pendingEvidence,
   type Pending,
   type PendingReport,
+  type PendingPairReport,
 } from "../../ui/format2-voter/pending.ts";
 import { snapshot } from "../../wasm/format2-input.ts";
 import { createFormat2Worker } from "../../wasm/format2-worker.ts";
@@ -40,6 +41,7 @@ export interface DispositionReport extends TallyReport {
 }
 interface Reports {
   checkPending: PendingReport;
+  checkPendingPair: PendingPairReport;
   verifyDisposition: DispositionReport;
   verifyTally: TallyReport;
 }
@@ -53,6 +55,7 @@ export interface BallotClient {
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
   ): Promise<Uint8Array>;
   checkPending(input: Evidence, saved: Pending): Promise<Reports["checkPending"]>;
+  checkPendingPair(input: Evidence, saved: Pending, second: Uint8Array): Promise<PendingPairReport>;
   verifyDisposition(input: Evidence): Promise<DispositionReport>;
   verifyTally(input: Evidence): Promise<TallyReport>;
 }
@@ -80,7 +83,10 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
     const { pin, code, evidence } = input;
     const definition = snapshot(pin, 32);
     const election = snapshot(code, 32);
-    const packet = kind === "checkPending" ? evidence : snapshot(evidence, 16 * mib);
+    const packet =
+      kind === "checkPending" || kind === "checkPendingPair"
+        ? evidence
+        : snapshot(evidence, 16 * mib);
     const worker = await createFormat2Worker(publicCore, publicThread, { timeoutMs: 120000 });
     try {
       const reply = await worker[kind]("test", definition, election, packet);
@@ -91,6 +97,20 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
       return report as Reports[K];
     } finally {
       worker.close();
+    }
+  }
+
+  async function replaySaved<K extends "checkPending" | "checkPendingPair">(
+    kind: K,
+    input: Evidence,
+    saved: Pending,
+    second?: Uint8Array,
+  ): Promise<Reports[K]> {
+    const evidence = pendingEvidence(saved, input.evidence, second);
+    try {
+      return await replay(kind, { pin: input.pin, code: input.code, evidence });
+    } finally {
+      evidence.fill(0);
     }
   }
 
@@ -130,13 +150,11 @@ export function createBallotClient(assets: BallotAssets): BallotClient {
       if (!checked.ok) throw Error(checked.error);
       return checked.presentation;
     },
-    async checkPending(input, saved) {
-      const evidence = pendingEvidence(saved, input.evidence);
-      try {
-        return await replay("checkPending", { pin: input.pin, code: input.code, evidence });
-      } finally {
-        evidence.fill(0);
-      }
+    checkPending(input, saved) {
+      return replaySaved("checkPending", input, saved);
+    },
+    checkPendingPair(input, saved, second) {
+      return replaySaved("checkPendingPair", input, saved, second);
     },
     async verifyDisposition(input) {
       return replay("verifyDisposition", input);

@@ -18,7 +18,8 @@ import { Masthead } from "../components/masthead.tsx";
 import { createI18n } from "../i18n/index.ts";
 import type { Actions, State } from "./session.ts";
 
-export type VoterActions = Omit<Actions, "admission"> & {
+export type VoterActions = Omit<Actions, "admission" | "disputedHistory"> & {
+  saveDisputedHistory(): void;
   saveAdmission(): number | undefined;
 };
 
@@ -80,12 +81,37 @@ const { t } = createI18n(
       "check.unavailable":
         "We couldn’t finish this check. Keep this page open and try again. If it keeps happening, contact the organizer.",
       stay: "To come back later, keep this browser’s site data and reopen the same assignment with its code.",
+      "compare-history": "Compare another record (optional)",
+      compareHelp:
+        "Choose a witnessed voting history (.sva) you obtained separately. This comparison runs on your device and sends nothing.",
+      compareUnavailable: "We couldn’t compare that file. Check the file and try again.",
+      compareKept: "The previous comparison is still shown.",
+      compareFirst: "From the voting service",
+      compareSecond: "From your file",
+      forkOptions: "Keep both records",
+      forkKeep:
+        "Save the voting service’s record before closing this page. Keep it with the file you chose and note where each came from.",
+      forkPrivacy:
+        "Keep these files private. They contain voting records and may identify your ballot.",
+      forkSave: "Save the first record",
+      "original.pending": "This record ends just before your ballot’s expected position.",
+      "original.occupied": "A different entry appears where your ballot was expected.",
+      "conflict.exact":
+        "Your signed ballot appears at the expected position. This check doesn’t issue a receipt or tell you whether your vote counted.",
+      "conflict.unresolved": "This record doesn’t confirm what happened to your saved ballot.",
+      "compared.same": "Both records have the same entries.",
+      "compared.first-shorter": "The second record adds entries after the end of the first.",
+      "compared.second-shorter": "The first record adds entries after the end of the second.",
+      "compared.fork": "The signed records disagree.",
+      difference: "First difference at position",
+      compareLimits: "Check where each record came from and when it was issued.",
+      zeroBased: "Positions start at zero.",
       "conflict.seen":
         "Your tracker appears in the record, but the signed entry at the expected position doesn’t match your saved ballot.",
       "conflict.changed":
-        "The election record now lists a different voting credential for you. Your saved ballot was signed with an earlier credential.",
+        "This record lists a different voting credential for you. Your saved ballot was signed with an earlier credential.",
       "conflict.displaced":
-        "A different ballot has already used your ballot number. Your saved ballot can never be accepted in this record, even as new entries are added.",
+        "In this record, a different ballot has already used your ballot number. Your saved ballot can never be accepted as this record grows.",
       conflictHelp:
         "Contact the organizer and tell them what this screen says. Don’t send your private files.",
       conflictKeep: "Keep this browser’s site data. Clearing it can erase your saved ballot.",
@@ -132,7 +158,7 @@ function BallotIllustration(): JSX.Element {
 }
 
 function Pick(props: {
-  id: "assignment" | "signature";
+  id: "assignment" | "signature" | "compare-history";
   hint: string;
   choose: (file: File) => void;
 }): JSX.Element {
@@ -142,6 +168,7 @@ function Pick(props: {
       <Input
         id={props.id}
         type="file"
+        accept={props.id === "compare-history" ? ".sva" : undefined}
         data-testid={props.id}
         aria-describedby={props.hint}
         onChange={(event) => {
@@ -152,6 +179,83 @@ function Pick(props: {
         }}
       />
     </div>
+  );
+}
+
+function HistoryPicker(props: { state: State; actions: VoterActions }): JSX.Element {
+  return (
+    <div class="voter-file border-t border-border pt-4">
+      <Pick
+        id="compare-history"
+        hint="compare-help"
+        choose={(file) => props.actions.compareHistory(file)}
+      />
+      <p class="voter-note" id="compare-help">
+        {t("compareHelp")}
+      </p>
+      <Show when={props.state.comparison === "unavailable" || props.state.comparisonFailed}>
+        <p role="alert" data-testid="comparison-unavailable">
+          {t("compareUnavailable")}
+          <Show when={props.state.comparisonFailed}> {t("compareKept")}</Show>
+        </p>
+      </Show>
+    </div>
+  );
+}
+
+function comparisonOf(state: State) {
+  return state.comparison === "unavailable" ? undefined : state.comparison;
+}
+
+function Findings(props: { state: State }): JSX.Element {
+  const comparison = () => comparisonOf(props.state);
+  const first = () => {
+    const check = props.state.recordingCheck;
+    return check === "pending" || check === "occupied"
+      ? t(`original.${check}` as const)
+      : t("conflict.unresolved");
+  };
+  return (
+    <>
+      <Show keyed when={comparison()}>
+        {(result) => (
+          <div class={result.relation === "fork" ? "voter-warning grid gap-2" : "voter-answer"}>
+            <strong data-testid={`comparison-${result.relation}`}>
+              {t(`compared.${result.relation}` as const)}
+            </strong>
+            <Show when={result.relation === "fork" && result.firstDifference !== null}>
+              <span>
+                {t("difference")}{" "}
+                <strong data-testid="first-difference">{result.firstDifference}</strong>.{" "}
+                {t("zeroBased")}
+              </span>
+            </Show>
+            <p>{t("compareLimits")}</p>
+          </div>
+        )}
+      </Show>
+      <Show when={comparison()}>
+        <h2>{t("compareFirst")}</h2>
+      </Show>
+      <Show
+        when={props.state.conflict}
+        fallback={<output data-testid="conflict-unresolved">{first()}</output>}
+      >
+        {(reason) => (
+          <output data-testid={`conflict-${reason()}`}>{t(`conflict.${reason()}` as const)}</output>
+        )}
+      </Show>
+      <Show keyed when={comparison()}>
+        {(result) => (
+          <>
+            <h2>{t("compareSecond")}</h2>
+            <output data-testid={`second-${result.second}`}>
+              {t(`conflict.${result.second}` as const)}
+            </output>
+          </>
+        )}
+      </Show>
+    </>
   );
 }
 
@@ -386,17 +490,43 @@ export function Voter(props: { state: State; actions: VoterActions }): JSX.Eleme
               <Button variant="outline" data-testid="retry" onClick={() => props.actions.retry()}>
                 {t("retry")}
               </Button>
+              <Show
+                when={
+                  props.state.recordingCheck === "pending" ||
+                  props.state.recordingCheck === "occupied"
+                }
+              >
+                <HistoryPicker state={props.state} actions={props.actions} />
+              </Show>
             </Match>
             <Match when={phase() === "conflict"}>
-              <Show when={props.state.conflict}>
-                {(reason) => (
-                  <output data-testid={`conflict-${reason()}`}>
-                    {t(`conflict.${reason()}` as const)}
-                  </output>
-                )}
-              </Show>
+              <Findings state={props.state} />
               <p>{t("conflictHelp")}</p>
               <p class="voter-warning">{t("conflictKeep")}</p>
+              <Show when={comparisonOf(props.state)?.relation === "fork"}>
+                <details class="border-t border-border pt-2">
+                  <summary class="py-2" data-testid="fork-options">
+                    {t("forkOptions")}
+                  </summary>
+                  <div class="grid gap-3 pt-2">
+                    <p>{t("forkKeep")}</p>
+                    <p id="fork-privacy" class="voter-warning">
+                      {t("forkPrivacy")}
+                    </p>
+                    <Button
+                      variant="outline"
+                      data-testid="fork-download"
+                      aria-describedby="fork-privacy"
+                      onClick={() => props.actions.saveDisputedHistory()}
+                    >
+                      {t("forkSave")}
+                    </Button>
+                  </div>
+                </details>
+              </Show>
+              <Show when={comparisonOf(props.state)?.relation !== "fork"}>
+                <HistoryPicker state={props.state} actions={props.actions} />
+              </Show>
               <Button data-testid="reset" onClick={() => props.actions.reset()}>
                 {t("conflictClose")}
               </Button>

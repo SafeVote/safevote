@@ -13,6 +13,13 @@ export interface PendingReport {
   resolution: "unresolved" | "seen" | "changed" | "displaced";
 }
 
+export interface PendingPairReport {
+  first: PendingReport;
+  second: PendingReport;
+  relation: "same" | "first-shorter" | "second-shorter" | "fork";
+  firstDifference: number | null;
+}
+
 // Lean checks the packet and its saved head. A cast must return that
 // immediate append. Only a separate history read may include later entries.
 export function confirmedTracker(
@@ -65,19 +72,30 @@ export function pack(value: Pending): Bytes {
   return bytes;
 }
 
-// The retry store keeps one SVB1 as its remainder. The verifier receives
-// that same saved head and tracker, a framed SVB1, then the witnessed SVA1.
-export function pendingEvidence(saved: Pending, history: Uint8Array): Bytes {
-  if (!(history instanceof Uint8Array)) throw Error("invalid-format2-input");
-  const length = history.byteLength;
-  if (!length || length > limit) throw Error("invalid-format2-input");
+// The retry store keeps one SVB1 as its remainder. For replay, frame
+// each packet except the last history, which takes the remaining bytes.
+export function pendingEvidence(saved: Pending, history: Uint8Array, second?: Uint8Array): Bytes {
+  const histories = second === undefined ? [history] : [history, second];
+  for (const h of histories) {
+    if (!(h instanceof Uint8Array) || !h.byteLength || h.byteLength > limit)
+      throw Error("invalid-format2-input");
+  }
   const packet = pack(saved);
   try {
-    const bytes = new Uint8Array(packet.length + 4 + length);
+    const bytes = new Uint8Array(
+      packet.length + 4 + history.length + (second ? 4 + second.length : 0),
+    );
+    const view = new DataView(bytes.buffer);
     bytes.set(packet.subarray(0, header));
-    new DataView(bytes.buffer).setUint32(header, packet.length - header);
+    view.setUint32(header, packet.length - header);
     bytes.set(packet.subarray(header), header + 4);
-    bytes.set(new Uint8Array(history.buffer, history.byteOffset, length), packet.length + 4);
+    let offset = packet.length + 4;
+    if (second) {
+      view.setUint32(offset, history.length);
+      offset += 4;
+    }
+    bytes.set(history, offset);
+    if (second) bytes.set(second, offset + history.length);
     return bytes;
   } finally {
     packet.fill(0);

@@ -42,17 +42,27 @@ On **Recording unconfirmed**, choose **Check the record**. Your browser sends on
 
 A message about voting hours can’t tell you whether an earlier attempt arrived. You can still check the record. Ask the organizer for help before preparing another ballot if you lose access to the saved one.
 
+### Compare another record
+
+If **Check the record** verifies a history but can’t confirm your exact ballot, you can choose **Compare another record (optional)**. Select a witnessed voting history (`.sva`) for this election that you obtained separately. The comparison stays on your device.
+
+The first record comes from the voting service. The second comes from your file. They can match, one can extend the other, or they can disagree. If you see **First difference**, note the number before leaving the screen. Positions start at zero. A disagreement stops further file selection on this screen.
+
+To keep both sides of a disagreement, open **Keep both records** and select **Save the first record** before you leave. Store `disputed-history.sva` privately with the second file you chose. Keep track of where each came from. The download contains the voting service’s signed record, with no assignment or extra ballot data.
+
+A failed file check leaves the earlier finding visible. A successful comparison opens the review screen and keeps your saved ballot, even if the second file contains an exact match. It won’t send a ballot or issue a receipt. The check can’t tell whether the sources are independent or which record is current.
+
 ### If your saved ballot needs review
 
-A different entry occupies the expected position. SafeVote checks the rest of the signed record too. The screen tells you which of these findings applies.
+If another entry took the expected position, SafeVote also checks the rest of that record for these findings.
 
 - **Your tracker appears.** The same tracker can appear later or with a different signature. SafeVote can’t confirm your exact signed ballot at the expected position.
 - **A different ballot used your ballot number.** Your saved ballot can’t be added to this record, even as more entries arrive. Your ballot number counts ballots for your account. The position counts entries across the entire election.
 - **Your voting credential changed.** The saved ballot was signed with an earlier credential. The record checked here requires a different one. A later key change could affect that finding.
 
-Tell the organizer what the screen says. Keep your private files to yourself. Select **Close and keep my saved ballot** to return to the assignment screen. This leaves the encrypted ballot in this browser’s site data. It doesn’t resend the ballot, issue a receipt or download a copy. Reopen the original assignment with its code in the same browser profile to check again. Clearing site data can erase the saved ballot.
+Tell the organizer what the screen says. Keep your private files to yourself. Select **Close and keep my saved ballot** to clear the findings and return to the assignment screen. The encrypted ballot stays in this browser’s site data. Reopen the original assignment with its code in the same browser profile to check again. Clearing site data can erase the saved ballot.
 
-These findings describe the signed record you checked. They can’t establish that it’s the latest copy or tell you whether a ballot counted.
+Only the [final record](../receipt/README.md) can show whether your ballot counted.
 
 ## Sign with the local poll terminal
 
@@ -68,7 +78,7 @@ Someone who replaces both the file and its code can pass the assignment check. T
 
 Hiding the [page](app.tsx) clears the screen and assignment code. The [voter page’s requests](transport.ts) leave out your assignment file and code, private keys, random seed and plain-text choice.
 
-Before submitting, the browser [saves an encrypted copy](retry.ts) of your signed ballot, tracker and expected record position. A second tab cannot overwrite it. SafeVote deletes it once recording is verified. A compromised page can read an open ballot. Lost or restored browser data can prevent recovery.
+Before submitting, the browser [saves an encrypted copy](retry.ts) of your signed ballot, tracker and expected record position. A second tab cannot overwrite it. SafeVote removes the saved copy when it confirms the exact ballot through submission or **Check the record**. Comparing a separate file leaves it in place. A compromised page can read an open ballot. Lost or restored browser data can prevent recovery.
 
 ## Run and test the voter site
 

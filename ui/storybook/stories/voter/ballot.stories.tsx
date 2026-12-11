@@ -18,11 +18,13 @@ function Sample(props: { state: State }): JSX.Element {
     request: intent("request"),
     sign: intent("sign"),
     receipt: intent("receipt"),
+    saveDisputedHistory: intent("saveDisputedHistory"),
     saveAdmission() {
       send("saveAdmission");
       return 7;
     },
     checkRecording: intent("checkRecording"),
+    compareHistory: intent("compareHistory"),
     retry: intent("retry"),
     reset: intent("reset"),
   };
@@ -96,6 +98,55 @@ export const CredentialChanged: Story = {
 };
 export const BallotNumberUsed: Story = {
   args: sample({ ...initial, phase: "conflict", conflict: "displaced" }),
+};
+export const ComparisonUnavailable: Story = {
+  args: sample({
+    ...initial,
+    phase: "retry",
+    recordingCheck: "pending",
+    comparison: "unavailable",
+  }),
+};
+export const SameEntries: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    conflict: "displaced",
+    comparison: { relation: "same", firstDifference: null, second: "displaced" },
+  }),
+};
+export const SecondRecordLonger: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    recordingCheck: "pending",
+    comparison: { relation: "first-shorter", firstDifference: null, second: "exact" },
+  }),
+};
+export const FirstRecordLonger: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    conflict: "changed",
+    comparison: { relation: "second-shorter", firstDifference: null, second: "unresolved" },
+  }),
+};
+export const Fork: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    conflict: "displaced",
+    comparison: { relation: "fork", firstDifference: 7, second: "exact" },
+  }),
+};
+export const PreviousComparisonKept: Story = {
+  args: sample({
+    ...initial,
+    phase: "conflict",
+    recordingCheck: "occupied",
+    comparison: { relation: "first-shorter", firstDifference: null, second: "seen" },
+    comparisonFailed: true,
+  }),
 };
 export const Recorded: Story = {
   args: sample({ ...initial, phase: "recorded", tracker: "7dfac42b".repeat(8) }),

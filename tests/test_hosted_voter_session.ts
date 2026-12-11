@@ -41,7 +41,7 @@ const opening = [...reopening, "current", "present"] as const;
 const sealing = ["prepare", "digest", "signature", "finish", "save"] as const;
 const sending = ["cast", "verify", "clear"] as const;
 const steps = [...opening, ...sealing, ...sending];
-type Step = (typeof steps)[number];
+type Step = (typeof steps)[number] | "history" | "pair";
 type Failure = Step | "outside-window" | "wrong-position" | "wrong-size" | "wrong-revision";
 
 function presentation(revision: number) {
@@ -50,6 +50,7 @@ function presentation(revision: number) {
 }
 
 type Verdict = Awaited<ReturnType<BallotClient["checkPending"]>>;
+type Pair = Awaited<ReturnType<BallotClient["checkPendingPair"]>>;
 
 function harness(pause?: Step) {
   const events: string[] = [];
@@ -60,6 +61,8 @@ function harness(pause?: Step) {
   const saved = new Map<File, Pending>();
   const casts: unknown[] = [];
   const checks: Pending[] = [];
+  const histories: File[] = [];
+  const pairs: Parameters<BallotClient["checkPendingPair"]>[] = [];
   const gate = Promise.withResolvers<void>();
   const host: {
     failure?: Failure;
@@ -68,6 +71,8 @@ function harness(pause?: Step) {
     castReply?: Uint8Array;
     verified?: Uint8Array;
     verdict?: Verdict;
+    pair?: Pair;
+    localBytes?: Uint8Array;
     status?: Verdict["status"];
     resolution?: Verdict["resolution"];
     reportedHead?: typeof head;
@@ -125,6 +130,11 @@ function harness(pause?: Step) {
           }
         );
       },
+      async history(selected) {
+        histories.push(selected);
+        await step("history");
+        return host.localBytes ?? new Uint8Array(await selected.arrayBuffer());
+      },
       async present(_, next) {
         await step("present");
         assert.equal(next, host.sameHistory ? undefined : sample.changedEvidence);
@@ -180,6 +190,12 @@ function harness(pause?: Step) {
           host.verdict = verdict;
           return verdict;
         },
+        async checkPendingPair(first, expected, second) {
+          pairs.push(structuredClone([first, expected, second]));
+          await step("pair");
+          assert(host.pair);
+          return host.pair;
+        },
         async verifyDisposition() {
           throw Error("unexpected");
         },
@@ -196,6 +212,14 @@ function harness(pause?: Step) {
   function current() {
     const state = screens.at(-1);
     assert(state);
+    // Every inspected phase, including a recorded ballot or a conflict
+    // without a verified fork, must keep the service history private.
+    if (
+      state.phase !== "conflict" ||
+      typeof state.comparison !== "object" ||
+      state.comparison.relation !== "fork"
+    )
+      assert.equal(actions.disputedHistory(), undefined, state.phase);
     return state;
   }
   async function begin(assignment = file, choice: "yes" | "no" | null = null) {
@@ -228,6 +252,8 @@ function harness(pause?: Step) {
     saved,
     casts,
     checks,
+    histories,
+    pairs,
     host,
   };
 }
@@ -752,6 +778,298 @@ for (const resolution of ["changed", "unresolved", "displaced"] as const) {
   assert(!run.events.includes("clear"));
 }
 
+// A second history is a local comparison, never a cast or a source of receipts.
+const otherHistory = Uint8Array.of(8, 7, 6);
+const otherFile = new File([otherHistory], "private-history.sva");
+type Finding = "pending" | Verdict["resolution"];
+async function checkedRecord(finding: Finding, pause?: Step) {
+  const run = harness(pause);
+  run.saved.set(file, structuredClone(packet));
+  run.actions.open(file, digest);
+  await setImmediate();
+  run.actions.compareHistory(otherFile);
+  assert.deepEqual(run.histories, []);
+  const observed = finding === "pending" ? head : advanced;
+  const history = Buffer.from(sample.changedEvidence);
+  run.host.currentReply = { head: { ...observed }, history };
+  run.host.reportedHead = { ...observed };
+  run.host.status = finding === "pending" ? "pending" : "occupied";
+  run.host.resolution = finding === "pending" ? "unresolved" : finding;
+  run.actions.checkRecording();
+  await setImmediate();
+  const before = run.current();
+  assert.equal(
+    before.phase,
+    finding === "pending" || finding === "unresolved" ? "retry" : "conflict",
+  );
+  const report = run.host.verdict;
+  assert(report);
+  const pair: Pair = {
+    first: { ...report },
+    second: { ...report },
+    relation: "same",
+    firstDifference: null,
+  };
+  run.host.pair = pair;
+  // A transport or worker may reuse its buffers and result after returning.
+  history.fill(0);
+  run.host.currentReply.head.size++;
+  report.revision++;
+  run.host.verified?.fill(0);
+  return { ...run, before, pair };
+}
+
+function assertPrivate(run: ReturnType<typeof harness>) {
+  run.actions.receipt();
+  run.actions.request();
+  assert.equal(run.actions.admission(), undefined);
+  assert.deepEqual(run.downloads, []);
+  assert.deepEqual(run.casts, []);
+  assert(!run.events.includes("clear"));
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+}
+
+for (const [finding, relation, second] of [
+  ["pending", "first-shorter", "exact"],
+  ["unresolved", "second-shorter", "unresolved"],
+  ["seen", "same", "seen"],
+  ["changed", "fork", "displaced"],
+  ["displaced", "fork", "changed"],
+] as const) {
+  const run = await checkedRecord(finding);
+  const { pair } = run;
+  pair.relation = relation;
+  if (second === "exact")
+    Object.assign(pair.second, advanced, { status: "exact", resolution: "seen" });
+  else if (second === "unresolved")
+    Object.assign(pair.second, head, { status: "pending", resolution: "unresolved" });
+  else if (relation === "fork") {
+    pair.firstDifference = size;
+    pair.second.root = "ac".repeat(32);
+    pair.second.resolution = second;
+  }
+  const start = run.events.length;
+  const shown = run.screens.length;
+  run.actions.compareHistory(otherFile);
+  run.actions.compareHistory(file);
+  run.actions.retry();
+  run.actions.checkRecording();
+  await setImmediate();
+  const result = {
+    ...run.before,
+    phase: "conflict",
+    comparison: { relation, firstDifference: pair.firstDifference, second },
+  };
+  assert.deepEqual(run.screens.slice(shown), [{ ...run.screens[0], phase: "busy" }, result]);
+  assert.deepEqual(run.histories, [otherFile]);
+  assert.deepEqual(run.pairs, [
+    structuredClone([
+      { pin: input.pin, code: input.code, evidence: sample.changedEvidence },
+      packet,
+      otherHistory,
+    ]),
+  ]);
+  run.actions.retry();
+  run.actions.checkRecording();
+  run.actions.prepare();
+  if (relation === "fork") run.actions.compareHistory(file);
+  await setImmediate();
+  assert.deepEqual(run.current(), result);
+  assert.deepEqual(
+    run.events.slice(start).filter((event) => event !== "close:test"),
+    ["history", "pair"],
+  );
+  assertPrivate(run);
+  run.actions.reset();
+  assert.deepEqual(run.current(), run.screens[0]);
+  assert.equal(run.events.filter((event) => event === "close:test").length, 1);
+}
+
+// A verified fork releases just the first signed service history. The other
+// file, assignment and encrypted retry are not part of the exported bytes.
+{
+  const run = await checkedRecord("unresolved", "pair");
+  run.pair.relation = "fork";
+  run.pair.firstDifference = size;
+  Object.assign(run.pair.second, { root: "ac".repeat(32), status: "exact", resolution: "seen" });
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.equal(run.current().phase, "busy");
+  run.gate.resolve();
+  await setImmediate();
+  assert.deepEqual(run.current().comparison, {
+    relation: "fork",
+    firstDifference: size,
+    second: "exact",
+  });
+  const before = run.events.length;
+  const expected = Uint8Array.from(sample.changedEvidence);
+  const copy = run.actions.disputedHistory();
+  assert(copy);
+  assert.deepEqual(copy, expected);
+  assert.equal(copy.buffer.byteLength, copy.byteLength);
+  copy.fill(0);
+  const fresh = run.actions.disputedHistory();
+  assert.deepEqual(fresh, expected);
+  assert.notEqual(fresh.buffer, copy.buffer);
+  assertPrivate(run);
+  assert.equal(run.events.length, before);
+  run.actions.reset();
+  assert.equal(run.actions.disputedHistory(), undefined);
+  run.actions.open(file, digest);
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  assert.equal(run.actions.disputedHistory(), undefined);
+}
+
+// The first finding must reproduce the public check, including its advertised
+// head. Both reports must be about this saved position and assignment revision.
+for (const [which, change] of [
+  ["first", { root }],
+  ["first", { size: advanced.size + 1 }],
+  ["first", { status: "exact" }],
+  ["first", { resolution: "seen" }],
+  ["first", { position: size + 1 }],
+  ["first", { revision: 1 }],
+  ["second", { position: size + 1 }],
+  ["second", { revision: 1 }],
+] as const) {
+  const run = await checkedRecord("changed");
+  run.pair.relation = "fork";
+  run.pair.firstDifference = size;
+  run.pair.second.root = "ac".repeat(32);
+  Object.assign(run.pair[which], change);
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(
+    run.current(),
+    { ...run.before, comparison: "unavailable" },
+    JSON.stringify(change),
+  );
+  assert.equal(run.pairs.length, 1);
+  assertPrivate(run);
+}
+
+// An unreadable, empty, oversized or unrelated file leaves the same retry
+// available. A second, valid file can still be compared without another read
+// of the public record, including after an earlier deadline refusal.
+{
+  const run = harness();
+  run.host.failure = "outside-window";
+  await run.begin();
+  await run.submit();
+  delete run.host.failure;
+  run.host.status = "pending";
+  run.host.reportedHead = head;
+  run.actions.checkRecording();
+  await setImmediate();
+  const before = run.current();
+  assert.equal(before.outsideWindow, true);
+  const report = run.host.verdict;
+  assert(report);
+  run.host.pair = { first: report, second: report, relation: "same", firstDifference: null };
+  for (const problem of ["history", 0, 16 * 1024 * 1024 + 1, "pair"] as const) {
+    if (typeof problem === "number") run.host.localBytes = new Uint8Array(problem);
+    else run.host.failure = problem;
+    const start = run.events.length;
+    run.actions.compareHistory(otherFile);
+    await setImmediate();
+    assert.deepEqual(run.current(), { ...before, comparison: "unavailable" });
+    assert.deepEqual(
+      run.events.slice(start),
+      problem === "pair" ? ["history", "pair"] : ["history"],
+    );
+    delete run.host.failure;
+    delete run.host.localBytes;
+  }
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(run.current(), {
+    ...before,
+    phase: "conflict",
+    comparison: { relation: "same", firstDifference: null, second: "unresolved" },
+  });
+  assert.equal(run.casts.length, 1);
+  assert.equal(run.events.filter((event) => event === "current").length, 2);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+}
+
+// A failed replacement cannot erase a successful result. A fork closes
+// comparison until reset, even if the next file could show matching histories.
+{
+  const run = await checkedRecord("seen");
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  const result = run.current();
+  assert.deepEqual(result.comparison, { relation: "same", firstDifference: null, second: "seen" });
+  run.host.failure = "pair";
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(run.current(), { ...result, comparisonFailed: true });
+  delete run.host.failure;
+  run.pair.relation = "fork";
+  run.pair.firstDifference = size;
+  run.pair.second.root = "ac".repeat(32);
+  run.pair.second.resolution = "changed";
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(run.current(), {
+    ...run.before,
+    comparison: { relation: "fork", firstDifference: size, second: "changed" },
+  });
+  run.actions.compareHistory(file);
+  await setImmediate();
+  assert.equal(run.histories.length, 3);
+  assertPrivate(run);
+}
+
+// Retrying delivery or refreshing the public record retires the previous
+// finding, even when that new operation fails.
+for (const action of ["retry", "checkRecording"] as const) {
+  const run = await checkedRecord("pending");
+  run.host.failure = action === "retry" ? "cast" : "current";
+  run.actions[action]();
+  await setImmediate();
+  assert.equal(run.current().phase, "retry");
+  const before = run.current();
+  run.actions.compareHistory(otherFile);
+  await setImmediate();
+  assert.deepEqual(run.histories, []);
+  assert.deepEqual(run.current(), before);
+  assert.deepEqual(run.saved.get(file), structuredClone(packet));
+}
+
+for (const stage of ["history", "pair"] as const) {
+  for (const reject of [false, true]) {
+    const run = await checkedRecord(stage === "history" ? "pending" : "changed", stage);
+    if (stage === "pair") {
+      run.pair.relation = "fork";
+      run.pair.firstDifference = size;
+      run.pair.second.root = "ac".repeat(32);
+    }
+    run.actions.compareHistory(otherFile);
+    await setImmediate();
+    assert.equal(run.events.at(-1), stage);
+    assert.equal(run.current().phase, "busy");
+    run.actions.reset();
+    delete run.host.currentReply;
+    await run.begin(new File([], "next"), "no");
+    assert.equal(run.current().phase, "sign");
+    const shown = run.screens.length;
+    const calls = run.events.length;
+    if (reject) run.gate.reject(Error("late"));
+    else run.gate.resolve();
+    await setImmediate();
+    assert.equal(run.screens.length, shown);
+    assert.equal(run.events.length, calls);
+    assert.equal(run.pairs.length, stage === "history" ? 0 : 1);
+    assert.equal(run.actions.disputedHistory(), undefined);
+    assert.equal(run.actions.admission(), undefined);
+    assert.deepEqual(run.saved.get(file), structuredClone(packet));
+    assert.deepEqual(run.casts, []);
+  }
+}
+
 // Even an exact match cannot clear a different tab's newly saved ballot.
 {
   const run = harness("verify");
@@ -975,5 +1293,5 @@ for (const length of [0, 16 * 1024 * 1024 + 1]) {
 }
 
 console.log(
-  "Hosted ballot session checked exact retries, public history recovery, background resets and receipt validation.",
+  "Hosted ballot session checked exact retries, public history recovery, local comparisons, background resets and receipt validation.",
 );

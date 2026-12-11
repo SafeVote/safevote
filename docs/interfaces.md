@@ -94,13 +94,21 @@ Pass platform operations into the session through small typed interfaces. The [v
 
 Keep sensitive data out of the rendered state. Hiding the voter page clears the current screen. A signed ballot awaiting confirmation must survive a page reset. The [retry store](../ui/format2-voter/retry.ts) encrypts the signed submission and saves it before the network request. After a lost reply, the session offers two actions. **Check the record** sends only the public election identifiers. The [host](../scripts/dev/ballot.ts) gives the signed history and [saved packet](../ui/format2-voter/pending.ts) to Lean in a local worker. **Retry the same ballot** sends the original signed bytes again. A cast reply must end immediately after the saved position. A separate record check can verify a longer history. Both paths require an exact match at that position and successful removal of that version of the saved packet before showing the receipt.
 
-For a record check, [Lean](../SafeVote/Format2/Pending.lean) reports both what occupies the expected position and what the whole history establishes. Only an `occupied` position can lead to the `conflict` screen. Lean first looks for the tracker anywhere in the record (`seen`), then for a ballot with the same account and revision (`displaced`), then for a different current voting credential (`changed`). If none applies (`unresolved`), the session stays in `retry`. Otherwise it enters `conflict`. The session releases the assignment and closes the retry store without deleting the packet. Only the finding reaches the [review screen](../ui/format2-voter/README.md#if-your-saved-ballot-needs-review). Its sole action resets the screen. Reopening the assignment restores `retry` without automatically sending the ballot.
+For a single record check, [Lean](../SafeVote/Format2/Pending.lean) reports both what occupies the expected position and what the whole history establishes. For an `occupied` position, a matching tracker (`seen`), a different ballot with that account and revision (`displaced`) or a different current credential (`changed`) leads to the [review screen](../ui/format2-voter/README.md#if-your-saved-ballot-needs-review). The session stays in `retry` for an unresolved finding or a record ending at the saved head.
+
+### Compare a second voting history
+
+After a verified `pending` or `occupied` result the session keeps a private copy of the first history, saved packet, pins and finding. The view can request `compareHistory(file)` from either `retry` or `conflict`. The host reads a nonempty `.sva` file of at most 16 MiB. A [local worker](../wasm/README.md#compare-two-witnessed-histories) checks both histories against the same saved packet. The session requires the first report to match every field it kept and both reports to refer to the same position and revision.
+
+Every successful comparison enters `conflict`, even if the second file matches exactly. This closes the retry store without deleting the ballot and offers no cast or receipt. The view gets the findings, relation and first differing position, with no packet bytes or tracker. A failed comparison restores the prior screen and any earlier comparison. Another file is compared with the original first history. A fork ends file selection and drops the comparison inputs except for the first signed history. The host can download a copy of those original bytes as `disputed-history.sva` until reset. No receipt, saved ballot or assignment data is added.
+
+Closing the screen or hiding the page drops the in-memory comparison and invalidates late replies. Reopening the original assignment restores `retry` without sending the ballot. Starting a retry or another **Check the record** drops the old first history, even if the new request fails.
 
 ## Views
 
 A view takes the state and the actions it can request. Text that is still being typed, an open disclosure and hover belong to the view. Anything that decides what happens next, or that must survive leaving the screen, belongs to the state.
 
-The voter view passes a selected assignment file and the entered code to `open`, or a signature file to `sign`. Only the host reads the contents. An interface using `Picked` can instead pass a reference through an intent.
+The voter view passes an assignment file and code to `open`, a signature file to `sign` or a witnessed history file to `compareHistory`. Only the host reads the contents. An interface using `Picked` can instead pass a reference through an intent.
 
 The logic can fill a field too, as when a code is read from a file. The state then holds the logic's text. The view takes it when the screen starts afresh and when the logic changes it, and otherwise keeps what the person typed.
 
@@ -154,7 +162,7 @@ The [voter session tests](../tests/test_hosted_voter_session.ts) check state and
 
 - The [assignment tests](../tests/test_assignment_code.ts) change the retry key, prior credential and witnessed history. A mismatch must stop before JSON parsing, key import or storage access.
 - A failure while opening or preparing a ballot must leave no saved submission.
-- The [session tests](../tests/test_hosted_voter_session.ts) require the browser to keep the signed bytes and withhold the receipt when the record ends too early, another entry occupies the position, or the check fails. They check that each review finding blocks resubmission on that screen and that reopening recovers the saved packet. The [browser journey](../tests/format2-browser-voter.ts) loses two replies and exercises both recovery actions.
+- The [session tests](../tests/test_hosted_voter_session.ts) require the browser to keep the signed bytes and withhold the receipt when the record ends too early, another entry occupies the position, or the check fails. They also cover a failed second file, a fork followed by another file selection, and a late comparison after reset. The [browser journey](../tests/format2-browser-voter.ts) loses two replies and exercises both recovery actions.
 - [Transport checks](../tests/test_voter_transport.ts) exercise the request boundary. [Browser storage checks](../tests/test_voter_retry.ts) exercise encrypted retry across tabs.
 - The [browser journey](../tests/format2-browser-voter.ts) transfers a request and signature between the real voter page and the test signer.
 

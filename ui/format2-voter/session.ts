@@ -1,8 +1,8 @@
 // The host supplies an independently delivered assignment and the device
 // handoff. Only the authenticated presentation may determine the ballot.
-import type { BallotClient, BallotInput } from "../../scripts/dev/ballot.ts";
+import type { BallotClient, BallotInput, Evidence } from "../../scripts/dev/ballot.ts";
 import type { Head, Pins } from "./transport.ts";
-import { confirmedTracker } from "./pending.ts";
+import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
 import type { Retry, Pending } from "./retry.ts";
 import { readPresentation } from "../draft/session.ts";
 
@@ -31,6 +31,14 @@ export interface State {
   requestDigest: string;
   outsideWindow?: true;
   conflict?: "seen" | "changed" | "displaced";
+  comparison?:
+    | "unavailable"
+    | {
+        relation: PendingPairReport["relation"];
+        firstDifference: number | null;
+        second: "exact" | PendingReport["resolution"];
+      };
+  comparisonFailed?: true;
   recordingCheck?: "pending" | "occupied" | "unavailable";
 }
 interface WitnessedAdmission {
@@ -49,6 +57,8 @@ export interface Actions {
   admission(this: void): WitnessedAdmission | undefined;
   retry(): void;
   checkRecording(): void;
+  compareHistory(file: File): void;
+  disputedHistory(this: void): Uint8Array | undefined;
   reset(): void;
 }
 export interface Assignment {
@@ -65,6 +75,7 @@ interface Ports {
   cast(pins: Pins, head: Head, submission: Uint8Array): Promise<Uint8Array>;
   download(request: Uint8Array, name: string): void;
   digest(bytes: Uint8Array): Promise<string>;
+  history(file: File): Promise<Uint8Array>;
   signature(file: File): Promise<Uint8Array>;
 }
 
@@ -88,7 +99,11 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
   let expectedRevision: number | undefined;
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
   let admission: WitnessedAdmission | undefined;
+  let disputed: Uint8Array | undefined;
   let pending: Pending | undefined;
+  // Keep the authenticated first copy private and fixed across file picks.
+  // No assignment key or writable retry handle is needed for comparison.
+  let baseline: { input: Evidence; saved: Pending; report: PendingReport } | undefined;
   let handoff:
     | { bytes: Uint8Array; resolve: (bytes: Uint8Array) => void; reject: () => void }
     | undefined;
@@ -104,7 +119,9 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     active = undefined;
     ticket = undefined;
     admission = undefined;
+    disputed = undefined;
     pending = undefined;
+    baseline = undefined;
     head = undefined;
     expectedRevision = undefined;
   }
@@ -118,6 +135,7 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     });
   }
   async function confirm(epoch: number, action: "cast" | "check", outsideWindow = false) {
+    baseline = undefined;
     const item = pending,
       assignment = active,
       revision = expectedRevision;
@@ -159,15 +177,22 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
           check(
             status === "pending" ? size === position && root === item.head.root : size > position,
           );
+          const retained = {
+            input: { pin: pin.slice(), code: code.slice(), evidence },
+            saved: structuredClone(item),
+            report: { ...report },
+          };
           if (status === "occupied" && resolution !== "unresolved") {
             // Close the handle without deleting the encrypted packet. Only
             // the verified finding reaches the screen.
             check(resolution === "seen" || resolution === "changed" || resolution === "displaced");
             discard();
+            baseline = retained;
             set({ ...initial, phase: "conflict", conflict: resolution });
             return;
           }
           check(resolution === "unresolved");
+          baseline = retained;
           set({
             ...initial,
             phase: "retry",
@@ -348,6 +373,65 @@ export function voterSession(ports: Ports, show: (state: State) => void): Action
     },
     checkRecording() {
       resume("check");
+    },
+    disputedHistory() {
+      return disputed?.slice();
+    },
+    compareHistory(file) {
+      const base = baseline;
+      if (!base || (state.phase !== "retry" && state.phase !== "conflict")) return;
+      const previous = state;
+      run(async (epoch) => {
+        try {
+          const copy = await ports.history(file);
+          if (generation !== epoch) return;
+          check(copy instanceof Uint8Array && copy.length > 0 && copy.length <= 16 * 1024 * 1024);
+          const pair = await ports.client.checkPendingPair(
+            structuredClone(base.input),
+            structuredClone(base.saved),
+            new Uint8Array(copy),
+          );
+          if (generation !== epoch) return;
+          const { first, second, relation, firstDifference } = pair;
+          const original = base.report;
+          // The pair must describe exactly what was already shown, even if
+          // a new checkpoint has appeared since the voter opened this screen.
+          check(
+            first.position === original.position &&
+              first.revision === original.revision &&
+              first.size === original.size &&
+              first.root === original.root &&
+              first.status === original.status &&
+              first.resolution === original.resolution &&
+              second.position === original.position &&
+              second.revision === original.revision,
+          );
+          // Comparing records can never authorize another cast or a receipt.
+          // A fork stays visible until reset. A later file cannot hide it.
+          discard();
+          if (relation === "fork") disputed = base.input.evidence;
+          else baseline = base;
+          set({
+            ...initial,
+            phase: "conflict",
+            ...(previous.conflict && { conflict: previous.conflict }),
+            ...(previous.recordingCheck && { recordingCheck: previous.recordingCheck }),
+            ...(previous.outsideWindow && { outsideWindow: true }),
+            comparison: {
+              relation,
+              firstDifference,
+              second: second.status === "exact" ? "exact" : second.resolution,
+            },
+          });
+        } catch {
+          if (generation !== epoch) return;
+          set(
+            previous.comparison && previous.comparison !== "unavailable"
+              ? { ...previous, comparisonFailed: true }
+              : { ...previous, comparison: "unavailable" },
+          );
+        }
+      });
     },
     reset() {
       discard();
