@@ -86,6 +86,15 @@ To exercise just the archive bootstrap on macOS, run the [focused replay](../tes
   python3 -IB tests/replay_kit_archive_tools.py "$KIT" --digest "$DIGEST"
 ```
 
+At revision `e975d20c`, the macOS arm64 replay restored GNU gzip 1.15 and GNU tar 1.35, then ran Node 24.24.0 and Lean 4.36.0. The kit inventory SHA-256 was `fda63c5762baa0717dd317d9c3799c79c0ab6c839ab06d82715d2272cf72212c`. A second kit on the same machine, built in a directory containing spaces, produced the same two archive executables.
+
+| Built executable | SHA-256 |
+| --- | --- |
+| GNU gzip 1.15 | `95608e29108fcd17b2c1a1ae7066ef79b8797d6207230d436ff7254e8296382a` |
+| GNU tar 1.35 | `9b4091e88784781156446fca687e09514d4462ac64ba94c574e2a08d417cf78c` |
+
+A fresh kit without the archive-tool profile also passed the normal offline `release-kit.py build` on that revision. It verified both receipts and produced a 44-file release manifest with SHA-256 `237c852f408b34f9ff6f0d4f8f6a3c787a4c7317e1ee2d8c143769d86be1884f`.
+
 ### Veil bootstrap
 
 [Quint 0.35.0](../specs/package.json) uses Elan 4.2.4 to install the Lean toolchain for its optional Veil checker. For a local collection, choose the host archive from the [Elan pins](../scripts/kit_elan.sha256), for example `elan-aarch64-apple-darwin.tar.gz` on Apple silicon. The [collector](../scripts/kit_toolchain.py) checks its SHA-256 during collection, offline verification and build preparation. A missing or changed archive stops preparation before extraction.
