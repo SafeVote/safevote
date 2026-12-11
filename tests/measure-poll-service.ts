@@ -65,6 +65,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
     const { pins, history, checkpointKeys, votingKeyDigest, canvassKeyDigest, ballots } = fixture;
     const profile = process.argv.includes("--profile") ? new AdmissionProfile(count) : undefined;
     const slots = process.argv.includes("--arrivals") ? pendingSlots(count) : undefined;
+    const timing = slots ?? profile;
     const measured: PollBackend = slots
       ? {
           ...backend,
@@ -91,7 +92,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
         publicKey: signer.publicKey,
         sign(message: Uint8Array) {
           calls[role]++;
-          return profile ? profile.sign(role, () => signer.sign(message)) : signer.sign(message);
+          return timing ? timing.sign(role, () => signer.sign(message)) : signer.sign(message);
         },
       };
     }
@@ -109,10 +110,10 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
       const { voter } = electionService(poll.store, poll.witness);
       const site = await startVoterServer({
         pins,
-        voter: profile
+        voter: timing
           ? {
               head: voter.head,
-              cast: (head, submission) => profile.cast(() => voter.cast(head, submission)),
+              cast: (head, submission) => timing.cast(() => voter.cast(head, submission)),
             }
           : voter,
       });

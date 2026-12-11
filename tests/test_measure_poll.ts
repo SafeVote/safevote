@@ -116,65 +116,6 @@ for (const args of [
   assert.deepEqual(sent, [0, 1, 2, 5]);
 }
 
-// Simulate committed journal transitions. Time between reservations and
-// after the last ACK belongs to neither slot, nor does an exact retry.
-{
-  let now = 0;
-  const slots = pendingSlots(3, () => now);
-  for (const duration of [12, 6, 30]) {
-    slots.observe("reserve");
-    slots.observe("checkpoint");
-    now += duration - 2;
-    slots.observe("retain");
-    now += 2;
-    slots.observe("acknowledge");
-    now += 100;
-  }
-  assert.deepEqual(slots.report(2), {
-    scheduled: {
-      count: 2,
-      totalMs: 18,
-      reserveToWinnerMs: 14,
-      winnerToAckMs: 4,
-      p50Ms: 6,
-      p95Ms: 12,
-      maxMs: 12,
-    },
-    serial: {
-      count: 1,
-      totalMs: 30,
-      reserveToWinnerMs: 28,
-      winnerToAckMs: 2,
-      p50Ms: 30,
-      p95Ms: 30,
-      maxMs: 30,
-    },
-  });
-  assert.deepEqual(slots.report(3).serial, {
-    count: 0,
-    totalMs: 0,
-    reserveToWinnerMs: 0,
-    winnerToAckMs: 0,
-    p50Ms: null,
-    p95Ms: null,
-    maxMs: null,
-  });
-  for (const bad of [0, 1.5, 4]) assert.throws(() => slots.report(bad));
-  slots.observe("reserve");
-  assert.throws(() => slots.report(2));
-  for (const bad of ["reserve", "acknowledge"] as const) {
-    const broken = pendingSlots(2);
-    broken.observe("reserve");
-    broken.observe(bad);
-    for (let i = 0; i < 2; i++) {
-      if (i) broken.observe("reserve");
-      broken.observe("retain");
-      broken.observe("acknowledge");
-    }
-    assert.throws(() => broken.report(1));
-  }
-}
-
 // Position in the batch is unrelated to who wins a reservation. Only two
 // specific conflicts are eligible to compete again after verification.
 const headers: [string, string][] = [
@@ -260,6 +201,114 @@ function signFor(ms: number) {
   now += ms;
   return Promise.resolve("omitted");
 }
+function expectedStages(count: number, other: number) {
+  return {
+    "propose-recording": count * 0.25,
+    "prepare-checkpoint": count * 0.25,
+    intake: count * 0.25,
+    "verify-checkpoint-part": count * 0.5,
+    witness: count * 0.25,
+    "finish-checkpoint": count * 0.25,
+    "check-recording": count * 0.25,
+    other,
+  };
+}
+
+// Simulate committed journal transitions. Time between reservations and
+// after the last ACK belongs to neither slot, nor does an exact retry.
+{
+  const slots = pendingSlots(3, () => now);
+  async function sample(
+    meter: ReturnType<typeof pendingSlots>,
+    duration: number,
+    final = "check-recording",
+  ) {
+    await meter.cast(async () => {
+      command("propose-recording", 50); // Initial service proposal.
+      meter.observe("reserve");
+      meter.observe("checkpoint");
+      await meter.cast(() => {
+        command("propose-recording", 1); // A different cast races the signer.
+        return Promise.resolve();
+      });
+      command("propose-recording", 0.25);
+      command("prepare-checkpoint", 0.25);
+      await meter.sign("intake", () => signFor(0.25));
+      command("verify-checkpoint-part", 0.25);
+      await meter.sign("witness", () => signFor(0.25));
+      command("verify-checkpoint-part", 0.25);
+      command("finish-checkpoint", 0.25);
+      command(final, 0.25);
+      now += duration - 5;
+      meter.observe("retain");
+      now += 2;
+      meter.observe("acknowledge");
+      now += 100;
+    });
+    assert(!spawnEvent.hasSubscribers);
+  }
+  for (const duration of [12, 6, 30]) await sample(slots, duration);
+  assert.deepEqual(slots.report(2), {
+    scheduled: {
+      beforeWinnerMs: expectedStages(2, 10),
+      count: 2,
+      totalMs: 18,
+      reserveToWinnerMs: 14,
+      winnerToAckMs: 4,
+      p50Ms: 6,
+      p95Ms: 12,
+      maxMs: 12,
+    },
+    serial: {
+      beforeWinnerMs: expectedStages(1, 26),
+      count: 1,
+      totalMs: 30,
+      reserveToWinnerMs: 28,
+      winnerToAckMs: 2,
+      p50Ms: 30,
+      p95Ms: 30,
+      maxMs: 30,
+    },
+  });
+  assert.deepEqual(slots.report(3).serial, {
+    beforeWinnerMs: expectedStages(0, 0),
+    count: 0,
+    totalMs: 0,
+    reserveToWinnerMs: 0,
+    winnerToAckMs: 0,
+    p50Ms: null,
+    p95Ms: null,
+    maxMs: null,
+  });
+  for (const bad of [0, 1.5, 4]) assert.throws(() => slots.report(bad));
+  slots.observe("reserve");
+  assert.throws(() => slots.report(2));
+  const incomplete = pendingSlots(2, () => now);
+  await sample(incomplete, 10, "verify-window");
+  await sample(incomplete, 10);
+  assert.throws(() => incomplete.report(1));
+  const aborted = pendingSlots(2);
+  await assert.rejects(
+    aborted.cast(() => {
+      aborted.observe("reserve");
+      return Promise.reject(Error("aborted"));
+    }),
+    /aborted/,
+  );
+  assert(!spawnEvent.hasSubscribers);
+  for (const bad of ["reserve", "acknowledge"] as const) {
+    const broken = pendingSlots(2);
+    broken.observe("reserve");
+    broken.observe(bad);
+    for (let i = 0; i < 2; i++) {
+      if (i) broken.observe("reserve");
+      broken.observe("retain");
+      broken.observe("acknowledge");
+    }
+    assert.throws(() => broken.report(1));
+  }
+}
+
 async function stages(window: boolean) {
   command("propose-recording", 2);
   command("propose-recording", 3);

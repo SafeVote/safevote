@@ -1,4 +1,4 @@
-// Local sequential benchmark only. Observe each asynchronous Lean command
+// Local load benchmarks only. Observe each asynchronous Lean command
 // from spawn through close without replacing execFile or reading its streams.
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
@@ -41,6 +41,36 @@ function summary(rows: readonly Totals[]) {
   return totals;
 }
 
+export function observeVerifier(
+  begin: (name: string) => () => void,
+  invalidate: () => void,
+  include: () => boolean = () => true,
+): () => void {
+  // Never throw from a diagnostics subscriber or let an argument become
+  // a report key. Reject unknown or overlapping work at the cast boundary.
+  const observe = (event: unknown) => {
+    if (!include()) return;
+    if (
+      !event ||
+      typeof event !== "object" ||
+      !("process" in event) ||
+      !(event.process instanceof ChildProcess)
+    ) {
+      invalidate();
+      return;
+    }
+    const child = event.process;
+    const name = child.spawnargs?.[1];
+    if (child.spawnfile !== verifier || !name || !operations.has(name)) {
+      invalidate();
+      return;
+    }
+    child.once("close", begin(name));
+  };
+  spawned.subscribe(observe);
+  return () => spawned.unsubscribe(observe);
+}
+
 export class AdmissionProfile {
   private readonly rows: Totals[] = [];
   private current?: (stage: string) => () => void;
@@ -81,28 +111,10 @@ export class AdmissionProfile {
         add(row, name, ms);
       };
     };
-    // Never throw from a diagnostics subscriber or let an argument become
-    // a report key. Reject unknown or overlapping work at the cast boundary.
-    const observe = (event: unknown) => {
-      if (
-        !event ||
-        typeof event !== "object" ||
-        !("process" in event) ||
-        !(event.process instanceof ChildProcess)
-      ) {
-        invalid = true;
-        return;
-      }
-      const child = event.process;
-      const name = child.spawnargs?.[1];
-      if (child.spawnfile !== verifier || !name || !operations.has(name)) {
-        invalid = true;
-        return;
-      }
-      child.once("close", begin(name));
-    };
     this.current = begin;
-    spawned.subscribe(observe);
+    const stop = observeVerifier(begin, () => {
+      invalid = true;
+    });
     try {
       const start = this.now();
       const value = await work();
@@ -120,7 +132,7 @@ export class AdmissionProfile {
       this.rows.push(row);
       return value;
     } finally {
-      spawned.unsubscribe(observe);
+      stop();
       delete this.current;
     }
   }

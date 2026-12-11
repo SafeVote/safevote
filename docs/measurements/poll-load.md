@@ -432,6 +432,15 @@ These intervals overlap the driver’s cast times. They exclude initial
 proposal checks and delivery of the HTTP reply. They do not measure
 continuous database lock time.
 
+Within each group, `beforeWinnerMs` breaks down `reserveToWinnerMs` for
+the winning casts. It times the signer’s independent proposal check,
+checkpoint preparation, intake and witness callbacks, both part checks
+(combined), checkpoint assembly and the final `check-recording` replay.
+Lean timings span process spawn through close. Each key callback includes
+its signing-input check. `other` is the remaining wall time, including
+journal writes and waits. Concurrent proposals have their own contexts
+and do not contribute to the winner’s command totals.
+
 Select `24-arrivals` in the [container workflow](../../.github/workflows/container.yml) to repeat the schedule under Linux poll limits for each store.
 
 The [local SQLite trial](poll-24-macos/sqlite.json) on macOS arm64 with
@@ -446,6 +455,28 @@ The final replay verified all 24 receipts in order. The history grew from
 190,374 to 388,735 bytes. The serial pass and verification time are
 separate from the offered arrival rate. This single run on a shared Mac
 does not establish service capacity.
+
+### Where one pending ballot spent its time
+
+On 11 December 2026, `--new 3 --arrivals 250` on macOS arm64 with Node
+24.24.0 produced one scheduled winner per store. Each of the other two
+requests met an occupied slot and completed in the serial pass. All three
+receipts verified on each store. These times in milliseconds cover just
+the first winner. The host was also running other builds.
+
+| Interval | SQLite | PostgreSQL |
+| --- | ---: | ---: |
+| Reservation through verified note | 1,233.61 | 1,156.35 |
+| Of which, signer’s independent proposal check | 318.48 | 298.41 |
+| Of which, final recording check | 598.15 | 558.48 |
+| Verified note through acknowledgment | 3.97 | 9.99 |
+
+The [recording check](../../SafeVote/Format2/Recording.lean) replays the
+original and extended histories. It accounted for 48% of the first interval
+on both stores. Keep the signer’s independent check when investigating
+repeated work inside the final replay. Repeat under Linux limits before
+drawing conclusions about service capacity. The native verifier SHA-256
+was `14dd481a6e8ebafc67e05761ec77623f6a0bd35c80df58058d42c41ca26a0036`.
 
 ### 24 arrivals under Linux poll limits
 

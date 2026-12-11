@@ -112,7 +112,7 @@ function checkUploads(report: Record<string, unknown>, peak: number) {
 // intervals must fit inside the corresponding driver phase, allowing rounding.
 function checkSlots(raw: unknown, expected: number, budget: number) {
   const row = fieldsOf(raw);
-  assert.equal(Object.keys(row).length, 7);
+  assert.equal(Object.keys(row).length, 8);
   assert.equal(row["count"], expected);
   function ms(name: string) {
     const n = row[name];
@@ -122,6 +122,27 @@ function checkSlots(raw: unknown, expected: number, budget: number) {
   const total = ms("totalMs");
   const first = ms("reserveToWinnerMs");
   const last = ms("winnerToAckMs");
+  const components = fieldsOf(row["beforeWinnerMs"]);
+  const labels = [
+    "propose-recording",
+    "prepare-checkpoint",
+    "intake",
+    "verify-checkpoint-part",
+    "witness",
+    "finish-checkpoint",
+    "check-recording",
+    "other",
+  ];
+  assert.equal(Object.keys(components).length, labels.length);
+  let sum = 0;
+  for (const label of labels) {
+    const value = components[label];
+    assert(typeof value === "number" && Number.isFinite(value) && value >= 0, label);
+    if (!expected) assert.equal(value, 0);
+    else if (label !== "other") assert(value > 0, label);
+    sum += value;
+  }
+  assert(Math.abs(sum - first) <= (labels.length + 1) * 0.005 + 1e-8);
   assert(total <= budget + 0.011 && Math.abs(total - first - last) <= 0.011);
   if (!expected) {
     assert(total === 0 && first === 0 && last === 0);

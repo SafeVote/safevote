@@ -360,6 +360,16 @@ function slots(count: number, ms = 500) {
     count,
     totalMs: count * ms,
     reserveToWinnerMs: count * (ms - 1),
+    beforeWinnerMs: {
+      "propose-recording": count,
+      "prepare-checkpoint": count,
+      intake: count,
+      "verify-checkpoint-part": 2 * count,
+      witness: count,
+      "finish-checkpoint": count,
+      "check-recording": count,
+      other: (ms - 9) * count,
+    },
     winnerToAckMs: count,
     p50Ms: count ? ms : null,
     p95Ms: count ? ms : null,
@@ -439,6 +449,12 @@ for (const backend of ["sqlite", "postgres"]) {
   assert.throws(() =>
     checkArrival(allScheduled, { ...onlyScheduled, serial: { ...slots(0), p50Ms: 0 } }),
   );
+  assert.throws(() =>
+    checkArrival(allScheduled, {
+      ...onlyScheduled,
+      serial: { ...slots(0), beforeWinnerMs: { ...slots(0).beforeWinnerMs, intake: 0.01 } },
+    }),
+  );
   for (const wrong of [
     null,
     { ...standard, payload: "omitted" },
@@ -449,6 +465,12 @@ for (const backend of ["sqlite", "postgres"]) {
     assert.throws(() => checkArrival({}, wrong));
   for (const change of [
     { totalMs: 3510 },
+    { beforeWinnerMs: {} },
+    { beforeWinnerMs: { ...standard.serial.beforeWinnerMs, payload: 0 } },
+    { beforeWinnerMs: { ...standard.serial.beforeWinnerMs, witness: 8 } },
+    { beforeWinnerMs: { ...standard.serial.beforeWinnerMs, witness: NaN } },
+    { beforeWinnerMs: { ...standard.serial.beforeWinnerMs, intake: -1, witness: 15 } },
+    { beforeWinnerMs: { ...standard.serial.beforeWinnerMs, intake: 0, witness: 14 } },
     { winnerToAckMs: -1 },
     { reserveToWinnerMs: Infinity },
     { p50Ms: 501 },
