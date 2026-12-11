@@ -25,7 +25,7 @@ The roll cases cover a personal path and full-roll audit.
 ### Guardian ceremonies
 
 The [guardian ceremony](09-guardians.md) fixes the joint key and each
-guardian's verification key before voting starts. The two public transcripts
+guardian's verification key before voting starts. The three public transcripts
 exercise different thresholds. Each contains one commitment and one final
 statement per guardian, plus a signed delivery for every ordered pair of
 distinct guardians.
@@ -34,35 +34,41 @@ distinct guardians.
 | --- | --- | --- | --- |
 | [Two of three](../../tests/CeremonyThree.lean) | 3 commitments, 6 deliveries, 3 finals | `12 + 6x` | Joint `g^12`, share exponents 18, 24, 30 |
 | [Three of four](../../tests/CeremonyFour.lean) | 4 commitments, 12 deliveries, 4 finals | `18 + 10x + 26x²` | Joint `g^18`, share exponents 54, 142, 282, 474 |
+| [Three of five](../../tests/CeremonyFive.lean) | 5 commitments, 20 deliveries, 5 finals | `25 + 15x + 35x²` | Joint `g^25`, share exponents 75, 195, 385, 645, 975 |
 
-Both replays reject a correctly signed final statement that names another
+All three replays reject a correctly signed final statement that names another
 guardian's share key. The four-guardian replay also rejects a signed commitment
-with only two coefficients where three are required.
+with only two coefficients where three are required. The five-guardian replay
+rejects a commitment signed by another guardian and a proof missing one response.
 
 The [tally test](../../tests/GuardianSubsets.lean) uses the same four public
 polynomials with a separate encrypted aggregate. Quorums `123`, `124`, `134`
 and `234` each recover and verify totals `[2, 1]`. The factors recombine
 correctly in all 24 permutations. Both checked tally paths reject the 20
 orders with unsorted indices. They also reject repeated or missing guardians
-and factors attributed to the wrong guardian.
+and factors attributed to the wrong guardian. With the five-guardian
+polynomials, all ten groups of three recover and verify the same totals.
 
 The [single delivery](../../tests/OpenedShare.lean) and
 [recipient batch](../../tests/RecipientShares.lean) tests use a supplied
-opener. Both transcripts hash a 1,713-byte mock envelope for each directed pair.
-Guardian 2 checks deliveries from 1, 3 and 4 using public test scalars.
+opener. All three transcripts hash a 1,713-byte mock envelope for each directed pair.
+In the four-guardian case, guardian 2 checks deliveries from 1, 3 and 4.
+In the five-guardian case, all five recipients check their incoming deliveries
+using public test scalars and reproduce their final signing inputs.
 These checks cover the signed context and polynomial equations. Private
 transport, a standalone unit range proof and full registry coverage remain open.
 
 #### Generate fresh public transcripts
 
-Run the [generator](../../tests/generate-ceremony-three.ts) from the repository
+Run the [generator](../../tests/generate-ceremony.ts) from the repository
 root with the [development Node version](../development.md). To inspect new
 examples without replacing the checked-in fixtures, run
 
 ```sh
 mkdir -p build
-node tests/generate-ceremony-three.ts > build/ceremony-three.txt
-node tests/generate-ceremony-three.ts --four > build/ceremony-four.txt
+node tests/generate-ceremony.ts > build/ceremony-three.txt
+node tests/generate-ceremony.ts --four > build/ceremony-four.txt
+node tests/generate-ceremony.ts --five > build/ceremony-five.txt
 ```
 
 The generator creates fresh guardian signing keys in memory. Each run changes
@@ -71,7 +77,9 @@ for the definition, its pin, `guardianRecord` and `ceremonyHash`. All entries
 come next, followed by their bodies in the same order and the signed negative
 cases. The [three-guardian file](../../tests/fixtures/ceremony-three.txt) has
 30 lines and the [four-guardian file](../../tests/fixtures/ceremony-four.txt)
-has 50, including a second signed delivery from guardian 1 to guardian 2. To refresh the fixtures, put the reviewed files at those paths under
+has 50, including a second signed delivery from guardian 1 to guardian 2.
+The [five-guardian file](../../tests/fixtures/ceremony-five.txt) has 70 lines,
+including three signed alternatives. To refresh the fixtures, put the reviewed files at those paths under
 `tests/fixtures/` and run `make signed-ballot-test`. The tests read those
 paths directly.
 

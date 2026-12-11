@@ -23,9 +23,9 @@ honest factors for the sharing polynomial.
 The [test election](../../SafeVote/Format2/TestDefinition.lean) uses two
 guardians and requires both. Its [signed ceremony](../../tests/Ceremony.lean)
 uses public synthetic secrets. The [larger test vectors](14-test-vectors.md#guardian-ceremonies)
-replay two-of-three and three-of-four ceremonies in the
+replay two-of-three, three-of-four and three-of-five ceremonies in the
 [proved delivery order](../../SafeVote/Format2/CeremonyPairOrder.lean).
-A separate tally check exercises all four three-guardian quorums.
+A separate [tally check](../../tests/GuardianSubsets.lean) exercises every group of three among four and five guardians.
 
 **Validity** (rule 7 of [§4.6](04-definition-policy.md)). `2 ≤ k ≤ n`; the
 indices are 1 to n; no one affiliation holds k or more entries, so no single

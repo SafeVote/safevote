@@ -1510,10 +1510,9 @@ expected election code.
 
 The [two-of-three test](../tests/CeremonyThree.lean) checks a separate [signed transcript](../tests/fixtures/ceremony-three.txt) with three commitments, all six directions and three final statements. It checks both transcript digests and the derived joint and individual keys. A second signed statement by guardian three carries guardian two’s share key. The signature verifies and replay rejects the statement. The test also checks reordered, missing, duplicated and altered rows.
 
-To generate another public example, run the [generator](../tests/generate-ceremony-three.ts) with the pinned Node version. It creates fresh signing keys in memory. The resulting bytes vary across runs. From the repository root, use `node tests/generate-ceremony-three.ts > tests/fixtures/ceremony-three.txt` to replace the fixture and `make signed-ballot-test drivers=CeremonyThree` to check it.
+To generate another public example, run the [generator](../tests/generate-ceremony.ts) with the pinned Node version. It creates fresh signing keys in memory. The resulting bytes vary across runs. From the repository root, use `node tests/generate-ceremony.ts > tests/fixtures/ceremony-three.txt` to replace the fixture and `make signed-ballot-test drivers=CeremonyThree` to check it.
 
-Only the public transcript is checked. The synthetic transport keys and
-wrapped-share digests are placeholders. The signatures attest to private
+Public replay checks the transcript. The examples use synthetic transport keys and signed digests of mock envelopes. The signatures attest to private
 processing. They cannot show whether each guardian actually received,
 decrypted or erased a share. Private HPKE transport, eligibility, closing and counting remain separate work.
 
@@ -1526,6 +1525,8 @@ Lean checks the length and signed digest of the delivery before asking an opener
 The [compiled test](../tests/OpenedShare.lean) uses [signed synthetic rows](../tests/fixtures/opened-share.txt) and an opener that supplies a known scalar. The check assumes the opener’s result. It cannot establish that the scalar came from decryption. The running rehearsal still uses public test secrets. Real exchange needs validated transport keys, authenticated setup, a checked HPKE implementation and arithmetic suitable for private inputs.
 
 ### Approving a guardian’s final statement
+
+The [five-guardian test](../tests/CeremonyFive.lean) supplies four mock deliveries to each guardian and compares each prepared message byte for byte with the input to its recorded signature. The [tally test](../tests/GuardianSubsets.lean) uses the same public polynomials to recover totals of 2 and 1 with each of the ten possible groups of three. The supplied opener exercises the recipient checks without implementing HPKE.
 
 The [recipient batch check](../SafeVote/Format2/RecipientShares.lean) requires a signed commitment and delivery from every other guardian in index order. Its coverage theorem fixes the exact sender set and excludes duplicates. The result retains public statement IDs. An opener failure on the last share rejects the entire batch.
 

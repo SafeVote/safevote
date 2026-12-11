@@ -1,7 +1,8 @@
-// node tests/generate-ceremony-three.ts > tests/fixtures/ceremony-three.txt
-// node tests/generate-ceremony-three.ts --four > tests/fixtures/ceremony-four.txt
+// node tests/generate-ceremony.ts > tests/fixtures/ceremony-three.txt
+// node tests/generate-ceremony.ts --four > tests/fixtures/ceremony-four.txt
+// node tests/generate-ceremony.ts --five > tests/fixtures/ceremony-five.txt
 // Keep the public test definition's other authorities. Generate fresh guardian
-// signing keys in memory. Review with tests/CeremonyThree.lean or CeremonyFour.lean.
+// signing keys in memory. Review with the corresponding compiled ceremony test.
 import assert from "node:assert/strict";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -28,9 +29,12 @@ const key = (record: boolean) => ({
 });
 const args = process.argv.slice(2);
 const four = args.length === 1 && args[0] === "--four";
-assert(args.length === 0 || four, "expected --four or no flag");
+const five = args.length === 1 && args[0] === "--five";
+assert(args.length === 0 || four || five, "expected --four, --five or no flag");
+const quadratic = four || five;
 const names = ["east", "west", "north"];
-if (four) names.push("south");
+if (quadratic) names.push("south");
+if (five) names.push("central");
 const guardians = names.map((name, index) => ({
   name,
   i: BigInt(index + 1),
@@ -49,7 +53,7 @@ const roster = guardians.map(({ name, i, row, record }) => [
   [record.kind, record.pk],
   name,
 ]);
-const raw = bytes(template.value.with(10, authorities.with(5, [four ? 3n : 2n, roster])));
+const raw = bytes(template.value.with(10, authorities.with(5, [quadratic ? 3n : 2n, roster])));
 const pin = sha256(raw);
 const suite = Buffer.from(
   "78293530609732cecdf5c3e2af41b187ed3a7482fa40541eb860dffd1d20ad13",
@@ -70,21 +74,22 @@ function signed(
   return { id, entry: bytes([kind, 1n, 1n, id, sha256(body), projection]), body };
 }
 
-// Public test polynomials sum to 12 + 6*x or 18 + 10*x + 26*x².
+// Public test polynomials have coefficients [i+2, i] or [i+2, i, i+4].
 // Transport bytes and wrapped-share digests stand in for a private exchange.
 type Guardian = (typeof guardians)[number];
-function commit({ i, row }: Guardian, quadratic: boolean, offset: bigint) {
-  const coefficients = quadratic ? [i + 2n, i, i + 4n] : [i + 2n, i];
+function commit({ i, row }: Guardian, degreeTwo: boolean, offset: bigint, omitResponse = false) {
+  const coefficients = degreeTwo ? [i + 2n, i, i + 4n] : [i + 2n, i];
   const commitments = coefficients.map(point);
   const transport = Buffer.alloc(1665, 160 + Number(i));
   const nonces = coefficients.map((_, j) => offset + 10n * BigInt(j) + i);
   const c = fromBigEndian(digest("guardian", hd, i, commitments, transport, nonces.map(point))) % Q;
-  const proof = [scalar(c), coefficients.map((a, j) => scalar(item(nonces, j) - a * c))];
+  const responses = coefficients.map((a, j) => scalar(item(nonces, j) - a * c));
+  const proof = [scalar(c), omitResponse ? responses.slice(0, -1) : responses];
   return signed("ceremony-commit", [i, commitments, transport, proof], [i], row);
 }
-const commits = guardians.map((guardian) => commit(guardian, four, 40n));
+const commits = guardians.map((guardian) => commit(guardian, quadratic, 40n));
 // The recipient test reconstructs a fixed-width mock envelope for each
-// directed pair in both ceremonies.
+// directed pair in every ceremony.
 function wrappedDigest(i: bigint, j: bigint, last = 0x2a) {
   const envelope = Buffer.alloc(1713, 0x2a);
   envelope.set([Number(i), Number(j)]);
@@ -98,7 +103,11 @@ const shares = guardians.flatMap(({ i, row }) =>
 );
 const ids = (rows: typeof commits) => rows.map((r) => r.id);
 const record = digest("guardian-record", hd, ids(commits), ids(shares));
-const polynomial = (x: bigint) => (four ? 18n + 10n * x + 26n * x * x : 12n + 6n * x);
+function polynomial(x: bigint) {
+  if (five) return 25n + 15n * x + 35n * x * x;
+  if (four) return 18n + 10n * x + 26n * x * x;
+  return 12n + 6n * x;
+}
 function final(guardian: Guardian, share: bigint) {
   const { i } = guardian;
   return signed(
@@ -114,12 +123,16 @@ const rows = [...commits, ...shares, ...finals];
 // The last guardian signs the preceding guardian's share key. In the
 // four-guardian case, guardian one also signs a proof for only two coefficients.
 const wrong = final(item(guardians, -1), polynomial(item(guardians, -2).i));
-const short = four && commit(item(guardians, 0), false, 70n);
+const first = item(guardians, 0);
+const short = four && commit(first, false, 70n);
 // A second valid delivery for 1 → 2 changes only the envelope's last byte.
 // Its identifier is absent from the guardian record signed above.
 const alternate =
-  four &&
-  signed("ceremony-share", [1n, 2n, wrappedDigest(1n, 2n, 0x2b)], [1n, 2n], item(guardians, 0).row);
+  four && signed("ceremony-share", [1n, 2n, wrappedDigest(1n, 2n, 0x2b)], [1n, 2n], first.row);
+// In the five-guardian case, change just the signer of the first commitment,
+// then just the response count and sign the shortened proof with the right key.
+const otherSigner = five && commit({ ...first, row: item(guardians, 1).row }, true, 40n);
+const missingResponse = five && commit(first, true, 40n, true);
 for (const field of [
   raw,
   pin,
@@ -131,5 +144,7 @@ for (const field of [
   wrong.body,
   ...(short ? [short.entry, short.body] : []),
   ...(alternate ? [alternate.entry, alternate.body] : []),
+  ...(otherSigner ? [otherSigner.entry, otherSigner.body] : []),
+  ...(missingResponse ? [missingResponse.entry, missingResponse.body] : []),
 ])
   console.log(Buffer.from(field).toString("base64"));
