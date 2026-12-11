@@ -527,6 +527,7 @@ lint: node_modules/.safevote-stamp hosted-install browser-install screens-instal
 	npm run lint
 
 check: format-check lint typecheck
+	python3 -IB scripts/check-open-work.py
 	node tests/test_poll_resources.ts
 	node tests/test_compare_poll_uploads.ts
 	node tests/test_measure_poll.ts
