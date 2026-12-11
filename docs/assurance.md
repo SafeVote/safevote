@@ -1011,6 +1011,12 @@ The [quorum checker](../SafeVote/Format2/ReadinessQuorum.lean) replays the signe
 
 [Lean proves](../SafeVote/Format2/ReadinessSound.lean) that honest responses pass the equation check for a valid base and matching share key. Given a second canonical response with a different challenge and the same reconstructed commitments, the extraction theorem gives a common exponent. It cannot extract a share from a single published statement. These results assume the group laws and do not establish the hardness of computing discrete logarithms or the security of Fiat–Shamir.
 
+### Opening evidence in log order
+
+The [opening evidence scan](../SafeVote/Format2/OpeningEvidence.lean) reads the entire supplied entry list. It locates each supported readiness statement and zero report, consumes the corresponding body in order, and rejects missing, extra and reordered bodies. It checks duplicate IDs across the full list. The [coverage proofs](../SafeVote/Format2/OpeningEvidenceSound.lean) show that each supported entry has a checked body in the same position in the projection. A readiness quorum never ends the scan early.
+
+This implementation accepts up to 4,096 entries and 128 evidence bodies with a separate 16 MiB limit on each list. Each zero report incurs the cost of traversing the log through its position. The total is bounded at 16,384 entries and 64 MiB across reports. The [mixed test](../tests/OpeningEvidence.lean) checks these limits and interleaves both kinds of signed evidence. Its inputs use a separate test canvass. The caller still authenticates the log, roster and keys together.
+
 ### Signed zero reports
 
 Before voting opens, the canvass team can sign a statement that the log held no ballots through a given size. The [Lean checker](../SafeVote/Format2/ZeroReport.lean) checks the canvass threshold, ordered distinct row-key signatures, signed size and Merkle root. It reads every covered entry and rejects a ballot header even if its version or critical flag changes. The [log reader](../SafeVote/Format2/ZeroReportLog.lean) takes the report entry from its actual position. A report can cover an earlier prefix. Later ballots can appear before or after the report itself.
