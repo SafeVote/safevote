@@ -175,8 +175,10 @@ On Apple silicon with the same verifier, four new SQLite ballots took eight
 proposal calls and four confirmations. Separate prefix calls fell from four
 to zero. Two PostgreSQL ballots took four proposals, two confirmations and
 zero separate prefix calls. All receipts and the final order verified.
-Elapsed times varied under concurrent builds. Repeat the timed Linux trials
-before estimating the savings. [Changed input tests](../../tests/test_prefix.ts)
+Elapsed times varied under concurrent builds. The
+[Linux comparison](#sixteen-voters-after-append-reuse-under-linux-limits)
+separates prefix checks from the remaining work.
+[Changed input tests](../../tests/test_prefix.ts)
 still require the full check, including a different witness note over the
 same root.
 
@@ -362,6 +364,34 @@ the separate 16 MiB upload probe, the Node supervisor’s peak RSS rose by
 120.7 MiB on SQLite and 109.1 MiB on PostgreSQL. These changes in the
 supervisor’s high-water mark cannot tell us how much memory the entire
 poll used or how much remained allocated after recovery.
+
+### Sixteen voters after append reuse under Linux limits
+
+The [repeat on 11 December 2026 UTC](https://github.com/SafeVote/safevote/actions/runs/48784232226/job/149980296946)
+at `31130fb` used the same workload, Node version and native verifier as
+[the earlier profile](#sixteen-voter-admission-profile-under-linux-limits)
+at `06e9be4`. Both stores verified all 16 receipts and the final order.
+In each eight-cast half, separate `verify-admission-prefix` calls fell
+from eight to zero. Both runs made 16 proposals and eight recording checks
+per half, with no separate clock check.
+
+| Store | Casts and head reads, before → after | Service time, before → after | Prefix checks, before → after |
+| --- | ---: | ---: | ---: |
+| [SQLite](poll-48784232226/sqlite.json) | 62.394 → 51.420 s | 62.171 → 51.163 s | 18.158 → 0 s |
+| [PostgreSQL 18.7](poll-48784232226/postgres.json) | 67.995 → 52.233 s | 67.673 → 51.937 s | 19.110 → 0 s |
+
+Prefix checks are part of service time. All remaining stages together
+took 7.150 s longer on SQLite and 3.374 s longer on PostgreSQL. Proposals
+and recording checks alone accounted for 88.2% and 87.0% of the later
+service time. The call counts show which work disappeared. One trial
+per revision on separate runners cannot isolate its effect on elapsed time.
+
+The later run recorded no CPU throttling during admission (0 of 514
+periods on SQLite, 0 of 522 on PostgreSQL). Poll-group lifetime peaks
+were 299,409,408 and 275,628,032 bytes respectively, with no memory or
+task limit events. Across the separate single-upload probe, the Node
+supervisor’s RSS high-water mark rose by 122.1 and 115.2 MiB. These
+readings overlap the poll-group peaks and cannot be added to them.
 
 ### Eight voters competing under Linux limits
 
