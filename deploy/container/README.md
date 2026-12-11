@@ -90,7 +90,15 @@ Or select **Run workflow** in [Container rehearsal](https://github.com/SafeVote/
 
 The [script](reproduce.py) archives `HEAD` once. Uncommitted edits stay out. Each round uses a new [BuildKit container](https://docs.docker.com/build/builders/drivers/docker-container/) pinned by digest. Only the two targets within a round share compiled stages. The [OCI exporter](https://docs.docker.com/build/exporters/oci-docker/) uses the commit time for `SOURCE_DATE_EPOCH` and rewrites layer timestamps. The script checks each image’s default command against the requested role. It checks the exact manifest, configuration and ordered layer blobs against their sizes and SHA-256 digests. Compare the two sets of digests in the log to locate a difference. The script removes its builders and temporary exports. It never publishes images or replaces the rehearsal tags.
 
-A match covers the two unsigned Linux images on one host. It excludes the outer layout index, provenance and SBOM attestations, the upstream PostgreSQL image and the development container. Debian packages can still change between builds. Image signing, independent hosts and fully archived inputs remain open.
+A match covers the two unsigned Linux images on one host. It excludes the outer layout index, provenance and SBOM attestations, the upstream PostgreSQL image and the development container. Image signing, independent hosts and fully archived inputs remain open.
+
+### Debian build packages
+
+The [builder](install-build-deps.sh) uses the [Debian archive](https://snapshot.debian.org/archive/debian/20261211T023316Z/) for Bookworm and updates, and the [security archive](https://snapshot.debian.org/archive/debian-security/20261211T041510Z/) for security fixes. These inputs cover both the Lean and Wasm build stages. The development container follows live repositories.
+
+The slim base starts without CA certificates, so APT fetches over HTTP. It verifies the signed metadata with the base image’s Debian keyring. The script also checks each exact `InRelease` SHA-256 before installation. APT checks the indexes and packages against that metadata. Only the [archive expiry check](https://manpages.debian.org/bookworm/apt/sources.list.5.en.html) is disabled for these fixed sources. An unavailable snapshot stops the build after retries.
+
+To pick up security fixes, review new timestamps for both archives and update all three digests together. Verify each downloaded `InRelease` with `gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg InRelease` before recording its SHA-256. Run both browser rehearsals and repeat the clean image comparison.
 
 ## Development container
 

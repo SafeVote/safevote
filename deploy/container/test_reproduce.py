@@ -4,8 +4,11 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import re
 import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -124,6 +127,72 @@ class ReproduceTests(unittest.TestCase):
         layer.write_bytes(b"fake")
         with self.assertRaisesRegex(ValueError, "incorrect OCI blob"):
             check["inspect_image"](self.work, "poll")
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_only_install_from_matching_signed_metadata(self):
+        # Simulate APT's file layout, with short stand-ins for its verified releases.
+        script = Path(__file__).with_name("install-build-deps.sh").read_text()
+        suites = ("bookworm", "bookworm-updates", "bookworm-security")
+        for suite in suites:
+            digest = hashlib.sha256(suite.encode()).hexdigest()
+            script, count = re.subn(rf"(?m)^check_release {suite} [0-9a-f]{{64}}$",
+                                    f"check_release {suite} {digest}", script)
+            self.assertEqual(count, 1)
+        # The APT mock is executable, even on hosts with a noexec TMPDIR.
+        build = Path(__file__).resolve().parents[2] / "build"
+        build.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=build) as directory:
+            root = Path(directory)
+            # The mock is the only apt-get on PATH, even on a Debian test host.
+            for tool in ("mktemp", "rm", "chmod", "mkdir", "cat", "cp"):
+                (root / tool).symlink_to(shutil.which(tool))
+            checksum = root / "sha256sum"
+            if shutil.which("sha256sum"):
+                checksum.symlink_to(shutil.which("sha256sum"))
+            else:
+                (root / "shasum").symlink_to(shutil.which("shasum"))
+                checksum.write_text('#!/bin/sh\nexec shasum -a 256 "$@"\n')
+                checksum.chmod(0o755)
+            apt = root / "apt-get"
+            apt.write_text("""#!/bin/sh
+set -eu
+echo "$@" >> calls
+for arg do
+    case "$arg" in
+        Dir::Etc::sourcelist=*) cp "${arg#*=}" sources ;;
+        Dir::State::lists=*) lists=${arg#*=} ;;
+        install) echo installed > result; exit 0 ;;
+        update) test "$fault" != update || exit 100 ;;
+    esac
+done
+for suite in bookworm bookworm-updates bookworm-security; do
+    [ "$fault" != missing ] || continue
+    file=$lists/snapshot_dists_${suite}_InRelease
+    printf %s "$suite" > "$file"
+    if [ "$fault" = "$suite" ]; then echo changed >> "$file"; fi
+done
+""")
+            apt.chmod(0o755)
+            for fault in ("update", "missing", *suites, "none"):
+                with self.subTest(fault=fault):
+                    env = dict(os.environ, PATH=directory, fault=fault)
+                    run = subprocess.run(["/bin/sh", "-c", script, "test", "python3"], env=env,
+                                         cwd=root, text=True, capture_output=True)
+                    self.assertEqual(run.returncode == 0, fault == "none", run.stderr)
+                    self.assertEqual((root / "result").exists(), fault == "none")
+            calls = (root / "calls").read_text().splitlines()
+            for call in calls:
+                self.assertIn("Dir::Etc::sourceparts=-", call)
+            self.assertIn("APT::Update::Error-Mode=any update", calls[-2])
+            self.assertTrue(calls[-1].endswith("install -y --no-install-recommends python3"))
+            lines = (root / "sources").read_text().splitlines()
+            self.assertEqual(len(lines), 3)
+            for line, suite in zip(lines, suites):
+                archive = "debian-security" if suite == "bookworm-security" else "debian"
+                self.assertRegex(line, r"^deb \[signed-by=/usr/share/keyrings/debian-archive-keyring\.gpg "
+                                 rf"check-valid-until=no\] http://snapshot\.debian\.org/archive/{archive}/"
+                                 rf"[0-9]{{8}}T[0-9]{{6}}Z/ {suite} main$")
 
 
 if __name__ == "__main__":

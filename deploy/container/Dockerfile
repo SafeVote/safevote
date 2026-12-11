@@ -14,16 +14,15 @@
 
 # Each base image, and the Dockerfile frontend in the first line, is named by
 # its release and by its digest, so a tag that moves cannot change what is built.
-# The Node image holds the version in .node-version. The packages that apt-get
-# installs are not pinned.
+# The Node image holds the version in .node-version. Only the development
+# container uses the live Debian repositories.
 ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 ARG DEBIAN_IMAGE=debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 # --- Lean toolchain, pinned by the repository's lean-toolchain file ----------
 FROM ${DEBIAN_IMAGE} AS elan
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git build-essential zstd \
- && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=deploy/container/install-build-deps.sh,target=/build-deps.sh \
+    sh /build-deps.sh ca-certificates curl git build-essential zstd
 ENV ELAN_HOME=/opt/elan
 ENV PATH=/opt/elan/bin:$PATH
 WORKDIR /src
@@ -46,9 +45,8 @@ RUN example=examples/sv2/rehearsal \
 
 # --- Format 2 reactors, sharing pinned HACL* and WASI SDK inputs ------------------
 FROM lean AS reactors
-RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 \
- && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=deploy/container/install-build-deps.sh,target=/build-deps.sh \
+    sh /build-deps.sh python3
 COPY LICENSE ./
 COPY wasm ./wasm
 RUN python3 wasm/build.py --fetch --format2 \
