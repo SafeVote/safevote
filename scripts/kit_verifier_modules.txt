@@ -39,6 +39,7 @@ SafeVote.Format2.AmendedAgreement
 SafeVote.Format2.AmendedCanvass
 SafeVote.Format2.AmendedCanvassSource
 SafeVote.Format2.AmendedDispute
+SafeVote.Format2.AmendedReceipt
 SafeVote.Format2.AmendedScan
 SafeVote.Format2.AmendedSource
 SafeVote.Format2.AmendedSum

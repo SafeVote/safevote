@@ -17,7 +17,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   hint: "Cada código tiene 64 caracteres. Usa solo letras minúsculas (a–f) y dígitos (0–9).",
   files: "Elige los archivos",
   receipt: "Tu comprobante (.json)",
-  record: "Registro final (.svt)",
+  record: "Registro final (.svt, .svx)",
   help: "Elige el registro final una sola vez. Se volverá a verificar con cada comprobante.",
   check: "Verificar mi comprobante",
   reset: "Borrar todo",
@@ -30,6 +30,14 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   cancel: "Cancelar la verificación",
   checking: "Verificando el registro firmado y el recuento…",
   cancelled: "Se canceló la verificación. Puedes volver a intentarlo.",
+  selected: "Seleccionada para las contiendas indicadas",
+  "selected-empty": "Seleccionada, sin marcas que contar",
+  "body.selected":
+    "El registro final verificado incluye esta versión de la papeleta en el recuento de las contiendas indicadas.",
+  "body.selected-empty":
+    "El escrutinio seleccionó esta versión, pero las enmiendas anularon todas sus partes. La papeleta no contribuyó a ninguna contienda.",
+  includedContests: "Identificadores de las contiendas:",
+  checkpoint: "Punto de control final verificado ({size, number} entradas):",
   counted: "Tu voto se contó",
   excluded: "Tu voto se registró, pero no se contó",
   missing: "No se encontró el código de seguimiento",
@@ -50,7 +58,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   "body.invalidReceipt":
     "Elige el comprobante original en formato JSON que guardaste durante el simulacro. El tamaño máximo es de 4 KB.",
   "body.invalidRecord":
-    "Elige el registro firmado completo en formato .svt, de hasta 16 MiB. Revisa los códigos y vuelve a intentarlo. No se puede confirmar el estado del voto.",
+    "Elige el registro firmado completo en formato .svt o .svx, de hasta 16 MiB. Revisa los códigos y vuelve a intentarlo. No se puede confirmar el estado del voto.",
   "body.unavailable":
     "No se pudo completar la lectura de los archivos o la verificación en este dispositivo. Vuelve a intentarlo con los archivos originales. No se puede confirmar el estado del voto.",
   tracker: "Código de seguimiento",

@@ -14,7 +14,7 @@ import SafeVote.Format2.Recorded
 import SafeVote.Format2.AmendedAgreement
 import SafeVote.Format2.AgreementReport
 import SafeVote.Format2.Review
-import SafeVote.Format2.AmendedTally
+import SafeVote.Format2.AmendedReceipt
 import SafeVote.Format2.AmendedCanvass
 import SafeVote.Format2.AdmissionPrefix
 import SafeVote.Format2.OpeningReport
@@ -51,7 +51,7 @@ private inductive Evidence where
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
   | review (policy : ByteArray)
-  | amendedAgreement | agreementReport | amendedAgreementReport
+  | amendedReceipt | amendedAgreement | agreementReport | amendedAgreementReport
 
 private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence) : IO UInt32 := do
   let some (mode, definitionPin, electionCode) := (do
@@ -78,6 +78,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .pending => Pending.maxBytes
     | .pendingPair => Pending.maxPairBytes
     | .appendBallot => Recording.maxBytes
+    | .amendedReceipt => AmendedReceipt.maxBytes
     | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
@@ -112,6 +113,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreementReport => AgreementReport.check mode definitionPin electionCode evidence
     | .amendedAgreementReport => AgreementReport.checkAmended mode definitionPin electionCode evidence
     | .amendedAgreement => AmendedAgreement.check mode definitionPin electionCode evidence
+    | .amendedReceipt => AmendedReceipt.check mode definitionPin electionCode evidence
     | .amendedTally => AmendedTally.check mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
     | .admissionPrefix => AdmissionPrefix.check mode definitionPin electionCode evidence
@@ -278,6 +280,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-amended-agreement-report" :: rest := args then return ← verify input rest .amendedAgreementReport
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
   if let "verify-amended-agreement" :: rest := args then return ← verify input rest .amendedAgreement
+  if let "verify-amended-receipt" :: rest := args then return ← verify input rest .amendedReceipt
   if let "verify-amended-tally" :: rest := args then return ← verify input rest .amendedTally
   if let "verify-amended-canvass" :: rest := args then return ← verify input rest .amendedCanvass
   if let "verify-admission-prefix" :: rest := args then return ← verify input rest .admissionPrefix

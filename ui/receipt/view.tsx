@@ -131,7 +131,7 @@ export function View(props: Props): JSX.Element {
                         (props.state.status === "invalidRecord" && key === "record") ||
                         undefined
                       }
-                      accept={key === "receipt" ? ".json" : ".svt"}
+                      accept={key === "receipt" ? ".json" : ".svt,.svx"}
                       onChange={(e) => {
                         const file = e.currentTarget.files?.[0];
                         props.send({ type: key, file: file ? props.pick(file) : null });
@@ -194,6 +194,18 @@ export function View(props: Props): JSX.Element {
                 <p>
                   {t("tracker")} <code>{props.state.tracker}</code>
                 </p>
+              </Show>
+              <Show when={props.state.parts?.length}>
+                <p>
+                  {t("includedContests")} <code>{props.state.parts?.join(", ")}</code>
+                </p>
+              </Show>
+              <Show when={props.state.finalHead}>
+                {(head) => (
+                  <p>
+                    {t("checkpoint", { size: head().size })} <code>{head().root}</code>
+                  </p>
+                )}
               </Show>
               <Show when={props.state.unchecked.length}>
                 <p>

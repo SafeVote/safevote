@@ -6,7 +6,7 @@ export async function buildReceipt(): Promise<void> {
   await buildOffline({
     page: "receipt",
     module: "format2",
-    required: ["verify_disposition"],
+    required: ["verify_disposition", "verify_amended_receipt"],
     title: "Check your receipt",
     fallback: "Enable JavaScript to check your receipt offline.",
   });

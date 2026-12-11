@@ -243,8 +243,9 @@ export function packetInput(
   definitionPin: Uint8Array,
   electionCode: Uint8Array,
   evidence: Uint8Array,
+  limit: number = tallyLimit,
 ): Uint8Array<ArrayBuffer> {
-  const length = evidenceLength(evidence, tallyLimit);
+  const length = evidenceLength(evidence, limit);
   const bytes = pinnedFrame(mode, definitionPin, electionCode, length);
   bytes.set(new Uint8Array(evidence.buffer, evidence.byteOffset, length), 64);
   return bytes;

@@ -1,3 +1,7 @@
+import {
+  amendedReceiptResponse,
+  selectorBytes,
+} from "../clients/typescript/amended-receipt-response.ts";
 // Experimental, synchronous Format 2 checks. Supply authenticated module
 // bytes and run in a dedicated worker for isolation and cancellation.
 import {
@@ -108,6 +112,8 @@ export type Format2 = {
     evidence: Uint8Array,
     savedTracker: Uint8Array,
   ): MyRecordingResult;
+  /** Look up the receipt selector in a fully recounted test SVX1. */
+  verifyAmendedReceipt: Format2["verifyTally"];
   /** Verify an SVX1 tally with amended rules. Retain the original Lean reply bytes. */
   verifyAmendedTally(
     mode: "test" | "live",
@@ -311,6 +317,7 @@ type Reactor = {
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
+  verify_amended_receipt(this: void, mode: number, address: number, length: number): number;
   verify_amended_tally(this: void, mode: number, address: number, length: number): number;
   verify_amended_ballot(this: void, mode: number, address: number, length: number): number;
   verify_extension(this: void, mode: number, address: number, length: number): number;
@@ -371,6 +378,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_opening",
     "verify_admissions",
     "verify_amended_canvass",
+    "verify_amended_receipt",
     "verify_amended_tally",
     "verify_amended_ballot",
   ];
@@ -480,6 +488,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_opening,
     verify_admissions,
     verify_amended_canvass,
+    verify_amended_receipt,
     verify_amended_tally,
     verify_amended_ballot,
   } = reactor;
@@ -623,6 +632,20 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
       });
     },
     verifyRecorded,
+    verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(
+        mode,
+        definitionPin,
+        electionCode,
+        evidence,
+        tallyLimit + selectorBytes,
+      );
+      const { size } = amendedTallyShape(bytes.subarray(64 + selectorBytes));
+      return withInput(bytes, (address, length) => {
+        const result = verify_amended_receipt(mode === "test" ? 0 : 1, address, length);
+        return amendedReceiptResponse(replyView(result, tallyLimit + 1).slice(), size);
+      });
+    },
     verifyAmendedTally(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);
       const shape = amendedTallyShape(bytes.subarray(64));

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { amendedReceiptResponse } from "../../clients/typescript/amended-receipt-response.ts";
 import { createSession, type Ports } from "./session.ts";
 const pin = "a".repeat(64),
   code = "b".repeat(64),
@@ -128,3 +129,19 @@ assert.deepEqual(await repeated.send({ type: "reset" }), createSession({ read, v
 console.log(
   "Receipt limits, ambiguity, cancellation, stale replies and fresh replacement checks passed",
 );
+
+// A malformed or misplaced public worker result cannot stand in for the
+// requested receipt decision, even when it contains a plausible status.
+const outcome = { root: pin, size: 17, status: "selected", parts: ["city"], unchecked: ["other"] };
+const reply = (value: unknown) => Buffer.from(JSON.stringify(value));
+assert.deepEqual(amendedReceiptResponse(reply(outcome), 17), reply(outcome));
+for (const bad of [
+  { ...outcome, status: "counted" },
+  { ...outcome, parts: [] },
+  { ...outcome, status: "excluded" },
+  { ...outcome, size: 16 },
+  { ...outcome, unchecked: [null] },
+  { ...outcome, tracker },
+])
+  assert.throws(() => amendedReceiptResponse(reply(bad), 17));
+assert.throws(() => amendedReceiptResponse(Buffer.from("refuse"), 17));

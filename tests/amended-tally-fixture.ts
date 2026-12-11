@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { closedAmendedFixture } from "./closed-amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
+import { decode } from "./reference/cbor.ts";
 import { item } from "./helpers.ts";
 
 function word(n: number): Buffer {
@@ -62,5 +63,22 @@ export function amendedTallyFixture(): {
     emptyEntries: [...base.rejectedEntries, raw(112)],
     wrongNote: frameAmendedTally(base.valid, raw(102), [[raw(100), raw(101)]]),
     wrongBody: frameAmendedTally(base.valid, raw(99), [[raw(100), raw(104)]]),
+  };
+}
+
+/** Public tracker in the fixture's signed log entry, independent of the verifier's report. */
+export function amendedTicket(
+  f: ReturnType<typeof amendedTallyFixture>,
+  position: 9 | 12,
+): { pin: string; code: string; tracker: string; revision: number } {
+  const decoded = decode({ depth: 16, size: 65536 }, item(f.entries, position));
+  assert(decoded.ok && Array.isArray(decoded.value));
+  const tracker: unknown = decoded.value[3];
+  assert(tracker instanceof Uint8Array && tracker.length === 32);
+  return {
+    pin: f.pin,
+    code: f.election,
+    tracker: Buffer.from(tracker).toString("hex"),
+    revision: position === 12 ? 2 : 1,
   };
 }

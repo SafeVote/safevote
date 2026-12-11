@@ -15,7 +15,7 @@ export const en = {
   hint: "Each code has 64 characters. Use lowercase letters a–f and digits 0–9.",
   files: "Choose your files",
   receipt: "Your receipt (.json)",
-  record: "Final record (.svt)",
+  record: "Final record (.svt, .svx)",
   help: "Choose the final record once. The checker verifies it again for each receipt.",
   check: "Check my receipt",
   reset: "Clear all",
@@ -28,6 +28,14 @@ export const en = {
   cancel: "Cancel check",
   checking: "Checking the signed record and tally…",
   cancelled: "Check cancelled. You can try again.",
+  selected: "Selected for the listed contests",
+  "selected-empty": "Selected, with no surviving contest parts",
+  "body.selected":
+    "The verified final record includes this ballot revision in the count for the contests listed below.",
+  "body.selected-empty":
+    "The canvass selected this revision, but amendments voided all of its contest parts. This ballot contributed to no contest.",
+  includedContests: "Contest identifiers:",
+  checkpoint: "Verified final checkpoint ({size, number} entries):",
   counted: "Your ballot counted",
   excluded: "Recorded, but not counted",
   missing: "Tracker not found",
@@ -48,7 +56,7 @@ export const en = {
   "body.invalidReceipt":
     "Choose the original JSON receipt saved from the rehearsal. It must be 4 KB or smaller.",
   "body.invalidRecord":
-    "Choose the complete signed .svt record, up to 16 MiB. Check the codes and try again. No ballot status can be confirmed.",
+    "Choose the complete signed .svt or .svx record, up to 16 MiB. Check the codes and try again. No ballot status can be confirmed.",
   "body.unavailable":
     "The file reader or local verifier could not finish. Try again with the original files. No ballot status can be confirmed.",
   tracker: "Tracker",

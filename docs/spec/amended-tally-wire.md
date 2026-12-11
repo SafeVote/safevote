@@ -44,6 +44,12 @@ so the group has one ballot. Rejecting that revision leaves one selected
 ballot and an empty contest with no groups. Neither result tells the
 caller whether a different source saw a different signed record.
 
+## Check a saved voter receipt
+
+The [offline voter checker](../../ui/receipt/README.md) accepts the same original pins and saved receipt as for an ordinary election. Its `verify-amended-receipt test PIN CODE` operation reads the 32 raw tracker bytes, the revision as an unsigned big-endian 32-bit integer from 1 through 256, then one complete SVX1 packet of at most 16 MiB. Keep the selector private. A failed recount returns only a refusal.
+
+After a successful recount the report contains the final checkpoint `root` and `size`, `unchecked` fingerprint identifiers, a `status` and a list of contest identifiers in `parts`. A matching accepted revision can be `excluded` by the canvass, `selected` with the exact surviving contests, or `selected-empty` with none. A missing tracker gives `missing`; a nonunique tracker or a different revision gives `mismatch`. This checks one supplied final copy. Comparing sources is a separate operation.
+
 ## Compare two completed records
 
 Obtain two complete SVX1 packets from independent sources. Supply a

@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { verifyDisposition } from "../clients/typescript/safevote.ts";
+import { amendedTallyFixture, amendedTicket } from "./amended-tally-fixture.ts";
+import { verifyDisposition, verifyAmendedReceipt } from "../clients/typescript/safevote.ts";
 import { createSession, type Status } from "../ui/receipt/session.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -49,10 +50,14 @@ async function check(
     expected,
     reason = "",
     replay = true,
+    trusted = pins,
+    parts,
   }: {
     expected?: typeof first;
     reason?: string;
     replay?: boolean;
+    trusted?: typeof pins;
+    parts?: string[];
   } = {},
 ) {
   const ticket = { id: "receipt", name: "receipt.json", size: saved.length };
@@ -63,22 +68,27 @@ async function check(
       reads.push(file.id);
       return file === ticket ? saved : record;
     },
-    async verify(pin, code, input) {
+    async verify(pin, code, input, _signal, amended) {
       reads.push("verify");
       replays++;
-      assert.equal(Buffer.from(pin).toString("hex"), pins.pin);
-      assert.equal(Buffer.from(code).toString("hex"), pins.code);
+      assert.equal(Buffer.from(pin).toString("hex"), trusted.pin);
+      assert.equal(Buffer.from(code).toString("hex"), trusted.code);
+      if (amended) {
+        assert.deepEqual(Buffer.from(input.subarray(36)), record);
+        return verifyAmendedReceipt(".lake/build/bin/safevote", "test", pin, code, input);
+      }
       assert.deepEqual(input, record);
       return verifyDisposition(".lake/build/bin/safevote", "test", pin, code, input);
     },
   });
-  await session.send({ type: "pin", value: pins.pin });
-  await session.send({ type: "code", value: pins.code });
+  await session.send({ type: "pin", value: trusted.pin });
+  await session.send({ type: "code", value: trusted.code });
   await session.send({ type: "record", file: evidence });
   await session.send({ type: "receipt", file: ticket });
   const result = await session.send({ type: "check" });
   assert.equal(result.status, status, label);
   assert.equal(result.reason, reason, label);
+  assert.deepEqual(result.parts, parts, label);
   assert.equal(result.tracker, expected?.tracker ?? "", label);
   assert.equal(result.revision, expected?.revision ?? 0, label);
   assert.deepEqual(
@@ -164,3 +174,50 @@ for (const revision of [0, -1, 1.5, 257, "1", null])
   );
 
 console.log(checks, "Format 2 receipt outcomes checked with", replays, "signed record replays.");
+
+const changed = amendedTallyFixture();
+const latest = amendedTicket(changed, 12),
+  earlier = amendedTicket(changed, 9);
+const originalPins = { pin: changed.pin, code: changed.election };
+for (const [request, record, status, parts] of [
+  [latest, changed.valid, "selected", ["city"]],
+  [earlier, changed.valid, "selected-empty", []],
+  [latest, changed.empty, "excluded", []],
+  [{ ...latest, revision: 1 }, changed.valid, "mismatch", []],
+  [{ ...latest, tracker: "0".repeat(64) }, changed.valid, "missing", []],
+] as const) {
+  await check(status, Buffer.from(JSON.stringify(request)), record, status, {
+    expected: request,
+    trusted: originalPins,
+    parts: [...parts],
+  });
+}
+await check(
+  "tampered signed count",
+  Buffer.from(JSON.stringify(latest)),
+  changed.wrongTotal,
+  "invalidRecord",
+  { trusted: originalPins, reason: "tally.combine" },
+);
+const wrong = { ...latest, pin: "0".repeat(64) };
+await check(
+  "wrong independent pin",
+  Buffer.from(JSON.stringify(wrong)),
+  changed.valid,
+  "invalidRecord",
+  { trusted: wrong, reason: "row.body-digest" },
+);
+const wrongCode = { ...latest, code: changed.pin };
+await check(
+  "wrong original election",
+  Buffer.from(JSON.stringify(wrongCode)),
+  changed.valid,
+  "invalidRecord",
+  {
+    trusted: wrongCode,
+    reason: "lock.code",
+  },
+);
+console.log(
+  "Verified amended receipt selection, surviving contests, exclusion, mismatched revision and missing tracker.",
+);

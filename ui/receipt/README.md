@@ -10,7 +10,7 @@ Para usar el verificador en español, selecciona **Español** en la parte superi
 
 1. Open `offline.html` in Chromium or WebKit. If you need a copy, [build the checker](#build-and-test-the-checker).
 2. Enter the **Definition pin** and **Election code** you saved at setup or got separately from a trusted source. Each has 64 characters, using digits 0–9 and lowercase letters a–f.
-3. Choose the signed **Final record (.svt)** and **Your receipt (.json)** from the same election.
+3. Choose the signed **Final record (.svt, .svx)** and **Your receipt (.json)** from the same election.
 4. Select **Check my receipt**. When the check finishes, focus moves to the result.
 
 To check a later ballot, select **Check another receipt** below the result. The old receipt and tracker clear before the file picker opens. Choose your later receipt and select **Check my receipt**. Both election codes and the final record stay selected. The checker reads and verifies the record again.
@@ -22,6 +22,8 @@ Use **Clear all** before leaving a shared computer. This clears the form and res
 | On your screen | What to do |
 | --- | --- |
 | **Your ballot counted** | The verified tally includes this ballot. Keep your receipt private. |
+| **Selected for the listed contests** | In an amended election, this revision contributed to each listed contest. The record keeps your marks private. |
+| **Selected, with no surviving contest parts** | The canvass selected this revision, but later rules voided every part. No contest total includes a part from this ballot. |
 | **Recorded, but not counted** | Your ballot appears in the record. If you replaced it, check your later receipt. |
 | **Tracker not found** | The record passed verification, but your tracker is missing. Keep both files and ask the organizer to investigate. |
 | **Record not verified** | No ballot status is confirmed. Check both codes and try again with the complete signed record. |
@@ -36,7 +38,7 @@ Check `receipt-1.json` first. The original ballot was recorded but left out of t
 
 The [checker](session.ts) compares both codes, [verifies the signed record and tally](../../SafeVote/Format2/Disposition.lean), then matches the tracker and ballot revision. The [result](view.tsx) cannot explain an exclusion or missing tracker, identify the receipt owner or tell you whether a newer record exists.
 
-The [browser](host.tsx) runs Lean locally and accepts Format 2 SVT1 records up to 16 MiB and receipts up to 4 KiB.
+The [browser](host.tsx) runs Lean locally and accepts ordinary SVT1 and amended SVX1 final records up to 16 MiB, with receipts up to 4 KiB. For an amended record, enter the **original** definition pin and election code. The [amended receipt lookup](../../SafeVote/Format2/AmendedReceipt.lean) checks the complete count under those pins before looking up your tracker and revision. The screen shows which contests retained your part and the signed final checkpoint. Selection alone can leave a ballot with no surviving parts.
 
 ## Build and test the checker
 
@@ -74,8 +76,7 @@ UTC second (`timeCheckedAt`). Without clock confirmation, or after an observed c
 check, the time status is unknown. A stale signed copy can still establish
 inclusion. A newer unseen history is always possible.
 
-The optional final SVT1 file supplies a separate count decision for that particular
-record. Agreement on two pre-close histories alone cannot decide which ballot
+The optional final SVT1 or SVX1 file supplies a separate decision for that particular record. For an amended record, `selected` means this revision contributed to at least one contest and `selected-empty` means it contributed to none. Agreement on two pre-close histories alone cannot decide which ballot
 counted or link a separately supplied final record to either history. Use the
 [admission dispute check](../../docs/disputes.md) with the saved position to check
 that link. The command prints statuses and the time used, with exit code 1 for conflicting

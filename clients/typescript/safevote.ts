@@ -1,3 +1,4 @@
+import { amendedReceiptResponse, selectorBytes } from "./amended-receipt-response.ts";
 import {
   observerCodeBytes, observerLimit, observerReplyLimit, observerShape, observerResponse,
   observerRecencyLimit, observerRecencyShape, observerRecencyResponse,
@@ -94,6 +95,16 @@ export function verifyDisposition(
   if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
     throw RangeError("invalid disposition input");
   return checkViews(executable, mode, definitionPin, electionCode, "verify-disposition", evidence);
+}
+
+/** Replay the amended final record for a tracker and revision supplied privately. */
+export async function verifyAmendedReceipt(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-amended-receipt",
+    tallyLimit + selectorBytes, tallyLimit, (_mode, bytes) => amendedTallyShape(bytes.subarray(selectorBytes)).size,
+    (value, size, status) => amendedReceiptResponse(value, size ?? -1, status));
 }
 
 /** Replay one public SVX1 packet. The caller authenticates both pins. */
@@ -260,24 +271,25 @@ export async function verifyObserverApproval(
 
 async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval",
+  input: Uint8Array, command: "verify-amended-receipt" | "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval",
   limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,
 ): Promise<Uint8Array> {
   const observer = command === "verify-observer-approval" || command === "verify-observer-history" || command === "assess-observer-history";
+  const family = observer ? "observer" : command === "verify-amended-receipt" ? "receipt" : "pending";
   if ((mode !== "test" && mode !== "live") ||
       !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
       !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
       !(input instanceof Uint8Array) || input.byteLength > limit)
-    throw RangeError(observer ? "invalid observer input" : "invalid pending input");
+    throw RangeError("invalid " + family + " input");
   const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, 32).toString("hex");
   const args = [command, mode, hex(definitionPin), hex(electionCode)];
   const request = Buffer.from(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
   try {
     const shape = describe(mode, request);
     return await new Promise<Uint8Array>((resolve, reject) => {
-      const fail = () => reject(Error(observer ? "observer-verifier-failure" : "pending-verifier-failure"));
+      const fail = () => reject(Error(family + "-verifier-failure"));
       const child = execFile(executable, args, {
         env: {}, encoding: "buffer", timeout: 120000, maxBuffer: replyLimit + 1,
       }, (error, stdout, stderr) => {

@@ -18,14 +18,16 @@ render(() => {
   const { pick, read } = localFiles();
   const session = createSession({
     read,
-    async verify(pin, code, record, signal) {
+    async verify(pin, code, record, signal, amended) {
       const module = Uint8Array.from(atob(FORMAT2_WASM), (c) => c.charCodeAt(0));
       const worker = await createFormat2Worker(module, FORMAT2_THREAD, {
         signal,
         timeoutMs: 600000,
       });
       try {
-        return await worker.verifyDisposition("test", pin, code, record);
+        return amended
+          ? await worker.verifyAmendedReceipt("test", pin, code, record)
+          : await worker.verifyDisposition("test", pin, code, record);
       } finally {
         worker.close();
       }

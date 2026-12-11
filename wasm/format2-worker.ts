@@ -1,3 +1,7 @@
+import {
+  amendedReceiptResponse,
+  selectorBytes,
+} from "../clients/typescript/amended-receipt-response.ts";
 // Async host for a trusted, bundled format2-thread.ts. No network, implicit
 // fallback to the caller thread, or queue of pending requests.
 import {
@@ -17,6 +21,7 @@ import { agreementReportResponse } from "../clients/typescript/agreement-report-
 import { reviewResponse } from "../clients/typescript/review-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
+  tallyLimit,
   amendedTallyShape,
   tallyResponse,
   tallyShape,
@@ -85,6 +90,7 @@ export type Job =
         | "opening"
         | "admissions"
         | "amended-canvass"
+        | "amended-receipt"
         | "amended-tally";
       mode: "test" | "live";
       bytes: Uint8Array<ArrayBuffer>;
@@ -382,6 +388,22 @@ export async function createFormat2Worker(
       );
     },
     verifyRecorded,
+    async verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(
+        mode,
+        definitionPin,
+        electionCode,
+        evidence,
+        tallyLimit + selectorBytes,
+      );
+      const { size } = amendedTallyShape(bytes.subarray(64 + selectorBytes));
+      return request(
+        { kind: "amended-receipt", mode, bytes },
+        (value) => amendedReceiptResponse(value, size),
+        [bytes.buffer],
+      );
+    },
     async verifyAmendedTally(mode, definitionPin, electionCode, evidence) {
       available();
       const bytes = packetInput(mode, definitionPin, electionCode, evidence);

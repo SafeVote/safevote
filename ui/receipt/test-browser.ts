@@ -1,3 +1,4 @@
+import { amendedTallyFixture, amendedTicket } from "../../tests/amended-tally-fixture.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -62,7 +63,7 @@ try {
     await focused("verdict");
   }
   async function check(status: string) {
-    await button("Check my receipt").click();
+    await page.locator("#check").click();
     await verdict(status);
   }
   async function choose(key: "receipt" | "record", name: string) {
@@ -219,6 +220,26 @@ try {
   for (const field of ["pin", "code", "record", "receipt"])
     assert.equal(await page.inputValue("#" + field), "");
   assert.equal(await page.locator("#verdict").count(), 0);
+  // Same file controls as the organizer's ordinary handout. No network or new pins.
+  const amended = amendedTallyFixture();
+  await page.fill("#pin", amended.pin);
+  await page.fill("#code", amended.election);
+  await change("record", amended.valid);
+  await change("receipt", Buffer.from(JSON.stringify(amendedTicket(amended, 12))));
+  await check("selected");
+  assert.equal(await page.locator("#verdict").innerText(), en.selected);
+  await page.getByText("city", { exact: true }).waitFor();
+  await checkPage(page, "amended ballot with a surviving contest");
+  await button(es.languageName).press("Enter");
+  assert.equal(await page.locator("#verdict").innerText(), es.selected);
+  await change("receipt", Buffer.from(JSON.stringify(amendedTicket(amended, 9))));
+  await check("selected-empty");
+  assert.equal(await page.locator("#outcome-message").innerText(), es["body.selected-empty"]);
+  await checkPage(page, "amended ballot with no surviving parts in Spanish");
+  await change("record", amended.wrongTotal);
+  await check("invalidRecord");
+  await page.getByText("tally.combine", { exact: true }).waitFor();
+  assert.equal(await page.getByText("city", { exact: true }).count(), 0);
   assert.deepEqual(diagnostics, []);
   assert(
     await page.evaluate(() => !("SafeVoteBox" in globalThis) && !("SafeVoteCount" in globalThis)),

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
   verifyAdmissions,
   verifyDisposition,
+  verifyAmendedReceipt,
   verifyObserverApproval,
   assessObserverHistory,
   verifyObserverHistory,
@@ -33,7 +34,14 @@ export interface ReceiptSources {
   first: Observation;
   second: Observation;
   checkpoints: "agreement" | "first-extends" | "second-extends" | "conflict" | "unavailable";
-  finalRecord: "counted" | "excluded" | "missing" | "mismatch" | "unavailable";
+  finalRecord:
+    | "selected"
+    | "selected-empty"
+    | "counted"
+    | "excluded"
+    | "missing"
+    | "mismatch"
+    | "unavailable";
 }
 interface Authenticated {
   key: string;
@@ -116,7 +124,8 @@ async function count(
   if (!receipt || !record) return "unavailable";
   const session = createSession({
     read: async (file) => (file.id === "receipt" ? receipt : record),
-    verify: async (pin, code, bytes) => verifyDisposition(executable, "test", pin, code, bytes),
+    verify: async (pin, code, bytes, _signal, amended) =>
+      (amended ? verifyAmendedReceipt : verifyDisposition)(executable, "test", pin, code, bytes),
   });
   await session.send({ type: "pin", value: pins.definition });
   await session.send({ type: "code", value: pins.election });
@@ -127,6 +136,8 @@ async function count(
     await session.send({ type, file: { id: type, name: "", size: bytes.length } });
   const { status } = await session.send({ type: "check" });
   if (
+    status === "selected" ||
+    status === "selected-empty" ||
     status === "counted" ||
     status === "excluded" ||
     status === "missing" ||
