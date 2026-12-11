@@ -57,8 +57,8 @@ function openSigner(binding: CountSignerBinding, create = false, directory = dir
   };
 }
 
-function snapshot(binding: CountSignerBinding, create = false) {
-  const handle = openSigner(binding, create);
+function snapshot(binding: CountSignerBinding, create = false, directory = dir) {
+  const handle = openSigner(binding, create, directory);
   try {
     return handle.signer.snapshot();
   } finally {
@@ -66,11 +66,11 @@ function snapshot(binding: CountSignerBinding, create = false) {
   }
 }
 
-function custodyFor({ binding, source: from, destination: to }: FrozenScope) {
+function custodyFor({ binding, source: from, destination: to }: FrozenScope, directory = dir) {
   const { pins, head, reservationId, historyDigest, closeId: id } = binding;
   return frozenCountCustody(
-    join(dir, "authority"),
-    ledger,
+    join(directory, "authority"),
+    join(directory, "ledger"),
     { pins, head, reservationId, historyDigest, id },
     from,
     to,
@@ -218,7 +218,8 @@ async function move(scope: FrozenScope) {
   const saved = join(dir, "saved");
   renameSync(ledger, saved);
   copyFileSync(join(dir, "short"), ledger);
-  await assert.rejects(attempt(scope), mismatch);
+  // One row is a valid partial batch, but the signer acknowledged two.
+  await assert.rejects(attempt(scope), { message: "count-signer-mismatch" });
   renameSync(saved, ledger);
   await lose(scope, "rebind");
 
@@ -264,11 +265,83 @@ async function move(scope: FrozenScope) {
   return active;
 }
 
-try {
-  await install(owner, writer, destination, other);
-  openFrozenDecision(decisionPath, true).close();
+// Lose the reply to the populated primary commit. Check the actual
+// predecessor bytes including the superseded vote, outside the adapter.
+async function moveDistricts(scope: FrozenScope, directory: string) {
+  const { binding } = scope;
+  const { pins } = binding;
+  const primary = frozenPrimary(owner, writer, destination, pins);
+  const decisionFile = join(directory, "decision");
+  const rows = async (tenant: string) => {
+    const key = [tenant, pins.definition, pins.election];
+    const where = " WHERE tenant=$1 AND definition=$2 AND code=$3";
+    const history = await owner.query<{ size: number; root: string; history: Buffer }>(
+      "SELECT size,root,history FROM sv_format2.history" + where + " ORDER BY size",
+      key,
+    );
+    const slots = await owner.query<{
+      position: number;
+      payload: Buffer;
+      credential: Buffer;
+      note: Buffer;
+    }>(
+      "SELECT position,payload,credential,note FROM sv_format2.slots" +
+        where +
+        " ORDER BY position",
+      key,
+    );
+    return { history: history.rows, slots: slots.rows };
+  };
+  const prior = await rows(writer);
+  assert.deepEqual(
+    prior.history.map((row) => row.size),
+    [7, 8, 9, 10, 11],
+  );
+  assert.deepEqual(
+    prior.slots.map((row) => [row.position, row.credential.length > 0]),
+    [
+      [7, false],
+      [8, true],
+      [9, false],
+      [10, false],
+    ],
+  );
+  const transfer = async (interrupt: boolean) => {
+    const decision = openFrozenDecision(decisionFile);
+    const handle = openSigner(binding, false, directory);
+    try {
+      await transferFrozenCount(scope, {
+        signer: handle.signer,
+        decision,
+        custody: custodyFor(scope, directory),
+        retained: () => readRetainedSnapshot(join(directory, "prefix"), pins),
+        primary: {
+          read: () => primary.read(),
+          async move(expected, approve) {
+            assert(interrupt, "repeated primary move");
+            await primary.move(expected, approve);
+            throw Error("lost-move");
+          },
+        },
+      });
+    } finally {
+      handle.close();
+      decision.close();
+    }
+  };
+  await assert.rejects(transfer(true), { message: "lost-move" });
+  assert.deepEqual(await rows(writer), { history: [], slots: [] });
+  assert.deepEqual(await rows(destination), prior);
+  await transfer(false);
+  return snapshot(binding, false, directory);
+}
+
+async function exercise(districts: boolean) {
+  const directory = districts ? mkdtempSync(join(dir, "districts-")) : dir;
+  const prefixLength = districts ? 1 : 2;
+  openFrozenDecision(join(directory, "decision"), true).close();
   const { pins, session, keyDigest } = await prepareSignerRecorder(
-    dir,
+    directory,
     (trusted, opening, binding) =>
       openPostgresRecordingStore(
         binding.writer === writer ? source : target,
@@ -276,13 +349,13 @@ try {
         opening,
         binding,
       ),
-    "external",
-    3,
+    districts ? "rehearsal" : "external",
+    districts ? "districts" : 3,
   );
   const original = await session(true);
   const binding = original.binding;
-  const identity = snapshot(binding, true).anchor.identity;
-  const config = writeSignerConfig(dir, binding);
+  const identity = snapshot(binding, true, directory).anchor.identity;
+  const config = writeSignerConfig(directory, binding);
   const first = startTestCountSignerEndpoint(config, keyDigest);
   const winners: Buffer[] = [];
   const requests: number[] = [];
@@ -293,15 +366,15 @@ try {
         keyDigest,
         async observe(update) {
           await first.client.observe(update);
-          if (update.pairs.length === 1) {
+          if (!districts && update.pairs.length === 1) {
             assert.equal(original.ledger.snapshot().serial, 16);
             copyFileSync(ledger, join(dir, "short"));
           }
         },
         async sign(command) {
-          if (command.index === 2) {
+          if (command.index === prefixLength) {
             queued = command;
-            throw Error("paused-before-third");
+            throw Error("paused-before-last");
           }
           requests.push(command.index);
           const row = await first.client.sign(command);
@@ -309,7 +382,7 @@ try {
           return row;
         },
       }),
-      { message: "paused-before-third" },
+      { message: "paused-before-last" },
     );
     const stopped = original.ledger.snapshot();
     assert(queued);
@@ -321,21 +394,23 @@ try {
     original.close();
     await first.close();
   }
-  const before = snapshot(binding);
+  const before = snapshot(binding, false, directory);
   assert.deepEqual(
     before.state.slots.map((slot) => slot.pair),
     winners,
   );
-  assert.deepEqual(requests, [0, 1]);
+  assert.deepEqual(requests, districts ? [0] : [0, 1]);
   const primary = frozenPrimary(owner, writer, destination, pins);
   const stopped = await primary.read();
-  const active = await move({
+  assert.equal(stopped.slots, districts ? 4 : 0);
+  const scope = {
     binding,
     source: writer,
     destination,
     signerIdentity: identity,
     primaryIdentity: stopped.identity,
-  });
+  };
+  const active = districts ? await moveDistricts(scope, directory) : await move(scope);
   assert.deepEqual(await primary.read(), { ...stopped, writer: destination });
   await assert.rejects(
     source.query("SELECT * FROM sv_format2.lock_election($1,$2)", [pins.definition, pins.election]),
@@ -347,11 +422,11 @@ try {
   } finally {
     await stale.close();
   }
-  assert.deepEqual(snapshot(binding), active);
+  assert.deepEqual(snapshot(binding, false, directory), active);
 
   const successor = await session(false, destination);
   const second = startTestCountSignerEndpoint(
-    writeSignerConfig(dir, binding, destination),
+    writeSignerConfig(directory, binding, destination),
     keyDigest,
   );
   try {
@@ -365,7 +440,7 @@ try {
         return row;
       },
     });
-    assert.deepEqual(requests, [0, 1, 2]);
+    assert.deepEqual(requests, districts ? [0, 1] : [0, 1, 2]);
     const completed = successor.ledger.snapshot();
     assert.equal(completed.serial, 21);
     assert.deepEqual(completed.counts?.response, Buffer.concat(winners));
@@ -383,22 +458,52 @@ try {
     assert.deepEqual(cached.tally, result.tally);
     const verified = runPublicVerifier(
       ".lake/build/bin/safevote",
-      ["verify-tally", "test", pins.definition, pins.election],
+      [districts ? "verify-disposition" : "verify-tally", "test", pins.definition, pins.election],
       result.tally,
       1024 * 1024,
     );
     assert.equal(verified.status, 0, verified.stdout.toString());
     const report = fieldsOf(parse(verified.stdout.toString()));
-    assert.equal(report["counted"], 0);
-    assert.deepEqual(
-      report["contests"],
-      [1, 2, 3].map((index) => ({ id: "measure-" + index, unknown: [], groups: [] })),
-    );
+    if (districts) {
+      assert.equal(report["counted"], 2);
+      assert.deepEqual(
+        original.ballots.map(({ position, revision }) => [position, revision]),
+        [
+          [7, 1],
+          [9, 1],
+          [10, 2],
+        ],
+      );
+      assert.deepEqual(
+        report["ballots"],
+        original.ballots.map(({ position, revision, tracker }) => ({
+          position,
+          revision,
+          tracker,
+          counted: position !== 7,
+        })),
+      );
+      // The sum producer combines all participating units into one group
+      // per contest. East votes city Yes. The replacement West ballot votes
+      // city No and library Yes, reversing both of its earlier marks.
+      const ward = { unit: "ward", category: "voter" };
+      const annex = { unit: "annex", category: "voter" };
+      assert.deepEqual(report["contests"], [
+        { id: "city", unknown: [], groups: [{ cells: [ward, annex], ballots: 2, totals: [1, 1] }] },
+        { id: "library", unknown: [], groups: [{ cells: [ward], ballots: 1, totals: [1, 0] }] },
+      ]);
+    } else {
+      assert.equal(report["counted"], 0);
+      assert.deepEqual(
+        report["contests"],
+        [1, 2, 3].map((index) => ({ id: "measure-" + index, unknown: [], groups: [] })),
+      );
+    }
   } finally {
     successor.close();
     await second.close();
   }
-  const completed = snapshot(binding);
+  const completed = snapshot(binding, false, directory);
   assert.deepEqual(
     completed.state.slots.map((slot) => slot.pair),
     winners,
@@ -407,8 +512,16 @@ try {
   assert.equal(completed.anchor.revision, active.anchor.revision + 4);
   assert(completed.state.ack && completed.state.ack !== "unknown" && completed.state.ack.compacted);
   console.log(
-    "PostgreSQL resumed all eight interrupted handoff steps and verified three rows with only the last signed by the successor.",
+    districts
+      ? "PostgreSQL carried all four admissions across a lost move reply and verified the replacement, district totals and both signed rows."
+      : "PostgreSQL resumed all eight interrupted handoff steps and verified three rows with only the last signed by the successor.",
   );
+}
+
+try {
+  await install(owner, writer, destination, other);
+  await exercise(false);
+  await exercise(true);
 } finally {
   await Promise.all([owner.end(), source.end(), target.end()]);
   rmSync(dir, { recursive: true, force: true });

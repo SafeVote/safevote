@@ -175,7 +175,9 @@ The test processes share an OS account and the same test key serves both canvass
 
 ### Hand off a frozen count
 
-Use this rehearsal to change the recorder login on the **original, reachable PostgreSQL primary** while voting stays frozen. Writer A has saved two of three contest rows and the local signer has confirmed both. The key holder has yet to grant the third signing slot. Writer B can finish the count without signing the first two rows again. This is a TypeScript test interface, unavailable in the organizer poll.
+Use this rehearsal to change the recorder login once on the **original, reachable PostgreSQL primary** while voting stays frozen. Writer B reuses every contest row that writer A saved and the signer confirmed. This is a TypeScript test interface, unavailable in the organizer poll.
+
+Check the [stopping point](spec/frozen-count-handoff.md#where-can-the-count-stop) before starting. At least one contest row must be confirmed and at least one must remain unsigned. The close ledger must still hold the rows separately at serial 16. An unconfirmed row, an outstanding signing grant or a pending ballot blocks the handoff. A single-contest election has no eligible stopping point.
 
 Run from the repository root as an ordinary user with the [PostgreSQL prerequisites](hosting.md#reproduce-without-a-cloud-account). The last command creates and removes a disposable cluster.
 
@@ -184,15 +186,16 @@ make poll-cli hosted-install
 node tests/test_frozen_count_custody.ts
 node tests/test_frozen_decision.ts
 node tests/test_frozen_evidence.ts
+node tests/test_frozen_transfer.ts
 ./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts
 ```
 
-The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) loses a reply after each of eight committed changes. It reopens the stores each time, rejects the old writer and verifies the finished tally for a three-contest election with no ballots.
+The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) stops after two of three contest rows in an election with no ballots. It loses a reply after each of eight committed changes, reopens the stores each time, rejects the old writer and verifies the finished tally. A second case stops after one of two contest rows in a district election. It loses the reply to the database move and checks that the replacement ballot supersedes the original.
 
 1. **Prepare before counting.** Provision a distinct successor login. Save the original [signer binding](#run-the-local-count-signer) and signer instance identity independently. Create an empty decision store once. Protect it and the latest signer checkpoint separately from the working stores.
 2. **Stop dispatch.** Close the recorder and signer endpoint. Keep both writers stopped and exclude competing transfers and other writable copies. Confirm the identity of the original primary. Preserve all original files, including the cleanly closed retained prefix.
 3. **Run the supervisor.** Call `await transferFrozenCount(scope, ports)` with the [original stores and trusted inputs](spec/frozen-count-handoff.md#what-establishes-authority). After a lost reply, reopen those stores and repeat with the same scope while the count is still stopped. The supervisor checks which changes committed.
-4. **Resume only after success.** Start a fresh signer endpoint for B at generation 1. Reopen the guarded recorder as B with the original binding. Repeat `prepareTally` with the original guardian mode. Once B advances the count, use normal [count recovery](#recovering-the-count) for subsequent interruptions.
+4. **Resume only after success.** Start a fresh signer endpoint for B at generation 1. Reopen the guarded recorder as B with the original binding. Repeat `prepareTally` with the original guardian mode. It rechecks the confirmed rows and requests signatures starting at the first missing contest. Once B advances the count, use normal [count recovery](#recovering-the-count) for subsequent interruptions.
 
 Keep the count paused if the primary is lost, a key operation is unresolved, the signer and checkpoint disagree or any required evidence is missing or inconsistent. Preserve the copies for investigation. Creating a new decision, signer or checkpoint could erase the only record of earlier work.
 

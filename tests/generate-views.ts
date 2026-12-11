@@ -97,7 +97,8 @@ if (
   )
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
-const twoContest = options.length === 1 && options[0] === "--two-contest";
+const handoffDistricts = options.length === 1 && options[0] === "--handoff-districts";
+const twoContest = handoffDistricts || (options.length === 1 && options[0] === "--two-contest");
 const populated = options[0] === "--populated-count";
 const manyCount = populated || options[0] === "--many-contest" ? Number(options[1]) : 0;
 if (populated) assert(options.length === 2 && (options[1] === "1" || options[1] === "8"));
@@ -130,7 +131,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -433,7 +434,7 @@ if (externalKeys) {
     extra.active.leaf,
     extra.active.credential,
   ]);
-  process.exit(0);
+  if (!handoffDistricts) process.exit(0);
 }
 
 // A complete roll and witnessed lock, then two readiness statements with
@@ -1662,6 +1663,23 @@ if (extra) {
   // middle registration is authenticated but has no ballot or change.
   const { quiet, active } = extra;
   const third = ballot(active.id, 1n, item(parts, 2), active.owner, active);
+  if (handoffDistricts) {
+    // Continue the 25 opening fields with signed intake requests. The
+    // recorder must actually admit each of them and obtain its own note.
+    await emitFields([
+      ...pairBytes(first),
+      item(parts, 0),
+      item(parts, 3),
+      change.body,
+      newKey,
+      ...pairBytes(third),
+      item(parts, 2),
+      ...pairBytes(second),
+      item(parts, 1),
+      item(parts, 4),
+    ]);
+    process.exit(0);
+  }
   const after = [...before, change.entry, third.entry, second.entry];
   fields = [
     ...common,

@@ -40,11 +40,11 @@ A crash after grant and before durable retention leaves an unresolved slot, incl
 
 ## When can another writer finish the count?
 
-The [supervised PostgreSQL handoff](frozen-count-handoff.md) covers a frozen election with exactly two of three count rows confirmed at ledger serial 16. Both writers stop. The supervisor verifies the complete request and both signed rows, including their order and signing slot identifiers. An extra slot, uncertain result or unconfirmed append blocks the move.
+The [supervised PostgreSQL handoff](frozen-count-handoff.md) requires a frozen election. Stop both writers and signer dispatch. At close ledger serial 16, the signer must have confirmed the first *k* rows of an *n*-contest request, with **1 ≤ k < n ≤ 256**. The supervisor verifies the complete request, all *k* signed rows in order, their signing slot identifiers and the signer’s acknowledgment of exactly those rows before compaction. An extra slot, uncertain result or unconfirmed append blocks the move.
 
 The [signer administrator](../../remote/format2/frozen-signer.ts) compares each change against the original instance, binding, checkpoint and exact prior state under lock. The [transfer decision](../../remote/format2/frozen-decision.ts) commits to one successor and the expected signer checkpoints immediately before and after promotion. A lost reply can be reconciled from either side. A fresh signer with the same public key cannot take the original signer’s place.
 
-Once the close ledger and primary name the successor, the supervisor promotes the fenced signer from generation 0 to 1. Reservation custody must still activate the successor before its new pipe can recover a result or request the third signature. The old pipe remains blocked. [Handoff test](../../deploy/postgres/test-frozen-handoff.ts) · [Decision and checkpoint tests](../../tests/test_frozen_decision.ts)
+Once the close ledger and primary name the successor, the supervisor promotes the fenced signer from generation 0 to 1. Reservation custody must still activate the successor before its new pipe can recover a result or request the next signature. The old pipe remains blocked. [Handoff test](../../deploy/postgres/test-frozen-handoff.ts) · [Decision and checkpoint tests](../../tests/test_frozen_decision.ts)
 
 ## What survives a restore?
 

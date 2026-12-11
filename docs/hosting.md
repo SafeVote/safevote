@@ -61,11 +61,13 @@ make poll-cli hosted-install
 
 ### Guarded count handoff
 
-Can a successor finish a count without signing the first two contests again? The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) covers one case. Voting is frozen, the [guarded recorder](recovery.md#guarded-restarts) and its signer have confirmed exactly two of three rows, and the close ledger still holds them separately at serial 16. No ballot reservation or signing grant may be outstanding. The primary has the five completed stages through guardian verification.
+A successor can finish a [guarded count](recovery.md#guarded-restarts) without signing completed contests again. Voting must be frozen. Stop after the signer confirms at least one contest row and before it grants the next signing request. At least one contest must remain unsigned. The [handoff limits](spec/frozen-count-handoff.md#where-can-the-count-stop) allow up to 256 contests.
 
-Stop both writers. The supervisor calls [`transferFrozenCount`](../remote/format2/frozen-transfer.ts) with the original stores and an owner connection to the [same primary](../deploy/postgres/transfer.ts). It checks the frozen history, any scheduled cutoff, the signed close and both count rows. It fences the old writer at the signer and reservation authority, records one decision, assigns the original close ledger and election rows to the successor, then advances the original signer to generation 1. Reservation custody activates the successor last. Voting stays closed.
+Stop both writers and signer dispatch. The supervisor calls [`transferFrozenCount`](../remote/format2/frozen-transfer.ts) with the original stores and an owner connection to the [same primary](../deploy/postgres/transfer.ts). It checks the frozen history, any scheduled cutoff, the signed close and every confirmed count row. An outstanding ballot reservation or signing grant blocks the move. It fences the old writer at the signer and reservation authority, records one decision, assigns the original close ledger and election rows to the successor, then advances the original signer to generation 1. Reservation custody activates the successor last. Voting stays closed.
 
-If a reply is lost, keep both writers stopped and repeat the same handoff with the same successor. The test drops a reply after each of eight commits. It checks that the signer refuses the former writer’s delayed request and verifies the final tally after the successor signs only the third row. Run it with the prerequisites above.
+If a reply is lost, keep both writers stopped and repeat the same handoff with the same successor. Resume counting at the first unsigned contest only after the supervisor confirms activation.
+
+The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) drops a reply after each of eight commits with two of three contest rows confirmed. It also moves a district election after one of two rows and checks that the final tally counts the replacement ballot. Run both cases with the prerequisites above.
 
 ```sh
 ./deploy/test-postgres.sh deploy/postgres/test-frozen-handoff.ts

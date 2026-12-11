@@ -32,7 +32,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
 | [count-signer-fence.qnt](count-signer-fence.qnt) | [Fencing an independent count signer](#fencing-an-independent-count-signer) through a crash or writer change | One fixed election and request, one signing slot and a trusted outside checkpoint. |
 | [count-prefix-ack.qnt](count-prefix-ack.qnt) | [Acknowledging a count prefix](#acknowledging-a-count-prefix) after a row append or final compaction | Two ordered rows and a separate durable observation of the recorder’s progress. |
-| [frozen-count-handoff.qnt](frozen-count-handoff.qnt) | A [handoff during a frozen count](#handoff-during-a-frozen-count) after two confirmed rows out of three | One reachable primary, one successor and a trusted signer checkpoint. |
+| [frozen-count-handoff.qnt](frozen-count-handoff.qnt) | A [handoff during a frozen count](#handoff-during-a-frozen-count) with a nonempty, incomplete prefix of signed rows | Up to four contests, one reachable primary, one successor and a trusted signer checkpoint. |
 | [primary-loss.qnt](primary-loss.qnt) | Proposed rules for resuming Format 2 voting on a different primary after database loss | The independent fence and complete recovery evidence are assumptions. No implementation or availability claim. |
 | [writer-transfer.qnt](writer-transfer.qnt) | A [Format 2 writer change](../deploy/postgres/transfer.ts) between two logins in one PostgreSQL database | Authentication, signatures and the database lock are abstract. Freeze, the close journal, database rollback and progress are outside the model. |
 | [freeze.qnt](freeze.qnt) | [RecordingStore.freeze](../remote/format2/store.ts), the reservation check in the write transaction and retries across freeze | One coordinator. The verified head is an exact prefix. Storage rollback and publication are outside the model. |
@@ -317,25 +317,30 @@ Run `node specs/check.ts count-prefix-ack` for eleven scenarios and seeded simul
 
 ### Handoff during a frozen count
 
-Suppose the recorder must change writers after two of three contests have signed rows. The ballot history is already frozen. The close ledger still holds the two individual rows at serial 16. What must the successor verify before it can ask for the last signature?
+Suppose three of four contests already have signed rows when the recorder needs a new writer. The first and last rows match the signer’s checkpoint. Could a backup have replaced the middle row? A successor checks the entire ordered prefix before requesting another signature.
+
+The model fixes the total `n` from the count request and the number of confirmed rows `k` from the independent signer checkpoint. The close ledger holds individual rows at serial 16. A handoff can start only when `0 < k < n`. With one to four contests, the model explores all six partial prefixes and the eight empty or complete cases. In one scenario the successor still has three contests to sign.
 
 The [handoff model](frozen-count-handoff.qnt) follows the [supervisor’s transfer](../remote/format2/frozen-transfer.ts) from writer A at generation 0 to writer B at generation 1. The signer first stops accepting work, drains outstanding work and acknowledges its fence. An unresolved grant blocks the handoff. The reservation authority then fences A. After independent authorization, the transfer rebinds the close ledger, moves the primary and advances the signer to B. Only then can B become active.
 
-A crash can interrupt any stage. On restart, the caller can supply the original evidence, a different signer, an old or unavailable checkpoint, a missing signer slot, a shorter prefix or a different first row with the same last row. Retrying a completed write still requires the matching evidence. An old writer can retain its pipe and try to use it after transfer.
+A crash can interrupt any stage. On restart, the caller can supply the original evidence, a different signer, an old or unavailable checkpoint, a missing signer slot, a prefix missing its last row or a different signature at any one position. Retrying a completed write still requires the matching evidence. An old writer can retain its pipe and try to use it after transfer.
 
 | Invariants | What the check requires |
 | --- | --- |
+| `partialOnly` | The signer starts draining for handoff only after the first confirmed row and before the last. |
 | `oneWriter` | Each permitted use agrees with the writer at the reservation authority, close ledger, primary and signer. |
 | `fenceBeforeMove` | Authorization requires both fences and no unresolved grant. Rebinding, moving and promoting require authorization. The ledger moves before the primary. |
 | `currentSigner` | Every accepted operation requires the expected signer and a current, available checkpoint. |
-| `exactPrefix` | Authorization, subsequent transfer steps and signer use require the retained slot and both exact rows in order. |
+| `exactPrefix` | Authorization, subsequent transfer steps and signer use require all retained slots and every exact row in order. |
 | `activationLast` | B’s reservation gate opens only after the ledger, primary and signer all name B. |
 
-Run `node specs/check.ts frozen-count-handoff` for eleven scenarios and seeded simulation. Run `node specs/check.ts verify frozen-count-handoff` for all three relations and both [counterexamples](#expected-violations).
+Run `node specs/check.ts frozen-count-handoff` for sixteen scenarios and a seeded simulation. Run `node specs/check.ts verify frozen-count-handoff` for all four relations and five [counterexamples](#expected-violations).
 
 The model assumes one reachable primary, an acknowledged freeze with no pending ballot, independent authorization and a current checkpoint that identifies the signer instance, revision and state digest. The signed history, clock, key, count request and stages through guardian verification are fixed. Symbols stand for exact row hashes. The model checks safety within this bound. It leaves eventual completion and recovery of a lost primary open.
 
-The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) exercises the same order on one reachable primary. It loses a reply after each of eight durable changes and reopens the stores on retry. B reuses both signed rows and requests only the third. The [evidence test](../tests/test_frozen_evidence.ts) also substitutes a different valid signature on the first statement while keeping the second row. The comparison refuses that combination. These tests run separately from the Quint scenarios. [Handoff procedure and trust assumptions](../docs/spec/frozen-count-handoff.md)
+The [signed evidence test](../tests/test_frozen_evidence.ts) checks all six partial prefixes for two, three and four contests. It also checks that substituting a different valid first signature breaks agreement with the signer.
+
+The [PostgreSQL rehearsal](../deploy/postgres/test-frozen-handoff.ts) exercises two transfers on one reachable primary. With no ballots and two of three rows signed, it loses each of the eight commit replies in turn. B reuses both rows and requests only the third. With district ballots and one of two rows signed, it loses the primary move reply, compares the saved histories and four admission slots byte for byte, and checks the replacement ballot and district totals. These tests run separately from Quint. See the [handoff procedure and trust assumptions](../docs/spec/frozen-count-handoff.md).
 
 ### Format 2 primary loss
 
@@ -421,7 +426,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 22 files define 170 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 22 files define 175 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -445,7 +450,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `guardedTally` | `step` | 1000 | 40 | 7 |
 | `countSignerFence` | `step` | 1000 | 40 | 5 |
 | `countPrefixAck` | `step` | 1000 | 40 | 5 |
-| `frozenCountHandoff` | `step` | 1000 | 40 | 5 |
+| `frozenCountHandoff` | `step` | 1000 | 40 | 6 |
 | `primaryLoss` | `step` | 1000 | 20 | 6 |
 | `writerTransfer` | `step` | 1000 | 40 | 6 |
 | `freeze` | `stepFreeze` | 1000 | 40 | 11 |
@@ -511,9 +516,10 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `countPrefixAck` | `stepLast` | 108 | All except `ackHashes` |
 | `countPrefixAck` | `stepNoPhase` | 107 | All except `ackPhase` |
 | `countPrefixAck` | `stepEarlyAck` | 108 | All except `ackHashes` and `ackPhase` |
-| `frozenCountHandoff` | `step` | 259 | All 5 |
-| `frozenCountHandoff` | `stepEarly` | 282 | All except `activationLast` |
-| `frozenCountHandoff` | `stepHeadOnly` | 283 | All except `exactPrefix` |
+| `frozenCountHandoff` | `step` | 1,908 | All 6 |
+| `frozenCountHandoff` | `stepEarly` | 2,058 | All except `activationLast` |
+| `frozenCountHandoff` | `stepHeadOnly` | 2,114 | All except `exactPrefix` |
+| `frozenCountHandoff` | `stepAnyCount` | 3,326 | All except `partialOnly` |
 | `primaryLoss` | `step` | 44 | All 6 |
 | `primaryLoss` | `stepPrefixOnly` | 48 | `fencedFirst`, `markerRespected` |
 | `writerTransfer` | `step` | 515 | All 6 |
@@ -574,7 +580,8 @@ These are searched for, and the check fails if one is not found.
 | Compare the compaction phase | `stepNoPhase` of countPrefixAck | `lostCompaction` acknowledges two loose rows after the checkpoint already observed their compacted batch. |
 | Observe before acknowledging | `stepEarlyAck` of countPrefixAck | `prematureAppend` acknowledges the first row before observation. `prematureCompaction` acknowledges a complete batch while the checkpoint still holds the loose rows. |
 | Activate the successor last | `stepEarly` of frozenCountHandoff | `earlyActivation` opens B’s reservation gate while the signer is still fenced. Subsequent use still requires the new signer generation. |
-| Compare the signed count rows at transfer | `stepHeadOnly` of frozenCountHandoff | `forkTransferred` permits a move with a different first row despite an unchanged frozen head, serial and second row. |
+| Compare the signed count rows at transfer | `stepHeadOnly` of frozenCountHandoff | `forkTransferred` changes the first of two rows. `middleTransferred` changes only the middle of three rows. Both moves preserve the frozen head and ledger serial. |
+| Require a partial count | `stepAnyCount` of frozenCountHandoff | `emptyApproved` authorizes a handoff before the first confirmed row. `completeApproved` authorizes one after the last row, before compaction. |
 | An independent source confirms the latest head, freeze and reservation after primary loss | `stepPrefixOnly` of primaryLoss | `rivalAfterLoss` requests a different ballot, `staleAfterLoss` resumes behind a witnessed commit and `reopenedAfterLoss` resumes at the same head after losing a freeze decision. |
 | At most one faulty witness | `witnessTwoFaulty` | `twoClosesCertified` |
 | An honest witness keeps its files | `stepRollback` of witness | `twoClosesCertified`, `forkedPrefixesCertified`, `reopenedAfterClose` |
@@ -608,7 +615,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 63 exhaustive checks and 52 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 64 exhaustive checks and 55 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 To run individual checks from `specs/`, use
 

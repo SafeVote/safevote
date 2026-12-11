@@ -20,10 +20,13 @@ const mismatch = { message: "custody-mismatch" };
 const dir = mkdtempSync(join(tmpdir(), "sv-frozen-count-custody-"));
 const reservation = join(dir, "reservation");
 const journal = join(dir, "journal");
+// Exercise the slot limit with small framed storage fixtures. Signature and
+// statement checks run separately against real elections in test_frozen_evidence.
+const statements = Array.from({ length: 256 }, (_, index) => index + 1);
 const request = Buffer.concat([
   frame(Buffer.of(1)),
   frame(Buffer.from("counts")),
-  frame(Buffer.concat([1, 2, 3].map((n) => frame(Buffer.of(n))))),
+  frame(Buffer.concat(statements.map((n) => frame(Buffer.of(n))))),
 ]);
 const pair = (n: number) => Buffer.concat([frame(Buffer.of(n)), frame(Buffer.of(2 * n))]);
 const append = (index: number) =>
@@ -78,7 +81,11 @@ try {
     const old = admin.snapshot(scope);
     state = ledger.change(state, append(1));
     assert.throws(() => admin.change(old, "fence", interrupt, scope), mismatch);
+    for (let index = 2; index < statements.length - 1; index++)
+      state = ledger.change(state, append(index));
     const original = admin.snapshot(scope);
+    assert.equal(original.ledger.serial, old.ledger.serial);
+    assert.deepEqual(original.ledger.countPrefix, statements.slice(0, -1).map(pair));
     assert.deepEqual(original, { custody: authority.snapshot(), ledger: state });
     for (const field of ["id", "reservationId", "historyDigest"]) {
       const other = { ...binding, [field]: "00".repeat(32) };
@@ -139,6 +146,11 @@ try {
           decision.close();
         }
       }
+      const reordered = open().snapshot(scope);
+      // Leave the final row and length unchanged. The entire order matters.
+      const prefix = reordered.ledger.countPrefix;
+      prefix.splice(0, 2, pair(2), pair(1));
+      assert.throws(() => admin.change(reordered, action, interrupt, scope), mismatch);
       const changed = open().snapshot(scope);
       changed.ledger.countPrefix[0]?.fill(99, 4, 5);
       assert.throws(() => admin.change(changed, action, interrupt, scope), mismatch);
@@ -202,8 +214,18 @@ try {
       const fresh = openSqliteCloseCustody(journal, pins, next);
       try {
         assert.equal(fresh.id, binding.id);
-        const finished = fresh.change(fresh.snapshot(), append(2));
-        assert.deepEqual(finished.countPrefix, [pair(1), pair(2), pair(3)]);
+        const finished = fresh.change(fresh.snapshot(), append(statements.length - 1));
+        assert.equal(finished.serial, 16);
+        assert.deepEqual(finished.countPrefix, statements.map(pair));
+        assert.throws(() => admin.snapshot(scope), mismatch);
+        const compacted = fresh.change(finished, {
+          kind: "retain",
+          stage: "counts",
+          request,
+          response: Buffer.concat(finished.countPrefix),
+        });
+        assert.equal(compacted.serial, 17);
+        assert.deepEqual(compacted.countPrefix, []);
         assert.throws(() => admin.snapshot(scope), mismatch);
         assert.throws(() => ledger.snapshot(), mismatch);
       } finally {

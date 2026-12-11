@@ -1,5 +1,5 @@
-// A three-person roll with no votes. Both contests still require a signed
-// count row. Generate a fresh ceremony without exporting any private keys.
+// Generate a fresh ceremony without exporting any private keys. The default
+// three-person roll has no votes. The handoff case adds signed requests.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import type { AuthoritySigner } from "../remote/format2/authorities.ts";
@@ -18,31 +18,43 @@ import { freshCheckpoints } from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
 
-interface EmptyElection {
+interface TestElection {
+  submissions?: {
+    original: Buffer;
+    amendment: Buffer;
+    credential: Buffer;
+    east: Buffer;
+    replacement: Buffer;
+  };
   pins: Pins;
   history: Buffer;
   operators: Operators;
   guardians: Guardians;
 }
 
-export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<EmptyElection> {
-  return emptyContestFixture(undefined, canvassKey);
+export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<TestElection> {
+  return contestFixture(undefined, canvassKey);
 }
 
-export async function emptyContestFixture(
-  count?: number,
+export async function contestFixture(
+  count: number | "districts" | undefined,
   canvassKey?: AuthoritySigner,
-): Promise<EmptyElection> {
-  if (count !== undefined)
+): Promise<TestElection> {
+  if (typeof count === "number")
     assert(
       Number.isInteger(count) && count >= 1 && count <= 256,
       "expected 1 through 256 contests",
     );
   const ids =
-    count === undefined
+    typeof count !== "number"
       ? ["city", "library"]
       : Array.from({ length: count }, (_, i) => `measure-${i + 1}`);
-  const args = count === undefined ? ["--two-contest"] : ["--many-contest", String(count)];
+  const districts = count === "districts";
+  const args = districts
+    ? ["--handoff-districts"]
+    : count === undefined
+      ? ["--two-contest"]
+      : ["--many-contest", String(count)];
   const log = freshCheckpoints("log.example/lock", "witness.example/review");
   const voting = createTestSigner("record");
   const canvass = canvassKey ?? createTestSigner("record");
@@ -52,7 +64,7 @@ export async function emptyContestFixture(
       encoding: "utf8",
     }),
   );
-  assert.equal(fields.length, 25);
+  assert.equal(fields.length, districts ? 38 : 25);
   const get = (i: number) => item(fields, i);
   const pins = { definition: get(0).toString("hex"), election: get(1).toString("hex") };
   const history = frameAdmissions({
@@ -94,7 +106,28 @@ export async function emptyContestFixture(
       };
     };
   }
+  function submission(start: number, credential: Buffer, parts: number) {
+    return Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(get(start)),
+      frame(get(start + 1)),
+      frame(credential),
+      Buffer.from([0, 0, 0, parts]),
+      ...Array.from({ length: parts }, (_, i) => frame(get(start + 2 + i))),
+    ]);
+  }
   return {
+    ...(districts
+      ? {
+          submissions: {
+            original: submission(25, get(20), 2),
+            amendment: get(29),
+            credential: get(30),
+            east: submission(31, get(24), 1),
+            replacement: submission(34, get(30), 2),
+          },
+        }
+      : {}),
     pins,
     history,
     operators: {

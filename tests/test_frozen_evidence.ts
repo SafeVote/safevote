@@ -29,15 +29,8 @@ import { openRecordingStore } from "../remote/format2/store.ts";
 import { openTestCountKey } from "../remote/format2/test-count-key.ts";
 import { prepareSignerRecorder, writer } from "./count-signer-recorder.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "sv-frozen-evidence-"));
-const path = (name: string) => join(dir, name);
-const resources = new Set<{ close(): void }>();
-function keep<T extends { close(): void }>(resource: T) {
-  resources.add(resource);
-  return resource;
-}
-function readRows() {
-  const db = new DatabaseSync(path("primary"), { readOnly: true });
+function readRows(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
     const rows = emptyClosePrimary();
     const read = db.prepare("SELECT request,response FROM journal WHERE stage=?");
@@ -55,148 +48,238 @@ function readRows() {
   }
 }
 
-try {
-  const { session, pins, keyDigest } = await prepareSignerRecorder(
-    dir,
-    (scope, initial, binding) =>
-      openRecordingStore(path("primary"), scope, initial, undefined, binding),
-    "external",
-    3,
-  );
-  const recorder = keep(await session(true));
-  const { binding, ledger } = recorder;
-  const authority = keep(openSqliteCustody(path("authority"), pins));
-  const pin = authority.closeBinding();
-  assert(pin?.acknowledged);
-  function provision(name: string) {
-    const checkpoint = keep(openCountSignerCheckpoint(path(name + "-checkpoint"), true));
-    const store = keep(openCountSignerStore(path(name), checkpoint, binding, writer));
-    const anchor = checkpoint.snapshot();
-    assert(anchor);
-    const key = openTestCountKey(path("count-key"));
-    const signer = makeTestCountSigner(store, key, authorizeCount(authority, ledger));
-    return {
-      identity: anchor.identity,
-      admin: frozenSigner(store, anchor.identity),
-      sign: signer.writer(writer, 0),
-      observe: signer.observer(writer, 0),
+async function rehearsal(contests: number, stopAfter: number) {
+  const dir = mkdtempSync(join(tmpdir(), "sv-frozen-evidence-"));
+  const path = (name: string) => join(dir, name);
+  const resources = new Set<{ close(): void }>();
+  function keep<T extends { close(): void }>(resource: T) {
+    resources.add(resource);
+    return resource;
+  }
+  try {
+    const { session, pins, keyDigest } = await prepareSignerRecorder(
+      dir,
+      (scope, initial, binding) =>
+        openRecordingStore(path("primary"), scope, initial, undefined, binding),
+      "external",
+      contests,
+    );
+    const recorder = keep(await session(true));
+    const { binding, ledger } = recorder;
+    const authority = keep(openSqliteCustody(path("authority"), pins));
+    const pin = authority.closeBinding();
+    assert(pin?.acknowledged);
+    function provision(name: string) {
+      const checkpoint = keep(openCountSignerCheckpoint(path(name + "-checkpoint"), true));
+      const store = keep(openCountSignerStore(path(name), checkpoint, binding, writer));
+      const anchor = checkpoint.snapshot();
+      assert(anchor);
+      const key = openTestCountKey(path("count-key"));
+      const signer = makeTestCountSigner(store, key, authorizeCount(authority, ledger));
+      return {
+        identity: anchor.identity,
+        admin: frozenSigner(store, anchor.identity),
+        sign: signer.writer(writer, 0),
+        observe: signer.observer(writer, 0),
+      };
+    }
+    const original = provision("signer");
+    // An independent signer instance with the same key can retain a different
+    // genuine signature over the same first statement.
+    const rival = provision("rival");
+    let alternate: Buffer | undefined;
+    // The row has already been retained at the key and appended by the recorder.
+    // Save the real checkpoints on either side of the signer's observation.
+    const samples: {
+      ledger: FrozenEvidence["ledger"];
+      before: FrozenEvidence["signer"];
+      signer: FrozenEvidence["signer"];
+    }[] = [];
+    await assert.rejects(
+      recorder.tally({
+        keyDigest,
+        async observe(observation) {
+          assert.equal(observation.compacted, false);
+          assert.equal(observation.pairs.length, samples.length);
+          const before = original.admin.snapshot();
+          await original.observe(observation);
+          samples.push({ ledger: ledger.snapshot(), before, signer: original.admin.snapshot() });
+          if (observation.pairs.length === stopAfter) throw Error("paused");
+        },
+        async sign(command) {
+          assert(command.index < stopAfter);
+          if (command.index === 0) {
+            const row = await rival.sign(command);
+            alternate = Buffer.concat([frame(row.entry), frame(row.body)]);
+          }
+          return original.sign(command);
+        },
+      }),
+      { message: "paused" },
+    );
+    for (const item of [recorder, authority]) {
+      item.close();
+      resources.delete(item);
+    }
+
+    const destination = "sv_next";
+    const primaryIdentity = "ab".repeat(32);
+    const scope = {
+      binding,
+      source: writer,
+      destination,
+      primaryIdentity,
+      signerIdentity: original.identity,
     };
-  }
-  const original = provision("signer");
-  // An independent signer instance with the same key can retain a different
-  // genuine signature over the same first statement.
-  const rival = provision("rival");
-  let alternate: Buffer | undefined;
-  await assert.rejects(
-    recorder.tally({
-      keyDigest,
-      observe: original.observe,
-      async sign(command) {
-        if (command.index === 2) throw Error("paused");
-        if (command.index === 0) {
-          const row = await rival.sign(command);
-          alternate = Buffer.concat([frame(row.entry), frame(row.body)]);
-        }
-        return original.sign(command);
-      },
-    }),
-    { message: "paused" },
-  );
-  for (const item of [recorder, authority]) {
-    item.close();
-    resources.delete(item);
-  }
-
-  const destination = "sv_next";
-  const primaryIdentity = "ab".repeat(32);
-  const scope = {
-    binding,
-    source: writer,
-    destination,
-    primaryIdentity,
-    signerIdentity: original.identity,
-  };
-  const admin = frozenCountCustody(
-    path("authority"),
-    path("ledger"),
-    pin.binding,
-    writer,
-    destination,
-  );
-  const retained = await readRetainedSnapshot(path("prefix"), pins);
-  let primary = {
-    ...pin.binding,
-    source: writer,
-    destination,
-    identity: primaryIdentity,
-    digest: "cd".repeat(32),
-    writer,
-    slots: 0,
-    history: Buffer.from(retained.history),
-    high: null,
-    rows: readRows(),
-  };
-  const start = { ...admin.snapshot(scope), signer: original.admin.snapshot(), primary, retained };
-  const digest = await verifyFrozenEvidence(scope, start);
-  const mismatch = { message: "custody-mismatch" };
-  const refuse = (patch: Partial<FrozenEvidence>, message = "custody-mismatch") =>
-    assert.throws(() => frozenEvidenceDigest(scope, { ...start, ...patch }), { message });
-  refuse({ retained: { ...retained, high: 1 } });
-  // Agreement on a spurious clock still contradicts this signed manual election.
-  await assert.rejects(
-    verifyFrozenEvidence(scope, {
-      ...start,
-      retained: { ...retained, high: 1 },
-      primary: { ...primary, high: 1 },
-    }),
-    mismatch,
-  );
-  refuse({ primary: { ...primary, identity: "00".repeat(32) } });
-  refuse({ primary: { ...primary, slots: 1 } });
-  refuse({ primary: { ...primary, source: "sv_wrong" } });
-  refuse({ primary: { ...primary, destination: "sv_wrong" } });
-  refuse({ primary: { ...primary, rows: { ...primary.rows, guardians: null } } });
-  refuse({ primary: { ...primary, writer: destination } });
-  refuse({ custody: { ...start.custody, fenced: true } });
-  refuse({ signer: rival.admin.snapshot() });
-  const { anchor } = start.signer;
-  refuse(
-    { signer: { ...start.signer, anchor: { ...anchor, revision: anchor.revision - 1 } } },
-    "count-signer-mismatch",
-  );
-  const [first, last] = start.ledger.countPrefix;
-  assert(first && last && alternate && !first.equals(alternate));
-  refuse({ ledger: { ...start.ledger, countPrefix: [alternate, last] } }, "count-signer-mismatch");
-  assert.notEqual(
-    frozenEvidenceDigest(scope, { ...start, primary: { ...primary, digest: "ef".repeat(32) } }),
-    digest,
-  );
-
-  const check = (phase: FrozenPhase) => {
-    const input = {
+    const admin = frozenCountCustody(
+      path("authority"),
+      path("ledger"),
+      pin.binding,
+      writer,
+      destination,
+    );
+    const retained = await readRetainedSnapshot(path("prefix"), pins);
+    let primary = {
+      ...pin.binding,
+      source: writer,
+      destination,
+      identity: primaryIdentity,
+      digest: "cd".repeat(32),
+      writer,
+      slots: 0,
+      history: Buffer.from(retained.history),
+      high: null,
+      rows: readRows(path("primary")),
+    };
+    const mismatch = { message: "custody-mismatch" };
+    const wrongProgress = { message: "count-signer-mismatch" };
+    const custody = openSqliteCustody(path("authority"), pins);
+    const reservation = custody.snapshot();
+    custody.close();
+    assert.equal(samples.length, stopAfter + 1);
+    const approvals = new Set<string>();
+    for (const [k, sample] of samples.entries()) {
+      const input = {
+        custody: reservation,
+        primary,
+        retained,
+        ledger: sample.ledger,
+        signer: sample.signer,
+      };
+      assert.equal(input.ledger.serial, 16);
+      assert.equal(input.ledger.countPrefix.length, k);
+      assert.equal(input.signer.state.slots.length, k);
+      if (k === 0 || k === contests) {
+        // Even perfect agreement between all copies cannot authorize either endpoint.
+        assert.throws(() => frozenEvidenceDigest(scope, input), mismatch);
+        continue;
+      }
+      assert.equal(frozenPhase(scope, input), "active");
+      const approvedDigest = await verifyFrozenEvidence(scope, input);
+      assert.equal(frozenEvidenceDigest(scope, input), approvedDigest);
+      assert(!approvals.has(approvedDigest));
+      approvals.add(approvedDigest);
+      assert.throws(
+        () => frozenEvidenceDigest(scope, { ...input, signer: sample.before }),
+        wrongProgress,
+      );
+      const prior = samples[k - 1];
+      assert(prior);
+      assert.throws(
+        () => frozenEvidenceDigest(scope, { ...input, signer: prior.signer }),
+        wrongProgress,
+      );
+      if (k > 1)
+        assert.throws(
+          () => frozenEvidenceDigest(scope, { ...input, ledger: prior.ledger }),
+          wrongProgress,
+        );
+    }
+    assert.equal(approvals.size, Math.min(stopAfter, contests - 1));
+    if (stopAfter === contests) {
+      assert.throws(() => admin.snapshot(scope), mismatch);
+      return;
+    }
+    const start = {
       ...admin.snapshot(scope),
+      signer: original.admin.snapshot(),
       primary,
       retained,
-      signer: original.admin.snapshot(),
     };
-    assert.equal(frozenPhase(scope, input), phase);
-    assert.equal(frozenEvidenceDigest(scope, input), digest);
-    return input;
-  };
-  const approved = () => assert.equal(frozenEvidenceDigest(scope, start), digest);
-  original.admin.fence(check("active").signer);
-  original.admin.acknowledgeFence(check("draining").signer);
-  admin.change(check("fenced"), "fence", approved, scope);
-  admin.change(check("paused"), "rebind", approved, scope);
-  check("rebound");
-  primary = { ...primary, writer: destination };
-  original.admin.promote(check("moved").signer, destination, approved);
-  admin.change(check("promoted"), "activate", approved, scope);
-  assert.equal(await verifyFrozenEvidence(scope, check("activated")), digest);
-  console.log(
-    "All eight frozen handoff phases preserved the exact signed two-row prefix and approval.",
-  );
-} finally {
-  for (const item of [...resources].toReversed()) item.close();
-  rmSync(dir, { recursive: true, force: true });
+    const digest = frozenEvidenceDigest(scope, start);
+    assert(approvals.has(digest));
+    const refuse = (patch: Partial<FrozenEvidence>, message = "custody-mismatch") =>
+      assert.throws(() => frozenEvidenceDigest(scope, { ...start, ...patch }), { message });
+    refuse({ retained: { ...retained, high: 1 } });
+    // Agreement on a spurious clock still contradicts this signed manual election.
+    await assert.rejects(
+      verifyFrozenEvidence(scope, {
+        ...start,
+        retained: { ...retained, high: 1 },
+        primary: { ...primary, high: 1 },
+      }),
+      mismatch,
+    );
+    refuse({ primary: { ...primary, identity: "00".repeat(32) } });
+    refuse({ primary: { ...primary, slots: 1 } });
+    refuse({ primary: { ...primary, source: "sv_wrong" } });
+    refuse({ primary: { ...primary, destination: "sv_wrong" } });
+    refuse({ primary: { ...primary, rows: { ...primary.rows, guardians: null } } });
+    refuse({ primary: { ...primary, writer: destination } });
+    refuse({ custody: { ...start.custody, fenced: true } });
+    refuse({ signer: rival.admin.snapshot() });
+    const { anchor } = start.signer;
+    refuse(
+      { signer: { ...start.signer, anchor: { ...anchor, revision: anchor.revision - 1 } } },
+      "count-signer-mismatch",
+    );
+    const { countPrefix } = start.ledger;
+    const [first] = countPrefix;
+    assert(first && alternate && !first.equals(alternate));
+    refuse({ ledger: { ...start.ledger, serial: 17 } }, "invalid-custody");
+    refuse(
+      { ledger: { ...start.ledger, countPrefix: countPrefix.with(0, alternate) } },
+      "count-signer-mismatch",
+    );
+    if (countPrefix.length > 1)
+      refuse(
+        { ledger: { ...start.ledger, countPrefix: countPrefix.toReversed() } },
+        "count-signer-mismatch",
+      );
+    assert.notEqual(
+      frozenEvidenceDigest(scope, { ...start, primary: { ...primary, digest: "ef".repeat(32) } }),
+      digest,
+    );
+
+    const check = (phase: FrozenPhase) => {
+      const input = {
+        ...admin.snapshot(scope),
+        primary,
+        retained,
+        signer: original.admin.snapshot(),
+      };
+      assert.equal(frozenPhase(scope, input), phase);
+      assert.equal(frozenEvidenceDigest(scope, input), digest);
+      return input;
+    };
+    const approved = () => assert.equal(frozenEvidenceDigest(scope, start), digest);
+    original.admin.fence(check("active").signer);
+    original.admin.acknowledgeFence(check("draining").signer);
+    admin.change(check("fenced"), "fence", approved, scope);
+    admin.change(check("paused"), "rebind", approved, scope);
+    check("rebound");
+    primary = { ...primary, writer: destination };
+    original.admin.promote(check("moved").signer, destination, approved);
+    admin.change(check("promoted"), "activate", approved, scope);
+    assert.equal(await verifyFrozenEvidence(scope, check("activated")), digest);
+    assert.deepEqual(check("activated").ledger.countPrefix, countPrefix);
+  } finally {
+    for (const item of [...resources].toReversed()) item.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
+
+await rehearsal(2, 1);
+await rehearsal(3, 2);
+await rehearsal(4, 4);
+console.log("Frozen handoff verified every partial prefix of two, three and four signed counts.");

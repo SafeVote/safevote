@@ -80,6 +80,7 @@ const exchangeSafety = [
   "lockAfterChecks",
 ];
 const frozenHandoffSafety = [
+  "partialOnly",
   "oneWriter",
   "fenceBeforeMove",
   "currentSigner",
@@ -171,7 +172,14 @@ const relations: Relation[] = [
     file: "frozen-count-handoff",
     step: "stepHeadOnly",
     holds: without(frozenHandoffSafety, "exactPrefix"),
-    reaches: ["forkTransferred"],
+    reaches: ["forkTransferred", "middleTransferred"],
+    enumerate: ["frozenCountHandoff"],
+  },
+  {
+    file: "frozen-count-handoff",
+    step: "stepAnyCount",
+    holds: without(frozenHandoffSafety, "partialOnly"),
+    reaches: ["emptyApproved", "completeApproved"],
     enumerate: ["frozenCountHandoff"],
   },
   {

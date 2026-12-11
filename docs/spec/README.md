@@ -23,7 +23,7 @@ The tools use [one record format](../open-work.md#one-record-format).
 | [Lock and recording](../assurance.md#signed-lock-and-recording) | Both record signatures, an independent election code, revision history and the exact ballot entry in a later witnessed view. The [integrated reader](../assurance.md#signed-ceremony-replay) derives the roster and keys from a pinned definition and the ordered signed ceremony. Private share transport remains open. |
 | [Integer sum path](../assurance.md#signed-integer-tallies) | Reconstructs the encrypted products and checks the partition, signed count rows, guardian share proofs and totals against an extended witnessed log. The [local evidence packet](tally-wire.md) covers the unamended integer profile. |
 | [Local count signer](#local-count-signer) | Guarded SQLite and PostgreSQL recorders can ask a separate test process to sign each contest row. It retains the verified signature for retry and confirms each append and the final compaction against the close ledger. |
-| [Frozen count handoff](frozen-count-handoff.md) | A supervisor can change writers once on one reachable PostgreSQL primary after the signer confirms two of three contest rows. Voting stays frozen. |
+| [Frozen count handoff](frozen-count-handoff.md) | A supervisor can change writers once on one reachable PostgreSQL primary after at least one contest row is confirmed and while at least one remains unsigned. Voting stays frozen. |
 | [Browser checks](../../wasm/README.md#use-the-experimental-format-2-verifier) | A separate Lean/Wasm module verifies binary encodings, inclusion and consistency proofs, signed checkpoints and recorded-entry receipts under pinned authority keys. [Recorded-ballot replay](../../wasm/README.md#recorded-ballot-evidence) and the [integer recount](../../wasm/README.md#recount-a-signed-integer-election) derive those keys from the pinned definition. |
 
 The [bounded admission audit](../assurance.md#whole-roll-admission-audit) covers every handle and feeds the closed election checker. The bounded sum recount does not cover the open tally path, encrypted write-ins or exports.
@@ -408,12 +408,11 @@ covers the close ledger. The recorder checks the primary database.
 
 A [supervised handoff](frozen-count-handoff.md) can move a stopped
 guarded count between two logins on the same PostgreSQL primary. The
-handoff starts after the signer confirms the first two rows of a
-three-contest count and before it grants the third signing request.
-The supervisor checks the exact rows, obtains
-an independent transfer decision and activates the successor only after
-the primary, close ledger and signer agree. The successor reuses both
-rows and requests the last signature.
+signer must have confirmed the first *k* of *n* contest rows, with
+**1 ≤ k < n ≤ 256**, and issued no further grant. The supervisor checks
+every signed row, obtains an independent transfer decision and activates
+the successor only after the primary, close ledger and signer agree.
+The successor reuses those rows and finishes the remaining contests.
 
 The rehearsal shares an operating-system account. It relies on the
 supervisor to exclude other writable copies and protect the original

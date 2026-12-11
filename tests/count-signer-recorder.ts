@@ -30,7 +30,7 @@ import { openSqliteCustody } from "../remote/format2/sqlite-custody.ts";
 import { startTestCountSignerEndpoint } from "../remote/format2/test-count-endpoint.ts";
 import { openTestCountKey, provisionTestCountKey } from "../remote/format2/test-count-key.ts";
 import { recoverCounts, type CountsBackend } from "./count-signer-ack.ts";
-import { emptyContestFixture } from "./two-contest-fixture.ts";
+import { contestFixture } from "./two-contest-fixture.ts";
 
 export const writer = "sv_keyside";
 export type Primary = (
@@ -44,6 +44,7 @@ function unreachable(): never {
 }
 
 export interface Session {
+  ballots: readonly { position: number; tracker: string; revision: number }[];
   binding: CountSignerBinding;
   ledger: SQLiteCloseCustody;
   tally(client: CountSignerClient, live?: SQLiteCloseCustody): Promise<Outcome>;
@@ -59,21 +60,21 @@ export async function prepareSignerRecorder(
   dir: string,
   primary: Primary,
   mode: Mode,
-  contests?: number,
+  contests?: number | "districts",
 ): Promise<RecorderFixture> {
   const path = join(dir, "count-key");
   const publicKey = provisionTestCountKey(path);
   const keyDigest = createHash("sha256").update(publicKey).digest("hex");
-  const { pins, history, operators, guardians } = await emptyContestFixture(
+  const { pins, history, operators, guardians, submissions } = await contestFixture(
     contests,
     openTestCountKey(path, "close-row"),
   );
-  const head = await verifyHead(pins, history);
+  const opening = await verifyHead(pins, history);
   async function session(create = false, activeWriter = writer) {
     const authority = openSqliteCustody(
       join(dir, "authority"),
       pins,
-      create ? { writer, head } : undefined,
+      create ? { writer, head: opening } : undefined,
     );
     const prefix = await openPrefix(join(dir, "prefix"), pins, create ? history : undefined);
     const db = await primary(pins, create ? history : undefined, {
@@ -82,6 +83,29 @@ export async function prepareSignerRecorder(
     });
     const store = withRetention(db, pins, prefix);
     assert(store.bindClose && store.prepareTally);
+    const ballots: Session["ballots"][number][] = [];
+    if (create && submissions) {
+      assert.equal(mode, "rehearsal");
+      const witness = async (message: Buffer) => operators.witness(message);
+      async function cast(packet: Buffer) {
+        const { position, revision, tracker } = await store.record(
+          authority.snapshot().head,
+          packet,
+          witness,
+        );
+        ballots.push({ position, revision, tracker });
+      }
+      await cast(submissions.original);
+      await store.reissue(
+        authority.snapshot().head,
+        submissions.amendment,
+        submissions.credential,
+        witness,
+      );
+      await cast(submissions.east);
+      await cast(submissions.replacement);
+    }
+    const head = authority.snapshot().head;
     if (create) await store.freeze(head);
     const ledger = openSqliteCloseCustody(join(dir, "ledger"), pins, authority, create);
     if (create) await store.bindClose(head, ledger);
@@ -89,6 +113,7 @@ export async function prepareSignerRecorder(
     const bound = authority.closeBinding();
     assert(bound?.acknowledged);
     return {
+      ballots,
       binding: {
         pins,
         head,

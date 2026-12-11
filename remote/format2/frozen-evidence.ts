@@ -8,6 +8,7 @@ import {
   closeStages,
   copyClose,
   copyClosePrimary,
+  partialCounts,
   type ClosePrimary,
   type CloseState,
 } from "./close-custody.ts";
@@ -176,9 +177,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
 
   const rows = copyClosePrimary(primary.rows);
   const counts = ledger.counts;
-  match(
-    ledger.serial === 16 && counts && counts.response === null && ledger.countPrefix.length === 2,
-  );
+  match(counts && partialCounts(ledger));
   const stages = closeStages.map((stage) => {
     const slot = ledger[stage];
     const row = rows[stage];
@@ -196,7 +195,9 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
     return [stage, hash(slot.request), hash(slot.response)];
   });
 
-  match(signerProgress(signer, counts.request, ledger.countPrefix) === 3);
+  // The signer must confirm exactly the saved rows. Its request binds all
+  // statements, including the ones the successor will still need to sign.
+  const total = signerProgress(signer, counts.request, ledger.countPrefix);
   const { before, after } = promotionAnchors(signer, source, destination);
   // The approved bytes remain fixed while role markers and checkpoint
   // revisions advance. Normalize only the precisely checked transitions.
@@ -231,7 +232,7 @@ function inspect(scope: FrozenScope, input: FrozenEvidence) {
       ]),
     )
     .digest("hex");
-  return { digest, binding, ledger, high, history };
+  return { digest, binding, ledger, high, history, total };
 }
 
 /** Recheck fresh copies against the exact digest already verified in Lean. */
@@ -245,7 +246,7 @@ export async function verifyFrozenEvidence(
   scope: FrozenScope,
   input: FrozenEvidence,
 ): Promise<string> {
-  const { digest, binding, ledger, high, history } = inspect(scope, input);
+  const { digest, binding, ledger, high, history, total } = inspect(scope, input);
   const saved = Buffer.from(history);
   const head = await verifiedWindowHead(binding.pins, saved);
   match(
@@ -253,12 +254,15 @@ export async function verifyFrozenEvidence(
       (head.window === null ? high === null : high !== null && high >= head.window.closes),
   );
   const { closed, statements } = await checkAuthorityEvidence(binding, ledger, saved);
-  match(statements.length === 3);
+  match(statements.length === total);
   const checked = await checkCountPrefix(
     binding.pins,
     closed,
     ledger.countPrefix.map(unpackCountPair),
   );
-  match(checked.equals(Buffer.concat(statements.slice(0, 2).map((statement) => frame(statement)))));
+  const expected = statements
+    .slice(0, ledger.countPrefix.length)
+    .map((statement) => frame(statement));
+  match(checked.equals(Buffer.concat(expected)));
   return digest;
 }
