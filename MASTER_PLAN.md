@@ -14,6 +14,8 @@ Work in this order when goals compete.
 
 **What SafeVote decides, and what it leaves to an election authority.** SafeVote sets the standard. It fixes how each rule works, makes the rules of every election public and refuses a record that departs from them. It does not choose among reasonable rules for an election authority. Where alternatives trade one property for another, each is a registered option, the election's definition declares the one in use, and the documentation states what each option rests on. Anyone can read the rules of an election, and experts can compare the options. One thing is not an option: anyone can check the count from the public record.
 
+**Build scheduling.** The [cold and warm CI runs](docs/measurements/core-cache-48857970527/README.md) produced identical verifier binaries. The warm job took 15 minutes and 20 seconds longer on this pair.
+
 **Engineering standard.** TypeScript is strict with `isolatedDeclarations`, linted with type-aware oxlint and formatted with oxfmt. `make check` runs all three and CI enforces it with the Lean proofs and tests. Use [Full CI](docs/development.md#continuous-integration) for an uninterrupted run across all six suites. It also runs nightly after changes. [Contributing](CONTRIBUTING.md) · [Developer guide](docs/development.md)
 
 ## Active engineering milestone
@@ -31,6 +33,8 @@ Work in this order when goals compete.
 **Native release inventory.** The [release kit](docs/release-kit.md) checks the native verifier against the pinned compiler, its build recipe and every project module listed by the linker. Both builders sign that evidence. The browser release also binds the actual public and private Wasm modules, linked sources and math providers to the independently approved candidate and checks the embedded bytes. [KIT-02](docs/open-work.md#kit-02) remains open for the rest of the release artifacts.
 
 **Browser arithmetic.** All 24 paired trials on a dedicated Ubuntu runner took less time with HACL* than with portable Lean arithmetic. Both Chromium and WebKit reproduced the earlier Mac result for ballot preparation and for two signed recount workloads. The [timings and source data](docs/measurements/wasm-pairs-linux-2026-12-11.md) close [DEVICE-06](docs/open-work.md#device-06). Physical-phone trials have their own criteria.
+
+**Curve recount arithmetic.** The [paired measurement](docs/measurements/curve-recount.md) covers 1,024 and 4,096 already-admitted ballots across four contests. Lean verified identical totals for the integer and P-384 cases. The signed record reader currently accepts the integer profile.
 
 **Mixed-style recount.** [TALLY-03](docs/open-work.md#tally-03) finished the paired Chromium and WebKit comparison on the same signed record with replacement ballots. All sixteen workers matched native Lean and the expected results. [Workload and medians](wasm/README.md#mixed-styles-and-replacement-ballots)
 

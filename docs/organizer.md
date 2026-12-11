@@ -406,8 +406,9 @@ Check the exit status before opening `recovered.svt` in the [offline receipt che
 For a scheduled poll, keep the signed result and the reviewer’s [separate
 summary](#check-an-archived-result-after-database-loss). After one approved
 closing extension, use the signed amended result and the original election
-pins. The verifier reads the effective close and retention deadlines from
-the signed successor definition. The supervisor can check the period with
+pins. The cited amendment moves the close later. It preserves both retention
+deadlines. The verifier reads all three from the signed successor definition.
+The supervisor can check the period with
 
 ```sh
 node scripts/poll-archive.ts retention "$PIN" "$CODE" summary.txt result.svt
@@ -431,7 +432,8 @@ node scripts/poll-archive.ts serve "$PIN" "$CODE" summary.txt result.svt > publi
 ```
 
 Check the exit status before distributing the copy. The command writes
-no record on refusal. It uses the local clock when the check starts.
+no record on refusal. Each invocation reads the local clock. Moving it back
+inside the public period can make the same record available again.
 The [supervised test](../tests/test_poll_retention.ts) supplies a controlled
 clock and exercises both sides of both deadlines. The real commands accept
 no clock override. Manual polls have no operational dates. The office must
