@@ -81,7 +81,7 @@ The [shared finalizer](../remote/format2/finalize.ts) verifies the supplied hist
 
 For each stage the ledger saves the request before issuing it. The first verified response retained there wins. A concurrent caller that gets a different winner must verify that winner and use its result. The dispatcher inserts the winning pair in the primary, then reads the committed pair in a **new transaction** before acknowledging it in the ledger. Only then may the next stage start or its result be returned.
 
-The [supervised voting signer](../remote/format2/voting-signer.ts) keeps its own result before replying to the recorder. The supervisor supplies the public key digest captured at setup. [Lean checks enrollment](spec/tally-wire.md#from-witnessed-admissions-to-a-final-packet) and prepares the exact voting statement against the frozen history. The signer checks the original authority, ledger, writer generation and request. It records a pending operation before invoking the key, then verifies and saves the resulting row before releasing it. A separate checkpoint commits to the signer instance, election, frozen bytes, request, key and phase.
+Each [supervised close signer](../remote/format2/close-signer.ts) keeps its own result before replying to the recorder. The supervisor supplies the public key digest captured at setup. [Lean checks enrollment](spec/tally-wire.md#from-witnessed-admissions-to-a-final-packet) and prepares the exact statement against the frozen history. The supervisor provisions the canvass signer after the voting row is acknowledged and before the first canvass request. The signer binds the voting request and its exact signed response. A [different valid signature](../tests/test_canvass_signer.ts) on the same statement cannot replace it. The signer checks the original authority, ledger, writer generation and request. It records a pending operation before invoking the key, then verifies and saves the resulting row before releasing it. A separate checkpoint commits to the signer instance, election, frozen bytes, request, key and phase.
 
 **A missing response can mean two things.** If the signer saved the row, an authorized retry can recover those exact bytes. If only the pending operation survives, nobody can tell whether the key ran. Leave the poll paused. A missing file or a discrepancy between the checkpoint and signer also blocks restart, including an interruption between their initial creation. Preserve both files for investigation. The [model](../specs/README.md#recovering-a-voting-close-signature) starts with both stores provisioned.
 
@@ -94,7 +94,7 @@ The [SQLite test](../tests/test_recorder_signature_crash.ts) signs once and term
 | After the primary commit, before the ledger acknowledgement | The primary contains the exact winning pair. Reverify it, reread the committed bytes and acknowledge them without inserting a second row. |
 | After the ledger acknowledgement, before returning the statement | Both copies agree. Replay returns the same unsigned canvass statement without changing either copy. |
 
-The [PostgreSQL test](../deploy/postgres/test-voting-signer.ts) interrupts the same ledger write, reconnects through the guarded writer and finishes a zero-turnout election with the voting key disabled. Offline replay reproduces the verified tally.
+The [PostgreSQL test](../deploy/postgres/test-voting-signer.ts) interrupts two ledger writes in succession. A new connection recovers the voting response with the voting key disabled. The same process then stops after saving the canvass signature. A third connection completes the zero-turnout election with both keys disabled. Offline replay reproduces the verified tally.
 
 The [rollback test](../tests/test_recorder_close.ts) restores an earlier primary that lacks the acknowledged voting row. Replay stops and leaves the row missing. These checks exercise process termination with the files intact. They do not establish recovery after a disk failure or loss of one of the independent journals.
 
@@ -113,8 +113,10 @@ The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder
 | `close.sqlite` | The exact request, chosen signed bytes and acknowledgment for each stage |
 | `voting-signer.sqlite` | The voting signer’s identity, pending grant or verified signed row |
 | `voting-checkpoint.sqlite` | The expected signer identity, revision and digest of the bound state |
+| `canvass-signer.sqlite` | The canvass signer’s identity, pending grant or verified signed row |
+| `canvass-checkpoint.sqlite` | The identity, revision and digest bound to the acknowledged voting response |
 
-Only the first three files and the primary are needed for [read-only export](organizer.md#recover-the-signed-record-after-closing) after a completed count. The last two files protect signing during live recovery.
+Only the first three files and the primary are needed for [read-only export](organizer.md#recover-the-signed-record-after-closing) after a completed count. The last four files protect signing during live recovery.
 
 Start with a guarded recorder wrapped in `withRetention`. Finish `freeze(head)` explicitly. Once acknowledged, create a [close ledger](../remote/format2/sqlite-close-custody.ts) against that authority. Keep the original ledger for every retry.
 
@@ -220,4 +222,4 @@ Keep the count paused if the primary is lost, a key operation is unresolved, the
 
 The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all the stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
 
-The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The supervisor enforces the voting-close signer’s binding. The optional local count signer has its own writer and freeze checks. The canvass and witness keys still need durable protection across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
+The guarded rehearsal requires the retained view and the original ledger for `prepareTally`. Both guarded stores refuse ordinary `finalize` with `custody-unsupported`. A successful freeze alone grants no permission to decrypt. The supervisor enforces the voting and canvass signers’ bindings. The optional local count signer has its own writer and freeze checks. Each key used for a witness note still needs durable protection across restarts. Keep the poll paused if custody or the latest signed history is uncertain.

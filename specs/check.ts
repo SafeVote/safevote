@@ -96,7 +96,7 @@ const prefixAckSafety = [
   "ackHashes",
   "ackPhase",
 ];
-const votingSignerSafety = [
+const closeSignerSafety = [
   "currentWriter",
   "exactStage",
   "durableGrant",
@@ -168,30 +168,46 @@ const relations: Relation[] = [
   {
     file: "voting-signer",
     step: "step",
-    holds: votingSignerSafety,
+    holds: closeSignerSafety,
     simulate: ["votingSigner", 1000, 40],
     enumerate: ["votingSigner"],
   },
   {
     file: "voting-signer",
     step: "stepRetry",
-    holds: without(votingSignerSafety, "unresolvedStops", "atMostOneKeyCall"),
+    holds: without(closeSignerSafety, "unresolvedStops", "atMostOneKeyCall"),
     reaches: ["reopenedGrant", "doubleIssue"],
     enumerate: ["votingSigner"],
   },
   {
     file: "voting-signer",
     step: "stepCached",
-    holds: without(votingSignerSafety, "currentWriter"),
+    holds: without(closeSignerSafety, "currentWriter"),
     reaches: ["fencedCall", "fencedReply"],
     enumerate: ["votingSigner"],
   },
   {
     file: "voting-signer",
     step: "stepEarly",
-    holds: without(votingSignerSafety, "retainedFirst", "unresolvedStops"),
+    holds: without(closeSignerSafety, "retainedFirst", "unresolvedStops"),
     reaches: ["unretainedReply"],
     enumerate: ["votingSigner"],
+  },
+  {
+    file: "voting-signer",
+    init: "initCanvass",
+    step: "stepCanvass",
+    holds: [...closeSignerSafety, "exactVotingRow"],
+    simulate: ["canvassSigner", 1000, 40],
+    enumerate: ["canvassSigner"],
+  },
+  {
+    file: "voting-signer",
+    init: "initCanvass",
+    step: "stepHeadOnly",
+    holds: closeSignerSafety,
+    reaches: ["otherWinner", "wrongStatement", "unacknowledged"],
+    enumerate: ["canvassSigner"],
   },
   {
     file: "frozen-count-handoff",
@@ -720,6 +736,7 @@ const tests = [
   ["close-binding", "closeBinding"],
   ["guarded-close", "guardedClose"],
   ["voting-signer", "votingSigner"],
+  ["voting-signer", "canvassSigner"],
   ["guarded-freeze", "guardedFreeze"],
   ["reservation-journal", "reservationJournal"],
   ["guardian-exchange", "guardianExchange"],
@@ -834,7 +851,8 @@ for (const [file, main] of relation === undefined ? tests : [])
       "typescript",
       "--main",
       main,
-      // Both of these modules also import the original recording scenarios.
+      // Run only the new scenarios in modules that also import existing tests.
+      ...(main === "canvassSigner" ? ["--match", "^canvass.*Test$"] : []),
       ...(file === "freeze" ? ["--match", "^freeze.*Test$"] : []),
       ...(file === "reissue"
         ? ["--match", "^(voteAgain|amendmentWins|ballotWins)Test$", "--seed", "0x5afe"]

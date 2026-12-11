@@ -176,6 +176,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "check-count-key" :: rest := args then return ← verify input rest .countKey
   if let "check-signed-row" :: rest := args then return ← verify input rest (.record .compare)
   if let "prepare-enrolled-voting-close" :: rest := args then return ← verify input rest (.close .enrolledVoting)
+  if let "prepare-enrolled-canvass-close" :: rest := args then return ← verify input rest (.close .enrolledCanvass)
   if let "prepare-voting-close" :: rest := args then return ← verify input rest (.close .voting)
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)
   if let "propose-close" :: rest := args then return ← verify input rest (.close .propose)

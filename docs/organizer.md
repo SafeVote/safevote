@@ -137,6 +137,8 @@ If you see **Signing paused**, a key replacement or freeze may already have take
 | `close.sqlite` | The requests, chosen responses and acknowledgments for closing and counting. The supervisor creates it after voting freezes. |
 | `voting-signer.sqlite` | The pending voting-close operation or its saved, verified signature. |
 | `voting-checkpoint.sqlite` | The signer identity and state required for [safe recovery](recovery.md#voting-signature-rehearsal). |
+| `canvass-signer.sqlite` | The pending canvass operation or its verified signature for the acknowledged voting row. |
+| `canvass-checkpoint.sqlite` | The canvass signer’s identity and latest state. |
 
 The supervisor lets active requests finish and remembers the last record’s size, root and freeze status. It checks the opening, the saved history and the original reservation journal before resuming any pending request. A missing reservation matters even if the ballot history and clock still match.
 

@@ -3,6 +3,7 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
+import { openCanvassSigner } from "../../remote/format2/canvass-signer.ts";
 import { openVotingSigner } from "../../remote/format2/voting-signer.ts";
 import type { RecordingStore } from "../../remote/format2/coordinator.ts";
 import type { CustodyBinding } from "../../remote/format2/custody-dispatch.ts";
@@ -39,6 +40,7 @@ export async function openPollRecording(
   backend: PollBackend,
   restart: boolean,
   votingKeyDigest: string,
+  canvassKeyDigest: string,
 ): Promise<PollRecording> {
   const trusted = Object.freeze({ ...pins });
   const { writer } = backend;
@@ -79,25 +81,37 @@ export async function openPollRecording(
         : await backend.reopen(trusted, binding),
     );
     const store = withRetention(primary, trusted, prefix);
-    const { bindClose, prepareTally } = store;
-    if (!bindClose || !prepareTally) throw Error("custody-unsupported");
+    const { bindClose, prepareCanvass, prepareTally } = store;
+    if (!bindClose || !prepareCanvass || !prepareTally) throw Error("custody-unsupported");
 
-    const signerPath = join(folder, "voting-signer.sqlite");
-    const checkpointPath = join(folder, "voting-checkpoint.sqlite");
-    // Both files predate the first voting request. Once a request exists
-    // even loss of both files together must stop a retry before dispatch.
+    const roles = {
+      voting: { open: openVotingSigner, keyDigest: votingKeyDigest },
+      canvass: { open: openCanvassSigner, keyDigest: canvassKeyDigest },
+    };
+    type Role = keyof typeof roles;
+    function files(role: Role) {
+      return {
+        signerPath: join(folder, role + "-signer.sqlite"),
+        checkpointPath: join(folder, role + "-checkpoint.sqlite"),
+      };
+    }
+    // Each pair of files predates that role's first signing request.
+    // A missing pair after the request must never authorize a new key call.
     async function withSigner<T>(
+      role: Role,
       frozen: Head & { history: Buffer },
       book: SQLiteCloseCustody,
-      key: Operators["voting"],
-      run: (sign: Operators["voting"]) => Promise<T>,
+      key: Operators[Role],
+      run: (sign: Operators[Role]) => Promise<T>,
       provision: boolean,
     ): Promise<T> {
+      const { signerPath, checkpointPath } = files(role);
+      const { open, keyDigest } = roles[role];
       const create =
-        provision && !book.snapshot().voting && !exists(signerPath) && !exists(checkpointPath);
+        provision && !book.snapshot()[role] && !exists(signerPath) && !exists(checkpointPath);
       const checkpoint = openCountSignerCheckpoint(checkpointPath, create);
       try {
-        const signer = await openVotingSigner(
+        const signer = await open(
           signerPath,
           checkpoint,
           {
@@ -107,7 +121,7 @@ export async function openPollRecording(
             pins: trusted,
             frozen,
             mode: "rehearsal",
-            keyDigest: votingKeyDigest,
+            keyDigest,
           },
           key,
           create,
@@ -133,12 +147,15 @@ export async function openPollRecording(
       else if (ledger.snapshot().serial !== 0) throw Error("custody-mismatch");
     }
 
-    if (ledger?.snapshot().voting || exists(signerPath) || exists(checkpointPath)) {
+    for (const role of ["voting", "canvass"] as const) {
+      const { signerPath, checkpointPath } = files(role);
+      if (!ledger?.snapshot()[role] && !exists(signerPath) && !exists(checkpointPath)) continue;
       if (!ledger || !pin?.acknowledged) throw Error("custody-mismatch");
       const current = await store.state();
       if (!current.frozen) throw Error("custody-mismatch");
       // Validate restart without requesting a signature or creating a file.
       await withSigner(
+        role,
         current,
         ledger,
         () => {
@@ -165,12 +182,31 @@ export async function openPollRecording(
         }
         await bindClose(target, ledger);
         const book = ledger;
+        // Only the acknowledged voting row determines the next statement.
+        // Provision the canvass slot before allowing the ledger to request it.
         return withSigner(
+          "voting",
           current,
           book,
           voting,
-          (sign) =>
-            prepareTally(target, book, "rehearsal", { voting: sign, canvass, count, witness }),
+          async (signVoting) => {
+            if (!book.snapshot().canvass)
+              await prepareCanvass(target, book, "rehearsal", signVoting);
+            return withSigner(
+              "canvass",
+              current,
+              book,
+              canvass,
+              (signCanvass) =>
+                prepareTally(target, book, "rehearsal", {
+                  voting: signVoting,
+                  canvass: signCanvass,
+                  count,
+                  witness,
+                }),
+              true,
+            );
+          },
           true,
         );
       },

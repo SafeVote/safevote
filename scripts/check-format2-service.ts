@@ -223,6 +223,7 @@ const allowed = new Map<string, readonly string[]>([
       "remote/format2/retained-store.ts",
       "remote/format2/count-signer-checkpoint.ts",
       "remote/format2/voting-signer.ts",
+      "remote/format2/canvass-signer.ts",
       reservation,
       ledger,
     ],
@@ -231,8 +232,10 @@ const allowed = new Map<string, readonly string[]>([
     "remote/format2/count-signer-checkpoint.ts",
     ["node:fs", "node:sqlite", "node:url", "remote/sqlite.ts"],
   ],
+  ["remote/format2/voting-signer.ts", ["remote/format2/close-signer.ts"]],
+  ["remote/format2/canvass-signer.ts", ["remote/format2/close-signer.ts"]],
   [
-    "remote/format2/voting-signer.ts",
+    "remote/format2/close-signer.ts",
     [
       "node:crypto",
       "remote/sqlite.ts",

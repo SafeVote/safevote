@@ -228,6 +228,7 @@ retention-test: poll-cli
 	node tests/test_sqlite_close_custody.ts
 	node tests/test_voting_close.ts
 	node tests/test_voting_signer.ts
+	node tests/test_canvass_signer.ts
 	node tests/test_close_dispatch.ts
 	node tests/test_recorder_signature_crash.ts
 	node tests/test_recorder_close_race.ts

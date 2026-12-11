@@ -11,10 +11,11 @@ open Profile PacketReader
 open Lean (Json toJson)
 
 inductive Operation where
-  | voting | enrolledVoting | canvass | propose | confirm | countPrefix | proposeCount | confirmCount
+  | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | proposeCount | confirmCount
 
 def limit : Operation → Nat
   | .enrolledVoting => 32 + 4 + TallyWire.maxBytes
+  | .enrolledCanvass => 32 + 12 + TallyWire.maxBytes + Log.maxEntryBytes + headerLimit
   | .countPrefix => 4 + 2 * TallyWire.maxBytes
   | .proposeCount | .confirmCount => 8 + 2 * TallyWire.maxBytes + Log.maxNoteBytes
   | _ => 24 + DefinitionWire.maxBytes + 2 * (Log.maxEntryBytes + headerLimit) + Log.maxNoteBytes
@@ -80,34 +81,51 @@ private def count (pin code : Digest) (closed : Bytes) (note : Option Bytes)
     let raw ← TallyEncode.encode e.raw e.base suffix
     return ("tally",raw)
 
-/-- Check the advertised signing key before exposing the statement to the
-    test voting signer. The signed row still needs full verification. -/
-def enrolledVoting {pin code : Digest} {x : AdmissionWire.Input}
-    (v : AdmissionReport.Checked .test pin code x) (expected : Digest) : Check Bytes :=
-  if RecordCommand.enrolled v.timeline.start.checked.election.authorities "voting" expected
-  then CloseProducer.voting v else .error "row.signature"
+/-- The predecessor determines both the authority and the statement.
+    A canvass request must carry the signed voting row. -/
+inductive Stage where
+  | voting
+  | canvass (vote : Bytes × Bytes)
 
-theorem enrolledVoting_ok {pin code expected : Digest} {x : AdmissionWire.Input}
-    (v : AdmissionReport.Checked .test pin code x) {raw : Bytes}
-    (ok : enrolledVoting v expected = .ok raw) :
+def Stage.role : Stage → String
+  | .voting => "voting"
+  | .canvass _ => "canvass"
+
+def Stage.statement {pin code : Digest} {x : AdmissionWire.Input}
+    (stage : Stage) (v : AdmissionReport.Checked .test pin code x) : Check Bytes :=
+  match stage with
+  | .voting => CloseProducer.voting v
+  | .canvass vote => CloseProducer.canvass v vote
+
+def enrolledClose {pin code : Digest} {x : AdmissionWire.Input}
+    (stage : Stage) (v : AdmissionReport.Checked .test pin code x) (expected : Digest) : Check Bytes :=
+  if RecordCommand.enrolled v.timeline.start.checked.election.authorities stage.role expected
+  then stage.statement v else .error "row.signature"
+
+theorem enrolledClose_ok {pin code expected : Digest} {x : AdmissionWire.Input}
+    (stage : Stage) (v : AdmissionReport.Checked .test pin code x) {raw : Bytes}
+    (ok : enrolledClose stage v expected = .ok raw) :
     let a := v.timeline.start.checked.election.authorities
-    CloseProducer.voting v = .ok raw ∧ Close.threshold a "voting" = 1 ∧
-      ∃ key, (Close.recordKeys a "voting")[RecordCommand.signerIndex.toNat]? = some key ∧
+    stage.statement v = .ok raw ∧ Close.threshold a stage.role = 1 ∧
+      ∃ key, (Close.recordKeys a stage.role)[RecordCommand.signerIndex.toNat]? = some key ∧
         sha key = expected.val := by
-  unfold enrolledVoting at ok
+  unfold enrolledClose at ok
   split at ok
   next h => exact ⟨ok, (RecordCommand.enrolled_iff ..).mp h⟩
   next => contradiction
 
+private def enrolled (pin code : Digest) (stage : Reader Stage) : Reader (String × Bytes) := do
+  let cursor ← get
+  unless cursor.pos + 32 ≤ cursor.input.size do throw "invalid-wire"
+  let expected ← liftM (DefinitionReport.digest (cursor.input.extract cursor.pos (cursor.pos + 32)))
+  set {cursor with pos := cursor.pos + 32}
+  let x ← liftM (AdmissionWire.read (← field TallyWire.maxBytes))
+  let v ← liftM (AdmissionReport.verify .test pin code x)
+  return ("statement", ← liftM (enrolledClose (← stage) v expected))
+
 private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) := do
-  if let .enrolledVoting := op then
-    let cursor ← get
-    unless cursor.pos + 32 ≤ cursor.input.size do throw "invalid-wire"
-    let expected ← liftM (DefinitionReport.digest (cursor.input.extract cursor.pos (cursor.pos + 32)))
-    set {cursor with pos := cursor.pos + 32}
-    let x ← liftM (AdmissionWire.read (← field TallyWire.maxBytes))
-    let v ← liftM (AdmissionReport.verify .test pin code x)
-    return ("statement", ← liftM (enrolledVoting v expected))
+  if let .enrolledVoting := op then return ← enrolled pin code (pure .voting)
+  if let .enrolledCanvass := op then return ← enrolled pin code (.canvass <$> pair)
   let input ← field TallyWire.maxBytes
   match op with
   | .countPrefix => liftM (countPrefix pin code input (← rows))

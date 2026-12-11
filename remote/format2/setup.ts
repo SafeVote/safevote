@@ -26,6 +26,7 @@ export interface PublicElection {
   readonly second: PublicAccount;
   readonly replacement: PublicAccount;
   readonly votingKeyDigest: string;
+  readonly canvassKeyDigest: string;
   readonly operators: Operators;
 }
 
@@ -271,6 +272,7 @@ export async function provisionTestElection(
     primary: account(voters[0]),
     second: account(voters[2]),
     replacement: account(voters[3]),
+    canvassKeyDigest: createHash("sha256").update(authority.record.publicKey).digest("hex"),
     votingKeyDigest: createHash("sha256").update(witnessRecord.publicKey).digest("hex"),
     operators: {
       voting: signer(pins, "voting", witnessRecord),

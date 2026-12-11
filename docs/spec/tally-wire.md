@@ -243,20 +243,21 @@ These native commands are for synthetic elections. Supply `test PIN CODE` after 
 
 ## From witnessed admissions to a final packet
 
-The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host adapter](../../remote/format2/close.ts) use the same test mode and two pins as the sum commands. Each input field has a four-byte big-endian length. The one exception is the fixed 32-byte key digest before the framed history in `prepare-enrolled-voting-close`. A signed row is two fields in order, the entry and its signed body. Each reply has a single JSON field containing standard base64.
+The [native operator](../../SafeVote/Format2/CloseCommand.lean) and its [host adapter](../../remote/format2/close.ts) use the same test mode and two pins as the sum commands. Each input field has a four-byte big-endian length. Each enrolled-key command begins with a fixed 32-byte key digest before the framed history. A signed row is two fields in order, the entry and its signed body. Each reply has a single JSON field containing standard base64.
 
 | Command | Fields in order | Reply |
 | --- | --- | --- |
 | `prepare-voting-close` | SVA1 history | `statement` |
 | `prepare-enrolled-voting-close` | Raw SHA-256 digest of the voting record key, then framed SVA1 history | `statement` |
 | `prepare-canvass-close` | Same history, signed voting row | `statement` |
+| `prepare-enrolled-canvass-close` | Raw SHA-256 digest of the canvass record key, framed SVA1 history, signed voting row | `statement` |
 | `propose-close` | Same history, both signed close rows in order | `checkpoint` |
 | `check-close` | Same history, both signed rows, signed note | `closed` |
 | `check-count-prefix` | Closed SVT1, signed count rows starting at the first declared contest | `statements` |
 | `propose-count` | Closed SVT1, one or more signed count rows | `checkpoint` |
 | `check-count` | Closed SVT1, signed final note, one or more signed count rows | `tally` |
 
-The [supervised voting signer](../recovery.md#voting-signature-rehearsal) uses `prepare-enrolled-voting-close` before taking a signing grant. Lean verifies the history under both pins. It requires a voting threshold of one and the digest of the record key at index zero of the witness roster. The digest covers the entire public record key. A different key or threshold returns `row.signature`. Success gives exactly the ordinary voting statement. The returned signature still needs verification against the frozen history.
+The [supervised voting signer](../recovery.md#voting-signature-rehearsal) uses `prepare-enrolled-voting-close` before taking a signing grant. Lean verifies the history under both pins. It requires a voting threshold of one and the digest of the record key at index zero of the witness roster. The digest covers the entire public record key. A different key or threshold returns `row.signature`. Success gives exactly the ordinary voting statement. The [canvass signer](../../remote/format2/canvass-signer.ts) uses `prepare-enrolled-canvass-close` with the acknowledged voting row. Lean applies the same threshold and index rule to the canvass roster, verifies the signed voting row and derives the ordinary canvass statement. Both signers check their returned signatures against the frozen history before saving a reply.
 
 The two close statements are canonical CBOR. Sign each using its prescribed close-row domain and authorities. This producer supports automatic acceptance, no intervening decisions, no definition changes or older drafts and no optional fingerprints on the two closes. Credential reissues are supported. The checkpoint is the exact text to witness. Feed `closed` into the sum commands above. The final count commands accept up to 256 pairs through EOF, with a combined limit of 16 MiB including framing. An entry is at most 65,535 bytes. Notes and close bodies are at most 1 MiB each. Each SVA1 and SVT1 is independently limited to 16 MiB.
 

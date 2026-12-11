@@ -102,6 +102,7 @@ export async function runPoll(options: Options): Promise<void> {
           options.backend,
           !!port,
           election.votingKeyDigest,
+          election.canvassKeyDigest,
         );
         try {
           const { store } = recording;

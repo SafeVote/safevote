@@ -97,6 +97,8 @@ for (const name of [
   "count-signer-client.ts",
   "count-signer-checkpoint.ts",
   "voting-signer.ts",
+  "canvass-signer.ts",
+  "close-signer.ts",
   "recorder-close.ts",
 ])
   assert(lstatSync(join(root, "remote/format2", name)).isFile());
@@ -317,9 +319,12 @@ try {
   const prefixPath = join(folder, "prefix.sqlite");
   const reservationPath = join(folder, "reservation.sqlite");
   const closePath = join(folder, "close.sqlite");
-  const signerFiles = ["voting-signer.sqlite", "voting-checkpoint.sqlite"].map((file) =>
-    join(folder, file),
-  );
+  const signerFiles = [
+    "voting-signer.sqlite",
+    "voting-checkpoint.sqlite",
+    "canvass-signer.sqlite",
+    "canvass-checkpoint.sqlite",
+  ].map((file) => join(folder, file));
   const prefixFile = lstatSync(prefixPath);
   assert(prefixFile.isFile() && prefixFile.size > 0);
   if (process.platform !== "win32") assert.equal(prefixFile.mode & 0o077, 0);

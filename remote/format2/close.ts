@@ -21,15 +21,19 @@ export async function prepareVotingClose(pins: Pins, history: Uint8Array): Promi
   return operatorField(pins, "prepare-voting-close", frame(history), "statement", headerLimit);
 }
 
+function keyBytes(keyDigest: string): Buffer {
+  if (typeof keyDigest !== "string" || !/^[a-f0-9]{64}$/.test(keyDigest))
+    throw Error("invalid-pin");
+  return Buffer.from(keyDigest, "hex");
+}
+
 /** Authenticate the test voting key against the exact frozen history before dispatch. */
 export async function prepareEnrolledVotingClose(
   pins: Pins,
   history: Uint8Array,
   keyDigest: string,
 ): Promise<Buffer> {
-  if (typeof keyDigest !== "string" || !/^[a-f0-9]{64}$/.test(keyDigest))
-    throw Error("invalid-pin");
-  const input = Buffer.concat([Buffer.from(keyDigest, "hex"), frame(history)]);
+  const input = Buffer.concat([keyBytes(keyDigest), frame(history)]);
   return operatorField(pins, "prepare-enrolled-voting-close", input, "statement", headerLimit);
 }
 
@@ -40,6 +44,16 @@ export async function prepareCanvassClose(
 ): Promise<Buffer> {
   const input = Buffer.concat([frame(history), ...closeRow(voting)]);
   return operatorField(pins, "prepare-canvass-close", input, "statement", headerLimit);
+}
+
+export async function prepareEnrolledCanvassClose(
+  pins: Pins,
+  history: Uint8Array,
+  voting: SignedRow,
+  keyDigest: string,
+): Promise<Buffer> {
+  const input = Buffer.concat([keyBytes(keyDigest), frame(history), ...closeRow(voting)]);
+  return operatorField(pins, "prepare-enrolled-canvass-close", input, "statement", headerLimit);
 }
 
 export async function proposeClose(

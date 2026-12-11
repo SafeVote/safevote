@@ -4,7 +4,7 @@ To run a poll locally, follow the [organizer guide](../../docs/organizer.md#run-
 
 ## Install a fresh test database
 
-The organizer, packaged poll and Compose stack run **guarded polls**. The [supervisor](../../scripts/dev/poll-recording.ts) provisions the primary with the identifier of a separate reservation journal. It reopens the same journal after a restart, even when the latest ballot and clock have not changed. Keep the poll’s private directory with the database. Once closing starts, a live restart also checks [the original voting signer and checkpoint](../../docs/recovery.md#voting-signature-rehearsal). A fresh journal with the same election and writer cannot replace the original.
+The organizer, packaged poll and Compose stack run **guarded polls**. The [supervisor](../../scripts/dev/poll-recording.ts) provisions the primary with the identifier of a separate reservation journal. It reopens the same journal after a restart, even when the latest ballot and clock have not changed. Keep the poll’s private directory with the database. Once closing starts, a live restart also checks [the original voting and canvass signers and their checkpoints](../../docs/recovery.md#voting-signature-rehearsal). A fresh journal with the same election and writer cannot replace the original.
 
 The [owner setup](provision-poll.ts) installs [002_format2.sql](002_format2.sql) and the writer grants together in an empty database. This is a fresh installation script. There is no in-place upgrade from the earlier schema. Preserve any existing database and its independent evidence before setting up another rehearsal.
 

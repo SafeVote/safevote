@@ -11,7 +11,7 @@ import { openPollRecording } from "../scripts/dev/poll-recording.ts";
 import { sqlitePollBackend } from "../scripts/dev/sqlite-poll.ts";
 import { scheduledElection } from "./recording-window.ts";
 
-const { pins, history, operators, reissue, replacement, votingKeyDigest } =
+const { pins, history, operators, reissue, replacement, votingKeyDigest, canvassKeyDigest } =
   await scheduledElection();
 const key = replacement.credential;
 const folder = mkdtempSync(join(tmpdir(), "sv-poll-recording-"));
@@ -22,7 +22,7 @@ const mismatch = { message: "custody-mismatch" };
 let now = 150;
 const backend = sqlitePollBackend(primary, () => now);
 const open = (restart = true) =>
-  openPollRecording(folder, pins, history, backend, restart, votingKeyDigest);
+  openPollRecording(folder, pins, history, backend, restart, votingKeyDigest, canvassKeyDigest);
 
 function unexpected(): never {
   assert.fail("unexpected signature request");
@@ -124,7 +124,7 @@ try {
   const { head } = recovered;
   now = 200;
   const closing = await open();
-  let canvass: Buffer | undefined;
+  let checkpoint: Buffer | undefined;
   try {
     assert.deepEqual(await closing.store.recoverPoll(history, reissue, key, unexpected), recovered);
     await closing.store.freeze(head);
@@ -132,16 +132,18 @@ try {
       closing.finish(head, {
         ...blocked,
         voting: operators.voting,
-        canvass(statement) {
-          canvass = Buffer.from(statement);
-          throw Error("canvass-offline");
+        canvass: operators.canvass,
+        witness(statement) {
+          checkpoint = Buffer.from(statement);
+          throw Error("close-witness-offline");
         },
       }),
-      /canvass-offline/,
+      /close-witness-offline/,
     );
   } finally {
     closing.close();
   }
+  assert(checkpoint);
   await substitute(ledger, () => {
     const authority = openSqliteCustody(reservation, pins);
     try {
@@ -151,22 +153,27 @@ try {
     }
   });
 
-  const signing = [
-    join(folder, "voting-signer.sqlite"),
-    join(folder, "voting-checkpoint.sqlite"),
-  ] as const;
-  for (const missing of [[signing[0]], [signing[1]], signing]) {
-    for (const path of missing) {
-      renameSync(path, path + ".missing");
-    }
-    await assert.rejects(open(), { code: "ENOENT" });
-    for (const path of missing) {
-      assert(!existsSync(path));
-      renameSync(path + ".missing", path);
+  for (const role of ["voting", "canvass"]) {
+    const signing = [
+      join(folder, role + "-signer.sqlite"),
+      join(folder, role + "-checkpoint.sqlite"),
+    ] as const;
+    for (const missing of [[signing[0]], [signing[1]], signing]) {
+      for (const path of missing) renameSync(path, path + ".missing");
+      await assert.rejects(open(), { code: "ENOENT" });
+      for (const path of missing) {
+        assert(!existsSync(path));
+        renameSync(path + ".missing", path);
+      }
     }
   }
-  const wrong = votingKeyDigest === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
-  await assert.rejects(openPollRecording(folder, pins, history, backend, true, wrong));
+  for (const [first, second] of [
+    [canvassKeyDigest, canvassKeyDigest],
+    [votingKeyDigest, votingKeyDigest],
+  ] as const)
+    await assert.rejects(openPollRecording(folder, pins, history, backend, true, first, second), {
+      message: "row.signature",
+    });
   for (const path of [primary, ledger]) copyFileSync(path, path + ".earlier");
   const restart = await open();
   let outcome;
@@ -183,11 +190,16 @@ try {
     outcome = await restart.finish(head, {
       ...operators,
       voting: unexpected,
-      canvass(statement) {
-        assert.deepEqual(statement, canvass);
-        return operators.canvass(statement);
+      canvass: unexpected,
+      witness(statement) {
+        if (checkpoint) {
+          assert.deepEqual(statement, checkpoint);
+          checkpoint = undefined;
+        }
+        return operators.witness(statement);
       },
     });
+    assert.equal(checkpoint, undefined);
     assert(outcome.closed.length && outcome.tally.length);
   } finally {
     restart.close();

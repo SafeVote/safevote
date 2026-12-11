@@ -126,6 +126,7 @@ export async function operatorField(
   operation:
     | "prepare-voting-close"
     | "prepare-enrolled-voting-close"
+    | "prepare-enrolled-canvass-close"
     | "prepare-canvass-close"
     | "propose-close"
     | "check-close"

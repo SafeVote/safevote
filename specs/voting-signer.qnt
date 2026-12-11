@@ -1,5 +1,5 @@
 // One authenticated writer generation after acknowledged freeze. The close
-// ledger is awaiting one exact voting request. "exact" includes the signer,
+// ledger awaits one exact request for this role. "exact" includes the signer,
 // both journal identities, pins, frozen history and head, mode and statement.
 // A and B stand for distinct verified signatures. The signer checkpoint and
 // the recorder's independent close ledger survive loss of local state.
@@ -27,12 +27,13 @@ module votingSigner {
              (s.slot == "" or (retry and s.slot == "pending")))
       { ...s, checkpoint: "pending", slot: "pending", work: "granted", event: "grant" }
       else refused
-  action invoke(cached: bool): bool = all {
+  action invokeBound(cached: bool, bound: bool): bool = all {
     s.work == "granted",
-    s' = if (current and (live or cached))
+    s' = if (bound and current and (live or cached))
       { ...s, work: "invoked", calls: if (s.calls == "never") "once" else "twice", event: "invoke" }
       else { ...refused, work: "", abandoned: true },
   }
+  action invoke(cached: bool): bool = invokeBound(cached, true)
   // A fence during the call does not erase a verified winner. Storing it
   // does not give permission to return it to the now-fenced recorder.
   action receive(row: str): bool = all {
@@ -51,10 +52,11 @@ module votingSigner {
       { ...s, reply: row, event: "release" } else refused
   }
   // A delayed response must still pass the recorder's independent check.
-  action commit = all {
+  action commitBound(bound: bool): bool = all {
     s.reply != "",
-    s' = if (live) { ...s, ledger: s.reply, reply: "", event: "commit" } else refused,
+    s' = if (bound and live) { ...s, ledger: s.reply, reply: "", event: "commit" } else refused,
   }
+  action commit = commitBound(true)
   action authority(mode: str): bool = all {
     s.authority != "fenced",
     s' = { ...s, authority: mode, event: "authority" },
@@ -70,17 +72,20 @@ module votingSigner {
       abandoned: s.abandoned or s.checkpoint == "pending" },
   }
 
-  action attempt(weak: str): bool = any {
-    grant(true, weak == "retry"), grant(false, false), invoke(weak == "cached"),
+  // Both roles use the same slot. The canvass signer also needs the
+  // independently checked voting predecessor at every authorization.
+  action attempt(weak: str, bound: bool): bool = any {
+    grant(bound, weak == "retry"), grant(false, false), invokeBound(weak == "cached", bound),
     receive("A"), receive("B"), receive("invalid"), retain,
-    release(true, weak == "cached", weak == "early"), release(false, false, false),
-    commit, authority("fenced"), authority("offline"), authority("active"), restart,
+    release(bound or weak == "head", weak == "cached", weak == "early"),
+    release(false, false, false), commitBound(bound),
+    authority("fenced"), authority("offline"), authority("active"), restart,
     restore(""), restore("pending"),
   }
-  action step = attempt("")
-  action stepRetry = attempt("retry")
-  action stepCached = attempt("cached")
-  action stepEarly = attempt("early")
+  action step = attempt("", true)
+  action stepRetry = attempt("retry", true)
+  action stepCached = attempt("cached", true)
+  action stepEarly = attempt("early", true)
 
   invariant currentWriter = Set("grant", "invoke", "release", "commit").contains(s.event)
     implies s.authority == "active"
@@ -132,4 +137,61 @@ module votingSigner {
   run staleGrantTest = granted.then(authority("fenced")).then(invoke(true)).expect(fencedCall)
   run staleReplyTest = saved.then(authority("fenced")).then(release(true, true, false)).expect(fencedReply)
   run prematureTest = signed.then(release(true, false, true)).expect(unretainedReply)
+}
+
+// Symmetry fixes the enrolled predecessor to voting request V and winning
+// row X. Y is another valid signature on V at the same frozen head. Each
+// view is what the signer can read at the next check, including on reopen.
+// Changing this view never changes the independently pinned predecessor.
+module canvassSigner {
+  import votingSigner.*
+
+  type View = { request: str, winner: str, ack: bool, statement: str }
+  var view: View
+  pure def derived(row: str): str = if (row == "X") "CX" else "CY"
+  pure val enrolled = { request: "V", winner: "X", ack: true, statement: derived("X") }
+  pure val rival = { ...enrolled, winner: "Y", statement: derived("Y") }
+  pure val stale = { ...enrolled, statement: derived("Y") }
+  pure val pending = { ...enrolled, ack: false }
+  pure val changed = { ...enrolled, request: "other" }
+  val bound = view == enrolled
+
+  action initCanvass = all { init, view' = enrolled }
+  action observe(evidence: View): bool = all { view' = evidence, s' = { ...s, event: "observe" } }
+  action advance(weak: str): bool = any {
+    observe(enrolled), observe(rival), observe(stale), observe(pending), observe(changed),
+    all { view' = view, attempt(weak, bound) },
+  }
+  action stepCanvass = advance("")
+  // The weaker signer accepts the frozen head alone on a saved hit.
+  action stepHeadOnly = advance("head")
+
+  invariant exactVotingRow = Set("grant", "invoke", "release", "commit").contains(s.event)
+    implies view.ack and view.request == "V" and view.winner == "X" and
+      view.statement == derived(view.winner)
+  observation otherWinner = s.event == "release" and view == rival
+  observation wrongStatement = s.event == "release" and view == stale
+  observation unacknowledged = s.event == "release" and view == pending
+
+  action requestCanvass = all { view' = view, grant(bound, false) }
+  action keyCall = all { view' = view, invokeBound(false, bound) }
+  action replayRow(headOnly: bool): bool = all {
+    view' = view, release(bound or headOnly, false, false),
+  }
+  run canvassSaved = initCanvass.then(requestCanvass).then(keyCall)
+    .then(all { view' = view, receive("A") }).then(all { view' = view, retain })
+    .then(all { view' = view, restart })
+  run canvassBindingTest = initCanvass.then(observe(pending)).then(requestCanvass)
+    .expect(s.event == "refused" and s.slot == "")
+    .then(observe(changed)).then(requestCanvass).expect(s.event == "refused")
+    .then(observe(stale)).then(requestCanvass).expect(s.event == "refused")
+    .then(observe(enrolled)).then(requestCanvass).then(observe(rival)).then(keyCall)
+    .expect(s.event == "refused" and s.calls == "never" and s.abandoned)
+  run canvassRetryTest = canvassSaved.then(observe(rival)).then(replayRow(false))
+    .expect(s.event == "refused" and s.reply == "")
+    .then(observe(stale)).then(replayRow(false)).expect(s.event == "refused")
+    .then(observe(pending)).then(replayRow(false)).expect(s.event == "refused")
+    .then(observe(enrolled)).then(replayRow(false)).expect(s.reply == "A" and s.calls == "once")
+  run canvassSubstitutionTest = canvassSaved.then(observe(rival)).then(replayRow(true))
+    .expect(otherWinner)
 }

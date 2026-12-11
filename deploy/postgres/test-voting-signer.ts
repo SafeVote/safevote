@@ -1,12 +1,14 @@
-// Only the disposable cluster from deploy/test-postgres.sh. The signing
-// checkpoint can commit before either the close ledger or PostgreSQL.
+// Only the disposable cluster from deploy/test-postgres.sh. Interrupt each
+// close signature after the signer has committed but before the ledger and
+// PostgreSQL can retain it. The second interruption depends on exact recovery
+// of the first signed row.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { runPublicVerifier } from "../../clients/typescript/public-input.ts";
 import { openCountSignerCheckpoint } from "../../remote/format2/count-signer-checkpoint.ts";
 import { frame, verifyHead } from "../../remote/format2/recording.ts";
-import { openPollRecording } from "../../scripts/dev/poll-recording.ts";
+import { openPollRecording, type PollBackend } from "../../scripts/dev/poll-recording.ts";
 import { fieldsOf, parse } from "../../tests/helpers.ts";
 import { setupTestElection } from "../../tests/setup-election.ts";
 import { grantFormat2 } from "./format2.ts";
@@ -20,51 +22,74 @@ Object.assign(process.env, {
   SV_POLL_DATABASE: "postgres",
   SV_POLL_USER: writer,
 });
-const { pins, history, operators, votingKeyDigest } = await setupTestElection();
+const { pins, history, operators, votingKeyDigest, canvassKeyDigest } = await setupTestElection();
 const head = await verifyHead(pins, history);
 const prefix = join(socket, "prefix.sqlite");
 const ledger = join(socket, "close.sqlite");
-let calls = 0;
+type Stage = "voting" | "canvass";
+const calls = { voting: 0, canvass: 0 };
 
-function checkpoint() {
-  const saved = openCountSignerCheckpoint(join(socket, "voting-checkpoint.sqlite"));
+function disabled(): never {
+  assert.fail("unexpected signature request");
+}
+
+function open(backend: PollBackend, restart: boolean) {
+  return openPollRecording(
+    socket,
+    pins,
+    history,
+    backend,
+    restart,
+    votingKeyDigest,
+    canvassKeyDigest,
+  );
+}
+
+function checkpoint(stage: Stage) {
+  const saved = openCountSignerCheckpoint(join(socket, stage + "-checkpoint.sqlite"));
   try {
     const anchor = saved.snapshot();
-    assert.equal(anchor?.revision, 2);
+    assert(anchor);
+    assert.equal(anchor.revision, 2);
     return anchor;
   } finally {
     saved.close();
   }
 }
 
-async function interrupt() {
+async function interrupt(stage: Stage) {
+  const first = stage === "voting";
+  const intent = first ? 4 : 7;
   const backend = await connectPollStore();
   let winner: Buffer | undefined;
   try {
-    const poll = await openPollRecording(socket, pins, history, backend, false, votingKeyDigest);
+    const poll = await open(backend, !first);
     try {
-      await poll.store.freeze(head);
+      if (first) await poll.store.freeze(head);
+      async function issue(statement: Buffer) {
+        assert.equal(++calls[stage], 1);
+        // The intent already exists. Abort only the next UPDATE after
+        // the signer has verified and saved its row on separate storage.
+        const db = new DatabaseSync(ledger);
+        try {
+          db.exec(`CREATE TRIGGER interrupt AFTER UPDATE ON close_custody
+            WHEN OLD.serial=${intent} AND NEW.serial=${intent + 1} AND NEW.${stage}_response IS NOT NULL
+            BEGIN SELECT RAISE(ABORT,'interrupted-retain'); END`);
+        } finally {
+          db.close();
+        }
+        const row = await operators[stage](statement);
+        winner = Buffer.concat([frame(row.entry), frame(row.body)]);
+        return row;
+      }
       await assert.rejects(
         poll.finish(head, {
-          ...operators,
-          async voting(statement) {
-            assert.equal(++calls, 1);
-            // The voting intent already exists. Abort only the next UPDATE,
-            // after the signer itself has durably verified and saved its row.
-            const db = new DatabaseSync(ledger);
-            try {
-              db.exec(`CREATE TRIGGER interrupt AFTER UPDATE ON close_custody
-              WHEN OLD.serial=4 AND NEW.serial=5 AND NEW.voting_response IS NOT NULL
-              BEGIN SELECT RAISE(ABORT,'interrupted-voting-retain'); END`);
-            } finally {
-              db.close();
-            }
-            const row = await operators.voting(statement);
-            winner = Buffer.concat([frame(row.entry), frame(row.body)]);
-            return row;
-          },
+          voting: first ? issue : disabled,
+          canvass: first ? disabled : issue,
+          count: disabled,
+          witness: disabled,
         }),
-        /interrupted-voting-retain/,
+        /interrupted-retain/,
       );
     } finally {
       poll.close();
@@ -75,7 +100,8 @@ async function interrupt() {
       assert(
         db
           .prepare(
-            "SELECT 1 FROM close_custody WHERE serial=4 AND voting_response IS NULL AND voting_ack=0",
+            `SELECT 1 FROM close_custody WHERE serial=${intent}
+            AND ${stage}_response IS NULL AND ${stage}_ack=0 AND ${first ? "freeze" : "voting"}_ack=1`,
           )
           .get(),
       );
@@ -83,11 +109,13 @@ async function interrupt() {
     } finally {
       db.close();
     }
-    assert.deepEqual((await owner.query("SELECT stage FROM sv_format2.journal")).rows, [
-      { stage: "freeze" },
-    ]);
+    const stages = await owner.query("SELECT stage FROM sv_format2.journal ORDER BY stage");
+    assert.deepEqual(
+      stages.rows,
+      first ? [{ stage: "freeze" }] : [{ stage: "freeze" }, { stage: "voting" }],
+    );
     await assert.rejects(backend.replay(pins, prefix), /journal-incomplete/);
-    return { winner, anchor: checkpoint() };
+    return { winner, anchor: checkpoint(stage) };
   } finally {
     await backend.close();
   }
@@ -97,27 +125,28 @@ try {
   await install(owner);
   await owner.query("CREATE ROLE sv_poll LOGIN");
   await grantFormat2(owner, writer, "guarded");
-  const { winner, anchor } = await interrupt();
+  const voting = await interrupt("voting");
+  const canvass = await interrupt("canvass");
+  assert.deepEqual(checkpoint("voting"), voting.anchor);
+  assert.notEqual(voting.anchor.identity, canvass.anchor.identity);
 
-  // Reconnect with the same approved login and no voting key operation.
+  // Reconnect with the original login and neither close signing key.
   const backend = await connectPollStore();
   try {
-    const poll = await openPollRecording(socket, pins, history, backend, true, votingKeyDigest);
+    const poll = await open(backend, true);
     const outcome = await poll
-      .finish(head, {
-        ...operators,
-        voting() {
-          calls++;
-          throw Error("voting-key-offline");
-        },
-      })
+      .finish(head, { ...operators, voting: disabled, canvass: disabled })
       .finally(() => poll.close());
-    assert.equal(calls, 1);
-    assert.deepEqual(checkpoint(), anchor);
-    assert.deepEqual(
-      (await owner.query("SELECT response FROM sv_format2.journal WHERE stage='voting'")).rows,
-      [{ response: winner }],
+    assert.deepEqual(calls, { voting: 1, canvass: 1 });
+    assert.deepEqual(checkpoint("voting"), voting.anchor);
+    assert.deepEqual(checkpoint("canvass"), canvass.anchor);
+    const signed = await owner.query(
+      "SELECT stage,response FROM sv_format2.journal WHERE stage IN ('voting','canvass') ORDER BY stage",
     );
+    assert.deepEqual(signed.rows, [
+      { stage: "canvass", response: canvass.winner },
+      { stage: "voting", response: voting.winner },
+    ]);
     const verified = runPublicVerifier(
       ".lake/build/bin/safevote",
       ["verify-tally", "test", pins.definition, pins.election],
@@ -131,7 +160,7 @@ try {
     await backend.close();
   }
   console.log(
-    "PostgreSQL resumed a retained voting signature without the key and replayed the verified tally.",
+    "PostgreSQL reused both retained close signatures without new key operations and replayed the verified tally.",
   );
 } finally {
   await owner.end();
