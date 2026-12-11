@@ -251,7 +251,7 @@ class ChangeTests(unittest.TestCase):
             params.update(installed=self.installed, operator_key=self.operator)
         if action == "issue-challenge":
             del params["challenge"]
-        if action in ("issue-challenge", "retire-challenge", "recover-observation"):
+        if action in ("issue-challenge", "retire-challenge", "recover-observation", "check-activation"):
             del params["observation"]
         params.update(changes)
         options = [arg for k, v in params.items() for arg in ("--" + k.replace("_", "-"), v)]
@@ -428,6 +428,81 @@ class ChangeTests(unittest.TestCase):
             self.assertEqual(refused.stdout, "")
             self.observe(**accept, error="already recorded")
             self.assertEqual(accepted.read_bytes(), damaged)
+
+    def test_activation_rechecks_the_stopped_installation_and_saved_acceptance(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        self.challenge = self.observe(action="issue-challenge", challenge_store=store)
+        digest = self.observe(sign=True)
+        check = dict(action="check-activation", challenge_store=store, installed=self.installed,
+                     accepted_sha256=digest)
+        # Possessing a real operator signature and its digest is insufficient.
+        self.observe(**check, error="no saved examiner reply")
+        self.observe(**check, observation=self.observation, error="unrecognized arguments")
+        self.assertEqual(self.observe(action="accept-observation", challenge_store=store), digest)
+        self.observation.unlink()
+        self.operator.unlink()
+        before = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes()) for p in store.iterdir()}
+        expected = dict(format="safevote-activation-check-v1", site="district-a",
+                        observation_sha256=digest, installation=json.loads(self.inspect_installation()))
+        self.assertEqual(json.loads(self.observe(**check)), expected)
+        self.observe(**dict(check, accepted_sha256="0" * 64), error="accepted observation digest mismatch")
+        self.observe(**check, site="district-b", error="does not match the issued")
+        policy = self.policy.read_bytes()
+        self.policy.write_bytes(policy + b"\n")
+        self.observe(**check, error="does not match the issued")
+        self.policy.write_bytes(policy)
+        # Historical recovery remains possible after the current files drift.
+        binary = self.installed / ".lake/build/bin/safevote"
+        original = binary.read_bytes()
+        binary.write_bytes(original + b"x")
+        self.assertEqual(self.observe(action="recover-observation", challenge_store=store), digest)
+        self.observe(**check, error="installed artifact SHA-256 mismatch")
+        binary.write_bytes(original)
+        binary.chmod(0o777)
+        self.observe(**check, error="permissions")
+        binary.chmod(0o755)
+        configuration = self.configuration.read_bytes()
+        self.configuration.write_bytes(configuration + b"\n")
+        self.observe(**check, error="effective configuration digest mismatch")
+        self.configuration.write_bytes(configuration)
+        self.assertEqual(json.loads(self.observe(**check)), expected)
+        (self.root / "reviewer.sig").unlink()
+        self.observe(**check, error="invalid approval file")
+        self.assertEqual(before, {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes())
+                                  for p in store.iterdir()})
+
+    def test_activation_refuses_retired_or_substituted_evidence(self):
+        self.observation_fixture()
+        store = self.root / "challenges"
+        store.mkdir(mode=0o700)
+        issue = dict(action="issue-challenge", challenge_store=store)
+        check = dict(action="check-activation", challenge_store=store, installed=self.installed)
+        self.challenge = self.observe(**issue)
+        first = self.observe(sign=True)
+        old_signature = json.loads(self.observation.read_bytes())["signature"]
+        self.observe(action="accept-observation", challenge_store=store)
+        self.observation.unlink()
+        self.challenge = self.observe(**issue)
+        second = self.observe(sign=True)
+        self.observe(action="accept-observation", challenge_store=store)
+        self.assertNotEqual(first, second)
+        # A fresh, correctly signed acceptance for exactly the same baseline
+        # must not satisfy the previous independent pin.
+        self.observe(**check, accepted_sha256=first, error="accepted observation digest mismatch")
+        self.assertEqual(json.loads(self.observe(**check, accepted_sha256=second))["observation_sha256"],
+                         second)
+        # Even if the pin is supplied for the altered file, an operator's
+        # signature from a different challenge cannot authenticate this reply.
+        accepted = store / (self.challenge + ".accepted")
+        wrong = canonical(dict(json.loads(accepted.read_bytes()), signature=old_signature))
+        accepted.write_bytes(wrong)
+        self.observe(**check, accepted_sha256=hashlib.sha256(wrong).hexdigest(),
+                     error="OpenSSH signature failed to verify")
+        self.challenge = self.observe(**issue)
+        self.observe(action="retire-challenge", challenge_store=store)
+        self.observe(**check, accepted_sha256=second, error="retired without acceptance")
 
     def test_examiner_uses_one_operator_policy_snapshot(self):
         self.observation_fixture()

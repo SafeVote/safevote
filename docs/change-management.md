@@ -214,6 +214,21 @@ check_installation_observation verify-observation --challenge "$CHALLENGE" \
 
 The signature records the operator’s claim about that site. It cannot establish the physical host, time of inspection, subsequent activation or permission to resume voting.
 
+## Recheck the accepted installation before activation
+
+A valid inspection can outlive the files it describes. If someone replaces a binary after the examiner accepts the observation, `recover-observation` can still verify the original signed reply. Use `check-activation` to compare that reply with the installation prepared for this release.
+
+The examiner needs read access to the **stopped** installation and the effective configuration prepared for it. Keep the challenge directory under the examiner’s control. Obtain the expected site, challenge and accepted SHA-256 from the independently retained release decision. Set `ACCEPTED_SHA256` to the digest printed by `accept-observation` and recorded with that decision. Do not derive the expected digest from the installation or the reply being checked.
+
+```sh
+check_installation_observation check-activation --challenge-store "$CHALLENGE_STORE" \
+  --challenge "$CHALLENGE" --accepted-sha256 "$ACCEPTED_SHA256" --installed "$INSTALLED"
+```
+
+This repeats both review checks and the installed-file and configuration checks. It verifies the examiner’s original challenge, operator policy and saved signed reply. A pending or retired challenge, a different valid acceptance, or a mismatch in any checked input stops the command. It accepts no replacement observation and needs no private key.
+
+Retain the `safevote-activation-check-v1` JSON report with the decision. It contains the site, accepted observation digest and current installation report. Keep the checked files and settings unchanged until activation. The report is unsigned and the check is repeatable. It does not start the service, establish that this is the latest decision, lift a freeze or authorize resumption.
+
 ## Proposed approval and release freeze
 
 1. **Assign responsibilities.** Protect the release branch and tags, require signed commits and name the author, independent reviewers and deploying operator. Keep those duties separate. Include specialists for changes to cryptography, proofs or election rules.

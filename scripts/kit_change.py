@@ -21,7 +21,9 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_CONFIGURATION = 1024 * 1024
 MAX_INVENTORY = 8 * 1024 * 1024
 OBSERVATION = "safevote-installation-observation-v1"
-EXAMINER = ("issue-challenge", "retire-challenge", "accept-observation", "recover-observation")
+SAVED_REPLY = ("recover-observation", "check-activation")
+EXAMINER = ("issue-challenge", "retire-challenge", "accept-observation", *SAVED_REPLY)
+INSPECT = ("verify-installed", "attest-installed", "check-activation")
 
 
 def _canonical(value):
@@ -346,7 +348,7 @@ def _observation(args, root, report, statement, keys):
             raise ValueError("expected a single-link operator key")
         signature = _ssh("sign", message, "-f", key, namespace=OBSERVATION).decode("ascii")
     else:
-        if args.command == "recover-observation":
+        if args.command in SAVED_REPLY:
             raw = _recover(decision)
             if raw == retirement:
                 raise ValueError("challenge retired without acceptance")
@@ -371,7 +373,14 @@ def _observation(args, root, report, statement, keys):
             stream.write(record)
     elif args.command == "accept-observation":
         _retain(decision, record)
-    print(hashlib.sha256(record).hexdigest())
+    digest = hashlib.sha256(record).hexdigest()
+    if args.command == "check-activation":
+        if args.accepted_sha256 != digest:
+            raise ValueError("accepted observation digest mismatch")
+        sys.stdout.buffer.write(_canonical(dict(format="safevote-activation-check-v1", site=args.site,
+                                                observation_sha256=digest, installation=report)))
+    else:
+        print(digest)
 
 
 def _owner_uid(value):
@@ -402,12 +411,15 @@ def main():
                 if name != "statement":
                     cmd.add_argument(f"--{role}-allowed-signers", type=Path, required=True)
                     cmd.add_argument(f"--{role}-signature", type=Path, required=True)
-            if name in ("verify-installed", "attest-installed"):
+            if name in INSPECT:
                 cmd.add_argument("--installed", type=Path, required=True,
                                  help="stopped installation containing only the manifest artifacts")
             if name in ("verify-installed", *observations):
                 cmd.add_argument("--owner-uid", type=_owner_uid, required=True,
                                  help="expected POSIX owner UID from the installation policy")
+            if name == "check-activation":
+                cmd.add_argument("--accepted-sha256", required=True,
+                                 help="independently retained SHA-256 from the examiner's acceptance")
             if name in observations:
                 cmd.add_argument("--site", required=True, help="independently assigned site label")
                 if name in EXAMINER:
@@ -446,12 +458,12 @@ def main():
                 return
             keys = _verify_reviews(args, root, data)
             if args.command in ("verify-installed", *observations):
-                # An examiner needs the checked manifest and the signed observation,
-                # never access to the installation or to the operator's private key.
-                if args.command in ("verify-observation", *EXAMINER):
-                    count = sum(len(part) for part in files.values())
-                else:
+                # Preflight requires the stopped tree and the examiner's saved reply.
+                # Historical checks derive the file count from the reviewed manifest.
+                if args.command in INSPECT:
                     count = kit_manifest.verify_installed(args.installed, files, args.owner_uid)
+                else:
+                    count = sum(len(part) for part in files.values())
                 result = dict(format="safevote-installed-2", files=count,
                               policy=kit_manifest.INSTALL_POLICY, owner_uid=args.owner_uid,
                               manifest_sha256=statement["baseline"]["manifest_sha256"],
