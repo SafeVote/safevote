@@ -67,7 +67,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
     const profile = process.argv.includes("--profile") ? new AdmissionProfile(count) : undefined;
     const slots = process.argv.includes("--arrivals") ? pendingSlots(count) : undefined;
     const timing = slots ?? profile;
-    const measured: PollBackend = slots
+    const measured: PollBackend = timing
       ? {
           ...backend,
           open(scope, opening, binding) {
@@ -78,7 +78,7 @@ async function supervise(folder: string, backend: PollBackend, count: number) {
                 ...authority,
                 change(prior, action) {
                   const saved = authority.change(prior, action);
-                  slots.observe(action.kind);
+                  timing.observe(action.kind);
                   return saved;
                 },
               },

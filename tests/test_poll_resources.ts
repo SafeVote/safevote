@@ -322,6 +322,34 @@ for (const backend of ["sqlite", "postgres"]) {
       const check = (admissionProfile: unknown) =>
         checkPollLoad({ ...profiled, admissionProfile }, backend, workload);
       check({ firstHalf: secondHalf, secondHalf });
+      // A prepared run partitions the first two exchanges. Both overlap
+      // and either exclusive duration are accounted for exactly once.
+      const {
+        "propose-recording": finish,
+        "recording-stream-proposal": overlap,
+        ...rest
+      } = secondHalf;
+      const prepared = {
+        ...rest,
+        "proposal-stream-prepare-only": { calls: count / 2, wallMs: 0 },
+        "recording-stream-proposal-only": { calls: count / 2, wallMs: 0 },
+        "proposal-overlap": overlap,
+        "proposal-stream-finish": finish,
+      };
+      check({ firstHalf: prepared, secondHalf: prepared });
+      assert.throws(() => check({ firstHalf: prepared, secondHalf }));
+      for (const change of [
+        { "proposal-overlap": stage(count) },
+        { "proposal-stream-prepare-only": stage(0) },
+        { "proposal-stream-finish": { ...finish, calls: 0 } },
+        { "proposal-stream-finish": { ...finish, payload: 0 } },
+        { "recording-stream-proposal-only": overlap }, // Double charge.
+        {
+          "proposal-overlap": { ...overlap, wallMs: 0 },
+          "proposal-stream-finish": { ...finish, wallMs: finish.wallMs + overlap.wallMs },
+        },
+      ])
+        assert.throws(() => check({ firstHalf: prepared, secondHalf: { ...prepared, ...change } }));
       check({
         firstHalf: {
           ...firstHalf,
@@ -475,6 +503,17 @@ for (const backend of ["sqlite", "postgres"]) {
     checkPollLoad(report(change, pendingSlots), backend, "24-arrivals");
   }
   checkArrival({});
+  function preparedSlot(row: ReturnType<typeof slots>) {
+    const { "propose-recording": finish, ...before } = row.beforeWinnerMs;
+    return { ...row, beforeWinnerMs: { ...before, "proposal-stream-finish": finish } };
+  }
+  const prepared = {
+    scheduled: preparedSlot(standard.scheduled),
+    serial: preparedSlot(standard.serial),
+  };
+  checkArrival({}, prepared);
+  assert.throws(() => checkArrival({}, { ...standard, serial: prepared.serial }));
+  assert.throws(() => checkArrival({}, { ...prepared, serial: standard.serial }));
   // Both schedules reconcile internally. A report from one cannot satisfy the other.
   const fast = { intervalMs: 2000, offeredPerSecond: 0.5, windowMs: 48000, endToEndMs: 77201 };
   const fastReport = report(fast, standard, 68900);
@@ -519,6 +558,10 @@ for (const backend of ["sqlite", "postgres"]) {
   };
   const onlyScheduled = { scheduled: slots(24), serial: slots(0) };
   checkArrival(allScheduled, onlyScheduled);
+  checkArrival(allScheduled, {
+    scheduled: preparedSlot(onlyScheduled.scheduled),
+    serial: preparedSlot(onlyScheduled.serial),
+  });
   const { receiptWasm } = arrivals;
   const { scheduled, serial } = receiptWasm;
   checkArrival({ receiptWasm: { ...receiptWasm, scheduled: { ...scheduled, verifyMs: 8400.01 } } });

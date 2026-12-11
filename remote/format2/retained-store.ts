@@ -219,7 +219,11 @@ export function withRetention(
       const target = headOnly(expected);
       const bytes = copy(submission, 16 * 1024 * 1024);
       await head();
-      return acknowledge(await store.record(target, bytes, guard(target, witness)));
+      // Guarded intake already checks retention before dispatch. Preserve
+      // the original signer's per-attempt prefix preparation capability.
+      return acknowledge(
+        await store.record(target, bytes, attach ? witness : guard(target, witness)),
+      );
     },
     async reissue(expected, body, credential, witness) {
       const target = headOnly(expected);

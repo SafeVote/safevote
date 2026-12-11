@@ -10,6 +10,14 @@ function checkProfile(raw: unknown, count: number) {
   const profile = fieldsOf(raw);
   assert.equal(Object.keys(profile).length, 2);
   const perHalf = count / 2;
+  // Require one schema across both halves. Older runs used a one-shot
+  // signer. New runs partition two concurrent intervals and a final reply.
+  const parallel = "proposal-overlap" in fieldsOf(profile["firstHalf"]);
+  const split = [
+    "proposal-stream-prepare-only",
+    "recording-stream-proposal-only",
+    "proposal-overlap",
+  ];
   const stages = [
     "cast",
     "other",
@@ -18,8 +26,9 @@ function checkProfile(raw: unknown, count: number) {
     "verify-window",
     "verify-admissions",
     "verify-admission-prefix",
-    "propose-recording",
-    "recording-stream-proposal",
+    ...(parallel
+      ? [...split, "proposal-stream-finish"]
+      : ["propose-recording", "recording-stream-proposal"]),
     "recording-stream-confirm",
     "prepare-checkpoint",
     "verify-checkpoint-part",
@@ -42,10 +51,16 @@ function checkProfile(raw: unknown, count: number) {
       // independently verifies both checkpoint signatures before assembly.
       if (!["verify-window", "verify-admissions", "verify-admission-prefix"].includes(name)) {
         assert.equal(calls, name === "verify-checkpoint-part" ? 2 * perHalf : perHalf);
-        if (name !== "other") assert(ms > 0);
+        // A child can have its entire first exchange inside the other's.
+        if (name !== "other" && !split.includes(name)) assert(ms > 0);
       }
       if (name === "cast") elapsed = ms;
       else parts += ms;
+    }
+    if (parallel) {
+      const overlap = fieldsOf(totals["proposal-overlap"])["wallMs"];
+      if (overlap === 0)
+        for (const name of split.slice(0, 2)) assert(Number(fieldsOf(totals[name])["wallMs"]) > 0);
     }
     // Each aggregate, including the total, rounds independently to 0.01 ms.
     assert(elapsed > 0 && Math.abs(elapsed - parts) <= stages.length * 0.005 + 1e-8);
@@ -113,7 +128,7 @@ function checkUploads(report: Record<string, unknown>, peak: number) {
 
 // The supervisor admits one outstanding reservation. Non-overlapping journal
 // intervals must fit inside the corresponding driver phase, allowing rounding.
-function checkSlots(raw: unknown, expected: number, budget: number) {
+function checkSlots(raw: unknown, expected: number, budget: number, signer: string) {
   const row = fieldsOf(raw);
   assert.equal(Object.keys(row).length, 8);
   assert.equal(row["count"], expected);
@@ -127,7 +142,7 @@ function checkSlots(raw: unknown, expected: number, budget: number) {
   const last = ms("winnerToAckMs");
   const components = fieldsOf(row["beforeWinnerMs"]);
   const labels = [
-    "propose-recording",
+    signer,
     "prepare-checkpoint",
     "intake",
     "verify-checkpoint-part",
@@ -213,8 +228,11 @@ function checkArrivals(result: Record<string, unknown>, raw: unknown, intervalMs
   assert.equal(accepted + serial, 24);
   const slots = fieldsOf(raw);
   assert.equal(Object.keys(slots).length, 2);
-  checkSlots(slots["scheduled"], accepted, windowMs + metric("drainMs"));
-  checkSlots(slots["serial"], serial, metric("serialMs"));
+  const components = fieldsOf(fieldsOf(slots["scheduled"])["beforeWinnerMs"]);
+  const signer =
+    "proposal-stream-finish" in components ? "proposal-stream-finish" : "propose-recording";
+  checkSlots(slots["scheduled"], accepted, windowMs + metric("drainMs"), signer);
+  checkSlots(slots["serial"], serial, metric("serialMs"), signer);
   const accounted = windowMs + metric("drainMs") + metric("receiptCheckMs") + metric("serialMs");
   const elapsed = result["elapsedMs"];
   // The three phase durations and the total round independently to hundredths.

@@ -63,7 +63,7 @@ export function pendingSlots(
   let start: number | undefined;
   let winner: number | undefined;
   let invalid = false;
-  type Attempt = { proposed: boolean };
+  type Attempt = { proposed: boolean; prepared: boolean; early: boolean };
   const context = new AsyncLocalStorage<Attempt>();
   let owner: Attempt | undefined;
   let durations: number[] = [];
@@ -85,14 +85,16 @@ export function pendingSlots(
   }
   return {
     async cast(work) {
-      const token: Attempt = { proposed: false };
-      // The stream starts before reserve. Observe it in the originating cast
-      // but charge only work inside its own reservation, never a rival's.
+      const token: Attempt = { proposed: false, prepared: false, early: false };
+      // Observe both streams in their originating cast. Charge only work
+      // inside its own reservation, never a rival's.
       const stop = observeVerifier(
         (name) => {
           if (owner === token) return begin(name);
+          if (name === "proposal-stream-finish") token.early = true;
           return () => {
-            if (name === "recording-stream-proposal") token.proposed = true;
+            if (name === "recording-stream-proposal-only") token.proposed = true;
+            if (name === "proposal-stream-prepare-only") token.prepared = true;
           };
         },
         () => {
@@ -124,7 +126,7 @@ export function pendingSlots(
       if (kind === "reserve" && start === undefined && spans.length < count) {
         start = time;
         owner = context.getStore();
-        if (!owner?.proposed) invalidate();
+        if (!owner?.proposed || !owner.prepared || owner.early) invalidate();
       } else if (
         kind === "retain" &&
         start !== undefined &&

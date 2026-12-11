@@ -165,8 +165,12 @@ The [host tests](../../tests/test_recording_attempt.ts) cover timeouts, refusal,
 ### Independent proposal preparation
 
 `proposal-stream test PIN CODE` lets the signer's own Lean process
-start checking the history before a ballot is reserved. It accepts one
-attempt. Both fields use a four-byte unsigned big-endian length and
+start checking the history before a ballot is reserved. On a fresh guarded ballot the signer and recorder
+run concurrently. Each attempt gets its own pair of processes. The recorder waits for the signer’s readiness and its own
+proposal before entering the reservation transaction. It checks both
+processes again before reservation and signing dispatch.
+
+Both fields use a four-byte unsigned big-endian length and
 contain between one byte and 16 MiB each.
 
 1. Send the SVA1 history. A flushed `ready` line permits the next frame.

@@ -168,7 +168,9 @@ async function transport() {
     await start("unused").close();
     const prepared = start("ready");
     await prepared.ready;
+    prepared.active();
     await Promise.all([prepared.close(), prepared.close()]);
+    assert.throws(prepared.active, failed);
     await assert.rejects(prepared.propose(pins, history, ballot), failed);
     const cancelled = start("cancel");
     await cancelled.ready;
@@ -178,6 +180,7 @@ async function transport() {
     await idle.ready;
     assert(exit);
     assert.deepEqual(await exit, [null, "SIGKILL"]);
+    assert.throws(idle.active, failed);
     await assert.rejects(idle.propose(pins, history, ballot), failed);
 
     for (const name of ["hang-start", "early", "bad-start", "refuse-start"])

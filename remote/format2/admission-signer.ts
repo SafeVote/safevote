@@ -12,9 +12,11 @@ import {
   checkRecording,
   checkReissue,
   frame,
+  prepareProposal,
   propose,
   proposeReissue,
   type Pins,
+  type PreparedProposal,
 } from "./recording.ts";
 import {
   advanceCustody,
@@ -117,7 +119,7 @@ function admission(
 
   // No input means a startup inspection. Never create a file, sample
   // the clock or grant a key during that inspection.
-  return async (input?: Buffer) => {
+  return async (input?: Buffer, prepared?: PreparedProposal) => {
     let expected = snapshot();
     const reservation = expected.pending;
     if (!input) {
@@ -169,9 +171,19 @@ function admission(
       },
     };
 
+    // A prepared child has only seen the public prefix. Supply the signer's
+    // own pins, exact retained history and current reservation. Recheck the
+    // authority synchronously at the send, and again after verification.
+    if (prepared) match(input && !credential.length);
     const proposal = credential.length
       ? await refreshed(proposeReissue(pins, history, payload, credential))
-      : await refreshed(propose(pins, history, payload));
+      : await refreshed(
+          prepared
+            ? prepared.propose(pins, history, payload, () => {
+                authorize();
+              })
+            : propose(pins, history, payload),
+        );
     const text = proposal.checkpoint;
     match(proposal.position === position && proposal.root === head.root);
     if (input) match(input.equals(text));
@@ -261,12 +273,26 @@ export function createAdmissionSigner(
   keys: CheckpointKeys,
   custody?: AdmissionWitnessCustody,
 ): Witness {
-  const sign = admission(folder, pins, writer, authority, prefix, keys, custody);
-  return async (text) => {
-    const note = await sign(frame(text, 318).subarray(4));
-    match(note);
-    return note;
-  };
+  const trusted = { ...pins };
+  const sign = admission(folder, trusted, writer, authority, prefix, keys, custody);
+  function witness(prepared?: PreparedProposal): Witness {
+    return async (text) => {
+      const note = await sign(frame(text, 318).subarray(4), prepared);
+      match(note);
+      return note;
+    };
+  }
+  return Object.assign(witness(), {
+    prepareBallot(history: Buffer) {
+      const prepared = prepareProposal(trusted, history);
+      return {
+        ready: prepared.ready,
+        active: prepared.active,
+        witness: witness(prepared),
+        close: () => prepared.close(),
+      };
+    },
+  });
 }
 
 export async function checkAdmissionSigner(

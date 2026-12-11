@@ -144,19 +144,29 @@ either a repeated prefix check or reuse, so the two paths can be compared.
 Separate [service tests](../../tests/test_poll_recording.ts) check call order
 and the two signing callbacks on each individual cast.
 
-For a fresh guarded ballot the service uses one `recording-stream` process.
-`recording-stream-proposal` measures launch to the first complete reply line.
-`recording-stream-confirm` measures the interval from the signed note finishing
-its write to the child closing. These are wall times at the host. The child
-can start work before the write finishes. Time waiting for the signer is
-excluded from both phases.
+For a fresh supervised ballot, two independent Lean processes check the
+prior history. The recorder also checks the submitted ballot. The
+profiler partitions the time from each launch to its first complete
+reply line into three intervals so each millisecond counts once.
 
-The signer’s independent `propose-recording` check and other one-shot Lean
-commands run from launch through close. Each signing callback includes its
-synchronous `signing-input` call. `other` includes database work, journal
-writes, the note write and remaining host work. The profiler rejects overlaps
-and reports only fixed labels, counts and times. Older runs below measured
-two separate proposals and a one-shot `check-recording` confirmation.
+| Field | Work in progress |
+| --- | --- |
+| `proposal-stream-prepare-only` | Only the signer is preparing the history |
+| `recording-stream-proposal-only` | Only the recorder is checking the proposal |
+| `proposal-overlap` | Both checks are running |
+
+After the journal records the reservation, `proposal-stream-finish`
+measures the signer’s ballot dispatch through process close.
+`recording-stream-confirm` runs from the signed note finishing its write
+to the recorder process closing. The recorder can start work before
+the write finishes. Each signing callback includes its synchronous
+`signing-input` call. Database work, journal writes, the note write and
+other unmeasured host time contribute to `other`.
+
+The profiler checks the order on each successful cast. An earlier
+[Linux run](poll-48824228036/README.md) used one recorder stream and a
+separate `propose-recording` command after reservation. Older runs
+used two standalone proposals and a `check-recording` confirmation.
 
 On 11 December 2026 a shared Apple silicon host ran the service at `6d4e348`
 with Node 24.24.0 and native verifier SHA-256
@@ -470,11 +480,11 @@ proposal checks and delivery of the HTTP reply. They do not measure
 continuous database lock time.
 
 Within each group, `beforeWinnerMs` breaks down `reserveToWinnerMs` for
-the winning casts. It times the signer’s independent proposal check,
+the winning casts. It times the signer’s final ballot check (the full independent proposal in older runs),
 checkpoint preparation, intake and witness callbacks, both part checks
 (combined), checkpoint assembly and `recording-stream-confirm`. Only the
 confirmation phase of the service’s stream falls inside the reservation.
-The earlier measurements below used a separate `check-recording` process.
+The first measurements below used a separate `check-recording` process.
 Each key callback includes its signing-input check. `other` is the remaining
 wall time, including journal writes and waits. Concurrent proposals have
 their own contexts and do not contribute to the winner’s command totals.

@@ -1,6 +1,8 @@
 // Exercise the supervisor's real file layout. Only move stopped databases,
 // after the final SQLite handles have closed and checkpointed their WALs.
 import assert from "node:assert/strict";
+import { ChildProcess } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,27 +168,16 @@ async function recoverReplacement() {
   }
 }
 
-// A real ballot followed by the registrar's amendment must start two distinct
-// signing rounds. Neither an exact retry nor startup may grant either key again.
-async function successivePositions() {
-  const dir = mkdtempSync(join(folder, "positions-"));
-  const election = await contestFixture("districts", undefined, {
-    intakeKey: checkpointKeys.intake.publicKey,
-    witnessKey: checkpointKeys.witness.publicKey,
-    witness: async (text) => operators.witness(text),
-  });
-  const { submissions } = election;
-  assert(submissions);
-  const { original, amendment, credential } = submissions;
+type Election = Awaited<ReturnType<typeof contestFixture>>;
+function trackedPoll(dir: string, election: Election, loseReply: () => boolean) {
   const db = sqlitePollBackend(join(dir, "primary.sqlite"));
   const calls: string[] = [];
-  let loseWitnessReply = false;
   const track = (role: "intake" | "witness") => ({
     publicKey: checkpointKeys[role].publicKey,
     async sign(message: Uint8Array) {
       calls.push(role);
       const signature = await checkpointKeys[role].sign(message);
-      if (role === "witness" && loseWitnessReply) throw Error("lost-witness-reply");
+      if (role === "witness" && loseReply()) throw Error("lost-witness-reply");
       return signature;
     },
   });
@@ -202,10 +193,152 @@ async function successivePositions() {
       election.canvassKeyDigest,
       keys,
     );
+  return { calls, start };
+}
+
+// Kill the independent verifier at the second frame so another connection
+// can check for a durable reservation without racing the verifier or relying
+// on how many bytes the OS pipe buffers. Leave the malformed case untouched.
+async function interruptedCast(path: string, cast: () => Promise<unknown>, interrupt: boolean) {
+  const spawned = channel("tracing:child_process.spawn:start");
+  const streams: ChildProcess[] = [];
+  const closed = new Set<ChildProcess>();
+  let atSend: ReturnType<typeof boundary> | undefined;
+  function observe(event: unknown) {
+    if (!event || typeof event !== "object" || !("process" in event)) return;
+    const proc = event.process;
+    if (!(proc instanceof ChildProcess)) return;
+    const operation = proc.spawnargs[1];
+    if (operation !== "proposal-stream" && operation !== "recording-stream") return;
+    streams.push(proc);
+    proc.once("close", () => closed.add(proc));
+    if (interrupt && operation === "proposal-stream") {
+      proc.once("spawn", () => {
+        const pipe = proc.stdin;
+        if (!pipe) return;
+        const end = pipe.end.bind(pipe);
+        Object.defineProperty(pipe, "end", {
+          value(packet: Buffer) {
+            atSend = boundary(path);
+            proc.kill("SIGKILL");
+            return end(packet);
+          },
+        });
+      });
+    }
+  }
+  spawned.subscribe(observe);
+  try {
+    await assert.rejects(cast(), { message: interrupt ? "verifier-failure" : "invalid-wire" });
+    assert.deepEqual(
+      streams.map((child) => child.spawnargs[1]),
+      ["proposal-stream", "recording-stream"],
+    );
+    assert.equal(closed.size, 2);
+    assert.equal(streams[0]?.signalCode, "SIGKILL");
+    assert.deepEqual(atSend, interrupt ? { high: 0, pending: 1 } : undefined);
+    assert.deepEqual(boundary(path), { high: 0, pending: Number(interrupt) });
+  } finally {
+    spawned.unsubscribe(observe);
+    for (const proc of streams) if (!closed.has(proc)) proc.kill("SIGKILL");
+  }
+}
+
+async function independentProposals(election: Election) {
+  const { pins: scope, submissions } = election;
+  assert(submissions);
+  const dir = mkdtempSync(join(folder, "proposals-"));
+  const path = join(dir, "primary.sqlite");
+  const { calls, start } = trackedPoll(dir, election, () => false);
   const fresh = await start(false);
   try {
-    // Only the recorder shares a process between proposal and confirmation.
-    // The signer must reconstruct its proposal independently under the same pins.
+    const { voter } = electionService(fresh.store, fresh.witness);
+    const initial = await voter.head();
+    await interruptedCast(path, () => voter.cast(initial, Buffer.of(1)), false);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await voter.head(), initial);
+    // A genuine ready reply is not a lease. Make the prepared child
+    // disappear before the coordinator can reserve this valid ballot.
+    const expired = Object.assign(async () => unexpected(), {
+      prepareBallot(before: Buffer) {
+        const attempt = fresh.witness.prepareBallot?.(before);
+        assert(attempt);
+        return { ...attempt, ready: attempt.ready.then(() => attempt.close()) };
+      },
+    });
+    await assert.rejects(fresh.store.record(initial, submissions.original, expired), {
+      message: "verifier-failure",
+    });
+    assert.deepEqual(boundary(path), { high: 0, pending: 0 });
+    assert.deepEqual(calls, []);
+
+    const cast = () => voter.cast(initial, submissions.original);
+    const first = await expectRecordingCalls(scope, ["proposal-stream", "recording-stream"], cast);
+    assert.equal(first.position, initial.size);
+    assert.deepEqual(await expectRecordingCalls(scope, ["check-recording"], cast), first);
+    const latest = await voter.head();
+    await interruptedCast(path, () => voter.cast(latest, submissions.east), true);
+    assert.deepEqual(await voter.head(), latest);
+    assert.deepEqual(calls, ["intake", "witness"]);
+    assert(!existsSync(join(dir, `admission-${latest.size}-signer.sqlite`)));
+
+    // Even a genuine preparation for the same election cannot serve a
+    // different predecessor. Preserve the pending bytes for a clean restart.
+    const stale = fresh.witness.prepareBallot?.(initial.history);
+    assert(stale);
+    try {
+      await stale.ready;
+      await assert.rejects(fresh.store.resume(stale.witness), { message: "stale-prefix" });
+    } finally {
+      await stale.close();
+    }
+    assert.deepEqual(calls, ["intake", "witness"]);
+    assert.deepEqual(boundary(path), { high: 0, pending: 1 });
+  } finally {
+    fresh.close();
+  }
+
+  const resumed = await expectRecordingCalls(
+    scope,
+    ["verify-admission-prefix", "propose-recording"],
+    () => start(true),
+  );
+  try {
+    const { voter, recovery } = electionService(resumed.store, resumed.witness);
+    const before = await voter.head();
+    const second = await expectRecordingCalls(
+      scope,
+      ["propose-recording", "propose-recording", "check-recording", "verify-admission-prefix"],
+      recovery.resume,
+    );
+    assert(second && "tracker" in second);
+    assert.equal(second.position, before.size);
+    assert.deepEqual(await voter.cast(before, submissions.east), second);
+    assert.deepEqual(calls, ["intake", "witness", "intake", "witness"]);
+  } finally {
+    resumed.close();
+  }
+}
+
+// A real ballot followed by the registrar's amendment must start two distinct
+// signing rounds. Neither an exact retry nor startup may grant either key again.
+async function successivePositions() {
+  const dir = mkdtempSync(join(folder, "positions-"));
+  const election = await contestFixture("districts", undefined, {
+    intakeKey: checkpointKeys.intake.publicKey,
+    witnessKey: checkpointKeys.witness.publicKey,
+    witness: async (text) => operators.witness(text),
+  });
+  await independentProposals(election);
+  const { submissions } = election;
+  assert(submissions);
+  const { original, amendment, credential } = submissions;
+  let loseWitnessReply = false;
+  const { calls, start } = trackedPoll(dir, election, () => loseWitnessReply);
+  const fresh = await start(false);
+  try {
+    // Wrapping the callback removes its preparation capability. The signer
+    // must still reconstruct a standalone proposal under the same pins.
     const { pins: scope } = election;
     const { voter } = electionService(fresh.store, (text) =>
       expectRecordingCalls(scope, ["propose-recording"], () => fresh.witness(text)),

@@ -353,6 +353,7 @@ function readProposal(r: Fields): Proposal {
 export interface PreparedProposal {
   /** Transport readiness only. Lean can still refuse the prior history. */
   readonly ready: Promise<void>;
+  readonly active: () => void;
   propose(
     pins: Pins,
     history: Buffer,
@@ -395,6 +396,7 @@ export function prepareProposal(pins: Pins, history: Buffer): PreparedProposal {
   void ready.catch(() => {});
   return {
     ready,
+    active: pipe.active,
     close,
     async propose(current, saved, ballot, authorize) {
       const expected = prior;

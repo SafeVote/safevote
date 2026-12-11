@@ -29,7 +29,17 @@ import {
   type Recording,
 } from "./recording.ts";
 
-export type Witness = (checkpoint: Buffer) => Promise<Uint8Array>;
+export interface Witness {
+  (checkpoint: Buffer): Promise<Uint8Array>;
+  /** Optional independent prefix check. Never send a ballot or grant a key
+   * here. Only the scoped witness can use this attempt after reservation. */
+  prepareBallot?(history: Buffer): {
+    readonly ready: Promise<void>;
+    active(): void;
+    readonly witness: Witness;
+    close(): Promise<void>;
+  };
+}
 type VerifiedSnapshot = Head & { history: Buffer };
 export interface PollState {
   head: VerifiedSnapshot;
@@ -271,10 +281,32 @@ function openView(
     const history = await checkedHistory(before);
     // Only a new guarded ballot may keep a checked proposal alive across
     // dispatch. Recovery always rechecks the durable evidence from scratch.
-    if (custody && initial.fresh && !credential.length)
-      return withRecordingAttempt(pins, history, payload, (proposal, confirm, active) =>
-        complete(proposal, (note) => confirm(note, forRetention), active),
-      );
+    if (custody && initial.fresh && !credential.length) {
+      // The signer may start on the public history in parallel. Each attempt
+      // owns its own child, even when two callers compete for the same slot.
+      const prepared = witness.prepareBallot?.(Buffer.from(history));
+      try {
+        return await withRecordingAttempt(
+          pins,
+          history,
+          payload,
+          async (proposal, confirm, active) => {
+            if (prepared) await prepared.ready;
+            return complete(
+              proposal,
+              (note) => confirm(note, forRetention),
+              () => {
+                active();
+                prepared?.active();
+              },
+              prepared ? prepared.witness : witness,
+            );
+          },
+        );
+      } finally {
+        await prepared?.close();
+      }
+    }
     const standalone = credential.length
       ? await proposeReissue(pins, history, payload, credential)
       : await propose(pins, history, payload);
@@ -286,6 +318,7 @@ function openView(
       proposal: Proposal | ReissueProposal,
       confirm: (note: Buffer) => Promise<Recording | Reissued>,
       active?: () => void,
+      sign: Witness = witness,
     ): Promise<Recording | Reissued> {
       if (proposal.position !== before.size || proposal.root !== before.root)
         throw Error("damaged-history");
@@ -309,7 +342,7 @@ function openView(
       }
       // Revalidate a saved note exactly like a fresh response. A delayed
       // signer cannot replace a winner chosen while it was running.
-      const signed = chosen ?? (await witness(Buffer.from(proposal.checkpoint)));
+      const signed = chosen ?? (await sign(Buffer.from(proposal.checkpoint)));
       if (
         !(signed instanceof Uint8Array) ||
         signed.byteLength > 1048576 ||

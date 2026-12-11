@@ -34,6 +34,10 @@ The [restart test](../tests/custody-winner.ts) interrupts primary writes for a k
 
 For each ballot or key replacement in a supervised SQLite or PostgreSQL poll, the [admission signer](../remote/format2/admission-signer.ts) uses `admission-<position>-signer.sqlite` in the private poll directory. The position is the zero-based log index. The original `reservation.sqlite` holds the signer’s identity, revision and state digest. Each step advances this checkpoint without changing the reservation serial. The journal commits the checkpoint before the signer commits its matching update. An interruption between those writes blocks restart.
 
+For a fresh ballot, the recorder and signer start [separate Lean checks](spec/submission-wire.md#independent-proposal-preparation) of the prior history at the same time. Only the recorder sees the incoming ballot during this step. The signer gets the ballot from the committed reservation after checking the authority, the election pins and its own retained copy of the history. Each attempt owns both processes and discards them when it ends.
+
+An interrupted check before reservation can be retried as a fresh submission. After reservation, preserve the pending bytes and resume from the journal. Recovery and key replacements use the standalone check. [The restart test](../tests/test_poll_recording.ts) stops the signer’s verifier at ballot dispatch and checks that the pending ballot can resume without a prior key call.
+
 The signer fixes one timestamp for the note. It waits for both files to record permission to use the intake key, calls it, then saves the signature only after [Lean verifies it](spec/submission-wire.md#sign-a-test-checkpoint). It follows the same steps for the witness. On a [voter-site restart](organizer.md#restart-the-voter-site-during-a-poll), the supervisor checks the pending request against the original writer, retained history and enrolled keys before using any saved result.
 
 | Last matching state | What can resume |
