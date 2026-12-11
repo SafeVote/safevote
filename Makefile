@@ -284,6 +284,7 @@ retention-test: poll-cli
 	node tests/test_admission_signer.ts
 	node tests/test_admission_restart.ts
 	node tests/test_poll_witness.ts
+	node tests/test_opening_witness.ts
 	node tests/test_close_dispatch.ts
 	node tests/test_recorder_signature_crash.ts
 	node tests/test_recorder_close_race.ts

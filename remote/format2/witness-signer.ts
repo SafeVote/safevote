@@ -92,9 +92,10 @@ export async function checkedCheckpointKeys(
   return captured;
 }
 
-/** Sign one intake and witness pair. The caller binds the prepared messages
- * to this request and reuses the stored time on restart. A durable grant
- * without a verified reply must never dispatch the key again. */
+/** Sign one fixed sequence of intake and witness messages. The caller
+ * binds all prepared messages and times into the request before the first
+ * grant. A durable grant without a verified reply stops the entire round.
+ * Only the supervised two-key path supports the separate reply handoff. */
 export async function signWitnessRound(
   store: WitnessStore,
   plan: PreparedCheckpointPorts,
@@ -103,7 +104,7 @@ export async function signWitnessRound(
   authorize: () => void,
   beforeWitnessSave?: (intake: Uint8Array, witness: Uint8Array) => Promise<void>,
 ): Promise<Buffer> {
-  match(plan.length === 2);
+  match(plan.length === store.slots && (!beforeWitnessSave || plan.length === 2));
   match(authorize() === undefined);
   const round = store.begin(requestDigest, signedAt);
   match(round.requestDigest === requestDigest && round.signedAt === signedAt);

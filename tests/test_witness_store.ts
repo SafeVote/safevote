@@ -28,6 +28,8 @@ function ordered() {
   const second = openCountSignerCheckpoint(pin);
   assert.throws(() => openWitnessStore(path, checkpoint, scope), { code: "ENOENT" });
   assert.throws(() => openWitnessStore(path, checkpoint, "invalid", true), mismatch);
+  for (const slots of [1, 2.5, 101, Number.NaN])
+    assert.throws(() => openWitnessStore(path, checkpoint, scope, true, slots), mismatch);
   assert(!existsSync(path));
   const first = openWitnessStore(path, checkpoint, scope, true);
   const rival = openWitnessStore(path, second, scope);

@@ -16,6 +16,7 @@
 // --populated-count N is used by the optional one-ballot count benchmark.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
+// node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
 // --guarded-scale N takes four public keys for the loopback poll load test.
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
@@ -93,7 +94,8 @@ const amendments =
   mixed || amendedAudit || (options.length === 1 && options[0] === "--definition-amend");
 const guardedScale = options[0] === "--guarded-scale";
 const scaledRun = options[0] === "--scale" || laterLock || guardedScale;
-const quorums = options.length === 1 && options[0] === "--witness-quorums";
+const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
+const quorums = openingQuorum || (options.length === 1 && options[0] === "--witness-quorums");
 const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
@@ -146,7 +148,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale or --scale-v2 N [NEW_DIRECTORY] or no flag",
+  "expected --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --witnessed-opening, --multi, --closed, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --practice-reissue, --fresh-recording, --fresh-empty, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scale, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -299,9 +301,17 @@ definition[10] = [
     ],
   ],
 ];
-// The caller retains both checkpoint and both record signing capabilities.
-// Only public keys enter this process. Bind them before computing the pin.
-if (externalKeys || guardedRivals || guardedScale) {
+// The caller supplies only public keys for the roles it controls.
+// Bind them before computing the pin.
+if (openingQuorum) {
+  const publicKeys = readFileSync(0);
+  assert.equal(publicKeys.length, 4 * 2049);
+  const member = (i: number) => [rowType, publicKeys.subarray(i * 2049, (i + 1) * 2049)];
+  const roles = [...arrayAt(definition, 10)];
+  roles[2] = [origin, member(0)];
+  roles[3] = [panel.map((w, i) => [w.name, member(i + 1), named(w.record)]), 2n];
+  definition[10] = roles;
+} else if (externalKeys || guardedRivals || guardedScale) {
   const publicKeys = readFileSync(0);
   assert.equal(publicKeys.length, 2 * 2049 + 2 * 2097);
   const roles = [...arrayAt(definition, 10)];
@@ -430,6 +440,24 @@ const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(7n), [
   point(13n),
 ]);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
+
+if (openingQuorum) {
+  const entries = [...ceremony, lock].map((r) => r.entry);
+  const account = item(scaled, 0);
+  await emitFields([
+    pin,
+    hk,
+    raw,
+    head,
+    lock.body,
+    checkpoint(entries),
+    ...entries,
+    ...ceremony.map((r) => r.body),
+    account.leaf,
+    account.credential,
+  ]);
+  process.exit(0);
+}
 
 if (externalKeys) {
   assert(extra);

@@ -238,6 +238,12 @@ The [PostgreSQL test](../deploy/postgres/test-voting-signer.ts) aborts four writ
 
 The [Quint model](../specs/README.md#recovering-checkpoint-signatures) covers one note at a time and assumes an independently preserved checkpoint. The local tests keep the keys available outside the interrupted recorder. The files cannot restore a lost key or detect a coordinated rollback of every copy.
 
+#### Opening with two of three witnesses
+
+The [opening rehearsal](../tests/test_opening_witness.ts) uses a fresh signed definition and the same signing journal. Lean accepts intake plus any two enrolled witnesses. One witness can be offline when the group is chosen. Intake alone, a single witness with intake, or all witnesses without intake fail the election check.
+
+The test fixes the participants and signing times before the first grant. Three forced exits cover a saved first witness reply, an unresolved final grant and a saved final reply. Restart rechecks the original signatures and times. It cannot substitute a different witness for an uncertain call. This is a synthetic opening test. The supervised poll still uses one witness.
+
 ### Connecting the recorder to the close ledger
 
 The [SQLite recorder](../tests/test_guarded_canvass.ts) and [PostgreSQL recorder](../deploy/postgres/test-guarded-canvass.ts) use the same [close procedure](../remote/format2/recorder-close.ts). Both write the close and count to the election’s own journal. The supervisor keeps the following records under `build/reviews/<id>/private/`. These separate files share the same operator in the interactive poll.
