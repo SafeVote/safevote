@@ -171,6 +171,95 @@ theorem Checked.classification (r : Checked pin code x s) :
   · have lt : s.position < x.rules.entries.length := by omega
     by_cases equal : Matches x s <;> simp [classify, same, equal, lt]
 
+/-- An unfilled slot means the supplied signed checkpoint is exactly the
+    saved head. This says nothing about a different or newer checkpoint. -/
+theorem Checked.pending_iff (r : Checked pin code x s) :
+    classify x s = .pending ↔
+      r.audit.timeline.checkpoint.checkpoint.size = s.position ∧
+      r.audit.timeline.checkpoint.checkpoint.root = s.root.val := by
+  obtain ⟨_,_,_,size,root,_⟩ := r.witnessed
+  rw [r.classification.1, ← size, ← root]
+  constructor
+  · intro same
+    have saved := r.rooted
+    rw [same, List.take_length] at saved
+    exact ⟨same.symm,saved⟩
+  · exact fun h => h.1.symm
+
+/-- A later checkpoint can contain additional entries and bodies. Truncating
+    both streams immediately after the saved slot reconstructs the exact
+    candidate append, including the signature, credential and every part. -/
+theorem Checked.exact_prefix (r : Checked pin code x s) (hit : classify x s = .exact) :
+    let rows := x.rules.entries
+    let i := bodyIndex x s.position
+    rows.take (s.position + 1) = rows.take s.position ++ [s.ballot.entry] ∧
+    x.ballots.take (i + 1) = x.ballots.take i ++ [s.ballot.body] ∧
+    Log.mth (rows.take s.position ++ [s.ballot.entry]) =
+      Log.mth (rows.take (s.position + 1)) := by
+  obtain ⟨row, body⟩ := r.classification.2.1.mp hit
+  simp only [List.take_add_one, row, body, Option.toList_some, and_self]
+
+/-- For an immediate cast response the candidate append itself, without
+    any later entries, hashes to the authenticated checkpoint root. -/
+theorem Checked.cast_root (r : Checked pin code x s) (hit : classify x s = .exact)
+    (immediate : r.audit.timeline.checkpoint.checkpoint.size = s.position + 1) :
+    Log.mth (x.rules.entries.take s.position ++ [s.ballot.entry]) =
+      r.audit.timeline.checkpoint.checkpoint.root := by
+  obtain ⟨_,_,_,size,root,_⟩ := r.witnessed
+  rw [← (r.exact_prefix hit).1, ← immediate, ← size, List.take_length, root]
+
+-- Read the receipt from the verified scan in the opposite direction to a
+-- tracker lookup. The dense index advances only at ballot-header entries.
+private theorem receiptAt {mode : Definition.Mode} {c : LockedLog.Config}
+    {styles : List Definition.Style} {t : DefinitionTimeline.Result mode}
+    {table final : Audit.Accounts c styles} {pos ids rows items changes receipts n}
+    {h : BallotHeader}
+    (trace : AmendedScan.Trace t table pos ids rows items changes final receipts)
+    (bound : BallotHeader.bind c.version c.history.code s.ballot.decoded
+      s.ballot.body.header = .ok h)
+    (row : rows[n]? = some s.ballot.entry)
+    (body : items[(LockedLog.publicHeaders (rows.take n)).length]? = some s.ballot.body) :
+    ∃ kept, receipts[(LockedLog.publicHeaders (rows.take n)).length]? =
+      some ⟨pos + n, s.ballot.decoded.id, h, kept⟩ := by
+  have header := (BallotHeader.bind_ok bound).2.1
+  induction trace generalizing n with
+  | done => simp at row
+  | ballot decoded _ u _ _ ih =>
+    have kind := (BallotHeader.bind_ok u.checked.1).2.1
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      simp only [List.take_zero, LockedLog.publicHeaders, List.filterMap_nil,
+        List.length_nil, List.getElem?_cons_zero, Option.some.injEq] at body
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      have same := u.checked.1
+      rw [← decoded, body, bound, Except.ok.injEq] at same
+      exact ⟨_, by rw [decoded, same]; rfl⟩
+    | succ n =>
+      simpa [LockedLog.publicHeaders, decoded, kind, Nat.add_assoc, Nat.add_comm 1] using
+        ih (n := n) row (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+  | replace decoded kind _ _ _ ih | amend decoded kind _ ih | skip decoded kind _ _ _ ih =>
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at row
+      rw [row, s.ballot.parsed, Except.ok.injEq] at decoded
+      rw [← decoded, header] at kind
+      simp at kind
+    | succ n =>
+      simpa [LockedLog.publicHeaders, decoded, kind, Nat.add_assoc, Nat.add_comm 1] using
+        ih (n := n) row (by simpa [LockedLog.publicHeaders, decoded, kind] using body)
+
+/-- The ordinary whole-history audit itself issued this receipt at exactly
+    the saved position, with the same tracker and signed header. This does
+    not imply that the ballot survived later changes or counted. -/
+theorem Checked.exact_receipt (r : Checked pin code x s) (hit : classify x s = .exact) :
+    ∃ kept, r.audit.receipts[bodyIndex x s.position]? =
+      some ⟨s.position, s.tracker, r.header, kept⟩ := by
+  obtain ⟨row, body⟩ := r.classification.2.1.mp hit
+  obtain ⟨_,_,_,_,_,⟨update⟩⟩ := r.authorized
+  simpa only [bodyIndex, Nat.zero_add, r.identified] using
+    receiptAt (s := s) r.audit.trace update.checked.1 row body
+
 def maxBytes : Nat := 72 + SubmissionWire.maxBytes + DefinitionWire.maxBytes
 
 /-- u32 size, root, tracker, framed SVB1, then the complete SVA1 remainder.

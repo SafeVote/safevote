@@ -107,6 +107,21 @@ revision. Its parts column only reflects changes in the definition. Do
 not sum these rows as votes. Run `make verify-admissions clients` for the
 shared synthetic history and signed alternate records.
 
+## Recover a lost reply
+
+Pass the [saved submission and witnessed history](spec/submission-wire.md#check-an-interrupted-submission)
+to `safevote_check_pending_v1` in C, `check_pending` in Python or Rust,
+or `checkPending` in Swift, Kotlin, Node or the browser. Use the same two
+pins as for the admission audit. The combined input limit is 33,554,504
+bytes. The developer profile accepts test mode only. Node returns a promise
+and sends the private packet to the local verifier through standard input.
+
+Only `exact` confirms the signed ballot at its saved position. Keep the saved
+packet for `pending`, `occupied`, a refusal or an interrupted check. A later
+entry can change the count. Use the final election record to check the
+ballot’s disposition. The [client tests](../scripts/check-clients.sh) run
+the same 15 signed cases across all five bindings.
+
 ## Check opening evidence
 
 Build the [offline opening checker](../ui/opening/README.md) with

@@ -7,6 +7,7 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_DEFINITION", SafeVote.verifyDefinition),
     ("SAFEVOTE_TEST_AMENDED_BALLOT", SafeVote.verifyAmendedBallot),
     ("SAFEVOTE_TEST_ADMISSIONS", SafeVote.verifyAdmissions),
+    ("SAFEVOTE_TEST_PENDING", SafeVote.checkPending),
     ("SAFEVOTE_TEST_OPENING", SafeVote.verifyOpening),
     ("SAFEVOTE_TEST_AMENDED_CANVASS", SafeVote.verifyAmendedCanvass),
     ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
@@ -63,7 +64,9 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
     let code = try Data(contentsOf: base.appendingPathComponent("election.bin"))
     let evidence = try Data(contentsOf: base.appendingPathComponent("evidence.bin"))
     response = try verify(.test, pin, code, evidence)
-    if !response.starts(with: "refuse ".utf8) {
+    let pending = variable == "SAFEVOTE_TEST_PENDING"
+    if !response.starts(with: "refuse ".utf8) &&
+        (!pending || environment["SAFEVOTE_TEST_PENDING_LIMITS"] == "1") {
         for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
             do {
                 _ = try verify(.test, a, b, evidence)
@@ -71,10 +74,11 @@ if let directory = environment["SAFEVOTE_TEST_REVIEW"] {
             } catch SafeVoteError.transport(1) {}
         }
         let live = try verify(.live, pin, code, evidence)
-        let expected = variable == "SAFEVOTE_TEST_DISPOSITION"
+        let expected = pending || variable == "SAFEVOTE_TEST_DISPOSITION"
             ? "refuse invalid-arguments" : "refuse definition.invalid"
         precondition(live == Data(expected.utf8))
-        let limit = 16 * 1024 * 1024
+        let packetLimit = 16 * 1024 * 1024
+        let limit = pending ? 72 + 2 * packetLimit : packetLimit
         let malformed = try verify(.test, pin, code, Data(count: limit))
         precondition(malformed == Data("refuse invalid-wire".utf8))
         do {

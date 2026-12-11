@@ -1,4 +1,4 @@
-"""Format 2 public evidence checks through the SafeVote v1 host ABI."""
+"""Local Format 2 evidence checks through the SafeVote v1 host ABI."""
 import ctypes as c
 
 
@@ -14,7 +14,7 @@ class SafeVote:
             self._lib.safevote_verify_definition_v1, self._lib.safevote_verify_amended_ballot_v1,
             self._lib.safevote_verify_opening_v1, self._lib.safevote_verify_admissions_v1,
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
-            self._lib.safevote_verify_disposition_v1,
+            self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -78,6 +78,17 @@ class SafeVote:
                           evidence: bytes) -> bytes:
         """Verify every pre-close admission. Retained parts do not establish counting."""
         return self._verify(self._lib.safevote_verify_admissions_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def check_pending(self, mode: str, definition_pin: bytes, election_code: bytes,
+                      evidence: bytes) -> bytes:
+        """Check a saved submission locally against a witnessed test history.
+
+        Keep the packet private. Return exact JSON with status pending, exact
+        or occupied, or 'refuse <code>'. The status concerns the saved slot
+        in this history and says nothing about freshness or counting.
+        """
+        return self._verify(self._lib.safevote_check_pending_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_canvass(self, mode: str, definition_pin: bytes, election_code: bytes,

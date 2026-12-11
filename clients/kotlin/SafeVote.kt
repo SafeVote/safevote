@@ -33,6 +33,13 @@ object SafeVote {
                                     evidence: ByteArray): ByteArray =
         verifyAdmissionsNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Test mode only. Compare a private saved submission with a witnessed history
+     * locally. The JSON status describes only the saved position in that history.
+     * Keep the request on the voter’s device. */
+    @JvmStatic fun checkPending(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                               evidence: ByteArray): ByteArray =
+        checkPendingNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify SVO1 evidence under independent pins. The UTF-8 reply is a
      * refusal or a JSON report. Check quorum even on a verified report. */
     @JvmStatic fun verifyOpening(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
@@ -122,6 +129,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyAdmissionsNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun checkPendingNative(mode: Int, definitionPin: ByteArray,
+                                                      electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyOpeningNative(mode: Int, definitionPin: ByteArray,
                                                         electionCode: ByteArray, evidence: ByteArray): ByteArray

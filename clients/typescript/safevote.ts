@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process";
+import {
+  MAX_PENDING_BYTES, MAX_PENDING_RESPONSE_BYTES, pendingResponse, pendingShape,
+} from "./pending-response.ts";
 import { MAX_REVIEW_BYTES, reviewResponse, reviewShape, sourceOverhead } from "./review-response.ts";
 import { agreementReportResponse, MAX_AGREEMENT_REPORT_BYTES } from "./agreement-report-response.ts";
 import { agreementResponse } from "./agreement-response.ts";
@@ -187,6 +191,44 @@ export function verifyOpening(
   if (!(evidence instanceof Uint8Array) || evidence.byteLength > tallyLimit)
     throw RangeError("invalid opening input");
   return checkViews(executable, mode, definitionPin, electionCode, "verify-opening", evidence);
+}
+
+/** Compare a private saved submission with a witnessed admission history.
+ * Returns the exact UTF-8 report or refusal without a newline. Use an async
+ * pipe even on macOS, where public checks may stage input in a file. */
+export async function checkPending(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  if ((mode !== "test" && mode !== "live") ||
+      !(definitionPin instanceof Uint8Array) || definitionPin.byteLength !== 32 ||
+      !(electionCode instanceof Uint8Array) || electionCode.byteLength !== 32 ||
+      !(input instanceof Uint8Array) || input.byteLength > MAX_PENDING_BYTES)
+    throw RangeError("invalid pending input");
+  const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, 32).toString("hex");
+  const args = ["check-pending", mode, hex(definitionPin), hex(electionCode)];
+  const request = Buffer.from(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+  try {
+    const shape = pendingShape(mode, request);
+    return await new Promise<Uint8Array>((resolve, reject) => {
+      const fail = () => reject(Error("pending-verifier-failure"));
+      const child = execFile(executable, args, {
+        env: {}, encoding: "buffer", timeout: 120000, maxBuffer: MAX_PENDING_RESPONSE_BYTES + 1,
+      }, (error, stdout, stderr) => {
+        if ((error && error.code !== 1) || stderr.length !== 0 || stdout.at(-1) !== 10) return fail();
+        try {
+          resolve(pendingResponse(stdout.subarray(0, -1), shape, error ? 1 : 0));
+        } catch {
+          fail();
+        }
+      });
+      if (!child.stdin) return fail();
+      child.stdin.on("error", fail);
+      child.stdin.end(request);
+    });
+  } finally {
+    request.fill(0);
+  }
 }
 
 export function verifyAdmissions(

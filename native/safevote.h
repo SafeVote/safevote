@@ -10,6 +10,7 @@ extern "C" {
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
+#define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
 #define SAFEVOTE_REVIEW_POLICY_BYTES_V1 29
 #define SAFEVOTE_REVIEW_SOURCE_POLICY_BYTES_V1 4191
 #define SAFEVOTE_REVIEW_SOURCE_OVERHEAD_V1 3417
@@ -84,6 +85,20 @@ int safevote_verify_admissions_v1(uint32_t mode,
                                   const uint8_t *election_code, size_t election_code_len,
                                   const uint8_t *evidence, size_t evidence_len,
                                   uint8_t **response, size_t *response_len);
+
+/* Test elections only. Compare one private saved submission with a
+   witnessed history locally. Evidence is the saved size (u32), root and
+   tracker (32 bytes each), SVB1 length (u32), SVB1 and SVA1 remainder.
+   Both integers are big-endian. Each packet is at most 16 MiB, excluding
+   the 72 bytes of framing and both independent pins. Same status and
+   ownership as safevote_verify_admissions_v1. Mode 1 returns a Lean refusal.
+   The JSON status (pending, exact or occupied) describes only the saved
+   position in this history. Never send the private request to a server. */
+int safevote_check_pending_v1(uint32_t mode,
+                              const uint8_t *definition_pin, size_t definition_pin_len,
+                              const uint8_t *election_code, size_t election_code_len,
+                              const uint8_t *evidence, size_t evidence_len,
+                              uint8_t **response, size_t *response_len);
 
 /* Verify guardian readiness and zero reports in one witnessed SVO1 packet.
    Same independent pins, mode, 16 MiB bound, status and reply ownership as

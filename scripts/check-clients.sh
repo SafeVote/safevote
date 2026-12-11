@@ -18,6 +18,8 @@ os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
+os.environ.pop("SAFEVOTE_TEST_PENDING", None)
+os.environ.pop("SAFEVOTE_TEST_PENDING_LIMITS", None)
 os.environ.pop("SAFEVOTE_TEST_OPENING", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_CANVASS", None)
@@ -269,6 +271,39 @@ with tempfile.TemporaryDirectory() as directory:
         if actual != expected:
             raise SystemExit(f"{client} returned a different admissions reply for {name}")
 
+# Synthetic inputs only. The private temporary directory is removed after this client.
+with tempfile.TemporaryDirectory() as directory:
+    files = Path(directory)
+    vectors = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { pendingFixture } from "./tests/pending-fixture.ts";
+        const {pins, cases} = await pendingFixture();
+        for (const [name, value] of Object.entries(pins))
+            writeFileSync(process.argv[1] + "/" + name + ".bin", Buffer.from(value, "hex"));
+        console.log(JSON.stringify(cases.map(({label, input, expected}, index) => {
+            writeFileSync(process.argv[1] + "/" + index + ".bin", input);
+            return {label, expected};
+        })));
+    """, directory]))
+    pins = [(files / f"{name}.bin").read_bytes().hex() for name in ("definition", "election")]
+    for index, vector in enumerate(vectors):
+        packet = files / "evidence.bin"
+        (files / f"{index}.bin").replace(packet)
+        expected = vector["expected"]
+        if isinstance(expected, str):
+            reply = ("refuse " + expected).encode()
+        else:
+            reply = subprocess.check_output(
+                [".lake/build/bin/safevote", "check-pending", "test", *pins],
+                input=packet.read_bytes()).removesuffix(b"\n")
+            if json.loads(reply) != expected:
+                raise SystemExit("unexpected native pending result")
+        actual = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+            env={**os.environ, "SAFEVOTE_TEST_PENDING": directory,
+                 "SAFEVOTE_TEST_PENDING_LIMITS": "1" if index == 0 else "0"})
+        if actual != reply:
+            raise SystemExit(f"{client} returned a different pending reply for {vector['label']}")
+
 # Match the witnessed definition report and amended recording byte for byte.
 with tempfile.TemporaryDirectory() as directory:
     files = Path(directory)
@@ -355,12 +390,13 @@ if agreement:
         (root / "election.bin").read_bytes(), (root / "left.bin").read_bytes(),
         (root / "right.bin").read_bytes()))
     sys.exit(0)
-for op in ("definition", "amended_ballot", "admissions", "opening", "amended_canvass", "amended_tally",
+for op in ("definition", "amended_ballot", "admissions", "pending", "opening", "amended_canvass", "amended_tally",
            "tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
-        sys.stdout.buffer.write(getattr(api, "verify_" + op)("test",
+        operation = api.check_pending if op == "pending" else getattr(api, "verify_" + op)
+        sys.stdout.buffer.write(operation("test",
             (root / "definition.bin").read_bytes(), (root / "election.bin").read_bytes(),
             (root / "evidence.bin").read_bytes()))
         sys.exit(0)

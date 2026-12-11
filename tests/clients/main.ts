@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  checkPending,
   verifyAmendedCanvass,
   verifyAmendedTally,
   verifyAdmissions,
@@ -30,13 +31,36 @@ const amendedAgreement = process.env["SAFEVOTE_TEST_AMENDED_AGREEMENT"];
 const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
 const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
+const pending = process.env["SAFEVOTE_TEST_PENDING"];
 const admissions = process.env["SAFEVOTE_TEST_ADMISSIONS"];
 const opening = process.env["SAFEVOTE_TEST_OPENING"];
 const canvass = process.env["SAFEVOTE_TEST_AMENDED_CANVASS"];
 const amendedTally = process.env["SAFEVOTE_TEST_AMENDED_TALLY"];
 const folder = rules ?? amended ?? admissions ?? opening ?? canvass ?? amendedTally;
 const review = process.env["SAFEVOTE_TEST_REVIEW"];
-if (review !== undefined) {
+if (pending !== undefined) {
+  const read = (name: string): Buffer => readFileSync(join(pending, name));
+  const pin = read("definition.bin"),
+    code = read("election.bin"),
+    packet = read("evidence.bin");
+  try {
+    await assert.rejects(
+      checkPending(executable, "test", pin.subarray(1), code, packet),
+      RangeError,
+    );
+    await assert.rejects(
+      checkPending(executable, "test", pin, code.subarray(1), packet),
+      RangeError,
+    );
+    await assert.rejects(
+      checkPending(executable, "test", pin, code, new Uint8Array(72 + 2 * 16777216 + 1)),
+      RangeError,
+    );
+    process.stdout.write(await checkPending(executable, "test", pin, code, packet));
+  } finally {
+    packet.fill(0);
+  }
+} else if (review !== undefined) {
   const read = (name: string): Buffer => readFileSync(join(review, name));
   const pin = read("definition.bin"),
     code = read("election.bin"),

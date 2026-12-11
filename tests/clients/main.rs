@@ -7,6 +7,7 @@ fn main() {
     let amended = std::env::var_os("SAFEVOTE_TEST_AMENDED_BALLOT");
     let opening = std::env::var_os("SAFEVOTE_TEST_OPENING");
     let admissions = std::env::var_os("SAFEVOTE_TEST_ADMISSIONS");
+    let pending = std::env::var_os("SAFEVOTE_TEST_PENDING");
     let canvass = std::env::var_os("SAFEVOTE_TEST_AMENDED_CANVASS");
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
     let disposition = std::env::var_os("SAFEVOTE_TEST_DISPOSITION");
@@ -46,7 +47,7 @@ fn main() {
         }
         Ok(result)
     } else if let Some(dir) = definition.as_ref().or(amended.as_ref())
-        .or(opening.as_ref()).or(admissions.as_ref()).or(canvass.as_ref())
+        .or(opening.as_ref()).or(admissions.as_ref()).or(pending.as_ref()).or(canvass.as_ref())
         .or(amended_tally.as_ref()).or(disposition.as_ref()).or(tally.as_ref()) {
         let operation = if definition.is_some() {
             safevote::verify_definition
@@ -56,6 +57,8 @@ fn main() {
             safevote::verify_opening
         } else if admissions.is_some() {
             safevote::verify_admissions
+        } else if pending.is_some() {
+            safevote::check_pending
         } else if canvass.is_some() {
             safevote::verify_amended_canvass
         } else if amended_tally.is_some() {
@@ -74,12 +77,16 @@ fn main() {
         let result = verify(safevote::Mode::Test, &evidence).unwrap();
         if !result.starts_with(b"refuse ") {
             let live = verify(safevote::Mode::Live, &evidence).unwrap();
-            if disposition.is_some() {
+            if disposition.is_some() || pending.is_some() {
                 assert_eq!(live, b"refuse invalid-arguments");
             } else {
                 assert_eq!(live, b"refuse definition.invalid");
             }
-            let oversized = vec![0; 16 * 1024 * 1024 + 1];
+            let limit = if pending.is_some() { 72 + 2 * 16 * 1024 * 1024 } else { 16 * 1024 * 1024 };
+            let oversized = vec![0; limit + 1];
+            if pending.is_some() {
+                assert_eq!(verify(safevote::Mode::Test, &oversized[..limit]).unwrap(), b"refuse invalid-wire");
+            }
             assert_eq!(verify(safevote::Mode::Test, &oversized), Err(2));
         }
         Ok(result)

@@ -45,6 +45,14 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_admissions_v1)
     }
 
+    /// Test mode only. Compare the saved submission with a witnessed history
+    /// using the check-pending wire format. Keep the request on the device.
+    /// Only "exact" establishes recording at the saved position in this view.
+    public static func checkPending(mode: Mode, definitionPin: Data, electionCode: Data,
+                                    evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_check_pending_v1)
+    }
+
     /// Verify SVO1 evidence under independent pins. The UTF-8 reply is a
     /// refusal or a JSON report. Check quorum even on a verified report.
     public static func verifyOpening(mode: Mode, definitionPin: Data, electionCode: Data,

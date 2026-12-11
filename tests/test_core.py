@@ -186,6 +186,53 @@ sys.stdout.buffer.write(api.verify_disposition(
         with self.assertRaises(TypeError):
             verify("test", pin.hex(), code, record)
 
+    def test_check_pending(self):
+        # The signed replacement fixture includes both the saved checkpoint
+        # and the next history. Share the CLI test's private packet writer.
+        fields = subprocess.check_output(["node", "--input-type=module", "-e", """
+            import { draftFixture } from "./tests/draft-fixture.ts";
+            import { pendingInput } from "./tests/pending-fixture.ts";
+            const d = draftFixture();
+            const head = JSON.parse(d.presentation.toString());
+            const packet = history => pendingInput(head, d.review.subarray(4, 36),
+                                                    d.submission, history);
+            console.log(...[d.pin, d.code, packet(d.evidence), packet(d.changedEvidence)]
+                         .map(b => b.toString("base64")));
+        """], cwd=ROOT).split()
+        pin, code, pending, exact = [base64.b64decode(field, validate=True) for field in fields]
+        check = self.api.check_pending
+        # treeHash over the first 12 and 13 original amended-audit entries.
+        for packet, status, size, root in (
+                (pending, "pending", 12, "f62db870c6f27cf021665ec482f3f013c0284a6cacea0872d0eaaa1d202cc40f"),
+                (exact, "exact", 13, "3d8bbc75bb971f59ca5f088e0c01b6f0e5b923fc5af0e967cb4ffa9fbae7c5ac")):
+            with self.subTest(status=status):
+                reply = check("test", pin, code, packet)
+                self.assertEqual(json.loads(reply), {
+                    "position": 12, "revision": 2, "root": root, "size": size, "status": status,
+                })
+                self.assertEqual(subprocess.check_output(
+                    [CLI, "check-pending", "test", pin.hex(), code.hex()], input=packet),
+                    reply + b"\n")
+        self.assertEqual(check("live", pin, code, exact), b"refuse invalid-arguments")
+        self.assertEqual(check("test", code, code, exact), b"refuse row.body-digest")
+        self.assertEqual(check("test", pin, pin, exact), b"refuse lock.code")
+        wrong_tracker = exact[:36] + bytes([exact[36] ^ 1]) + exact[37:]
+        self.assertEqual(check("test", pin, code, wrong_tracker), b"refuse row.id")
+        self.assertEqual(check("test", pin, code, exact[:-1]), b"refuse invalid-wire")
+        cap = 16 * 1024 * 1024
+        too_long = exact[:68] + (cap + 1).to_bytes(4, "big") + exact[72:]
+        self.assertEqual(check("test", pin, code, too_long), b"refuse limits.exceeded")
+        with self.assertRaises(ValueError):
+            check("unknown", pin, code, pending)
+        with self.assertRaises(TypeError):
+            check("test", pin, code, bytearray(pending))
+
+    def test_pending_arguments_and_ownership(self):
+        # Excludes the two independent pins. The saved head, tracker and
+        # length word add 72 bytes to the two separate 16 MiB allowances.
+        self.check_packet_arguments(self.api._lib.safevote_check_pending_v1,
+                                    maximum=72 + 2 * 16 * 1024 * 1024)
+
     def test_opening_public_evidence(self):
         fixture = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
             import { openingFixture } from "./tests/opening-fixture.ts";
@@ -259,10 +306,9 @@ sys.stdout.buffer.write(api.verify_disposition(
             with self.subTest(operation=call.__name__):
                 self.check_packet_arguments(call)
 
-    def check_packet_arguments(self, call):
+    def check_packet_arguments(self, call, maximum=16 * 1024 * 1024):
         pin = bytes(32)
-        maximum = 16 * 1024 * 1024
-        # The pins do not consume any of the public packet's allowance.
+        # The pins do not consume any of the packet's allowance.
         for body, n in ((None, 0), (bytes(maximum), maximum)):
             self.assertEqual(self.api._call(call, 0, pin, 32, pin, 32, body, n),
                              b"refuse invalid-wire")
