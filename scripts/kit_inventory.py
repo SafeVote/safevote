@@ -17,6 +17,11 @@ def _host():
     return system, arch
 
 
+def isolated_linux():
+    interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
+    return {line.split(":", 1)[0].strip() for line in interfaces} == {"lo"}
+
+
 def _regular(path):
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError(f"Expected regular kit file: {path}")

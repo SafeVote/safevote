@@ -19,6 +19,7 @@ import kit_android_host
 import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
+from kit_inventory import isolated_linux
 import kit_manifest
 import kit_npm
 import kit_source
@@ -224,11 +225,6 @@ def isolated_command():
         # before invoking us. Otherwise require an unprivileged namespace.
         return [] if isolated_linux() else ["unshare", "--user", "--map-root-user", "--net", "--"]
     raise ValueError("offline builds support Linux and macOS")
-
-
-def isolated_linux():
-    interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
-    return {line.split(":", 1)[0].strip() for line in interfaces} == {"lo"}
 
 
 def run(kit: Path, digest: str, output: Path, checks: bool, twice: bool, *,

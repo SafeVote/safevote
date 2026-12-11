@@ -23,16 +23,20 @@ class AndroidHostProfileTests(unittest.TestCase):
         (self.source / "scripts").mkdir(parents=True)
         self.kit.mkdir()
         self.download.mkdir()
+        self.enter = patch.object(host.kit_inventory, "_host", return_value=("Darwin", "arm64"))
+        self.enter.start()
+        self.addCleanup(self.enter.stop)
+        self.fixture()
+
+    def fixture(self):
         pins = []
-        for url in host.RELEASES:
+        for url in host._releases():
             file = self.download / Path(url).name
             data = url.encode()
             file.write_bytes(data)
             pins.append(f"{hashlib.sha256(data).hexdigest()}  {url}\n")
-        (self.source / "scripts/kit_android_host.sha256").write_text("".join(pins))
-        self.enter = patch.object(host.kit_inventory, "_host", return_value=("Darwin", "arm64"))
-        self.enter.start()
-        self.addCleanup(self.enter.stop)
+        (self.source / "scripts" / host._profile()[0]).write_text("".join(pins))
+
 
     def acquire(self):
         with patch.dict(os.environ, SAFEVOTE_KIT_ANDROID_HOST=str(self.download)):
@@ -46,9 +50,21 @@ class AndroidHostProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archive set"):
             host.verify(self.source, self.kit)
 
+    def test_linux_kit_uses_linux_jdk_and_tools_and_shared_platform(self):
+        with patch.object(host.kit_inventory, "_host", return_value=("Linux", "x86_64")):
+            self.fixture()
+            self.acquire()
+            host.verify(self.source, self.kit)
+            names = {p.name for p in (self.kit / host.DIRECTORY).iterdir()}
+            self.assertIn("build-tools_r35_linux.zip", names)
+            self.assertIn("OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz.sig", names)
+            self.assertIn(host.PLATFORM, names)
+        with self.assertRaisesRegex(ValueError, "archive set"):
+            host.verify(self.source, self.kit)
+
     def test_each_input_pinned_before_use(self):
         self.acquire()
-        for url in host.RELEASES:
+        for url in host._releases():
             p = self.kit / host.DIRECTORY / Path(url).name
             original = p.read_bytes()
             with self.subTest(p=p.name):
@@ -58,7 +74,7 @@ class AndroidHostProfileTests(unittest.TestCase):
                 p.write_bytes(original)
 
     def test_host_and_redirect_refused(self):
-        with patch.object(host.kit_inventory, "_host", return_value=("Linux", "x86_64")):
+        with patch.object(host.kit_inventory, "_host", return_value=("Linux", "arm64")):
             with self.assertRaisesRegex(ValueError, "macOS arm64"):
                 self.acquire()
         (self.kit / host.DIRECTORY).rmdir()

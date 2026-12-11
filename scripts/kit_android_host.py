@@ -1,4 +1,4 @@
-"""Restore the macOS arm64 Android build tools and assemble the unsigned APK."""
+"""Restore the pinned Android build tools and assemble the unsigned APK."""
 import hashlib
 import os
 from pathlib import Path
@@ -18,12 +18,13 @@ import kit_source
 import kit_toolchain
 
 DIRECTORY = "android-host"
-JDK = "OpenJDK17U-jdk_aarch64_mac_hotspot_17.0.21.1_2.tar.gz"
 PLATFORM = "platform-35_r02.zip"
-BUILD_TOOLS = "build-tools_r35_macosx.zip"
 JDK_BASE = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/"
 SDK_BASE = "https://dl.google.com/android/repository/"
-RELEASES = (JDK_BASE + JDK, JDK_BASE + JDK + ".sig", SDK_BASE + PLATFORM, SDK_BASE + BUILD_TOOLS)
+PROFILES = {
+    ("Darwin", "arm64"): ("kit_android_host.sha256", "aarch64_mac", "macosx", "Contents/Home"),
+    ("Linux", "x86_64"): ("kit_android_host_linux.sha256", "x64_linux", "linux", "."),
+}
 APK = Path("source/ui/kotlin/build/outputs/apk/release/SafeVoteDesk-release-unsigned.apk")
 ANDROID_SANDBOX = ("(version 1)(allow default)(deny network*)"
                    '(allow network-bind (local ip "localhost:*"))'
@@ -31,13 +32,24 @@ ANDROID_SANDBOX = ("(version 1)(allow default)(deny network*)"
                    '(allow network-outbound (remote ip "localhost:*"))')
 
 
+def _profile():
+    host = kit_inventory._host()
+    if host not in PROFILES:
+        raise ValueError("Android host profile requires macOS arm64 or Linux x86_64")
+    return PROFILES[host]
+
+
+def _releases():
+    _, jdk_platform, sdk_platform, _ = _profile()
+    jdk = JDK_BASE + f"OpenJDK17U-jdk_{jdk_platform}_hotspot_17.0.21.1_2.tar.gz"
+    return jdk, jdk + ".sig", SDK_BASE + PLATFORM, SDK_BASE + f"build-tools_r35_{sdk_platform}.zip"
+
+
 def _inputs(source, directory, destination=None):
-    if kit_inventory._host() != ("Darwin", "arm64"):
-        raise ValueError("Android host profile requires macOS arm64")
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Expected a regular Android host inputs directory")
-    pins = source / "scripts/kit_android_host.sha256"
-    for url in RELEASES:
+    pins = source / "scripts" / _profile()[0]
+    for url in _releases():
         name = Path(url).name
         expected = kit_toolchain._pin(pins, url)
         path = kit_android._regular(directory / name)
@@ -62,7 +74,7 @@ def verify(source, kit):
     directory = kit / DIRECTORY
     if not os.path.lexists(directory):
         return
-    if directory.is_symlink() or {p.name for p in directory.iterdir()} != {Path(u).name for u in RELEASES}:
+    if directory.is_symlink() or {p.name for p in directory.iterdir()} != {Path(u).name for u in _releases()}:
         raise ValueError("Unexpected Android host archive set")
     _inputs(source, directory)
 
@@ -73,6 +85,7 @@ def assemble(kit, digest, work):
     if kit_source.verify(work, kit, built=source) != commit:
         raise ValueError("Android build source differs from the approved kit")
     verify(source, kit)
+    jdk_url, _, _, tools_url = _releases()
     stage = work / DIRECTORY
     stage.mkdir(mode=0o700)
     jdk = stage / "jdk"
@@ -94,15 +107,15 @@ def assemble(kit, digest, work):
             if not os.access(commands / "gzip", os.X_OK):
                 raise ValueError("Missing bootstrapped gzip")
             archive_env["PATH"] = str(commands) + os.pathsep + archive_env["PATH"]
-        subprocess.run([tar, "-xzf", copies / JDK, "-C", jdk, "--strip-components", "1"],
+        subprocess.run([tar, "-xzf", copies / Path(jdk_url).name, "-C", jdk, "--strip-components", "1"],
                        env=archive_env, check=True)
         for archive, dest in ((gradle, stage), (copies / PLATFORM, sdk / "platforms"),
-                              (copies / BUILD_TOOLS, sdk / "build-tools")):
+                              (copies / Path(tools_url).name, sdk / "build-tools")):
             subprocess.run(["unzip", "-oq", archive, "-d", dest], check=True)
         (sdk / "build-tools/android-15").rename(sdk / android_sdk.TOOLS)
         launcher = stage / "gradle-8.10.2/bin/gradle"
         android_gradle.verify(source, gradle, launcher)
-        java = jdk / "Contents/Home"
+        java = jdk / _profile()[3]
         jdk_pin = hashlib.sha256(android_jdk.inventory(java)).hexdigest()
         sdk_pin = hashlib.sha256(android_sdk.inventory(sdk)).hexdigest()
         home = stage / "home"
@@ -124,10 +137,21 @@ def assemble(kit, digest, work):
         raise ValueError("Android assembly changed the release kit or tracked source")
 
 
+def _sandbox():
+    if kit_inventory._host()[0] == "Darwin":
+        return ["/usr/bin/sandbox-exec", "-p", ANDROID_SANDBOX]
+    if kit_inventory.isolated_linux() and int(Path("/sys/class/net/lo/flags").read_text(), 16) & 1:
+        return []
+    # A private network namespace starts with loopback down. Gradle needs a
+    # local socket for its daemon and file locks, even in offline mode.
+    return ["unshare", "--user", "--map-root-user", "--net", "--", "/bin/sh", "-ec",
+            'ip link set dev lo up; exec "$@"', "sh"]
+
+
 def run(kit, digest, output, twice):
     roots = (output / "first", output / "second/deeper") if twice else (output,)
     for work in roots:
-        subprocess.run(["/usr/bin/sandbox-exec", "-p", ANDROID_SANDBOX, sys.executable, "-IB",
+        subprocess.run([*_sandbox(), sys.executable, "-IB",
                         Path(__file__).resolve(), kit, digest, work],
                        cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}, check=True)
     if twice:
@@ -138,4 +162,6 @@ def run(kit, digest, output, twice):
 
 if __name__ == "__main__":
     kit_arg, digest_arg, work_arg = sys.argv[1:]
+    if kit_inventory._host()[0] == "Linux" and not kit_inventory.isolated_linux():
+        raise ValueError("Android assembly requires an isolated loopback-only namespace")
     assemble(Path(kit_arg), digest_arg, Path(work_arg))

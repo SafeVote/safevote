@@ -38,7 +38,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `veil-downloads/` (with Veil) | Host cvc5 and Zipperposition archives and the Zipperposition notice |
 | `veil-cvc5-sdk/` (optional, private macOS arm64 kit) | Pinned SDK headers for compiling the lean-cvc5 interface |
 | `widgets/` (with Veil) | The Veil and ProofWidgets npm inventories and 436 distinct tarballs |
-| `android-host/` (optional, macOS arm64) | Pinned Temurin JDK 17, its detached signature and the two Google Android SDK archives |
+| `android-host/` (optional, macOS arm64 or Linux x86-64) | Pinned Temurin JDK 17, its detached signature and the two Google Android SDK archives |
 | `android/` | Pinned Gradle 8.10.2 distribution and the exact local Maven repository, including plugin and dependency metadata |
 | `wasm/` | Lean and Lean VIR Git packs, archives for the host WASI SDK, shared WASI sysroot and HACL* source, and an inventory of the pins |
 
@@ -156,21 +156,32 @@ The [widget collector](../scripts/kit_widgets.py) reads both npm lockfiles from 
 
 With this profile, `--checks` also [builds the Veil library](../scripts/kit_veil_run.py) and runs `node specs/check.ts verify clock-retention step`. Quint writes its own completion marker after Lake succeeds. The runner checks the marker against the restored library before compiling the checker. Expect six invariants over 25 states. This exercises a single model. Choose `--models` for the [full verification suite](../specs/README.md#how-to-run).
 
-### Assemble Android from the kit on Apple silicon
+<a id="assemble-android-from-the-kit-on-apple-silicon"></a>
 
-Point `SAFEVOTE_KIT_ANDROID_HOST` at a directory containing the four files named in the [mobile host pins](../scripts/kit_android_host.sha256) before collecting a new kit. It retains the Temurin 17.0.21.1+2 archive and detached signature, Android API 35 platform revision 2 and build-tools 35.0.0. The collector, verifier and offline builder check their SHA-256 values. The original Gradle ZIP and Maven repository come from the kit’s ordinary Android inputs.
+### Assemble Android from the kit
+
+Point `SAFEVOTE_KIT_ANDROID_HOST` at a directory containing the four files named in the pins for [macOS arm64](../scripts/kit_android_host.sha256) or [Linux x86-64](../scripts/kit_android_host_linux.sha256) before collecting a new kit. It retains the Temurin 17.0.21.1+2 archive and detached signature, Android API 35 platform revision 2 and build-tools 35.0.0. The collector, verifier and offline builder check their SHA-256 values. The original Gradle ZIP and Maven repository come from the kit’s ordinary Android inputs.
 
 ```sh
 export SAFEVOTE_KIT_ANDROID_HOST="$PWD/build/android-host-inputs"
 mkdir -p "$SAFEVOTE_KIT_ANDROID_HOST"
+case "$(uname -sm)" in
+  "Darwin arm64") pins=scripts/kit_android_host.sha256 ;;
+  "Linux x86_64") pins=scripts/kit_android_host_linux.sha256 ;;
+  *) exit 1 ;;
+esac
 while read -r digest url; do
   curl --fail --location --proto '=https' --proto-redir '=https' \
     --output "$SAFEVOTE_KIT_ANDROID_HOST/${url##*/}" "$url" || exit 1
-done < scripts/kit_android_host.sha256
+done < "$pins"
 python3 -IB scripts/release-kit.py create "$KIT"
 ```
 
 After reviewing and transferring the kit, run `release-kit.py build` or `reproduce` as below. Core compilation uses its ordinary network-denied worker. Each Android assembly gets a clean home, Gradle cache, SDK and JDK. The [packaging worker](../scripts/kit_android_host.py) permits loopback sockets for Gradle and denies other network traffic. It verifies the Gradle distribution against the retained ZIP, builds the unsigned release with lint and inspects its embedded ballot page. A two-build rehearsal compares the complete unsigned APKs in `first/source/ui/kotlin/build/outputs/apk/release/` and `second/deeper/source/ui/kotlin/build/outputs/apk/release/`. The profile uses the host operating system, Python, Make and unzip. It uses the shared [archive bootstrap](#bootstrap-tar-and-gzip) when selected and the host tar otherwise. Keep the retained SDK archives and their license records under the organization’s distribution controls.
+
+The Linux x86-64 rehearsal runs the normal kit build twice from the same inventory in different directories. Each pass uses an empty Gradle home and a private network namespace with only loopback. The job compares the complete unsigned APKs and manifests and retains their SHA-256 digests. Dispatch it with `gh workflow run reproduce.yml -f android_only=true`. On an Ubuntu host with restricted user namespaces, use `bash .github/scripts/linux-android-kit.sh "$KIT" "$DIGEST" "$RESULTS"` with a new results directory. The script uses sudo only to create the namespace and drop privileges. [Reproducibility workflow](../.github/workflows/reproduce.yml).
+
+During hosted collection, the Temurin signature must match Adoptium’s published fingerprint, `3B04D753C9050D9A5D343F39843C48A565F8F04B`. The Google SDK pins bind the full ZIP bytes to the reviewed revision. Google publishes their sizes and SHA-1 in its SDK index. [Adoptium signature verification](https://adoptium.net/installation/gpg-verification), [Google SDK index](https://dl.google.com/android/repository/repository2-3.xml).
 
 The [macOS arm64 rehearsal](measurements/android-kit-fe94aa8f.json) used one collected kit and two clean output directories. Each build compiled the native verifier and both Wasm modules from source. Each then ran all 46 Gradle release tasks, including lint, with a fresh SDK, JDK and cache. The 44-file core and web manifests matched. The two unsigned APKs matched byte for byte at 4,152,015 bytes and SHA-256 `699a5a4a412650ab6aa0dcaae1c0986570c3de3fbd8eae6d63b21e0495d518bd`. Both contained the regenerated ballot page. Signing and installation on a device have separate checks.
 
@@ -192,7 +203,7 @@ python3 -IB scripts/android_ndk.py verify "$APPROVED_NDK_SHA256"
 
 Compare against a digest approved independently for that host. The [inventory](../scripts/android_ndk.py) covers package properties, the selected LLVM prebuilt tree, links, executability and the sysroot. The Android workflow checks the inventory before and after a requested native link. Set the repository variable `SAFEVOTE_ANDROID_NDK_SHA256` to require a reviewed Linux digest before running the toolchain. Without it, the comparison can only detect changes during the build. Store the reviewed inventory separately. The release kit still needs a retained copy of the NDK and an offline native build.
 
-The core and web manifest has its own comparison. Android packaging uses the [Apple silicon kit profile](#assemble-android-from-the-kit-on-apple-silicon) or the [standalone Android workflow](../.github/workflows/android.yml) with its host [JDK](../ui/README.md#check-the-android-jdk-inputs) and [SDK](../ui/README.md#check-the-android-sdk-inputs). Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
+The core and web manifest has its own comparison. Android packaging uses the [Android kit profile](#assemble-android-from-the-kit) or the [standalone Android workflow](../.github/workflows/android.yml) with its host [JDK](../ui/README.md#check-the-android-jdk-inputs) and [SDK](../ui/README.md#check-the-android-sdk-inputs). Keep those installations and their license records under separate control. The debug signature and device behavior are outside the manifest comparison.
 
 ## Transfer and verify
 

@@ -4,6 +4,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      android_only:
+        description: Rebuild the Linux Android release twice from a single pinned kit
+        type: boolean
+        default: false
       archive_only:
         description: Run only the offline GNU tar and gzip bootstrap
         type: boolean
@@ -17,7 +21,62 @@ permissions:
   contents: read
 
 jobs:
+  android-kit:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_only
+    name: Reproduce the Linux Android release offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect pinned Linux Android inputs and core build kit
+        id: kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SAFEVOTE_KIT_ANDROID_HOST="$RUNNER_TEMP/mobile-host"
+          mkdir -m 700 "$SAFEVOTE_KIT_ANDROID_HOST"
+          while read -r digest url; do
+            path="$SAFEVOTE_KIT_ANDROID_HOST/${url##*/}"
+            curl --disable --fail --location --silent --show-error --retry 3 \
+              --proto '=https' --proto-redir '=https' -o "$path" "$url"
+            printf '%s  %s\n' "$digest" "$path" | sha256sum --check
+          done < scripts/kit_android_host_linux.sha256
+          key=3B04D753C9050D9A5D343F39843C48A565F8F04B
+          export GNUPGHOME="$RUNNER_TEMP/temurin-public-key"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --dearmor --output "$GNUPGHOME/temurin.gpg" scripts/temurin-signing-key.asc
+          sig=("$SAFEVOTE_KIT_ANDROID_HOST"/*.tar.gz.sig)
+          gpgv --keyring "$GNUPGHOME/temurin.gpg" --status-fd 1 "${sig[0]}" "${sig[0]%.sig}" |
+            awk -v key="$key" '$1=="[GNUPG:]" && $2=="VALIDSIG" && ($3==key || $NF==key) { verified=1 } END { exit !verified }'
+          digest=$(python3 -IB scripts/release-kit.py create "$RUNNER_TEMP/mobile-kit")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          rm -rf -- "$SAFEVOTE_KIT_ANDROID_HOST"
+      - name: Compare two fresh offline releases
+        shell: bash
+        env:
+          DIGEST: ${{ steps.kit.outputs.digest }}
+        run: |
+          bash .github/scripts/linux-android-kit.sh "$RUNNER_TEMP/mobile-kit" "$DIGEST" "$RUNNER_TEMP/results"
+          {
+            echo "Source \`$GITHUB_SHA\`, Ubuntu image \`$ImageVersion\`, kit inventory \`$DIGEST\`."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/results/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-android-comparison
+          path: |
+            ${{ runner.temp }}/results/*.json
+            ${{ runner.temp }}/results/SHA256SUMS
+          if-no-files-found: error
+
   archive-bootstrap:
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     name: Bootstrap Linux archive tools offline
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -53,7 +112,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   reproduce:
-    if: github.event_name != 'workflow_dispatch' || inputs.archive_only != true
+    if: github.event_name != 'workflow_dispatch' || (inputs.archive_only != true && inputs.android_only != true)
     name: Compare two independent builds
     runs-on: ubuntu-26.04
     timeout-minutes: 90
