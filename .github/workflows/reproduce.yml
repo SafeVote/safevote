@@ -116,9 +116,16 @@ jobs:
           ./scripts/install-lean.sh
           echo "ELAN_HOME=$ELAN_HOME" >> "$GITHUB_ENV"
           echo "$ELAN_HOME/bin" >> "$GITHUB_PATH"
-      - name: Build the Format 2 web assets listed in the Linux manifest
+      - name: Build the public verifier and draft prerequisites
         run: |
           make doctor PINNED=1
+          make build/wasm/format2.wasm
+          lake build SafeVote.Format2.FinishComplete
+      # Record the cost of this module alone. The web build reuses its output.
+      - name: Measure the draft session proof on macOS
+        run: /usr/bin/time -l lake build SafeVote.Format2.DraftSession
+      - name: Build the Format 2 web assets listed in the Linux manifest
+        run: |
           make web
           node scripts/manifest.ts write build/macos-web.json web
       - name: Keep the macOS web manifest for diagnosis

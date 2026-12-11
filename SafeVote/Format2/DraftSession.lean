@@ -300,6 +300,14 @@ theorem begin_refused {seed : Nonce.Seed} {marks : List (List Nat)} {e : String}
   rewrite [refused]
   rfl
 
+-- Eliminate the recovered review here. Doing this inside finish_checked
+-- also substitutes through the entire candidate indexed by that review.
+private theorem recovered_draft {s : DraftBallot.Snapshot} {u : DraftBallot.Unsigned}
+    {r : DraftBallot.Reviewed s Audit.work} (ok : recover s u = .ok r) : r.val = u := by
+  unfold recover at ok
+  split at ok <;> cases ok
+  rfl
+
 private theorem finish_checked {out : Completed}
     (taken : TookReview (a := a) t w d)
     (ok : (finishFrom t definition election evidence signature w).val = .ok out) :
@@ -331,9 +339,7 @@ private theorem finish_checked {out : Completed}
   obtain ⟨p, finished, ok⟩ := Profile.Checked.bind_ok.mp ok
   refine ⟨pin', code', y, after, b, r, p, ?_, eq_of_beq (Profile.Checked.require_ok.mp checked),
     b.bound.1.trans (Subtype.ext same.2.1.symm), finished, (Profile.Checked.pure_ok.mp ok).symm⟩
-  unfold recover at recovered
-  split at recovered <;> cases recovered
-  rfl
+  exact recovered_draft recovered
 
 /-- A successful refresh of a taken review returned a candidate for the
     same unsigned draft and credential. The new report may use a different
