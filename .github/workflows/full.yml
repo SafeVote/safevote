@@ -1,0 +1,73 @@
+name: Full CI
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * *"
+
+permissions:
+  contents: read
+
+# Each local call uses the caller's commit. Pushes coalesce by ref in the
+# child workflows, while scheduled and manual runs have their own run IDs.
+jobs:
+  changes:
+    name: Check for new commits
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # Both failed and successful runs count. Retry cancellations and
+            # prefer an extra run if GitHub cannot return the history.
+            endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/full.yml/runs?branch=$GITHUB_REF_NAME&status=completed&per_page=30"
+            if previous=$(gh api "$endpoint" --jq '
+              [.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")]
+              | max_by(.run_number) | .head_sha // empty'); then
+              if [[ "$previous" == "$GITHUB_SHA" ]]; then
+                run=false
+                echo "No new commits since the previous full run at \`$GITHUB_SHA\`. All suites skipped." >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              echo "::warning::Could not read full run history. Running all suites."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/android.yml
+
+  container:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/container.yml
+
+  wasm:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/wasm.yml
+
+  models:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/models.yml
+
+  reproduce:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    uses: ./.github/workflows/reproduce.yml

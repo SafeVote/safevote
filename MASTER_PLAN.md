@@ -14,7 +14,7 @@ Work in this order when goals compete.
 
 **What SafeVote decides, and what it leaves to an election authority.** SafeVote sets the standard. It fixes how each rule works, makes the rules of every election public and refuses a record that departs from them. It does not choose among reasonable rules for an election authority. Where alternatives trade one property for another, each is a registered option, the election's definition declares the one in use, and the documentation states what each option rests on. Anyone can read the rules of an election, and experts can compare the options. One thing is not an option: anyone can check the count from the public record.
 
-**Engineering standard.** TypeScript is strict with `isolatedDeclarations`, linted with type-aware oxlint and formatted with oxfmt. `make check` runs all three and CI enforces it with the Lean proofs and tests. [Contributing](CONTRIBUTING.md) · [Developer guide](docs/development.md)
+**Engineering standard.** TypeScript is strict with `isolatedDeclarations`, linted with type-aware oxlint and formatted with oxfmt. `make check` runs all three and CI enforces it with the Lean proofs and tests. Use [Full CI](docs/development.md#continuous-integration) for an uninterrupted run across all six suites. It also runs nightly after changes. [Contributing](CONTRIBUTING.md) · [Developer guide](docs/development.md)
 
 ## Active engineering milestone
 

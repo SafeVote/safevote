@@ -1,64 +1,11 @@
 name: Reproducible Linux and web builds
 
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/reproduce.yml
-      - scripts/reproduce.sh
-      - scripts/release-kit.py
-      - scripts/kit_*.py
-      - scripts/kit_elan.sha256
-      - scripts/android_maven.py
-      - ui/kotlin/maven.sha256
-      - ui/kotlin/gradle.sha256
-      - tests/test_kit_*.py
-      - node-toolchain.sha256
-      - deploy/package*.json
-      - specs/package*.json
-      - tests/package*.json
-      - scripts/manifest.ts
-      - scripts/web-inventory.ts
-      - scripts/build-native.sh
-      - scripts/check-format2-imports.lean
-      - scripts/build-current-web.ts
-      - scripts/build-organizer-review.ts
-      - scripts/build-voter.ts
-      - scripts/browser-support.ts
-      - scripts/doctor.sh
-      - scripts/build-dev.ts
-      - scripts/wasm-inputs.ts
-      - scripts/integrity.ts
-      - .node-version
-      - package.json
-      - package-lock.json
-      - Makefile
-      - scripts/install-lean.sh
-      - lean-toolchain
-      - LICENSE
-      - lean-toolchain.sha256
-      - lakefile.toml
-      - lake-manifest.json
-      - native/**
-      - scripts/web-notices.ts
-      - Main.lean
-      - SafeVote.lean
-      - SafeVote/**
-      - third_party/lean4-hash/**
-      - wasm/**
-      - tests/sig/SigDriver.lean
-      - clients/typescript/**
-      - scripts/dev/**
-      - ui/**
-      - remote/**
 
 permissions:
   contents: read
-
-concurrency:
-  group: reproduce-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   reproduce:

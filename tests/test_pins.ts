@@ -37,6 +37,13 @@ for (const name of workflows) {
       `${path}: ${image} does not name the release of a runner image, as ubuntu-26.04 does`,
     );
   for (const [, action = ""] of text.matchAll(/^\s*(?:-\s*)?uses:\s*(.+)$/gm)) {
+    // A relative workflow call is pinned to the caller's own commit.
+    if (name === "full.yml" && /^\.\/\.github\/workflows\/[a-z]+\.yml$/.test(action)) {
+      const target = action.slice("./.github/workflows/".length);
+      assert(workflows.includes(target) && target !== name, action);
+      assert.match(read(action), /^  workflow_call:$/m, action);
+      continue;
+    }
     assert.match(
       action,
       /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/,

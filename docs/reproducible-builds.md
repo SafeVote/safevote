@@ -19,7 +19,7 @@ For a build with networking disabled, follow the [release kit guide](release-kit
 
 The [Format 2 Compose rehearsal](../deploy/container/README.md) uses the poll image and an isolated PostgreSQL 17 database. `make stack-test` exercises the two sites in Chromium. The manifest excludes container images and the temporary election files.
 
-The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds on toolchain and packaging changes or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
+The [rebuild workflow](../.github/workflows/reproduce.yml) runs two clean Linux builds during [Full CI](development.md#continuous-integration) or on demand. A macOS job builds the web files from the same commit and compares their paths and hashes to the Linux manifest. Both jobs retain their manifests. Check the results for the exact commit before claiming a match.
 
 ## Current packaging
 

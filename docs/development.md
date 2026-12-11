@@ -141,13 +141,17 @@ This applies to `make test`, `make format2-operator-test`, `make clients`, `make
 
 ## Continuous integration
 
+Use [Full CI](https://github.com/SafeVote/safevote/actions/workflows/full.yml) → **Run workflow** or run `gh workflow run full.yml --ref main` for an uninterrupted check. The [workflow](../.github/workflows/full.yml) runs CI, Android, the container rehearsal, the Wasm verifier, exhaustive model checks and reproducible builds on one commit. Later pushes can cancel an older push run on the same branch. Manual and scheduled runs keep going.
+
+At 09:17 UTC each day, GitHub checks the tip of the default branch against the last completed Full CI run on that branch. If the commit is unchanged, only the small history check runs. Open its summary to distinguish a skipped night from a tested commit. A failed suite counts as an attempt. Use **Run workflow** to try again on the same commit. Canceled attempts and unavailable history allow a fresh run.
+
 The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Separate jobs run `make check` and `make spec`. Three more jobs install the pinned Lean toolchain and run `make doctor` and `make build` before testing their part of the system.
 
 - **Core** runs `make test`, including the signed schedule and SQLite checks, then `make ui-test served-test`.
 - **Service** runs `make spec-test` and `make hosted-test`. Together they check the rival submissions on SQLite and PostgreSQL, along with cutoff and recovery on disposable PostgreSQL clusters.
 - **Browsers** runs the local and PostgreSQL journeys, integrity and accessibility checks, `make screens-test` and `make engines-test`. Download the `screens` artifact to inspect every story.
 
-The [Wasm workflow](../.github/workflows/wasm.yml) runs the fresh ballot tests on selected pushes to `main` and on demand. Run the native client tests locally for the changes listed above. The [reproduction workflow](../.github/workflows/reproduce.yml) runs separately on selected pushes and on demand. [Reproducible builds](reproducible-builds.md#open-work) lists what is open.
+The [Wasm workflow](../.github/workflows/wasm.yml) runs the fresh ballot tests on selected pushes to `main` and on demand. Run the native client tests locally for the changes listed above. Full CI includes the [reproduction workflow](../.github/workflows/reproduce.yml) and [exhaustive checks](../.github/workflows/models.yml). You can also start either one separately on demand. [Reproducible builds](reproducible-builds.md#open-work) lists what is open.
 
 The formatting commit that introduced oxfmt is listed in [.git-blame-ignore-revs](../.git-blame-ignore-revs). Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so that `git blame` skips it. See [CONTRIBUTING](../CONTRIBUTING.md) for the standard a change must meet.
 

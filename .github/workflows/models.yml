@@ -5,17 +5,8 @@ name: Exhaustive model checks
 # for each expected violation and checks the witness proof in Lean's kernel.
 # Whole models run in three groups, each with an isolated Veil installation.
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "specs/*.qnt"
-      - "specs/check.ts"
-      - "specs/proofs/**"
-      - "specs/tla/**"
-      - "specs/package.json"
-      - "specs/package-lock.json"
-      - ".github/workflows/models.yml"
 
 permissions:
   contents: read
@@ -27,9 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         group: [1, 2, 3]
-    concurrency:
-      group: models-${{ github.ref }}-${{ matrix.group }}
-      cancel-in-progress: true
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:

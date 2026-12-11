@@ -1,6 +1,7 @@
 name: Lean browser core
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -86,7 +87,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wasm-${{ github.ref }}
+  group: wasm-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:

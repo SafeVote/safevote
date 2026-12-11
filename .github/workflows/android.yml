@@ -1,6 +1,7 @@
 name: Android practice desk
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -38,7 +39,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:

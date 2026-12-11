@@ -3,6 +3,7 @@ name: Container rehearsal
 # Run both browser journeys on the same runner so Compose can reuse the
 # poll image and build cache from the standalone PostgreSQL rehearsal.
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -57,7 +58,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-${{ github.ref }}
+  group: container-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
