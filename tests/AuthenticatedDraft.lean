@@ -109,7 +109,23 @@ private def checkSelectOrder : IO Unit := do
   check (zeros 32) (zeros cap) "invalid-wire"
   check (zeros 32) (selections empty [("city", ["yes"])]) "invalid-arguments"
 
+/-- Compare the scan with ordinary list membership. Include missing names,
+    repeated matches and every ordering of two choices with a common prefix. -/
+private def checkColumns : IO Unit := do
+  let ids : List Cbor.Token := [.of "option-a", .of "option-ab", .of "option-b", .of "option-z"]
+  let names := Cbor.Token.of "option" :: ids
+  let check := fun (selected : List Cbor.Token) => do
+    let expected := ids.map fun id => if selected.contains id then 1 else 0
+    unless DraftChoices.columns ids selected == expected do
+      throw (IO.userError "named columns disagree with membership")
+  check []
+  for a in names do
+    check [a]
+    for b in names do check [a,b]
+  check ids.reverse
+
 def main : IO Unit := do
+  checkColumns
   checkSelectOrder
   checkReissue
   checkOrdering
@@ -192,7 +208,7 @@ def main : IO Unit := do
   refused (DraftChoices.resolve a (named state "east" "city" ["yes"])) "ballot.style"
   refused (DraftChoices.resolve a (named state "west" "library" [])) "ballot.style"
   refused (DraftChoices.resolve a (select ["absent"])) "ballot.option"
-  for options in [["yes","no"], ["yes","yes"]] do
+  for options in [["yes","no"], ["yes","yes"], ["yes","absent"]] do
     refused (DraftChoices.resolve a (select options)) "ballot.overvote"
   refused (DraftChoices.resolve a (yes.push 0)) "invalid-wire"
   -- Exercise the duplicate check separately from the overvote check.
@@ -202,6 +218,7 @@ def main : IO Unit := do
   let y : Cbor.Token := .of "yes"
   let n : Cbor.Token := .of "no"
   refused (align [(shape.id, [y,y])]) "ballot.option"
+  refused (align [(shape.id, [y, .of "absent"])]) "ballot.option"
   refused (align []) "ballot.style"
   refused (align [(shape.id, []), (shape.id, [])]) "ballot.style"
   for selected in [[y,n], [n,y]] do

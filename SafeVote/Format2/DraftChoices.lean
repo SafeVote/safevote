@@ -12,13 +12,38 @@ open Profile Cbor
 
 abbrev Selection := Token × List Token
 
+/-- Visit each name even after a match. This fixes the number of token
+    comparisons for given list lengths. String equality and parsing can
+    still take variable time. -/
+private def matchBit (id : Token) (ids : List Token) : Nat :=
+  (ids.foldl (fun acc x => acc ||| (id == x).toUInt8) (0 : UInt8)).toNat
+
+private theorem matchBit_eq (id : Token) (ids : List Token) :
+    matchBit id ids = if id ∈ ids then 1 else 0 := by
+  have fold (acc : UInt8) :
+      ids.foldl (fun a x => a ||| (id == x).toUInt8) acc =
+        if id ∈ ids then acc ||| 1 else acc := by
+    induction ids generalizing acc with
+    | nil => simp
+    | cons x xs ih =>
+      rw [List.foldl_cons, ih]
+      by_cases same : id = x
+      · simp [same, Bool.toUInt8, UInt8.or_assoc]
+      · simp [same, Bool.toUInt8, show id.val ≠ x.val from fun h => same (Subtype.ext h)]
+  rw [matchBit, fold]
+  split <;> rfl
+
 def columns (canonical selected : List Token) : List Nat :=
-  canonical.map fun id => if id ∈ selected then 1 else 0
+  canonical.map fun id => matchBit id selected
+
+theorem columns_eq (canonical selected : List Token) :
+    columns canonical selected = canonical.map fun id => if id ∈ selected then 1 else 0 := by
+  simp only [columns, matchBit_eq]
 
 theorem column_at {canonical selected : List Token} {j : Nat} {id : Token}
     (atOption : canonical[j]? = some id) :
     (columns canonical selected)[j]? = some (if id ∈ selected then 1 else 0) := by
-  simp [columns, atOption]
+  simp [columns_eq, atOption]
 
 /-- Exact correspondence in both directions. No omitted or extra contest
     can be hidden by a zip. Every selected option belongs to its contest. -/
@@ -44,14 +69,16 @@ def align (e : Definition.Election) : (shapes : List ContestShape) → (choices 
       match declared : e.contests.find? (fun c => c.shape.id == shape.id) with
       | none => throw "ballot.style"
       | some c =>
-        if width : c.canonical.length = shape.columns then
+        let canonical := c.canonical
+        if width : canonical.length = shape.columns then
           if allowed : selected.length ≤ shape.votesAllowed then
             if unique : selected.Nodup then
-              if known : ∀ opt ∈ selected, opt ∈ c.canonical then
+              if matched : ∀ opt ∈ selected, matchBit opt canonical = 1 then
                 let tail ← align e rest more
-                return ⟨columns c.canonical selected :: tail.val, by
+                return ⟨columns canonical selected :: tail.val, by
                   subst id
-                  exact .cons c declared width unique known allowed tail.property⟩
+                  exact .cons c declared width unique
+                    (by simpa [matchBit_eq, canonical] using matched) allowed tail.property⟩
               else throw "ballot.option"
             else throw "ballot.option"
           else throw "ballot.overvote"

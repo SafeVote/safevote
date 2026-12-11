@@ -149,8 +149,8 @@ private theorem sum_filter (canonical selected : List Token) :
   induction canonical with
   | nil => rfl
   | cons x xs ih =>
-    by_cases h : x ∈ selected <;> simp [columns] at ih <;>
-      simp [columns, h, ih, Nat.add_comm]
+    by_cases h : x ∈ selected <;> simp [columns_eq] at ih <;>
+      simp [columns_eq, h, ih, Nat.add_comm]
 
 /-- Reordering the options cannot change the number of marks. A duplicate
     in either list would invalidate this count, so we use both proofs. -/
@@ -191,6 +191,7 @@ theorem Aligned.row (ok : Aligned e shapes choices rows)
       refine ⟨by simpa [columns] using width, ?_, _, rfl,
         columns_sum (canonical c (List.mem_of_find?_eq_some declared)) unique known, allowed⟩
       intro m hm
+      rw [columns_eq] at hm
       obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
       split <;> decide
     | succ j => exact ih (i := j) atShape atMarks
