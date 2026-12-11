@@ -90,7 +90,12 @@ def prepare(root, kit, work):
         options = ["--disable-nls"] if name == "tar" else []
         subprocess.run(["./configure", "--disable-dependency-tracking", *options],
                        cwd=source, env=build_env, check=True)
-        subprocess.run(["make", "-j4"], cwd=source, env=build_env, check=True)
+        make = ["make", "-j4"]
+        if name == "gzip" and platform.system() == "Linux" and platform.machine() == "aarch64":
+            # GNU bug 81904: parse the arm64 signal context before gzip.h's
+            # "head" macro. Scope this to gzip.o, after configure writes config.h.
+            make.append("--eval=gzip.o: CPPFLAGS += -include config.h -include signal.h")
+        subprocess.run(make, cwd=source, env=build_env, check=True)
         binary = source / ("src/tar" if name == "tar" else "gzip")
         installed = commands / name
         shutil.copy2(binary, installed)
