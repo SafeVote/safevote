@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { createAdmissionSigner, checkAdmissionSigner } from "../remote/format2/admission-signer.ts";
 import type { ActivationPin, CustodyBinding } from "../remote/format2/custody-dispatch.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { verifyAmendedReceipt } from "../clients/typescript/safevote.ts";
+import { receiptRequest } from "../ui/receipt/request.ts";
+import { entryTracker } from "./dispute-districts.ts";
 import type { RecordingStore } from "../remote/format2/coordinator.ts";
 import {
   activateSQLiteWindow,
@@ -485,6 +488,28 @@ try {
         groups: [{ cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: [2, 0] }],
       },
     ]);
+    // Both voters saved a revision-one receipt, on opposite sides of the signed extension.
+    const trackers = [7, 9].map((position) => entryTracker(item(view.rules.entries, position)));
+    assert.notDeepEqual(trackers[0], trackers[1]);
+    for (const tracker of trackers) {
+      const receipt = { pin, code: election, tracker: tracker.toString("hex"), revision: 1 };
+      const request = receiptRequest(result.tally, receipt);
+      assert(request.amended);
+      const reply = await verifyAmendedReceipt(
+        ".lake/build/bin/safevote",
+        "test",
+        Buffer.from(pin, "hex"),
+        Buffer.from(election, "hex"),
+        request.input,
+      );
+      assert.deepEqual(parse(new TextDecoder().decode(reply)), {
+        status: "selected",
+        parts: ["city"],
+        size: 13,
+        root: report["root"],
+        unchecked: [],
+      });
+    }
     assert.deepEqual(invoked, ["voting", "canvass", "count"]);
     assert.deepEqual(calls, [origin, name, origin, name, origin, name, origin, name]);
     keysEnabled = false;
