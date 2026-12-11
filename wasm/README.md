@@ -839,12 +839,20 @@ python3 wasm/build.py --benchmark-hacl-draft "$HACL"
 
 Run `make native-hacl-test` to compare native Lean with both HACL* word sizes. The [test](test-native-hacl.py) fetches the pinned archive if needed and builds temporary programs. Pull requests and Full CI run this check in the core job. The installed native client library and CLI stay unchanged.
 
-A separate native probe for each limb width rereads the adapter’s live
-buffers immediately after clearing them on the 43 power and eight product
-vectors. A control that clears only half of the wide product must fail.
-This native probe observes an instrumented build. The Wasm stack clear
-does not apply to native HACL* scratch space. Registers, spills, Lean
-copies and memory left by an interrupted operation remain outside the check.
+The private native adapter clears a fresh 16 KiB stack array after each
+HACL* power, multiplication and reduction returns. The linked routing
+checks require those calls in order. The [serial probe](test-hacl-scratch.c)
+records the address ranges of the fixed-width module’s 2 KiB Karatsuba work
+arrays while they are live. On each of 75 returns it checks that a new
+array covers those ranges and reads back zeros after clearing a nonzero
+fill. It also checks the adapter’s own buffers across 43 powers and eight
+products. Three controls must fail with a shortened product wipe, a
+512-byte stack array or a half-cleared array.
+
+This measures overlap in the instrumented builds for both limb widths.
+Frame layout can change with the compiler and target. The check does
+not cover all nested stack frames, saved registers, spills, Lean copies
+or interruption before cleanup.
 
 The mixed draft redirects only `Scalar256.power` and `Scalar256.powerProduct`. It passes each 32-byte exponent directly to the adapter and keeps public verification on Lean and GMP. A [two-option contest](../tests/NativeContest.lean) checks the exact encrypted bytes and call counts for a blank ballot and each valid selection. Marking both options must fail before either callback runs. The second comparison redirects group powers across the draft, tally and signed rehearsal. It checks both receipt dispositions and requires the same refusal after changing the count body. Each run checks dispatch counts, output and exit status against ordinary Lean. Timings include startup and fixture validation.
 

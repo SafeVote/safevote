@@ -7,8 +7,9 @@ driver = runpy.run_path(str(Path(__file__).resolve().parents[1] /
                             "scripts/check-linux-draft-routing.py"))
 check = driver["check"]
 
-# GNU objdump 2.47 excerpts. Keep a fixed listing independent of the checker's
-# route table, including the shared Linux sites and both proof commitments.
+# GNU objdump 2.47 excerpts, with the new stack-clear sites shown at
+# illustrative addresses. Keep both proof commitments and the shared
+# Linux sites independent of the checker's route table.
 HEADERS = """
   NEEDED               libleanshared.so
   SONAME               libsafevote.so
@@ -76,13 +77,17 @@ Disassembly of section .text:
   3e4963: call   3e4a30 <power_words>
 00000000003e4a30 <power_words>:
   3e4a8e: call   3df420 <Hacl_Bignum4096_mod_exp_consttime_precomp>
+  3e4a93: call   3e4fe0 <clear_hacl_stack>
 00000000003e4cb8 <lp_safevote_SafeVote_Profile_Scalar256_power>:
   3e4cb8: jmp    3e48e0 <safevote_power_bytes>
 00000000003e4cc0 <lp_safevote_SafeVote_Profile_Scalar256_powerProduct>:
   3e4dbb: call   3e4a30 <power_words>
   3e4dcf: call   3e4a30 <power_words>
   3e4de2: call   3dcd80 <Hacl_Bignum4096_mul>
+  3e4de7: call   3e4fe0 <clear_hacl_stack>
   3e4ec8: call   3de620 <Hacl_Bignum4096_mod_precomp>
+  3e4ecd: call   3e4fe0 <clear_hacl_stack>
+00000000003e4fe0 <clear_hacl_stack>:
 Disassembly of section .plt:
 00000000003eb390 <lean_nat_powmod@plt>:
   3eb390: jmp    *0xea52(%rip)        # 3f9de8 <lean_nat_powmod@Base>
@@ -104,6 +109,9 @@ class LinuxRoutingTests(unittest.TestCase):
             ("3df420 <Hacl_Bignum4096_mod_exp_consttime_precomp>", "3df420 <exp_vartime_precomp>"),
             ("34212a: jmp    3eb390 <lean_nat_powmod@plt>", "34212a: ret"),
             ("3e4ec8: call", "3e4ec0: call 34e9f0 <unused_power>\n3e4ec8: call"),
+            ("3e4a93: call   3e4fe0 <clear_hacl_stack>", "3e4a93: nop"),
+            ("3e4de7: call   3e4fe0 <clear_hacl_stack>", "3e4de7: nop"),
+            ("3e4ecd: call   3e4fe0 <clear_hacl_stack>", "3e4ecd: nop"),
             ("3eb390: jmp", "3eb390: call"),
             ("0xea52(%rip)", "0xea62(%rip)"),
             ("elf64-x86-64", "elf64-littleaarch64"),

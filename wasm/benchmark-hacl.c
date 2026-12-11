@@ -30,6 +30,7 @@ extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_ob
 #ifndef SV_HACL_SCALARS_ONLY
 #error "Cleanup observations are for the native scalar probe only"
 #endif
+unsigned observed_clears(void);
 static unsigned checked_bytes;
 static void check_cleared(const volatile limb *p, unsigned count) {
     for (unsigned i = 0; i < count; ++i)
@@ -75,7 +76,7 @@ static void finish(void) {
     free_context(ctx);
 #ifndef SV_HACL_CLIENT
 #ifdef SV_HACL_CHECK_CLEANUP
-    fprintf(stderr, "Checked %u cleared bytes\n", checked_bytes);
+    fprintf(stderr, "Checked %u cleared bytes and %u stack clears\n", checked_bytes, observed_clears());
 #endif
 #ifdef SV_HACL_SCALARS_ONLY
     fprintf(stderr, "SafeVote scalar calls: power=%u powerProduct=%u\n",

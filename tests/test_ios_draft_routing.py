@@ -53,6 +53,8 @@ class RoutingTests(unittest.TestCase):
             (driver["BRANCH"], [driver["PRODUCT"]]),
             (driver["POWER"], [ordinary]),
             ("_power_words", [ordinary]),
+            ("_power_words", [driver["EXP"]]),
+            (driver["PRODUCT"], driver["routes"](True)[driver["PRODUCT"]][:-1]),
             (driver["PROFILE"] + "member", [ordinary]),
             (driver["GROUP"], [driver["EXP"], driver["EXP"]]),
             (ordinary, [driver["EXP"]]),

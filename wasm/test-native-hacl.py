@@ -36,28 +36,43 @@ def scalar_edges(work, cc, leanc, injected, libraries):
     print("43 powers and 8 products agree with Lean, 9 invalid shapes trapped", flush=True)
 
 
-def scalar_cleanup(work, cc, leanc, objects, libraries):
+def scalar_cleanup(work, cc, leanc, objects, libraries, portable, bits):
     # Repeat just the serial edges. Inspect live buffers after each wipe,
     # including both factors before reduction. No observer in timing runs.
     probe = work / "scalar-cleanup"
+    monitor = work / "monitor.o"
+    fixed = work / "fixed.o"
+    run(*cc, "-c", SRC / "test-hacl-scratch.c", "-o", monitor)
+    rename = [f"-DHacl_Bignum_Karatsuba_bn_karatsuba_{op}_uint{bits}=observe_{op}"
+              for op in ("mul", "sqr")]
+    run(*cc, "-include", SRC / "hacl-alloc.h", *rename,
+        "-c", portable / (objects[1].stem + ".c"), "-o", fixed)
     adapter = work / "observed.o"
     source = (SRC / "benchmark-hacl.c").read_text()
     # A short wipe of the double-width product still gives correct arithmetic.
     short = source.replace("clear_words(wide, 2 * BASE_WORDS);", "clear_words(wide, BASE_WORDS);")
-    for code, status in [(source, 0), (short, 87)]:
+    scratch = (SRC / "hacl-scratch.h").read_text()
+    half = scratch.replace("memset(scratch, 0, sizeof(scratch));",
+                           "memset(scratch, 0, sizeof(scratch) / 2);")
+    small = scratch.replace("scratch[16384]", "scratch[512]")
+    for code, header, status in [(source, scratch, 0), (short, scratch, 87),
+                                 (source, small, 88), (source, half, 89)]:
+        (work / "hacl-scratch.h").write_text(header)
         path = work / "observed.c"
         path.write_text(code)
         run(*cc, f"-I{SRC}", "-DSV_HACL_CHECK_CLEANUP", "-c", path, "-o", adapter)
         run(*leanc, "-pthread", "-o", probe, work / "edges.o", work / "threads.o",
-            adapter, *objects, *libraries)
+            adapter, monitor, objects[0], fixed, *libraries)
         child = subprocess.run([probe], cwd=work, capture_output=True, timeout=60)
         # Each call clears base and result. Products also clear a second
         # exponent, both full-width factors and a double-width product.
         total = 43 * (32 + 2 * 512) + 8 * (64 + 6 * 512)
-        summary = f"Checked {total} cleared bytes\n".encode()
+        # Each product adds two powers, a multiply and a reduction.
+        clears = 43 + 8 * 4
+        summary = f"Checked {total} cleared bytes and {clears} stack clears\n".encode()
         if child.returncode != status or (not status and not child.stderr.startswith(summary)):
             raise SystemExit(f"Unexpected scalar cleanup result: {child}")
-    print(f"Checked {total} cleared bytes and detected a short product wipe", flush=True)
+    print(f"Checked {total} cleared bytes, {clears} stack clears and three failed controls", flush=True)
 
 
 # The production builder makes all draws before the column proofs. The
@@ -177,7 +192,7 @@ def test(work, archive, trials, bits, draft_only):
     run(*scalar_cc, "-c", SRC / "benchmark-hacl.c", "-o", work / "scalar-adapter.o")
     scalars = [work / "scalar-adapter.o", *objects]
     scalar_edges(work, scalar_cc, leanc, scalars, libraries)
-    scalar_cleanup(work, scalar_cc, leanc, objects, libraries)
+    scalar_cleanup(work, scalar_cc, leanc, objects, libraries, portable, bits)
     # Keep the module initializer, but give both original definitions and
     # their boxed thunks unused names. Only the adapter supplies the two direct
     # callbacks. The mixed program links ordinary Profile.Crypto from Lake.

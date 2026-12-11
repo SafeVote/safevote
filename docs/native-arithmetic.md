@@ -93,10 +93,18 @@ On Apple Silicon with Xcode and an installed iOS simulator, use the
 [pinned source checkouts and HACL* archive](../wasm/README.md#build)
 from the browser build. Set `LEAN4_SRC` and `LEAN_VIR_SRC` if you
 keep the sources outside `build/wasm-deps`. Use the identifier of an
-available simulator. Omit `--standalone` for a booted simulator.
+available simulator. Omit `--standalone` for a booted simulator. If
+`xcodebuild -checkFirstLaunchStatus` fails, stop before calling Xcode’s
+`simctl` wrapper, which can start component setup. With an existing
+compatible runtime you can instead export `SIMCTL` pointing directly to
+its installed `simctl` executable.
 
 ```sh
-xcrun simctl list devices available
+if [ -n "${SIMCTL:-}" ]; then
+    "$SIMCTL" list devices available
+else
+    xcodebuild -checkFirstLaunchStatus && xcrun simctl list devices available
+fi
 python3 -IB scripts/benchmark-ios-draft.py --compare-all --simulator "$UDID" --standalone
 python3 -IB scripts/check-ios-draft-routing.py
 ```
@@ -168,6 +176,39 @@ for the private adapter and
 with public group powers enabled. The checks depend on the pinned compiler's
 symbol names and cover direct calls. They establish neither execution of
 every branch nor timing safety.
+
+### Checking the native scratch clear
+
+The timings above predate the native stack clear. A separate iOS 27.0
+standalone replay with SDK 27.2 matched the same signed fixture for all
+four rounds and controls in all three builds. Both accelerated images
+passed the direct call checks with a clear after each private power,
+multiplication and reduction. Their SHA-256 digests were
+`ea8af5d8a8163cdd7c40613e1a192e2a874f9fb108f91ecc789d84e3c3c08a09`
+for private operations and
+`0485efad28278460aa5ed1e770aaa422807438aa49ef1d8440803860ea9eff8d`
+with public group powers enabled.
+
+Inspect each helper in the same images. Both set `x0` to a fresh stack
+array and `w1` to `0x4000`. Match the branch destination to the
+`_bzero` stub address in the second listing.
+
+```sh
+for image in build/ios-draft-benchmark/DraftBenchmark*HACL; do
+    xcrun llvm-objdump -d --disassemble-symbols=_clear_hacl_stack "$image"
+    xcrun llvm-objdump --macho --indirect-symbols "$image" | grep _bzero
+done
+```
+
+A separate mixed simulator build used the [serial cleanup probe](../wasm/test-hacl-scratch.c)
+with the same Swift driver. As in [the desktop test](../wasm/test-native-hacl.py),
+compile the adapter with `SV_HACL_CHECK_CLEANUP` and redirect the fixed-width
+module’s Karatsuba multiply and square calls to the probe. It checked
+251,040 adapter bytes and 315 clears across 15 single powers and 75 products.
+Each fresh 16 KiB array covered the observed 2 KiB work arrays and read
+back as zero. This checks one instrumented layout on normal return.
+It does not establish cleanup of every nested frame, register, heap copy
+or interrupted operation.
 
 Start physical phone trials with both HACL* routes enabled alongside the
 portable baseline. These results cover one synthetic ballot on a shared

@@ -574,7 +574,10 @@ The archive matched the expected digest for HACL* commit
   counter provides no shutdown synchronization.
 - **Temporary data.** On normal return, volatile writes clear the adapter’s
   base, scalar and result buffers, including both factors and the wide
-  product. Copies in Lean, library scratch space or registers may remain.
+  product. The private native path also clears a fresh 16 KiB stack array. A
+  [simulator probe](native-arithmetic.md#checking-the-native-scratch-clear) checked
+  that this overlaps the observed work arrays. Copies in Lean, deeper library
+  frames or registers may remain.
 
 **Allocation failures.** The initializer uses both limb allocations before
 returning the context. Checking only its return value misses those failures.
