@@ -115,6 +115,8 @@ If all processes stop between commits, the encrypted key may still be present. T
 
 The [model](device-grants.qnt) lets either folder roll back repeatedly while the same other folder stays intact throughout. In `competingTest` two openers spend the unlock grant after a restore, but only one spends the device grant. In `successiveTest` a second signature becomes possible even when the two restores happen separately and a voter tries to reopen unsuccessfully between them. At least one fixed folder must therefore remain protected against rollback for the entire lifetime of the key. Separate paths alone give no such guarantee.
 
+The [SQLite replay](mbt/device-grants.py) compares 31 observable states in five Quint scenarios. It starts fresh Node processes for the [storage calls](mbt/device-grants.ts), reads both committed files independently and kills one process between commits. One restored folder leaves a completed grant spent. Restoring both folders in succession allows another grant, even after a refusal between restores. The test stops at permission to use the key.
+
 | Invariants | What the check requires |
 | --- | --- |
 | `oneGrant`, `oneCall`, `spentMarker` | At most one opener completes both spends and at most one key call starts. At least one spent marker survives a completed grant. |
@@ -970,6 +972,7 @@ node specs/mbt/assignment-recovery.ts  # four local assignment traces
 node specs/mbt/admission-signer.ts     # supervised intake and witness grants, restart and acknowledgment
 node specs/mbt/append-ack.ts           # committed reissue, interrupted retention and acknowledgment
 node specs/mbt/voter-signing.ts        # SQLite vault and encrypted retry slot
+python3 -IB specs/mbt/device-grants.py # paired SQLite grants across restores
 make poll-cli                  # Format 2 verifier for retention and writer transfer
 node specs/mbt/retention.ts    # SQLite primary
 node specs/mbt/clock-retention.ts  # scheduled poll, separate SQLite clock record

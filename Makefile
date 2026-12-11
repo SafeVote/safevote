@@ -187,6 +187,7 @@ spec-test: build guardian-replay specs/node_modules/.safevote-stamp
 	node specs/mbt/append-ack.ts
 	node specs/mbt/guarded-freeze.ts
 	node specs/mbt/voter-signing.ts
+	python3 -IB specs/mbt/device-grants.py
 	node specs/mbt/close-binding.ts
 	node specs/mbt/guarded-close.ts
 	node specs/mbt/signer-provisioning.ts
