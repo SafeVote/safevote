@@ -3,13 +3,13 @@
 import {
   checkClose,
   checkCount,
-  checkCountPrefix,
   prepareVotingClose,
   prepareCanvassClose,
   proposeClose,
   proposeCount,
   type SignedRow,
 } from "./close.ts";
+import { withCountStream } from "./count-stream.ts";
 import type { Guardians, Operators, Outcome } from "./operator.ts";
 import { frame, matchSignedRow, verifyHead, type Head, type Pins } from "./recording.ts";
 import { finishSum, prepareSum, rehearseSum, type SumResult } from "./sum.ts";
@@ -187,9 +187,8 @@ async function rows(
   return result;
 }
 
-// Resume only after authenticating the retained prefix against the winning
-// close and every corresponding guardian-derived statement. Rechecking the
-// whole prefix also binds any fingerprints to the actual preceding rows.
+// Replay the retained rows into one verifier before asking for any new
+// signature. It checks each fingerprint against the preceding signed rows.
 async function guardedCounts(
   pins: Pins,
   closed: Buffer,
@@ -210,25 +209,27 @@ async function guardedCounts(
     remaining -= bytes.length;
   }
 
-  async function authenticate(prefix: readonly Buffer[]) {
-    const signed = prefix.map((pair) => {
+  return withCountStream(pins, closed, async (accept, assertActive) => {
+    for (const [index, message] of sum.statements.entries()) {
+      const retained = pairs[index];
+      const pair =
+        retained ??
+        (await dispatch(() => {
+          assertActive();
+          return signPair(count, message, packet, remaining);
+        }, pairs));
       const { entry, body, next } = pairAt(pair, 0, packet);
       if (next !== pair.length) throw Error("journal-corrupt");
-      return { entry, body };
-    });
-    const checked = await checkCountPrefix(pins, closed, signed);
-    const expected = Buffer.concat(sum.statements.slice(0, prefix.length).map((s) => frame(s)));
-    if (!checked.equals(expected)) throw Error("custody-mismatch");
-  }
-  if (pairs.length) await authenticate(pairs);
-  for (const message of sum.statements.slice(pairs.length)) {
-    const pair = await dispatch(() => signPair(count, message, packet, remaining), pairs);
-    await authenticate([...pairs, pair]);
-    await hooks.appendCount(key(), copyPairs(pairs), Buffer.from(pair));
-    pairs.push(pair);
-    remaining -= pair.length;
-  }
-  return Buffer.concat(pairs);
+      const statement = await accept({ entry, body });
+      if (!statement.equals(message)) throw Error("custody-mismatch");
+      if (retained) continue;
+      assertActive();
+      await hooks.appendCount(key(), copyPairs(pairs), Buffer.from(pair));
+      pairs.push(pair);
+      remaining -= pair.length;
+    }
+    return Buffer.concat(pairs);
+  });
 }
 
 /** The first frame of every stage request. */

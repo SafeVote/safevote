@@ -100,7 +100,8 @@ COPY --from=pollpackage /poll/remote/format2/coordinator.ts /poll/remote/format2
     /poll/remote/format2/close-custody.ts /poll/remote/format2/close-dispatch.ts /poll/remote/format2/recorder-close.ts \
     /poll/remote/format2/retained-store.ts \
     /poll/remote/format2/custody-dispatch.ts /poll/remote/format2/reservation-custody.ts \
-    /poll/remote/format2/finalize.ts /poll/remote/format2/close.ts /poll/remote/format2/sum.ts ./remote/format2/
+    /poll/remote/format2/finalize.ts /poll/remote/format2/count-stream.ts \
+    /poll/remote/format2/close.ts /poll/remote/format2/sum.ts ./remote/format2/
 # Only this image receives the owner command and migration.
 COPY --from=pollpackage /app/deploy/postgres/002_format2.sql /app/deploy/postgres/provision-poll.ts ./deploy/postgres/
 USER node

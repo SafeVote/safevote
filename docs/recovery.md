@@ -217,7 +217,7 @@ The primary database receives a single complete count. Only a committed reread a
 
 The ledger permits up to 256 contiguous pairs and 16 MiB including framing. Its checksum covers their order and bytes. Each append compares the preceding state and rereads the result. The primary alone cannot detect a coherent rollback of partial progress that it never received.
 
-[Measure verification time](benchmark.md#count-recovery) before sizing a rehearsal. Rechecking every growing prefix of N contests visits N(N+1)/2 rows before the final proposal. An incremental verifier would need to preserve the exact fingerprint stream and authenticated election context across calls.
+The [Lean count session](spec/tally-wire.md#verify-successive-signed-contests) opens the witnessed close once per attempt. The host replays any saved rows in order, compares each returned statement with the guardian-derived request and then asks for the first missing signature. When a verifier fails, the host drains any external work already under way before returning. A new attempt uses a new verifier and the original ledger. The complete proposal and final witness checks still run separately. [Compare the timings](benchmark.md#count-recovery) before sizing a rehearsal.
 
 ### Authority and signing limits
 

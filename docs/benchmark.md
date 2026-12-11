@@ -16,16 +16,20 @@ These are [recount measurements](shared-core.md#format-2-integer-recount). They 
 
 ## Count recovery
 
-Run `make poll-cli && node tests/benchmark_count_prefix.ts` to measure the cost of checking signed rows as they arrive. The [benchmark](../tests/benchmark_count_prefix.ts) uses two contests with ballots and signed predecessor fingerprints. It checks the resulting checkpoint against the witnessed fixture. Each scenario runs three times after warmup, with a rotating start order. The JSON includes raw samples and medians.
+Run `make poll-cli && node tests/benchmark_count_prefix.ts` to measure the cost of checking signed rows as they arrive. The [benchmark](../tests/benchmark_count_prefix.ts) uses two contests with ballots and signed predecessor fingerprints. It checks the resulting checkpoint against the witnessed fixture. Each scenario runs five times after warmup. The starting order rotates. The JSON includes raw samples and medians.
 
 | Scenario | Native calls | Signed rows checked |
 | --- | ---: | ---: |
 | Propose once for both contests | 1 | 2 |
 | Check each growing prefix, then propose | 3 | 5 |
 | Also recheck the first row after a restart | 4 | 6 |
+| Verify both rows in one session, then propose | 2 | 4 |
+| Interrupt the session after row one, replay both in a fresh session, then propose | 3 | 5 |
 
 The timer includes process startup and transport. The restart case includes the original first check and its replay. These measurements exclude signing, storage, witness calls and database recovery.
 
-For N contests, checking each growing prefix visits N(N+1)/2 rows before the complete proposal. At 100 contests that means 5,050 row checks plus 100 for the proposal. The larger counts in the JSON are arithmetic estimates. Only the two-contest cases are timed.
+For N contests, checking each growing prefix visits N(N+1)/2 rows before the complete proposal. The session visits each row once as it arrives. At 100 contests the respective totals are 5,150 and 200 row checks, including the proposal. These totals exclude final witness confirmation. The larger counts in the JSON are arithmetic estimates. Only the two-contest cases are timed.
+
+On the development Mac, the two-contest medians were 1.58 seconds with growing prefixes and 1.08 seconds using one session, including the proposal. With an interruption after the first row, those times were 2.06 and 1.58 seconds. The proposal alone took 0.55 seconds. These numbers measure verifier time on this fixture.
 
 Run `node tests/benchmark_count_ledger.ts` to isolate [SQLite ledger costs](../tests/benchmark_count_ledger.ts). It appends 1, 28, 100 and 256 synthetic pairs of 20 KiB each, checks the saved prefix, reopens the file and replaces the rows with a single batch. The reported file sizes include pages that SQLite retains for reuse. Logical compaction can increase the file size. This test uses dummy bytes and measures no election verification or external signing.
