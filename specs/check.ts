@@ -232,7 +232,43 @@ const reservationSafety = [
   "noRivalRequest",
   "acknowledgedReply",
 ];
+const rosterSafety = ["durable", "signedPolicy", "timely", "oneUse", "increasing"];
 const relations: Relation[] = [
+  {
+    file: "roster-approval",
+    step: "step",
+    holds: rosterSafety,
+    simulate: ["rosterApproval", 1000, 30],
+    enumerate: ["rosterApproval"],
+  },
+  {
+    file: "roster-approval",
+    step: "stepCached",
+    holds: without(rosterSafety, "increasing"),
+    reaches: ["staleRevision", "equalRevision"],
+    enumerate: ["rosterApproval"],
+  },
+  {
+    file: "roster-approval",
+    step: "stepUnpinned",
+    holds: without(rosterSafety, "signedPolicy"),
+    reaches: ["policySwap", "unsignedAlias"],
+    enumerate: ["rosterApproval"],
+  },
+  {
+    file: "roster-approval",
+    step: "stepClock",
+    holds: without(rosterSafety, "timely"),
+    reaches: ["expiredGrant"],
+    enumerate: ["rosterApproval"],
+  },
+  {
+    file: "roster-approval",
+    step: "stepLate",
+    holds: ["signedPolicy", "timely"],
+    reaches: ["lostRetry"],
+    enumerate: ["rosterApproval"],
+  },
   {
     file: "signer-provisioning",
     step: "step",
@@ -1115,6 +1151,7 @@ const tests = [
   ["displacement-approval", "displacementApproval"],
   ["assignment-recovery", "assignmentRecovery"],
   ["release", "release"],
+  ["roster-approval", "rosterApproval"],
   ["management", "management"],
   ["recording", "recording"],
   ["freeze", "freeze"],
@@ -1135,6 +1172,7 @@ const groups: [string[], string[], string[]] = [
     "guardian-exchange",
     "clock-retention",
     "reissue",
+    "roster-approval",
     "release",
   ],
   [

@@ -23,6 +23,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [append-ack.qnt](append-ack.qnt) | [Recovering a committed recording](#recovering-a-committed-recording) before the independent journal has acknowledged it | One exact reservation, one guarded writer and two adjacent signed histories. |
 | [displacement-approval.qnt](displacement-approval.qnt) | Proposed [one-time approval of a key change](../docs/spec/interrupted-recovery.md#approve-a-key-change-once) after a different ballot used the voter’s revision | One case, one handle and two callers in a scheduled or manual poll. The model assumes verified evidence, consent, independent review and a retained reservation that survives journal rollback. |
 | [assignment-recovery.qnt](assignment-recovery.qnt) | Proposed recovery of registrar and operator assignments from an independent checkpoint | Authentication, how the authority keeps its checkpoint durable and the implementation of the proposed service |
+| [roster-approval.qnt](roster-approval.qnt) | [Consuming a signed roster approval](#consuming-a-signed-roster-approval) at enrollment | Two callers, two possible commits and a current local journal. Staging, cryptography and device delivery are outside the model. |
 | [management.qnt](management.qnt) | [Organizer access](../remote/organizer/management.ts) during role withdrawal and supervised restart | Account authentication, durable storage failures and the contents of a signed operation |
 | [guardian-exchange.qnt](guardian-exchange.qnt) | [When guardians can sign](#guardian-exchange) after checking the private shares sent to them | Authenticated public rows and private check results are inputs. Transport, key custody and complaint adjudication are outside the model. |
 | [recording.qnt](recording.qnt) | [Format 2 local recording](../remote/format2/store.ts), including reservation before signing, optimistic head checks, recovery and exact retries | Authentication and byte checks are Lean verdicts. Storage rollback, witness equivocation, clock policy and liveness are outside the model. |
@@ -58,6 +59,7 @@ Each file describes its assumptions. The models include the following failures.
 | appendAck | A witness signs once. The primary commits and the process stops. The operator can lose the reply to either recovery write or lose writer authority before acknowledgment. |
 | displacementApproval | Two callers race to use one approval. The reviewed head, writer, credential, pending work or freeze state can change. A restart can expose an older decision journal. |
 | assignmentRecovery | A local copy can lag behind the authority, disappear or return with stale or conflicting assignments. A caller can try a retained grant after a restart. |
+| rosterApproval | Two callers see an unused approval. Either can reach the lock first, a grant can expire and either reply can be lost. |
 | management | A lookup can finish after revocation. A request can retain an old grant while the binding drains. Work already started can finish. |
 | guardianExchange | A share can arrive twice, fail a private check or be lost in a restart. A complaint ends the attempt. |
 | recording | Two workers competing for the same head, identical and rival submissions, stale requests, lost or malformed witness replies, restart and a lost answer after commit. |
@@ -215,6 +217,22 @@ The design assumes authenticated accounts and an independent authority that surv
 | `serializedCheckpoints` | The serial number counts accepted writes. It equals the sum of the two role phases, from 0 for the original holder through 1 for withdrawal, 2 for takeover and 3 for final retirement. |
 
 The [local trace replays](#how-the-models-are-tied-to-the-code) cover the SQLite stores and grant checks. The rehearsal has no independent checkpoint authority or signer recovery after host loss.
+
+### Consuming a signed roster approval
+
+The [approval journal](../remote/organizer/approval-store.ts) must spend an enrollment challenge before the supervisor contacts a device. If the process stops after commit, a missing reply cannot make that challenge available again. The [model](roster-approval.qnt) starts after staging and approval. Each caller may have checked a grant before the other commits. The locked decision compares the pinned policy and signed scope, checks expiry and commits the evidence and challenge together.
+
+| Invariant | What the check requires |
+| --- | --- |
+| `durable` | The journal contains every successful decision in order, including decisions whose replies were lost. |
+| `oneUse` | Two successful decisions never share an election code or challenge, even under different proposal IDs. |
+| `signedPolicy` | The signed scope matches the request and an alias cannot replace the policy pinned to that election code. |
+| `increasing` | Each later revision for the same issuer and election reference is strictly higher. |
+| `timely` | The grant is still current at the locked decision. |
+
+The model allows at most two successful claims. It checks both orders, independent issuer and election references, and a retry after a lost reply. A committed claim can remain unused by the device. The model assumes the journal survives and abstracts the clock, signed bytes and signature checks. It gives no guarantee of eventual enrollment or protection against replacement of the journal with an older copy.
+
+Run `node specs/check.ts roster-approval` for the 14 scenarios and simulation, or `node specs/check.ts verify roster-approval` for the bounded checks. The [signed grant tests](../tests/test_roster_grant.ts) exercise the implementation separately, including the competing SQLite writers and exact stored evidence.
 
 ### Organizer access
 
@@ -603,7 +621,7 @@ Seven further invariants describe the state each honest witness preserves. Toget
 
 `node specs/check.ts` and `node specs/check.ts verify` run every check below and fail if an outcome differs from the one written in that file. The tables report the recorded results for each model.
 
-The 30 files define 323 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
+The 31 files define 337 named scenarios. They include ordinary operation, interrupted work, retries and examples of what can go wrong when an assumption is removed.
 
 ### Simulated
 
@@ -618,6 +636,7 @@ Random walks from a fixed seed. None violated an invariant.
 | `appendAck` | `step` | 1000 | 30 | 5 |
 | `displacementApproval` | `step` | 1000 | 40 | 13 |
 | `assignmentRecovery` | `step` | 1000 | 40 | 7 |
+| `rosterApproval` | `step` | 1000 | 30 | 5 |
 | `management` | `step` | 1000 | 40 | 5 |
 | `guardianExchange` | `step` | 1000 | 30 | 6 |
 | `recording` | `step` | 1000 | 40 | 7 |
@@ -683,6 +702,11 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `displacementApproval` | `stepCommittedTransfer` | 9,603 | All except `transferBeforeCommit` |
 | `displacementApproval` | `stepUncheckedAck` | 11,218 | All except `checkedAck` |
 | `assignmentRecovery` | `step` | 9,064 | All 7 |
+| `rosterApproval` | `step` | 305 | All 5 |
+| `rosterApproval` | `stepCached` | 356 | All except `increasing` |
+| `rosterApproval` | `stepUnpinned` | 335 | All except `signedPolicy` |
+| `rosterApproval` | `stepClock` | 320 | All except `timely` |
+| `rosterApproval` | `stepLate` | 860 | `signedPolicy`, `timely` |
 | `management` | `step` | 1,460 | All 5 |
 | `guardianExchange` | `step` | 2,002 | All 6 |
 | `guardianExchange` | `stepDuplicates` | 24,910 | All except `checkedBeforeSigning` and `lockAfterChecks` |
@@ -802,6 +826,10 @@ These are searched for, and the check fails if one is not found.
 | Require independent acknowledgment before a case lookup | `stepEarlyRelease` of displacementApproval | `unacknowledgedReturn` releases the primary result after a crash. |
 | Transfer only a pending reservation | `stepCommittedTransfer` of displacementApproval | `transferredCommit` promotes a successor after the original writer committed. |
 | Require exact evidence after restart | `stepUncheckedAck` of displacementApproval | `uncheckedRecovery` accepts a result without checking the extension. |
+| Recheck revisions under the writer lock | `stepCached` of rosterApproval | `staleRevision` consumes an older revision after a newer one. `equalRevision` consumes the same revision under another code. |
+| Require the staged policy and the exact signed scope | `stepUnpinned` of rosterApproval | `policySwap` substitutes a different roster. `unsignedAlias` uses another ID without a signed grant. |
+| Check expiry at commit | `stepClock` of rosterApproval | `expiredGrant` accepts a grant that expired after inspection. |
+| Commit before replying | `stepLate` of rosterApproval | `lostRetry` grants the same challenge twice after the first reply is lost. |
 | Each sender counts once per recipient | `stepDuplicates` of guardianExchange | In `duplicateSubstitution`, a repeat delivery fills a missing sender's place. All three guardians sign and the election locks with only five distinct pairs checked. |
 | A guardian checks its shares before signing | `stepEarly` of guardianExchange | In `signedWithoutOpening`, all three guardians sign and the election locks without a single private check. |
 | The clock is checked again when reserving | `stepDispatchOnly` of admissionWindow | `lateReservation` reserves at the deadline after an on-time dispatch. |
@@ -896,7 +924,7 @@ node specs/check.ts verify witness          # one model
 node specs/check.ts verify witness stepRollback  # one step relation of one model
 ```
 
-`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 111 exhaustive checks and 115 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
+`quint veil install` puts Lean 4.35.0 under `~/.elan` and Veil under `~/.quint`, about 5.5 GB together. That toolchain is separate from the one the repository pins. The Node-only run takes a few minutes on one processor. `verify` runs 116 exhaustive checks and 121 searches for observations, then checks the witness proof. The largest check visits about 2.6 million states.
 
 The [exhaustive workflow](../.github/workflows/models.yml) runs during [Full CI](../docs/development.md#continuous-integration) or on demand. It assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
