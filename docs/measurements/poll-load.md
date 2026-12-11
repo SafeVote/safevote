@@ -370,6 +370,14 @@ probe to 356,040,704 bytes afterward. That 215 MiB increase in the high-water
 mark warrants tracing the request copies and decoding work. It cannot
 identify which allocations were live together or retained after recovery.
 
+The [CLI adapter](../../remote/format2/recording.ts) now writes the length
+headers and fields into a single request snapshot. For example, confirming
+a recording previously made full intermediate copies of both the prior
+history and the ballot before joining them with the witness note. The
+adapter still snapshots all inputs before the caller can reuse them.
+[Prefix](../../tests/test_admission_prefix.ts) and [reissue](../../tests/test_reissue.ts)
+tests overwrite the caller’s buffers immediately and check the signed result.
+
 The driver takes a process table snapshot with `ps`, follows parent IDs
 from the supervisor and waits 40 ms between samples. This includes the
 three remaining device children and live native verifiers. Sampling can miss brief peaks and RSS can count shared pages

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { checkReissue, proposeReissue } from "../remote/format2/recording.ts";
 import { decode } from "./reference/cbor.ts";
 import { readNote, treeHash } from "./reference/log.ts";
 import { amendedFixture } from "./amended-fixture.ts";
@@ -71,6 +72,22 @@ run("check-reissue", request, {
   windowHead: { size: position + 1, root: root(position + 1), window: null },
   history: next.toString("base64"),
 });
+
+// The adapter frames all fields in a single snapshot, including the final
+// unframed note. Callers may reuse their buffers as soon as the call returns.
+const pins = { definition: pin, election };
+const inputs = [Buffer.from(prior), Buffer.from(body), Buffer.from(credential)] as const;
+const noteCopy = Buffer.from(note);
+const prepared = proposeReissue(pins, ...inputs);
+const confirmed = checkReissue(pins, ...inputs, noteCopy);
+for (const bytes of [...inputs, noteCopy]) bytes.fill(0);
+const [candidate, recorded] = await Promise.all([prepared, confirmed]);
+assert.deepEqual(candidate, {
+  ...common,
+  root: root(position),
+  checkpoint: Buffer.from(readNote(note).text),
+});
+assert.deepEqual(recorded, { ...common, root: root(position + 1), history: next });
 
 // The proposal needs both official signatures, the new credential body,
 // and the old credential still active at the exact pre-append position.

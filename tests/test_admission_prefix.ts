@@ -16,7 +16,13 @@ const head = (size: number) => ({
   root: Buffer.from(treeHash(view.rules.entries.slice(0, size))).toString("hex"),
 });
 const expected = { ...head(13), prior: head(8), priorReplacements: 0, replacements: 1 };
-assert.deepEqual(await verifyAdmissionPrefix(pins, prior, valid), expected);
+// Neither input may remain aliased while the child reads its request.
+const earlierCopy = Buffer.from(prior);
+const laterCopy = Buffer.from(valid);
+const pending = verifyAdmissionPrefix(pins, earlierCopy, laterCopy);
+earlierCopy.fill(0);
+laterCopy.fill(0);
+assert.deepEqual(await pending, expected);
 assert.deepEqual(await verifyAdmissionPrefix(pins, prior, prior), {
   ...head(8),
   prior: head(8),

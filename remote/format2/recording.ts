@@ -36,12 +36,17 @@ export function operatorBytes(value: unknown, max: number): Buffer {
   if (data.length > max || data.toString("base64") !== value) throw Error("verifier-failure");
   return data;
 }
-export function frame(data: Uint8Array, maximum: number = limit): Buffer {
+// Keep the header separate until the final synchronous concat. Each request
+// takes one snapshot of every field before handing it to the asynchronous CLI.
+function framed(data: Uint8Array, maximum: number = limit): [Buffer, Uint8Array] {
   if (!(data instanceof Uint8Array) || !data.length || data.length > maximum || data.length > limit)
     throw Error("limits.exceeded");
   const n = Buffer.alloc(4);
   n.writeUInt32BE(data.length);
-  return Buffer.concat([n, data]);
+  return [n, data];
+}
+export function frame(data: Uint8Array, maximum: number = limit): Buffer {
+  return Buffer.concat(framed(data, maximum));
 }
 async function runLine(pins: Pins | undefined, operation: string, input: Buffer): Promise<string> {
   if (
@@ -112,10 +117,10 @@ export async function checkDeviceAssignment(
   )
     throw Error("invalid-wire");
   const input = Buffer.concat([
-    frame(evidence),
-    frame(handle),
-    frame(credential, 1048576),
-    frame(publicKey),
+    ...framed(evidence),
+    ...framed(handle),
+    ...framed(credential, 1048576),
+    ...framed(publicKey),
   ]);
   const line = await runLine(pins, "check-device-assignment", input);
   if (line !== '{"check":"assigned"}\n') throw Error("verifier-failure");
@@ -147,7 +152,7 @@ export async function matchSignedRow(
   entry: Buffer,
   body: Buffer,
 ): Promise<void> {
-  const input = Buffer.concat([frame(statement), frame(entry, 65535), frame(body)]);
+  const input = Buffer.concat([...framed(statement), ...framed(entry, 65535), ...framed(body)]);
   const result = await run(pins, "check-signed-row", input);
   if (Object.keys(result).length !== 1 || result["check"] !== "matched")
     throw Error("verifier-failure");
@@ -273,7 +278,11 @@ export async function verifyAdmissionPrefix(
 ): Promise<Head & { prior: Head; replacements: number; priorReplacements: number }> {
   if (!(later instanceof Uint8Array) || !later.length || later.length > limit)
     throw Error("limits.exceeded");
-  const result = await run(pins, "verify-admission-prefix", Buffer.concat([frame(prior), later]));
+  const result = await run(
+    pins,
+    "verify-admission-prefix",
+    Buffer.concat([...framed(prior), later]),
+  );
   const { size, root, priorSize, priorRoot, replacements, priorReplacements } = result;
   if (
     Object.keys(result).length !== 6 ||
@@ -331,7 +340,7 @@ export async function operationReport(
 
 export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
-  const r = await run(pins, "propose-recording", Buffer.concat([frame(history), ballot]));
+  const r = await run(pins, "propose-recording", Buffer.concat([...framed(history), ballot]));
   return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
 }
 export async function checkRecording(
@@ -344,7 +353,7 @@ export async function checkRecording(
   const r = await run(
     pins,
     "check-recording",
-    Buffer.concat([frame(history), frame(ballot), note]),
+    Buffer.concat([...framed(history), ...framed(ballot), note]),
   );
   const result = slot(r, "recorded");
   confirmedHead(r, result);
@@ -382,7 +391,7 @@ function change(r: Fields, check: string): Change {
 }
 function reissueInput(history: Buffer, body: Buffer, credential: Buffer) {
   if (body.length > 1048576 || credential.length > 1048576) throw Error("limits.exceeded");
-  return Buffer.concat([frame(history), frame(body), frame(credential)]);
+  return [...framed(history), ...framed(body), ...framed(credential)];
 }
 export async function proposeReissue(
   pins: Pins,
@@ -390,7 +399,11 @@ export async function proposeReissue(
   body: Buffer,
   credential: Buffer,
 ): Promise<ReissueProposal> {
-  const r = await run(pins, "propose-reissue", reissueInput(history, body, credential));
+  const r = await run(
+    pins,
+    "propose-reissue",
+    Buffer.concat(reissueInput(history, body, credential)),
+  );
   return { ...change(r, "reissue-candidate"), checkpoint: operatorBytes(r["checkpoint"], 305) };
 }
 export async function checkReissue(
@@ -404,7 +417,7 @@ export async function checkReissue(
   const r = await run(
     pins,
     "check-reissue",
-    Buffer.concat([reissueInput(history, body, credential), note]),
+    Buffer.concat([...reissueInput(history, body, credential), note]),
   );
   const result = change(r, "reissued");
   confirmedHead(r, result);
