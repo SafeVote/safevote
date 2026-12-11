@@ -40,7 +40,8 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
   const prefix = await openPrefix(join(socket, writer + "-prefix.sqlite"), pins, before);
   const authority = openSqliteCustody(path, pins, { writer, head: initial });
   const observer = openSqliteCustody(path, pins);
-  const store = withRetention(await open(pool, pins, before, { writer, authority }), pins, prefix);
+  const raw = await open(pool, pins, before, { writer, authority });
+  const store = withRetention(raw, pins, prefix);
   const reservation = { position: initial.size, payload: body, credential: key };
   async function stopped() {
     const prior = observer.snapshot();
@@ -49,6 +50,7 @@ async function exercise(mode: "interrupted" | "fenced" | "unacknowledged") {
     assert.deepEqual(observer.snapshot(), prior);
   }
   try {
+    await assert.rejects(raw.freeze(initial), /custody-unsupported/);
     if (mode === "interrupted") {
       // Force COMMIT to fail, after the insert returned successfully. A
       // rolled-back primary cannot erase the already durable authority intent.

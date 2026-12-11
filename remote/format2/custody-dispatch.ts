@@ -1,8 +1,10 @@
 // Opt-in rehearsal only. Custody is a separate commit domain. Never infer
 // a missing reservation or acknowledgement from the other database.
-import type { Persistence, Slot, Transaction } from "./persistence.ts";
+import type { PrefixStore } from "./prefix.ts";
+import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
 import {
   verifyAdmissionPrefix,
+  verifiedWindowHead,
   type Head,
   type Pins,
   type Recording,
@@ -11,6 +13,8 @@ import {
 import {
   advanceCustody,
   checkCustody,
+  checkFreezeRetry,
+  guardFreeze,
   guardRelease,
   guardSigning,
   initialCustody,
@@ -68,12 +72,27 @@ function request(slot: Slot): Reservation {
 }
 
 async function observed(pins: Pins, tx: Transaction, binding: CustodyBinding) {
-  if (await tx.frozen()) throw Error("custody-unsupported");
+  const stop = await tx.frozen();
   const head = await tx.latest();
   const pending = await tx.pending();
   const prior = binding.authority.snapshot();
-  checkCustody(prior, pins, binding.writer, head, pending ? request(pending) : null);
-  return { head, prior };
+  if (stop && (!same(stop, head) || pending)) throw Error("custody-mismatch");
+  if (prior.freeze === "intent") {
+    if (pending) throw Error("custody-mismatch");
+    guardFreeze(prior, pins, binding.writer, head, "intent");
+  } else checkCustody(prior, pins, binding.writer, head, pending ? request(pending) : null, !!stop);
+  return { head, prior, frozen: !!stop };
+}
+
+function same(a: Head, b: Head) {
+  return a.size === b.size && a.root === b.root;
+}
+
+type Observation = Awaited<ReturnType<typeof observed>>;
+type Verified = Head & { history: Buffer };
+
+function exact(a: Verified, b: Snapshot) {
+  return same(a, b) && a.history.equals(b.history);
 }
 
 /** Startup compares the two copies without observing time or exposing
@@ -91,6 +110,13 @@ export async function checkCustodyStartup(
 
 export interface CustodyDispatch {
   protect(db: Persistence, clockReady: boolean): Persistence;
+  inspect(db: Persistence, prefix?: PrefixStore): Promise<{ row: Snapshot; frozen: boolean }>;
+  freeze(
+    db: Persistence,
+    expected: Head,
+    prefix: PrefixStore,
+    retain: RetainClock,
+  ): Promise<Verified>;
   signing(head: Head, reservation: Reservation): void;
   replay(result: Recording | Reissued, latest: Head & { history: Buffer }): Promise<void>;
   release(head: Head): void;
@@ -124,6 +150,106 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     guardRelease(snapshot(), pins, writer, head);
   }
 
+  async function current(tx: Transaction) {
+    checkCustodyId(id, bound);
+    const result = await observed(pins, tx, bound);
+    checkCustodyId(id, bound);
+    return result;
+  }
+
+  // A retained marker is never evidence that a missing primary marker
+  // can be reconstructed. Only intent tolerates an unfinished second write.
+  async function confirm(view: Observation, prefix: PrefixStore) {
+    const { prior, head, frozen } = view;
+    const saved = await prefix.state();
+    if (
+      !exact(saved, head) ||
+      (saved.frozen && !frozen) ||
+      (prior.freeze === "frozen" && !saved.frozen)
+    )
+      throw Error("stale-prefix");
+    if (!sameCustody(snapshot(), prior)) throw Error("custody-mismatch");
+    checkFreezeRetry(prior, pins, writer, head, frozen, saved.frozen);
+    return saved.frozen;
+  }
+
+  function inspect(db: Persistence, prefix?: PrefixStore) {
+    return db.atomic(async (tx) => {
+      const view = await current(tx);
+      if (prefix && view.prior.freeze !== "open") await confirm(view, prefix);
+      return { row: view.head, frozen: view.frozen };
+    });
+  }
+
+  async function freeze(db: Persistence, expected: Head, prefix: PrefixStore, retain: RetainClock) {
+    // Commit the observation even on refusal. No independent intent can
+    // survive a rollback of this transaction because none is issued here.
+    const before = await db.atomic(async (tx) => {
+      if (!tx.freezeGuarded) throw Error("custody-unsupported");
+      const { prior, head } = await current(tx);
+      const pending = prior.pending !== null;
+      const allowed = prior.freeze !== "open" || (await tx.observeWindow("freeze", pending));
+      if (!same(expected, head)) return "stale-head";
+      if (pending) return "recording-pending";
+      if (!allowed) return "still-open";
+      return Buffer.from(head.history);
+    }, retain);
+    if (typeof before === "string") throw Error(before);
+    const { size, root, window } = await verifiedWindowHead(pins, before);
+    if (!same(expected, { size, root })) throw Error("damaged-history");
+    const checked = { size, root, history: before };
+
+    // In each new transaction the adapter compares the two durable clocks
+    // under the primary lock. Neither intent nor recovery samples time.
+    async function locked(
+      work: (tx: Transaction, view: Observation, retained: boolean) => Promise<void>,
+    ) {
+      let cutoff = window === null;
+      await db.atomic(
+        async (tx) => {
+          if (!cutoff) throw Error("stale-prefix");
+          const view = await current(tx);
+          if (!exact(checked, view.head)) throw Error("stale-head");
+          if (view.prior.pending) throw Error("recording-pending");
+          const retained = await confirm(view, prefix);
+          await work(tx, view, retained);
+        },
+        async (prior, next) => {
+          await retain(prior, next);
+          cutoff = !window || prior >= window.closes;
+        },
+      );
+    }
+
+    await locked(async (tx, { prior, frozen }) => {
+      if (frozen) return;
+      if (!tx.freezeGuarded) throw Error("custody-unsupported");
+      if (prior.freeze === "open") change(prior, { kind: "begin-freeze", head: { size, root } });
+      await tx.freezeGuarded({ size, root });
+      guardFreeze(snapshot(), pins, writer, checked, "intent");
+    });
+
+    // Only a new transaction sees the committed marker. Recheck both
+    // durable copies and the active writer after an interrupted prefix write.
+    await locked(async (tx, view, retained) => {
+      if (!view.frozen) throw Error("custody-mismatch");
+      if (view.prior.freeze === "frozen") return;
+      if (!retained) {
+        await prefix.freeze({ size, root, history: Buffer.from(before) });
+        const latest = await current(tx);
+        if (
+          !latest.frozen ||
+          !exact(checked, latest.head) ||
+          !sameCustody(latest.prior, view.prior)
+        )
+          throw Error("custody-mismatch");
+        if (!(await confirm(latest, prefix))) throw Error("stale-prefix");
+      }
+      change(view.prior, { kind: "acknowledge-freeze", head: { size, root } });
+    });
+    return checked;
+  }
+
   // Every transaction (including an empty resume) checks the independent
   // record under the primary lock. A stopped or frozen poll needs a separate
   // recovery procedure. Scheduled polls also need the existing clock copy.
@@ -132,9 +258,8 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
       async atomic<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
         if (!clockReady) throw Error("custody-unsupported");
         const outcome = await db.atomic(async (tx) => {
-          checkCustodyId(id, bound);
-          const { head, prior } = await observed(pins, tx, bound);
-          checkCustodyId(id, bound);
+          const { head, prior } = await current(tx);
+          if (prior.freeze !== "open") throw Error("recording-frozen");
 
           let ack: { kind: "acknowledge"; reservation: Reservation; head: Head } | undefined;
           const value = await fn({
@@ -192,5 +317,5 @@ export function custodyDispatch(pins: Pins, binding: CustodyBinding): CustodyDis
     }
     release(latest);
   }
-  return { protect, signing, replay, release };
+  return { protect, inspect, freeze, signing, replay, release };
 }

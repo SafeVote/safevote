@@ -48,7 +48,6 @@ async function checkRefusals(store: RecordingStore, id: string, substitute: stri
   }
   await owner.query("UPDATE sv_format2.election SET custody=$1", [id]);
   const tip = await store.head();
-  await assert.rejects(store.freeze(tip), unsupported);
   await assert.rejects(
     store.finalize(
       tip,
@@ -65,10 +64,6 @@ async function checkRefusals(store: RecordingStore, id: string, substitute: stri
   const args = [pins.definition, pins.election];
   await assert.rejects(
     pool.query("SELECT sv_format2.freeze($1,$2,$3,$4)", [...args, tip.size, tip.root]),
-    unsupported,
-  );
-  await assert.rejects(
-    pool.query("SELECT sv_format2.observe_window($1,$2,true)", args),
     unsupported,
   );
   await assert.rejects(
@@ -130,6 +125,7 @@ async function exercise() {
         );
         const raw = await open(pool, pins, undefined, binding);
         await assert.rejects(raw.resume(unexpected), unsupported);
+        await assert.rejects(raw.freeze(saved.head), unsupported);
         const store = withRetention(raw, pins, prefix);
         try {
           await checkRefusals(store, id, twin.id);

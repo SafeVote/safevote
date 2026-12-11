@@ -138,10 +138,8 @@ RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path
 DECLARE locked sv_format2.election; result sv_format2.observation;
 BEGIN
   locked := sv_format2.lock_election(d,c);
-  -- Until custody also covers close, even direct SQL must stop before
-  -- sampling time, changing the high-water mark or writing a freeze.
-  IF freezing AND locked.custody IS DISTINCT FROM 'ordinary'
-    THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
+  -- A guarded cutoff observation commits independently of freeze intent.
+  -- This routine only advances the observed time and never freezes the poll.
   IF locked.opens IS NULL THEN RETURN (0::bigint,0::bigint,0::bigint,true); END IF;
   result.prior := locked.high;
   result.observed := sv_format2.clock();
@@ -173,7 +171,8 @@ BEGIN
     WHERE tenant=session_user AND definition=d AND code=c ORDER BY size DESC LIMIT 1;
   IF EXISTS (SELECT FROM sv_format2.frozen WHERE tenant=session_user AND definition=d AND code=c)
     THEN refusal := 'recording-frozen';
-  ELSIF n IS DISTINCT FROM latest.size OR (operation='freeze' AND r IS DISTINCT FROM latest.root)
+  ELSIF n IS DISTINCT FROM latest.size OR
+        (operation IN ('freeze','freeze_guarded') AND r IS DISTINCT FROM latest.root)
     THEN refusal := 'stale-head';
   ELSIF operation <> 'complete' AND EXISTS (SELECT FROM sv_format2.slots
     WHERE tenant=session_user AND definition=d AND code=c AND note IS NULL)
@@ -182,7 +181,7 @@ BEGIN
   END IF;
   -- A scheduled claim must commit its observation even when the position
   -- was stale or occupied. Completing a prior reservation has no new clock.
-  IF locked.opens IS NOT NULL AND operation <> 'complete' THEN RETURN false; END IF;
+  IF locked.opens IS NOT NULL AND operation IN ('reserve','freeze') THEN RETURN false; END IF;
   RAISE EXCEPTION '%', refusal;
 END
 $$;
@@ -215,14 +214,34 @@ $$;
 
 CREATE FUNCTION sv_format2.freeze(d text, c text, n integer, r text)
 RETURNS sv_format2.observation LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE result sv_format2.observation;
+DECLARE locked sv_format2.election; result sv_format2.observation;
 BEGIN
+  locked := sv_format2.lock_election(d,c);
+  IF locked.custody IS DISTINCT FROM 'ordinary'
+    THEN RAISE EXCEPTION 'custody-unsupported'; END IF;
   result := sv_format2.observe_window(d,c,true);
   IF NOT result.allowed THEN RETURN result; END IF;
   result.allowed := sv_format2.writable(d,c,n,'freeze',r);
   IF NOT result.allowed THEN RETURN result; END IF;
   INSERT INTO sv_format2.frozen(definition,code,size,root) VALUES(d,c,n,r);
   RETURN result;
+END
+$$;
+
+-- The coordinator checks independent freeze intent. The public journal ID
+-- identifies the required custody binding but cannot prove that intent.
+-- Reuse the committed cutoff observation so recovery never resamples time.
+CREATE FUNCTION sv_format2.freeze_guarded(d text, c text, n integer, r text, custody_id text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE locked sv_format2.election;
+BEGIN
+  locked := sv_format2.lock_election(d,c);
+  IF locked.custody = 'ordinary' OR locked.custody IS DISTINCT FROM custody_id
+    THEN RAISE EXCEPTION 'custody-mismatch'; END IF;
+  IF locked.closes IS NOT NULL AND locked.high < locked.closes
+    THEN RAISE EXCEPTION 'still-open'; END IF;
+  PERFORM sv_format2.writable(d,c,n,'freeze_guarded',r);
+  INSERT INTO sv_format2.frozen(definition,code,size,root) VALUES(d,c,n,r);
 END
 $$;
 

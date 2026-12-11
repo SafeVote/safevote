@@ -89,6 +89,7 @@ function sqlite(
   window: Awaited<ReturnType<typeof verifiedWindowHead>>["window"],
   nowSeconds: () => number,
   check: () => void,
+  guarded: boolean,
 ): Persistence {
   // Manual test elections never read the clock. A scheduled store requires
   // the durable column even on reopen, never a fresh in-memory default.
@@ -161,7 +162,23 @@ function sqlite(
         .run(note, position, payload, credential);
       if (changed.changes !== 1) throw Error("damaged-history");
     },
+    async freezeGuarded(head) {
+      // The separate clock observation must already have committed. Never
+      // sample again while completing an interrupted freeze at this tip.
+      if (!guarded) throw Error("custody-unsupported");
+      check();
+      const tip = latest.get();
+      if (!tip || tip.size !== head.size || tip.root !== head.root) throw Error("stale-head");
+      if (pending.get()) throw Error("recording-pending");
+      if (window && high() < window.closes) throw Error("still-open");
+      if (frozen.get()) throw Error("custody-mismatch");
+      db.prepare("INSERT INTO frozen VALUES(1,?,?)").run(head.size, head.root);
+      const saved = frozen.get();
+      if (!saved || saved.size !== head.size || saved.root !== head.root)
+        throw Error("damaged-history");
+    },
     async freeze(head) {
+      if (guarded) throw Error("custody-unsupported");
       if (!(await observeWindow("freeze", false))) return false;
       db.prepare("INSERT INTO frozen VALUES(1,?,?)").run(head.size, head.root);
       return true;
@@ -170,6 +187,7 @@ function sqlite(
       return journal.get(stage);
     },
     async save(stage, request, response) {
+      if (guarded) throw Error("custody-unsupported");
       db.prepare("INSERT INTO journal VALUES(1,?,?,?)").run(stage, request, response);
     },
   };
@@ -241,7 +259,7 @@ export async function openRecordingStore(
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
-    const primary = sqlite(db, checked.window, nowSeconds, check);
+    const primary = sqlite(db, checked.window, nowSeconds, check, binding !== undefined);
     const result = recordingStore(pins, primary, checked.window !== null, binding);
     if (binding) {
       // A scheduled poll cannot use the coordinator until its retained clock

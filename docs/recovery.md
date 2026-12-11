@@ -6,7 +6,9 @@ The [Format 2 writer handoff](hosting.md#format-2-writer-handoff) changes the wr
 
 After storage loss, [compare stopped copies](hosting.md#compare-stopped-copies) before investigating custody and pending signatures. Keep admissions paused even when the copies agree.
 
-This page describes a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
+For the **Format 2 custody rehearsal**, see [independent reservation journal](#independent-reservation-journal) and [recovering an interrupted freeze](#recovering-an-interrupted-freeze). These tests cover a recording store that was explicitly bound to a separate authority when it was created. The organizer poll does not use this binding.
+
+The following sections describe a separate **Format 1 library regression test**. Its central question is whether a voter who retries an accepted ballot after a database change gets the **same signed receipt**. The [handoff rehearsal](../deploy/postgres/test-recovery.ts) preserves a contiguous prefix of encrypted returns, including superseded revisions, and checks that the original deadline survives the switch. The Format 1 HTTP listener and operator commands have been retired. The tests call the libraries directly.
 
 ## Run the rehearsal
 
@@ -94,25 +96,21 @@ For an election already frozen, [`recoverBoard`](../deploy/postgres/intake.ts) r
 
 ## Independent reservation journal
 
-Two copies of the same signed history can disagree about an unfinished ballot. The [reservation journal](../remote/format2/reservation-custody.ts) holds the election pins, active writer, prior writers, last acknowledged size and root, and the exact pending request. The credential and payload are separate byte strings. Treat this as private voting material.
+In Format 2, two copies of the same signed history can disagree about an unfinished ballot or whether voting has stopped. The [reservation journal](../remote/format2/reservation-custody.ts) holds the election pins, active writer, prior writers, last acknowledged size and root, freeze phase and any exact pending request. The credential and payload are separate byte strings. Treat this as private voting material.
 
-The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. A new writer must have a fresh identity and present the same head and pending bytes. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
+The [SQLite adapter](../remote/format2/sqlite-custody.ts) changes the journal in a transaction only if the entire previous state still matches. An explicit fence stops the old writer. While the freeze phase is `open`, the authority can accept a fresh writer identity with the same head and pending bytes. Once freeze intent is recorded, promotion is disabled. A missing journal, an interrupted write that left unmatched copies or a missing pending request stops intake. A recovered copy cannot authorize its own promotion.
 
 The [Quint replay](../specs/mbt/reservation-journal.ts) checks the journal with a simulated primary and witness. The [PostgreSQL test](../deploy/postgres/test-custody.ts) saves the outstanding request before the primary reservation commits, loses the primary and tests a backup taken in the same second. Its signed head and clock match. The journal still refuses the backup.
-
-This rehearsal assumes an independently protected journal. Its checksum detects damage. A coherent rollback of the journal before a fresh process opens it requires independent evidence to detect. The authority must authenticate writers and control access to signing keys. A verified extension must include the exact reserved request before acknowledgement. The standard poll has no automatic recovery from loss of the primary.
 
 ### Guarded intake rehearsal
 
 The [recording coordinator](../remote/format2/coordinator.ts) accepts an optional writer and journal. The [SQLite](../tests/test_custody_dispatch.ts) and [PostgreSQL](../deploy/postgres/test-custody-dispatch.ts) integration tests pass that binding directly to the recording store. PostgreSQL also checks the connected login. Scheduled polls require the retained clock. Run `make retention-test` for SQLite and `make hosted-format2-test` for both.
 
-1. Save the intent in the separate journal while the primary reservation is still uncommitted. If the primary transaction fails, the mismatch pauses intake.
+1. Save the exact reservation in the separate journal while the primary reservation is still uncommitted. If the primary transaction fails, the mismatch pauses intake.
 2. Read back the committed slot. Compare the writer, pins, prior head and exact request before asking a witness to sign. Check them again when the reply arrives and at commit.
-3. Verify the signed extension in Lean. Commit it in the primary, acknowledge it in the journal, then release the result. A lost reply after a durable acknowledgement allows an exact retry. A missing acknowledgement leaves intake paused.
+3. Verify in Lean that the signed extension includes the reserved request. Commit it in the primary, acknowledge it in the journal, then release the result. While intake remains open, a lost reply after a durable acknowledgement allows an exact retry. A missing acknowledgement leaves intake paused.
 
 The [process interruption test](../tests/test_custody_crash.ts) stops a journal writer immediately before commit and immediately after commit, before the reply. It reopens the file to check which version survived.
-
-Only the integration tests opt in. The guarded path refuses freeze and finalization. A check before invoking a callback cannot fence an independent signer or stop a transaction already in flight. Deployment requires durable enforcement by the poll, database and signers, including during close. Keep the poll paused if the authority or the latest signed history is unavailable.
 
 ### Guarded restarts
 
@@ -120,9 +118,40 @@ Each new primary stores either `ordinary` or the independent journal’s random 
 
 The [SQLite](../tests/test_custody_restart.ts) and [PostgreSQL](../deploy/postgres/test-custody-restart.ts) tests reopen empty, pending and acknowledged elections. They also exercise omitted and substituted bindings. The PostgreSQL transfer command refuses a guarded source until a coordinated handoff exists.
 
-**Existing rehearsal databases need attention.** The writer refuses unmarked schemas and the journal refuses its earlier file format. Preserve the original files for [offline comparison](hosting.md#compare-stopped-copies). There is no automatic migration. Create a fresh test election and fresh stores to run the new rehearsal. A copied journal keeps its identifier, so its identity alone cannot prove freshness. These checks protect the current recording adapters. Direct SQL can still reserve and complete work outside the coordinator. An independent signer must enforce the custody decision before relying on it in a deployment.
+**Journal compatibility.** The independent SQLite journal now requires `user_version = 3`. Version 1 lacked the journal identifier. Version 2 recorded the identifier but could not attest to a freeze. The [compatibility checks](../tests/test_custody_identity.ts) reject both versions, including a version 2 file with only its version number changed. This version belongs to the authority file. The primary and retained prefix have their own schemas. Writable restart also refuses an unmarked primary. Preserve the original files for [offline comparison](hosting.md#compare-stopped-copies). There is no automatic migration. Use fresh stores and a new test election for the rehearsal.
+
+### Recovering an interrupted freeze
+
+A **freeze** fixes the last accepted history before close. Three stores must agree before the writer can report success. The independent authority records the decision, the primary marks the exact log head, and the retained prefix preserves the witnessed history and its own marker. Keep all three files or databases. A signed history alone cannot tell you whether voting may continue.
+
+Call `freeze(expected)` through [`withRetention`](../remote/format2/retained-store.ts). The raw guarded store refuses this call with `custody-unsupported`. The caller supplies the expected size and root. The [coordinator](../remote/format2/custody-dispatch.ts) verifies the history in Lean and compares the exact bytes with the retained copy. For a scheduled poll it first commits the clock observation, including on a stale request or a pending reservation. Before starting a freeze, the signed cutoff must have been reached and the primary and retained clocks must agree. A manual rehearsal has no scheduled cutoff. In either case, finish any previously reserved request and check the resulting head before starting a freeze.
+
+Once the authority records `intent`, intake returns `recording-frozen` even for an exact retry of a previously issued receipt. The only permitted recovery is to retry the freeze at that same head. After restart, reopen the original stores with the active writer and the same authority identifier, then attach the retained prefix. Reading state reports the primary marker. It cannot complete an interrupted freeze.
+
+| Authority phase | Primary marker | Retained marker | What the same-head retry can do |
+| --- | --- | --- | --- |
+| `open` | Absent | Absent | Check the cutoff and pending work. If eligible, record intent before writing either marker. |
+| `intent` | Absent | Absent | Write the primary marker, retain it, then acknowledge the freeze in the authority. |
+| `intent` | Present | Absent | Write the retained marker and acknowledge the freeze. |
+| `intent` | Present | Present | Recheck both stores and acknowledge the freeze. |
+| `frozen` | Present | Present | Return the same history without advancing the journal. This covers a lost final reply. |
+| Any phase | Absent | Present | Stop. The primary marker must precede the retained marker. |
+| `open` | Present | Either | Stop. The authority has no freeze intent for this primary marker. |
+| `frozen` | Either | Absent | Stop. The authority acknowledged a retained marker that is now missing. |
+
+Each retry requires matching pins, the active writer, the exact history and no pending request. A fenced writer, an unavailable store or a changed head stops the retry. Preserve contradictory copies for investigation. Never recreate a missing marker by hand. For scheduled polls, the two durable clocks must still agree at or beyond the cutoff. The host clock can move backward after intent. The retry uses the saved observation. Even matching copies below the cutoff cannot complete that intent.
+
+The [SQLite interruption test](../tests/test_guarded_freeze.ts), [scheduled replacement test](../tests/test_custody_window.ts) and [PostgreSQL rehearsal](../deploy/postgres/test-guarded-freeze.ts) exercise lost replies, interrupted writes and rollback. The [bounded model](../specs/guarded-freeze.qnt) explores the ordering and a [replay test](../specs/mbt/guarded-freeze.ts) checks its scenarios. None establishes that a recovered database is the latest copy.
+
+### Authority and signing limits
+
+The authority must authenticate writers and protect the journal independently of the primary. A copied journal retains its identifier. Its checksum detects damage, but only independent evidence can reveal a consistent rollback of all three stores. There is no automatic recovery from primary loss. The current recording adapters check the binding under lock. An operator with direct database or file access can bypass application checks. Checking a callback before dispatch cannot revoke an independent signer's keys or cancel an operation already in flight.
+
+**Guarded finalization is still disabled.** A successful freeze issues no close signature and grants no permission to decrypt. Both the raw and retained guarded stores refuse `finalize` with `custody-unsupported`. Before the poll can use this path, the authority must also protect the ordered close requests and their verified replies, and the signers must enforce the current writer and freeze decision across restarts. Keep the poll paused if custody or the latest signed history is uncertain.
 
 ## Stop conditions and remaining work
+
+The following conditions apply to the Format 1 writer handoff rehearsal described above.
 
 - **Interrupted stop.** If the primary commits retirement and the authority commit fails, the primary stays disabled. A worker cannot advance retention past the retired source. Retrying the same `halt` can complete the fence. A committed stop has no automatic timeout.
 - **Interrupted promotion.** A failed candidate stays disabled. After the authority claims one instance, only that instance can finish. Missing authority state, an unreachable source, a lost winning instance or a contradictory archive require separate incident handling.

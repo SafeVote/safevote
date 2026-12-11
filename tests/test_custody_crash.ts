@@ -24,11 +24,14 @@ const reservation = {
   payload: Buffer.alloc(128 * 1024, 0x21),
   credential: Buffer.of(0, 1, 0, 2),
 };
+const closeHead = { size: 13, root: "04".repeat(32) };
 const actions: CustodyAction[] = [
   { kind: "reserve", reservation },
   { kind: "fence" },
   { kind: "promote", writer: "sv_next", head, pending: reservation },
-  { kind: "acknowledge", reservation, head: { size: 13, root: "04".repeat(32) } },
+  { kind: "acknowledge", reservation, head: closeHead },
+  { kind: "begin-freeze", head: closeHead },
+  { kind: "acknowledge-freeze", head: closeHead },
 ];
 
 function interrupt(path: string, phase: string) {
@@ -36,6 +39,7 @@ function interrupt(path: string, phase: string) {
   const prior = authority.snapshot();
   const action = actions[prior.serial];
   assert(action);
+  const expected = advanceCustody(prior, action);
   // Each one-shot mock restores the real exec before entering the callback.
   function intercept(this: DatabaseSync, sql: string): void {
     if (sql === "BEGIN IMMEDIATE") {
@@ -47,7 +51,9 @@ function interrupt(path: string, phase: string) {
     }
     assert.equal(sql, "COMMIT");
     assert(this.isTransaction);
-    assert.equal(this.prepare("SELECT serial FROM custody").get()?.["serial"], prior.serial + 1);
+    const staged = this.prepare("SELECT serial, freeze FROM custody").get();
+    assert.equal(staged?.["serial"], prior.serial + 1);
+    assert.equal(staged?.["freeze"], expected.freeze);
     if (phase === "after") {
       this.exec(sql);
       assert(!this.isTransaction);
@@ -105,6 +111,8 @@ if (path && phase) {
     let prior = initialCustody(pins, writer, head);
     for (const action of actions) {
       const next = advanceCustody(prior, action);
+      if (action.kind === "begin-freeze") assert.equal(next.freeze, "intent");
+      if (action.kind === "acknowledge-freeze") assert.equal(next.freeze, "frozen");
       crash(file, "before");
       reopened(file, id, prior);
       crash(file, "after");
@@ -112,7 +120,7 @@ if (path && phase) {
       prior = next;
     }
     console.log(
-      "SQLite custody survived process loss before commit and after commit before reply.",
+      "SQLite custody survived process loss on both sides of each commit, including both freeze stages.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

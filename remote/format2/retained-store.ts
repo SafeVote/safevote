@@ -2,6 +2,7 @@
 // A write can commit before retention fails. A retry must check the durable
 // winner against the latest history before acknowledging it.
 import type { RecordingStore } from "./coordinator.ts";
+import type { RetainClock } from "./persistence.ts";
 import type { PrefixStore } from "./prefix.ts";
 import {
   verifyAdmissionPrefix,
@@ -10,6 +11,16 @@ import {
   type Recording,
   type Reissued,
 } from "./recording.ts";
+
+// A retained clock callback alone cannot authorize a guarded freeze.
+const attachCustodyRetention: unique symbol = Symbol("attachCustodyRetention");
+type Attach = (prefix: PrefixStore, retain: RetainClock) => RecordingStore;
+export interface CustodyRetention {
+  [attachCustodyRetention]?: Attach;
+}
+export function custodyRetention(attach: Attach): CustodyRetention {
+  return { [attachCustodyRetention]: attach };
+}
 
 type Snapshot = Head & { history: Buffer };
 const same = (a: Head, b: Head) => a.size === b.size && a.root === b.root;
@@ -30,10 +41,12 @@ export function withRetention(
   // Keep the prefix transaction short and always acquire it second. A
   // scheduled store must refuse before signing if its clock copy is missing.
   const retain = prefix.retainClock?.bind(prefix);
-  const store = primary.withClock(async (prior, next) => {
+  const clock: RetainClock = async (prior, next) => {
     if (!retain) throw Error("stale-prefix");
     await retain(prior, next);
-  });
+  };
+  const attach = primary[attachCustodyRetention];
+  const store = attach ? attach(prefix, clock) : primary.withClock(clock);
 
   // Both stores authenticate their reads. Only the prefix store may advance
   // the retained tip, after checking the complete extension against its predecessor.
@@ -50,9 +63,10 @@ export function withRetention(
       }
       if (exact(saved, latest)) {
         // A crash after the primary commit can leave only this write missing.
-        if (mode === "retain" && latest.frozen) await prefix.freeze(latest);
+        if (!attach && mode === "retain" && latest.frozen) await prefix.freeze(latest);
         return latest;
       }
+      if (attach && latest.frozen) throw Error("stale-prefix");
       if (saved.size <= latest.size) {
         try {
           // During restart the supervisor must validate the opening, approved
@@ -124,6 +138,7 @@ export function withRetention(
 
   async function freeze(expected: Head) {
     const target = headOnly(expected);
+    if (attach) return store.freeze(target);
     const before = await requireHead(target);
     const frozen = await store.freeze(target);
     if (!exact(before, frozen)) throw Error("damaged-history");
@@ -139,6 +154,7 @@ export function withRetention(
     state,
     freeze,
     async finalize(expected, ops, guardians) {
+      if (attach) throw Error("custody-unsupported");
       const target = headOnly(expected);
       const { voting, canvass, count, witness } = ops;
       if (![voting, canvass, count, witness].every((f) => typeof f === "function"))

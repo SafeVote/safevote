@@ -5,6 +5,8 @@ import { custodyDispatch, type CustodyBinding, type CustodyDispatch } from "./cu
 import { finalize as finalizeElection, type Journal } from "./finalize.ts";
 import type { Operators, Guardians, Outcome } from "./operator.ts";
 import type { Persistence, RetainClock, Slot, Snapshot, Transaction } from "./persistence.ts";
+import type { PrefixStore } from "./prefix.ts";
+import { custodyRetention, type CustodyRetention } from "./retained-store.ts";
 import {
   checkRecording,
   checkReissue,
@@ -25,7 +27,7 @@ export interface PollState {
   frozen: boolean;
   replacement?: { before: VerifiedSnapshot; result: Reissued };
 }
-export interface RecordingStore {
+export interface RecordingStore extends CustodyRetention {
   /** Return a view that checks the independent clock inside every transaction. */
   withClock(retain: RetainClock): RecordingStore;
   /** Recover the supervised poll's single approved replacement and any pending slot. */
@@ -107,6 +109,7 @@ function openView(
   scheduled: boolean,
   retainClock?: RetainClock,
   custody?: CustodyDispatch,
+  prefix?: PrefixStore,
 ): RecordingStore {
   const clocked: Persistence = retainClock
     ? {
@@ -114,7 +117,8 @@ function openView(
         close: () => primary.close(),
       }
     : primary;
-  const db = custody ? custody.protect(clocked, !scheduled || !!retainClock) : clocked;
+  const clockReady = !scheduled || !!retainClock;
+  const db = custody ? custody.protect(clocked, clockReady) : clocked;
   const pins = { ...trusted };
   // Keep one private snapshot so a proposal following head() need not
   // authenticate the same schedule twice. A different history, including
@@ -130,12 +134,15 @@ function openView(
     return history;
   }
   async function readState() {
-    const { row: latest, frozen } = await db.atomic(async (tx) => {
-      const row = await tx.latest();
-      const stop = await tx.frozen();
-      if (stop && (!same(stop, row) || (await tx.pending()))) throw Error("damaged-history");
-      return { row, frozen: !!stop };
-    });
+    if (custody && !clockReady) throw Error("custody-unsupported");
+    const { row: latest, frozen } = custody
+      ? await custody.inspect(clocked, prefix)
+      : await db.atomic(async (tx) => {
+          const row = await tx.latest();
+          const stop = await tx.frozen();
+          if (stop && (!same(stop, row) || (await tx.pending()))) throw Error("damaged-history");
+          return { row, frozen: !!stop };
+        });
     const history = await checkedHistory(latest);
     return { size: latest.size, root: latest.root, history, frozen };
   }
@@ -146,8 +153,11 @@ function openView(
   // Verify outside the write transaction. The same lock protects the
   // head comparison, reservation check and permanent freeze.
   async function freeze(expected: Head) {
-    if (custody) throw Error("custody-unsupported");
     const target = { size: expected.size, root: expected.root };
+    if (custody) {
+      if (!prefix || !retainClock) throw Error("custody-unsupported");
+      return custody.freeze(primary, target, prefix, retainClock);
+    }
     const checked = await head();
     const refusal = await db.atomic(async (tx) => {
       const row = await tx.latest();
@@ -375,6 +385,11 @@ function openView(
     throw Error("recording-pending");
   }
   return {
+    ...(custody &&
+      custodyRetention((copy, clock) => {
+        if (retainClock) throw Error("already-retained");
+        return openView(pins, primary, scheduled, clock, custody, copy);
+      })),
     withClock(retain) {
       if (!scheduled) return this;
       if (retainClock) throw Error("already-retained");
@@ -385,6 +400,7 @@ function openView(
     head,
     freeze,
     async finalize(expected, ops, guardians) {
+      if (custody) throw Error("custody-unsupported");
       const { voting, canvass, count, witness } = ops;
       if (![voting, canvass, count, witness].every((f) => typeof f === "function"))
         throw Error("invalid-operators");

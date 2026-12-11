@@ -156,7 +156,10 @@ const allowed = new Map<string, readonly string[]>([
   ],
   ["remote/format2/stopped-sqlite.ts", ["node:fs", "node:url"]],
   ["remote/format2/retained-store.ts", [recording]],
-  [coordinator, ["remote/format2/custody-dispatch.ts", finalize, recording]],
+  [
+    coordinator,
+    ["remote/format2/custody-dispatch.ts", "remote/format2/retained-store.ts", finalize, recording],
+  ],
   ["remote/format2/custody-dispatch.ts", ["remote/format2/reservation-custody.ts", recording]],
   ["remote/format2/reservation-custody.ts", []],
   [finalize, [close, recording, sum]],

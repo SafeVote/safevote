@@ -77,6 +77,15 @@ try {
     edit(legacy, "ALTER TABLE custody DROP COLUMN authority_id; PRAGMA user_version=1");
     assert.throws(() => openSqliteCustody(legacy, pins), invalid);
 
+    // The pre-freeze schema still had an authority ID, but no phase. A
+    // matching ID, writer and head cannot authorize an implicit upgrade.
+    const previous = join(dir, "previous.sqlite");
+    copyFileSync(path, previous);
+    edit(previous, "ALTER TABLE custody DROP COLUMN freeze; PRAGMA user_version=2");
+    assert.throws(() => openSqliteCustody(previous, pins), invalid);
+    edit(previous, "PRAGMA user_version=3");
+    assert.throws(() => openSqliteCustody(previous, pins), invalid);
+
     const opening = first.snapshot();
     edit(
       path,
@@ -111,12 +120,16 @@ try {
       pending: reservation,
     });
     const next = { size: 13, root: "04".repeat(32) };
-    first.change(promoted, { kind: "acknowledge", reservation, head: next });
+    const done = first.change(promoted, { kind: "acknowledge", reservation, head: next });
     // Matching active writer, head and empty pending cannot erase prior use.
     assert.throws(
       () => initialCustodyId(pins, next, { writer: "sv_next", authority: first }),
       mismatch,
     );
+    const staged = first.change(done, { kind: "begin-freeze", head: next });
+    assert.equal(staged.freeze, "intent");
+    checkCustodyId(id, { writer: "sv_next", authority: first });
+    assert.throws(() => checkCustodyId(id, { writer: "sv_next", authority: second }), mismatch);
   } finally {
     first.close();
     second.close();
@@ -126,7 +139,10 @@ try {
   try {
     assert.equal(reopened.id, id);
     assert.equal(reopened.snapshot().writer, "sv_next");
-    assert.equal(reopened.snapshot().serial, 4);
+    const staged = reopened.snapshot();
+    assert.equal(staged.serial, 5);
+    assert.equal(staged.freeze, "intent");
+    reopened.change(staged, { kind: "acknowledge-freeze", head: staged.head });
   } finally {
     reopened.close();
   }
@@ -135,6 +151,8 @@ try {
   const copy = openSqliteCustody(backup, pins);
   try {
     assert.equal(copy.id, id);
+    assert.equal(copy.snapshot().freeze, "frozen");
+    assert.equal(copy.snapshot().serial, 6);
   } finally {
     copy.close();
   }

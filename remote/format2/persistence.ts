@@ -19,6 +19,8 @@ export interface Transaction {
   // lock. A false decision must commit before the caller reports refusal.
   observeWindow(action: "reserve" | "freeze", pending: boolean): Promise<boolean>;
   freeze(head: Head): Promise<boolean>;
+  // Guarded writes require an independently committed cutoff and intent.
+  freezeGuarded?(head: Head): Promise<void>;
   reserve(position: number, payload: Buffer, credential: Buffer): Promise<boolean>;
   commit(
     position: number,

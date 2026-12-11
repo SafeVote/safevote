@@ -120,6 +120,8 @@ async function reserve() {
     }
 
     await assert.rejects(store.reissue(head, reissue, rival, unexpected), /recording-pending/);
+    await assert.rejects(store.freeze(head), /recording-pending/);
+    assert.equal(authority.snapshot().freeze, "open");
     inspect(200, "pending");
     assert.deepEqual(await prefix.read(), { ...head, history });
     assert.deepEqual(authority.snapshot().pending, request);
@@ -156,7 +158,7 @@ async function retry() {
     assert.equal(saved.pending, null);
     assert.deepEqual(saved.head, { size: tip.size, root: tip.root });
     assert.deepEqual(await store.reissue(head, reissue, key, unexpected), result);
-    await assert.rejects(store.freeze(tip), /custody-unsupported/);
+    await assert.rejects(raw.freeze(tip), /custody-unsupported/);
     assert.equal((await prefix.state()).frozen, false);
 
     // The clock moving back inside the interval cannot reopen voting.
@@ -164,6 +166,17 @@ async function retry() {
     await assert.rejects(store.record(tip, Buffer.of(1), unexpected), /outside-window/);
     assert.deepEqual(authority.snapshot(), saved);
     inspect(200, "committed");
+
+    // The exact acknowledged replacement is no longer releasable once the
+    // independent authority has durably stopped intake.
+    now = 200;
+    assert.deepEqual(await store.freeze(tip), tip);
+    const frozen = authority.snapshot();
+    assert.equal(frozen.freeze, "frozen");
+    assert.equal(frozen.serial, saved.serial + 2);
+    assert.deepEqual(await prefix.state(), { ...tip, frozen: true });
+    await assert.rejects(store.reissue(head, reissue, key, unexpected), /recording-frozen/);
+    assert.deepEqual(authority.snapshot(), frozen);
   } finally {
     store.close();
     prefix.close();

@@ -117,7 +117,11 @@ async function exercise(dir: string) {
     "UPDATE custody SET retired=retired||char(0)||'suffix'",
     "UPDATE custody SET retired='not-json'",
     "PRAGMA application_id=0",
-    "PRAGMA user_version=3",
+    "PRAGMA user_version=2",
+    "PRAGMA user_version=4",
+    "ALTER TABLE custody DROP COLUMN freeze",
+    "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze='unknown'",
+    "PRAGMA ignore_check_constraints=ON; UPDATE custody SET freeze=freeze||char(0)||'intent'",
   ]) {
     const broken = join(dir, "broken.sqlite");
     copyFileSync(path, broken);
@@ -144,6 +148,16 @@ async function exercise(dir: string) {
     });
     assert.equal(done.pending, null);
     assert.equal(done.serial, 4);
+    assert.equal(done.freeze, "open");
+    // Both phases are structurally possible at this serial. Only the
+    // checksum and the full-state comparison distinguish them.
+    const fork = copyCustody({ ...done, freeze: "frozen" });
+    assert.throws(() => successor.change(fork, { kind: "fence" }), mismatch);
+    const changed = join(dir, "changed.sqlite");
+    copyFileSync(path, changed);
+    edit(changed, "UPDATE custody SET freeze='frozen'");
+    assert.throws(() => openSqliteCustody(changed, pins), invalid);
+    assert.deepEqual(successor.snapshot(), done);
   } finally {
     successor.close();
   }
@@ -179,6 +193,66 @@ async function exercise(dir: string) {
   }
 }
 
+function freezeAcrossRestart(dir: string) {
+  const file = join(dir, "freeze.sqlite");
+  const first = openSqliteCustody(file, pins, seed);
+  const rival = openSqliteCustody(file, pins);
+  const begin = { kind: "begin-freeze", head } as const;
+  const finish = { kind: "acknowledge-freeze", head } as const;
+  const reserve = {
+    kind: "reserve",
+    reservation: { position: head.size, payload: Buffer.of(1), credential: Buffer.alloc(0) },
+  } as const;
+  const original = rival.snapshot();
+  try {
+    edit(
+      file,
+      "CREATE TRIGGER reset AFTER UPDATE ON custody BEGIN UPDATE custody SET freeze='open'; END",
+    );
+    assert.throws(() => first.change(original, begin), invalid);
+    edit(file, "DROP TRIGGER reset");
+    assert.deepEqual(first.snapshot(), original);
+    const intent = first.change(original, begin);
+    assert.deepEqual(intent, { ...original, serial: 1, freeze: "intent" });
+    assert.throws(() => rival.change(original, reserve), mismatch);
+    assert.deepEqual(rival.snapshot(), intent);
+  } finally {
+    first.close();
+    rival.close();
+  }
+  const restarted = openSqliteCustody(file, pins);
+  try {
+    const intent = restarted.snapshot();
+    assert.deepEqual(intent, { ...original, serial: 1, freeze: "intent" });
+    assert.throws(() => restarted.change(intent, reserve), mismatch);
+    assert.throws(
+      () => restarted.change(intent, { ...finish, head: { ...head, root: pins.definition } }),
+      mismatch,
+    );
+    assert.deepEqual(restarted.snapshot(), intent);
+    const frozen = restarted.change(intent, finish);
+    assert.deepEqual(frozen, { ...original, serial: 2, freeze: "frozen" });
+    assert.throws(() => restarted.change(intent, finish), mismatch);
+  } finally {
+    restarted.close();
+  }
+  const final = openSqliteCustody(file, pins);
+  try {
+    const frozen = final.snapshot();
+    assert.deepEqual(frozen, { ...original, serial: 2, freeze: "frozen" });
+    assert.throws(() => final.change(frozen, reserve), mismatch);
+    const fenced = final.change(frozen, { kind: "fence" });
+    assert.equal(fenced.freeze, "frozen");
+    assert.throws(
+      () => final.change(fenced, { kind: "promote", writer: "sv_next", head, pending: null }),
+      mismatch,
+    );
+    assert.deepEqual(final.snapshot(), fenced);
+  } finally {
+    final.close();
+  }
+}
+
 const channel = parentPort;
 if (channel) {
   const [, , path, id] = process.argv;
@@ -210,8 +284,9 @@ if (channel) {
   const dir = mkdtempSync(join(tmpdir(), "sv-custody-"));
   try {
     await exercise(dir);
+    freezeAcrossRestart(dir);
     console.log(
-      "SQLite custody checked concurrent reservation, restart, fencing and interrupted writes.",
+      "SQLite custody checked concurrent reservation, staged freeze, restart, fencing and interrupted writes.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

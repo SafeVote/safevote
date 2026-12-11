@@ -10,12 +10,15 @@ export interface Reservation {
   credential: Buffer;
 }
 
+export type FreezePhase = "open" | "intent" | "frozen";
+
 export interface CustodyState {
   pins: Pins;
   writer: string;
   retired: string[];
   serial: number;
   fenced: boolean;
+  freeze: FreezePhase;
   head: Head;
   pending: Reservation | null;
 }
@@ -23,6 +26,8 @@ export interface CustodyState {
 export type CustodyAction =
   | { kind: "reserve"; reservation: Reservation }
   | { kind: "acknowledge"; reservation: Reservation; head: Head }
+  | { kind: "begin-freeze"; head: Head }
+  | { kind: "acknowledge-freeze"; head: Head }
   | { kind: "fence" }
   | { kind: "promote"; writer: string; head: Head; pending: Reservation | null };
 
@@ -78,12 +83,14 @@ function sameHead(a: Head, b: Head): boolean {
   return a.size === b.size && a.root === b.root;
 }
 
-// Each acknowledged append and each handoff take two changes. A live
-// reservation and an uncompleted fence independently account for one each.
+// Subtract the changes spent on handoffs, pending work and freeze.
+// Every remaining pair of changes must be one acknowledged append.
 function completed(state: CustodyState): number {
   return (
     (state.serial -
       2 * state.retired.length -
+      Number(state.freeze !== "open") -
+      Number(state.freeze === "frozen") -
       Number(state.fenced) -
       Number(state.pending !== null)) /
     2
@@ -92,7 +99,9 @@ function completed(state: CustodyState): number {
 
 export function copyCustody(state: CustodyState): CustodyState {
   valid(!!state);
-  const { pins, writer, serial, fenced, pending } = state;
+  const { pins, writer, serial, fenced, freeze, pending } = state;
+  valid(freeze === "open" || freeze === "intent" || freeze === "frozen");
+  valid(freeze === "open" || pending === null);
   valid(!!pins && digest(pins.definition) && digest(pins.election));
   valid(writerName(writer) && Number.isSafeInteger(serial) && typeof fenced === "boolean");
   valid(Array.isArray(state.retired) && state.retired.length <= 256);
@@ -105,6 +114,7 @@ export function copyCustody(state: CustodyState): CustodyState {
     retired,
     serial,
     fenced,
+    freeze,
     head,
     pending: pending === null ? null : copyReservation(pending),
   };
@@ -116,7 +126,16 @@ export function copyCustody(state: CustodyState): CustodyState {
 
 /** Exclusive provisioning at a verified opening only. Never bootstrap from a backup. */
 export function initialCustody(pins: Pins, writer: string, head: Head): CustodyState {
-  return copyCustody({ pins, writer, head, retired: [], serial: 0, fenced: false, pending: null });
+  return copyCustody({
+    pins,
+    writer,
+    head,
+    retired: [],
+    serial: 0,
+    fenced: false,
+    freeze: "open",
+    pending: null,
+  });
 }
 
 export function sameCustody(a: CustodyState, b: CustodyState): boolean {
@@ -126,6 +145,7 @@ export function sameCustody(a: CustodyState, b: CustodyState): boolean {
     x.serial === y.serial &&
     x.writer === y.writer &&
     x.fenced === y.fenced &&
+    x.freeze === y.freeze &&
     x.pins.definition === y.pins.definition &&
     x.pins.election === y.pins.election &&
     x.retired.length === y.retired.length &&
@@ -142,14 +162,13 @@ function checkCopy(state: CustodyState, head: Head, pending: Reservation | null)
   );
 }
 
-/** Compare a fresh authority read with the primary. Never adopt observed state. */
-export function checkCustody(
+function active(
   state: CustodyState,
   pins: Pins,
   writer: string,
   head: Head,
   pending: Reservation | null,
-): void {
+): CustodyState {
   const current = copyCustody(state);
   valid(!!pins && digest(pins.definition) && digest(pins.election) && writerName(writer));
   requireMatch(
@@ -159,6 +178,53 @@ export function checkCustody(
       current.pins.election === pins.election,
   );
   checkCopy(current, head, pending);
+  return current;
+}
+
+/** Ordinary operations require matching settled copies. Only an explicit
+ * freeze retry may cross the gap between intent and acknowledgement. */
+export function checkCustody(
+  state: CustodyState,
+  pins: Pins,
+  writer: string,
+  head: Head,
+  pending: Reservation | null,
+  frozen = false,
+): void {
+  valid(typeof frozen === "boolean");
+  const current = active(state, pins, writer, head, pending);
+  requireMatch(current.freeze === (frozen ? "frozen" : "open"));
+}
+
+/** The caller must check the primary has no pending slot and authenticate
+ * the exact head and cutoff separately before changing either freeze copy. */
+export function guardFreeze(
+  state: CustodyState,
+  pins: Pins,
+  writer: string,
+  head: Head,
+  phase: FreezePhase,
+): void {
+  valid(phase === "open" || phase === "intent" || phase === "frozen");
+  requireMatch(active(state, pins, writer, head, null).freeze === phase);
+}
+
+/** At the same verified head, retries may finish a primary freeze, retain
+ * its marker or acknowledge it. A retained marker forbids refreezing an
+ * open primary. Acknowledged freezes require both markers on every retry. */
+export function checkFreezeRetry(
+  state: CustodyState,
+  pins: Pins,
+  writer: string,
+  head: Head,
+  primaryFrozen: boolean,
+  retainedFrozen: boolean,
+): void {
+  valid(typeof primaryFrozen === "boolean" && typeof retainedFrozen === "boolean");
+  const { freeze } = active(state, pins, writer, head, null);
+  requireMatch(!retainedFrozen || primaryFrozen);
+  if (freeze === "open") requireMatch(!primaryFrozen);
+  if (freeze === "frozen") requireMatch(retainedFrozen);
 }
 
 /** Require a fresh check at signing. A snapshot is not a transferable lease. */
@@ -190,7 +256,12 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
   switch (action.kind) {
     case "reserve": {
       const reservation = copyReservation(action.reservation);
-      requireMatch(!next.fenced && !next.pending && reservation.position === next.head.size);
+      requireMatch(
+        next.freeze === "open" &&
+          !next.fenced &&
+          !next.pending &&
+          reservation.position === next.head.size,
+      );
       next.pending = reservation;
       break;
     }
@@ -198,13 +269,22 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
       const head = copyHead(action.head);
       const reservation = copyReservation(action.reservation);
       requireMatch(
-        !next.fenced &&
+        next.freeze === "open" &&
+          !next.fenced &&
           samePending(next.pending, reservation) &&
           head.size === next.head.size + 1 &&
           head.root !== next.head.root,
       );
       next.head = head;
       next.pending = null;
+      break;
+    }
+    case "begin-freeze":
+    case "acknowledge-freeze": {
+      const begin = action.kind === "begin-freeze";
+      requireMatch(!next.fenced && next.freeze === (begin ? "open" : "intent"));
+      checkCopy(next, action.head, null);
+      next.freeze = begin ? "intent" : "frozen";
       break;
     }
     case "fence":
@@ -215,7 +295,8 @@ export function advanceCustody(state: CustodyState, action: CustodyAction): Cust
       const { writer } = action;
       valid(writerName(writer));
       requireMatch(
-        next.fenced &&
+        next.freeze === "open" &&
+          next.fenced &&
           next.writer !== writer &&
           next.retired.length < 256 &&
           !next.retired.includes(writer),

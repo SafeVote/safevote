@@ -72,6 +72,7 @@ export async function grantFormat2InTransaction(client: PoolClient, role: string
         sv_format2.reserve(text,text,integer,bytea,bytea),
         sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea),
         sv_format2.freeze(text,text,integer,text),
+        sv_format2.freeze_guarded(text,text,integer,text,text),
         sv_format2.save(text,text,text,bytea,bytea) TO ${login}`);
 }
 
@@ -135,7 +136,12 @@ async function lockElection(client: PoolClient, pins: Pins, binding?: CustodyBin
   return locked;
 }
 
-function operations(client: PoolClient, pins: Pins, window: Schedule): Transaction {
+function operations(
+  client: PoolClient,
+  pins: Pins,
+  window: Schedule,
+  custodyId?: string,
+): Transaction {
   const scope = "tenant=session_user AND definition=$1 AND code=$2";
   async function query(sql: string, ...args: unknown[]): Promise<Row | undefined> {
     const result = await client.query<Row>(sql, [pins.definition, pins.election, ...args]);
@@ -212,6 +218,16 @@ function operations(client: PoolClient, pins: Pins, window: Schedule): Transacti
       );
       return checked(row, "freeze", false);
     },
+    ...(custodyId !== undefined && {
+      async freezeGuarded(expected: Head) {
+        await query(
+          "SELECT sv_format2.freeze_guarded($1,$2,$3,$4,$5)",
+          expected.size,
+          expected.root,
+          custodyId,
+        );
+      },
+    }),
     async reserve(position, payload, credential) {
       const row = await query(
         "SELECT * FROM sv_format2.reserve($1,$2,$3,$4,$5)",
@@ -258,7 +274,7 @@ function postgres(pool: Pool, pins: Pins, window: Schedule, binding?: CustodyBin
       if (closed) throw Error("store-closed");
       return transaction(pool, async (client) => {
         const prior = checkWindow(await lockElection(client, pins, binding), window);
-        const tx = operations(client, pins, window);
+        const tx = operations(client, pins, window, binding?.authority.id);
         if (!window || !retainClock) return fn(tx);
         // Cover reads and exact retries too. If either copy was restored,
         // do not let the primary silently overwrite the retained observation.

@@ -30,12 +30,13 @@ const schema = `
     authority_id TEXT NOT NULL,
     definition TEXT NOT NULL, code TEXT NOT NULL, writer TEXT NOT NULL,
     serial INTEGER NOT NULL, fenced INTEGER NOT NULL CHECK(fenced IN (0,1)),
+    freeze TEXT NOT NULL CHECK(freeze IN ('open','intent','frozen')),
     size INTEGER NOT NULL, root TEXT NOT NULL, retired TEXT NOT NULL,
     position INTEGER, payload BLOB, credential BLOB, checksum TEXT NOT NULL,
     CHECK ((position IS NULL) = (payload IS NULL) AND (position IS NULL) = (credential IS NULL))
   ) STRICT;
   PRAGMA application_id=${application};
-  PRAGMA user_version=2`;
+  PRAGMA user_version=3`;
 
 interface Row extends Head {
   authority_id: string;
@@ -44,6 +45,7 @@ interface Row extends Head {
   writer: string;
   serial: number;
   fenced: number;
+  freeze: CustodyState["freeze"];
   retired: string;
   position: number | null;
   payload: Uint8Array | null;
@@ -58,12 +60,13 @@ function values(s: CustodyState, id: string) {
     s.writer,
     s.serial,
     Number(s.fenced),
+    s.freeze,
     s.head.size,
     s.head.root,
     JSON.stringify(s.retired),
     s.pending?.position ?? null,
   ];
-  const hash = createHash("sha256").update("SVRC2\0").update(id).update(JSON.stringify(fields));
+  const hash = createHash("sha256").update("SVRC3\0").update(id).update(JSON.stringify(fields));
   if (s.pending) {
     const { payload, credential } = s.pending;
     hash
@@ -106,6 +109,7 @@ function decode(row: Row): CustodyState {
     writer: row.writer,
     serial: row.serial,
     fenced: row.fenced === 1,
+    freeze: row.freeze,
     retired,
     head: { size: row.size, root: row.root },
     pending,
@@ -150,10 +154,16 @@ export function openSqliteCustody(
   const db = new DatabaseSync(url.href + "?mode=rw");
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
+    const columns =
+      "definition,code,writer,serial,fenced,freeze,size,root,retired,position,payload,credential,checksum";
+    const params = columns
+      .split(",")
+      .map(() => "?")
+      .join(",");
     const created = seed && randomBytes(32).toString("hex");
     if (seed && created) {
       db.exec("BEGIN IMMEDIATE;" + schema);
-      db.prepare("INSERT INTO custody VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
+      db.prepare(`INSERT INTO custody (id,authority_id,${columns}) VALUES(1,?,${params})`).run(
         created,
         ...values(seed, created).args,
       );
@@ -161,14 +171,20 @@ export function openSqliteCustody(
     }
     const app = statement<{ application_id: number }>(db, "PRAGMA application_id");
     const version = statement<{ user_version: number }>(db, "PRAGMA user_version");
+    // Earlier journals did not bind freeze state. They cannot attest to an
+    // open election, even when the stored head and writer still match.
     function checkVersion() {
-      if (app.get()?.application_id !== application || version.get()?.user_version !== 2)
+      if (app.get()?.application_id !== application || version.get()?.user_version !== 3)
         throw Error("invalid-custody");
     }
     checkVersion();
-    const columns =
-      "definition,code,writer,serial,fenced,size,root,retired,position,payload,credential,checksum";
-    const params = "?,?,?,?,?,?,?,?,?,?,?,?";
+    if (
+      !db
+        .prepare(`SELECT 1 FROM pragma_table_info('custody')
+      WHERE name='freeze' AND type='TEXT' AND "notnull"=1`)
+        .get()
+    )
+      throw Error("invalid-custody");
     const row = statement<Row>(
       db,
       `SELECT authority_id,${columns}
@@ -176,6 +192,7 @@ export function openSqliteCustody(
       AND length(CAST(authority_id AS BLOB))=64
       AND length(CAST(definition AS BLOB))=64 AND length(CAST(code AS BLOB))=64
       AND instr(writer,char(0))=0 AND instr(retired,char(0))=0
+      AND freeze IN ('open','intent','frozen') AND instr(freeze,char(0))=0
       AND serial BETWEEN 0 AND 9007199254740991 AND size BETWEEN 1 AND 256
       AND (position IS NULL OR position BETWEEN 1 AND 255)
       AND length(CAST(writer AS BLOB)) BETWEEN 1 AND 63 AND fenced IN (0,1)
@@ -235,6 +252,7 @@ export function openSqliteCustody(
           if (write.run(...data.args, id).changes !== 1 || !matches.get(...data.args, id))
             throw Error("invalid-custody");
           checkFile();
+          checkVersion();
           db.exec("COMMIT");
           seen = { serial: next.serial, checksum: data.checksum };
           return next;

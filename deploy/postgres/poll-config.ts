@@ -127,7 +127,9 @@ async function checkGrants(
                 WHERE a.grantee IN (0, r.oid) AND (a.privilege_type <> 'SELECT' OR a.is_grantable)))
             FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND c.relkind = 'r'
               AND c.relname IN ('election','history','slots','frozen','journal'))
-       AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) = 7 AND bool_and(
+       AND (SELECT ($2::boolean AND count(*) = 0) OR (count(*) =
+              CASE WHEN $2 AND to_regprocedure('sv_format2.freeze_guarded(text,text,integer,text,text)') IS NULL
+                   THEN 7 ELSE 8 END AND bool_and(
               p.proowner <> r.oid AND p.prosecdef AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE WITH GRANT OPTION')
               AND p.oid IN (
                 -- Only the stopped-copy reader may inspect a pre-marker database.
@@ -139,6 +141,7 @@ async function checkGrants(
                 'sv_format2.reserve(text,text,integer,bytea,bytea)'::regprocedure,
                 'sv_format2.complete(text,text,integer,bytea,bytea,bytea,text,bytea)'::regprocedure,
                 'sv_format2.freeze(text,text,integer,text)'::regprocedure,
+                coalesce(to_regprocedure('sv_format2.freeze_guarded(text,text,integer,text,text)'), 0::regprocedure),
                 'sv_format2.save(text,text,text,bytea,bytea)'::regprocedure)))
             FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`,
     [user, allowNoFunctions],
