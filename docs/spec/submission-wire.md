@@ -162,6 +162,30 @@ The [host](../../remote/format2/recording.ts) starts this process only for a fre
 
 The [host tests](../../tests/test_recording_attempt.ts) cover timeouts, refusal, extra output and interrupted callbacks. The [poll tests](../../tests/test_poll_recording.ts) check the separate signer invocation. The service stores a result only after successful verification and a final comparison with the reserved position and prior history.
 
+### Independent proposal preparation
+
+`proposal-stream test PIN CODE` lets the signer's own Lean process
+start checking the history before a ballot is reserved. It accepts one
+attempt. Both fields use a four-byte unsigned big-endian length and
+contain between one byte and 16 MiB each.
+
+1. Send the SVA1 history. A flushed `ready` line permits the next frame.
+   Lean retains the history check privately, including any refusal.
+   The time taken can reflect the work involved in checking that history.
+2. Once the reservation is durable, check the live authority and compare
+   the signer’s independently retained history and pins with the inputs
+   used at startup. Send the reserved SVB1 ballot and close stdin.
+3. Read the ordinary proposal result or refusal. Require EOF and the matching
+   exit status. Compare the position, root and checkpoint before granting
+   either signing operation. Discard the process on any interruption.
+
+[`ProposalSession.finish_eq`](../../SafeVote/Format2/ProposalSession.lean)
+proves the same result as `propose-recording` for every pair of permitted
+field sizes. A malformed ballot still takes precedence over a history
+error. Readiness conveys no verdict. The [transport tests](../../tests/test_prepared_proposal.ts)
+cover changed pins or history, fencing during preparation, idle children,
+concurrent submissions, invalid output and cleanup.
+
 ## Check an interrupted submission
 
 After a lost reply, retrieve a [witnessed admission history](admission-wire.md) with the public definition pin and election code alone. Compare it locally with the head, tracker and exact signed candidate saved before sending. Keep these three saved values on the device. The [native check](../../SafeVote/Format2/Pending.lean) reads one request from stdin and accepts test elections only.

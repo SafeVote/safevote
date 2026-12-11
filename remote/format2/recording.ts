@@ -350,6 +350,93 @@ function readProposal(r: Fields): Proposal {
   return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
 }
 
+export interface PreparedProposal {
+  /** Transport readiness only. Lean can still refuse the prior history. */
+  readonly ready: Promise<void>;
+  propose(
+    pins: Pins,
+    history: Buffer,
+    ballot: Buffer,
+    authorize?: () => undefined,
+  ): Promise<Proposal>;
+  close(): Promise<void>;
+}
+
+/** Prepare one independent ballot proposal. The caller must supply the exact
+ * current retained bytes again and still compare the returned position, root
+ * and checkpoint with the live reservation. Never reuse a prepared child. */
+export function prepareProposal(pins: Pins, history: Buffer): PreparedProposal {
+  const definition = pins?.definition;
+  const election = pins?.election;
+  if (!digest(definition) || !digest(election)) throw Error("invalid-pin");
+  if (!Buffer.isBuffer(history) || !history.length) throw Error("invalid-wire");
+  const initial = frame(history);
+  let prior: Buffer | undefined = initial.subarray(4);
+  const pipe = recordingPipe(exe, definition, election, "proposal-stream");
+  let idle: NodeJS.Timeout | undefined;
+  let closed: Promise<void> | undefined;
+  function close() {
+    clearTimeout(idle);
+    prior = undefined;
+    return (closed ??= pipe.close());
+  }
+  async function start(packet: Buffer) {
+    try {
+      if ((await pipe.exchange(packet)) !== "ready\n" || closed) throw Error("verifier-failure");
+      pipe.active();
+      if (prior) idle = setTimeout(() => void close(), 120000).unref();
+    } catch {
+      await close();
+      throw Error("verifier-failure");
+    }
+  }
+  const ready = start(initial);
+  // A lost race can dispose of the child without ever awaiting readiness.
+  void ready.catch(() => {});
+  return {
+    ready,
+    close,
+    async propose(current, saved, ballot, authorize) {
+      const expected = prior;
+      if (!expected) throw Error("verifier-failure");
+      prior = undefined;
+      clearTimeout(idle);
+      try {
+        if (
+          current?.definition !== definition ||
+          current?.election !== election ||
+          !Buffer.isBuffer(saved) ||
+          !expected.equals(saved)
+        )
+          throw Error("stale-prefix");
+        if (!Buffer.isBuffer(ballot) || !ballot.length) throw Error("invalid-wire");
+        const input = frame(ballot);
+        await ready;
+        // Custody can change while Lean verifies the retained history.
+        // Recheck it synchronously at the point of dispatch.
+        pipe.active();
+        if (authorize?.() !== undefined) throw Error("verifier-failure");
+        const line = await pipe.exchange(input);
+        const report = fields(line);
+        if (closed || Object.keys(report).length !== 6 || JSON.stringify(report) + "\n" !== line)
+          throw Error("verifier-failure");
+        const result = readProposal(report);
+        if (
+          result.checkpoint.length > 318 ||
+          !result.position ||
+          result.position >= 256 ||
+          !result.revision ||
+          result.revision > 256
+        )
+          throw Error("verifier-failure");
+        return result;
+      } finally {
+        await close();
+      }
+    },
+  };
+}
+
 // Recording.confirm verifies the old history and the exact one-entry
 // extension. Keep this proof local to a single guarded record() call.
 type Link = Pins & Slot & { prior: Buffer; next: Buffer };

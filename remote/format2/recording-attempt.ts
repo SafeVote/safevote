@@ -1,5 +1,5 @@
-// One native child, one proposal, at most one signed confirmation. A proposal
-// is provisional. Never return a confirmation until stdout and the child close.
+// One native child, two exchanges. Only a final reply is complete, and only
+// once stdout and the child have closed with the expected status.
 import { spawn } from "node:child_process";
 
 const failure = () => Error("verifier-failure");
@@ -9,8 +9,13 @@ interface Pipe {
   close(): Promise<void>;
 }
 
-export function recordingPipe(exe: string, definition: string, election: string): Pipe {
-  const child = spawn(exe, ["recording-stream", "test", definition, election], {
+export function recordingPipe(
+  exe: string,
+  definition: string,
+  election: string,
+  command: "recording-stream" | "proposal-stream" = "recording-stream",
+): Pipe {
+  const child = spawn(exe, [command, "test", definition, election], {
     env: {},
     stdio: ["pipe", "pipe", "ignore"],
   });
@@ -68,7 +73,7 @@ export function recordingPipe(exe: string, definition: string, election: string)
     active();
     if (waiting || sent >= 2) throw failure();
     const last = ++sent === 2;
-    const cap = (last ? 24 : 2) * 1024 * 1024;
+    const cap = command === "proposal-stream" ? (last ? 1024 : 128) : (last ? 24 : 2) * 1024 * 1024;
     const line = Promise.withResolvers<string>();
     let bytes = Buffer.alloc(0);
     let used = 0;
@@ -98,7 +103,13 @@ export function recordingPipe(exe: string, definition: string, election: string)
         const code = await Promise.race([failed.promise, exited.promise]);
         const reason = /^refuse ([a-zA-Z0-9.-]{1,80})\n$/.exec(value)?.[1];
         if (fault) throw failure();
-        if (reason && code === 1) throw Error(reason);
+        if (reason && code === 1) {
+          // Preparation never releases a reason. Only a final short Lean
+          // refusal code can cross the prepared proposal boundary.
+          if (command === "proposal-stream" && (!last || !/^[a-z][a-z0-9.-]{0,31}$/.test(reason)))
+            throw failure();
+          throw Error(reason);
+        }
         if (!last || code !== 0 || reason || !child.stdin.writableFinished) throw failure();
         confirmed = true;
       }

@@ -14,6 +14,8 @@ import { badWitness } from "./pending-fixture.ts";
 
 const exe = ".lake/build/bin/safevote";
 const stream = "recording-stream";
+const precheck = "proposal-stream";
+const ready = Buffer.from("ready\n");
 const { pin, election, view, valid, prefixes } = amendedFixture();
 const { evidence, submission } = draftFixture();
 const note = view.rules.note;
@@ -48,6 +50,7 @@ function ordinary(params: string[], prior: Buffer, ballot: Buffer, signed: Buffe
     assert(/^[^\r\n]+\n$/.test(bytes.toString()));
     assert.equal(fieldsOf(parse(bytes.toString()))["check"], check);
   }
+  assert(run(precheck, params, start, 0).equals(Buffer.concat([ready, proposal])));
   return { start, proposal, recorded };
 }
 
@@ -56,8 +59,8 @@ assert(fieldsOf(parse(recorded.toString()))["history"] === valid.toString("base6
 
 // The signed replacement ballot follows two amendments and two prior ballots.
 // A read-to-EOF implementation cannot pass this exchange.
-async function interactive() {
-  const child = spawn(exe, [stream, ...args], { timeout: 60000 });
+async function interactive(command: string) {
+  const child = spawn(exe, [command, ...args], { timeout: 60000 });
   const exit = once(child, "close");
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -74,25 +77,30 @@ async function interactive() {
   }
   try {
     await send(evidence);
+    if (command === precheck) {
+      const first = await lines.next();
+      assert(!first.done && first.value === "ready", "ready before ballot");
+    }
     await send(submission);
-    const candidate = await lines.next();
-    assert(
-      !candidate.done && candidate.value + "\n" === proposal.toString(),
-      "proposal before note",
-    );
-    await send(note);
+    if (command === stream) {
+      const candidate = await lines.next();
+      assert(
+        !candidate.done && candidate.value + "\n" === proposal.toString(),
+        "proposal before note",
+      );
+      await send(note);
+    }
     child.stdin.end();
     assert.deepEqual(await exit, [0, null]);
     assert.equal(Buffer.concat(stderr).length, 0);
-    assert(
-      Buffer.concat(stdout).equals(Buffer.concat([proposal, recorded])),
-      "recording transcript",
-    );
+    const expected = command === stream ? [proposal, recorded] : [ready, proposal];
+    assert(Buffer.concat(stdout).equals(Buffer.concat(expected)), command + " transcript");
   } finally {
     if (child.exitCode === null) child.kill();
   }
 }
-await interactive();
+await interactive(stream);
+await interactive(precheck);
 
 function refused(input: Buffer, why: string, prefix: Buffer = Buffer.alloc(0), params = args) {
   const actual = run(stream, params, input, 1);
@@ -105,8 +113,10 @@ for (const invalid of [
   ["test", pin],
   [...args, "extra"],
   ["test", pin.slice(2), election],
-])
+]) {
   refused(Buffer.alloc(0), "invalid-arguments", Buffer.alloc(0), invalid);
+  assert(run(precheck, invalid, Buffer.alloc(0), 1).equals(refusal("invalid-arguments")));
+}
 
 const damaged = Buffer.from(submission);
 damaged.writeUInt8(damaged.readUInt8(damaged.length - 1) ^ 1, damaged.length - 1);
@@ -121,7 +131,32 @@ for (const [prior, ballot, why, params] of [
   const expected = run("propose-recording", [...params], Buffer.concat([frame(prior), ballot]), 1);
   assert(expected.equals(refusal(why)), why);
   refused(request(prior, ballot), why, Buffer.alloc(0), [...params]);
+  assert(
+    run(precheck, [...params], request(prior, ballot), 1).equals(Buffer.concat([ready, expected])),
+  );
 }
+
+// Preparing a bad history cannot change which error the ordinary checker
+// reports first. A malformed ballot is parsed before the history verdict.
+const malformed = Buffer.of(0);
+const ballotError = run("propose-recording", args, Buffer.concat([frame(evidence), malformed]), 1);
+assert(!ballotError.equals(refusal("log.signature")));
+for (const prior of [badWitness(evidence), malformed]) {
+  assert(
+    run(precheck, args, request(prior, malformed), 1).equals(Buffer.concat([ready, ballotError])),
+  );
+}
+const historyError = run(
+  "propose-recording",
+  args,
+  Buffer.concat([frame(malformed), submission]),
+  1,
+);
+assert(
+  run(precheck, args, request(malformed, submission), 1).equals(
+    Buffer.concat([ready, historyError]),
+  ),
+);
 
 function rejectedNote(
   params: string[],
@@ -157,15 +192,29 @@ for (const [before, bytes, cap, sent] of [
   [frame(evidence), submission, limit, Buffer.alloc(0)],
   [start, note, noteLimit, proposal],
 ] as const) {
-  for (const tail of [
-    Buffer.alloc(0),
-    word(0),
-    word(1).subarray(0, 3),
-    word(cap),
-    frame(bytes).subarray(0, -1),
-  ])
-    refused(Buffer.concat([before, tail]), "invalid-wire", sent);
-  refused(Buffer.concat([before, word(cap + 1)]), "limits.exceeded", sent);
+  for (const [tail, why] of [
+    [Buffer.alloc(0), "invalid-wire"],
+    [word(0), "invalid-wire"],
+    [word(1).subarray(0, 3), "invalid-wire"],
+    [word(cap), "invalid-wire"],
+    [frame(bytes).subarray(0, -1), "invalid-wire"],
+    [word(cap + 1), "limits.exceeded"],
+  ] as const) {
+    const input = Buffer.concat([before, tail]);
+    refused(input, why, sent);
+    if (cap === limit) {
+      const expected = before.length === 0 ? refusal(why) : Buffer.concat([ready, refusal(why)]);
+      assert(run(precheck, args, input, 1).equals(expected));
+    }
+  }
 }
 refused(Buffer.concat([start, frame(note), Buffer.of(0)]), "invalid-wire", proposal);
-console.log("Checked ballot stream flush, signed plain and amended recordings, refusals and EOF.");
+// A second ballot after a valid request invalidates the whole attempt.
+assert(
+  run(precheck, args, Buffer.concat([start, frame(submission)]), 1).equals(
+    Buffer.concat([ready, refusal("invalid-wire")]),
+  ),
+);
+console.log(
+  "Checked proposal and recording streams, signed plain and amended ballots, refusals and EOF.",
+);

@@ -118,11 +118,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
 /-- Reject unknown commands before reading any request bytes. -/
 def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let op :: rest := args then
-    if op == "check-count-stream" || op == "recording-stream" then
+    if op == "check-count-stream" || op == "recording-stream" || op == "proposal-stream" then
       let some (pin, code) := (do
         let ["test", d, e] := rest | none
         return (← digest d, ← digest e))
         | IO.println "refuse invalid-arguments"; return 1
+      if op == "proposal-stream" then
+        return ← RecordingStream.propose input (← IO.getStdout) pin code
       if op == "recording-stream" then
         return ← RecordingStream.run input (← IO.getStdout) pin code
       return ← CountStream.run input (← IO.getStdout) pin code

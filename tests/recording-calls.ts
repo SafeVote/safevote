@@ -10,6 +10,7 @@ const verifier = fileURLToPath(new URL("../.lake/build/bin/safevote", import.met
 const spawned = channel("tracing:child_process.spawn:start");
 const operations = new Set([
   "recording-stream",
+  "proposal-stream",
   "propose-recording",
   "check-recording",
   "propose-reissue",

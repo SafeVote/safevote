@@ -1,4 +1,5 @@
 import SafeVote.Format2.Recording
+import SafeVote.Format2.ProposalSession
 
 /-! # One proposal followed by its signed note
 
@@ -34,37 +35,6 @@ theorem prepare_eq (definition election history ballot : Bytes) :
   unfold prepare Submission.check
   cases Submission.prepare 0 definition election (fixed 4 history.size ++ history ++ ballot) true <;>
     rfl
-
-private theorem pair_ok {a b : Bytes} {pair : Bytes × Bytes}
-    (ok : TallyReport.pair DefinitionWire.maxBytes (fixed 4 a.size ++ a ++ b) = .ok pair) :
-    pair = (a, b) ∧ a.size ≤ DefinitionWire.maxBytes ∧ b.size ≤ SubmissionWire.maxBytes := by
-  let input := fixed 4 a.size ++ a ++ b
-  unfold TallyReport.pair at ok
-  obtain ⟨_, small, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, bounds, ok⟩ := Profile.Checked.bind_ok.mp ok
-  have size := of_decide_eq_true (Profile.Checked.require_ok.mp small)
-  simp only [ByteArray.size_append, fixed_size] at size
-  have fit : a.size < 256 ^ 4 := by
-    have : 4 + 2 * DefinitionWire.maxBytes < 256 ^ 4 := by decide
-    omega
-  have word : HistoryWire.word input 0 = a.size := by
-    rw [HistoryWire.word, Nat.zero_add, show input = fixed 4 a.size ++ (a ++ b) from
-      ByteArray.append_assoc, ByteArray.extract_append_eq_left (fixed_size ..).symm, num_fixed fit]
-  have first : input.extract 4 (4 + a.size) = a := by
-    have e := ByteArray.extract_append_size_add (a := fixed 4 a.size) (b := a ++ b)
-      (i := 0) (j := a.size)
-    rw [Nat.add_zero, fixed_size, ByteArray.extract_append_eq_left rfl] at e
-    rwa [← ByteArray.append_assoc] at e
-  have second : input.extract (4 + a.size) input.size = b :=
-    ByteArray.extract_append_eq_right (by rw [ByteArray.size_append, fixed_size]) ByteArray.size_append
-  dsimp only [input] at word first second
-  simp only [word, first, second, Profile.Checked.pure_ok] at ok
-  have h := Profile.Checked.require_ok.mp bounds
-  simp only [word, ByteArray.size_append, fixed_size, Nat.add_sub_cancel_left,
-    Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨ok.symm, h⟩
 
 private theorem frame_read (pre field tail : Bytes) (cap left : Nat)
     (allowed : field.size ≤ cap) (budget : field.size ≤ left)
@@ -145,10 +115,15 @@ theorem finish_eq {definition election history ballot : Bytes} {p : Prepared}
     obtain ⟨pin, pinEq, made⟩ := Profile.Checked.bind_ok.mp made
     obtain ⟨code, codeEq, made⟩ := Profile.Checked.bind_ok.mp made
     obtain ⟨pair, parsed, made⟩ := Profile.Checked.bind_ok.mp made
-    obtain ⟨rfl, ha, hb⟩ := pair_ok parsed
+    obtain ⟨rfl, ha, hb⟩ := ProposalSession.pair_ok parsed
     obtain ⟨s, read, made⟩ := Profile.Checked.bind_ok.mp made
-    obtain ⟨x, initial, made⟩ := Profile.Checked.bind_ok.mp made
-    obtain ⟨v, verified, made⟩ := Profile.Checked.bind_ok.mp made
+    obtain ⟨prior, checked, made⟩ := Profile.Checked.bind_ok.mp made
+    unfold Submission.checkPrior at checked
+    obtain ⟨x, initial, checked⟩ := Profile.Checked.bind_ok.mp checked
+    obtain ⟨v, verified, checked⟩ := Profile.Checked.bind_ok.mp checked
+    replace checked := Profile.Checked.pure_ok.mp checked
+    subst prior
+    unfold Submission.prepareCandidate at made
     obtain ⟨c, accepted, made⟩ := Profile.Checked.bind_ok.mp made
     obtain ⟨text, _, made⟩ := Profile.Checked.bind_ok.mp made
     replace made := Profile.Checked.pure_ok.mp made

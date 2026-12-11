@@ -16,9 +16,23 @@ private def verify (input output : IO.FS.Stream) (definition election : Bytes) :
   unless (← input.read 1).isEmpty do throw "invalid-wire"
   liftExcept (RecordingSession.finish prepared note)
 
-def run (input output : IO.FS.Stream) (definition election : Bytes) : IO UInt32 := do
-  match ← (verify input output definition election).run with
+private def reply (output : IO.FS.Stream) (operation : Session String) : IO UInt32 := do
+  match ← operation.run with
   | .ok result => line output result; return 0
   | .error reason => line output ("refuse " ++ reason); return 1
+
+def run (input output : IO.FS.Stream) (definition election : Bytes) : IO UInt32 :=
+  reply output (verify input output definition election)
+
+/-- Independent signer-side verification only. Readiness acknowledges the
+    first frame, never a valid history or permission to sign. -/
+def propose (input output : IO.FS.Stream) (definition election : Bytes) : IO UInt32 :=
+  reply output do
+    let history ← field input DefinitionWire.maxBytes
+    let prepared ← liftExcept (ProposalSession.prepare definition election history)
+    line output "ready"
+    let ballot ← field input SubmissionWire.maxBytes
+    unless (← input.read 1).isEmpty do throw "invalid-wire"
+    liftExcept (ProposalSession.finish prepared ballot)
 
 end SafeVote.Format2.RecordingStream

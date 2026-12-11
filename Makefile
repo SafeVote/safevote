@@ -37,6 +37,7 @@ test: proofs native archive verify research-test publication-test engine-test si
 	node tests/test_recording.ts
 	node tests/test_recording_stream.ts
 	node tests/test_recording_attempt.ts
+	node --unhandled-rejections=strict tests/test_prepared_proposal.ts
 	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts
@@ -802,6 +803,7 @@ check-submission: poll-cli diagnostics
 	node tests/test_recording.ts
 	node tests/test_recording_stream.ts
 	node tests/test_recording_attempt.ts
+	node --unhandled-rejections=strict tests/test_prepared_proposal.ts
 	node tests/test_pending.ts
 	node tests/test_reissue.ts
 	node tests/test_checkpoint_signing.ts

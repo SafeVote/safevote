@@ -1,6 +1,6 @@
 import SafeVote.Profile.Crypto
 
-/-! Length-delimited fields and flushed replies shared by the two streaming commands. -/
+/-! Length-delimited fields and flushed replies shared by the streaming commands. -/
 namespace SafeVote.Format2.StreamIO
 open Profile
 

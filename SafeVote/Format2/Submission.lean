@@ -101,6 +101,24 @@ private def render (verified : AdmissionReport.Checked .test pin code x false)
     ("position", toJson checkpoint.size), ("revision", toJson candidate.header.revision.toNat),
     ("tracker", toJson (Hash.Sha256.Hex.encode ballot.decoded.id.val))])).compress
 
+/-- A prior replay is useful only under the pins used to check it. -/
+structure Prior (pin code : Digest) where
+  history : AdmissionWire.Input
+  checked : AdmissionReport.Checked .test pin code history false
+  verified : AdmissionReport.verify .test pin code history = .ok checked
+
+def checkPrior (pin code : Digest) (prefixBytes : Bytes) : Check (Prior pin code) := do
+  let history ← AdmissionWire.read prefixBytes
+  let verified ← certified (AdmissionReport.verify .test pin code history)
+  return ⟨history, verified.val, verified.property⟩
+
+def prepareCandidate (prior : Prior pin code) (ballot : SubmissionWire.Input)
+    (prefixSize ballotSize : Nat) (propose : Bool) : Check Prepared := do
+  let candidate ← certified (validate prior.checked ballot)
+  let reply ← render prior.checked ballot candidate.val propose
+  return ⟨pin, code, prefixSize, ballotSize, prior.history, ballot,
+    prior.checked, prior.verified, candidate.val, candidate.property, reply⟩
+
 def prepare (mode : UInt32) (definition election input : Bytes) (propose : Bool) :
     Check Prepared := do
   require (mode == 0) "invalid-arguments"
@@ -108,12 +126,8 @@ def prepare (mode : UInt32) (definition election input : Bytes) (propose : Bool)
   let code ← DefinitionReport.digest election
   let (prefixBytes, submission) ← TallyReport.pair DefinitionWire.maxBytes input
   let ballot ← SubmissionWire.read submission
-  let history ← AdmissionWire.read prefixBytes
-  let verified ← certified (AdmissionReport.verify .test pin code history)
-  let candidate ← certified (validate verified.val ballot)
-  let reply ← render verified.val ballot candidate.val propose
-  return ⟨pin, code, prefixBytes.size, submission.size, history, ballot,
-    verified.val, verified.property, candidate.val, candidate.property, reply⟩
+  let prior ← checkPrior pin code prefixBytes
+  prepareCandidate prior ballot prefixBytes.size submission.size propose
 
 def check (mode : UInt32) (definition election input : Bytes) (propose := false) : Check String :=
   (prepare mode definition election input propose).map Prepared.reply
