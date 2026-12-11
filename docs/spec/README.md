@@ -148,6 +148,12 @@ output in memory and has no decoder for the bytes of a proof. What an
 accepted proof rests on is in
 [§13.5](13-trust.md#135-what-a-proof-of-shuffle-rests-on).
 
+**Implementation decision.** Voting builds may use only a shuffle verifier in
+the shared Lean core. [SHUFFLE-03](../open-work.md#shuffle-03) covers its
+independent vectors and proofs. Until then, keep the TypeScript experiment
+for generating and comparing research vectors, with its existing tests and
+measurement tool. Add no new shuffle features to the experiment.
+
 **Options, point by point.**
 
 1. *Challenge width.* This draft's rule is the full-width `h2s` of

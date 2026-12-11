@@ -4,6 +4,7 @@
 import { build } from "esbuild";
 
 const entries = [
+  "clients/typescript/safevote.ts",
   "remote/format2/authorities.ts",
   "remote/format2/device-child.ts",
   "remote/format2/device-retained-child.ts",
@@ -493,6 +494,18 @@ const { metafile } = await build({
   },
 });
 for (const [file, input] of Object.entries(metafile.inputs)) {
+  // The shared Node client runs the Lean CLI. Check its transitive graph too,
+  // so a helper cannot bring the research shuffle into this voting boundary.
+  if (file.startsWith("clients/typescript/")) {
+    for (const dep of input.imports) {
+      if (
+        dep.kind !== "import-statement" ||
+        !(dep.external ? dep.path.startsWith("node:") : dep.path.startsWith("clients/typescript/"))
+      )
+        throw Error("Unexpected shared client import: " + file + " -> " + dep.path);
+    }
+    continue;
+  }
   const imports = allowed.get(file);
   if (!imports) throw Error("Unexpected Format 2 service module: " + file);
   for (const dep of input.imports) {
@@ -507,5 +520,5 @@ for (const [file, input] of Object.entries(metafile.inputs)) {
   }
 }
 console.log(
-  "Checked the hosted Format 2 service, organizer accounts, role routes and PostgreSQL runtime imports.",
+  "Checked the hosted Format 2 service, organizer accounts, role routes, PostgreSQL runtime imports and the shared Node client.",
 );
