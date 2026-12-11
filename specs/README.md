@@ -656,6 +656,15 @@ node specs/check.ts verify witness stepRollback  # one step relation of one mode
 
 The [exhaustive workflow](../.github/workflows/models.yml) assigns each model to one of three jobs. Each job installs its own checker. A failure in one leaves the other jobs running. The [registry](check.ts) compares the combined groups with the Quint files on disk and refuses a missing or duplicate model. Keep all scenarios, expected violations and proof checks for a model together. The witness job also exports TLA+ and compares it with the checked-in file. Run `make spec-verify` for the complete set on one machine.
 
+The first split and the preceding serial run checked the same 22 models and 165 commands. GitHub recorded these job durations, excluding queue time. The three jobs began together.
+
+| Run | Elapsed | Sum of job times | Time spent installing the checker and Lean across all jobs |
+| --- | ---: | ---: | ---: |
+| [Serial](https://github.com/SafeVote/safevote/actions/runs/48715119031) | 34m 47s | 34m 47s | 6m 53s |
+| [Three groups](https://github.com/SafeVote/safevote/actions/runs/48718119122) | 23m 57s | 63m 36s | 25m 54s |
+
+Both runs passed. Group 1 took 23m 57s, group 2 took 19m 41s and group 3 took 19m 58s. The current suite also checks voting and canvass signer recovery, so use a fresh baseline when comparing toolchain installation changes.
+
 To run individual checks from `specs/`, use
 
 ```sh
