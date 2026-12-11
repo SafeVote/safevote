@@ -58,7 +58,10 @@ In the four-guardian case, guardian 2 checks deliveries from 1, 3 and 4.
 In the five-guardian case, all five recipients check their incoming deliveries
 using public test scalars and reproduce their final signing inputs.
 These checks cover the signed context and polynomial equations. Private
-transport, a standalone unit range proof and full registry coverage remain open.
+transport and full registry coverage remain open. The [standalone roll proof
+vectors](../../tests/RollEvidence.lean) separately reconstruct a seven-leaf tree
+from the middle unit’s three leaves and three border hashes. They also check
+the full range, an empty unit, and changed leaves, hash order and proof lengths.
 
 #### Generate fresh public transcripts
 

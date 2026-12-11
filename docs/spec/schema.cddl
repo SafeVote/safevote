@@ -258,6 +258,11 @@ roll-head = [size: uint, root: digest,
 roll-leaf = [handle: oct32, credentialId: digest, styleId: token,
              unitId: token, category: token, regCommit: digest]
 
+; Standalone proof for a requested unit of an independently pinned roll head.
+; Each bstr contains exactly one complete canonical roll-leaf. Border hashes
+; occur in left-to-right maximal outside-subtree order (5.1).
+roll-unit-proof = [leaves: [* bstr], borders: [* digest]]
+
 ; A credential binds a public key of a registered type. Its id is its body
 ; digest. Registered ctypes (05-roll-credentials.md, 5.3): "voter-hybrid-prf"
 ; and "voter-hybrid", whose pub is a key of sigtype "mldsa65-p384", and

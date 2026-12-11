@@ -1,3 +1,4 @@
+import SafeVote.Format2.RollRange
 import SafeVote.Format2.RollHistory
 
 /-! Python encoded these public test rows independently of Lean and used
@@ -95,6 +96,77 @@ private def checkRoll : IO Unit := do
     rw [Log.mth]; apply Log.root_size; simp [Log.leafHash, Log.sha_size]⟩}
   refused (audit units (ContestProof.digest wrong.encode) wrong.encode reordered) "roll.order"
   IO.println "Locked roll matched the independent root, path and ranges and refused inconsistent rolls."
+
+private def rangePacket (leaves hashes : List Bytes) : Bytes :=
+  Cbor.encode (.array [.array (leaves.map Cbor.Value.bytes), .array (hashes.map Cbor.Value.bytes)])
+
+/-- Seven leaves, with the middle unit covering indices 2,3,4. Independent
+    Python CBOR and hashlib answers fix the head pin, root and both boundaries.
+    No undisclosed leaf is supplied to the standalone reader. -/
+private def checkUnitRange : IO Unit := do
+  let root ← unhex "36a96b4d3852470aabf74e16792eeec30aa7560f4ecd75213860a8a025a77873"
+  let some rootPin := (if h : root.size = 32 then some (⟨root,h⟩ : Digest) else none)
+    | throw (IO.userError "invalid vector root")
+  let names : List Cbor.Token := [.of "a", .of "b", .of "c"]
+  let ranges : List Range := [⟨.of "a",0,2⟩, ⟨.of "b",2,3⟩, ⟨.of "c",5,2⟩]
+  let head : Head := ⟨7, rootPin, ranges, repeated 0⟩
+  let headBody := head.encode
+  let pin := ContestProof.digest headBody
+  unless Hash.Sha256.Hex.encode pin.val == "200fcc43cf9f94e040f2094e0c91b9c7b43356455c2179804bba3a7a4ef70179" do
+    throw (IO.userError "wrong range head")
+  let leaf := fun (i : UInt8) (unitId : Cbor.Token) =>
+    (⟨repeated i, repeated (64+i), .of "s", unitId, .of "v", repeated (128+i)⟩ : Leaf).encode
+  let b3 := leaf 3 (.of "b")
+  let b4 := leaf 4 (.of "b")
+  let b5 := leaf 5 (.of "b")
+  let mid := [b3,b4,b5]
+  let left ← unhex "a79b0845e402d3982731d7b3a1cf2b390b10fbd9abbb5e7a3fe30a4647018bb4"
+  let h5 ← unhex "24577db7fc72c28c276b2083f480f168ce3cc4131996a2d425af526969af8b44"
+  let h6 ← unhex "c4d86fd3002610595de63c2f3808c8a734dd64ac936f81022e3f3a7c402a2116"
+  let borders := [left,h5,h6]
+  let proof := rangePacket mid borders
+  let read := UnitRange.verify names pin headBody (.of "b")
+  let v ← unwrap (read proof)
+  unless v.range.start == 2 && v.range.count == 3 && v.leaves.map Leaf.encode == mid do
+    throw (IO.userError "wrong range projection")
+  for wrong in [borders.reverse, [left,h6,h5], [left,h5], [left,h5,h6,h6], [zeros 32,h5,h6]] do
+    refused (read (rangePacket mid wrong)) "roll.root"
+  for wrong in [zeros 31, zeros 33] do
+    refused (read (rangePacket mid [wrong,h5,h6])) "encoding.shape"
+  refused (read (rangePacket [] (List.replicate 129 left))) "encoding.shape"
+  refused (read (rangePacket mid.tail borders)) "roll.range"
+  refused (read (rangePacket [b3,b4,b5,b5] borders)) "roll.range"
+  refused (read (rangePacket [b3,b5,b4] borders)) "roll.order"
+  refused (read (rangePacket [b3,b3,b5] borders)) "roll.order"
+  refused (read (rangePacket [leaf 3 (.of "a"),b4,b5] borders)) "roll.range"
+  refused (read (rangePacket [b3,b4,leaf 6 (.of "b")] borders)) "roll.root"
+  refused (read (rangePacket [b3.push 0,b4,b5] borders)) "encoding.trailing"
+  refused (read (proof.push 0)) "encoding.trailing"
+  refused (read (zeros (headLimit+1))) "limits.exceeded"
+  refused (UnitRange.verify names pin headBody (.of "absent") proof) "roll.range"
+  refused (UnitRange.verify names (repeated 0) headBody (.of "b") proof) "row.body-digest"
+  refused (UnitRange.verify names.reverse pin headBody (.of "b") proof) "roll.range"
+
+  let smallHead ← unhex headHex
+  let root3 ← unhex rootHex
+  let empty := UnitRange.verify units (ContestProof.digest smallHead) smallHead (.of "empty")
+  let zero ← unwrap (empty (rangePacket [] [root3]))
+  unless zero.range.start == 2 && zero.leaves.isEmpty do throw (IO.userError "wrong empty range")
+  for bad in [[], [zeros 32], [root3,root3]] do refused (empty (rangePacket [] bad)) "roll.root"
+  refused (empty (rangePacket [b3] [root3])) "roll.range"
+  let nullHead := ({head with size := 0, ranges := [⟨.of "b",0,0⟩]} : Head).encode
+  refused (UnitRange.verify [.of "b"] (ContestProof.digest nullHead) nullHead (.of "b")
+    (rangePacket [] [root])) "roll.order"
+
+  let some twoRoot := (if h : left.size = 32 then some (⟨left,h⟩ : Digest) else none)
+    | throw (IO.userError "invalid two-leaf root")
+  let single := ({head with size := 2, root := twoRoot, ranges := [⟨.of "a",0,2⟩]} : Head).encode
+  let both := [leaf 1 (.of "a"), leaf 2 (.of "a")]
+  let all := UnitRange.verify [.of "a"] (ContestProof.digest single) single (.of "a")
+  let _ ← unwrap (all (rangePacket both []))
+  refused (all (rangePacket both [left])) "roll.root"
+  unless (UnitRange.reconstruct (2^64) 0 [] [rootPin]).isNone do
+    throw (IO.userError "out-of-range tree size")
 
 /- A second, independently generated roll and signed ballot. Node signed
    Python's signing input with ephemeral keys. Only public data follows. -/
@@ -326,4 +398,6 @@ private def checkBallot : IO Unit := do
 
 def main : IO Unit := do
   checkRoll
+  checkUnitRange
+  IO.println "Standalone roll ranges reconstructed the independent root and refused misplaced leaves and borders."
   checkBallot

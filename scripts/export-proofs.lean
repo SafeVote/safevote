@@ -297,6 +297,34 @@ private def required : List Name := [
   `SafeVote.Format2.CountPath.sum_fields,
   `SafeVote.Format2.CountPath.paths_disjoint,
   `SafeVote.Format2.CountPath.read_checked_sum,
+  `SafeVote.Format2.Roll.UnitRange.Checked.at_index,
+  `SafeVote.Log.readDecimal_canonical,
+  `SafeVote.Log.readBase64_canonical,
+  `SafeVote.Log.readNote_canonical,
+  `SafeVote.Log.readNote_unique,
+  `SafeVote.Log.readSigned_canonical,
+  `SafeVote.Log.readSigned_unique,
+  `SafeVote.Log.verifyCheckpoint_canonical,
+  `SafeVote.Log.readCheckpoint_canonical,
+  `SafeVote.Log.readCheckpoint_iff_print,
+  `SafeVote.Log.readCheckpoint_unique,
+  `SafeVote.Format2.WriteInOpening.word_some,
+  `SafeVote.Format2.WriteInOpening.word_none,
+  `SafeVote.Format2.WriteInOpening.honest_word,
+  `SafeVote.Format2.WriteInOpening.Checked.width,
+  `SafeVote.Format2.WriteInOpening.Checked.chunk,
+  `SafeVote.Log.readCheckpoint_canonical_of,
+  `SafeVote.Log.printCheckpoint_read,
+  `SafeVote.Log.splitBytes_reassemble,
+  `SafeVote.Log.splitBytes_injective,
+  `SafeVote.Log.splitBytes_terminated,
+  `SafeVote.Log.readNote_bytes_of,
+  `SafeVote.Log.readNote_canonical_of,
+  `SafeVote.Log.TileReconstruction.root_from_tiles,
+  `SafeVote.Log.TileReconstruction.inclusion_from_tiles,
+  `SafeVote.Log.TileReconstruction.consistency_from_tiles,
+  `SafeVote.Log.TileReconstruction.sparse_results,
+  `SafeVote.Log.TileReconstruction.read_tile,
   `SafeVote.Format2.GuardianProof.Checked.special_soundness
 ]
 
@@ -304,7 +332,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 293 && required.eraseDups == required do
+  unless required.length ≥ 321 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
@@ -312,7 +340,7 @@ def main (args : List String) : IO Unit := do
       if (`SafeVote).isPrefixOf n && !isPrivateName n && !n.isInternal then acc.push n else acc
     | _ => acc
   let roots := publicTheorems.qsort Name.lt
-  unless roots.size ≥ 3595 do
+  unless roots.size ≥ 3660 do
     throw (IO.userError s!"Unexpected independent root count {roots.size}")
   for n in required do
     unless roots.contains n do throw (IO.userError s!"Missing required theorem {n}")

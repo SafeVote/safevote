@@ -61,6 +61,34 @@ two borders — a number of hashes logarithmic in the roll size — recomputes
 `root`, and checks the same conditions for that range. The counts can then be
 compared with published registration statistics.
 
+**Standalone unit proof.** The verifier takes the definition’s ordered
+unit IDs, the authenticated roll-head body digest, the exact head body, and
+the requested unit ID separately. The election context binds the head digest
+through `H_R` (§3.2). The proof has no signature of its own. Its canonical
+CBOR encoding is `[leaves, borders]`. Each leaf is a byte string holding
+one complete encoded roll leaf. Each border is a 32-byte subtree hash.
+
+Select the requested unit’s `[start, start + count)` from the checked head.
+Visit the RFC 6962 tree from the root, left child before right. For a subtree
+wholly outside the interval, consume exactly one border hash. For a subtree
+wholly inside it, compute the tree hash of its actual leaf bodies in order.
+At a partial overlap, split at the largest power of two strictly below the
+subtree size and hash the two child results. The proof MUST supply exactly
+the selected count of leaves and exactly these border hashes in visit order.
+Every leaf MUST name the selected unit, with handles strictly increasing.
+The reconstructed root MUST equal the root in the pinned head.
+
+A full range has no border hashes. For an empty unit in a nonempty roll,
+the entire tree is outside the interval: supply zero leaves and one border
+equal to the pinned tree root. Its zero count and start come from the head.
+A roll of size zero is invalid. The reader checks positions and handle order
+within the disclosed unit. Detecting a repeated handle in another unit
+requires the full roll. The standalone reader bounds the proof to 16 MiB and
+each leaf to the existing 1 MiB body limit. A 64-bit tree has at most 128
+border hashes across its two boundary paths. [Lean verifier and position
+theorem](../../SafeVote/Format2/RollRange.lean) · [Independent root and border
+vectors](../../tests/RollEvidence.lean)
+
 **Serving.** The roll is served in the tile layout of the log
 ([§7.2](07-log.md)) under `roll/`, with the head at `roll/head`, so a range of
 leaves is fetched as tiles. It is **not** a log: it has no checkpoint and no

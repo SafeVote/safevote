@@ -28,6 +28,8 @@ import SafeVote.Cbor.Codec
 import SafeVote.Cbor.Examples
 import SafeVote.Cbor.Tool
 import SafeVote.Log
+import SafeVote.Log.TileReconstruction
+import SafeVote.Log.Canonical
 import SafeVote.Sig
 import SafeVote.Format2.Suite
 import SafeVote.Format2.LogEntry
@@ -83,6 +85,7 @@ import SafeVote.Format2.Credential
 import SafeVote.Format2.SignedBallot
 import SafeVote.Format2.Roll
 import SafeVote.Format2.RollEvidence
+import SafeVote.Format2.RollRange
 import SafeVote.Format2.RollHistory
 import SafeVote.Format2.RollAmendment
 import SafeVote.Format2.RollPrefix

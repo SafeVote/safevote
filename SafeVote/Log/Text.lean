@@ -130,7 +130,7 @@ def readDecimal (b : Bytes) : Option Nat :=
 /-- The ASCII decimal of a number. -/
 def decimal (n : Nat) : Bytes := (toString n).toUTF8
 
-private def base64Digit (c : UInt8) : Option Nat :=
+def base64Digit (c : UInt8) : Option Nat :=
   if 0x41 ≤ c && c ≤ 0x5a then some (c.toNat - 0x41)
   else if 0x61 ≤ c && c ≤ 0x7a then some (c.toNat - 0x61 + 26)
   else if 0x30 ≤ c && c ≤ 0x39 then some (c.toNat - 0x30 + 52)
@@ -138,7 +138,7 @@ private def base64Digit (c : UInt8) : Option Nat :=
   else if c == 0x2f then some 63
   else none
 
-private def base64Char (n : Nat) : UInt8 :=
+def base64Char (n : Nat) : UInt8 :=
   if n < 26 then (0x41 + n).toUInt8
   else if n < 52 then (0x61 + n - 26).toUInt8
   else if n < 62 then (0x30 + n - 52).toUInt8
