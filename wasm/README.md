@@ -829,6 +829,14 @@ The disposable encoding module exposes just the two test readers and their runti
 
 ## Test the HACL* power operation
 
+The [public product probe](test-hacl.c) compares 17 in-range inputs and
+seven ordinary Lean fallbacks against separate powers and reduction.
+Counting the final conversion from Montgomery form checks which path ran.
+The [allocation probe](test-hacl-alloc.ts) injects failures at each of the
+three context allocations for each of the two Wasm field APIs. Each trial
+starts a new reactor. Keep the [joint operation](../docs/shared-core.md#public-response-products-in-the-browser)
+confined to public proof responses.
+
 Run `make wasm-hacl` with the [build](#build) and browser prerequisites above. The builder uses `--fetch --hacl-web` to compare the installed HACL* modules with temporary portable Lean builds. The [public](test-format2.ts) and [draft](test-draft.ts) suites run in Chromium and WebKit with both backends. Only the test harness receives the portable binaries over standard input. They never replace the files in `build/wasm/`. Separate probes check [word conversions and bounds](test-hacl.ts) and [allocation failures](test-hacl-alloc.ts).
 
 The [scalar schedule probe](test-scalar-schedule.c) links the unmodified

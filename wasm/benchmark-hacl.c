@@ -63,6 +63,79 @@ static lean_object *nat(const limb *in) {
 /* Only the public group modulus survives a call. Wasm drops the context
    with the worker. Native fixture processes release it after Lean exits. */
 static mont_context *ctx;
+#ifdef SV_HACL_PUBLIC_PRODUCT
+#if !defined(__wasm__) || defined(SAFEVOTE_HACL_64) || defined(SAFEVOTE_NATIVE_HACL)
+#error "Joint products are for the 32-bit public browser verifier"
+#endif
+#include <string.h>
+#include "Hacl_GenericField32.h"
+
+/* Keep the total Lean operation outside the fast domain. Calling the
+   narrower power wrapper here would reject a wide exponent or unreduced base. */
+static lean_object *ordinary_product(lean_object *a, lean_object *b,
+                                     lean_object *v, lean_object *c, lean_object *p) {
+    lean_object *left = ORDINARY_POWER(a, v, p);
+    lean_object *right = ORDINARY_POWER(b, c, p);
+    lean_object *wide = lean_nat_mul(left, right);
+    lean_dec(left);
+    lean_dec(right);
+    lean_object *result = lean_nat_mod(wide, p);
+    lean_dec(wide);
+    return result;
+}
+
+/* PublicProof.joint on published responses only. Keep the whole scan in
+   Montgomery form. The field API owns a separate context for this worker. */
+lean_object *__wrap_lp_safevote_SafeVote_Profile_PublicProof_publicProduct(
+    lean_object *a, lean_object *b, lean_object *v, lean_object *c) {
+    _Static_assert(BASE_WORDS == 128 && EXP_WORDS == 8, "unexpected joint power width");
+    lean_object *p = lp_safevote_SafeVote_Profile_p;
+    if (!p) __builtin_trap();
+    if (!lean_nat_dec_lt(a, p) || !lean_nat_dec_lt(b, p) ||
+        lean_unbox(lean_nat_log2(v)) >= 256 || lean_unbox(lean_nat_log2(c)) >= 256)
+        return ordinary_product(a, b, v, c, p);
+
+    static mont_context *field;
+    if (!field) {
+        limb modulus[BASE_WORDS];
+        if (lean_unbox(lean_nat_log2(p)) != 4095) __builtin_trap();
+        words(p, modulus, BASE_WORDS);
+        if (!Hacl_GenericField32_field_modulus_check(BASE_WORDS, modulus)) __builtin_trap();
+        field = Hacl_GenericField32_field_init(BASE_WORDS, modulus);
+        if (!field) __builtin_trap();
+    }
+    limb x[EXP_WORDS], y[EXP_WORDS], table[16][BASE_WORDS], acc[BASE_WORDS], tmp[BASE_WORDS];
+    words(v, x, EXP_WORDS);
+    words(c, y, EXP_WORDS);
+    /* Entry 4*i+j is a^i*b^j. Skip index zero (multiplication by one). */
+    words(a, tmp, BASE_WORDS);
+    Hacl_GenericField32_to_field(field, tmp, table[4]);
+    words(b, tmp, BASE_WORDS);
+    Hacl_GenericField32_to_field(field, tmp, table[1]);
+    for (unsigned k = 1; k <= 4; k += 3) {
+        Hacl_GenericField32_sqr(field, table[k], table[2*k]);
+        Hacl_GenericField32_mul(field, table[k], table[2*k], table[3*k]);
+    }
+    for (unsigned i = 4; i <= 12; i += 4)
+        for (unsigned j = 1; j <= 3; ++j)
+            Hacl_GenericField32_mul(field, table[i], table[j], table[i+j]);
+
+    Hacl_GenericField32_one(field, acc);
+    for (int bit = 254; bit >= 0; bit -= 2) {
+        Hacl_GenericField32_sqr(field, acc, tmp);
+        Hacl_GenericField32_sqr(field, tmp, acc);
+        unsigned i = (x[bit / 32] >> (bit % 32)) & 3U;
+        unsigned j = (y[bit / 32] >> (bit % 32)) & 3U;
+        if (i || j) {
+            Hacl_GenericField32_mul(field, acc, table[4*i+j], tmp);
+            memcpy(acc, tmp, sizeof(acc));
+        }
+    }
+    Hacl_GenericField32_from_field(field, acc, tmp);
+    return nat(tmp);
+}
+#endif
+
 #ifdef SAFEVOTE_NATIVE_HACL
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 #ifndef SV_HACL_CLIENT

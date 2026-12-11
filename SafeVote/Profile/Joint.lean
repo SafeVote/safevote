@@ -253,9 +253,21 @@ def joint (a b : Nat) (s : Response) := scan (table a b) s.v s.c
 /-- The original expression remains the definition seen by protocol proofs. -/
 def product (a b : Nat) (s : Response) := mul (power a s.v) (power b s.c)
 
+/-- Separate link boundary for the browser verifier. All four arguments
+    are public. The native and portable targets use their usual paths. -/
+@[noinline] def publicProduct (a b v c : @& Nat) : Nat :=
+  mul (power a v) (power b c)
+
 theorem product_eq_joint : product = joint := by
   funext a b s
   rw [joint, scan_eq]
   simp only [product, mul, power, Nat.powMod_def, Nat.mod_mul_mod, Nat.mul_mod_mod]
+
+/-- The four arguments at the link boundary give the same mathematical
+    result as the base-four scan, including zero exponents. -/
+theorem publicProduct_eq_joint (a b v c : Nat) :
+    publicProduct a b v c = joint a b ⟨c, v⟩ := by
+  rw [← product_eq_joint]
+  rfl
 
 end SafeVote.Profile.PublicProof

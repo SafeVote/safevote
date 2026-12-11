@@ -44,7 +44,9 @@ theorem portable_eq : portable = int4096.limitOKWith := by
 def check := int4096.limitOKWith
 
 private def selected :=
-  if System.Platform.target == "wasm32-wasip1" then portable else int4096.limitOKWith
+  if System.Platform.target == "wasm32-wasip1" ||
+     System.Platform.target == "wasm32-wasip1-hacl-public" then portable
+  else int4096.limitOKWith
 
 @[csimp] private theorem check_eq_selected : check = selected := by
   unfold selected

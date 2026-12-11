@@ -318,11 +318,32 @@ from this fix.
 
 The [public proof selector](../SafeVote/Profile/PublicProof.lean) uses the
 [build target](../wasm/build.py). The poll CLI keeps Lean’s native power
-operation. Both installed browser modules identify themselves to Lean as
-`wasm32-wasip1-hacl` and route powers modulo the group prime through
-the HACL* wrapper. Powers with other moduli keep Lean’s implementation.
+operation. Both installed browser modules use HACL* for individual powers
+modulo the group prime. Other moduli keep Lean’s implementation.
 
-Only the plain `wasm32-wasip1` comparison and portable tally profiling builds select [joint arithmetic](../SafeVote/Profile/Joint.lean) for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
+The plain `wasm32-wasip1` comparison and portable tally profiling builds select [joint arithmetic](../SafeVote/Profile/Joint.lean) in Lean for public verification. A fixed addition chain computes the power for the subgroup order 2²⁵⁶ − 189 with 255 squarings and 12 other modular products. Lean proves equality to the original power for every base. The [four-way check](../SafeVote/Profile/Comb.lean) also shares work across public responses. See the [shared arithmetic proofs](assurance.md#shared-arithmetic).
+
+## Public response products in the browser
+
+The installed verifier reconstructs a proof commitment by evaluating
+`a^v × b^c mod p`. The [public selector](../SafeVote/Profile/PublicProof.lean)
+uses the target `wasm32-wasip1-hacl-public`. Its [range check](../SafeVote/Format2/PublicLimit.lean)
+retains the Lean length and scalar checks before computing the commitments.
+The [adapter](../wasm/benchmark-hacl.c) uses the pinned HACL* GenericField32
+operations to keep the product in Montgomery form until the final conversion.
+
+At each of 128 steps, the verifier squares the accumulator twice and reads
+two bits from each exponent. Digits `i` and `j` select the precomputed product
+at `4*i+j`. Index zero skips multiplication. The [word proof](../SafeVote/Profile/JointWords.lean)
+covers reduced bases and two 256-bit exponents. The adapter delegates
+larger inputs to ordinary Lean. The compiled adapter and memory operations
+remain part of the [assurance boundary](assurance.md#shared-arithmetic).
+
+**Both exponents must be public.** Lookup and branching depend on their
+values. The draft uses `wasm32-wasip1-hacl` and its existing fixed-width
+private operations. The [builder](../wasm/build.py) checks the linked symbols
+and public exports. [Measurements](measurements/poll-load.md#joint-powers-in-the-public-verifier)
+cover signed receipts and a separate 64-bit limb trial.
 
 ## Arithmetic experiments
 

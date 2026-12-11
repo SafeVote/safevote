@@ -86,6 +86,10 @@ function isDraftProbe(api: Probe): api is DraftProbe {
   );
 }
 
+function isPublicProbe(api: Probe): api is Probe & { hacl_public_edge(index: number): number } {
+  return typeof api["hacl_public_edge"] === "function";
+}
+
 const direct = await startProbe();
 // The draft probe observes each double, masked selection and addition in
 // the actual compiled Lean multiplier. Compare its 32-byte result separately.
@@ -93,6 +97,7 @@ const kind = item(process.argv, 3);
 assert(kind === "draft" || kind === "format2");
 if (kind === "draft") {
   assert(isDraftProbe(direct));
+  assert(!("hacl_public_edge" in direct));
   const q = (1n << 256n) - 189n;
   // First walk a single set bit from the high byte through the low byte.
   const vectors: [bigint, bigint][] = Array.from({ length: 256 }, (_, i) => [
@@ -126,6 +131,39 @@ if (kind === "draft") {
   );
 } else {
   assert(!("scalar_schedule" in direct));
+  assert(isPublicProbe(direct));
+  // A wrong value yields -1. In-domain products must convert exactly one
+  // result from Montgomery form. The ordinary fallback must convert none.
+  const joint = [
+    "both zero powers",
+    "zero left base",
+    "zero right base",
+    "zero left exponent",
+    "zero right exponent",
+    "p - 1 and p - 2",
+    "32-bit carry",
+    "highest bit and maximum",
+    "maximum and q",
+  ];
+  const fallback = [
+    "a = p",
+    "b = p",
+    "a = 2^4096",
+    "b = p + 1",
+    "v = 2^256",
+    "c = 2^256",
+    "two wide exponents",
+  ];
+  for (const [i, label] of joint.entries()) assert.equal(direct.hacl_public_edge(i), 1, label);
+  for (const [i, label] of fallback.entries())
+    assert.equal(direct.hacl_public_edge(joint.length + i), 0, label);
+  for (let i = 0; i < 8; i++)
+    assert.equal(
+      direct.hacl_public_edge(joint.length + fallback.length + i),
+      1,
+      "public exponent word " + i,
+    );
+  console.log("Verified 17 joint public products and seven full-width ordinary fallbacks.");
 }
 
 for (const [i, name] of byteCases.entries())

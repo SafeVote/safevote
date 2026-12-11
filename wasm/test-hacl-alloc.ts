@@ -6,6 +6,7 @@ import { item } from "../tests/helpers.ts";
 
 type Probe = WebAssembly.Exports & {
   probe(fail: number): number;
+  probe_field(fail: number): number;
   allocations(): number;
   scratch(op: number): void;
   __stack_pointer: WebAssembly.Global;
@@ -14,6 +15,7 @@ type Probe = WebAssembly.Exports & {
 function isProbe(api: WebAssembly.Exports): api is Probe {
   return (
     typeof api["probe"] === "function" &&
+    typeof api["probe_field"] === "function" &&
     typeof api["allocations"] === "function" &&
     typeof api["scratch"] === "function" &&
     api["__stack_pointer"] instanceof WebAssembly.Global &&
@@ -57,15 +59,19 @@ function checkScratch(api: Probe): void {
 }
 
 const module = await WebAssembly.compile(new Uint8Array(readFileSync(item(process.argv, 2))));
-for (let fail = 0; fail <= 3; fail++) {
-  const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
-  const instance = await WebAssembly.instantiate(module, { ...wasi.getImportObject() });
-  wasi.initialize(instance);
-  assert(isProbe(instance.exports));
-  const api = instance.exports;
-  if (fail === 0) assert.equal(api.probe(0), 0);
-  else assert.throws(() => api.probe(fail), WebAssembly.RuntimeError);
-  assert.equal(api.allocations(), fail || 3);
-  if (fail === 0) checkScratch(api);
+for (const name of ["probe", "probe_field"] as const) {
+  for (let fail = 0; fail <= 3; fail++) {
+    const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
+    const instance = await WebAssembly.instantiate(module, { ...wasi.getImportObject() });
+    wasi.initialize(instance);
+    assert(isProbe(instance.exports));
+    const api = instance.exports;
+    if (fail === 0) assert.equal(api[name](0), 0, name);
+    else assert.throws(() => api[name](fail), WebAssembly.RuntimeError, name);
+    assert.equal(api.allocations(), fail || 3, name);
+    if (name === "probe" && fail === 0) checkScratch(api);
+  }
 }
-console.log("Wasm HACL* context passed and all three allocation failures trapped.");
+console.log(
+  "Wasm HACL* power and public field contexts passed and all six allocation failures trapped.",
+);

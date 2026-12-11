@@ -8,6 +8,7 @@ import io
 import os
 import platform
 import re
+import runpy
 import shutil
 import signal
 import subprocess
@@ -205,13 +206,16 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
     if wide:
         flags.append("-DSAFEVOTE_HACL_64")
     source = "Hacl_Bignum4096.c" if wide else "Hacl_Bignum4096_32.c"
-    obj = work / "alloc-context.o"
-    run(*flags, "-include", SRC / "hacl-alloc.h", "-Dmalloc=probe_malloc", "-Dcalloc=probe_calloc",
-        "-c", portable / source, "-o", obj)
-    command = [*flags, obj, SRC / "test-hacl-alloc.c", portable / "Hacl_Bignum.c"]
+    objects = []
+    for name in ([source, "Hacl_GenericField32.c"] if sdk else [source]):
+        obj = work / (name + ".alloc.o")
+        run(*flags, "-include", SRC / "hacl-alloc.h", "-Dmalloc=probe_malloc", "-Dcalloc=probe_calloc",
+            "-c", portable / name, "-o", obj)
+        objects.append(obj)
+    command = [*flags, *objects, SRC / "test-hacl-alloc.c", portable / "Hacl_Bignum.c"]
     if sdk:
         module = work / "alloc.wasm"
-        run(*command, "-mexec-model=reactor", "-Wl,--export=probe,--export=allocations",
+        run(*command, "-mexec-model=reactor", "-Wl,--export=probe,--export=probe_field,--export=allocations",
             "-Wl,--export=scratch,--export=__stack_pointer", "-o", module)
         run("node", "wasm/test-hacl-alloc.ts", module)
     else:
@@ -266,6 +270,41 @@ def hacl_notices(dist):
         "KaRaMeL-NOTICE": (b"KaRaMeL headers. Copyright (c) INRIA and Microsoft Corporation. "
                            b"All rights reserved. Licensed under the Apache 2.0 and MIT Licenses.\n"),
     }
+
+
+def check_public_exports(module, operations):
+    """Check the linked ABI in the Python-only container build stage."""
+    uint = runpy.run_path(str(SRC / "check-draft-routing.py"))["uint"]
+    if not module.startswith(b"\0asm\x01\0\0\0"):
+        raise ValueError("Missing core Wasm header")
+    expected = {b"memory": 2, **{name.encode(): 0 for name in (
+        "_initialize", "malloc", "free", "start", *operations)}}
+    pos, seen = 8, False
+    while pos < len(module):
+        tag = module[pos]
+        length, start = uint(module, pos + 1)
+        pos = start + length
+        if pos > len(module):
+            raise ValueError("Truncated Wasm section")
+        if tag != 7:
+            continue
+        if seen:
+            raise ValueError("Repeated export section")
+        seen = True
+        data = module[start:pos]
+        count, at = uint(data, 0)
+        if count != len(expected):
+            raise ValueError("Unexpected number of public exports")
+        for _ in range(count):
+            n, at = uint(data, at)
+            end = at + n
+            if end >= len(data) or expected.pop(data[at:end], None) != data[end]:
+                raise ValueError("Unexpected public export name or kind")
+            _, at = uint(data, end + 1)
+        if at != len(data):
+            raise ValueError("Trailing export data")
+    if expected:
+        raise ValueError("Missing public exports")
 
 
 def bind_draft_map(target, link_map):
@@ -326,6 +365,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     # WASI target selects Lean's portable proof paths. The HACL* variant
     # routes group powers through the wrapped runtime operation instead.
     platform_target = "wasm32-wasip1-hacl" if use_hacl else "wasm32-wasip1"
+    if use_hacl and kind == "format2":
+        platform_target += "-public"
     config = "#pragma once\n#include <lean/version.h>\n#define LEAN_IS_STAGE0 0\n"
     config += f'#undef LEAN_PLATFORM_TARGET\n#define LEAN_PLATFORM_TARGET "{platform_target}"\n'
     (inc / "lean/config.h").write_text(config)
@@ -339,6 +380,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         portable = dist / "portable-gcc-compatible"
         arithmetic = [SRC / "benchmark-hacl.c", portable / "Hacl_Bignum.c",
                       portable / "Hacl_Bignum4096_32.c"]
+        if kind == "format2":
+            arithmetic.append(portable / "Hacl_GenericField32.c")
     generated = dependencies(lean / "stage0/stdlib", [adapter])
     sources += generated
     generated_paths = set(generated)
@@ -359,7 +402,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         cpp = source.suffix == ".cpp"
         compiler = sdk / "bin" / ("clang++" if cpp else "clang")
         extra = ["-std=c++20" if cpp else "-std=c11"]
-        if dist and (source.parent == portable or source.name == "benchmark-hacl.c"):
+        if dist and kind == "format2" and source.name in ("benchmark-hacl.c", "test-hacl.c"):
+            extra.append("-DSV_HACL_PUBLIC_PRODUCT")
+        if dist and (source.parent == portable or source.name in ("benchmark-hacl.c", "test-hacl.c")):
             extra.extend(["-D__USE_SYSTEM_ENDIAN_H__", "-D_DEFAULT_SOURCE", f"-I{portable}",
                           f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"])
         if dist and source.parent == portable:
@@ -391,6 +436,9 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     # results in word buffers until the final product has been reduced.
     private_powers = ("lp_safevote_SafeVote_Profile_Scalar256_power",
                       "lp_safevote_SafeVote_Profile_Scalar256_powerProduct")
+    public_product = "lp_safevote_SafeVote_Profile_PublicProof_publicProduct"
+    if kind == "format2":
+        wrapped.append(f"-Wl,--wrap={public_product}")
     if kind == "draft":
         wrapped.extend(f"-Wl,--wrap={name}" for name in private_powers)
     linked = wrapped if use_hacl else objects[:len(sources)]
@@ -411,6 +459,13 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
     for symbol in ("__wrap_lean_nat_powmod", "Hacl_Bignum4096_32_mod_exp_consttime_precomp"):
         if (symbol in symbols) != use_hacl:
             raise SystemExit(f"Unexpected arithmetic backend in {kind}: {symbol}")
+    for symbol in ("__wrap_" + public_product, "Hacl_GenericField32_mul", "Hacl_GenericField32_sqr"):
+        if (symbol in symbols) != (use_hacl and kind == "format2"):
+            raise SystemExit(f"Unexpected public product routing in {kind}: {symbol}")
+    if kind == "format2":
+        if use_hacl and public_product in symbols:
+            raise SystemExit("Unexpected Lean public power-pair fallback")
+        check_public_exports(target.read_bytes(), exports)
     if ("Hacl_Bignum4096_32_mod_precomp" in symbols) != (use_hacl and kind == "draft"):
         raise SystemExit(f"Unexpected wide product reducer in {kind}")
     if use_hacl and kind == "draft" and "Hacl_Bignum4096_32_mul" not in symbols:
@@ -456,6 +511,8 @@ def build(work, lean, vir, sdk, jobs, kind, *, sysroot, hacl=None, compare=False
         # Keep the probes out of both shipped and comparison modules.
         probe = work / "edges.wasm"
         schedule = []
+        if kind == "format2":
+            schedule = ["-Wl,--export=hacl_public_edge,--wrap=Hacl_GenericField32_from_field"]
         if kind == "draft":
             # Interpose only at this disposable link, using the same compiled
             # scalar objects as the draft. Never export a probe from a worker.

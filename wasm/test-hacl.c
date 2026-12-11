@@ -16,6 +16,95 @@ extern lean_object *lp_safevote_SafeVote_Profile_p;
 #define REFERENCE_POWER __real_lean_nat_powmod
 extern lean_object *__real_lean_nat_powmod(lean_object *, lean_object *, lean_object *);
 
+#ifdef SV_HACL_PUBLIC_PRODUCT
+#include "Hacl_GenericField32.h"
+
+extern lean_object *__wrap_lp_safevote_SafeVote_Profile_PublicProof_publicProduct(
+    lean_object *, lean_object *, lean_object *, lean_object *);
+
+/* Only the disposable format2 probe interposes on this conversion. Numerical
+   agreement alone would also pass if every call took the ordinary fallback. */
+static unsigned public_conversions;
+extern void __real_Hacl_GenericField32_from_field(
+    Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 *, uint32_t *, uint32_t *);
+void __wrap_Hacl_GenericField32_from_field(
+    Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32 *ctx, uint32_t *x, uint32_t *out) {
+    public_conversions++;
+    __real_Hacl_GenericField32_from_field(ctx, x, out);
+}
+
+int hacl_public_edge(unsigned i) {
+    lean_object *p = lp_safevote_SafeVote_Profile_p;
+    lean_object *limit = lean_nat_shiftl(lean_box(1), lean_box(256));
+    lean_object *a = lean_box(3), *b = lean_box(5);
+    lean_object *v = lean_box(7), *c = lean_box(11);
+    switch (i) {
+        case 0: a = b = v = c = lean_box(0); break;
+        case 1: a = lean_box(0); break;
+        case 2: b = lean_box(0); break;
+        case 3: v = lean_box(0); break;
+        case 4: c = lean_box(0); break;
+        case 5:
+            a = lean_nat_sub(p, lean_box(1));
+            b = lean_nat_sub(p, lean_box(2));
+            break;
+        case 6:
+            v = lean_uint32_to_nat(UINT32_MAX);
+            c = lean_nat_shiftl(lean_box(1), lean_box(32));
+            break;
+        case 7:
+            v = lean_nat_shiftl(lean_box(1), lean_box(255));
+            c = lean_nat_sub(limit, lean_box(1));
+            break;
+        case 8:
+            v = lean_nat_sub(limit, lean_box(1));
+            c = lean_nat_sub(limit, lean_box(189)); /* q */
+            break;
+        case 9: lean_inc(p); a = p; break;
+        case 10: lean_inc(p); b = p; break;
+        case 11: a = lean_nat_shiftl(lean_box(1), lean_box(4096)); break;
+        case 12: b = lean_nat_add(p, lean_box(1)); break;
+        case 13: lean_inc(limit); v = limit; break;
+        case 14: lean_inc(limit); c = limit; break;
+        case 15:
+            v = lean_nat_add(limit, lean_box(1));
+            c = lean_nat_add(limit, lean_box(2));
+            break;
+        default: {
+            if (i >= 24) { lean_dec(limit); return -1; }
+            /* At each limb offset, the paired two-bit digits visit all 16
+               joint table indices. Distinct bases expose transposition. */
+            lean_object *x = lean_uint32_to_nat(0xffaa5500);
+            lean_object *y = lean_uint32_to_nat(0xe4e4e4e4);
+            v = lean_nat_shiftl(x, lean_box(32 * (i - 16)));
+            c = lean_nat_shiftl(y, lean_box(32 * (i - 16)));
+            lean_dec(x);
+            lean_dec(y);
+            break;
+        }
+    }
+    public_conversions = 0;
+    lean_object *actual = __wrap_lp_safevote_SafeVote_Profile_PublicProof_publicProduct(a, b, v, c);
+    lean_object *left = __real_lean_nat_powmod(a, v, p);
+    lean_object *right = __real_lean_nat_powmod(b, c, p);
+    lean_object *wide = lean_nat_mul(left, right);
+    lean_object *expected = lean_nat_mod(wide, p);
+    int equal = lean_nat_dec_eq(expected, actual);
+    lean_dec(expected);
+    lean_dec(wide);
+    lean_dec(left);
+    lean_dec(right);
+    lean_dec(actual);
+    lean_dec(a);
+    lean_dec(b);
+    lean_dec(v);
+    lean_dec(c);
+    lean_dec(limit);
+    /* -1 signals a numerical failure. Otherwise return the observed path. */
+    return equal ? (int)public_conversions : -1;
+}
+#endif
+
 int hacl_edge(unsigned i) {
     lean_object *p = lp_safevote_SafeVote_Profile_p;
     lean_object *m = p;

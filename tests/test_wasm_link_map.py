@@ -13,6 +13,29 @@ install = build["install"]
 
 
 class LinkMapTests(unittest.TestCase):
+    def test_public_exports_without_node(self):
+        header = b"\0asm\x01\0\0\0"
+        entries = [bytes([len(name)]) + name + bytes([kind, i])
+                   for i, (name, kind) in enumerate([
+                       (b"memory", 2), (b"start", 0), (b"_initialize", 0),
+                       (b"free", 0), (b"malloc", 0), (b"check", 0)])]
+
+        def section(rows, extra=b""):
+            data = bytes([len(rows)]) + b"".join(rows) + extra
+            return bytes([7, len(data)]) + data
+
+        good = section(entries)
+        check = build["check_public_exports"]
+        with patch("subprocess.run", side_effect=AssertionError("external program")):
+            check(header + b"\x01\x01\x00" + good, ["check"])
+        for bad in [b"", good[:-1], good + good, section(entries, b"\0"),
+                    section(entries[:-1]), section(entries + [b"\x05probe\0\x06"]),
+                    section(entries[:-1] + [entries[1]]),
+                    good.replace(b"check\0", b"check\x02"),
+                    good.replace(b"check", b"probe")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(header + bad, ["check"])
+
     def test_retained_draft_map(self):
         checker = Path(__file__).resolve().parents[1] / "wasm/check-draft-routing.py"
         read_map = runpy.run_path(str(checker))["read_map"]

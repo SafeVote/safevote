@@ -39,6 +39,25 @@ int main(int argc, char **argv) {
 
 #ifdef __wasm__
 #include "hacl-scratch.h"
+#include "Hacl_GenericField32.h"
+
+/* The public joint kernel initializes its own Montgomery context. It has
+   two limb allocations and one context allocation, independently of the
+   ordinary power context. Verify 3² mod 17 on the successful path. */
+int probe_field(unsigned fail) {
+    failure = fail;
+    limb m[BASE_WORDS] = {17}, a[BASE_WORDS] = {3};
+    limb x[BASE_WORDS], squared[BASE_WORDS], out[BASE_WORDS];
+    mont_context *ctx = Hacl_GenericField32_field_init(BASE_WORDS, m);
+    if (!ctx || calls != 3) return 1;
+    Hacl_GenericField32_to_field(ctx, a, x);
+    Hacl_GenericField32_sqr(ctx, x, squared);
+    Hacl_GenericField32_from_field(ctx, squared, out);
+    Hacl_GenericField32_field_free(ctx);
+    if (out[0] != 9) return 2;
+    for (unsigned i = 1; i < BASE_WORDS; ++i) if (out[i]) return 3;
+    return 0;
+}
 
 /* Public fixture only. Keep inputs out of the range the JS probe observes.
    Call each primitive without cleanup as a positive control for stack writes. */

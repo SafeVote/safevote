@@ -882,9 +882,38 @@ elapsed times, especially the 16-ballot measurement in the first run.
 
 The public range-proof check appeared on 67.2% and 66.9% of stacks at
 ballot 24. It calls the power routine, so those percentages overlap.
-Compare joint computation of the two public powers in each commitment
-with the installed arithmetic. Preserve byte-for-byte replies and keep
-the independent receipt check in every trial.
+
+### Joint powers in the public verifier
+
+The [joint operation](../shared-core.md#public-response-products-in-the-browser)
+reduced median verification time at every measured history length. Both
+engines took about 24% less time at eight ballots. The public module grew
+by 6,035 bytes to 4,551,286 bytes.
+
+| Ballots | Chromium 158, separate → joint (ms) | WebKit 27.2, separate → joint (ms) |
+| ---: | ---: | ---: |
+| 1 | 836.8 → 747.4 | 841 → 745 |
+| 2 | 1,057.3 → 902.9 | 1,059 → 899 |
+| 4 | 1,515.9 → 1,211.2 | 1,501 → 1,208 |
+| 8 | 2,401.0 → 1,827.7 | 2,380 → 1,809 |
+
+The [paired samples](receipt-joint.json) include module hashes. On a shared
+Apple M5 Max on 11 December 2026, [the driver](../../tests/measure-pending.ts)
+ran with `--scale`, a warm-up and three timed passes, alternating which
+worker ran first. Each pair received the same signed history. Every reply
+matched across builds and the driver checked it against the expected ballot.
+Worker startup was excluded. A [fresh profile](receipt-profile-joint.json)
+at ballot 24 put 53.2% of sampled stacks in the joint operation and 20.9%
+in individual HACL* powers. The earlier 80% figure describes the previous
+two-power build.
+
+A separate [width comparison](receipt-wide.json) kept the original
+two-power calculation and rebuilt its adapter with 64-bit HACL* limbs.
+The rebuilt 32-bit control matched the original binary. In Chromium the
+64-bit variant took 3,000.5 ms versus 2,399.1 ms at eight ballots. Wider
+limbs require 128-bit products in Wasm. The comparison measures the
+whole check and does not isolate the cost of those products. Keep 32-bit
+limbs for the browser. Device measurements remain open.
 
 ### Reusing receipt evidence in the browser
 
