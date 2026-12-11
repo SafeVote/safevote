@@ -190,9 +190,20 @@ const generated = parseDefinitionLines(
     maxBuffer: 2 << 20,
   }),
 );
-assert.equal(generated.length, 67);
+assert.equal(generated.length, 70);
 const fresh = definitionFixture(generated);
 const trustedHistory = ["test", fresh.pin, fresh.election];
+// Even a cosigned, witnessed critical amendment cannot introduce an unsupported version.
+run(
+  frame({
+    ...fresh.view,
+    entries: [...fresh.view.entries.slice(0, 7), fresh.raw(67)],
+    note: fresh.raw(69),
+    changes: [[fresh.raw(68), fresh.raw(3)]],
+  }),
+  "row.unknown-critical",
+  trustedHistory,
+);
 const firstEntries = [...fresh.view.entries.slice(0, 7), fresh.raw(40)];
 const amendedEntries = [...firstEntries, fresh.raw(5), fresh.raw(7)];
 const repeatedEntries = [...amendedEntries, fresh.raw(37)];

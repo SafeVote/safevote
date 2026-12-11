@@ -653,6 +653,7 @@ format2-operator-test: poll-cli
 	node tests/test_signing.ts
 	node tests/test_enrollment.ts
 	node tests/test_external_enrollment.ts
+	node tests/test_approved_roster.ts
 	node tests/test_enrollment_files.ts
 	node tests/test_device_envelope.ts
 	node tests/test_device_unlock.ts

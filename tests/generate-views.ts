@@ -390,8 +390,9 @@ function row(
   projection: Value[],
   signer: typeof intake | (typeof intake)[],
   scope = hd,
+  version = 1n,
 ) {
-  const msg = preimage("id", [scope, kind, 1n, statement]);
+  const msg = preimage("id", [scope, kind, version, statement]);
   const sign = (k: typeof intake) => k.sign(msg, Buffer.from("sv2/" + k.kind + "/" + kind)).sig;
   const cosigner =
     kind === "close-row" && statement[0] === "voting" && quorums
@@ -413,7 +414,7 @@ function row(
         : sign(signer);
   const body = bytes([...statement, signatures]);
   const id = sha256(msg);
-  return { body, id, entry: bytes([kind, 1n, 1n, id, sha256(body), projection]) };
+  return { body, id, entry: bytes([kind, version, 1n, id, sha256(body), projection]) };
 }
 
 // Public synthetic guardian coefficients. Transport bytes are placeholders.
@@ -1102,6 +1103,7 @@ if (amendments) {
     effect: "count" | "void" | null,
     evidence: Value[],
     signers = [issuer.record, reviewer.record],
+    version = 1n,
   ) => {
     const nextDigest = sha256(next);
     return row(
@@ -1110,6 +1112,7 @@ if (amendments) {
       [number, nextDigest],
       signers,
       hk,
+      version,
     );
   };
   if (mixed) {
@@ -1512,6 +1515,7 @@ if (amendments) {
   const shrink = amend(1n, pin, zeroRoll, "count", correction);
   const restoredRoll = bytes(definition.with(3, [3n, [sha256(zeroRoll)]]));
   const restore = amend(2n, sha256(zeroRoll), restoredRoll, "count", correction);
+  const future = amend(1n, pin, v2, "count", correction, undefined, 2n);
   const sealed = sealParts([
     "--scale",
     ballotHash(primary, oldId, 1n, state2),
@@ -1563,8 +1567,10 @@ if (amendments) {
     restoredRoll,
     ...pairBytes(restore),
     note([...prefix, shrink.entry, restore.entry]), // 63–66
+    ...pairBytes(future),
+    note([...prefix, future.entry]), // 67–69
   ];
-  assert.equal(fields.length, 67);
+  assert.equal(fields.length, 70);
   await emitFields(fields);
   process.exit(0);
 }

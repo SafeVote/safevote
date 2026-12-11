@@ -72,7 +72,7 @@ export function definitionFixture(
   ) => Buffer;
 } {
   // The original checked-in election predates the optional history checks.
-  assert(fields.length === 56 || fields.length === 67);
+  assert(fields.length === 56 || fields.length === 67 || fields.length === 70);
   const raw = (index: number) => item(fields, index);
   const prefix = fields.slice(24, 31);
   const view: DefinitionView = {

@@ -1,6 +1,7 @@
 import SafeVote.BoundedInput
 import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.SigningInput
+import SafeVote.Format2.ApprovedRoster
 import SafeVote.Format2.DeviceAssignment
 import SafeVote.Format2.Recording
 import SafeVote.Format2.ObserverApproval
@@ -39,7 +40,7 @@ private def digest (hex : String) : Option ByteArray := do
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
   | setup (op : SafeVote.Format2.SetupCommand.Op)
-  | disposition | operation | retention | window | opening | countKey | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
+  | disposition | operation | retention | window | opening | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
@@ -58,6 +59,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
     | .setup _ => SetupCommand.maxBytes
+    | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
     | .countKey => CountKey.maxBytes
     | .record _ => RecordCommand.maxBytes
@@ -82,6 +84,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let evidence ← readRequest input limit
   let result := match kind with
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
+    | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
     | .deviceAssignment => DeviceAssignment.check mode definitionPin electionCode evidence
     | .countKey => CountKey.check mode definitionPin electionCode evidence
     | .record op => RecordCommand.check op mode electionCode evidence
@@ -156,6 +159,10 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1
       return ← verify input rest (if op == "assess-observer-history" then .observerRecency else .observerHistory)
+    if op == "check-approved-roster" then
+      let ["test", _, _] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      return ← verify input rest .approvedRoster
     if op == "check-device-assignment" then
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1

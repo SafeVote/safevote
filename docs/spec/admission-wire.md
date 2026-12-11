@@ -54,6 +54,23 @@ every successful read establishes those bounds and row alignment. Writing
 the result back reproduces every original byte, including the indexed
 attachments. Signature and policy checks follow parsing.
 
+## Comparing the original roll to an independent approval
+
+Run `safevote check-approved-roster test PIN CODE` with a framed SVA1 on
+standard input, followed by a four-byte registration count and one framed
+leaf and framed initial credential per approved registration, in roll order.
+Lengths and the count are unsigned big-endian words. Each section is limited
+to 16 MiB (excluding the SVA1 length word), the count to 64 and each approved
+field to 1 MiB. No bytes may follow the last pair.
+
+Obtain the expected pairs independently of the SVA1 being checked. Supply
+every registration, including those who did not vote. The command verifies
+the SVA1 under both pins and compares the complete ordered original roll
+byte for byte. It returns `{"check":"matched"}` on agreement and
+`refuse roll.mismatch` for a valid history with a different original roll.
+A match does not establish who approved the expected data, how recently
+it was obtained, or which credentials are current after replacements.
+
 ## Interpretation
 
 The verifier checks the checkpoint, ceremony, lock, complete roll, original
