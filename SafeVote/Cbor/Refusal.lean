@@ -257,4 +257,46 @@ theorem decode_refusal_iff (limits : Limits) (bs : ByteArray) (e : Refusal) :
       obtain ⟨v,next⟩ := v
       by_cases extra : next < bs.size <;> simp [extra, eq_comm] <;> grind
 
+private theorem items_not_size {read : Nat → Except Refusal (Value × Nat)}
+    (safe : ∀ i, read i ≠ .error .sizeLimit) (n pos : Nat) (acc : Array Value) :
+    items read n pos acc ≠ .error .sizeLimit := by
+  induction n generalizing pos acc with
+  | zero => simp [items]
+  | succ n ih =>
+    rw [items]
+    cases h : read pos with
+    | error e => cases e <;> simp_all
+    | ok pair => exact ih _ _
+
+private theorem item_not_size (bs : ByteArray) (stop depth pos : Nat) :
+    item bs stop .truncated depth pos ≠ .error .sizeLimit := by
+  have argSafe (x y : Nat) :
+      argument bs stop .truncated x y ≠ .error .sizeLimit := by
+    unfold argument
+    grind
+  induction depth generalizing pos with
+  | zero =>
+    intro h
+    rw [item] at h
+    repeat' split at h
+    all_goals grind
+  | succ depth ih =>
+    have inner := items_not_size ih
+    intro h
+    rw [item] at h
+    repeat' split at h
+    all_goals grind
+
+/-- The whole-item reader returns the byte-budget refusal exactly when the
+    supplied bytes exceed that budget, even for malformed or nested input. -/
+theorem decode_size_iff (limits : Limits) (bs : ByteArray) :
+    decode limits bs = .error .sizeLimit ↔ limits.size < bs.size := by
+  by_cases over : limits.size < bs.size
+  · simp [decode, over]
+  · have safe := item_not_size bs (min bs.size limits.size) limits.depth 0
+    simp only [decode, decodeFrom, Nat.zero_add, ite_eq_right over]
+    cases h : item bs (min bs.size limits.size) .truncated limits.depth 0 with
+    | error r => cases r <;> simp_all
+    | ok pair => simp [over]; split <;> simp
+
 end SafeVote.Cbor

@@ -73,7 +73,9 @@ The [test](../../tests/test_chapter_two.ts) checks that their statement
 IDs match, the signature bytes and body digests differ, and each witnessed
 root covers the supplied entries in order. The unsigned election definition
 has its own body digest. The first guardian commitment binds the definition
-hash under the selected suite.
+hash under the selected suite. For the unsigned credential, the test
+hashes the entire credential body and compares the result with the
+credential ID in the enrolled roll leaf.
 
 | Signed history | Observed `verify-tally` result |
 | --- | --- |
@@ -137,19 +139,31 @@ files needs only the native verifier and the test dependencies.
 ### Remaining component checks
 
 Three [component tests](refusal-vectors.md) have no matching full input.
-The suite case below has a fixed stopping point at the registry reader.
-The other cases need a full input or a documented exclusion for each
-applicable route.
+The decoder budget and suite descriptor cases finish at their respective
+readers for the [five profiles](wire-profile-scope.md). The open count
+comparison still needs a full input or a proof that the preceding checks
+force agreement.
 
 #### Decoder byte budget
 
-[Section 12.1](12-verification.md#121-refusal-code-registry) checks the
-row size before the decoder budget. The [public log reader](../../SafeVote/Format2/EntryCodec.lean)
-passes the same 65,535-byte limit to [both checks](../../SafeVote/Format2/LogEntry.lean).
-A larger entry returns `row.oversize`. The
-[intake reply](../../SafeVote/Format2/IntakeReply.lean) and
-[preset](../../SafeVote/Format2/PolicyPreset.lean) also check their row limits
-first. These cases exclude those routes only.
+[Section 12.1](12-verification.md#121-refusal-code-registry) gives the
+row limit priority over the decoder budget. Lean proves
+[`Cbor.decode_size_iff`](../../SafeVote/Cbor/Refusal.lean) for every
+byte string, depth and budget. The whole-item decoder returns
+`encoding.size` exactly when the input is longer than its budget.
+Even a malformed array cannot produce that code within budget.
+
+The command supplies the budget. The table records the earlier checks
+in the five profiles at `83b482e3`. This routing review is separate from
+the proof about the decoder.
+
+| Input | Where the budget is enforced |
+| --- | --- |
+| Log entries in all four election profiles | The [entry reader](../../SafeVote/Format2/LogEntry.lean) returns `row.oversize` above the same 65,535 bytes passed to the decoder. A tighter [packet frame](../../SafeVote/Format2/PacketReader.lean) can stop earlier. |
+| Election setup and rule changes | The [definition](../../SafeVote/Format2/Definition.lean), [previous drafts](../../SafeVote/Format2/DefinitionHistory.lean), [authorities](../../SafeVote/Format2/Authorities.lean) and [preset](../../SafeVote/Format2/PolicyPreset.lean) check 16 MiB first. The [roll](../../SafeVote/Format2/Roll.lean) checks each leaf and head against its own decoding limit. [Range evidence](../../SafeVote/Format2/RollRange.lean) over the head limit returns `limits.exceeded`. |
+| Signed bodies and credentials | The [ceremony](../../SafeVote/Format2/CeremonyCommit.lean), [lock](../../SafeVote/Format2/ElectionLock.lean), [amendment](../../SafeVote/Format2/DefinitionAmendment.lean), [credential](../../SafeVote/Format2/Credential.lean), [ballot](../../SafeVote/Format2/BallotHeader.lean), [intake reply](../../SafeVote/Format2/IntakeReply.lean) and [close](../../SafeVote/Format2/Close.lean) readers check the 1 MiB header limit before decoding. The [platform policy](../../SafeVote/Format2/WebAuthnPolicy.lean) maps a failed policy decode to `enrollment.policy`. |
+| Contest parts, including the P-384 preview | [Curve verification](../../SafeVote/Format2/CurveParts.lean) uses [the shared part reader](../../SafeVote/Format2/BallotPart.lean). It and the [admission](../../SafeVote/Format2/AdmittedPart.lean) and [sum](../../SafeVote/Format2/SumAggregate.lean) readers check the same 16 MiB before decoding. |
+| SVT1, SVX1 and SVU1 counts | The [sum](../../SafeVote/Format2/CountRow.lean) and [open](../../SafeVote/Format2/OpenCountRow.lean) readers check the 64 MiB count limit first. [Mix](../../SafeVote/Format2/MixRow.lean) and [opening](../../SafeVote/Format2/OpenRow.lean) readers check header size and map chunk decode failures to `encoding.shape`. The [opened ballot report](../../SafeVote/Format2/BallotsRow.lean) checks the part limit first. |
 
 The [two SVT1 controls](../../tests/wire-encoding.ts) replace only the
 public fields of entry 8 in the signed tally. At 65,535 bytes

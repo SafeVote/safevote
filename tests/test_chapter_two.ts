@@ -171,6 +171,15 @@ function fromCapture(captureBytes: Buffer): WireCase[] {
     ]),
   );
   assert.deepEqual(entry[3], Uint8Array.from(commitId));
+  // §5.3 defines the ID of an unsigned credential as its complete body digest.
+  // Read the first enrolled credential and its leaf from the same SVT1 that
+  // the positive cases verify. The leaf names this credential at its second field.
+  for (let i = 1; i < closed.readUInt32BE(8); i++) nextFrame();
+  assert(closed.readUInt32BE(12) > 0, "expected an enrolled credential");
+  const leaf = fields(nextFrame());
+  const credential = nextFrame();
+  assert.equal(fields(credential)[0], "voter-hybrid");
+  assert.deepEqual(item(leaf, 1), Uint8Array.from(sha(credential)));
   const a = { entry: next(), body: next() },
     b = { entry: next(), body: next() };
   const args = ["verify-tally", "test", pin.toString("hex"), code.toString("hex")];
