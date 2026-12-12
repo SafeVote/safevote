@@ -20,6 +20,13 @@ private def required : List Name := [
   `SafeVote.Format2.ContestProof.built_bytes_binary,
   `SafeVote.Profile.P384.decode_ok,
   `SafeVote.Format2.CurveParts.verify_bound,
+  `SafeVote.Format2.CurveJoint.check_eq_of_coordinates,
+  `SafeVote.Format2.CurveSeal.proof_exists,
+  `SafeVote.Format2.CurveSeal.proof_accepted,
+  `SafeVote.Format2.CurveSeal.limit_accepted,
+  `SafeVote.Format2.CurveSeal.sealPart_prepared,
+  `SafeVote.Format2.CurveSeal.checkSelections_of_seal,
+  `SafeVote.Format2.CurveSeal.checkSelections_columns,
   `SafeVote.Format2.DraftChoices.Mapped.parts_size,
   `SafeVote.Format2.CompleteDraft.Candidate.field_sizes,
   `SafeVote.Format2.DraftSession.StoredReview.swap_exact,
@@ -509,7 +516,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 498 && required.eraseDups == required do
+  unless required.length ≥ 505 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

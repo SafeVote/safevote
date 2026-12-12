@@ -62,3 +62,8 @@ root = "WireMain"
 [[lean_exe]]
 name = "safevote-channels"
 root = "ChannelMain"
+
+[[lean_exe]]
+name = "test-curve-review"
+srcDir = "tests"
+root = "CurveReview"

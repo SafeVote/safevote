@@ -28,9 +28,18 @@ archive:
 
 .PHONY: curve-parts-test
 curve-parts-test: node_modules/.safevote-stamp
-	"$(LAKE)" build SafeVote.Format2.CurveParts
+	"$(LAKE)" build test-curve-review
 	node tests/generate-curve-parts.ts --check
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveParts.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveSeal.lean
+	node tests/test_curve_review.ts
+	node tests/test_curve_native.ts
+	node tests/test_curve_terminal.ts
+
+.PHONY: curve-review
+curve-review: node_modules/.safevote-stamp
+	"$(LAKE)" build test-curve-review
+	node ui/curve-review/app.ts $(or $(BALLOT),demo)
 
 .PHONY: wire-vectors
 wire-vectors:

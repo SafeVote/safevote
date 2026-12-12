@@ -74,6 +74,8 @@ import SafeVote.Format2.ContestProof
 import SafeVote.Format2.SelectionBoundary
 import SafeVote.Format2.QuorumBoundary
 import SafeVote.Format2.CurveParts
+import SafeVote.Format2.CurveJoint
+import SafeVote.Format2.CurveSeal
 import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse

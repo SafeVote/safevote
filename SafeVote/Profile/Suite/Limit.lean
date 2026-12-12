@@ -124,7 +124,7 @@ def limitChallenge (S : Suite G) (context : Bytes) (key : G) (ct : Cipher G) (li
   S.defaultRangeChallenge context key ct limit (S.branchCommits key ct.a ct.b rs)
 
 /-- Reject malformed responses before recomputing any commitments. -/
-private def checkAnswers (S : Suite G) (limit : Nat) (rs : List Response)
+def checkAnswers (S : Suite G) (limit : Nat) (rs : List Response)
     (target : Unit → Nat) : Bool :=
   limit < S.q && rs.length == limit + 1 && rs.all S.validResponse &&
     (rs.map (·.c)).sum % S.q == target ()

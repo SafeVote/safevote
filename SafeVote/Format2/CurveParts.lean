@@ -32,17 +32,26 @@ def challenge (scope : Scope) : Profile.Suite.RangeChallenge Point :=
       pair (b.extract 0 suite.eltBytes) (b.extract suite.eltBytes b.size)
     suite.challenge (scope.prefix ++ encode (scope.statement ciphertext bound.toUInt64 points))
 
-private def checkPart := checkBoundPart P384.suite readColumn
-  (readProofWith P384.suite.scalarBytes P384.suite.validResponse)
-  (fun scope => P384.suite.limitOKWith (challenge scope))
+abbrev RangeCheck := Scope → Point → Cipher Point → Nat → List Response → Bool
 
-def verify (shape : ContestShape) (budget : ContestRandomness.Budget) (ballot : Digest)
-    (key : Bytes) (expected : Digest) (raw : Bytes) : Check Unit := do
+private def checkPart (check : RangeCheck) := checkBoundPart P384.suite readColumn
+  (readProofWith P384.suite.scalarBytes P384.suite.validResponse) check
+
+/-- Common P-384 byte and point checks. The caller supplies the range-proof
+    check. Public entry points fix that choice before accepting input. -/
+def verifyWith (check : RangeCheck) (shape : ContestShape) (budget : ContestRandomness.Budget)
+    (ballot : Digest) (key : Bytes) (expected : Digest) (raw : Bytes) : Check Unit := do
   checkDimensions .p384 shape budget
   let part ← BallotPart.bind shape expected raw
   let publicKey ← pointOf key
   require (publicKey != P384.suite.one) "suite.element"
-  checkPart shape ballot publicKey part
+  checkPart check shape ballot publicKey part
+
+private def baseline : RangeCheck := fun scope => P384.suite.limitOKWith (challenge scope)
+
+def verify (shape : ContestShape) (budget : ContestRandomness.Budget) (ballot : Digest)
+    (key : Bytes) (expected : Digest) (raw : Bytes) : Check Unit :=
+  verifyWith baseline shape budget ballot key expected raw
 
 /-- The accepted bytes are canonical, have the signed digest and expected
     shape, and passed the shared proof traversal under this decoded key. -/
@@ -51,8 +60,8 @@ theorem verify_bound {shape budget ballot key expected raw}
     raw.size ≤ BallotPart.maxBytes ∧ sha raw = expected.val ∧
     ∃ part publicKey, raw = Cbor.encode part ∧ BallotPart.inspect shape part = .ok () ∧
       P384.suite.encode publicKey = key ∧ P384.suite.member publicKey = true ∧
-      (publicKey != P384.suite.one) = true ∧ checkPart shape ballot publicKey part = .ok () := by
-  unfold verify at ok
+      (publicKey != P384.suite.one) = true ∧ checkPart baseline shape ballot publicKey part = .ok () := by
+  unfold verify verifyWith at ok
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨part, read, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨point, decoded, ok⟩ := Profile.Checked.bind_ok.mp ok
