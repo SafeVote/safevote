@@ -170,8 +170,9 @@ private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
 private structure WriteModes where
   openText : Bool := false
   registered : Bool := false
+  counter : Bool := false
 
-private def readWriteModes (caps : Caps) (values : List Value) : Check WriteModes := do
+private def readWriteModes (suite : Nonce.Suite) (caps : Caps) (values : List Value) : Check WriteModes := do
   let mut modes : WriteModes := {}
   for value in values do
     match value with
@@ -179,14 +180,18 @@ private def readWriteModes (caps : Caps) (values : List Value) : Check WriteMode
       require (!modes.registered) "definition.invalid"
       modes := {modes with registered := true}
     | .text "open" =>
-      require caps.openBinary "class.unsupported"
+      require (caps.openBinary || suite == .p384) "class.unsupported"
       require (!modes.openText) "definition.invalid"
       modes := {modes with openText := true}
+    | .text "counter" =>
+      require (suite == .p384) "class.unsupported"
+      require (!modes.counter) "definition.invalid"
+      modes := {modes with counter := true}
     | _ => throw "class.unsupported"
   return modes
 
 def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
-    (mode := Mode.test) : Check Policy :=
+    (mode := Mode.test) (suite := Nonce.Suite.int4096) : Check Policy :=
   match value with
   | .array [.text replace, precedence, .text accept, cureDeadline, .array methods,
       .array [.uint window, .uint fetches], .uint mismatch, .array writeModes, .array kinds, .uint minimum,
@@ -194,7 +199,7 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], ref] => do
     let preset ← readPreset mode value ref
     checkOrder mode precedence
-    let modes ← readWriteModes caps writeModes
+    let modes ← readWriteModes suite caps writeModes
     let _ ← ((Codec.option Codec.uint64).dec cureDeadline).mapError (fun _ => "class.unsupported")
     let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
@@ -370,7 +375,7 @@ def readOpenText (caps : Caps) (allowText : Bool) (options : Nat) (path : String
   | _ => throw "class.unsupported"
 
 def contest (caps : Caps) (units candidates : Ids) (value : Value)
-    (allowText := false) (allowRegistered := false) : Check Contest :=
+    (allowText := false) (allowRegistered := false) (suite := Nonce.Suite.int4096) : Check Contest :=
   match value with
   | .array [id, .text kind, title, district, .text variation, .uint votes, .uint seats,
       .uint 0, .uint 1, .array options, writeIns, .text cipher, .text tally,
@@ -392,7 +397,7 @@ def contest (caps : Caps) (units candidates : Ids) (value : Value)
     require (options.length ≤ caps.options && shape.columns ≤ caps.markLimit &&
       shape.columns ≤ caps.columns && (caps.openBinary || shape.textCiphertexts == 0) &&
       ContestRandomness.cost shape + shape.textCiphertexts ≤ caps.derivations &&
-      ContestRandomness.payloadFloor .int4096 shape + 1024 * textColumns ≤ BallotPart.maxBytes) "limits.exceeded"
+      ContestRandomness.payloadFloor suite shape + 1024 * textColumns ≤ BallotPart.maxBytes) "limits.exceeded"
     let labels ← options.mapM (optionLabel kind candidates (registeredDeclaration writeIns))
     let ids ← uniqueIds (labels.map OptionLabel.id)
     let path ← tallyPath caps tally group shuffle
@@ -400,6 +405,20 @@ def contest (caps : Caps) (units candidates : Ids) (value : Value)
       .uint seats, .uint 0, .uint 1, .text cipher, .text tally, group, shuffle,
       writeIns, .array [.text counting, .array []], .array []], path, text⟩
   | _ => throw "class.unsupported"
+
+/-- A curve definition cannot declare a text embedding. Identify a reserved
+    shuffle before classifying the registered open path as unsupported. -/
+def curveContest (caps : Caps) (units candidates : Ids) (value : Value)
+    (allowText allowRegistered : Bool) : Check Contest := do
+  if let .array fields := value then
+    if let some (Value.array [Value.array [_, Value.text mode, _]]) := fields[10]? then
+      require (!(["open","counter"].contains mode)) "definition.registry"
+      if mode == "registered" then
+        let some (Value.text "candidate") := fields[1]? | throw "definition.invalid"
+    if let some (Value.array [Value.text algorithm]) := fields[14]? then
+      require (algorithm == "tw-rows") "definition.registry"
+    if let some (Value.text "open") := fields[12]? then throw "class.unsupported"
+  contest caps units candidates value allowText allowRegistered .p384
 
 private theorem tallyPath_open {caps : Caps} {declared : String} {mix shuffle : Value} {group : Token}
     (ok : tallyPath caps declared mix shuffle = .ok (.openRows group)) :

@@ -19,9 +19,9 @@ structure Election where
   policy : Policy
   rules : Value
 
-private def summaries (mode : Mode) (start stop : UInt64) (a : Authorities.Block)
+private def summaries (suite : Nonce.Suite) (mode : Mode) (start stop : UInt64) (a : Authorities.Block)
     (p : Policy) (contests : List Contest) : Value :=
-  .array ([rule "suite" [.text SuiteSpec.int4096.id.val], rule "mode" [.text mode.label],
+  .array ([rule "suite" [.text suite.spec.id.val], rule "mode" [.text mode.label],
     rule "voting" [.uint start, .uint stop],
     rule "guardians" [.uint a.threshold, .uint a.guardians.length.toUInt64],
     rule "witnesses" [.uint a.witnessThreshold, .uint a.witnesses.length.toUInt64],
@@ -72,24 +72,27 @@ theorem version_ok {value : Value} {n : UInt64} {previous : Option Digest}
     · cases ok
   · cases ok
 
-private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
+private def parseFields (selected : Nonce.Suite) (caps : Caps) (mode : Mode) : Value → Check Election
   | .array [.text "sv2", suite, .text declared, _, metadataValue,
       .array units, .array [], .array candidates, .array contests, .array styles,
       authorities, settings, ext] => do
     let sid ← token suite
     require (SuiteSpec.registered sid).isSome "suite.unknown"
-    require (sid == SuiteSpec.int4096.id) "class.unsupported"
+    require (sid == selected.spec.id) "class.unsupported"
     require (declared == mode.label) "definition.invalid"
     require (!units.isEmpty && !contests.isEmpty && !styles.isEmpty) "definition.invalid"
     external ext
     let (start, stop, label) ← metadata metadataValue
-    let p ← policy caps stop settings (mode.label == "test" && WebAuthnPolicy.testReference ext) mode
+    let p ← policy caps stop settings (mode.label == "test" && WebAuthnPolicy.testReference ext) mode selected
     require (contests.length ≤ p.limits.contests) "limits.exceeded"
     -- Bound the full style × contest scan and the Nodup decision per style.
     require (contests.length ≤ 1024 && styles.length * contests.length ≤ 65536) "limits.exceeded"
     let (us, unitIds) ← entities 5 units
     let (_, candidateIds) ← entities 4 candidates
-    let cs ← contests.mapM (fun v => contest p.limits unitIds candidateIds v p.openWriteIns p.registeredWriteIns)
+    let readContest := match selected with
+      | .int4096 => fun v => contest p.limits unitIds candidateIds v p.openWriteIns p.registeredWriteIns
+      | .p384 => fun v => curveContest p.limits unitIds candidateIds v p.openWriteIns p.registeredWriteIns
+    let cs ← contests.mapM readContest
     let _ ← uniqueIds (cs.map fun c => c.shape.id)
     let lookup := cs.foldl (fun (m : Std.TreeMap String Contest) c =>
       m.insert c.shape.id.val c) ∅
@@ -97,33 +100,44 @@ private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
     let _ ← uniqueIds (ss.map fun s => s.ballot.id)
     require (rosterFits authorities) "limits.exceeded"
     let a ← Authorities.parse authorities
-    return ⟨label, us, cs, ss, a, p, summaries mode start stop a p cs⟩
+    return ⟨label, us, cs, ss, a, p, summaries selected mode start stop a p cs⟩
   | _ => throw "class.unsupported"
 
-def parse (caps : Caps) (mode : Mode) (value : Value) : Check Election := do
+def parse (caps : Caps) (mode : Mode) (value : Value) (suite := Nonce.Suite.int4096) : Check Election := do
   let _ ← version value
-  parseFields caps mode value
+  parseFields suite caps mode value
 
-structure Checked (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) where
+structure Checked (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) (suite := Nonce.Suite.int4096) where
   value : Value
   election : Election
   pinned : sha raw = pin.val
   bounded : raw.size ≤ Authorities.maxBytes
   canonical : raw = Cbor.encode value
-  parsed : parse caps mode value = .ok election
+  parsed : parse caps mode value suite = .ok election
 
-def read (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) :
-    Check (Checked caps mode pin raw) := do
+private def readFor (suite : Nonce.Suite) (caps : Caps) (mode : Mode) (pin : Digest) (raw : Bytes) :
+    Check (Checked caps mode pin raw suite) := do
   require (raw.size ≤ Authorities.maxBytes) "row.oversize"
   if pinned : sha raw = pin.val then
     require (withinNodes raw 262144 1 0) "limits.exceeded"
     match decoded : Cbor.decode ⟨16, Authorities.maxBytes⟩ raw with
     | .error e => throw e.code
     | .ok value =>
-      match parsed : parse caps mode value with
+      match parsed : parse caps mode value suite with
       | .error e => throw e
       | .ok election => return ⟨value, election, pinned, (Cbor.decode_ok decoded).2.2, (Cbor.decode_ok decoded).1, parsed⟩
   else throw "row.body-digest"
+
+def read := readFor .int4096
+
+/-- A definition-only result. Integer election admission requires the distinct
+    integer index of Checked. The local text allowance bounds an unused
+    policy maximum; the curve contest reader rejects every text slot. -/
+def curveDraftCaps : Caps := {profileCaps with writeInBytes := openPreviewCaps.writeInBytes}
+abbrev CurveDraft (pin : Digest) (raw : Bytes) := Checked curveDraftCaps .test pin raw .p384
+
+def readCurveDraft (pin : Digest) (raw : Bytes) : Check (CurveDraft pin raw) :=
+  readFor .p384 curveDraftCaps .test pin raw
 
 variable {caps : Caps} {mode : Mode} {pin : Digest} {raw : Bytes}
 

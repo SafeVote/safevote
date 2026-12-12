@@ -143,6 +143,7 @@ import SafeVote.Format2.ElectionLock
 import SafeVote.Format2.LockedLog
 import SafeVote.Format2.GuardianProof
 import SafeVote.Format2.Definition
+import SafeVote.Format2.CurveDefinitionFacts
 import SafeVote.Format2.DefinitionHistory
 import SafeVote.Format2.DefinitionEffects
 import SafeVote.Format2.CeremonyKeys

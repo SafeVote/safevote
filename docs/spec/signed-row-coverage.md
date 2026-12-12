@@ -59,7 +59,23 @@ Run `make test` to cover the table. For a focused replay, `make signed-ballot-te
 
 The [definition test](../../tests/DefinitionSuites.lean) accepts the integer rehearsal with its published pin. Replacing just the suite with `sv2-p384-sha512` fails at `row.body-digest` under that pin. With a new pin the reader recognizes P-384 and returns `class.unsupported`. A reserved P-521 identifier and an unknown suite both give `suite.unknown`. The [descriptor cases](../../tests/Format2Suite.lean) reject a parameter block from the other suite with `suite.params`. The [guardian-share test](../../tests/CurveCeremonyShare.lean) checks both suite directions before lock. It reconstructs each definition from the retained roster and hashes its canonical bytes into the suite-specific signing context. Replaying the other suite’s entry gives `row.id`. Even after substituting the expected ID, the other suite’s genuine signature gives `ceremony.signature`. This check authenticates a single share from its sender. Replay under two fully admitted elections remains open.
 
-The [curve draft](01-notation-suites.md#14-the-suite-registry) permits `dl` columns on the sum path. Filed candidates use ordinary columns. The [first signed registered write-in profile](04-definition-policy.md#46-validity) uses integers. The open path and [readiness proof](09-guardians.md#95-readiness-and-the-zero-report) require a hash-to-group tag. A zero report only needs the canvass quorum and a ballot-free prefix. [Ranked counting](06-ballot.md#66-ranked-contests) needs the open path. Both `counter` and `open` write-ins require a text embedding. The [ciphertext registry](06-ballot.md#63-ciphertexts) reserves `commit` and `dl-lattice` with refusal `definition.registry`. These are draft constraints. The current election reader stops at suite admission before evaluating a curve contest.
+The [curve draft](01-notation-suites.md#14-the-suite-registry) permits `dl` columns on the sum path. Filed candidates use ordinary columns. The [first signed registered write-in profile](04-definition-policy.md#46-validity) uses integers. The open path and [readiness proof](09-guardians.md#95-readiness-and-the-zero-report) require a hash-to-group tag. A zero report only needs the canvass quorum and a ballot-free prefix. [Ranked counting](06-ballot.md#66-ranked-contests) needs the open path. Both `counter` and `open` write-ins require a text embedding. The [ciphertext registry](06-ballot.md#63-ciphertexts) reserves `commit` and `dl-lattice` with refusal `definition.registry`. The ordinary election reader stops at suite admission before evaluating a curve contest.
+
+### Checking a curve definition
+
+[Definition.readCurveDraft](../../SafeVote/Format2/Definition.lean) reads the pinned canonical bytes of a test definition. Its result carries the P-384 suite in its Lean type. [Lean proves](../../SafeVote/Format2/CurveDefinitionFacts.lean) that the pinned bytes contain the registered P-384 identifier. The integer election reader requires a different suite index. Both readers share the authority, policy, style and contest checks. The [contest size calculation](../../SafeVote/Format2/DefinitionRules.lean) uses the selected suite's element and scalar widths.
+
+Run `lake env lean --run tests/CurveDefinition.lean` after `make build`. The [five independently pinned cases](../../tests/CurveDefinition.lean) cover a measure, candidate plurality, n-of-m, approval and a filed write-in. For each, the test checks the signed option order and rule summary and requires `class.unsupported` at ordinary election admission.
+
+| Changed input to the draft reader | Expected result |
+| --- | --- |
+| Old pin or trailing data with a fresh pin | `row.body-digest` or `encoding.trailing`, respectively |
+| Integer identifier or unregistered suite | `class.unsupported` or `suite.unknown`, respectively |
+| Reserved or unknown cipher, unregistered shuffle or a contest with voter-supplied text | `definition.registry` |
+| Open tally with `tw-rows`, ranked open contest or weighted marks | `class.unsupported` |
+| Missing filed candidate or missing policy permission | `definition.invalid` |
+
+These checks end at the definition. An authenticated election still needs the ceremony, lock, ballot, count and other applicable signed rows in the table above.
 
 | Entry | Unknown version | Duplicate statement ID |
 | --- | --- | --- |
