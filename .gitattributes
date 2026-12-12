@@ -5,3 +5,5 @@ third_party/helios-server/** -text linguist-vendored
 examples/sv2/exchange/*.json -text
 examples/sv2/exchange/*.html -text
 examples/sv2/exchange/*.svu binary
+
+tests/fixtures/results-export.bin binary

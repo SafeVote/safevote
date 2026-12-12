@@ -24,6 +24,30 @@ Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
 The roll cases cover a personal path and full-roll audit.
 
+### Refusal coverage
+
+Run `make wire-vectors` to replay the [component cases](refusal-vectors.md).
+Each group first establishes an accepted input. A refusal passes only when
+the Lean checker returns the expected code. The [runner](../../tests/WireMain.lean)
+also emits the registry used by the intake. The [report check](../../scripts/check-wire-vectors.py)
+compares that list with §12.1 and checks every case against the tracked report.
+After changing the cases, build `lake build test-wire-vectors`, run
+`python3 -IB scripts/check-wire-vectors.py --write` and review the diff.
+
+All 90 registered codes have a component example. A single code can cover
+several scenarios. For example, the time check uses a locked schedule before
+opening. Chapter 11 also calls for submission before the lock. The tally
+suite checks a short mixer chain. Chapter 10 also calls for a repeated mixer.
+
+The signed fixtures replay the same bytes each time. Some are captures from
+fresh keys. The [export generator](../../tests/generate-wire-export.ts)
+writes two 32-byte public pins and a checked detached results packet to
+standard output. [The retained packet](../../tests/fixtures/results-export.bin)
+lets the test change just the generation time or the canvass signature.
+The [conformance plan](#conformance-plan) still requires fixed-seed
+generation, the complete county record, faulted records and the remaining
+examples in the table.
+
 ### Witnessed platform ballot
 
 The [public fixture](../../tests/fixtures/webauthn-witnessed.txt) captured at `bfb434e9` contains 14 base64 lines. In order these are the definition pin, election code, original SVA1 history, policy, approved digest, handle, nonce, credential, enrollment assertion, signed amendment, amended history, tracker, accepted history and wrong-tracker history. Reuse these exact bytes to compare hosts. Fresh Chromium recordings use new keys and new election pins.

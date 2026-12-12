@@ -458,6 +458,33 @@ a reader of the record sees that an election follows its state's published
 rules or where it does not. A definition without `preset` states every rule
 itself.
 
+### Compare a proposed policy offline
+
+An election reviewer can check which rules a county may change before
+approving its policy. Obtain the expected preset digest independently.
+Run `safevote check-policy-preset test PRESET_SHA256 CLOSE_UNIX_SECONDS`
+with the lowercase hexadecimal digest and the proposed closing time in
+unsigned decimal seconds. Use canonical decimal digits without leading zeros.
+
+Supply two frames on standard input, first the preset body and then the
+proposed policy block. Each frame starts with a four-byte big-endian length
+and contains up to 16 MiB of canonical CBOR. The preset name is a token and
+the jurisdiction is plain text. Open field names match the spelling and
+case in [§4.5](#45-the-policy-block). The baseline carries `[]` in its last
+field and the proposal carries `[digest]` with the 32 digest bytes.
+
+The [Lean comparison](../../SafeVote/Format2/PolicyPreset.lean) checks the
+digest, validates both policies and applies the election closing time to the
+proposed retention dates. It proves that each fixed field has identical
+canonical bytes, including the order of any list. Success returns a JSON
+object with `name`, `jurisdiction` and `openFields`. A different preset body
+returns `refuse row.body-digest`. Changing an otherwise valid fixed field
+returns `refuse definition.preset`. See the [command examples](../../tests/test_policy_preset.ts).
+
+The command is for review. The preview election reader continues to
+return `class.unsupported` for an attached preset. [RULE-08](../open-work.md#rule-08)
+tracks reviewed endorsements and election-level tests.
+
 ## 4.12 Declared choices
 
 Where this specification registers alternatives that trade one property for

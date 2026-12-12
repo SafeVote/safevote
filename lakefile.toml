@@ -48,3 +48,13 @@ root = "GuardianTransport"
 [[lean_exe]]
 name = "safevote-tiled-log"
 root = "TiledLogMain"
+
+[[lean_lib]]
+name = "WireVectors"
+srcDir = "tests"
+globs = ["WireVectors.+"]
+
+[[lean_exe]]
+name = "test-wire-vectors"
+srcDir = "tests"
+root = "WireMain"

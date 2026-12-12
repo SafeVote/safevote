@@ -26,7 +26,12 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
-test: proofs native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+.PHONY: wire-vectors
+wire-vectors:
+	"$(LAKE)" build test-wire-vectors
+	python3 -IB scripts/check-wire-vectors.py
+
+test: proofs wire-vectors native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -70,6 +75,7 @@ test: proofs native archive verify verify-exchange research-test publication-tes
 	node tests/benchmark_count_scale.ts --smoke
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
+	LAKE="$(LAKE)" node tests/test_policy_preset.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
 	node tests/test_amended_tally.ts
@@ -587,6 +593,7 @@ check: format-check lint typecheck
 	python3 -IB deploy/container/test_image_contents.py
 	python3 -IB scripts/check-open-work.py
 	python3 -IB tests/test_open_work.py
+	python3 -IB tests/test_wire_vectors.py
 	python3 -IB tests/test_nist_catalog.py
 	node tests/test_poll_resources.ts
 	node tests/test_compare_poll_uploads.ts
@@ -895,6 +902,7 @@ verify-admissions: poll-cli
 verify-definition: poll-cli
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
+	LAKE="$(LAKE)" node tests/test_policy_preset.ts
 
 .PHONY: verify-exchange
 verify-exchange: poll-cli

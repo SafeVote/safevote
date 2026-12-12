@@ -1,3 +1,4 @@
+import SafeVote.Format2.PolicyPreset
 import SafeVote.Format2.FileExport
 import SafeVote.Format2.EntryCodec
 import SafeVote.BoundedInput
@@ -46,6 +47,19 @@ private def digest (hex : String) : Option ByteArray := do
   let b ← Hash.Sha256.Hex.decode? hex
   guard (b.size == 32)
   return b
+
+private def presetReport (pin : ByteArray) (closes : UInt64) (input : ByteArray) :
+    Except String String := do
+  let bound := PolicyPreset.maxBytes
+  Profile.require (input.size ≤ 8 + 2 * bound) "limits.exceeded"
+  let (body, cursor) ← PacketReader.frame bound false {input}
+  let (policy, cursor) ← PacketReader.frame bound false cursor
+  Profile.require (cursor.pos == input.size) "invalid-wire"
+  let checked ← PolicyPreset.verify Definition.profileCaps closes (← DefinitionReport.digest pin) body policy
+  return (Lean.Json.mkObj [
+    ("name", Lean.toJson checked.name.val),
+    ("jurisdiction", Lean.toJson checked.jurisdiction),
+    ("openFields", Lean.toJson (checked.openFields.map (·.val)))]).compress
 
 private inductive Evidence where
   | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
@@ -164,6 +178,18 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
         return ← verify input [mode,pin,code] (.file kind action generated)
       return ← verify input rest (.file kind action "")
     if op == "prepare-platform-replacement" then return ← verify input rest .platformGrant
+    if op == "check-policy-preset" then
+      let some (pin, closes) := (do
+        let ["test", hex, seconds] := rest | none
+        let pin ← digest hex
+        guard (Hash.Sha256.Hex.encode pin == hex && seconds.utf8ByteSize ≤ 20)
+        let closes := (← seconds.toNat?).toUInt64
+        guard (toString closes == seconds)
+        return (pin, closes))
+        | IO.println "refuse invalid-arguments"; return 1
+      match presetReport pin closes (← readRequest input (8 + 2 * PolicyPreset.maxBytes)) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "decode-log-entry" then
       unless rest.isEmpty do
         IO.println "refuse invalid-arguments"

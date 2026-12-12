@@ -20,11 +20,27 @@ structure Decision where
   allowed : Bool
   deriving Repr, DecidableEq
 
+/-- Classify the official time against an already authenticated, locked
+    window. The first admissible second is opens and the last is closes − 1. -/
+def checkTime (w : Window) (now : UInt64) : Except String Unit :=
+  if w.opens ≤ now then
+    if now < w.closes then .ok () else .error "intake.closed"
+  else .error "intake.not-open"
+
+theorem checkTime_ok {w : Window} {now : UInt64} :
+    checkTime w now = .ok () ↔ w.opens ≤ now ∧ now < w.closes := by
+  by_cases started : w.opens ≤ now <;> by_cases beforeClose : now < w.closes <;>
+    simp [checkTime, started, beforeClose]
+
+private theorem checkTime_isOk {w : Window} {now : UInt64} :
+    (checkTime w now).isOk = true ↔ w.opens ≤ now ∧ now < w.closes := by
+  rw [← checkTime_ok]
+  cases checkTime w now <;> simp [Except.isOk, Except.toBool]
+
 /-- Run both at dispatch and again when claiming a new slot. The head must
     still be current and the slot vacant at the second check. -/
 def reserve (w : Window) (high now : UInt64) (current vacant frozen : Bool) : Decision :=
-  ⟨max high now, current && vacant && !frozen &&
-    decide (w.opens ≤ now ∧ now < w.closes ∧ high ≤ now)⟩
+  ⟨max high now, current && vacant && !frozen && (checkTime w now).isOk && decide (high ≤ now)⟩
 
 /-- A first freeze needs a current clock reading at or beyond closing and
     no outstanding reservation. A historical high alone does not suffice. -/
@@ -37,7 +53,7 @@ theorem reserve_iff :
     (reserve w high now current vacant frozen).allowed = true ↔
       current = true ∧ vacant = true ∧ frozen = false ∧
       w.opens ≤ now ∧ now < w.closes ∧ high ≤ now := by
-  simp [reserve, and_assoc]
+  simp [reserve, checkTime_isOk, and_assoc]
 
 theorem freeze_iff :
     (freeze w high now pending frozen).allowed = true ↔
