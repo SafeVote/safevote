@@ -20,6 +20,7 @@ SafeVote.Cbor.Nodes
 SafeVote.Cbor.SizeBounds
 SafeVote.Cbor.Sound
 SafeVote.Cbor.Theorems
+SafeVote.Channels
 SafeVote.ElectionGuard.Parameters
 SafeVote.Format2.AccountIndex
 SafeVote.Format2.AccountScan
@@ -131,6 +132,7 @@ SafeVote.Format2.OpenCrossCheck
 SafeVote.Format2.OpenPlaintext
 SafeVote.Format2.OpenRow
 SafeVote.Format2.OpenTally
+SafeVote.Format2.OpenTallyReport
 SafeVote.Format2.OpenTallyWire
 SafeVote.Format2.OpenTotals
 SafeVote.Format2.OpenedBallots
@@ -141,6 +143,8 @@ SafeVote.Format2.PacketReader
 SafeVote.Format2.PartSource
 SafeVote.Format2.Pending
 SafeVote.Format2.PolicyPreset
+SafeVote.Format2.PresetBinding
+SafeVote.Format2.PresetReport
 SafeVote.Format2.PrintExport
 SafeVote.Format2.ProofAssembly
 SafeVote.Format2.ProposalSession

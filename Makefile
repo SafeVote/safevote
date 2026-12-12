@@ -8,6 +8,10 @@ build:
 native:
 	./scripts/build-native.sh
 
+.PHONY: verifier-inventory
+verifier-inventory: build
+	python3 -IB scripts/kit_verifier.py . | diff -u scripts/kit_verifier_modules.txt -
+
 proofs: build
 	"$(LAKE)" build SafeVote
 	"$(LAKE)" env lean --run scripts/check-format2-imports.lean
@@ -60,7 +64,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
