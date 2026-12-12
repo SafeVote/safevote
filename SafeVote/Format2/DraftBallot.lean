@@ -30,7 +30,8 @@ def allowed (s : Snapshot) (budget : ContestRandomness.Budget) : Check Unit := d
   require (s.binding.styleId == s.style.id && !s.style.contests.isEmpty) "ballot.style"
   require (s.style.contests.length ≤ headerLimit &&
     (s.style.contests.map (·.columns)).sum ≤ budget.maxColumns.toNat &&
-    (s.style.contests.map ContestRandomness.cost).sum ≤ budget.maxDerivations.toNat) "limits.exceeded"
+    (s.style.contests.map fun c => ContestRandomness.cost c + c.textCiphertexts).sum ≤
+      budget.maxDerivations.toNat) "limits.exceeded"
 
 /-- This checks encrypted parts of an unsigned draft or of a separately
     authenticated header. It never treats the signature field as evidence. -/

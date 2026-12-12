@@ -4,18 +4,42 @@ import SafeVote.Format2.ContestProof
     distinct, deliberately public seeds. Never use these draws for voting. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
+/-- One open slot with a two-byte integer chunk. Its nonce uses the slot's mark
+    column (2) and chunk (0), with the same public test seed as the mark proofs. -/
+private def withText (ctx : Nonce.Context) (shape : ContestShape) (key text : Nat)
+    (raw : ByteArray) : IO ByteArray := do
+  let some nonce := Nonce.prepare? .int4096 ctx (.text 2 0)
+    | throw (IO.userError "invalid test text nonce")
+  let r := Nonce.Scalar.val nonce
+  let cipher := ContestProof.ciphertext ⟨power g r, mul (power key r) (power g text)⟩
+  let .ok (.array [id, columns, proofs, limit, .array []]) :=
+    Cbor.decode ⟨16, BallotPart.maxBytes⟩ raw | throw (IO.userError "invalid test marks")
+  let full := Cbor.Value.array [id, columns, proofs, limit, .array [.array [cipher]]]
+  match BallotPart.inspect {shape with textCiphertexts := 1} full with
+  | .ok () => return Cbor.encode full
+  | .error reason => throw (IO.userError reason)
+
 private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List Nat)
-    (secret : Nat := 7) (limit : Nat := 1) : IO Unit := do
+    (secret : Nat := 7) (limit : Nat := 1) (text : Option Nat := none) : IO Unit := do
   let some b := Hash.Sha256.Hex.decode? hex | throw (IO.userError "invalid digest")
   if h : b.size = 32 then
     let shape : ContestShape := ⟨name, marks.length, 1, limit, false, 0⟩
     let seed : Nonce.Seed := ⟨⟨Array.replicate 32 draw⟩, by simp [ByteArray.size]⟩
     match ContestProof.sealPart shape ContestRandomness.profileBudget ⟨b,h⟩ (power g secret) seed marks with
-    | .ok raw => IO.println (Hash.Sha256.Hex.encode raw)
+    | .ok raw =>
+      let encoded ← match text with
+        | none => pure raw
+        | some value => withText ⟨seed, ⟨b,h⟩, name⟩ shape (power g secret) value raw
+      IO.println (Hash.Sha256.Hex.encode encoded)
     | .error reason => throw (IO.userError reason)
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let ["--open-write-in", west, replacement, east] := args then
+    part (.of "city") west 1 [1,0,0] (text := some 0)
+    part (.of "city") replacement 2 [0,0,1] (text := some 0x4100)
+    part (.of "city") east 3 [1,0,0] (text := some 0)
+    return
   if let ["--populated-count", n, hash] := args then
     let some count := n.toNat? | throw (IO.userError "invalid contest count")
     unless count == 1 || count == 8 do throw (IO.userError "expected 1 or 8 contests")

@@ -1,3 +1,4 @@
+import SafeVote.Profile.Checked
 import SafeVote.Format2.ProofAssembly
 import SafeVote.Cbor.SizeBounds
 import SafeVote.Profile.FixedDecode
@@ -140,6 +141,20 @@ def readColumn : Value → Check Cipher
     return ct
   | _ => .error "ballot.shape"
 
+/-- The optional text field contains an ordered array of integer ciphertexts.
+    Structural binding checks the declared count. Each chunk uses the same
+    subgroup and nonidentity-pad checks as a mark, without a range proof. -/
+def checkText : Value → Check Unit
+  | .array [] => .ok ()
+  | .array [.array chunks] => chunks.forM fun chunk => do
+    let _ ← readColumn chunk
+    pure ()
+  | _ => .error "ballot.shape"
+
+private def checkPartText : Value → Check Unit
+  | .array [_, _, _, _, text] => checkText text
+  | _ => .error "ballot.shape"
+
 private def readBranch (width : Nat) (valid : Response → Bool) : Value → Check Response
   | .array [.bytes c, .bytes v] => do
     require (c.size == width && v.size == width) "suite.element"
@@ -168,6 +183,16 @@ private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Che
   checkDimensions .int4096 shape budget
   require (key != 1 && Profile.PublicProof.publicMember key) "suite.element"
 
+/-- A text chunk adds one derived encryption nonce and two 512-byte elements.
+    The sealer and the curve profile retain their own no-text check. -/
+private def verifyPreflight (shape : ContestShape) (budget : Budget) (key : Nat) : Check Unit :=
+  if shape.textCiphertexts = 0 then preflight shape budget key
+  else do
+    require (ContestRandomness.cost shape + shape.textCiphertexts ≤ budget.maxDerivations.toNat &&
+      ContestRandomness.payloadFloor .int4096 shape + 1024 * shape.textCiphertexts ≤ BallotPart.maxBytes)
+      "limits.exceeded"
+    preflight {shape with textCiphertexts := 0} budget key
+
 /-- Both public verifiers use the dimensions authenticated by BallotPart.bind.
     Only group operations, wire widths and the suite hash differ. -/
 @[inline] def checkBoundPart {G : Type} (suite : Profile.Suite G)
@@ -175,7 +200,7 @@ private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Che
     (check : Scope → G → Cipher G → Nat → List Response → Bool)
     (shape : ContestShape) (ballot : Digest) (key : G) :
     Value → Check Unit
-  | .array [_, .array columns, .array proofs, .array limits, .array []] => do
+  | .array [_, .array columns, .array proofs, .array limits, _] => do
     let cs ← columns.mapM column
     let rs ← proofs.mapM proofsOf
     let sums ← limits.mapM proofsOf
@@ -196,8 +221,9 @@ private def checkValue := checkBoundPart int4096 readColumn readProof
     aggregate proof where required. The verifier has no private inputs. -/
 def verify (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : Nat)
     (expected : Digest) (raw : Bytes) : Check Unit := do
-  preflight shape budget key
+  verifyPreflight shape budget key
   let part ← BallotPart.bind shape expected raw
+  checkPartText part
   checkValue shape ballot key part
 
 open Profile.PublicProof
@@ -292,7 +318,7 @@ private def Cached.check (c : Cached) (scope : Scope) (key : Nat) (k : Comb.Prep
 
 private def checkPrepared (shape : ContestShape) (ballot : Digest) (key : Nat) :
     Value → Check Unit
-  | .array [_, .array columns, .array proofs, .array limits, .array []] => do
+  | .array [_, .array columns, .array proofs, .array limits, _] => do
     let cs ← columns.mapM readCached
     let rs ← proofs.mapM readProof
     let sums ← limits.mapM readProof
@@ -317,8 +343,9 @@ private theorem checkPrepared_eq : checkPrepared = checkValue := by
     the same pinned bytes and preserve every rejection, including its order. -/
 def verifyPortable (shape : ContestShape) (budget : Budget) (ballot : Digest) (key : Nat)
     (expected : Digest) (raw : Bytes) : Check Unit := do
-  preflight shape budget key
+  verifyPreflight shape budget key
   let part ← BallotPart.bind shape expected raw
+  checkPartText part
   checkPrepared shape ballot key part
 
 theorem verifyPortable_eq : verifyPortable = verify := by
@@ -343,15 +370,24 @@ theorem verify_bound {shape : ContestShape} {budget : Budget} {ballot : Digest}
     ∃ part, raw = Cbor.encode part ∧ BallotPart.inspect shape part = .ok () ∧
       checkValue shape ballot key part = .ok () := by
   unfold verify at ok
-  cases pre : preflight shape budget key with
-  | error => simp [pre, Bind.bind, Except.bind] at ok
-  | ok done =>
-    cases done
-    cases read : BallotPart.bind shape expected raw with
-    | error => simp [pre, read, Bind.bind, Except.bind] at ok
-    | ok part =>
-      obtain ⟨sz, hash, bytes, inspected⟩ := BallotPart.bind_ok read
-      exact ⟨sz, hash, part, bytes, inspected, by simpa [pre, read, Bind.bind, Except.bind] using ok⟩
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨part, bound, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, _, marks⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨sz, hash, bytes, inspected⟩ := BallotPart.bind_ok bound
+  exact ⟨sz, hash, part, bytes, inspected, marks⟩
+
+theorem verify_text {shape budget ballot key expected raw name columns proofs limit text}
+    (ok : verify shape budget ballot key expected raw = .ok ())
+    (bound : BallotPart.bind shape expected raw = .ok
+      (.array [name, .array columns, .array proofs, limit, text])) :
+    checkText text = .ok () := by
+  unfold verify at ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_, read, ok⟩ := Profile.Checked.bind_ok.mp ok
+  cases Except.ok.inj (read.symm.trans bound)
+  obtain ⟨u, checked, _⟩ := Profile.Checked.bind_ok.mp ok
+  cases u
+  exact checked
 
 /-- Each prepared draw carries the bound needed for a fixed-width encoding. -/
 private def markScalar {bound : Nat} (d : ContestRandomness.Draw .int4096 bound) : Scalar256 :=
@@ -758,7 +794,12 @@ theorem verify_sealed {shape : ContestShape} {budget : Budget} {ballot : Digest}
   unfold sealPart at sealed
   obtain ⟨u, pre, _⟩ := step_ok sealed
   cases u
+  have noText : shape.textCiphertexts = 0 := by
+    obtain ⟨_, dimensions, _⟩ := step_ok pre
+    obtain ⟨_, none, _⟩ := step_ok dimensions
+    exact beq_iff_eq.mp (Profile.Checked.require_ok.mp none)
   unfold verify
+  simp only [verifyPreflight, noText, ite_true]
   cases bound : BallotPart.bind shape expected raw with
   | error => simp [pre, Bind.bind, Except.bind]
   | ok part =>

@@ -68,18 +68,15 @@ structure Opened.Honest (o : Opened v p u) : Prop where
   shares : ∀ {k r b}, ∀ e : OpenPlaintext.RowAt code v.canvass.body.root v.admitted.result.keys
     o.mixed.final.output (layout p) o.mixed.tables k r b, e.Truthful
 
-/-- Each counted row of the prepared matrix contributes once to the
-    signed plaintext. Repeated rows retain their multiplicity. -/
+/-- In a marks-only unit, each encrypted row contributes once to the signed
+    plaintext. Repeated rows retain their multiplicity. -/
 theorem Opened.contributions (o : Opened v p u) (honest : o.Honest)
+    (plain : ∀ c ∈ layout p, c.text = none)
     {marks : List (List Nat)}
     (initial : EncryptedRows v.admitted.result.keys.joint p.initial marks) :
     marks.Perm o.values := by
   have chain := ShuffleStages.of_links o.mixed.shuffled.links o.mixed.last honest.stages
   obtain ⟨last,perm,enc⟩ := stages_preserve v.admitted.result.keys.member chain initial
-  have plain : ∀ c ∈ layout p, c.text = none := by
-    intro c hc
-    obtain ⟨_,_,rfl⟩ := List.mem_map.mp hc
-    rfl
   have aligned := OpenAlignment.checkBodies_aligned o.checked
   have eq : o.values = last := by
     apply sameRows (fun b => (OpenPlaintext.rowMarks b).map UInt64.toNat) _ aligned enc

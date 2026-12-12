@@ -30,4 +30,4 @@ The same equations apply to unranked marks on the sum and open paths. Candidate 
 
 The ordinary [signed definition reader](../../tests/test_rule_registry.ts) still returns `class.unsupported` for P-384. [RULE-02](../open-work.md#rule-02) covers signed admission and a complete count. The [paired recount](../measurements/curve-recount.md) starts with admitted ciphertexts.
 
-[WIRE-02](../open-work.md#wire-02) still needs an integer example that derives write-in slots and ciphertexts from authenticated counted parts. The verifier must accept the expected marks and text in their assigned contest, unit and positions and refuse an omitted or displaced contribution. Current tests cover [part layout](../../tests/Parts.lean), [final-row opening](../../tests/WriteInOpening.lean) and [opened plaintext](../../tests/OpenPlaintext.lean) separately.
+The separate [WIRE-02](../open-work.md#wire-02) layout test uses the integer suite. Its [signed election](../../tests/test_open_tally.ts) verifies the name from a counted ballot and refuses an omitted text column, displaced text and a different signed name.

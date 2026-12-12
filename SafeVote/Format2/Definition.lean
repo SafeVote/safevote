@@ -89,7 +89,7 @@ private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
     require (contests.length ≤ 1024 && styles.length * contests.length ≤ 65536) "limits.exceeded"
     let (us, unitIds) ← entities 5 units
     let (_, candidateIds) ← entities 4 candidates
-    let cs ← contests.mapM (contest p.limits unitIds candidateIds)
+    let cs ← contests.mapM (fun v => contest p.limits unitIds candidateIds v p.openWriteIns)
     let _ ← uniqueIds (cs.map fun c => c.shape.id)
     let lookup := cs.foldl (fun (m : Std.TreeMap String Contest) c =>
       m.insert c.shape.id.val c) ∅

@@ -117,6 +117,44 @@ private def openBinaryTests : IO Unit := do
   if (Definition.read preview .test (ContestProof.digest invalid) invalid).isOk then
     throw (IO.userError "accepted an empty group token")
 
+/-- Signed text limits, tally path and the option permutation describe different
+    parts of the same contest. The display lists named options only. -/
+private def openWriteInTests : IO Unit := do
+  let .array raceA := race "a" | throw (IO.userError "invalid fixture contest")
+  let descriptor (slots bytes : UInt64) := Value.array [.array [.uint slots,.text "open",.uint bytes]]
+  let modes := Value.array [.text "open"]
+  let packet (text policy : Value) (path := "open") (display := style) :=
+    let mixing := path == "open"
+    let a := (((raceA.set 10 text).set 12 (.text path)).set 13
+      (.array (if mixing then [.text "city-mix"] else []))).set 14
+      (.array (if mixing then [.text "tw-rows"] else []))
+    let limits := Value.array [.uint 4, .uint 8, .uint 12, .uint 500, .uint 3]
+    Cbor.encode (.array (((fields.set 8 (.array [.array a,race "b" 3])).set 9
+      (.array [display])).set 11 (.array ((settings.set 7 policy).set 11 limits))))
+  let read (raw : Bytes) (caps := Definition.openPreviewCaps) :=
+    Definition.read caps .test (ContestProof.digest raw) raw
+  let raw := packet (descriptor 2 3) modes
+  let .ok d := read raw | throw (IO.userError "valid open write-in definition refused")
+  let a :: _ := d.election.contests | throw (IO.userError "lost open contest")
+  let some layout := a.writeIns | throw (IO.userError "lost write-in layout")
+  let [s] := d.election.styles | throw (IO.userError "lost ballot style")
+  unless layout.options == 2 && layout.slots == 2 && layout.maxBytes == 3 && layout.width == 2 &&
+      a.shape.columns == 4 && a.shape.textCiphertexts == 4 &&
+      a.canonical.map Subtype.val == ["yes","no"] &&
+      (s.display.getD "a" []).map Subtype.val == ["no","yes"] do
+    throw (IO.userError "write-in slots changed the named option permutation or ciphertext layout")
+  failWith (read raw Definition.profileCaps) "class.unsupported"
+  failWith (read (packet (descriptor 2 3) modes "sum")) "definition.invalid"
+  failWith (read (packet (descriptor 2 3) (.array []))) "definition.invalid"
+  failWith (read (packet (descriptor 0 3) modes)) "definition.invalid"
+  failWith (read (packet (descriptor 2 0) modes)) "definition.invalid"
+  failWith (read (packet (descriptor 2 4) modes)) "definition.invalid"
+  failWith (read (packet (.array [.array [.uint 2,.text "open"]]) modes)) "class.unsupported"
+  let withSlot := Value.array [.text "standard",.array [.text "ward"],.array [],.array [.text "en"],
+    .array [.array [.text "b",.array [.text "yes",.text "no"]],
+      .array [.text "a",.array [.text "no",.text "yes",.text "write-in"]]],.array []]
+  failWith (read (packet (descriptor 2 3) modes "open" withSlot)) "definition.invalid"
+
 private def historyTests : IO Unit := do
   let link := fun (n : UInt64) (previous : Bytes) =>
     Value.array [.uint n, .array [.bytes (sha previous)]]
@@ -231,6 +269,7 @@ private def fullStyle : IO Unit := do
 def run : IO Unit := do
   fullStyle
   openBinaryTests
+  openWriteInTests
   historyTests
   let raw := Cbor.encode (.array fields)
   let pin := ContestProof.digest raw

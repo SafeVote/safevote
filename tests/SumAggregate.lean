@@ -40,9 +40,23 @@ def main : IO Unit := do
   refused (SumAggregate.aggregate city []) "tally.group"
   refused (SumAggregate.aggregate {city with id := .of "park"} [west]) "ballot.part"
   refused (SumAggregate.aggregate {city with columns := 1} [west]) "ballot.column-count"
-  refused (SumAggregate.aggregate {city with textCiphertexts := 1} [west]) "class.unsupported"
+  let withSlot := {city with textCiphertexts := 1}
+  refused (SumAggregate.aggregate withSlot [west]) "ballot.shape"
   let .ok (.array [name, .array [a,b], proofs, limit, text]) :=
     Cbor.decode ⟨16, BallotPart.maxBytes⟩ east | throw (IO.userError "fixture shape")
+  let withText := fun cell => Cbor.encode (.array [name, .array [a,b], proofs, limit, .array [.array [cell]]])
+  -- The same mark ciphertexts contribute exactly the same product, independently
+  -- of which valid ciphertext occupies the text slot. Both coordinates are checked.
+  let expected ← IO.ofExcept (SumAggregate.aggregate city [east])
+  for cell in [a, b, ContestProof.pair (point g) (point 1)] do
+    let actual ← IO.ofExcept (SumAggregate.aggregate withSlot [withText cell])
+    unless actual.map Cipher.bytes == expected.map Cipher.bytes do
+      throw (IO.userError "text changed the mark column products")
+  refused (SumAggregate.aggregate withSlot [withText (ContestProof.pair (point 1) (point g))])
+    "ballot.shape"
+  for invalid in [point (p - 1), zeros 511] do
+    for cell in [ContestProof.pair invalid (point g), ContestProof.pair (point g) invalid] do
+      refused (SumAggregate.aggregate withSlot [withText cell]) "suite.element"
   let changed := fun columns => Cbor.encode (.array [name, .array columns, proofs, limit, text])
   for columns in [[a], [a,b,a]] do
     refused (SumAggregate.aggregate city [west,changed columns]) "ballot.column-count"

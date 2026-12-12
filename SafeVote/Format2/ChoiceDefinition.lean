@@ -43,8 +43,8 @@ theorem uniqueIds_nodup {ids : List Token} {seen : Ids}
   obtain ⟨_, loop, _⟩ := Profile.Checked.bind_ok.mp ok
   exact (loop_unique loop).1
 
-structure IntegerShape (limit : Nat) (s : ContestShape) : Prop where
-  text : s.textCiphertexts = 0
+structure IntegerShape (limit : Nat) (s : ContestShape) (allowText := false) : Prop where
+  text : if allowText then True else s.textCiphertexts = 0
   columns : 0 < s.columns
   binary : s.bound = 1
   positive : 0 < s.votesAllowed
@@ -52,14 +52,14 @@ structure IntegerShape (limit : Nat) (s : ContestShape) : Prop where
   unranked : s.ranked = false
   width : s.columns ≤ limit
 
-theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest}
-    (ok : contest caps units candidates v = .ok c) :
-    c.canonical.Nodup ∧ IntegerShape caps.options c.shape := by
+theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText : Bool}
+    (ok : contest caps units candidates v allowText = .ok c) :
+    c.canonical.Nodup ∧ IntegerShape caps.markLimit c.shape caps.openBinary := by
   unfold contest at ok
   split at ok
   · iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, dimensions, ok⟩ := Profile.Checked.bind_ok.mp ok
-    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, limits, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨_, unique, ok⟩ := Profile.Checked.bind_ok.mp ok
@@ -69,15 +69,54 @@ theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Co
     simp only [Bool.and_eq_true, decide_eq_true_eq] at dims
     have cap := Profile.Checked.require_ok.mp limits
     simp only [Bool.and_eq_true, decide_eq_true_eq] at cap
-    refine ⟨uniqueIds_nodup unique, rfl, List.length_pos_iff.mpr (by simpa using dims.1.2),
-      rfl, ?_, UInt64.toNat_lt _, rfl, cap.1.1.1⟩
-    exact UInt64.le_iff_toNat_le.mp dims.2
+    refine ⟨uniqueIds_nodup unique, ?_, ?_, rfl, UInt64.le_iff_toNat_le.mp dims.2,
+      UInt64.toNat_lt _, rfl, cap.1.1.1.1.2⟩
+    · split <;> rename_i h
+      · trivial
+      · simpa [h] using cap.1.1.2
+    · exact Nat.lt_of_lt_of_le (List.length_pos_iff.mpr (by simpa using dims.1.2)) (Nat.le_add_right ..)
   · cases ok
 
-theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest}
-    (ok : contest caps units candidates v = .ok c) :
+theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText : Bool}
+    (ok : contest caps units candidates v allowText = .ok c) :
     c.canonical.Nodup ∧ c.shape.bound = 1 :=
   ⟨(contest_shape ok).1, (contest_shape ok).2.binary⟩
+
+/-- The dimensions consumed by the open-row verifier are the exact integers in the
+    signed contest descriptor. The accepted policy enabled those text slots. -/
+theorem contest_writeIn_fields {caps : Caps} {units candidates : Ids} {v : Value}
+    {allowText : Bool} {c : Contest} {l : WriteInChunks.Layout}
+    (ok : contest caps units candidates v allowText = .ok c) (has : c.writeIns = some l) :
+    caps.openBinary = true ∧ allowText = true ∧ l.options = c.labels.length ∧
+    0 < l.slots ∧ 0 < l.maxBytes ∧ l.maxBytes ≤ caps.writeInBytes ∧
+    c.shape.columns = l.options + l.slots ∧ c.shape.textCiphertexts = l.slots * l.width ∧
+    ∃ fields, v = .array fields ∧ fields[12]? = some (.text "open") ∧
+      fields[10]? = some (.array [.array [.uint l.slots.toUInt64, .text "open", .uint l.maxBytes.toUInt64]]) := by
+  unfold contest at ok
+  split at ok
+  · iterate 8 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨text, read, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨labels, named, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
+    change text = some l at has
+    subst text
+    unfold readOpenText at read
+    split at read
+    · cases read
+    · obtain ⟨_, enabled, read⟩ := Profile.Checked.bind_ok.mp read
+      obtain ⟨_, bounds, read⟩ := Profile.Checked.bind_ok.mp read
+      cases Option.some.inj (Profile.Checked.pure_ok.mp read).symm
+      have spec := Profile.Checked.require_ok.mp bounds
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at spec
+      obtain ⟨⟨⟨⟨allowed, path⟩, slots⟩, size⟩, cap⟩ := spec
+      have length := (ContestProof.traversal named).1
+      exact ⟨Profile.Checked.require_ok.mp enabled, allowed, length.symm,
+        UInt64.lt_iff_toNat_lt.mp slots, UInt64.lt_iff_toNat_lt.mp size, cap, rfl, rfl,
+        _, rfl, by simp [path], by simp⟩
+    · cases read
+  · cases ok
 
 private theorem style_forall {P : ContestShape → Prop} {caps : Caps} {units : Ids} {cs : List Contest}
     {lookup : Std.TreeMap String Contest} {v : Value} {s : Style}
@@ -114,11 +153,12 @@ private theorem parsed_member {α β : Type} {xs : List α} {ys : List β} {f : 
 
 private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p : Policy}
     {allowPlatform : Bool} {mode : Mode}
-    (ok : policy caps stop value allowPlatform mode = .ok p) : p.limits.options ≤ caps.options := by
+    (ok : policy caps stop value allowPlatform mode = .ok p) : p.limits.openBinary = caps.openBinary ∧
+      p.limits.markLimit ≤ caps.markLimit := by
   unfold policy at ok
   split at ok
   · dsimp only at ok
-    iterate 4 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 5 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     all_goals
       split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
@@ -128,14 +168,17 @@ private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p 
       cases Profile.Checked.pure_ok.mp ok
       have bounds := Profile.Checked.require_ok.mp limits
       simp only [Bool.and_eq_true, decide_eq_true_eq] at bounds
-      exact bounds.1.1.1.2
+      refine ⟨rfl, ?_⟩
+      cases e : caps.openBinary <;> simp only [Caps.markLimit, e, Bool.false_eq_true, ↓reduceIte]
+      · exact bounds.1.1.1.2
+      · exact bounds.1.1.2
   · cases ok
 
 /-- Every ballot-style shape is an actual member of the declaration,
     including its id and dimensions, regardless of the display order. -/
 theorem parse_shape_sources {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (ok : parse caps mode value = .ok e) :
-    (∀ c ∈ e.contests, c.canonical.Nodup ∧ IntegerShape caps.options c.shape) ∧
+    (∀ c ∈ e.contests, c.canonical.Nodup ∧ IntegerShape caps.markLimit c.shape caps.openBinary) ∧
       ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, ∃ c ∈ e.contests, c.shape = shape := by
   unfold parse at ok
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
@@ -152,11 +195,13 @@ theorem parse_shape_sources {caps : Caps} {mode : Mode} {value : Value} {e : Ele
     obtain ⟨ss, styles, ok⟩ := Profile.Checked.bind_ok.mp ok
     iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     cases Profile.Checked.pure_ok.mp ok
-    have valid : ∀ c ∈ cs, c.canonical.Nodup ∧ IntegerShape caps.options c.shape := by
+    have valid : ∀ c ∈ cs, c.canonical.Nodup ∧ IntegerShape caps.markLimit c.shape caps.openBinary := by
       intro c hc
       obtain ⟨_, found⟩ := parsed_member contests hc
       obtain ⟨names, dims⟩ := contest_shape found
-      exact ⟨names, { dims with width := Nat.le_trans dims.width (policy_options settings) }⟩
+      obtain ⟨same, larger⟩ := policy_options settings
+      exact ⟨names, ⟨same ▸ dims.text, dims.columns, dims.binary, dims.positive, dims.votesFit,
+        dims.unranked, Nat.le_trans dims.width larger⟩⟩
     refine ⟨valid, ?_⟩
     intro s hs
     obtain ⟨_, found⟩ := parsed_member styles hs
@@ -167,7 +212,7 @@ theorem parse_shape_sources {caps : Caps} {mode : Mode} {value : Value} {e : Ele
 theorem parse_shapes {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (ok : parse caps mode value = .ok e) :
     (∀ c ∈ e.contests, c.canonical.Nodup) ∧
-      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape caps.options shape := by
+      ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, IntegerShape caps.markLimit shape caps.openBinary := by
   obtain ⟨valid, sources⟩ := parse_shape_sources ok
   refine ⟨fun c hc => (valid c hc).1, ?_⟩
   intro s hs shape present
@@ -179,6 +224,12 @@ theorem parse_marks {caps : Caps} {mode : Mode} {value : Value} {e : Election}
     (∀ c ∈ e.contests, c.canonical.Nodup) ∧
       ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, shape.bound = 1 :=
   ⟨(parse_shapes ok).1, fun s hs shape h => ((parse_shapes ok).2 s hs shape h).binary⟩
+
+/-- Every ballot style accepted by the ordinary reader still has no text ciphertexts. -/
+theorem parse_ordinary_no_text {mode : Mode} {value : Value} {e : Election}
+    (ok : parse profileCaps mode value = .ok e) :
+    ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, shape.textCiphertexts = 0 :=
+  fun s hs shape h => ((parse_shapes ok).2 s hs shape h).text
 
 theorem parse_width {mode : Mode} {value : Value} {e : Election}
     (ok : parse profileCaps mode value = .ok e) :

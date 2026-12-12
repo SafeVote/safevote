@@ -46,7 +46,7 @@ abbrev Evidence (v : Lifecycle.Checked d code base) :=
   OpenTotals.UnitEvidence d.election.authorities code v.canvass.body.root v.admitted.result.keys
 
 def layout (p : MixInput.Prepared) : List OpenPlaintext.Contest :=
-  p.shapes.map fun shape => ⟨shape.columns, shape.bound, none⟩
+  p.contests.map fun c => ⟨c.shape.columns, c.shape.bound, c.writeIns⟩
 
 /-- A verified unit and its plaintext opening always refer to the same last
     stage. Preserve that dependency when gathering evidence for the count. -/

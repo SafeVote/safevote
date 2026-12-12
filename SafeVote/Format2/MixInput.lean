@@ -1,4 +1,5 @@
 import SafeVote.Format2.OpenRow
+import SafeVote.Format2.WriteInChunks
 import SafeVote.Format2.MixUnits
 import SafeVote.Format2.SumInput
 import SafeVote.Format2.ShuffleTranscript
@@ -7,7 +8,7 @@ import SafeVote.Format2.ShuffleTranscript
 
 Selection is shared with the homomorphic tally. A mix needs the same signed
 parts in log order, with each ballot contributing a whole row. The preview
-supports binary marks. Text slots need their own admitted ballot path. -/
+checks binary marks followed by any encrypted write-in chunks. -/
 namespace SafeVote.Format2.MixInput
 open Profile Cbor
 
@@ -27,9 +28,11 @@ theorem ordered_counted (v : Lifecycle.Checked d code base) :
   simpa [ordered] using h
 
 structure Selection (v : Lifecycle.Checked d code base) where
-  shape : ContestShape
+  contest : Definition.Contest
   parts : List SumInput.Contribution
-  collected : SumInput.collect v shape.id = .ok parts
+  collected : SumInput.collect v contest.shape.id = .ok parts
+
+def Selection.shape (s : Selection v) : ContestShape := s.contest.shape
 
 variable {v : Lifecycle.Checked d code base}
 
@@ -47,12 +50,78 @@ private theorem admitted (s : Selection v) {c : SumInput.Contribution} (inside :
 
 private def select (v : Lifecycle.Checked d code base) (c : Definition.Contest) :
     Check (Selection v) := do
-  require (c.shape.textCiphertexts == 0 && !c.shape.ranked && c.shape.bound == 1)
+  require (!c.shape.ranked && c.shape.bound == 1)
     "class.unsupported"
   let ⟨parts,ok⟩ ← OpenRow.witness (SumInput.collect v c.shape.id)
-  return ⟨c.shape, parts, ok⟩
+  return ⟨c, parts, ok⟩
 
 abbrev Row := List (Bytes × Bytes)
+
+def partDigest (raw : Bytes) : Digest := ⟨sha raw, Log.sha_size raw⟩
+
+/-- The digest passed to the chunk binder is the digest in the signed
+    contest slot of this counted ballot, under its actual tracker. -/
+theorem Selection.signed_digest (s : Selection v) {c : SumInput.Contribution}
+    (inside : c ∈ s.parts) :
+    ∃ (h : BallotHeader) (slot : Nat), sha (BallotHeader.signingInput 1 code h) = c.ballot.tracker ∧
+      h.parts.val[slot]? = some (s.shape.id, partDigest c.part) := by
+  obtain ⟨_, _, h, _, _, slot, _, digest, _, _, _, _, tracker, _, _, _, _, ref, hash, _⟩ :=
+    (s.signed inside).2
+  have same : digest = partDigest c.part := Subtype.ext hash.symm
+  exact ⟨h,slot,tracker,same ▸ ref⟩
+
+/-- Reuse the integer mark-column parser for its width, subgroup and
+    nonidentity-alpha checks. Text ciphertexts have no selection proof. -/
+def validText (chunk : WriteInChunks.Chunk) : Bool :=
+  (ContestProof.readColumn (.array [.bytes chunk.alpha, .bytes chunk.beta])).isOk
+
+def text (c : Definition.Contest) (raw : Bytes) : Check (List WriteInChunks.Chunk) := do
+  match c.writeIns with
+  | none =>
+    require (c.shape.textCiphertexts == 0) "ballot.shape"
+    return []
+  | some l => WriteInChunks.bind c.shape l (partDigest raw) raw
+
+private theorem chunks_valid {chunks : List WriteInChunks.Chunk}
+    (ok : ContestProof.checkText (.array [.array (chunks.map WriteInChunks.Chunk.value)]) = .ok ()) :
+    ∀ c ∈ chunks, validText c = true := by
+  induction chunks with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [ContestProof.checkText, List.map_cons] at ok
+    obtain ⟨u,first,more⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_,read,_⟩ := Profile.Checked.bind_ok.mp first
+    intro c inside
+    rcases List.mem_cons.mp inside with rfl | member
+    · change (ContestProof.readColumn c.value).isOk = true
+      rw [read]; rfl
+    · exact ih more c member
+
+/-- The signed admission already checked every field element. Projecting
+    its original text bytes into the mix requires no new exponentiations. -/
+theorem text_some {c : Definition.Contest} {raw l chunks}
+    (source : SumAggregate.Admitted raw)
+    (layout : c.writeIns = some l) (ok : text c raw = .ok chunks) :
+    WriteInChunks.bind c.shape l (partDigest raw) raw = .ok chunks ∧
+    chunks.map WriteInChunks.Chunk.owner = (List.range (l.slots * l.width)).map l.owner ∧
+    ∀ chunk ∈ chunks, validText chunk = true := by
+  have bound : WriteInChunks.bind c.shape l (partDigest raw) raw = .ok chunks := by
+    simpa [text,layout] using ok
+  refine ⟨bound,WriteInChunks.bind_owners bound, chunks_valid ?_⟩
+  obtain ⟨a,b,cc,dd,parsed,_⟩ := WriteInChunks.bind_values bound
+  obtain ⟨shape,budget,ballot,key,expected,verified⟩ := source
+  obtain ⟨size,hash,part,rawEq,inspect,_⟩ := ContestProof.verify_bound verified
+  obtain ⟨cols,proofs,limit,oldText,rfl,_,_⟩ := BallotPart.inspect_ok inspect
+  have boundAdmission := BallotPart.bind_encode inspect (rawEq ▸ size) expected
+  rw [← rawEq] at boundAdmission
+  simp only [hash, ↓reduceIte] at boundAdmission
+  have proof := ContestProof.verify_text verified boundAdmission
+  have actual := (BallotPart.bind_ok parsed).2.2.1
+  have cap : BallotPart.maxBytes < 2^64 := by decide
+  have same := Cbor.encode_injective (rawEq ▸ Nat.lt_of_le_of_lt size cap) (rawEq.symm.trans actual)
+  simp only [Value.array.injEq, List.cons.injEq, and_true] at same
+  rw [← same.2.2.2.2]
+  exact proof
 
 def columns (s : Selection v) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballot) :
     Check Row := do
@@ -60,20 +129,24 @@ def columns (s : Selection v) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballo
   | none =>
     require (merged && !b.contests.contains s.shape.id &&
       !SumInput.participates v s.shape.id b.ref) "tally.input"
-    return List.replicate s.shape.columns (point 1, point 1)
+    return List.replicate (s.shape.columns + s.shape.textCiphertexts) (point 1, point 1)
   | some c =>
     require (b.contests.contains s.shape.id) "tally.input"
     let cells ← SumAggregate.reread s.shape c.part (admitted s (List.mem_of_find?_eq_some found))
-    return cells.map fun cell => (point cell.a, point cell.b)
+    let chunks ← text s.contest c.part
+    return cells.map (fun cell => (point cell.a, point cell.b)) ++
+      chunks.map (fun chunk => (chunk.alpha,chunk.beta))
 
 /-- Every unpadded run of ciphertexts is exactly the decoded signed part for
     this ballot. The ballot belongs to the same selection as the sum tally. -/
 theorem columns_signed {s : Selection v} {b : MixUnits.Ballot Canvass.Ballot}
     {out : Row} {merged : Bool} (present : b.contests.contains s.shape.id = true)
     (ok : columns s merged b = .ok out) :
-    ∃ c cells, c.ballot = b.ref ∧ b.ref ∈ v.counted ∧ SumInput.SignedAt v s.shape.id c ∧
+    ∃ c cells chunks, c.ballot = b.ref ∧ b.ref ∈ v.counted ∧ SumInput.SignedAt v s.shape.id c ∧
       SumAggregate.read s.shape c.part = .ok cells ∧
-      out = cells.map (fun cell => (point cell.a, point cell.b)) := by
+      text s.contest c.part = .ok chunks ∧
+      out = cells.map (fun cell => (point cell.a, point cell.b)) ++
+        chunks.map (fun chunk => (chunk.alpha,chunk.beta)) := by
   unfold columns at ok
   split at ok
   · obtain ⟨_, yes, _⟩ := Profile.Checked.bind_ok.mp ok
@@ -85,15 +158,18 @@ theorem columns_signed {s : Selection v} {b : MixUnits.Ballot Canvass.Ballot}
     have eq : c.ballot = b.ref := beq_iff_eq.mp matched
     obtain ⟨mem,signed⟩ := s.signed (List.mem_of_find?_eq_some found)
     obtain ⟨_,_,ok⟩ := Profile.Checked.bind_ok.mp ok
-    obtain ⟨cells,read,result⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨cells,read,rest⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨chunks,bound,result⟩ := Profile.Checked.bind_ok.mp rest
     rw [SumAggregate.reread_eq] at read
-    exact ⟨c,cells,eq,eq ▸ mem,signed,read,(Profile.Checked.pure_ok.mp result).symm⟩
+    exact ⟨c,cells,chunks,eq,eq ▸ mem,signed,read,bound,(Profile.Checked.pure_ok.mp result).symm⟩
 
 structure Prepared where
   id : Digest
-  shapes : List ContestShape
+  contests : List Definition.Contest
   trackers : List Digest
   initial : ShuffleTranscript.Rows
+
+def Prepared.shapes (p : Prepared) := p.contests.map Definition.Contest.shape
 
 def tracker (b : MixUnits.Ballot Canvass.Ballot) : Check Digest :=
   if size : b.ref.tracker.size = 32 then .ok ⟨b.ref.tracker, size⟩ else .error "tally.input"
@@ -110,11 +186,11 @@ def row (chosen : List (Selection v)) (merged : Bool) (b : MixUnits.Ballot Canva
 def prepare (selections : List (Selection v)) (unit : MixUnits.Unit Canvass.Ballot) :
     Check Prepared := do
   let chosen ← unit.contests.mapM (lookup selections)
-  let width := (chosen.map fun s => s.shape.columns).sum
+  let width := (chosen.map fun s => s.shape.columns + s.shape.textCiphertexts).sum
   require (unit.ballots.length ≤ 64 && unit.ballots.length * width ≤ 256) "limits.exceeded"
   let trackers ← unit.ballots.mapM tracker
   let initial ← unit.ballots.mapM (row chosen unit.merged)
-  return ⟨unit.id, chosen.map Selection.shape, trackers, initial⟩
+  return ⟨unit.id, chosen.map Selection.contest, trackers, initial⟩
 
 def openContests (d : Definition.Checked caps mode pin raw) : List Definition.Contest :=
   d.election.contests.filter (fun c => c.mixGroup?.isSome)

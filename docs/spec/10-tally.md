@@ -163,7 +163,7 @@ The [integer-suite text-slot check](../../SafeVote/Format2/OpenRow.lean) replays
 
 The [witnessed reader](../../SafeVote/Format2/WitnessedMix.lean) starts from an authenticated close of canvass. For one contiguous unit immediately after that close, it checks a new signed checkpoint over the original log, the mix entries in order and the guardian opening entries. The two lists of attachments together must fit 64 MiB. The reader takes the keys and canvass root from the closed audit and the selected ciphertexts from the last signed stage. The [combined test](../../tests/WitnessedMix.lean) changes guardian order with and without a new checkpoint, and checks that a newly witnessed reversal of the mix order still fails.
 
-The signed text fixture appends a synthetic unit to a closed sum election. The [complete plaintext tests](../../tests/OpenPlaintext.lean) compare each reported mark and text slot with its opening and reject a mismatched factor in the last row. The combined preview admits binary marks only.
+The signed text fixture appends a synthetic unit to a closed sum election. The [complete plaintext tests](../../tests/OpenPlaintext.lean) compare each reported mark and text slot with its opening and reject a mismatched factor in the last row. The [combined reader](#combined-integer-preview) derives both binary marks and open-mode write-ins from the signed ballots.
 
 **Opened ballots.** A canvass key signs one row for each chunk of the last
 stage:
@@ -262,6 +262,12 @@ The sum-path row also gives the open-path contest its subtotals by unit and
 category, which opened ballots cannot give: they carry no unit.
 
 ### Combined integer preview
+
+Run `safevote verify-open-tally test PIN CODE < election.svu` with the definition digest and election code from independent sources. The command verifies the [SVU1 record](file-exports.md#svu1-transport) and reports the counted ballot count and the open contests. Each result includes its ID, column totals and the vote count for each opened name. It omits ballot-level identifiers and original positions.
+
+The [signed write-in example](../../tests/test_open_tally.ts) counts two ballots after one replacement. The city contest has two ordinary options and one write-in slot. Its totals are `[1, 0, 1]` with one vote for A. Each signed part supplies three mark ciphertexts followed by the text chunk, including a padded chunk for the unused slot. Changing the signed shuffle to omit the text column fails with `tally.input`. Swapping the two text cells before making a fresh shuffle proof fails with `proof.shuffle`. A new signed count naming B fails with `tally.totals`.
+
+Run `node tests/test_open_tally.ts` after `make build` to generate fresh records and check all four outcomes. The [definition tests](../../tests/Authorities.lean) also cover two slots and a three-byte limit, which require four text chunks. The public CVR and print commands refuse elections with encrypted write-in slots, including when turnout is zero.
 
 Call [`OpenTally.checkClosed`](../../SafeVote/Format2/OpenTally.lean) with an independently pinned definition digest and election code, the closed SVT1 bytes and a typed suffix. [`TallyWire.readClosed`](../../SafeVote/Format2/TallyWire.lean) verifies the empty tally suffix and repeated closing note before replaying the unamended test election. The final suffix supplies signed entries, bodies, chunks and a witness note. The caller supplies no selection, layout, tracker list, unit ID or plaintext verdict. The closed packet alone cannot carry the later named chunks.
 

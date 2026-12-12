@@ -945,6 +945,7 @@ verify-exchange: poll-cli
 	node tests/test_witnessed_results_export.ts
 	node tests/test_record_exports.ts
 	node tests/test_open_exports.ts
+	node tests/test_open_tally.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli

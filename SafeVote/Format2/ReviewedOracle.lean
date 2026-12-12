@@ -104,8 +104,8 @@ def GuardianInput (code root : Digest) (contest : Token) (gi j : Nat)
     ballot binding and column, including the response array in that part. -/
 def SelectionInput (key : Nat) (ballot : Digest) (contest : Token) (raw : Bytes) (j : Nat)
     (ct : Cipher) (x : Bytes) : Prop :=
-  ∃ columns proofs limits col proof rs,
-    raw = encode (.array [.text contest.val, .array columns, .array proofs, .array limits, .array []]) ∧
+  ∃ columns proofs limits text col proof rs,
+    raw = encode (.array [.text contest.val, .array columns, .array proofs, .array limits, text]) ∧
     columns[j]? = some col ∧ ContestProof.readColumn col = .ok ct ∧
     proofs[j]? = some proof ∧ ContestProof.readProof proof = .ok rs ∧
     x = (ContestProof.Scope.mk ballot contest (.selection j.toUInt64)).input ct 1
@@ -133,14 +133,14 @@ theorem guardian_wire_hit {code root : Digest} {contest : Token} {gi j : Nat}
 theorem selection_wire_hit {key j : Nat} {b : Digest} {c : Token} {raw : Bytes} {ct : Cipher}
     (forced : ContestProof.ForcedSelection key b c raw j ct) :
     ∃ x, SelectionInput key b c raw j ct x ∧ WireHit key x := by
-  obtain ⟨cols, proofs, limits, col, proof, rs, rawEq, colAt, read, proofAt, parsed, _, len, _, _, _, forced⟩ := forced
+  obtain ⟨cols, proofs, limits, text, col, proof, rs, rawEq, colAt, read, proofAt, parsed, _, len, _, _, _, forced⟩ := forced
   let s : ContestProof.Scope := ⟨b,c,.selection j.toUInt64⟩
   let u := int4096.branchCommits key ct.a ct.b rs
   have size := encoded_selection_size b c j.toUInt64 ct u
     ((int4096.branchCommits_length ..).trans len) (int4096_laws.branchCommits_size key ct.a ct.b rs)
   have w := WireTarget.selection (key := key) b c j.toUInt64 ct u (ContestProof.member_column read) size
   have eq : num (sha (s.input ct 1 u)) % q = int4096.forcedLimit key ct u := forced
-  exact ⟨_, ⟨cols, proofs, limits, col, proof, rs, rawEq, colAt, read, proofAt, parsed, rfl⟩,
+  exact ⟨_, ⟨cols, proofs, limits, text, col, proof, rs, rawEq, colAt, read, proofAt, parsed, rfl⟩,
     eq.trans (wireTarget_eq w (eq ▸ Nat.mod_lt _ q_pos)).symm⟩
 
 /-- Openings of the other ballots witness the exact reported integer sum

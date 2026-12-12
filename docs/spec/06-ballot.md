@@ -239,10 +239,14 @@ makes only its own slot undecodable. The caller must authenticate the opened
 words separately. The wire carries no claimed owner inside the ciphertext.
 
 The [independent vectors](../../tests/Parts.lean) exercise this structural
-boundary. The running admission profile still requires zero write-in text
-ciphertexts. A future counter or open tally must authenticate positions in its final
-shuffled row. Publishing an input ballot-part digest beside opened names
-would link the input to that row and defeat the shuffle.
+boundary. The [open integer reader](10-tally.md#combined-integer-preview) derives each
+slot from a signed, counted part. It checks both elements of every text
+ciphertext and requires a nonidentity first element. The style budget includes
+one draw per text chunk. Only the marks enter the encrypted column sums.
+The shuffled opening authenticates the absolute position of each chunk.
+Publishing an input part digest beside an opened name would link the input
+to that row. The ordinary voter and sum profile still require zero text
+ciphertexts.
 
 [WriteInOpening](../../SafeVote/Format2/WriteInOpening.lean) reconstructs one
 integer-suite slot from a supplied final shuffled row. Its caller supplies the

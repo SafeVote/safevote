@@ -43,11 +43,9 @@ theorem read_mark {shape actual : ContestShape} {part : Bytes}
   split at bound
   · cases bound
   cases bound
-  unfold SumAggregate.read at read
-  iterate 3 obtain ⟨_, _, read⟩ := Profile.Checked.bind_ok.mp read
-  rw [decoded] at read
-  obtain ⟨u, _, mapped⟩ := Profile.Checked.bind_ok.mp read
-  cases u
+  obtain ⟨_, _, _, _, _, same, _, mapped⟩ := SumAggregate.read_inspected read decoded
+  simp only [Value.array.injEq, List.cons.injEq, and_true] at same
+  obtain ⟨_, rfl, rfl, rfl, rfl⟩ := same
   obtain ⟨ct, atCt, parsed⟩ := read_at (ys := row) mapped marked
   have group := int4096_laws.lifted_inGroup hk nonce bit
   have point_ok {x : Nat} (h : member x = true) : num (fixed 512 x) = x :=

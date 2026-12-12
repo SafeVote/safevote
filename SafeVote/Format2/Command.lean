@@ -30,6 +30,7 @@ import SafeVote.Format2.AdmissionPrefix
 import SafeVote.Format2.OpeningReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyReport
+import SafeVote.Format2.OpenTallyReport
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.CountStream
@@ -70,7 +71,7 @@ private def presetReport (pin : ByteArray) (closes : UInt64) (input : ByteArray)
     ("openFields", Lean.toJson (checked.openFields.map (·.val)))]).compress
 
 private inductive Evidence where
-  | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
+  | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
@@ -96,6 +97,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .openTally => OpenTallyWire.maxBytes
     | .platformGrant => WebAuthnGrant.maxBytes
     | .affidavit => Affidavit.maxBytes
     | .file k op _ => FileExport.limit k op
@@ -172,6 +174,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .retention => Retention.check mode definitionPin electionCode evidence
     | .operation => Disposition.operation mode definitionPin electionCode evidence
     | .disposition => Disposition.check mode definitionPin electionCode evidence
+    | .openTally => OpenTallyReport.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
     | .agreement => TallyReport.agreement mode definitionPin electionCode evidence
   match result with
@@ -387,6 +390,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-retention" :: rest := args then return ← verify input rest .retention
   if let "verify-operation" :: rest := args then return ← verify input rest .operation
   if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
+  if let "verify-open-tally" :: rest := args then return ← verify input rest .openTally
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
   IO.println "refuse invalid-arguments"
   return 1

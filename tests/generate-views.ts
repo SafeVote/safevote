@@ -18,6 +18,7 @@
 // --open-empty closes the same contest without a cast and signs both zero-turnout count rows.
 // --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
 // --open-export uses one ballot style for both voters and signs supplied export digests.
+// --open-unit-write-in good|omitted|displaced signs a shuffle over counted marks and text.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -248,11 +249,17 @@ const districts =
   twoContest ||
   (options.length === 1 && options[0] === "--districts");
 const tally = options.length === 1 && options[0] === "--tally";
+const writeInCase = options[0] === "--open-unit-write-in" ? item(options, 1) : undefined;
+if (writeInCase !== undefined)
+  assert(options.length === 2 && ["good", "omitted", "displaced"].includes(writeInCase));
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
 const openExport = options.length === 1 && options[0] === "--open-export";
 const openUnit =
-  openExport || substitutedUnit || (options.length === 1 && options[0] === "--open-unit");
+  writeInCase !== undefined ||
+  openExport ||
+  substitutedUnit ||
+  (options.length === 1 && options[0] === "--open-unit");
 const openPlaintext = options.length === 1 && options[0] === "--open-plaintext";
 const witnessedShuffle =
   openUnit ||
@@ -409,6 +416,12 @@ if (openUnit || openEmpty)
   definition[8] = [
     arrayAt(definition, 8, 0).with(12, "open").with(13, ["city-mix"]).with(14, ["tw-rows"]),
   ];
+if (writeInCase) {
+  const contest = arrayAt(definition, 8, 0);
+  definition[8] = [contest.with(10, [[1n, "open", 2n]])];
+  const policy = arrayAt(definition, 11);
+  definition[11] = policy.with(7, ["open"]).with(11, arrayAt(policy, 11).with(2, 3n).with(4, 2n));
+}
 const scanRollSize = 32;
 if (multi || scanPolicy) {
   const styles = item(definition, 9);
@@ -1010,7 +1023,10 @@ const parts = deviceInclusion
                   ballotHash(account, account.id, revision),
                 ),
               ]
-            : [...(districts ? ["--districts"] : []), ...hashes],
+            : [
+                ...(writeInCase ? ["--open-write-in"] : districts ? ["--districts"] : []),
+                ...hashes,
+              ],
         );
 if (blankColumn) {
   const decodedPart = decode(limits, item(parts, 0));
@@ -1123,14 +1139,22 @@ function columns(part: Uint8Array, marks: bigint[], contestId = "city") {
   });
 }
 
-function products(westPart: Uint8Array, eastPart: Uint8Array) {
-  const westVote = columns(westPart, [0n, 1n]);
-  const eastVote = columns(eastPart, [1n, 0n]);
+function products(
+  westPart: Uint8Array,
+  eastPart: Uint8Array,
+  westMarks = [0n, 1n],
+  eastMarks = [1n, 0n],
+) {
+  const westVote = columns(westPart, westMarks);
+  const eastVote = columns(eastPart, eastMarks);
   return westVote.flatMap((w, i) => {
     const e = item(eastVote, i);
     const alpha = (w.alpha * e.alpha) % P;
     const beta = (w.beta * e.beta) % P;
-    assert.equal(beta, (alpha ** jointSecret * G) % P); // one mark per column
+    assert.equal(
+      beta,
+      (alpha ** jointSecret * pow(G, item(westMarks, i) + item(eastMarks, i))) % P,
+    );
     return [residue(alpha), residue(beta)];
   });
 }
@@ -3480,17 +3504,32 @@ if (extra) {
       const unit = openUnit
         ? digest("mix-unit", hk, "city-mix", ["city"], 0n)
         : Buffer.alloc(32, 3);
-      const fromPart = (part: Uint8Array, marks: bigint[]) =>
-        columns(part, marks).map(({ alpha, beta }): readonly [bigint, bigint] => [alpha, beta]);
+      const fromPart = (part: Uint8Array, marks: bigint[], textPart: Uint8Array) => {
+        const cells = columns(part, marks).map(({ alpha, beta }): readonly [bigint, bigint] => [
+          alpha,
+          beta,
+        ]);
+        if (writeInCase && writeInCase !== "omitted") {
+          const text = decode(limits, textPart);
+          assert(text.ok);
+          const [a, b] = arrayAt(text.value, 4, 0, 0);
+          assert(a instanceof Uint8Array && b instanceof Uint8Array);
+          cells.push([fromBigEndian(a), fromBigEndian(b)]);
+        }
+        return cells;
+      };
       // East cast at row index 9. West's replacement cast at 10 supersedes row index 7.
-      const westMarks = substitutedUnit ? [1n, 0n] : [0n, 1n];
+      const eastMarks = writeInCase ? [1n, 0n, 0n] : [1n, 0n];
+      const westMarks = writeInCase ? [0n, 0n, 1n] : substitutedUnit ? [1n, 0n] : [0n, 1n];
+      const eastPart = item(parts, 2);
+      const westPart = item(parts, substitutedUnit ? 0 : 1);
       const selected = openUnit
         ? {
             unit,
             trackers: [third.id, second.id],
             rows: [
-              fromPart(item(parts, 2), [1n, 0n]),
-              fromPart(item(parts, substitutedUnit ? 0 : 1), westMarks),
+              fromPart(eastPart, eastMarks, writeInCase === "displaced" ? westPart : eastPart),
+              fromPart(westPart, westMarks, writeInCase === "displaced" ? eastPart : westPart),
             ],
           }
         : undefined;
@@ -3518,16 +3557,26 @@ if (extra) {
         const { encodeRows } = await import("./shuffle-transcript-vector.ts");
         const output = encodeRows(chain.finalRows);
         const reports = chain.finalRows.map((cells, i): Value[] => {
-          const marks = openUnit ? (i === 0 ? [1n, 0n] : westMarks) : [1n];
-          const textName = item(["B", "C", "A"], i);
-          const expected = openUnit ? marks : [...marks, BigInt(textName.charCodeAt(0)) * 256n];
+          const marks = openUnit ? (i === 0 ? eastMarks : westMarks) : [1n];
+          const textName = writeInCase
+            ? i === (writeInCase === "displaced" ? 0 : 1) && writeInCase !== "omitted"
+              ? "A"
+              : ""
+            : openUnit
+              ? ""
+              : item(["B", "C", "A"], i);
+          const hasText = writeInCase ? writeInCase !== "omitted" : !openUnit;
+          const expected = hasText
+            ? [...marks, BigInt(textName ? textName.charCodeAt(0) : 0) * 256n]
+            : marks;
+          assert.equal(cells.length, expected.length);
           cells.forEach(([a, b], j) =>
             assert.equal(b, (pow(a, jointSecret) * pow(G, item(expected, j))) % P),
           );
           return [
             digest("audit-id", hk, unit, item(output, i)),
             [marks],
-            openUnit ? [] : [[0n, 0n, [textName]]],
+            textName === "" ? [] : [[0n, 0n, [textName]]],
           ];
         });
         const ballotsReport = (chunk: bigint, reported: Value[]) =>
@@ -3555,8 +3604,12 @@ if (extra) {
             [
               [["ward", "voter"]],
               2n,
-              [1n, 1n],
-              sharesFor(products(item(parts, 1), item(parts, 2)), canvassRoot, 100n),
+              writeInCase ? [1n, 0n, 1n] : [1n, 1n],
+              sharesFor(
+                products(item(parts, 1), eastPart, writeInCase ? westMarks : [0n, 1n], eastMarks),
+                canvassRoot,
+                100n,
+              ),
             ],
           ];
           const sum = row(
@@ -3569,14 +3622,33 @@ if (extra) {
           const prints = fingerprints([...closedStream, ...reportsStream]);
           // The reports follow the mixed ciphertexts. The homomorphic sum above
           // always uses the actual counted set, including West's replacement.
-          const openedTotals = [1n + item(westMarks, 0), item(westMarks, 1)];
+          const openedTotals = eastMarks.map((n, i) => n + item(westMarks, i));
+          const names: Value[] = writeInCase ? [["A", 1n]] : [];
           const good = countReport(openedTotals, [], [], prints),
             bad = countReport([2n, 1n], [], [], prints);
           const withSum = [...closedEntries, sum.entry, ...reportedSuffix];
           const crossPrints = fingerprints([...closedStream, ...pairBytes(sum), ...reportsStream]);
-          const cross = countReport(openedTotals, [], [], crossPrints),
+          const cross = countReport(openedTotals, names, [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
           const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
+          if (writeInCase) {
+            const { openTallyPacket } = await import("./open-export-fixture.ts");
+            const packet = (count: Signed) =>
+              openTallyPacket(
+                closedPacket,
+                note([...withSum, count.entry]),
+                stages,
+                openings,
+                [b0, b1],
+                sum,
+                count,
+              );
+            const packets = [packet(cross)];
+            if (writeInCase === "good")
+              packets.push(packet(countReport(openedTotals, [["B", 1n]], [], crossPrints)));
+            await emitFields([pin, hk, ...packets]);
+            process.exit(0);
+          }
           if (openExport) {
             const { signOpenExports, openTallyPacket } = await import("./open-export-fixture.ts");
             const entries = [...withSum, cross.entry];

@@ -90,6 +90,66 @@ theorem bind_owners {shape l digest raw chunks} (ok : bind shape l digest raw = 
         · cases ok
     · cases ok
 
+/-- The exact chunk encoding, retaining the order of both ciphertext elements. -/
+def Chunk.value (c : Chunk) : Value := .array [.bytes c.alpha, .bytes c.beta]
+
+private def cellValue (p : ByteArray × ByteArray) : Value := .array [.bytes p.1,.bytes p.2]
+
+private theorem components_value {v : Value} {p : ByteArray × ByteArray}
+    (read : components v = .ok p) : cellValue p = v := by
+  unfold components at read
+  split at read <;> cases read
+  rfl
+
+private theorem components_values {xs : List Value} {pairs}
+    (read : xs.mapM components = .ok pairs) : pairs.map cellValue = xs := by
+  induction xs generalizing pairs with
+  | nil => cases read; rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons] at read
+    cases h : components x with
+    | error e => simp [h, Bind.bind, Except.bind] at read
+    | ok p =>
+      cases t : xs.mapM components with
+      | error e => simp [h,t,Bind.bind,Except.bind] at read
+      | ok ps =>
+        simp only [h,t,Bind.bind,Except.bind, Pure.pure, Except.pure, Except.ok.injEq] at read
+        cases read
+        simp [components_value h,ih t]
+
+private theorem assign_values (l : Layout) (digest : Digest) (pairs : List (ByteArray × ByteArray)) :
+    (assign l digest pairs).map Chunk.value = pairs.map cellValue := by
+  change (pairs.zipIdx.map _).map _ = _
+  rw [List.map_map, ←List.zipIdx_map_fst 0 pairs, List.map_map]
+  simp [Function.comp_def, Chunk.value, cellValue]
+
+/-- Every chunk retains the supplied digest. Encoding its two coordinates in
+    source order reproduces the full text field of the bound ballot part. -/
+theorem bind_values {shape l digest raw chunks} (ok : bind shape l digest raw = .ok chunks) :
+    ∃ a b c d, BallotPart.bind shape digest raw =
+      .ok (.array [a,b,c,d,.array [.array (chunks.map Chunk.value)]]) ∧
+      ∀ chunk ∈ chunks, chunk.part = digest := by
+  unfold bind at ok
+  cases h : BallotPart.bind shape digest raw with
+  | error e => simp [h,Bind.bind,Except.bind] at ok
+  | ok value =>
+    simp only [h,Bind.bind,Except.bind] at ok
+    split at ok
+    · rename_i a b c d xs
+      cases parsed : xs.mapM components with
+      | error e => simp [parsed] at ok
+      | ok pairs =>
+        simp only [parsed] at ok
+        split at ok
+        · cases ok
+          refine ⟨a,b,c,d,?_,?_⟩
+          · rw [assign_values, components_values parsed]
+          · intro chunk inside
+            obtain ⟨_,_,rfl⟩ := List.mem_map.mp inside
+            rfl
+        · cases ok
+    · cases ok
+
 theorem bind_unique {shape l digest raw chunks} (ok : bind shape l digest raw = .ok chunks) :
     (chunks.map Chunk.owner).Nodup := by
   rw [bind_owners ok]

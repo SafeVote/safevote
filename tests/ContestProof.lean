@@ -260,6 +260,22 @@ private def checkVerifier
   refused (check city ⟨3,32⟩ hb key (digest raw) raw) "limits.exceeded"
   refused (sealPart city caps hb key seed [1,1,2]) "invalid-preparation"
   refused (sealPart {city with textCiphertexts := 1} caps hb key seed [0,1,2]) "class.unsupported"
+  -- Text has no range proof. Check it under the same part digest, with a
+  -- separate nonce charge per chunk. Keep the existing mark proofs intact.
+  let withText := {city with textCiphertexts := 2}
+  let mixed := fun (chunks : List Value) =>
+    Cbor.encode (.array [name, .array cols, .array proofs, .array [lim], .array [.array chunks]])
+  let chunk := pair (point g) (point key)
+  let packet := mixed [chunk, chunk]
+  unwrap (check withText ⟨3,35⟩ hb key (digest packet) packet)
+  refused (check withText ⟨3,34⟩ hb key (digest packet) packet) "limits.exceeded"
+  refused (check withText ⟨3,35⟩ hb key (digest raw) packet) "ballot.part"
+  for (chunks, reason) in [([chunk], "ballot.shape"), ([chunk,chunk,chunk], "ballot.shape"),
+      ([chunk,pair (point 1) (point key)], "ballot.shape"),
+      ([chunk,pair (point g) (point (p-1))], "suite.element"),
+      ([chunk,pair (zeros 511) (point key)], "suite.element")] do
+    let invalid := mixed chunks
+    refused (check withText ⟨3,35⟩ hb key (digest invalid) invalid) reason
   -- Recompute each digest to reach the proof checks rather than a hash mismatch.
   let altered := fun (columns selections : List Value) (limits : List Value) (reason : String) => do
     let b := Cbor.encode (.array [name, .array columns, .array selections, .array limits, text])
@@ -300,7 +316,7 @@ private def checkReread (raw : Bytes) : IO Unit := do
     let full ← unwrap (SumAggregate.aggregate city [raw, raw])
     let reused ← unwrap (SumAggregate.aggregateAdmitted city [raw, raw] all)
     expect (full == reused) "aggregate"
-    refused (SumAggregate.reread {city with textCiphertexts := 1} raw admitted) "class.unsupported"
+    refused (SumAggregate.reread {city with textCiphertexts := 1} raw admitted) "ballot.shape"
     refused (SumAggregate.reread {city with columns := 4} raw admitted) "ballot.column-count"
 
 def main : IO Unit := do

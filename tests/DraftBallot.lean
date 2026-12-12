@@ -75,6 +75,13 @@ def main : IO Unit := do
   for cap in [ContestRandomness.Budget.mk 4 50, ⟨5, 49⟩] do
     refused (prepare ballot cap seed marks) "limits.exceeded"
     refused (checkParts ballot cap h parts) "limits.exceeded"
+  -- Each contest fits by itself. The two extra text cells make the whole
+  -- style cost 52 draws, checked before the first encrypted part is inspected.
+  let textStyle : BallotStyle := ⟨west.id,
+    [{city with textCiphertexts := 1}, {park with textCiphertexts := 1}], by decide⟩
+  let withText := {ballot with style := textStyle}
+  unwrap (allowed withText ⟨5, 52⟩)
+  refused (checkParts withText ⟨5, 51⟩ h parts) "limits.exceeded"
   for bad in [marks.take 1, marks ++ marks] do
     refused (prepare ballot budget seed bad) "ballot.style"
   refused (prepare ballot budget seed [[0,1,2],[1,1]]) "invalid-preparation"

@@ -13,9 +13,9 @@ namespace ContestProof
     statement. The commitments are recomputed from its decoded responses. -/
 def ForcedAggregate (key : Nat) (ballot : Digest) (contest : Token)
     (raw : Bytes) (row : List Cipher) (limit : Nat) : Prop :=
-  ∃ cols proofs branches rs,
+  ∃ cols proofs branches text rs,
     raw = encode (.array [.text contest.val, .array cols, .array proofs,
-      .array [.array branches], .array []]) ∧
+      .array [.array branches], text]) ∧
     cols.mapM readColumn = .ok row ∧ readProof (.array branches) = .ok rs ∧
     limit < 2^64 ∧ rs.length = limit + 1 ∧ (∀ r ∈ rs, r.valid = true) ∧
     ¬ int4096.EncryptsUpTo key (int4096.product row) limit ∧
@@ -43,53 +43,46 @@ theorem cap_or_forced {s current : ContestShape} {budget : ContestRandomness.Bud
   obtain ⟨cols, proofs, limit, text, rfl, _, _⟩ := BallotPart.inspect_ok old
   have decoded := Cbor.decode_encode (limits := ⟨16, BallotPart.maxBytes⟩) (by decide)
     (BallotPart.inspect_bounds old).1 (by rwa [← bytes])
-  unfold SumAggregate.read at read
-  iterate 3 obtain ⟨_, _, read⟩ := Checked.bind_ok.mp read
-  rw [bytes, decoded] at read
-  obtain ⟨_, new, mapped⟩ := Checked.bind_ok.mp read
+  rw [← bytes] at decoded
+  obtain ⟨new, _, _, _, _, same, _, mapped⟩ := SumAggregate.read_inspected read decoded
+  simp only [Value.array.injEq, List.cons.injEq, and_true] at same
+  obtain ⟨_, rfl, rfl, rfl, rfl⟩ := same
   cases limit with
   | array limits =>
-    cases text with
-    | array tail =>
-      cases tail with
-      | nil =>
-        obtain noProof | ⟨branches, rfl, widthNew⟩ := BallotPart.inspect_limit new
-        · simp [unranked, binary, fits] at noProof
-        have widthOld := BallotPart.inspect_limit old
-        simp only [List.cons_ne_nil, false_and, false_or, List.cons.injEq, Value.array.injEq,
-          and_true, exists_eq_left'] at widthOld
-        have equal : s.votesAllowed = current.votesAllowed := by omega
-        have mapped : cols.mapM readColumn = .ok row := mapped
-        obtain ⟨cs, original, checked⟩ := Checked.bind_ok.mp checked
-        cases Except.ok.inj (mapped.symm.trans original)
-        obtain ⟨_, _, checked⟩ := Checked.bind_ok.mp checked
-        obtain ⟨sums, parsed, checked⟩ := Checked.bind_ok.mp checked
-        have atProof := (traversal parsed).2 (i := 0) (by rfl)
-        obtain ⟨rs, atRs, readRs⟩ := atProof
-        obtain ⟨_, _, loop⟩ := Checked.bind_ok.mp checked
-        obtain ⟨u, loop, _⟩ := Checked.bind_ok.mp loop
-        cases u
-        let scope : Scope := ⟨ballot, s.id, .limit⟩
-        have passed : int4096.limitOKWith scope.challenge key (int4096.product row) s.votesAllowed rs = true :=
-          loop_checked (why := "proof.limit") (xs := sums)
-            (fun proof => PublicLimit.check scope.challenge key (int4096.product row) s.votesAllowed proof)
-            loop rs (List.mem_of_getElem? atRs)
-        rw [equal] at passed
-        by_cases good : int4096.EncryptsUpTo key (int4096.product row) current.votesAllowed
-        · have small : row.length < q := len ▸ Nat.lt_trans width (by rw [q_value]; decide)
-          exact .inl (int4096_laws.limit_selections hk small bits good)
-        · have grp : int4096.InGroup (int4096.product row) := int4096_laws.product_inGroup fun ct mem => by
-            obtain ⟨j, atCt⟩ := List.mem_iff_getElem?.mp mem
-            have hj := (List.getElem?_eq_some_iff.mp atCt).choose
-            rw [(traversal mapped).1] at hj
-            obtain ⟨_, atVal, readVal⟩ := (traversal mapped).2 (List.getElem?_eq_getElem hj)
-            cases Option.some.inj (atCt.symm.trans atVal)
-            exact member_column readVal
-          obtain ⟨_, length, valid, sum⟩ := Suite.limitOKWith_iff.mp passed
-          exact .inr ⟨cols, proofs, branches, rs, bytes, mapped, readRs, limitFits, length, valid, good,
-            sum, Scope.forced hk grp passed good⟩
-      | cons => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from checked)
-    | _ => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from checked)
+    obtain noProof | ⟨branches, rfl, widthNew⟩ := BallotPart.inspect_limit new
+    · simp [unranked, binary, fits] at noProof
+    have widthOld := BallotPart.inspect_limit old
+    simp only [List.cons_ne_nil, false_and, false_or, List.cons.injEq, Value.array.injEq,
+      and_true, exists_eq_left'] at widthOld
+    have equal : s.votesAllowed = current.votesAllowed := by omega
+    obtain ⟨cs, original, checked⟩ := Checked.bind_ok.mp checked
+    cases Except.ok.inj (mapped.symm.trans original)
+    obtain ⟨_, _, checked⟩ := Checked.bind_ok.mp checked
+    obtain ⟨sums, parsed, checked⟩ := Checked.bind_ok.mp checked
+    have atProof := (traversal parsed).2 (i := 0) (by rfl)
+    obtain ⟨rs, atRs, readRs⟩ := atProof
+    obtain ⟨_, _, loop⟩ := Checked.bind_ok.mp checked
+    obtain ⟨u, loop, _⟩ := Checked.bind_ok.mp loop
+    cases u
+    let scope : Scope := ⟨ballot, s.id, .limit⟩
+    have passed : int4096.limitOKWith scope.challenge key (int4096.product row) s.votesAllowed rs = true :=
+      loop_checked (why := "proof.limit") (xs := sums)
+        (fun proof => PublicLimit.check scope.challenge key (int4096.product row) s.votesAllowed proof)
+        loop rs (List.mem_of_getElem? atRs)
+    rw [equal] at passed
+    by_cases good : int4096.EncryptsUpTo key (int4096.product row) current.votesAllowed
+    · have small : row.length < q := len ▸ Nat.lt_trans width (by rw [q_value]; decide)
+      exact .inl (int4096_laws.limit_selections hk small bits good)
+    · have grp : int4096.InGroup (int4096.product row) := int4096_laws.product_inGroup fun ct mem => by
+        obtain ⟨j, atCt⟩ := List.mem_iff_getElem?.mp mem
+        have hj := (List.getElem?_eq_some_iff.mp atCt).choose
+        rw [(traversal mapped).1] at hj
+        obtain ⟨_, atVal, readVal⟩ := (traversal mapped).2 (List.getElem?_eq_getElem hj)
+        cases Option.some.inj (atCt.symm.trans atVal)
+        exact member_column readVal
+      obtain ⟨_, length, valid, sum⟩ := Suite.limitOKWith_iff.mp passed
+      exact .inr ⟨cols, proofs, branches, text, rs, bytes, mapped, readRs, limitFits, length, valid, good,
+        sum, Scope.forced hk grp passed good⟩
   | _ => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from checked)
 
 end ContestProof

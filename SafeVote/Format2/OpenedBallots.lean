@@ -61,7 +61,10 @@ private def unitBallots {a code root keys} (e : Definition.Election) :
     Only open contests have records. Units and their ballots retain signed
     report order. Option columns use the definition's canonical order. -/
 def project {pin code x} (v : OpenTally.View pin code x) : Check (List Ballot) := do
-  let rows := (← v.tally.evidence.mapM (unitBallots v.closed.definition.election)).flatten
+  let election := v.closed.definition.election
+  -- Both export layouts describe named options only, including for an empty poll.
+  require (election.contests.all (fun c => c.writeIns.isNone)) "class.unsupported"
+  let rows := (← v.tally.evidence.mapM (unitBallots election)).flatten
   let mut seen : Std.TreeSet Bytes := {}
   for row in rows do
     require (!seen.contains row.auditId.val) "export.mismatch"

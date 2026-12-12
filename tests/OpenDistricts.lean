@@ -5,6 +5,17 @@ import SafeVote.Format2.OpenedBallots
     row is padded when combined with the West style. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
+/-- An unsupported declaration also refuses files for a zero-turnout election.
+    The projection checks the definition before inspecting any report row. -/
+example {pin code input} (view : OpenTally.View pin code input) {c : Definition.Contest}
+    (declared : c ∈ view.closed.definition.election.contests) {layout}
+    (text : c.writeIns = some layout) : OpenedBallots.project view = .error "class.unsupported" := by
+  cases all : view.closed.definition.election.contests.all (fun item => item.writeIns.isNone) with
+  | false => simp [OpenedBallots.project, all, require, bind, Except.bind]
+  | true =>
+    have absent := List.all_eq_true.mp all c declared
+    simp [text] at absent
+
 private def expect {α} : Check α → IO α
   | .ok x => pure x
   | .error why => throw (IO.userError why)

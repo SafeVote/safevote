@@ -46,26 +46,38 @@ structure UnitSource (v : Lifecycle.Checked d code base) (unit : MixUnits.Unit C
   refs : (unit.ballots.map MixUnits.Ballot.ref).Sublist (ordered v)
   logOrder : (unit.ballots.map MixUnits.Ballot.ref).Pairwise (fun a b => a.position ≤ b.position)
   trackers : p.trackers.map Subtype.val = unit.ballots.map (fun b => b.ref.tracker)
-  matrix : ∃ chosen : List (Selection v), p.shapes = chosen.map Selection.shape ∧
+  matrix : ∃ chosen : List (Selection v), p.contests = chosen.map Selection.contest ∧
+    p.shapes = chosen.map Selection.shape ∧
     ∀ i : Nat, Option.Rel (fun b cells => row chosen unit.merged b = .ok cells)
       unit.ballots[i]? p.initial[i]?
 
-/-- A present block rereads a counted ballot's signed part; a missing block
-    can contain solely identity pairs for an absent contest in a merged unit. -/
+/-- Mark ciphertexts precede the text ciphertexts from the same signed part.
+    A merged unit pads every column of a missing contest with the identity. -/
 def BlockSource (s : Selection v) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballot)
     (block : Row) : Prop :=
   (b.contests.contains s.shape.id = true ∧
-    ∃ c decoded, c.ballot = b.ref ∧ b.ref ∈ v.counted ∧ SumInput.SignedAt v s.shape.id c ∧
-      SumAggregate.read s.shape c.part = .ok decoded ∧
-      block = decoded.map fun cell => (point cell.a,point cell.b)) ∨
+    ∃ c marks chunks, c.ballot = b.ref ∧ b.ref ∈ v.counted ∧ SumInput.SignedAt v s.shape.id c ∧
+      SumAggregate.read s.shape c.part = .ok marks ∧ text s.contest c.part = .ok chunks ∧
+      block = marks.map (fun cell => (point cell.a, point cell.b)) ++
+        chunks.map (fun chunk => (chunk.alpha, chunk.beta)) ∧
+      ∀ layout, s.contest.writeIns = some layout →
+        WriteInChunks.bind s.shape layout (partDigest c.part) c.part = .ok chunks ∧
+        chunks.map WriteInChunks.Chunk.owner =
+          (List.range (layout.slots * layout.width)).map layout.owner) ∨
     (b.contests.contains s.shape.id = false ∧ merged = true ∧
       SumInput.participates v s.shape.id b.ref = false ∧
-      block = List.replicate s.shape.columns (point 1,point 1))
+      block = List.replicate (s.shape.columns + s.shape.textCiphertexts) (point 1,point 1))
 
 private theorem block_source {s : Selection v} {merged b block}
     (ok : columns s merged b = .ok block) : BlockSource s merged b block := by
   cases present : b.contests.contains s.shape.id with
-  | true => exact .inl ⟨present,columns_signed present ok⟩
+  | true =>
+    obtain ⟨c, marks, chunks, same, counted, signed, read, parsed, cells⟩ := columns_signed present ok
+    refine .inl ⟨present, c, marks, chunks, same, counted, signed, read, parsed, cells, ?_⟩
+    intro layout configured
+    have bound : WriteInChunks.bind s.shape layout (partDigest c.part) c.part = .ok chunks := by
+      simpa [text, configured, Selection.shape] using parsed
+    exact ⟨bound, WriteInChunks.bind_owners bound⟩
   | false =>
     apply Or.inr
     refine ⟨present,?_⟩
@@ -115,10 +127,11 @@ theorem prepare_source {selections : List (Selection v)} {u : MixUnits.Unit Canv
   obtain ⟨rs,read,done⟩ := Checked.bind_ok.mp rest
   cases done
   refine ⟨rfl,?_,orderedRefs,(ordered_counted v).2.sublist orderedRefs,?_,
-    chosen,rfl,mapM_at read (fun _ _ _ h => h)⟩
-  · simpa [List.map_map,Function.comp_def] using
+    chosen,rfl,?_,mapM_at read (fun _ _ _ h => h)⟩
+  · simpa [Prepared.shapes, Selection.shape, List.map_map, Function.comp_def] using
       mapM_projects id (fun (s : Selection v) => s.shape.id) selected (fun _ _ h => lookup_id h)
   · exact mapM_projects _ _ tracked (fun _ _ h => tracker_bytes h)
+  · simp [Prepared.shapes, Selection.shape, List.map_map, Function.comp_def]
 
 def groupIds (contests : List Definition.Contest) (g : Token) : List Token :=
   (members contests g).map (fun c => c.shape.id)

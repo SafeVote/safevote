@@ -34,9 +34,9 @@ private theorem columns {xs : List Value} {labels : List Definition.OptionLabel}
       eq, len, tail, and_true]
     exact Nat.add_le_add size le
 
-private theorem projected {caps units candidates} {raw : Value}
+private theorem projected {caps units candidates} {allowText : Bool} {raw : Value}
     {c : Definition.Contest} {a : Contest}
-    (parsed : Definition.contest caps units candidates raw = .ok c)
+    (parsed : Definition.contest caps units candidates raw allowText = .ok c)
     (checked : contest raw = .ok a) :
     a.body = encode raw ∧ a.id = c.shape.id ∧ a.layout.size ≤ a.body.size ∧
     ∃ ids rest, a.layout = encode (.array (.array ids :: rest)) ∧
@@ -44,7 +44,7 @@ private theorem projected {caps units candidates} {raw : Value}
   unfold Definition.contest at parsed
   split at parsed
   · obtain ⟨key, name, parsed⟩ := Profile.Checked.bind_ok.mp parsed
-    iterate 8 obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
+    iterate 9 obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     obtain ⟨labels, decoded, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
     obtain ⟨_, _, parsed⟩ := Profile.Checked.bind_ok.mp parsed
@@ -125,8 +125,8 @@ private theorem columns_eq {a b : Contest} {c d : Definition.Contest}
   exact Subtype.ext slot
 
 private theorem pairs {raw : List Value} {cs : List Definition.Contest} {as : List Contest}
-    {caps units candidates}
-    (parsed : raw.mapM (Definition.contest caps units candidates) = .ok cs)
+    {caps units candidates} {allowText : Bool}
+    (parsed : raw.mapM (fun v => Definition.contest caps units candidates v allowText) = .ok cs)
     (project : raw.mapM contest = .ok as)
     (small : (encodeAll raw).size < 2 ^ 64) :
     (∀ c ∈ cs, ∃ a ∈ as, Represents a c) ∧ (∀ a ∈ as, ∃ c ∈ cs, Represents a c) := by

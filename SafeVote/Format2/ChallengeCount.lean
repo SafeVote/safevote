@@ -109,18 +109,18 @@ private theorem hit_of_challenge {input : Bytes} {target : Nat}
 theorem selection {key j : Nat} {ballot : Digest} {contest : Cbor.Token}
     {raw : Bytes} {ct : Cipher}
     (forced : ContestProof.ForcedSelection key ballot contest raw j ct) :
-    ∃ columns proofs limits col proof rs,
+    ∃ columns proofs limits text col proof rs,
       raw = Cbor.encode (.array [.text contest.val, .array columns, .array proofs,
-        .array limits, .array []]) ∧
+        .array limits, text]) ∧
       columns[j]? = some col ∧ ContestProof.readColumn col = .ok ct ∧
       proofs[j]? = some proof ∧ ContestProof.readProof proof = .ok rs ∧
       ¬ int4096.EncryptsUpTo key ct 1 ∧
       let scope : ContestProof.Scope := ⟨ballot, contest, .selection j.toUInt64⟩
       let commits := int4096.branchCommits key ct.a ct.b rs
       Hit (scope.input ct 1 commits) (int4096.forcedLimit key ct commits) := by
-  obtain ⟨cols, proofs, limits, col, proof, rs, bytes, column, parsed, slot, read,
+  obtain ⟨cols, proofs, limits, text, col, proof, rs, bytes, column, parsed, slot, read,
     _, _, _, bad, _, hit⟩ := forced
-  exact ⟨cols, proofs, limits, col, proof, rs, bytes, column, parsed, slot, read, bad,
+  exact ⟨cols, proofs, limits, text, col, proof, rs, bytes, column, parsed, slot, read, bad,
     hit_of_challenge hit⟩
 
 /-- The factor comes from the indicated guardian in the reported group,

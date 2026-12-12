@@ -122,7 +122,9 @@ theorem Authorized.contestFits {pin code : Digest} {x : AdmissionWire.Input}
       by simp [shapeOK.unranked],
       Nat.le_trans (mem_le_total (List.mem_map_of_mem (f := ContestShape.columns) mem)) allowed.2.1,
       shapeOK.votesFit,
-      Nat.le_trans (mem_le_total (List.mem_map_of_mem (f := ContestRandomness.cost) mem)) allowed.2.2,
+      Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans
+        (mem_le_total (List.mem_map_of_mem (f := fun c => ContestRandomness.cost c + c.textCiphertexts) mem))
+        allowed.2.2),
       by decide⟩
   · cases allowed
 

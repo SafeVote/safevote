@@ -57,8 +57,8 @@ private theorem proof_width {s : ContestShape} {name : String}
     false binary statement hitting the unique challenge for its commitments. -/
 def ForcedSelection (key : Nat) (ballot : Digest) (contest : Token)
     (raw : Bytes) (j : Nat) (ct : Cipher) : Prop :=
-  ∃ columns proofs limits col proof rs,
-    raw = encode (.array [.text contest.val, .array columns, .array proofs, .array limits, .array []]) ∧
+  ∃ columns proofs limits text col proof rs,
+    raw = encode (.array [.text contest.val, .array columns, .array proofs, .array limits, text]) ∧
     columns[j]? = some col ∧ readColumn col = .ok ct ∧
     proofs[j]? = some proof ∧ readProof proof = .ok rs ∧
     j < 2^64 ∧ rs.length = 2 ∧ (∀ r ∈ rs, r.valid = true) ∧
@@ -94,48 +94,40 @@ theorem bit_or_forced (verified : verify s budget ballot key expected raw = .ok 
   obtain ⟨cols, proofs, limit, text, rfl, width, count⟩ := BallotPart.inspect_ok inspect
   have decoded := Cbor.decode_encode (limits := ⟨16, BallotPart.maxBytes⟩) (by decide)
     (BallotPart.inspect_bounds inspect).1 (by rwa [← bytes])
-  unfold SumAggregate.read at read
-  iterate 3 obtain ⟨_, _, read⟩ := Profile.Checked.bind_ok.mp read
-  rw [bytes, decoded] at read
-  obtain ⟨u, final, rest⟩ := Profile.Checked.bind_ok.mp read
-  cases u
+  rw [← bytes] at decoded
+  obtain ⟨final, _, _, _, _, same, _, mapped⟩ := SumAggregate.read_inspected read decoded
+  simp only [Value.array.injEq, List.cons.injEq, and_true] at same
+  obtain ⟨_, rfl, rfl, rfl, rfl⟩ := same
   cases limit with
   | array limits =>
-    cases text with
-    | array tail =>
-      cases tail with
-      | nil =>
-        have mapped : cols.mapM readColumn = .ok row := rest
-        obtain ⟨cs, checked, accepted⟩ := Profile.Checked.bind_ok.mp accepted
-        cases Except.ok.inj (mapped.symm.trans checked)
-        obtain ⟨rs, parsed, accepted⟩ := Profile.Checked.bind_ok.mp accepted
-        obtain ⟨_, _, accepted⟩ := Profile.Checked.bind_ok.mp accepted
-        obtain ⟨u, loop, _⟩ := Profile.Checked.bind_ok.mp accepted
-        cases u
-        have every := loop_checked (xs := (row.zip rs).zipIdx)
-          (fun p => PublicLimit.check (Scope.challenge ⟨ballot, s.id, .selection p.2.toUInt64⟩)
-            key p.1.1 s.bound p.1.2) loop
-        have hj := (List.getElem?_eq_some_iff.mp cell).choose
-        rw [(traversal mapped).1] at hj
-        have col := List.getElem?_eq_getElem hj
-        obtain ⟨_, atCt, readCt⟩ := (traversal mapped).2 col
-        cases Option.some.inj (cell.symm.trans atCt)
-        have hp : j < proofs.length := by rwa [count, ← width]
-        have atP := List.getElem?_eq_getElem hp
-        obtain ⟨answers, atAnswers, readAnswers⟩ := (traversal parsed).2 atP
-        have one := (branch_shape inspect final atP readAnswers).trans binary
-        let scope : Scope := ⟨ballot, s.id, .selection j.toUInt64⟩
-        have passed : int4096.limitOKWith scope.challenge key ct s.bound answers = true :=
-          every ((ct, answers), j) (List.mem_zipIdx_iff_getElem?.mpr
-            (List.getElem?_zip_eq_some.mpr ⟨cell, atAnswers⟩))
-        rw [one] at passed
-        by_cases good : int4096.EncryptsUpTo key ct 1
-        · exact .inl good
-        · obtain ⟨_, len, valid, sum⟩ := Suite.limitOKWith_iff.mp passed
-          exact .inr ⟨cols, proofs, limits, _, _, answers, bytes, col, readCt, atP, readAnswers,
-            small, len, valid, good, sum, Scope.forced memberKey (member_column readCt) passed good⟩
-      | cons => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from accepted)
-    | _ => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from accepted)
+    obtain ⟨cs, checked, accepted⟩ := Profile.Checked.bind_ok.mp accepted
+    cases Except.ok.inj (mapped.symm.trans checked)
+    obtain ⟨rs, parsed, accepted⟩ := Profile.Checked.bind_ok.mp accepted
+    obtain ⟨_, _, accepted⟩ := Profile.Checked.bind_ok.mp accepted
+    obtain ⟨u, loop, _⟩ := Profile.Checked.bind_ok.mp accepted
+    cases u
+    have every := loop_checked (xs := (row.zip rs).zipIdx)
+      (fun p => PublicLimit.check (Scope.challenge ⟨ballot, s.id, .selection p.2.toUInt64⟩)
+        key p.1.1 s.bound p.1.2) loop
+    have hj := (List.getElem?_eq_some_iff.mp cell).choose
+    rw [(traversal mapped).1] at hj
+    have col := List.getElem?_eq_getElem hj
+    obtain ⟨_, atCt, readCt⟩ := (traversal mapped).2 col
+    cases Option.some.inj (cell.symm.trans atCt)
+    have hp : j < proofs.length := by rwa [count, ← width]
+    have atP := List.getElem?_eq_getElem hp
+    obtain ⟨answers, atAnswers, readAnswers⟩ := (traversal parsed).2 atP
+    have one := (branch_shape inspect final atP readAnswers).trans binary
+    let scope : Scope := ⟨ballot, s.id, .selection j.toUInt64⟩
+    have passed : int4096.limitOKWith scope.challenge key ct s.bound answers = true :=
+      every ((ct, answers), j) (List.mem_zipIdx_iff_getElem?.mpr
+        (List.getElem?_zip_eq_some.mpr ⟨cell, atAnswers⟩))
+    rw [one] at passed
+    by_cases good : int4096.EncryptsUpTo key ct 1
+    · exact .inl good
+    · obtain ⟨_, len, valid, sum⟩ := Suite.limitOKWith_iff.mp passed
+      exact .inr ⟨cols, proofs, limits, text, _, _, answers, bytes, col, readCt, atP, readAnswers,
+        small, len, valid, good, sum, Scope.forced memberKey (member_column readCt) passed good⟩
   | _ => cases (show (Except.error "ballot.shape" : Check Unit) = .ok () from accepted)
 
 end ContestProof

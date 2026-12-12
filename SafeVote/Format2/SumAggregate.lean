@@ -12,16 +12,18 @@ namespace SafeVote.Format2.SumAggregate
 open Profile Cbor
 
 /-- Reuse the admission parser's shape and integer element checks. The
-    definition and caller workload limits have already bounded the shape. -/
+    definition and caller workload limits have already bounded the shape.
+    A text-bearing contest contributes its mark columns, including slot marks.
+    Its separate encrypted text belongs to the mix, and never to the product. -/
 def read (shape : ContestShape) (raw : Bytes) : Check (List Cipher) := do
-  require (shape.textCiphertexts == 0) "class.unsupported"
   require (raw.size ≤ BallotPart.maxBytes) "row.oversize"
   require (withinNodes raw (BallotPart.nodeBudget shape) 1 0) "limits.exceeded"
   match Cbor.decode ⟨16, BallotPart.maxBytes⟩ raw with
   | .error e => throw e.code
   | .ok part =>
     BallotPart.inspect shape part
-    let .array [_, .array columns, _, _, _] := part | throw "ballot.shape"
+    let .array [_, .array columns, _, _, text] := part | throw "ballot.shape"
+    ContestProof.checkText text
     columns.mapM ContestProof.readColumn
 
 /-- A contest with no ballots has no groups. A group cannot be empty. -/
@@ -56,6 +58,23 @@ private theorem map_ok {α β : Type} {f : α → Check β} {xs : List α} {ys :
 
 variable {shape : ContestShape} {raw : Bytes} {out : List Cipher}
 
+/-- Any accepted read uses the inspected fields and exactly the mark columns
+    of this decoded part, after validating the separate text ciphertexts. -/
+theorem read_inspected {part : Value} (ok : read shape raw = .ok out)
+    (decoded : Cbor.decode ⟨16, BallotPart.maxBytes⟩ raw = .ok part) :
+    BallotPart.inspect shape part = .ok () ∧ ∃ columns proofs limit text,
+      part = .array [.text shape.id.val, .array columns, .array proofs, limit, text] ∧
+      ContestProof.checkText text = .ok () ∧ columns.mapM ContestProof.readColumn = .ok out := by
+  unfold read at ok
+  iterate 2 obtain ⟨_, _, ok⟩ := bind_ok ok
+  rw [decoded] at ok
+  obtain ⟨u, inspected, ok⟩ := bind_ok ok
+  cases u
+  obtain ⟨cols, proofs, limit, text, rfl, _, _⟩ := BallotPart.inspect_ok inspected
+  obtain ⟨u, checked, mapped⟩ := bind_ok ok
+  cases u
+  exact ⟨inspected, cols, proofs, limit, text, rfl, checked, mapped⟩
+
 /-- The exact encoded contest and column list, in order. -/
 theorem read_ok (ok : read shape raw = .ok out) :
     out.length = shape.columns ∧ ∃ columns proofs limit text,
@@ -64,14 +83,13 @@ theorem read_ok (ok : read shape raw = .ok out) :
   unfold read at ok
   obtain ⟨_, _, ok⟩ := bind_ok ok
   obtain ⟨_, _, ok⟩ := bind_ok ok
-  obtain ⟨_, _, ok⟩ := bind_ok ok
   split at ok
   · contradiction
   next part decoded =>
     obtain ⟨u, inspect, rest⟩ := bind_ok ok
     cases u
     obtain ⟨columns, proofs, limit, text, rfl, width, _⟩ := BallotPart.inspect_ok inspect
-    have mapped : columns.mapM ContestProof.readColumn = .ok out := rest
+    obtain ⟨_, _, mapped⟩ := bind_ok rest
     exact ⟨(map_ok mapped).1.trans width, columns, proofs, limit, text,
       Cbor.encode_of_decode decoded, mapped⟩
 
