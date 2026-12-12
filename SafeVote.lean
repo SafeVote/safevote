@@ -49,6 +49,7 @@ import SafeVote.Sig.Sha512Padding
 import SafeVote.Sig.NamedEcdsa
 import SafeVote.Sig.EdCurveDecode
 import SafeVote.Sig.MlDispatch
+import SafeVote.Sig.SlhAddress
 import SafeVote.Sig.SlhIndex
 import SafeVote.Sig.SlhDispatch
 import SafeVote.Sig.CompositeVerdict

@@ -441,6 +441,22 @@ private def required : List Name := [
   `SafeVote.Sig.MlDispatch.decode_signature_eq,
   `SafeVote.Sig.MlDispatch.verify_iff,
   `SafeVote.Sig.MlDispatch.refuse_iff,
+  `SafeVote.Sig.SlhDsa.compressed_size,
+  `SafeVote.Sig.SlhDsa.compressed_expand,
+  `SafeVote.Sig.SlhDsa.expand_compressible,
+  `SafeVote.Sig.SlhDsa.expand_compressed,
+  `SafeVote.Sig.SlhDsa.compressed_injective,
+  `SafeVote.Sig.SlhDsa.toByte_size,
+  `SafeVote.Sig.SlhDsa.compressed_setLayerAddress,
+  `SafeVote.Sig.SlhDsa.compressed_setTreeAddress,
+  `SafeVote.Sig.SlhDsa.compressed_setTypeAndClear,
+  `SafeVote.Sig.SlhDsa.compressed_setKeyPairAddress,
+  `SafeVote.Sig.SlhDsa.compressed_setChainAddress,
+  `SafeVote.Sig.SlhDsa.compressed_setHashAddress,
+  `SafeVote.Sig.SlhDsa.compressed_setTreeHeight,
+  `SafeVote.Sig.SlhDsa.compressed_setTreeIndex,
+  `SafeVote.Sig.SlhDsa.compressed_getKeyPairAddress,
+  `SafeVote.Sig.SlhDsa.compressed_getTreeIndex,
   `SafeVote.Sig.SlhDsa.toInt_eq_bigEndian,
   `SafeVote.Sig.SlhDsa.toInt_lt_pow,
   `SafeVote.Sig.SlhDsa.toInt_extract_eq_indexWord,
@@ -552,7 +568,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 541 && required.eraseDups == required do
+  unless required.length ≥ 557 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
