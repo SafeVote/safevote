@@ -29,6 +29,21 @@ class CompletionTests(unittest.TestCase):
         counts = register["check"](header + item(finish="Restart with a pending signature and verify its receipt."))
         self.assertEqual(counts, {"Open": 1})
 
+    def test_commented_out_condition_is_missing(self):
+        for finish in ("<!-- verify both checkpoints -->", "**Pending** <!-- verify both -->"):
+            with self.subTest(finish=finish), self.assertRaisesRegex(ValueError, "finish condition"):
+                register["check"](header + item(finish=finish))
+
+    def test_only_rendered_links_count_as_done_evidence(self):
+        reference = "[cases](../tests/test_open_work.py)"
+        for literal in (f"<!-- {reference} -->", f"`{reference}`", f"``literal ` {reference}``"):
+            with self.subTest(literal=literal), self.assertRaisesRegex(ValueError, "evidence link"):
+                register["check"](header + item(state="Done", finish=f"See {literal}."))
+
+        live = "Run [`test_open_work.py`](../tests/test_open_work.py)."
+        counts = register["check"](header + item(state="Done", finish=live))
+        self.assertEqual(counts, {"Done": 1})
+
     def test_register_cannot_be_its_own_evidence(self):
         with self.assertRaisesRegex(ValueError, "evidence link"):
             register["check"](header + item(state="Done", finish="See [entry](open-work.md#core-01)."))

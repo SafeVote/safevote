@@ -12,9 +12,24 @@ PLACEHOLDERS = {
 }
 
 
+# Table cells occupy one line. Match code spans first so a literal HTML
+# comment in a command remains visible. Backtick delimiters must match.
+INLINE = re.compile(r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|<!--.*?(?:-->|$)")
+
+
+def visible(value, *, mask_code=False):
+    def render(match):
+        if match["ticks"] is None:
+            return ""
+        # Keep a label for links written as [`command`](path).
+        return "code" if mask_code else match[0]
+
+    return INLINE.sub(render, value)
+
+
 # A formatting change or a link back to the outcome adds no acceptance test.
 def words(value):
-    label = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", value)
+    label = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", visible(value))
     return " ".join(re.findall(r"\w+", label.casefold()))
 
 
@@ -58,7 +73,7 @@ def check(text):
         criterion = words(finish)
         if criterion in PLACEHOLDERS or criterion == words(outcome):
             errors.append(f"{number}: {key} needs a concrete finish condition")
-        links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
+        links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", visible(finish, mask_code=True))
         for link in links:
             if re.fullmatch(r"#[a-z]+-\d+", link, re.IGNORECASE):
                 related.append((number, key, link[1:]))
