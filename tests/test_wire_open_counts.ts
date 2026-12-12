@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { fieldsOf, itemsOf, parse, textOf } from "./helpers.ts";
+import { checkMixedUnits } from "./wire-mixed-units.ts";
 
 const manifest = fieldsOf(
   parse(readFileSync("tests/fixtures/wire-open-counts/manifest.json", "utf8")),
@@ -13,7 +14,7 @@ assert.deepEqual(manifest["command"], command);
 const cases = itemsOf(manifest["cases"]).map(fieldsOf);
 const names = cases.map((c) => textOf(c["name"]));
 assert.equal(new Set(names).size, cases.length);
-assert.equal(cases.filter((c) => "report" in c).length, 6);
+assert.equal(cases.filter((c) => "report" in c).length, 7);
 assert.equal(cases.filter((c) => "refusal" in c).length, 12);
 const refusals = cases.filter((c) => "refusal" in c).map((c) => textOf(c["refusal"]));
 assert.deepEqual([...new Set(refusals)].toSorted(), [
@@ -45,6 +46,7 @@ for (const c of cases) {
   }
   const pins = [textOf(c["definitionPin"]), textOf(c["electionCode"])];
   for (const pin of pins) assert.match(pin, /^[0-9a-f]{64}$/);
+  if (name === "mixed-units") checkMixedUnits(packet, textOf(c["electionCode"]));
   const r = runPublicVerifier(".lake/build/bin/safevote", [...command, ...pins], packet, 1 << 20);
   if (r.error) throw r.error;
   assert.equal(r.stderr.length, 0, r.stderr.toString());

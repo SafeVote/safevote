@@ -100,8 +100,8 @@ if suite in ("all", "wire-open-tallies"):
     fixtures = Path("tests/fixtures")
     manifest = json.loads((fixtures / "wire-open-counts/manifest.json").read_bytes())
     cases = manifest["cases"]
-    if manifest["command"] != ["verify-open-tally", "test"] or len(cases) != 18 or len({c["name"] for c in cases}) != 18:
-        raise SystemExit("expected 18 distinct SVU1 cases")
+    if manifest["command"] != ["verify-open-tally", "test"] or len(cases) != 19 or len({c["name"] for c in cases}) != 19:
+        raise SystemExit("expected 19 distinct SVU1 cases")
     replay = json.loads((fixtures / "wire-replays.json").read_bytes())
     faults = [c for c in replay["cases"] if c["args"][:2] == manifest["command"]]
     if len(faults) != 6 or len({c["id"] for c in faults}) != 6:

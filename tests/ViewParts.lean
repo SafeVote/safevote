@@ -35,6 +35,14 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let ["--mixed-units", bothA, bothB, cityOnly, libraryOnly] := args then
+    part (.of "city") bothA 1 [1,0]
+    part (.of "library") bothA 2 [0,1]
+    part (.of "city") bothB 3 [0,1]
+    part (.of "library") bothB 4 [1,0]
+    part (.of "city") cityOnly 5 [1,0]
+    part (.of "library") libraryOnly 6 [0,1]
+    return
   if let ["--open-write-in", west, replacement, east] := args then
     part (.of "city") west 1 [1,0,0] (text := some 0)
     part (.of "city") replacement 2 [0,0,1] (text := some 0x4100)

@@ -2,6 +2,7 @@
 // city, while West has city and library. Each contest has two mark columns.
 import assert from "node:assert/strict";
 import type { Row } from "../engine/shuffle.ts";
+import { frame } from "../remote/format2/recording.ts";
 import { item } from "./helpers.ts";
 import { signedShuffleChain } from "./mix-row-vectors.ts";
 import { openRowVectors } from "./open-row-vectors.ts";
@@ -12,14 +13,11 @@ import type { fixtureKey } from "./sig/composite.ts";
 
 type Bytes = Uint8Array;
 type Signed = { entry: Bytes; body: Bytes };
-interface Election {
+interface Context {
   code: Bytes;
   root: Bytes;
-  minimum: 1 | 2;
   signers: ReturnType<typeof fixtureKey>[];
   polynomial: (i: bigint) => bigint;
-  east: { tracker: Bytes; city: Row<bigint> };
-  west: { tracker: Bytes; city: Row<bigint>; library: Row<bigint> };
   entries: Bytes[];
   stream: Bytes[];
   sums: Signed[];
@@ -30,16 +28,22 @@ interface Election {
   note: (entries: Bytes[]) => Bytes;
 }
 const pair = (r: Signed) => [r.entry, r.body];
+const framed = (rows: Signed[]) => rows.flatMap((r) => [frame(r.entry), frame(r.body)]);
 
-export async function openDistrictsFixture(e: Election): Promise<Bytes[]> {
-  const { east, west } = e;
-  const zero: Row<bigint> = [
-    [1n, 1n],
-    [1n, 1n],
-  ];
-  const westRow = [...west.city, ...west.library],
-    both = ["city", "library"];
-  async function build(
+const both = ["city", "library"];
+const zero: Row<bigint> = [
+  [1n, 1n],
+  [1n, 1n],
+];
+
+interface Election extends Context {
+  minimum: 1 | 2;
+  east: { tracker: Bytes; city: Row<bigint> };
+  west: { tracker: Bytes; city: Row<bigint>; library: Row<bigint> };
+}
+
+function unitBuilder(e: Context) {
+  return async function build(
     contests: string[],
     merged: boolean,
     trackers: Bytes[],
@@ -84,12 +88,34 @@ export async function openDistrictsFixture(e: Election): Promise<Bytes[]> {
     };
     const stages = attachments(chain.stages),
       guardians = attachments(openings);
+    const packed = [
+      word(stages.length),
+      word(guardians.length),
+      word(reports.length),
+      ...[...stages, ...guardians].flatMap(([entry, body, chunks]) =>
+        [frame(entry), frame(body), word(chunks.length)].concat(chunks.map((c) => frame(c))),
+      ),
+      ...reports.flatMap((r) => [frame(r.entry), frame(r.body)]),
+    ];
     return {
+      packed,
       wire: [stages, guardians, reports.map(pair)],
       entries: [...stages, ...guardians].map((a) => a[0]).concat(reports.map((r) => r.entry)),
       stream: [...chain.stages, ...openings, ...reports.flatMap(pair)],
     };
-  }
+  };
+}
+
+function word(n: number) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n);
+  return b;
+}
+
+export async function openDistrictsFixture(e: Election): Promise<Bytes[]> {
+  const { east, west } = e;
+  const westRow = [...west.city, ...west.library];
+  const build = unitBuilder(e);
   const units =
     e.minimum === 1
       ? [
@@ -126,4 +152,55 @@ export async function openDistrictsFixture(e: Election): Promise<Bytes[]> {
     ...suffix(units),
     ...suffix(e.minimum === 1 ? units.toReversed() : []),
   ];
+}
+
+/** Two short styles merge, while the style shared by two voters remains intact. */
+export async function mixedUnitsPacket(
+  e: Context,
+  closed: Bytes,
+  ballots: { tracker: Bytes; city?: Row<bigint>; library?: Row<bigint> }[],
+): Promise<Buffer> {
+  assert.equal(ballots.length, 4);
+  const build = unitBuilder(e);
+  const units = [];
+  for (const merged of [false, true]) {
+    const selected = ballots.filter((b) => merged === (!b.city || !b.library));
+    assert.equal(selected.length, 2);
+    units.push(
+      await build(
+        both,
+        merged,
+        selected.map((b) => b.tracker),
+        selected.map((b) => (b.city ?? zero).concat(b.library ?? zero)),
+      ),
+    );
+  }
+  const stream = [...e.stream, ...e.sums.flatMap(pair), ...units.flatMap((u) => u.stream)];
+  const counts = both.map((id) => {
+    const totals = id === "city" ? [2n, 1n] : [1n, 2n];
+    const r = e.report(
+      "count-row",
+      [id, "open", totals, [], [], e.fingerprints(stream)],
+      [id, "open"],
+    );
+    stream.push(...pair(r));
+    return r;
+  });
+  const checkpoint = e.note([
+    ...e.entries,
+    ...e.sums.map((r) => r.entry),
+    ...units.flatMap((u) => u.entries),
+    ...counts.map((r) => r.entry),
+  ]);
+  return Buffer.concat([
+    Buffer.from("SVU1"),
+    word(e.sums.length),
+    word(units.length),
+    word(counts.length),
+    frame(closed),
+    frame(checkpoint),
+    ...framed(e.sums),
+    ...units.flatMap((u) => u.packed),
+    ...framed(counts),
+  ]);
 }

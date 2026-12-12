@@ -132,6 +132,6 @@ The inventory starts from revision `83b482e3`. Regenerate it with `python3 -IB s
 | --- | --- | --- |
 | [ordinary](../../tests/fixtures/wire-tallies.json) | 13 records | `23dcc0029483cd1d7adbe7d193e5f5fbc35f5bf219121ea85b9db48f1f2ff26f` |
 | [district](../../tests/fixtures/wire-districts.json) | 5 records | `5eeda2fde703701634660867ff52aff38794fdf27fd3eab66522b056c4cf32a7` |
-| [open](../../tests/fixtures/wire-open-counts/manifest.json) | 18 records | `784f1a2fc8661b3ade0ff14b420b28bbbeed3818ab83d41981019e4f244ec8bb` |
+| [open](../../tests/fixtures/wire-open-counts/manifest.json) | 19 records | `28ed473b44e36c45abc9337f397e5f667401cfe0e1e0b715253001b1843f417a` |
 | [held](../../tests/fixtures/held-close.json) | 16 pairs, 27 checks | `5211848fd1eda970f1801b6d0752ca577bc7afd69b252784c282f97e8b9d7f9f` |
 | [replays](../../tests/fixtures/wire-replays.json) | 148 verifier inputs | `17d4dbfeb38e8cac96922c311ae0062684cba9d9692b5dd7ebc08a413269c548` |

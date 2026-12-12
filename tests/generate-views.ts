@@ -292,15 +292,18 @@ const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
-const scale = capacity
-  ? capacity.voters
-  : matrix || trialProfile
-    ? 2
-    : presetTally || refusalSections || quorums || keyRoster || votingRoster
-      ? 1
-      : scaledRun
-        ? Number(options[1])
-        : 0;
+const mixedUnits = options.length === 1 && options[0] === "--mixed-units";
+const scale = mixedUnits
+  ? 4
+  : capacity
+    ? capacity.voters
+    : matrix || trialProfile
+      ? 2
+      : presetTally || refusalSections || quorums || keyRoster || votingRoster
+        ? 1
+        : scaledRun
+          ? Number(options[1])
+          : 0;
 if (
   scaledRun &&
   !(
@@ -680,6 +683,27 @@ if (openDistricts !== undefined) {
   );
   definition[11] = arrayAt(definition, 11).with(9, BigInt(openDistricts));
 }
+if (mixedUnits) {
+  const measure = arrayAt(definition, 8, 0)
+    .with(12, "open")
+    .with(13, ["district-mix"])
+    .with(14, ["tw-rows"]);
+  definition[8] = [measure, measure.with(0, "library").with(2, [["en", "Library levy"]])];
+  const mixedStyles: [string, string[]][] = [
+    ["both", ["city", "library"]],
+    ["city-only", ["city"]],
+    ["library-only", ["library"]],
+  ];
+  definition[9] = mixedStyles.map(([style, included]) => [
+    style,
+    ["ward"],
+    [],
+    ["en"],
+    included.map((id) => [id, ["yes", "no"]]),
+    [],
+  ]);
+  definition[11] = arrayAt(definition, 11).with(9, 2n).with(11, [2n, 2n, 4n, 4n, 0n]);
+}
 if (groupMinimum !== undefined) definition[11] = arrayAt(definition, 11).with(9, groupMinimum);
 if (manyCount) {
   const city = arrayAt(definition, 8, 0);
@@ -817,7 +841,11 @@ const extra = multi
 const scaled = Array.from({ length: scale }, (_, i) =>
   additional(
     1234n + BigInt(i),
-    joined && i === 1 ? "east" : "west",
+    mixedUnits
+      ? item(["both", "both", "city-only", "library-only"], i)
+      : joined && i === 1
+        ? "east"
+        : "west",
     matrix?.credentials[i % matrix.credentials.length],
   ),
 );
@@ -1195,6 +1223,7 @@ if (matrix && matrix.replacement !== "none") {
   });
 }
 function scalePartFlag() {
+  if (mixedUnits) return "--mixed-units";
   if (joined) return "--joined";
   if (blankColumn) return "--blank-column";
   if (twoMarks) return "--two-marks";
@@ -1247,7 +1276,9 @@ if (!openEmpty && !platformBallot && !amendments && !privacyWorlds && !scanPolic
       ? 1
       : populated
         ? manyCount
-        : scaledCasts.length || (districts ? 5 : 3),
+        : mixedUnits
+          ? 6
+          : scaledCasts.length || (districts ? 5 : 3),
   );
 const header = (
   id: Uint8Array,
@@ -1931,6 +1962,136 @@ if (scanPolicy) {
   process.exit(0);
 }
 
+function closeUnamended(
+  casts: { row: Signed; key: Uint8Array; parts: Uint8Array[] }[],
+  roll: [Uint8Array, Uint8Array][],
+  withFingerprints: boolean,
+) {
+  const entries = [...ceremony, lock, ...casts.map((c) => c.row)].map((r) => r.entry);
+  const stream = [
+    ...ceremony.flatMap(pairBytes),
+    ...pairBytes(lock),
+    raw,
+    head,
+    ...roll.flat(),
+    ...casts.flatMap((c) => [...pairBytes(c.row), ...c.parts]),
+  ];
+  const prints = () => (withFingerprints ? fingerprints(stream) : []);
+  const voting = close("voting", entries, prints());
+  entries.push(voting.entry);
+  stream.push(...pairBytes(voting));
+  const root = treeHash(entries);
+  const canvass = close("canvass", entries, prints());
+  entries.push(canvass.entry);
+  stream.push(...pairBytes(canvass));
+  const signed = note(entries);
+  const evidence = {
+    definition: raw,
+    canvass: signed,
+    lock: lock.body,
+    head,
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll,
+    changes: [],
+    ballots: casts.map((c): [Uint8Array, Uint8Array, Uint8Array[]] => [c.row.body, c.key, c.parts]),
+    bodies: [voting.body, canvass.body],
+  };
+  return { evidence, entries, stream, root, signed };
+}
+
+if (mixedUnits) {
+  const { mixedUnitsPacket } = await import("./open-districts-fixture.ts");
+  const marks = [
+    [1n, 0n],
+    [0n, 1n],
+    [0n, 1n],
+    [1n, 0n],
+    [1n, 0n],
+    [0n, 1n],
+  ];
+  const contestIds = ["city", "library", "city", "library", "city", "library"];
+  const cells = parts.map((p, i) =>
+    columns(p, item(marks, i), item(contestIds, i)).map(
+      ({ alpha, beta }): readonly [bigint, bigint] => [alpha, beta],
+    ),
+  );
+  const positions = [[0, 1], [2, 3], [4], [5]];
+  const casts = scaled.map((v, i) => {
+    const indices = item(positions, i);
+    const attached = indices.map((j) => item(parts, j));
+    return {
+      row: header(
+        v.id,
+        1n,
+        indices.map((j) => [item(contestIds, j), sha256(item(parts, j))]),
+        v.owner,
+        v,
+        0n,
+      ),
+      key: v.credential,
+      parts: attached,
+    };
+  });
+  const roll = scaled.map((v): [Uint8Array, Uint8Array] => [v.leaf, v.credential]);
+  const { evidence, entries, stream, root, signed } = closeUnamended(casts, roll, true);
+  const closedPacket = frameTally({ ...evidence, checkpoint: signed, counts: [] });
+  const signedStream = [...stream];
+  const sums = ["city", "library"].map((id, i) => {
+    const selected = cells.filter((_, j) => item(contestIds, j) === id);
+    const aggregate = [0, 1].flatMap((col) =>
+      [0, 1].map((coord) =>
+        residue(selected.reduce((x, r) => (x * item(item(r, col), coord)) % P, 1n)),
+      ),
+    );
+    const proofs = sharesFor(aggregate, root, BigInt(800 + 100 * i), id);
+    const totals = i === 0 ? [2n, 1n] : [1n, 2n];
+    const groups = [[[["ward", "voter"]], 3n, totals, proofs]];
+    const count = row(
+      "count-row",
+      [id, "sum", groups, fingerprints(signedStream)],
+      [id, "sum"],
+      authority.record,
+      hk,
+    );
+    signedStream.push(...pairBytes(count));
+    return count;
+  });
+  const ballots = [
+    { tracker: item(casts, 0).row.id, city: item(cells, 0), library: item(cells, 1) },
+    { tracker: item(casts, 1).row.id, city: item(cells, 2), library: item(cells, 3) },
+    { tracker: item(casts, 2).row.id, city: item(cells, 4) },
+    { tracker: item(casts, 3).row.id, library: item(cells, 5) },
+  ];
+  const packet = await mixedUnitsPacket(
+    {
+      code: hk,
+      root,
+      signers: guardians.map((g) => g.keys.row),
+      polynomial: guardianShareAt,
+      entries,
+      stream,
+      sums,
+      report: (kind, statement, projection) =>
+        row(
+          kind,
+          statement,
+          projection,
+          kind === "ballots-row" ? authority.row : authority.record,
+          hk,
+        ),
+      hash: digest,
+      bytes,
+      fingerprints,
+      note,
+    },
+    closedPacket,
+    ballots,
+  );
+  await emitFields([pin, hk, packet]);
+  process.exit(0);
+}
+
 if (populated || disjoint) {
   const measures = arrayAt(definition, 8).map((c, i) => {
     const id = item(arrayAt(c), 0);
@@ -1955,36 +2116,12 @@ if (populated || disjoint) {
     });
     roll.push([quiet.leaf, quiet.credential], [active.leaf, active.credential]);
   }
-  const entries = [...ceremony, lock, ...casts.map((c) => c.row)].map((r) => r.entry);
-  const stream = [
-    ...ceremony.flatMap(pairBytes),
-    ...pairBytes(lock),
-    raw,
-    head,
-    ...roll.flat(),
-    ...casts.flatMap((c) => [...pairBytes(c.row), ...c.parts]),
-  ];
-  const prints = () => (witnessedPopulation || disjoint ? fingerprints(stream) : []);
-  const voting = close("voting", entries, prints());
-  entries.push(voting.entry);
-  stream.push(...pairBytes(voting));
-  const root = treeHash(entries);
-  const canvass = close("canvass", entries, prints());
-  entries.push(canvass.entry);
-  stream.push(...pairBytes(canvass));
-  const signed = note(entries);
-  const evidence = {
-    definition: raw,
-    canvass: signed,
-    lock: lock.body,
-    head,
-    entries,
-    ceremony: ceremony.map((r) => r.body),
+  const { evidence, entries, stream, root, signed } = closeUnamended(
+    casts,
     roll,
-    changes: [],
-    ballots: casts.map((c): [Uint8Array, Uint8Array, Uint8Array[]] => [c.row.body, c.key, c.parts]),
-    bodies: [voting.body, canvass.body],
-  };
+    witnessedPopulation || disjoint,
+  );
+  const prints = () => (witnessedPopulation || disjoint ? fingerprints(stream) : []);
   const answers: Value[] = [];
   const counts = measures.map(({ id, part, marks, unit }, i) => {
     const aggregate = columns(part, marks, id).flatMap(({ alpha, beta }) => [

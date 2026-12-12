@@ -66,18 +66,18 @@ Run `./scripts/check-clients.sh --wire-tallies` after building the CLI and nativ
 Run `./scripts/check-clients.sh --wire-open-tallies` after `make build native`.
 The [runner](../../scripts/check-clients.sh) compares the digest of each retained
 input, every field of the resulting report and each exact refusal string.
-Swift, Kotlin/JVM, Rust, Python and Node each passed all 29 cases on macOS arm64.
+Swift, Kotlin/JVM, Rust, Python and Node each passed all 30 cases on macOS arm64.
 The native libraries and Node executable use the [same Lean check](../../SafeVote/Format2/OpenTallyReport.lean).
 
 | Evidence | Expected and observed on each host |
 | --- | --- |
-| [18 retained records](../../tests/fixtures/wire-open-counts/manifest.json) | Six reports, including write-ins, distinct and merged districts and zero turnout. Twelve refusals matched the manifest. |
+| [19 retained records](../../tests/fixtures/wire-open-counts/manifest.json) | Seven reports, including write-ins, zero turnout and [both kinds of unit in one election](14-test-vectors.md#ordinary-and-open-counts). Twelve refusals matched the manifest. |
 | [Six signed cases](../../tests/wire-open-faults.ts) | Two city counts of `[1, 1]`. A short chain and a [repeated mixer](14-test-vectors.md#two-shuffle-stages) both gave `tally.mixers`. The other changes returned `tally.audit-id` and `tally.opened`. |
 | Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
 
 In Chromium and WebKit the [offline worker](../../wasm/test-open-browser.ts)
-replayed the same 24 signed cases and the four pin and truncation controls.
-Each engine returned all eight expected reports and 20 refusals with no
+replayed the same 25 signed cases and the four pin and truncation controls.
+Each engine returned all nine expected reports and 20 refusals with no
 external requests. The host suite also tests an ordinary SVT1 on the open
 count route. This checks the worker API. The [page matrix](wire-page-matrix.md)
 tracks which profiles voters and organizers can use through screens.

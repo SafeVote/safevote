@@ -253,7 +253,22 @@ can contribute a full input to the [inventory](wire-input-coverage.md).
 
 The [ordinary manifest](../../tests/fixtures/wire-tallies.json) freezes 13 complete SVT1 packets reconstructed from [the signed ordinary election](../../tests/fixtures/tally.txt). One accepted election counts two ballots. In the other both voters withdrew. The eleven refusals cover a missing count, an incorrect total, two misplaced decryption proofs, an absent guardian, an unauthorized signer, a stale fingerprint, a repeated contest, reversed guardians and two range violations. [The tally test](../../tests/test_tally.ts) also calculates both accepted roots directly from the log entries.
 
-The [open-count inventory](../../tests/fixtures/wire-open-counts/manifest.json) contains 18 complete SVU1 cases with their pins, source, packet length, SHA-256 and report or refusal. Six accepted records cover the exchange sample, separate units, a merged unit, a replacement, a write-in and zero turnout. Twelve refused records cover eight distinct errors. The two district layouts are separate elections. The planned single election with two units and one merge still needs a vector.
+The [open-count inventory](../../tests/fixtures/wire-open-counts/manifest.json)
+contains 19 complete SVU1 cases with their pins, source, packet length,
+SHA-256 and report or refusal. Seven accepted records cover the exchange
+sample, separate units, a merged unit, both kinds together, a replacement,
+a write-in and zero turnout. Twelve refused records cover eight errors.
+
+The [four-voter election](../../tests/fixtures/wire-open-counts/mixed-units.svu)
+sets a minimum of two ballots per unit. Two people can vote on both
+measures. One other voter has only the city measure and the last voter
+has only the library measure. The two short styles merge. The full style
+forms a separate unit. Both units contribute to both counts. Lean checked
+the opened votes against the independent sums and returned `[2, 1]` for
+city and `[1, 2]` for library. The [structure check](../../tests/wire-mixed-units.ts)
+recomputes both unit identifiers and checks all twelve signed row projections.
+Use `--emit mixed-units` to replay the retained election or run
+`node tests/generate-views.ts --mixed-units` to sign a fresh one.
 
 After `make build`, run both replay commands or use `--emit` with one name from the relevant manifest to obtain the original binary input. For example, the following commands write the missing ordinary count and a substituted open ballot.
 

@@ -295,6 +295,37 @@
       "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
       "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
       "refusal": "row.body-digest"
+    },
+    {
+      "name": "mixed-units",
+      "source": "tests/generate-views.ts --mixed-units",
+      "detail": "Four ballots in one mix group form a distinct unit for the full style and a merged unit for the two short styles. Both city and library span both units.",
+      "packet": "tests/fixtures/wire-open-counts/mixed-units.svu",
+      "bytes": 432758,
+      "sha256": "702958643c6c2bd90beae8ff6f558d5ac04f6663a77f2eb86dce085ea9bb46d2",
+      "definitionPin": "e664c34e50e6a88e513648fc66c6fd8917883bfd099a4d0586f81b4a4d4ce2c1",
+      "electionCode": "8656ac8a6dad2d07b7bdd72521fa20e0926a71973c5a2550af071a1a34813623",
+      "report": {
+        "counted": 4,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              2,
+              1
+            ],
+            "writeIns": []
+          },
+          {
+            "id": "library",
+            "totals": [
+              1,
+              2
+            ],
+            "writeIns": []
+          }
+        ]
+      }
     }
   ]
 }

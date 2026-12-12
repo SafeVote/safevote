@@ -37,7 +37,7 @@ function readExamples(): Example[] {
       ...("refusal" in c ? { refusal: textOf(c["refusal"]) } : { report: fieldsOf(c["report"]) }),
     });
   }
-  assert.equal(examples.length, 18);
+  assert.equal(examples.length, 19);
   const exchange = examples.find((c) => c.name === "exchange");
   assert(exchange?.report);
   const replay = fieldsOf(parse(readFileSync("tests/fixtures/wire-replays.json", "utf8")));
