@@ -74,12 +74,15 @@ export class DraftChecked extends Error {
 
 async function choose(decision: DraftDecision, tracker: Uint8Array, signal: AbortSignal) {
   signal.throwIfAborted();
-  const stopped = Promise.withResolvers<never>();
-  const abort = () => stopped.reject(new DOMException("Cancelled", "AbortError"));
-  const timer = setTimeout(() => stopped.reject(Error("decision-timeout")), 120000);
+  let stop: (reason: Error) => void;
+  const stopped = new Promise<never>((_, reject) => {
+    stop = reject;
+  });
+  const abort = () => stop(new DOMException("Cancelled", "AbortError"));
+  const timer = setTimeout(() => stop(Error("decision-timeout")), 120000);
   signal.addEventListener("abort", abort, { once: true });
   try {
-    return await Promise.race([decision.decide(tracker.slice()), stopped.promise]);
+    return await Promise.race([decision.decide(tracker.slice()), stopped]);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
@@ -144,12 +147,16 @@ export function prepareCity(
     function clear() {
       owned.forEach(discard);
     }
+    decision?.signal.throwIfAborted();
+    lifetime?.throwIfAborted();
     const foreground = new AbortController();
-    const signal = decision
-      ? AbortSignal.any([decision.signal, foreground.signal, ...(lifetime ? [lifetime] : [])])
-      : lifetime;
+    const signal = decision ? foreground.signal : lifetime;
+    const sources = decision ? [decision.signal, ...(lifetime ? [lifetime] : [])] : [];
+    function forwardAbort(this: AbortSignal) {
+      foreground.abort(this.reason);
+    }
     const options = signal && { signal };
-    signal?.throwIfAborted();
+    for (const source of sources) source.addEventListener("abort", forwardAbort, { once: true });
     const off =
       decision && typeof document !== "undefined"
         ? onBackground(() => foreground.abort())
@@ -251,6 +258,7 @@ export function prepareCity(
       owned.delete(review.tracker);
       return { submission: completed.submission, tracker: review.tracker };
     } finally {
+      for (const source of sources) source.removeEventListener("abort", forwardAbort);
       off?.();
       signal?.removeEventListener("abort", clear);
       clear();
