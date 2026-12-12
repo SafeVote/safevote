@@ -22,7 +22,8 @@ fn main() {
     let canvass = std::env::var_os("SAFEVOTE_TEST_AMENDED_CANVASS");
     let amended_tally = std::env::var_os("SAFEVOTE_TEST_AMENDED_TALLY");
     let amended_receipt = std::env::var_os("SAFEVOTE_TEST_AMENDED_RECEIPT");
-    let receipt_lookup = std::env::var_os("SAFEVOTE_TEST_RECEIPT_LOOKUP");
+    let open_receipt = std::env::var_os("SAFEVOTE_TEST_OPEN_RECEIPT");
+    let receipt_lookup = open_receipt.clone().or_else(|| std::env::var_os("SAFEVOTE_TEST_RECEIPT_LOOKUP"));
     let receipt = amended_receipt.is_some() || receipt_lookup.is_some();
     let disposition = std::env::var_os("SAFEVOTE_TEST_DISPOSITION");
     let tally = std::env::var_os("SAFEVOTE_TEST_TALLY");
@@ -87,6 +88,8 @@ fn main() {
             safevote::verify_amended_tally
         } else if amended_receipt.is_some() {
             safevote::verify_amended_receipt
+        } else if open_receipt.is_some() {
+            safevote::verify_open_receipt
         } else if receipt_lookup.is_some() {
             safevote::verify_receipt_lookup
         } else if disposition.is_some() {
@@ -114,7 +117,9 @@ fn main() {
                 assert_eq!(live, b"refuse definition.invalid");
             }
             let packet_limit = 16 * 1024 * 1024;
-            let limit = if open_tally.is_some() {
+            let limit = if open_receipt.is_some() {
+                36 + 82 * 1024 * 1024
+            } else if open_tally.is_some() {
                 safevote::SAFEVOTE_MAX_OPEN_TALLY_BYTES_V1
             } else if receipt {
                 packet_limit + 36

@@ -42,6 +42,13 @@ unsafe extern "C" {
         evidence: *const u8, evidence_len: usize,
         output: *mut *mut u8, size: *mut usize,
     ) -> c_int;
+    fn safevote_verify_open_receipt_v1(
+        mode: u32,
+        definition_pin: *const u8, definition_pin_len: usize,
+        election_code: *const u8, election_code_len: usize,
+        evidence: *const u8, evidence_len: usize,
+        output: *mut *mut u8, size: *mut usize,
+    ) -> c_int;
     fn safevote_verify_amended_receipt_v1(
         mode: u32,
         definition_pin: *const u8, definition_pin_len: usize,
@@ -258,6 +265,16 @@ pub fn verify_receipt_lookup(
     evidence: &[u8],
 ) -> Result<Vec<u8>, c_int> {
     verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_receipt_lookup_v1)
+}
+
+/// Check the private tracker and revision against a complete SVU1 test tally.
+pub fn verify_open_receipt(
+    mode: Mode,
+    definition_pin: &[u8; 32],
+    election_code: &[u8; 32],
+    evidence: &[u8],
+) -> Result<Vec<u8>, c_int> {
+    verify_pinned(mode, definition_pin, election_code, evidence, safevote_verify_open_receipt_v1)
 }
 
 /// Replay SVX1 for the supplied tracker and revision under the independent pins.

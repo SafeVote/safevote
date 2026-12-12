@@ -10,6 +10,7 @@ The five public clients share a verifier. This matrix checks whether each host p
 | Mixed/platform credential, witnessed SVA1 admission under the test relying party | Recorded + host | Recorded + host | Recorded + host | Recorded + host | Recorded + host |
 | Mixed/platform credential, SVT1 count, disposition and receipt lookup | Passed | Passed | Passed | Passed | Passed |
 | Integer open, SVU1 combined recount and write-ins | Passed | Passed | Passed | Passed | Passed |
+| Integer open, SVU1 final receipt | Passed | Passed | Passed | Passed | Passed |
 | Curve contest preview, P-384 sealing and verification | Preview only | Preview only | Preview only | Preview only | Preview only |
 
 **Host** identifies cases in the common adapter replay listed below. **Recorded** identifies a published five-host result for the exact fixed input. **Direct** identifies a separate run through the Node public wrapper recorded below. **Passed** covers all the listed records and controls for that operation. **Preview only** covers P-384 contest parts. A complete curve count still needs its own client operation. [Open-count packets](14-test-vectors.md#ordinary-and-open-counts) · [Curve contest vectors](../../tests/CurveParts.lean)
@@ -65,13 +66,13 @@ Run `./scripts/check-clients.sh --wire-tallies` after building the CLI and nativ
 Run `./scripts/check-clients.sh --wire-open-tallies` after `make build native`.
 The [runner](../../scripts/check-clients.sh) compares the digest of each retained
 input, every field of the resulting report and each exact refusal string.
-Swift, Kotlin/JVM, Rust, Python and Node each passed all 27 cases on macOS arm64.
+Swift, Kotlin/JVM, Rust, Python and Node each passed all 29 cases on macOS arm64.
 The native libraries and Node executable use the [same Lean check](../../SafeVote/Format2/OpenTallyReport.lean).
 
 | Evidence | Expected and observed on each host |
 | --- | --- |
 | [18 retained records](../../tests/fixtures/wire-open-counts/manifest.json) | Six reports, including write-ins, distinct and merged districts and zero turnout. Twelve refusals matched the manifest. |
-| [Four signed cases](../../tests/wire-open-faults.ts) | One city count of `[1, 1]`. The three changed inputs returned `tally.mixers`, `tally.audit-id` and `tally.opened`. |
+| [Six signed cases](../../tests/wire-open-faults.ts) | Two city counts of `[1, 1]`. A short chain and a [repeated mixer](14-test-vectors.md#two-shuffle-stages) both gave `tally.mixers`. The other changes returned `tally.audit-id` and `tally.opened`. |
 | Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
 
 In Chromium and WebKit the [offline worker](../../wasm/test-open-browser.ts)
@@ -86,6 +87,25 @@ packet, an input one byte over the limit, live mode, missing pins and ownership
 of two replies. The [Lean framing theorem](../../SafeVote/Format2/DefinitionReply.lean)
 shows that two 32-byte pins and any in-budget packet reach the designated check
 unchanged. The host tests cover the C interface and language bindings.
+
+## Open receipt replay
+
+After `make build native`, run `./scripts/check-clients.sh --open-receipt`.
+The [shared cases](../../tests/open-receipt-fixture.ts) pin the record
+digests, expected trackers, revisions, final roots and exact responses.
+The Swift, Kotlin/JVM, Rust, Python and Node clients on macOS arm64 matched
+all nine responses on 12 December 2026.
+
+| Input | Expected and observed outcome |
+| --- | --- |
+| Original and replacement receipts for the [exchange](../../examples/sv2/exchange/open.svu) and [write-in](../../tests/fixtures/wire-open-counts/write-in.svu) elections | Revision 1 was `excluded` and revision 2 was `counted` in each. Both elections ended at size 21 with different signed roots. |
+| Replacement tracker with revision 1, then an absent tracker | `mismatch`, then `missing`. Both report the exchange record’s final checkpoint. |
+| Wrong definition pin or wrong election code | `row.body-digest` or `lock.code`, respectively. |
+| Signed write-in report with a changed name | `tally.totals`. No receipt verdict was returned. |
+
+The [C and CLI checks](../../tests/test_core.py) also cover an invalid
+revision, a different record family, live mode, the input limit and
+ownership of independently returned replies.
 
 ## Mixed credential final replay
 

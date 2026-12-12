@@ -9,6 +9,7 @@ if [ "${1:-}" = --wire-tallies ]; then suite=wire-tallies; shift; fi
 if [ "${1:-}" = --wire-open-tallies ]; then suite=wire-open-tallies; shift; fi
 if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
+if [ "${1:-}" = --open-receipt ]; then suite=open-receipt; shift; fi
 if [ "${1:-}" = --amended-receipt ]; then suite=amended-receipt; shift; fi
 if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
 if [ "${1:-}" = --witnessed-platform ]; then suite=witnessed-platform; shift; fi
@@ -21,6 +22,10 @@ if [ "$suite" = all ] || [ "$suite" = amended-receipt ]; then
     mkdir "$out/amended-receipt"
     node tests/clients/amended-receipt.ts "$out/amended-receipt"
 fi
+if [ "$suite" = all ] || [ "$suite" = open-receipt ]; then
+    mkdir "$out/open-receipt"
+    node tests/clients/open-receipt.ts "$out/open-receipt"
+fi
 compare() {
     python3 - "$suite" "$client" "$out/observer" "$@" <<'PY'
 import base64, json, os, struct, subprocess, sys, tempfile
@@ -31,6 +36,7 @@ os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_RECEIPT", None)
 os.environ.pop("SAFEVOTE_TEST_RECEIPT_LOOKUP", None)
+os.environ.pop("SAFEVOTE_TEST_OPEN_RECEIPT", None)
 os.environ.pop("SAFEVOTE_TEST_RECEIPT_LIMITS", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_OPEN_TALLY", None)
@@ -271,6 +277,22 @@ if suite in ("all", "codec"):
             elif actual != reply:
                 raise SystemExit(f"{client} returned different bytes for log entry {index}")
     if suite == "codec":
+        sys.exit(0)
+
+if suite in ("all", "open-receipt"):
+    cases = sorted((observer.parent / "open-receipt").iterdir())
+    if not any(case.name == "exchange-counted" for case in cases):
+        raise SystemExit(f"{client}: missing counted open receipt for host boundary checks")
+    for case in cases:
+        expected = (case / "reply.bin").read_bytes()
+        limits = case.name == "exchange-counted"
+        reply = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={
+            **os.environ, "SAFEVOTE_TEST_OPEN_RECEIPT": str(case),
+            "SAFEVOTE_TEST_RECEIPT_LIMITS": "1" if limits else "0"})
+        if reply != expected:
+            raise SystemExit(f"{client} open receipt {case.name}: expected {expected!r}, got {reply!r}")
+        print(f"{client} open receipt {case.name} passed", flush=True)
+    if suite == "open-receipt":
         sys.exit(0)
 
 if suite in ("all", "amended-receipt"):
@@ -711,7 +733,7 @@ if agreement:
     sys.exit(0)
 for op in ("definition", "amended_ballot", "admissions", "observer", "observer_recency",
            "pending", "pending_pair", "opening",
-           "amended_canvass", "amended_tally", "amended_receipt", "receipt_lookup",
+           "amended_canvass", "amended_tally", "amended_receipt", "receipt_lookup", "open_receipt",
            "tally", "open_tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
@@ -726,7 +748,8 @@ for op in ("definition", "amended_ballot", "admissions", "observer", "observer_r
             limit = {"observer_recency": 24 + 32 + 8 + 8192 + 16777216,
                      "observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
                      "pending": 72 + 2 * 16777216, "amended_receipt": 36 + 16777216,
-                     "open_tally": 82 * 1024 * 1024, "receipt_lookup": 36 + 16777216}[op]
+                     "open_tally": 82 * 1024 * 1024, "open_receipt": 36 + 82 * 1024 * 1024,
+                     "receipt_lookup": 36 + 16777216}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
             for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),

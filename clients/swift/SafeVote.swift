@@ -54,6 +54,12 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_receipt_lookup_v1)
     }
 
+    /// Check the private tracker and revision against a complete SVU1 test tally.
+    public static func verifyOpenReceipt(mode: Mode, definitionPin: Data, electionCode: Data,
+                                         evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_open_receipt_v1)
+    }
+
     /// Replay SVX1 for the supplied tracker and revision under the independent pins.
     public static func verifyAmendedReceipt(mode: Mode, definitionPin: Data, electionCode: Data,
                                             evidence: Data) throws -> Data {

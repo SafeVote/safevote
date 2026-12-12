@@ -1,4 +1,4 @@
-import { admissionReceiptResponse, receiptLookupResponse } from "./receipt-lookup-response.ts";
+import { admissionReceiptResponse, openReceiptSize, receiptLookupResponse } from "./receipt-lookup-response.ts";
 import { continuityInputLimit, continuityReplyLimit, continuityResponse, continuityShape } from "./observer-continuity.ts";
 import { amendedReceiptResponse, selectorBytes } from "./amended-receipt-response.ts";
 import {
@@ -121,6 +121,15 @@ export async function verifyReceiptLookup(
 ): Promise<Uint8Array> {
   return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-receipt-lookup",
     tallyLimit + selectorBytes, tallyLimit, (_mode, bytes) => tallyShape(bytes.subarray(selectorBytes)).size,
+    (value, size, status) => receiptLookupResponse(value, size ?? -1, status));
+}
+/** Check a saved receipt against a combined SVU1 final record on the local device. */
+export async function verifyOpenReceipt(
+  executable: string, mode: "test" | "live", definitionPin: Uint8Array,
+  electionCode: Uint8Array, input: Uint8Array,
+): Promise<Uint8Array> {
+  return framedCheck(executable, mode, definitionPin, electionCode, input, "verify-open-receipt",
+    openTallyLimit + selectorBytes, tallyLimit, (m, bytes) => m === "test" ? openReceiptSize(bytes) : -1,
     (value, size, status) => receiptLookupResponse(value, size ?? -1, status));
 }
 /** Replay the admission history for a tracker and revision supplied privately. */
@@ -315,7 +324,7 @@ export async function observerContinuity(
 
 async function framedCheck<S>(
   executable: string, mode: "test" | "live", definitionPin: Uint8Array, electionCode: Uint8Array,
-  input: Uint8Array, command: "verify-receipt-lookup" | "verify-admission-receipt" | "verify-amended-receipt" | "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval" | "observer-continuity",
+  input: Uint8Array, command: "verify-receipt-lookup" | "verify-open-receipt" | "verify-admission-receipt" | "verify-amended-receipt" | "check-pending" | "check-pending-pair" | "verify-observer-history" | "assess-observer-history" | "verify-observer-approval" | "observer-continuity",
   limit: number, replyLimit: number,
   describe: (mode: "test" | "live", packet: Uint8Array) => S | undefined,
   validate: (value: unknown, shape: S | undefined, status: number) => Uint8Array,

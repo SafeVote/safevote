@@ -19,6 +19,7 @@ import {
   verifyDisposition,
   verifyAmendedReceipt,
   verifyReceiptLookup,
+  verifyOpenReceipt,
   verifyReview,
   verifyAgreement,
   verifyAgreementReport,
@@ -45,7 +46,8 @@ const amended = process.env["SAFEVOTE_TEST_AMENDED_BALLOT"];
 const pendingPair = process.env["SAFEVOTE_TEST_PENDING_PAIR"];
 const observer = process.env["SAFEVOTE_TEST_OBSERVER"];
 const recency = process.env["SAFEVOTE_TEST_OBSERVER_RECENCY"];
-const receiptLookup = process.env["SAFEVOTE_TEST_RECEIPT_LOOKUP"];
+const openReceipt = process.env["SAFEVOTE_TEST_OPEN_RECEIPT"];
+const receiptLookup = openReceipt ?? process.env["SAFEVOTE_TEST_RECEIPT_LOOKUP"];
 const amendedReceipt = process.env["SAFEVOTE_TEST_AMENDED_RECEIPT"];
 const pending =
   amendedReceipt ?? recency ?? observer ?? pendingPair ?? process.env["SAFEVOTE_TEST_PENDING"];
@@ -61,6 +63,7 @@ if (logEntry !== undefined) {
     assert.throws(() => decodeLogEntry(executable, Buffer.alloc(65536)), RangeError);
   process.stdout.write(JSON.stringify(decodeLogEntry(executable, entry)));
 } else if (receiptLookup !== undefined) {
+  const verify = openReceipt === undefined ? verifyReceiptLookup : verifyOpenReceipt;
   const read = (name: string) => readFileSync(join(receiptLookup, name));
   const pin = read("definition.bin"),
     code = read("election.bin"),
@@ -68,30 +71,23 @@ if (logEntry !== undefined) {
   try {
     if (process.env["SAFEVOTE_TEST_RECEIPT_LIMITS"] === "1") {
       for (const invalid of [pin.subarray(1), Buffer.concat([pin, Buffer.of(0)])]) {
-        await assert.rejects(
-          verifyReceiptLookup(executable, "test", invalid, code, packet),
-          RangeError,
-        );
-        await assert.rejects(
-          verifyReceiptLookup(executable, "test", pin, invalid, packet),
-          RangeError,
-        );
+        await assert.rejects(verify(executable, "test", invalid, code, packet), RangeError);
+        await assert.rejects(verify(executable, "test", pin, invalid, packet), RangeError);
       }
-      const oversized = new Uint8Array(36 + 16 * 1024 * 1024 + 1);
-      await assert.rejects(
-        verifyReceiptLookup(executable, "test", pin, code, oversized),
-        RangeError,
+      const oversized = new Uint8Array(
+        36 + (openReceipt === undefined ? 16 : 82) * 1024 * 1024 + 1,
       );
+      await assert.rejects(verify(executable, "test", pin, code, oversized), RangeError);
       assert.equal(
-        text(await verifyReceiptLookup(executable, "test", pin, code, oversized.subarray(1))),
+        text(await verify(executable, "test", pin, code, oversized.subarray(1))),
         "refuse invalid-wire",
       );
       assert.equal(
-        text(await verifyReceiptLookup(executable, "live", pin, code, packet)),
+        text(await verify(executable, "live", pin, code, packet)),
         "refuse invalid-arguments",
       );
     }
-    process.stdout.write(await verifyReceiptLookup(executable, "test", pin, code, packet));
+    process.stdout.write(await verify(executable, "test", pin, code, packet));
   } finally {
     packet.fill(0);
   }

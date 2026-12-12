@@ -20,7 +20,7 @@ class SafeVote:
             self._lib.safevote_verify_disposition_v1, self._lib.safevote_check_pending_v1,
             self._lib.safevote_check_pending_pair_v1, self._lib.safevote_verify_observer_history_v1,
             self._lib.safevote_assess_observer_history_v1, self._lib.safevote_verify_amended_receipt_v1,
-            self._lib.safevote_verify_receipt_lookup_v1,
+            self._lib.safevote_verify_receipt_lookup_v1, self._lib.safevote_verify_open_receipt_v1,
         ):
             operation.argtypes = [*pins, *signature]
             operation.restype = c.c_int
@@ -90,6 +90,12 @@ class SafeVote:
         Prefix the record with the saved 32-byte tracker and big-endian uint32 revision.
         """
         return self._verify(self._lib.safevote_verify_receipt_lookup_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_open_receipt(self, mode: str, definition_pin: bytes, election_code: bytes,
+                            evidence: bytes) -> bytes:
+        """Check the private tracker and revision against a complete SVU1 test tally."""
+        return self._verify(self._lib.safevote_verify_open_receipt_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_amended_receipt(self, mode: str, definition_pin: bytes, election_code: bytes,

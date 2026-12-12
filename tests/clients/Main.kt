@@ -29,7 +29,8 @@ fun main() {
     val canvass = System.getenv("SAFEVOTE_TEST_AMENDED_CANVASS")
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
     val amendedReceipt = System.getenv("SAFEVOTE_TEST_AMENDED_RECEIPT")
-    val receiptLookup = System.getenv("SAFEVOTE_TEST_RECEIPT_LOOKUP")
+    val openReceipt = System.getenv("SAFEVOTE_TEST_OPEN_RECEIPT")
+    val receiptLookup = openReceipt ?: System.getenv("SAFEVOTE_TEST_RECEIPT_LOOKUP")
     val disposition = System.getenv("SAFEVOTE_TEST_DISPOSITION")
     val openTally = System.getenv("SAFEVOTE_TEST_OPEN_TALLY")
     val packet = definition ?: amended ?: admissions ?: observer ?: pending ?: opening ?: canvass ?:
@@ -90,6 +91,7 @@ fun main() {
                 canvass != null -> SafeVote::verifyAmendedCanvass
                 amendedTally != null -> SafeVote::verifyAmendedTally
                 amendedReceipt != null -> SafeVote::verifyAmendedReceipt
+                openReceipt != null -> SafeVote::verifyOpenReceipt
                 receiptLookup != null -> SafeVote::verifyReceiptLookup
                 disposition != null -> SafeVote::verifyDisposition
                 openTally != null -> SafeVote::verifyOpenTally
@@ -114,6 +116,7 @@ fun main() {
                     "refuse invalid-arguments" else "refuse definition.invalid"
                 check(live.decodeToString() == expected)
                 val limit = when {
+                    openReceipt != null -> 82 * 1024 * 1024 + 36
                     openTally != null -> 82 * 1024 * 1024
                     amendedReceipt != null || receiptLookup != null -> 16 * 1024 * 1024 + 36
                     observer != null -> 16 * 1024 * 1024 + 8232 + if (recency != null) 24 else 0

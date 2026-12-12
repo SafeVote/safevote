@@ -44,6 +44,11 @@ object SafeVote {
                                        evidence: ByteArray): ByteArray =
         verifyReceiptLookupNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Check the same private tracker and revision against a complete SVU1 test tally. */
+    @JvmStatic fun verifyOpenReceipt(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                     evidence: ByteArray): ByteArray =
+        verifyOpenReceiptNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify the witnessed pre-close definition history with independent pins. */
     @JvmStatic fun verifyDefinition(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                     evidence: ByteArray): ByteArray =
@@ -175,6 +180,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyReceiptLookupNative(mode: Int, definitionPin: ByteArray,
                                                               electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyOpenReceiptNative(mode: Int, definitionPin: ByteArray,
+                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyDefinitionNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray

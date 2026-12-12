@@ -342,12 +342,28 @@ On success the UTF-8 JSON contains `status`, the signed checkpoint’s `root` an
 
 The [C interface](../native/safevote.h) exposes `safevote_verify_receipt_lookup_v1`. A zero ABI status delivers owned response bytes, including a possible Lean refusal. Read the returned length and release the buffer with `safevote_free_v1`. The native bridge clears its owned request copy, and the Kotlin JNI bridge clears its own copy before freeing it. Applications manage their original packet. Node sends the packet to the local verifier on standard input. The equivalent CLI invocation is `safevote verify-receipt-lookup test PIN CODE`.
 
+For an open count, keep the same 36-byte selector and append the complete
+SVU1 file, up to 82 MiB. Use the same argument order as the ordinary call
+above with `verifyOpenReceipt` in Swift, Kotlin or Node and
+`verify_open_receipt` in Rust or Python. C exposes
+`safevote_verify_open_receipt_v1`. The CLI reads the request on standard
+input with `safevote verify-open-receipt test PIN CODE`. Keep the tracker
+and revision out of process arguments and logs.
+
+The signed checkpoint covers the entire open tally, including the
+shuffle and the checked openings. Lean returns the same four response
+fields as an ordinary lookup. Any unchecked fingerprint names from both
+closes, sums and open counts travel with the result. Use
+`./scripts/check-clients.sh --open-receipt` after `make build native` for
+the [nine cross-client cases](spec/wire-client-matrix.md#open-receipt-replay).
+
 The evidence a voter has determines which lookup to use.
 
 | Evidence | What Lean checks | Possible outcomes |
 | --- | --- | --- |
 | [SVA1](../SafeVote/Format2/AdmissionReceipt.lean) | Witnessed admissions through the checkpoint. Node exposes `verifyAdmissionReceipt`, and the CLI offers `verify-admission-receipt`. | `present`, `missing`, `mismatch` |
 | [SVT1](../SafeVote/Format2/Receipt.lean) | Both closes and the full count. | `counted`, `excluded`, `missing`, `mismatch` |
+| [SVU1](../SafeVote/Format2/OpenReceipt.lean) | The full open count and signed sum checks, then the selected ballot’s status. | `counted`, `excluded`, `missing`, `mismatch` |
 | [SVX1](../SafeVote/Format2/AmendedReceipt.lean) | The amended count and the contest parts retained from this ballot. | `selected`, `selected-empty`, `excluded`, `missing`, `mismatch` |
 
 After `make build native`, run `./scripts/check-clients.sh --witnessed-platform` to replay the mixed-credential election through the five host bindings. Its enrolled voter switches to a WebAuthn credential and casts one ballot. The fixture fixes the city totals at `[1, 0]` and the final checkpoint size at 12. The saved tracker and revision 1 give `counted`, an absent tracker gives `missing`, and revision 2 for the saved tracker gives `mismatch`. A different election code gives `refuse lock.code`. [Retained signed fixture](../tests/fixtures/webauthn-final.txt.gz) · [Cross-client replay](../scripts/check-clients.sh) · [Ordinary receipt cases](../tests/format2-receipt-cases.ts)
