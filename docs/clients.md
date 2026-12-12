@@ -107,6 +107,8 @@ revision. Its parts column only reflects changes in the definition. Do
 not sum these rows as votes. Run `make verify-admissions clients` for the
 shared synthetic history and signed alternate records.
 
+Run `scripts/check-clients.sh --witnessed-platform` after building the CLI and native library to compare the [same witnessed WebAuthn ballot](spec/14-test-vectors.md#witnessed-platform-ballot) across all five bindings. The positive case returns the admitted tracker. A genuine assertion for a different tracker must return `refuse credential.webauthn`.
+
 ## Recover a lost reply
 
 Pass the [saved submission and witnessed history](spec/submission-wire.md#check-an-interrupted-submission)

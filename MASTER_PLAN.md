@@ -118,7 +118,7 @@ Work in this order when goals compete.
 
 **Release inputs.** [KIT-02](docs/open-work.md#kit-02) now checks transitive npm dependency links against the actual retained package manifests. The [release kit](docs/release-kit.md) still needs end-to-end provenance for compilers, host tools, generated inputs and other non-npm artifacts.
 
-**Client codecs.** All five client bindings and the browser worker expose the [Lean log-entry decoder](docs/spec/02-encoding.md#reading-a-compact-log-entry-in-a-client). Fourteen shared vectors cover the fields, canonical bytes, refusals and size and nesting limits.
+**Client codecs.** The [shared WebAuthn fixture](docs/spec/14-test-vectors.md#witnessed-platform-ballot) produced the same admission and wrong-tracker refusal in all five bindings and the browser verifier. [WIRE-04](docs/open-work.md#wire-04) tracks the remaining vectors and site checks. All five client bindings and the browser worker expose the [Lean log-entry decoder](docs/spec/02-encoding.md#reading-a-compact-log-entry-in-a-client). Fourteen shared vectors cover the fields, canonical bytes, refusals and size and nesting limits.
 
 **Witnessed log proofs.** [LOG-04](docs/open-work.md#log-04) proves that historical roots and proof paths reconstructed from genuine tiles agree with the RFC tree, and that the accepted full checkpoint and signed note have unique byte encodings. [WIRE-02](docs/open-work.md#wire-02) now verifies a unit against a pinned full-roll root using the unit’s leaves and ordered border hashes.
 

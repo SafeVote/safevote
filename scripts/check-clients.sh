@@ -9,6 +9,7 @@ if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
 if [ "${1:-}" = --amended-receipt ]; then suite=amended-receipt; shift; fi
 if [ "${1:-}" = --observer ]; then suite=observer; shift; fi
+if [ "${1:-}" = --witnessed-platform ]; then suite=witnessed-platform; shift; fi
 # Generate the signed files once so all five bindings see the same key change.
 if [ "$suite" = all ] || [ "$suite" = observer ]; then
     mkdir "$out/observer"
@@ -46,6 +47,33 @@ os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
 
 os.environ.pop("SAFEVOTE_TEST_LOG_ENTRY", None)
+if suite in ("all", "witnessed-platform"):
+    lines = Path("tests/fixtures/webauthn-witnessed.txt").read_bytes().splitlines()
+    if len(lines) != 14:
+        raise SystemExit("expected 14 fields in the witnessed platform fixture")
+    pin, code, *_, tracker, good, wrong = [base64.b64decode(line, validate=True) for line in lines]
+    # The signed checkpoint and single retained ballot of this fixed recording.
+    accepted = json.dumps({
+        "ballots": [{"parts": ["city"], "position": 8, "revision": 1, "state": 0,
+                     "tracker": tracker.hex()}],
+        "registrations": 1, "replacements": 1,
+        "root": "27a18fa7098d627e412aa4246d7ad00d78c87d2bccf48dd098bb3046fac35822",
+        "size": 9, "state": 0,
+    }, sort_keys=True, separators=(",", ":")).encode()
+    with tempfile.TemporaryDirectory() as directory:
+        files = Path(directory)
+        (files / "definition.bin").write_bytes(pin)
+        (files / "election.bin").write_bytes(code)
+        for name, packet, expected in (("witnessed ballot", good, accepted),
+                                       ("wrong tracker", wrong, b"refuse credential.webauthn")):
+            (files / "evidence.bin").write_bytes(packet)
+            actual = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={
+                **os.environ, "SAFEVOTE_TEST_ADMISSIONS": directory})
+            if actual != expected:
+                raise SystemExit(f"{client} returned a different admission reply for {name}")
+    if suite == "witnessed-platform":
+        sys.exit(0)
+
 if suite in ("all", "codec"):
     vectors = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", """
         import { logEntryVectors } from "./tests/log-entry-vectors.ts";

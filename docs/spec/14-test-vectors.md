@@ -24,6 +24,21 @@ Run `make signed-ballot-test` for the [roll](../../tests/RollEvidence.lean),
 [closes](../../tests/Lifecycle.lean) and [integer tally](../../tests/Tally.lean).
 The roll cases cover a personal path and full-roll audit.
 
+### Witnessed platform ballot
+
+The [public fixture](../../tests/fixtures/webauthn-witnessed.txt) captured at `bfb434e9` contains 14 base64 lines. In order these are the definition pin, election code, original SVA1 history, policy, approved digest, handle, nonce, credential, enrollment assertion, signed amendment, amended history, tracker, accepted history and wrong-tracker history. Reuse these exact bytes to compare hosts. Fresh Chromium recordings use new keys and new election pins.
+
+The signed roll starts with one hybrid voter. Both officials authorize the device change at position 7. The accepted ballot occupies position 8 at revision 1 in a nine-entry checkpoint. The second history has its own witnessed root and a genuine assertion by the same key for another tracker. Its expected refusal is `credential.webauthn`. Changing the witness signature instead produces `log.signature`.
+
+| Path exercised | Accepted history | Wrong tracker |
+| --- | --- | --- |
+| [Service head and prefix checks](../../tests/test_witnessed_platform.ts) used by the recording service and organizer review | Matching root and size, one replacement | Refused at assertion |
+| [Voter receipt selector and Node lookup](../../tests/test_witnessed_platform.ts) | `present` at the verified root | Refused before reporting inclusion |
+| [C and Python](../../tests/test_core.py) and [all five public bindings](../../scripts/check-clients.sh) | Exact admission report with one ballot | Same refusal bytes as the CLI |
+| [WebAssembly in Chromium and WebKit](../../wasm/test-admissions.ts) | Direct and worker replies match native Lean | Same refusal bytes as the CLI |
+
+Run `node tests/test_witnessed_platform.ts` after `make build`. Run `scripts/check-clients.sh --witnessed-platform` after `make native` and the browser suite with `make wasm-test`. These are verifier and host adapter checks. [Mixed credential lists](../../tests/test_rule_registry.ts) still disable drafting in the voter interface. The [full conformance plan](#conformance-plan) also needs reproducible generation and other profiles.
+
 ### File exports
 
 [The five file digests](file-exports.md) fix the results, participation, event, cast vote and print bytes. `make verify-exchange` compares each file to its checked-in vector, checks fresh signatures and witnessed placements, and refuses changed file digests. The [CVR schema check](file-exports.md#check-the-cvr-schema) also rejects a string in place of a numeric vote count.

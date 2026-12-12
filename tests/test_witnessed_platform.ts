@@ -6,7 +6,9 @@ import { execFileSync } from "node:child_process";
 import { createPublicKey, hash, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { frame } from "../remote/format2/recording.ts";
+import { frame, verifyHead, verifyAdmissionPrefix } from "../remote/format2/recording.ts";
+import { verifyAdmissionReceipt } from "../clients/typescript/safevote.ts";
+import { receiptEvidence } from "../ui/receipt/request.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
@@ -160,7 +162,7 @@ function signedHead(rules: Buffer) {
   );
   return { raw, note, head };
 }
-function test(fixture: WitnessedPlatformFixture) {
+async function test(fixture: WitnessedPlatformFixture) {
   const {
     pin,
     code,
@@ -285,6 +287,34 @@ function test(fixture: WitnessedPlatformFixture) {
   assert.equal(wrong.head.size, goodHead.head.size);
   assert.notDeepEqual(wrong.head.root, goodHead.head.root);
   run("verify-admissions", bad, "credential.webauthn");
+  // Compare actual service and receipt adapters with the independently checked
+  // public head. Both must surface a failed replay before reporting inclusion.
+  const pins = { definition: pin.toString("hex"), election: code.toString("hex") };
+  const head = { size: goodHead.head.size, root: Buffer.from(goodHead.head.root).toString("hex") };
+  assert.deepEqual(await verifyHead(pins, good), head);
+  assert.deepEqual(await verifyAdmissionPrefix(pins, updated, good), {
+    ...head,
+    prior: { size: after["size"], root: after["root"] },
+    replacements: 1,
+    priorReplacements: 1,
+  });
+  const refusal = { message: "credential.webauthn" };
+  await assert.rejects(verifyHead(pins, bad), refusal);
+  await assert.rejects(verifyAdmissionPrefix(pins, updated, bad), refusal);
+  const receipt = async (record: Buffer) => {
+    const selector = { tracker: tracker.toString("hex"), revision: 1 };
+    const result = await verifyAdmissionReceipt(
+      ".lake/build/bin/safevote",
+      "test",
+      pin,
+      code,
+      receiptEvidence(record, selector),
+    );
+    return Buffer.from(result).toString("utf8");
+  };
+  assert.deepEqual(parse(await receipt(good)), { ...head, status: "present" });
+  assert.equal(await receipt(bad), "refuse credential.webauthn");
+
   // The wrong-tracker ballot reached its signature check only after Lean had
   // authenticated the witnesses and the alternate Merkle root.
   const line = item(wrong.note.lines, 0);
@@ -305,7 +335,7 @@ function test(fixture: WitnessedPlatformFixture) {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   assert(args.length === 0 || (args.length === 1 && args[0] === "--fresh"));
-  test(
+  await test(
     args.length
       ? readFixture(
           execFileSync(process.execPath, ["tests/generate-webauthn-ballot.ts", "--witnessed"], {

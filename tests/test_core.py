@@ -172,6 +172,36 @@ sys.stdout.buffer.write(api.verify_disposition(
             self.assertIsNone(out.value)
             self.assertEqual(size.value, 0)
 
+    def test_witnessed_webauthn_admissions(self):
+        vector = (ROOT / "tests/fixtures/webauthn-witnessed.txt").read_bytes().splitlines()
+        self.assertEqual(len(vector), 14)
+        pin, code, tracker, good, bad = (base64.b64decode(vector[i], validate=True)
+                                         for i in (0, 1, 11, 12, 13))
+        native = self.api._lib.safevote_verify_admissions_v1
+        for packet, expected_status in ((good, 0), (bad, 1)):
+            with self.subTest(expected_status=expected_status):
+                cli = subprocess.run([CLI, "verify-admissions", "test", pin.hex(), code.hex()],
+                                     input=packet, capture_output=True)
+                self.assertEqual((cli.returncode, cli.stderr), (expected_status, b""))
+                reply = self.api.verify_admissions("test", pin, code, packet)
+                self.assertEqual(cli.stdout, reply + b"\n")
+                out, size = c.c_void_p(), c.c_size_t()
+                try:
+                    self.assertEqual(native(0, pin, len(pin), code, len(code), packet, len(packet),
+                                            c.byref(out), c.byref(size)), 0)
+                    self.assertTrue(out.value)
+                    self.assertEqual(c.string_at(out, size.value), reply)
+                finally:
+                    self.api._lib.safevote_free_v1(out)
+                if expected_status:
+                    self.assertEqual(reply, b"refuse credential.webauthn")
+                else:
+                    report = json.loads(reply)
+                    self.assertEqual((report["size"], report["registrations"], report["replacements"]),
+                                     (9, 1, 1))
+                    self.assertEqual(report["ballots"], [{"position": 8, "revision": 1, "state": 0,
+                                                          "tracker": tracker.hex(), "parts": ["city"]}])
+
     def test_tally_public_evidence(self):
         # Share the CLI's signed fixture and packet writer. No Python SVT1 encoder.
         fixture = subprocess.check_output(["node", "--input-type=module", "-e", """
