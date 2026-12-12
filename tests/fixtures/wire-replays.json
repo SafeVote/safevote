@@ -873,6 +873,32 @@
       "replySha256": "0f28706eeb2824735237a2991bd7b7864212c28291f4bdadff7d36a9f1d3c773"
     },
     {
+      "id": "encoding-tally-maximum-entry",
+      "args": [
+        "verify-tally",
+        "test",
+        "01f4b6ca07c76ce93f074aa15e42d68927f486e846af4ed5aa9c3322c8a4b7a4",
+        "0fb4e7abf8721d27a34d301dcc5c31c038eebb72164adb4deb774ee68c93b29b"
+      ],
+      "bytes": 314704,
+      "sha256": "d6f1eb5e6afb76c12bbc57c9acefd78ab9dbccf16ddc98a29481640783181288",
+      "replySha256": "d9d883d148cc43e6a45922db0d8bf09a18a68c909ce8a1152fee4f511b172b52",
+      "refusal": "log.root"
+    },
+    {
+      "id": "encoding-tally-oversized-entry",
+      "args": [
+        "verify-tally",
+        "test",
+        "01f4b6ca07c76ce93f074aa15e42d68927f486e846af4ed5aa9c3322c8a4b7a4",
+        "0fb4e7abf8721d27a34d301dcc5c31c038eebb72164adb4deb774ee68c93b29b"
+      ],
+      "bytes": 314705,
+      "sha256": "06e4088f21cc6cf804ec7513fe916006bb52f5ca4375e67d34693534465066f9",
+      "replySha256": "761de44f833d7490920e674c271a99f4420d46d8f9f6faaddbcd4bab4d35f89a",
+      "refusal": "limits.exceeded"
+    },
+    {
       "id": "encoding-tally-non-shortest",
       "args": [
         "verify-tally",

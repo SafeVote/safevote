@@ -41,7 +41,19 @@ export function encodingCases(): WireCase[] {
   // The 17th array exceeds the depth-16 entry reader. The byte sequence
   // is also exercised in log-entry-vectors.ts at the same entry field.
   const tooDeep = Buffer.concat([Buffer.alloc(16, 0x81), Buffer.of(0)]);
+  // Only the public fields change. At the row limit the canonical entry
+  // parses, then fails the original signed root. One more byte fails framing.
+  function sizedEntry(size: number): Buffer {
+    // The sample and both payloads use the same two-byte CBOR length.
+    const sample = Buffer.alloc(32768);
+    const fixed = field(5, encoded([sample])).length - sample.length;
+    const entry = field(5, encoded([Buffer.alloc(size - fixed)]));
+    assert.equal(entry.length, size);
+    return entry;
+  }
   const variants: [string, Buffer, string][] = [
+    ["maximum-entry", sizedEntry(65535), "log.root"],
+    ["oversized-entry", sizedEntry(65536), "limits.exceeded"],
     ["non-shortest", field(1, Buffer.of(0x18, 1)), "encoding.not-shortest"],
     ["reserved", field(1, Buffer.of(0x1c)), "encoding.reserved"],
     ["trailing", Buffer.concat([original, Buffer.of(0)]), "encoding.trailing"],

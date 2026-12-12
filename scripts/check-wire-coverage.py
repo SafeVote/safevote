@@ -257,6 +257,12 @@ def report(root):
         else:
             require("[`" in component, f"{code}: malformed component evidence")
             evidence = "Component only"
+            if code == "suite.params":
+                evidence += " · [Registry supplies the descriptor](14-test-vectors.md#suite-parameter-boundary)"
+            elif code == "encoding.size":
+                evidence += " · [Reader budgets](14-test-vectors.md#decoder-byte-budget)"
+            elif code == "tally.cross-check":
+                evidence += " · [Open count comparison](14-test-vectors.md#open-count-disagreement)"
         lines.append(f"| `{code}` | {evidence} |")
     lines += ["", "## Command results", "",
               "Each row counts [replay cases](14-test-vectors.md#replay-one-verification-command). "

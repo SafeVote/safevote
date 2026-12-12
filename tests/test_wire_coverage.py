@@ -94,6 +94,15 @@ class WireCoverageTests(unittest.TestCase):
             line = next(line for line in result.splitlines() if line.startswith(f"| `{code}` |"))
             self.assertEqual(line, f"| `{code}` | Intake observation missing |")
 
+    def test_route_notes_keep_component_checks_separate_from_full_inputs(self):
+        result = self.render()
+        for code, anchor in (("suite.params", "suite-parameter-boundary"),
+                             ("encoding.size", "decoder-byte-budget"),
+                             ("tally.cross-check", "open-count-disagreement")):
+            row = next(line for line in result.splitlines() if line.startswith(f"| `{code}` |"))
+            self.assertIn("Component only", row)
+            self.assertIn(f"(14-test-vectors.md#{anchor})", row)
+
     def test_component_case_remains_visible_without_retained_packet(self):
         def remove_input(data):
             data["cases"] = [case for case in data["cases"] if case.get("refusal") != "tally.input"]

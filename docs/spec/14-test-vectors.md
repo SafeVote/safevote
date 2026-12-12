@@ -95,25 +95,80 @@ files needs only the native verifier and the test dependencies.
 
 ### Remaining component checks
 
-These three codes have [component tests](refusal-vectors.md). The following
-observations explain why the particular full-command inputs tried so far
-yield other results. They leave the corresponding coverage gaps visible.
+Three [component tests](refusal-vectors.md) have no matching full input.
+The suite case below has a fixed stopping point at the registry reader.
+The other cases need a full input or a documented exclusion for each
+applicable route.
 
-- **`encoding.size`.** A [log entry](../../SafeVote/Format2/LogEntry.lean),
-  [intake reply](../../SafeVote/Format2/IntakeReply.lean) or
-  [preset](../../SafeVote/Format2/PolicyPreset.lean) above its limit encounters
-  the row size check before decoding. The [encoding test](../../tests/WireVectors/Encoding.lean)
-  supplies a smaller byte budget directly to the decoder.
-- **`suite.params`.** A [signed definition](../../SafeVote/Format2/Definition.lean)
-  selects a registered suite by name. The [ballot context](../../SafeVote/Format2/BallotContext.lean)
-  supplies the fixed integer parameters. The component test passes a conflicting
-  parameter block directly to the [suite reader](../../SafeVote/Format2/Suite.lean).
-- **`tally.cross-check`.** The [comparison](../../SafeVote/Format2/OpenCrossCheck.lean)
-  needs two independently accepted counts of the same contest. The
-  [open tally](../../SafeVote/Format2/OpenTally.lean) checks the shuffle,
-  opened marks and reported totals first. The signed changes reached
-  `proof.shuffle`, `tally.opened` or `tally.totals` at those checks.
-  Whether any complete supported input can reach this disagreement remains open.
+#### Decoder byte budget
+
+[Section 12.1](12-verification.md#121-refusal-code-registry) checks the
+row size before the decoder budget. The [public log reader](../../SafeVote/Format2/EntryCodec.lean)
+passes the same 65,535-byte limit to [both checks](../../SafeVote/Format2/LogEntry.lean).
+A larger entry returns `row.oversize`. The
+[intake reply](../../SafeVote/Format2/IntakeReply.lean) and
+[preset](../../SafeVote/Format2/PolicyPreset.lean) also check their row limits
+first. These cases exclude those routes only.
+
+The [two SVT1 controls](../../tests/wire-encoding.ts) replace only the
+public fields of entry 8 in the signed tally. At 65,535 bytes
+`encoding-tally-maximum-entry` reaches `log.root` because the witnessed
+root covers the original bytes. At 65,536 bytes
+`encoding-tally-oversized-entry` returns `limits.exceeded` in the
+[frame reader](../../SafeVote/Format2/PacketReader.lean) before the
+entry reaches the decoder.
+
+To replay the [component case](../../tests/WireVectors/Encoding.lean) after
+`make build`, pass the same two bytes with two different reader budgets.
+
+```sh
+printf '\101\052' | .lake/build/bin/safevote-diagnostics cbor item 2 1
+printf '\101\052' | .lake/build/bin/safevote-diagnostics cbor item 2 2
+```
+
+The first call returns `refuse encoding.size`. The second returns
+`accept 2 h'2a'`. The diagnostic sets a budget directly.
+
+#### Open count disagreement
+
+The [open recount](../../SafeVote/Format2/OpenTally.lean) compares the
+opened columns to the grouped sums for the same contest. The SVU1 verifier
+and the [CVR and print exports](../../SafeVote/Format2/FileExport.lean)
+share that reader. The [exchange election](../../examples/sv2/exchange/open.svu)
+passes. The [component test](../../tests/WireVectors/Tally.lean)
+changes one computed column and gets `tally.cross-check`.
+
+For the negative case, supply one complete SVU1 whose two accepted counts
+disagree, or show that the preceding checks force equality for every
+accepted pair. Mutating the signed inputs so far has returned
+`proof.shuffle`, `tally.opened` or `tally.totals` earlier. The
+[comparison theorem](../../SafeVote/Format2/OpenCrossCheck.lean) characterizes
+agreement once both results exist. The [honest opening theorem](../../SafeVote/Format2/OpenSumSound.lean)
+assumes honest openings. Neither establishes an exclusion for all public inputs.
+
+#### Suite parameter boundary
+
+The [chapter 1 test](../../tests/WireVectors/Encoding.lean) changes the
+integer descriptor’s order width to 255 bits. The [suite reader](../../SafeVote/Format2/Suite.lean)
+returns `suite.params`. This completes the altered-descriptor case for
+the [five frozen profiles](wire-profile-scope.md). The following rules
+explain why a full command cannot supply that input.
+
+* [Section 1.3](01-notation-suites.md#13-what-a-suite-is) gives the election
+  one suite ID. On each integer profile the [definition reader](../../SafeVote/Format2/Definition.lean)
+  reads that ID and resolves it against the registry. The
+  [command cases](../../tests/fixtures/wire-replays.json) `policy-unknown-suite`
+  and `policy-unsupported-curve` return `suite.unknown` and
+  `class.unsupported`, respectively.
+* [Authenticated drafting](../../SafeVote/Format2/AuthenticatedDraft.lean)
+  builds its [snapshot](../../SafeVote/Format2/BallotContext.lean) with
+  `SuiteSpec.int4096`. The caller has no descriptor field to change.
+* The [P-384 contest preview](../../SafeVote/Format2/CurveParts.lean)
+  uses `P384.suite` directly for its columns and proof.
+
+A signed intake reply that quotes the string `suite.params` demonstrates
+what the signer reported. Only a verifier returning that refusal itself
+can contribute a full input to the [inventory](wire-input-coverage.md).
 
 ### Ordinary and open counts
 
