@@ -342,7 +342,7 @@ every proof branch. For each call, the linker map must show only the wrapper
 in the installed draft and only the Lean definition in the portable
 draft. The public verifier must omit both pairs.
 
-The [Chromium compiler measurement](../docs/measurements/browser-code-27119d74/README.md) follows these HACL* entry points through their direct Wasm calls and records the native code sizes reported by Liftoff and TurboFan.
+The [compiler measurement](../docs/measurements/arithmetic-a927f2cb/README.md) follows the 41 checked callers through 279 directly reachable Wasm functions. It records Liftoff and TurboFan sizes and the offset and type of each indirect call. The [kernel trace](../docs/measurements/arithmetic-a927f2cb/kernel.md) explains why a size check keeps 14 libc calls out of fixed-width arithmetic.
 
 Before installing an HACL* draft, the [routing check](check-draft-routing.py)
 matches all body ranges to the fresh linker map. It disassembles the
@@ -414,8 +414,15 @@ Two fresh builds reproduced both module digests. See the
 [measurements and exact interruption points](../docs/measurements/arithmetic-a927f2cb/retirement.md).
 
 Cleanup requires JavaScript to regain control. Hard termination can prevent
-it. The [private arithmetic review](../docs/open-work.md#arith-02) tracks
-engine registers, spills, other copies and physical devices separately.
+it. The [private arithmetic review](../docs/measurements/arithmetic-a927f2cb/README.md)
+tracks engine registers, spills, other copies and physical devices separately.
+
+`make wasm-draft-device-test` also exercises the installed draft module in
+both desktop engines. The [memory check](test-draft-retained-memory.ts)
+follows a synthetic seed across review and signing. It checks that the
+exact pattern is present on entry and gone when review appears, and that
+all accessible linear memory is zero before the worker posts the final
+response. It cannot detect partial or transformed copies.
 
 Both draft builds use the same [proof assembly](../docs/assurance.md#integer-contest-proofs).
 They derive a candidate pair at every public branch and scan all pairs

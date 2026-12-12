@@ -627,6 +627,7 @@ check: format-check lint typecheck
 	python3 -IB tests/test_wasm_link_map.py
 	python3 -IB tests/test_hacl_extraction.py
 	python3 -IB tests/test_draft_routing.py
+	python3 -IB tests/test_browser_code.py
 	node scripts/check-format2-service.ts
 	node tests/test_provision_modules.ts
 
@@ -861,6 +862,8 @@ wasm-draft-device: wasm-draft
 wasm-draft-device-test: wasm-draft-device browser-install
 	SV_ENGINE=chromium node wasm/test-draft-device.ts
 	SV_ENGINE=webkit node wasm/test-draft-device.ts
+	SV_ENGINE=chromium node wasm/test-draft-retained-memory.ts
+	SV_ENGINE=webkit node wasm/test-draft-retained-memory.ts
 
 .PHONY: draft-native-test
 draft-native-test: native node_modules/.safevote-stamp

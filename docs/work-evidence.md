@@ -83,6 +83,8 @@ Work in parallel against the same pins and bytes. The test fixture can know the 
 
 #### ARITH-02 finish checklist
 
+The [completed review](measurements/arithmetic-a927f2cb/README.md) records each result and its remaining release blockers against this checklist.
+
 Use [a927f2cb](https://github.com/SafeVote/safevote/commit/a927f2cb14fefdf54fa279913f98449bc8452c48fbcca49f9ccda9bdda4cc26c) for this investigation. The following list fixes the clients under review. Record the OS, CPU, compiler or engine version and binary hashes before each run. A new platform or changed binary gets its own qualification record.
 
 | Target | Evidence to retain |
