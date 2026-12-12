@@ -1124,6 +1124,21 @@ const relations: Relation[] = [
     enumerate: ["deviceGrants"],
   },
   {
+    file: "draft-check",
+    step: "step",
+    holds: [
+      "committedBeforeChoice",
+      "oneCompletion",
+      "exclusiveChoice",
+      "discardedAfterCheck",
+      "exactCheck",
+      "cancelledCannotComplete",
+    ],
+    reaches: ["freshCastAfterCheck", "mismatchFound", "freshCastAfterCancel"],
+    simulate: ["draftCheck", 1000, 30],
+    enumerate: ["draftCheck"],
+  },
+  {
     file: "voter-signing",
     step: "step",
     holds: voterSigningSafety,
@@ -1521,6 +1536,7 @@ const tests = [
   ["primary-loss", "primaryLoss"],
   ["writer-transfer", "writerTransfer"],
   ["retention", "retention"],
+  ["draft-check", "draftCheck"],
   ["voter-signing", "voterSigning"],
   ["device-grants", "deviceGrants"],
   ["append-winner", "appendWinner"],
@@ -1552,6 +1568,7 @@ const groups: [string[], string[], string[]] = [
   [
     "frozen-count-handoff",
     "append-winner",
+    "draft-check",
     "voter-signing",
     "device-grants",
     "signer-provisioning",

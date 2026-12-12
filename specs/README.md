@@ -18,6 +18,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [device-grants.qnt](device-grants.qnt) | [Two commits before the key call](#two-commits-before-the-key-call) across the voter and unlock folders | One enrolled envelope, two openers and valid messages. Each spend is atomic. The optional checkpoint must survive independently. |
+| [draft-check.qnt](draft-check.qnt) | [Challenging a sealed draft](#challenging-a-sealed-draft) before signing | One voter and two fresh seeds. Equality of byte strings represents exact recomputation. |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
 | [admission-signer.qnt](admission-signer.qnt) | [Signing a supervised admission](#signing-a-supervised-admission) with one signer file bound to the pending reservation | One writer generation, one exact request and two keys. Authentication, verification and the freshness of custody are assumptions. |
 | [append-winner.qnt](append-winner.qnt) | [Saving the first verified witness reply](#saving-the-first-verified-witness-reply) in [reservation custody](../remote/format2/reservation-custody.ts) before primary commit | One original writer, one reservation, two outstanding calls and one possible handoff. Verification and authentication are inputs. |
@@ -64,6 +65,7 @@ Each file describes its assumptions. The models include the following failures.
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | deviceGrants | Two openers may read the same envelope. Either can stop between the two spends. Old unspent copies can return between commits. With the optional checkpoint, both local folders can roll back repeatedly. |
+| draftCheck | A voter can cancel while a worker seals, checks or signs a draft. A late reply may arrive while a new draft is underway. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
 | admissionSigner | Two callers can compete to open a signer or claim the same key. The signer can stop during a call, lose a local commit or lose the complete reply before the recorder saves it. A fence can arrive while the key is in use. |
 | appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
@@ -155,6 +157,12 @@ Six more scenarios cover competition, stopping before the spend, losing the repl
 `checkpointOrder` puts each checkpoint spend after both local commits and each call after a checkpoint spend. `oneSpend` and `oneCall` bound the independent spend and the call. `callerOnly` checks that any live permission belongs to the winner before a call. `lostBlocks` rules out a permission or call after an abandoned spend. These checks assume one correctly bound, atomic checkpoint shared by both processes, protected against rollback throughout. A third folder alone cannot establish that protection.
 
 The [checkpoint replay](mbt/device-grants.py) compares 51 observations across five scenarios. After one Node process spends both local grants, the test restores those two files and starts another process. Both callers now hold the original checkpoint identifier. With the checkpoint intact, at most one process reaches dispatch. Killing that process after commit, either before or after its reply, leaves the other unable to sign. Restoring the original checkpoint as well lets both reach dispatch. The replay uses real SQLite spends and stops before calling a key.
+
+### Challenging a sealed draft
+
+A voter can ask to open a draft after the device commits to its ciphertexts. A match or mismatch ends that draft. If the voter continues, the device seals another draft with a fresh seed. The model also follows the signing path through a matching signer reply to a cast. [Cast-as-intended contract](../docs/spec/11-cast-as-intended.md#111-draft-check)
+
+The two-seed model checks six invariants over every reachable state. Signing and checking require an existing commitment and are exclusive. Each draft completes at most once. The result of a check reflects the committed bytes, a checked draft stays out of the cast set, and a cancelled job cannot complete. Seven scenarios exercise those rules, including duplicate and delayed worker replies. The reachability checks find a mismatch, a fresh cast after a successful challenge, and a fresh cast after cancellation. [Model and scenarios](draft-check.qnt)
 
 ### Restarting a voter’s terminal
 
