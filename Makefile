@@ -620,6 +620,7 @@ check: format-check lint typecheck
 	python3 -IB deploy/container/test_image_contents.py
 	python3 -IB scripts/check-open-work.py
 	python3 -IB tests/test_open_work.py
+	python3 -IB tests/test_signature_campaign.py
 	python3 -IB tests/test_wire_vectors.py
 	python3 -IB tests/test_nist_catalog.py
 	node tests/test_poll_resources.ts
