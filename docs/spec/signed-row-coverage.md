@@ -29,3 +29,39 @@ The opening controls keep the row ID, sign the original statement under the orig
 ## Platform credential coverage
 
 The [witnessed admission test](../../tests/test_witnessed_platform.ts) verifies a hybrid-to-ES256 change and a ballot over its bound tracker. The same authenticator signs a different tracker for a separately witnessed negative control. Lean refuses it with `credential.webauthn`. A damaged witness signature gives `log.signature`. [Credential rules](05-roll-credentials.md#53-voter-credential-types), [roll controls](../../tests/RollEvidence.lean)
+
+## Signed v1 fixtures by suite
+
+[CODEC-03](../open-work.md#codec-03) uses the [body registry](02-encoding.md#25-body-types) and [suite registry](01-notation-suites.md#14-the-suite-registry) at `4d6f5845`. The table covers 20 signed types. The two paths for `count-row` have distinct encodings. Each integer example fixes the signed bytes, digest, statement ID and public fields where present. The executable checks link to those exact expectations. An authenticated row can be tested on its own, or as part of a complete election.
+
+The last column lists rows a P-384 sum election can use under the draft. Every applicable curve example still needs its own authenticated bytes. No integer signature supplies that evidence.
+
+| Signed type | Retained integer example and replay | P-384 draft |
+| --- | --- | --- |
+| `ceremony-commit`, `ceremony-share`, `ceremony-final`, `lock` | [Open exchange](../../examples/sv2/exchange/open.svu), [entry and body spans](../../tests/fixtures/open-signed-rows.json), [full replay](../../tests/test_open_signed_rows.ts) | All four |
+| `ballot-header`, `roll-amend`, `close-row` | [Same exchange and witnessed positions](../../tests/fixtures/open-signed-rows.json), [full replay](../../tests/test_open_signed_rows.ts) | All three |
+| `mix-row`, `open-row`, `ballots-row` | [Exchange after the closes](../../tests/fixtures/open-signed-rows.json), [full replay](../../tests/test_open_signed_rows.ts) | Open path unavailable |
+| `count-row` | [Sum and open bodies](../../tests/AuthenticatedCountRows.lean) in the same exchange. Changing the path gives `row.public`. Swapping bodies gives `row.body-digest`. | Sum only |
+| `readiness` | [Witnessed opening](../../tests/fixtures/witnessed-opening.txt), [fields 15 and 24](../../tests/ReadinessRow.lean) | Readiness base unavailable |
+| `zero-report` | [Witnessed opening](../../tests/fixtures/witnessed-opening.txt), [fields 16 and 25](../../tests/ZeroReport.lean) | Yes |
+| `definition-amend` | [Signed amendment](../../tests/fixtures/definition-amend.txt), [fields 5 and 6](../../tests/DefinitionAmendment.lean) | Yes |
+| `decision` | [Closed record](../../tests/fixtures/closed.txt), [fields 39 and 44](../../tests/Decision.lean) | Yes |
+| `affidavit-commit` | [Public admission history](../../tests/fixtures/affidavit-commit.txt), [last witnessed entry and commitment](../../tests/test_affidavit_commit.ts) | Yes |
+| `export-row` | [Detached results export](../../tests/fixtures/results-export.bin), [signed file digest](../../tests/WireVectors/Rows.lean) | Results, participation and events |
+| `check-report` | [Public intake example](../../tests/fixtures/check-report.txt), [authenticated draft mismatch at position zero](../../tests/CheckReport.lean) | Yes |
+| `received`, `refusal` | [Signed replies](../../tests/fixtures/intake-replies.txt), [fields 4 and 5](../../tests/test_intake_replies.ts) | Both after the election context exists |
+
+Field numbers start at zero. The affidavit and check report are public test captures made using the generators at `325c3f45`. The intake replies go directly to the submitter. Their tests pin the signing input digest. There is no log projection for either reply.
+
+Run `make test` to cover the table. For a focused replay, `make signed-ballot-test` checks the Lean row drivers, `make wire-vectors` checks the detached export, and `make verify-exchange` checks the signed exchange. After `make build`, run `node tests/test_affidavit_commit.ts` and `node tests/test_intake_replies.ts` for the remaining rows.
+
+### Definition and version boundaries
+
+The [definition test](../../tests/DefinitionSuites.lean) accepts the integer rehearsal with its published pin. Replacing just the suite with `sv2-p384-sha512` fails at `row.body-digest` under that pin. With a new pin the reader recognizes P-384 and returns `class.unsupported`. A reserved P-521 identifier and an unknown suite both give `suite.unknown`. The [descriptor cases](../../tests/Format2Suite.lean) reject a parameter block from the other suite with `suite.params`.
+
+The [curve draft](01-notation-suites.md#14-the-suite-registry) permits `dl` columns on the sum path. Filed candidates use ordinary columns. The [first signed registered write-in profile](04-definition-policy.md#46-validity) uses integers. The open path and [readiness proof](09-guardians.md#95-readiness-and-the-zero-report) require a hash-to-group tag. A zero report only needs the canvass quorum and a ballot-free prefix. [Ranked counting](06-ballot.md#66-ranked-contests) needs the open path. Both `counter` and `open` write-ins require a text embedding. The [ciphertext registry](06-ballot.md#63-ciphertexts) reserves `commit` and `dl-lattice` with refusal `definition.registry`. These are draft constraints. The current election reader stops at suite admission before evaluating a curve contest.
+
+| Entry | Unknown version | Duplicate statement ID |
+| --- | --- | --- |
+| Critical | [Version 2 roll amendment](../../tests/Authorities.lean) gives `row.unknown-critical` | [Two signatures for one ballot](../../tests/SignedBallot.lean) give `row.duplicate` in either order |
+| Skippable | [Version 2 opening rows](../../tests/OpeningEvidence.lean) contribute no evidence. The intervening v1 row still counts. | [Repeating a v1 or skipped v2 row](../../tests/OpeningEvidence.lean) gives `row.duplicate` |

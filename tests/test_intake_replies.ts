@@ -1,6 +1,7 @@
 // Fixed, independently signed replies and the SVD1 history that authenticates their intake key.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
@@ -71,8 +72,45 @@ function check(
     assert.deepEqual(JSON.parse(output) as unknown, expected);
   }
 }
-const received = item(fields, 4),
-  refusal = item(fields, 5);
+// CODEC-03. These archived bodies are off-log (§2.5). The submitter gets the
+// signed body. No log entry carries a public projection or a row ID for the reply.
+// Its subject names the submission. Hash the unsigned signing input separately
+// from the whole body, which includes the intake signature.
+function retainedReply(
+  position: number,
+  kind: Kind,
+  bodyLength: number,
+  bodySha256: string,
+  messageLength: number,
+  messageSha256: string,
+): Buffer {
+  const body = item(fields, position);
+  assert.equal(body.length, bodyLength);
+  assert.equal(createHash("sha256").update(body).digest("hex"), bodySha256);
+  const statement = valuesOf(body).slice(0, -1);
+  const encoded = encode(limits, [election, kind, 1n, statement]);
+  assert(encoded.ok);
+  const input = Buffer.concat([Buffer.from("sv2/id\0"), encoded.bytes]);
+  assert.equal(input.length, messageLength);
+  assert.equal(createHash("sha256").update(input).digest("hex"), messageSha256);
+  return body;
+}
+const received = retainedReply(
+  4,
+  "received",
+  3447,
+  "1f18641a13e5f71e98e6162639cc19451486673544b551b4c4ef309145be08d9",
+  91,
+  "2457a2ea97f5aaf49d1b3c479ceae9d48cfaf183702cca7176209aacaa480fd2",
+);
+const refusal = retainedReply(
+  5,
+  "refusal",
+  3481,
+  "16f6bba9534452a7acdeb61095f3e2d6d19c4e2aa9f54c5a2301be18a1cb3b69",
+  124,
+  "5849983caae94d3f0c91bbf7ff78043e82543afc4f87e93bf756a0047287bf2a",
+);
 const id = subject.toString("hex");
 check("received", received, { type: "received", subject: id, time: "100", deadline: "125" });
 check("refusal", refusal, {

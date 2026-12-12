@@ -1,0 +1,106 @@
+{
+  "record": "examples/sv2/exchange/open.svu",
+  "sha256": "7e248d1af2a991e748285dc078f36cd6905ad967c44d96b1f6f194ba4504c16b",
+  "rows": [
+    {
+      "kind": "ceremony-commit",
+      "position": 0,
+      "entry": [85575, 85664],
+      "body": [87151, 93364],
+      "entrySha256": "51c0fe8e292d2c59d9154084e8b0f12bda7793a9908e7540c47cc545f18da2ed",
+      "bodySha256": "d7baa60762c25d87cb28d2588c89c3ad38b8913bd0b91718dedbb11f6aedd975",
+      "id": "9d7d36011990e55f8905144e5100b836f40abb8b27509c3443653e6828b3c6e0",
+      "publicFieldsCbor": "8101"
+    },
+    {
+      "kind": "ceremony-share",
+      "position": 2,
+      "entry": [85761, 85850],
+      "body": [99585, 103030],
+      "entrySha256": "a80b4d3ba64f5a01329c17dc5269c4030ae4a51dafda14a953a6efe1c4242ad9",
+      "bodySha256": "d683d8f14a462983026fb5a4100a3a396a64787a599dc959c37132e846e1b225",
+      "id": "22a953859ffe5b15bf3664b7f5ff53200c11fb3b8b0f61f7ca1a93033944dd76",
+      "publicFieldsCbor": "820102"
+    },
+    {
+      "kind": "ceremony-final",
+      "position": 4,
+      "entry": [85947, 86035],
+      "body": [106483, 127181],
+      "entrySha256": "270d12e62b03b956b6330d7b4d737de5a59b20865897b711fff048c3166ca299",
+      "bodySha256": "e0f5a7f4ebc240561b9560d36c3eac2a79a59d1b57ce959f2a2dae50bd181d99",
+      "id": "54724add4b0230ae84fee2feed434f3551ac3a134068d878c6ea72af8aed139e",
+      "publicFieldsCbor": "8101"
+    },
+    {
+      "kind": "lock",
+      "position": 6,
+      "entry": [86131, 86242],
+      "body": [36888, 76256],
+      "entrySha256": "36b30b68aeff7ea9907a5a21de9100048631ba7d287d0e79174da2711577f75b",
+      "bodySha256": "e69f30e3489d5a00886d75d53ee5497f6cb51848bbf740982a37cd8b6d76473a",
+      "id": "279d51c24afdeaabad5bfd1b1ad27dd69282633ee4e6dd3377e3e345395277bc",
+      "publicFieldsCbor": "815820edafdb260ae0a84e21573f0ca5ff3417ed4fc9ac847d6e93635552637b3a6511"
+    },
+    {
+      "kind": "ballot-header",
+      "position": 7,
+      "entry": [86246, 86402],
+      "body": [163486, 167019],
+      "entrySha256": "9a4c5235da938c4db6884af6e82296ba5322e7a2dadb7cb799f4d621af76a37a",
+      "bodySha256": "6129a65a88a01238c3144b80e9e681263522756eb5074fac2f193311cbc47957",
+      "id": "57be8d724ab37bad226ce9d76028fe1bb08d4bee6d459660b4ac59cfe76e5aca",
+      "publicFieldsCbor": "84582000000000000000000000000000000000000000000000000000000000000004d25820cb1e025683ab1886fe15a887ac112c12e386a6e81ab1ece60b6afa0ccd9a9bbe0001"
+    },
+    {
+      "kind": "roll-amend",
+      "position": 8,
+      "entry": [86406, 86570],
+      "body": [154473, 161411],
+      "entrySha256": "f17250cef44580a10524c3b14240432639731553cdc9d1c02bb8b14473a8e319",
+      "bodySha256": "b6073f53e23d4c357610f4c734267a265fcc09e4a851f0802c6fcce7e98baca6",
+      "id": "4864b3a8a74a43f3d5b74d68b809db4037de83e029b8a38f3776cf2621a967f9",
+      "publicFieldsCbor": "83582000000000000000000000000000000000000000000000000000000000000004d25820a78c042dcda048275d3cd8e7093d7242a941bf1742ae937e38cc384fda7b386b6c766f69642d6561726c696572"
+    },
+    {
+      "kind": "close-row",
+      "position": 11,
+      "entry": [86894, 87018],
+      "body": [187801, 207480],
+      "entrySha256": "0b2a39a40c60ffb0abce5421c2f7f1724f170335d513e63d1da36ca52ea72a71",
+      "bodySha256": "6b757720e79dd1de1fdfe8f22402dbba1cf56944c2a80abaa6da0568784692a9",
+      "id": "0e34cece2aed51241e6e19c988f3cb7bbb98afc06cd61711883461af10294200",
+      "publicFieldsCbor": "8366766f74696e670b58208547eb2ff80ee14f552a56fa92b0f70fbe010cdddc745cc04a89be9dff7e0194"
+    },
+    {
+      "kind": "mix-row",
+      "position": 14,
+      "entry": [258586, 258702],
+      "body": [258706, 264663],
+      "entrySha256": "19a45834f36b884cb4bb343826458e33184be5d8be7309f7ef5907f1e75d5fef",
+      "bodySha256": "08eb3223b525393a2e907e691d99d78b5dcce43cebec83a39468f1cd261ad288",
+      "id": "4edad60ae3e8b52d9755830731e8bb9eca33685c06120828016aa223534b0360",
+      "publicFieldsCbor": "835820b897bb929e30cffa6c7d113699114341607cb1172552efb45bcaabc610efebac0001"
+    },
+    {
+      "kind": "open-row",
+      "position": 16,
+      "entry": [279028, 279144],
+      "body": [279148, 282695],
+      "entrySha256": "40e59e9d8acd6473badab7d366579f529f8d2eea203aba1cd6352c9f668491ba",
+      "bodySha256": "726d18ec04690e0e9ccf6bc3950d7f4e14efd2b68b0b977f3776bd8823bfba0d",
+      "id": "ab6e8ecf3346634a7ba81de19ccd7369ddb15e0e3bb26aed25ef4808d4b565ba",
+      "publicFieldsCbor": "825820b897bb929e30cffa6c7d113699114341607cb1172552efb45bcaabc610efebac01"
+    },
+    {
+      "kind": "ballots-row",
+      "position": 18,
+      "entry": [291082, 291201],
+      "body": [291205, 294692],
+      "entrySha256": "05c59c5de00142b5a749106689ea3c92b54520574568dcbebc5000a07e5191ba",
+      "bodySha256": "03c13715b8f698464922be52b8561124cf15230b5057dd31fdcd8d2aa0f90356",
+      "id": "9b6400a42f3f49a62616f4211427a72e975e9162c6adedfd6b41077f07fe7cca",
+      "publicFieldsCbor": "825820b897bb929e30cffa6c7d113699114341607cb1172552efb45bcaabc610efebac00"
+    }
+  ]
+}

@@ -14,11 +14,38 @@ private def digest (b : Bytes) : IO Digest := do
   if size : b.size = 32 then return ⟨b,size⟩
   throw (IO.userError "invalid fixture digest")
 
+private def readField (line : String) : IO Bytes := do
+  let some raw := Log.readBase64 line.toUTF8 | throw (IO.userError "invalid fixture encoding")
+  return raw
+
+/-- Retained public fields from check-report-vectors.ts at 325c3f45. The fourth
+    base64 line encodes the zero-based position as four big-endian bytes. -/
+private def retained : IO Unit := do
+  let lines ← IO.FS.lines "tests/fixtures/check-report.txt"
+  let [definition, pin, code, position, wire, body] ← lines.toList.mapM readField
+    | throw (IO.userError "invalid retained check-report fixture")
+  let hex := Hash.Sha256.Hex.encode
+  unless position == fixed 4 0 &&
+      hex pin == "cd6a17e2ec82b73ea026e4dffdd6bc85f8cf78ca2577594b2d793f01c19b853f" &&
+      hex code == "658157633c761b5c8c91e82cca6af45200a7351d5af522c069e8d41836723db0" do
+    throw (IO.userError "check-report election or position changed")
+  let d ← checked (Definition.read {Definition.profileCaps with roll := 3} .test (← digest pin) definition)
+  let code ← digest code
+  let report ← checked (CheckReport.verifyAt d code [wire] (num position) body)
+  let [.bytes subject, .text "draft-mismatch"] := report.entry.publicFields
+    | throw (IO.userError "check-report public fields changed")
+  unless hex (sha wire) == "d3e8f842bded958cb0a12b0809cad6cb2b7b59e4c91380c312226b642bb0c2b6" &&
+      hex (sha body) == "c8233dcf8d262facf8eeb6439d00463eca71801b3a64c92d09758cb6885f7ab0" &&
+      hex report.entry.id.val == "e5b18c64b32e54c91226e622de737eb28772f1d6bcfb32e53885b7408d346d7c" &&
+      sha (CheckReport.message code report.body) == report.entry.id.val &&
+      subject == ⟨Array.replicate 32 4⟩ && report.body.checkpoint.isNone &&
+      report.body.time == 1800000010 && CheckReport.codec.encode report.body == body &&
+      LogEntry.codec.encode report.entry == wire do throw (IO.userError "retained check-report changed")
+
 def main : IO Unit := do
+  retained
   let data ← IO.Process.run {cmd := "node", args := #["tests/check-report-vectors.ts"]}
-  let fields ← (data.trimAscii.toString.splitOn "\n").mapM fun line => do
-    let some raw := Log.readBase64 line.toUTF8 | throw (IO.userError "invalid fixture encoding")
-    pure raw
+  let fields ← (data.trimAscii.toString.splitOn "\n").mapM readField
   let [definition,pin,code,subject,checkpoint,draft,draftBody,missing,missingBody,notMine,mineBody,
     damaged,damagedBody,wrongKey,wrongKeyBody,wrongCtx,wrongCtxBody,unknown,unknownBody,
     badDraft,badDraftBody,short,shortBody] := fields | throw (IO.userError "missing check reports")

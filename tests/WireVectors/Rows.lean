@@ -56,7 +56,7 @@ private def exports : IO Unit := do
   let packet := data.extract 64 data.size
   let verify := fun generated => FileExport.run .results .detached generated 0 pin code
   let time := "2026-01-02T12:00:00Z"
-  let _ ← accept "export.signed" (verify time packet)
+  let rendered ← accept "export.signed" (verify time packet)
   -- One second changes the bytes reproduced by the verifier, with all
   -- signatures and the entire original evidence packet held fixed.
   refuse "export.timestamp" "export.mismatch" (verify "2026-01-02T12:00:01Z" packet)
@@ -65,6 +65,23 @@ private def exports : IO Unit := do
     return (← field, ← field, ← field)
   let ((record, entry, body), _) ← get (read.run {input := packet})
   let e ← get (LogEntry.decode ⟨16, SafeVote.Log.maxEntryBytes⟩ entry)
+  -- Zero-based, half-open payload spans in the retained detached packet file.
+  -- The public projection commits to the bytes of the reproduced ERR JSON and its final LF.
+  let hex := Hash.Sha256.Hex.encode
+  let bodyHash := "3f6b18e1e95803e5a7d9fe7d04c91431f298d631645cf72d0959362b91d00b72"
+  let statementId := "b4cf563c94d69f62a7c237df474dc1b7ddf9c7d10303d2caec87e6880fafca90"
+  let fileHash := sha (rendered.toUTF8.push 10)
+  let projection := [Cbor.Value.text "results", .bytes fileHash]
+  let statement := "sv2/id".toUTF8.push 0 ++
+    Cbor.encode (.array [.bytes code, .text "export-row", .uint 1, .array projection])
+  unless data.size == 232830 && entry == data.extract 213023 213148 &&
+      body == data.extract 213152 232830 && LogEntry.codec.encode e == entry &&
+      hex (sha entry) == "c015dca2e9b25f4b40f6f66891217bfc2216e5f618b7bbe87b60b46e7eaa9a29" &&
+      hex (sha body) == bodyHash && hex e.bodyDigest.val == bodyHash &&
+      hex (sha statement) == statementId && hex e.id.val == statementId &&
+      hex fileHash == "03678b853512b512a8fb010dd163d531507b87ace3155c36427939f642b8d955" &&
+      Cbor.encode (.array e.publicFields) == Cbor.encode (.array projection) do
+    throw (IO.userError "retained export-row encoding, statement or results projection changed")
   -- The last byte belongs to the sole canvass signature. Rebind the body
   -- digest so that verification reaches the signature check.
   let bad := body.set! (body.size - 1) (body[body.size - 1]! ^^^ 1)

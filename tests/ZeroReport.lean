@@ -1,9 +1,8 @@
 import SafeVote.Format2.ZeroReportLog
 import SafeVote.Format2.Definition
 
-/-! Exercise the report verifier in isolation. Use an existing election code and
-    log entries with a fresh two-member canvass for these row checks. This does
-    not attest that the original election's canvass issued a report. -/
+/-! Replay the retained witnessed election's signed zero report. A separate
+    synthetic two-member canvass supplies the scope, prefix and quorum controls. -/
 open SafeVote SafeVote.Format2 SafeVote.Profile
 
 private def unwrap {α} : Check α → IO α
@@ -28,7 +27,29 @@ private def entry (b : Bytes) := unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes
 private def signer (row record : Bytes) : Authorities.Signer :=
   ⟨⟨.of "mldsa65-p384",row⟩,⟨.of "mldsa65-p384-slh192s",record⟩⟩
 
-def main : IO Unit := do
+/-- The retained canvass report covers eight signed log entries. Its entry
+    and body occupy base64 fields 16 and 25 (zero-based) in the public fixture. -/
+private def retained : IO Unit := do
+  let fields ← (← IO.FS.lines "tests/fixtures/witnessed-opening.txt").mapM read
+  unless fields.size == 29 do throw (IO.userError "wrong witnessed opening fixture size")
+  let d ← unwrap (Definition.read Definition.profileCaps .test (← digest fields[1]!) fields[0]!)
+  let code ← digest fields[2]!
+  let raw := fields[16]!
+  let body := fields[25]!
+  let e ← entry raw
+  let verified ← unwrap (ZeroReport.verify d.election.authorities 1 code (fields.extract 8 16).toList e body)
+  let hex := Hash.Sha256.Hex.encode
+  unless raw.size == 85 && body.size == 3447 &&
+      hex (sha raw) == "93555163aa14ddc60dc3fe773973940778c2b52ddced2195e7464be6be44d3ca" &&
+      hex (sha body) == "1d6a0e2e1883a0ed129d4350332c8982c650ca511c6a968ae78d3707bf9bbb07" &&
+      hex (sha (ZeroReport.signingInput 1 code verified.body)) ==
+        "83ca0b3ed599ef1f108d61763d44e6139c97cd8c6d6e3ade8765336ab7080fbe" &&
+      hex (Cbor.encode (.array e.publicFields)) == "8108" && ZeroReport.codec.encode verified.body == body do
+    throw (IO.userError "retained zero report differs from its wire reference")
+
+def main (args : List String) : IO Unit := do
+  retained
+  if args == ["--retained"] then return
   let lines ← IO.FS.lines "tests/fixtures/closed.txt"
   let fields ← (lines.toList.take 18).mapM read
   let raw :: pin :: election :: _ := fields | throw (IO.userError "missing election")

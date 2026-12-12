@@ -30,9 +30,20 @@ def main : IO Unit := do
   let code ← digest (← get 2)
   let d ← unwrap (Definition.read {Definition.profileCaps with roll := 3} .test pin (← get 0))
   let a := d.election.authorities
-  let e ← entry 5
+  -- Zero-based base64 fields 5 and 6 at 4d6f5845, issuer and reviewer signatures.
+  let wire ← get 5
+  let e ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ wire)
   let raw ← get 6
   let first ← unwrap (verify a 1 code e raw)
+  let [.uint 1, .bytes newDefinition] := e.publicFields
+    | throw (IO.userError "first amendment public fields changed")
+  let hex := Hash.Sha256.Hex.encode
+  unless hex (sha wire) == "2fd61aeb7d849be63605509ba0bd62767c9b269a99ee61396ab4beeb70409dba" &&
+      hex (sha raw) == "f4656e28f9da1e320c907e358c572349f8ee2e267f2d339d410989283756fa35" &&
+      hex e.id.val == "2d5cfabb38b1e0b2e9f3fa4f961bbd0cad7a3c05efb3795ed3a86a46576dcad7" &&
+      sha (signingInput 1 code first.body) == e.id.val &&
+      hex newDefinition == "3fa61480cd3188134def661e0f8b686aefe5974867d63f1a3e32455cc7bcedc1" &&
+      LogEntry.codec.encode e == wire do throw (IO.userError "first signed amendment fixture changed")
   let check := verifyWith a first.valid 1 code
   let second ← unwrap (check (← entry 7) (← get 8))
   let b := first.body

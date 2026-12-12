@@ -166,7 +166,7 @@ test-archives:
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
-signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow ShuffleCommitments ShuffleTranscript
+signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript
 verify-canvass: drivers := Lifecycle
 signed-ballot-test verify-canvass: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
@@ -986,6 +986,7 @@ verify-exchange: poll-cli
 	node tests/test_record_exports.ts
 	node tests/test_open_exports.ts
 	node tests/test_open_tally.ts
+	node tests/test_open_signed_rows.ts
 
 .PHONY: verify-tally
 verify-tally: poll-cli

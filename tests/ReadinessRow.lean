@@ -1,6 +1,7 @@
 import SafeVote.Format2.ReadinessQuorum
 
-/-! A fresh signed two-of-three ceremony and readiness statements from the
+/-! A retained signed readiness row, followed by a fresh two-of-three ceremony
+    and readiness statements from the
     same guardians. The independent generator supplies a synthetic roll head,
     public test polynomial 12 + 6x and proofs. No signing key leaves Node. -/
 open SafeVote SafeVote.Format2 SafeVote.Profile
@@ -29,7 +30,31 @@ private def pairs : List Bytes → IO ReadinessQuorum.Rows
     return (entry,body) :: (← pairs rest)
   | [_] => throw (IO.userError "missing readiness body")
 
-def main : IO Unit := do
+/-- Guardian 1's signed statement from the retained witnessed opening. The entry
+    and body occupy base64 fields 15 and 24 (zero-based) in the public fixture. -/
+private def retained : IO Unit := do
+  let fields ← (← IO.FS.lines "tests/fixtures/witnessed-opening.txt").mapM read
+  unless fields.size == 29 do throw (IO.userError "wrong witnessed opening fixture size")
+  let d ← unwrap (Definition.read Definition.profileCaps .test (← digest fields[1]!) fields[0]!)
+  let code ← digest fields[2]!
+  let rows := (fields.extract 8 14).toList.map fun raw => RollPrefix.Row.mk raw none
+  let ceremony ← unwrap (Ceremony.replay d ⟨6,4⟩ rows (fields.extract 18 24).toList)
+  let raw := fields[15]!
+  let body := fields[24]!
+  let e ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw)
+  let verified ← unwrap (ReadinessRow.verify d.election.authorities 1 code ceremony.keys e body)
+  let hex := Hash.Sha256.Hex.encode
+  unless raw.size == 83 && body.size == 3994 &&
+      hex (sha raw) == "8b6d262b7f148d11e0a6be382b44d4c8d390f494e8716f49137681ede64ccdbf" &&
+      hex (sha body) == "0b8176d0e4409bd976f2777e2efe6a4d85d904f4d8b489d2128581758d19ac7c" &&
+      hex (sha (ReadinessRow.signingInput 1 code verified.body)) ==
+        "676b3f8a5324aef6ce96c560f927c4bc88f5dfe8c65adc081ca9c12b585cf3b3" &&
+      hex (Cbor.encode (.array e.publicFields)) == "8101" && ReadinessRow.codec.encode verified.body == body do
+    throw (IO.userError "retained readiness row differs from its wire reference")
+
+def main (args : List String) : IO Unit := do
+  retained
+  if args == ["--retained"] then return
   let vectors ← IO.Process.run {cmd := "node", args := #["tests/generate-ceremony.ts","--readiness"]}
   let raw :: pin :: record :: hash :: rest ← (vectors.trimAscii.toString.splitOn "\n").mapM read
     | throw (IO.userError "missing ceremony")

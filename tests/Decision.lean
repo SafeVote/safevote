@@ -53,9 +53,20 @@ def main : IO Unit := do
   let code ← digest (← get 2)
   let a := d.election.authorities
   let verify := Decision.verify a 1 code
-  let e ← entry 39
+  -- Zero-based base64 fields 39 and 44 at 4d6f5845, signed by canvass member zero.
+  let wire ← get 39
+  let e ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ wire)
   let raw ← get 44
   let reject ← unwrap (verify e raw)
+  let [.bytes handle, .array [.bytes target], .text "rejected"] := e.publicFields
+    | throw (IO.userError "rejected decision public fields changed")
+  let hex := Hash.Sha256.Hex.encode
+  unless hex (sha wire) == "f30a29649851a5e2e67b50d634583dcba3f7c7498e323a434817e7dc3764aaca" &&
+      hex (sha raw) == "40619c112468d03f3abda408a4abdf27b5155c5b44e24f7474b7af3692e81c1e" &&
+      hex e.id.val == "f94a57e26629b1856910919f2a0f7a3ab9138c851c196d4549ca6d9d460d2d3e" &&
+      sha (Decision.signingInput 1 code reject.body) == e.id.val && handle == fixed 32 1234 &&
+      hex target == "0e5b0c361abc0a8530f5be82be471f49966af3ffbbf3ea4d0274801a1d26aa49" &&
+      LogEntry.codec.encode e == wire do throw (IO.userError "signed decision fixture changed")
   let check := Decision.verifyWith a reject.valid 1 code
   let cure ← unwrap (check (← entry 40) (← get 45))
   let withdraw ← unwrap (check (← entry 41) (← get 46))
