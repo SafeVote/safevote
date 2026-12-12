@@ -7,6 +7,7 @@ import { amendedTallyFixture } from "../tests/amended-tally-fixture.ts";
 import { amendedFixture } from "../tests/amended-fixture.ts";
 import type { Page } from "../tests/browser.ts";
 import { item, parse } from "../tests/helpers.ts";
+import { witnessedPlatformFixture } from "../tests/test_witnessed_platform.ts";
 import { openingFixture } from "../tests/opening-fixture.ts";
 
 export async function testOpening(page: Page, wasm: string, thread: string): Promise<void> {
@@ -58,6 +59,15 @@ export async function testAdmissions(page: Page, wasm: string, thread: string): 
     [Buffer.of(0), "invalid-wire"],
   ];
   await compare(page, wasm, thread, f, "verifyAdmissions", cases);
+  const platform = witnessedPlatformFixture();
+  await compare(
+    page,
+    wasm,
+    thread,
+    { pin: platform.pin.toString("hex"), election: platform.code.toString("hex") },
+    "verifyAdmissions",
+    [[platform.good], [platform.bad, "credential.webauthn"]],
+  );
 }
 
 export async function testAmendedCanvass(page: Page, wasm: string, thread: string): Promise<void> {

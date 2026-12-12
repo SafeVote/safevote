@@ -197,7 +197,8 @@ def verify (version : UInt64) (election : Digest) (keys : Keys) (e : Evidence) :
 variable {version : UInt64} {election : Digest} {keys : Keys} {e : Evidence}
 
 def Checked.change (c : Checked version election keys e) : Roll.Change :=
-  ⟨e.position, c.body.handle, c.body.oldId, c.body.newId, e.newBody, c.body.effect⟩
+  ⟨e.position, c.body.handle, c.body.oldId, c.body.newId, e.newBody, c.body.effect,
+    decide (c.body.reason = .deviceChange)⟩
 
 theorem Checked.distinct (c : Checked version election keys e) :
     Credential.mlKey keys.issuer ≠ Credential.mlKey keys.reviewer ∧

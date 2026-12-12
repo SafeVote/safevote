@@ -34,6 +34,26 @@ private def compareViews (old current : Value) (effects : Effects) (expected := 
     | .error e => e
   unless found == expected do throw (IO.userError s!"expected {expected}, got {found}")
 
+private def withCredentials (v : Value) (kinds : List String) (refs : List (String × String)) : Value :=
+  match v with
+  | .array xs =>
+    let settings := List.replicate 8 (Value.array []) ++ [.array (kinds.map Value.text)]
+    let markers := refs.map fun (kind, value) => Value.array [.text kind, .text value]
+    .array ((xs.set 11 (.array settings)).set 12 (.array markers))
+  | other => other
+
+private def credentialChanges (v : Value) : IO Unit := do
+  let allowed := ["voter-hybrid","webauthn-es256"]
+  let marker := WebAuthnPolicy.marker WebAuthnPolicy.testPin
+  let locked := withCredentials v allowed [marker]
+  let hybrid := withCredentials v ["voter-hybrid"] [marker]
+  compareViews locked locked []
+  compareViews hybrid (withCredentials v ["voter-hybrid"] []) []
+  compareViews locked hybrid [] "amend.field"
+  compareViews hybrid locked [] "amend.field"
+  for refs in [[], [("other", marker.2 ++ "00")], [marker, marker]] do
+    compareViews locked (withCredentials v allowed refs) [] "amend.field"
+
 def main : IO Unit := do
   let first := city "city" "Name" ["a","b"]
   let fixed := city "city" "Corrected" ["a","b"]
@@ -43,6 +63,7 @@ def main : IO Unit := do
   let drop : Token × Token := (.of "city", .of "void")
   let second : Token × Token := (.of "library", .of "void")
   let bad := "amend.contests"
+  credentialChanges old
   compareViews old old []
   compareViews old old [keep] bad
   compareViews old (view [other, first] (styles := ["t","s"])) []

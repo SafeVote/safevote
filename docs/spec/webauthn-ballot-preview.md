@@ -1,12 +1,14 @@
 # ES256 ballot assertion developer preview
 
-This profile specifies the bytes an offline verifier needs for the §5.3 platform credential. It has an isolated Lean verifier and a fixture captured from Chromium with a virtual CTAP2 authenticator. The running ballot reader continues to return `class.unsupported` for an allowed platform credential. [Credential rules](05-roll-credentials.md#53-voter-credential-types), [preview verifier](../../SafeVote/Format2/WebAuthnPreview.lean)
+The ordinary Format 2 verifier can replay a witnessed ballot signed by a platform key. The test profile starts with a hybrid credential on the locked roll. The issuer and reviewer sign a device change before the new key can sign a ballot. Anyone with the public election record and both election pins can check that sequence. [Credential rules](05-roll-credentials.md#53-voter-credential-types), [Lean ballot verifier](../../SafeVote/Format2/SignedBallot.lean)
 
 ## Trusted inputs
 
 The verifier needs the current credential ID from the authenticated roll or replacement, the 32-byte tracker computed by binding the actual ballot header in the election context, and the independently approved ballot relying-party ID. In this preview the single allowed origin is exactly `https://` followed by that RP ID, at the default port. The RP ID uses lowercase ASCII DNS labels, at least two labels, 1–63 bytes per label, up to 253 bytes total, and an alphabetic final label. Other labels admit letters, digits and internal hyphens. The deploying authority must control the registrable domain. Keep the ballot RP and voting credentials separate from organizer and device-unlock accounts. The ballot, request URL, submitted assertion and log origin cannot supply the trusted RP identity.
 
-The current frozen definition authenticates the allowed credential types. The current signed roll binds the credential body digest, including its declared RP ID hash. The enrollment preview verifies the versioned [policy commitment and key-possession transcript](webauthn-enrollment-preview.md) against the signed lock and an independent policy pin. The credential's RP hash serves as a cross-check against that independent policy. [Definition policy](04-definition-policy.md), [WebAuthn RP ID and origin validation](https://www.w3.org/TR/webauthn-3/#sctn-validating-origin)
+The test verifier pins `vote.example.test` in [WebAuthnPolicy](../../SafeVote/Format2/WebAuthnPolicy.lean). The signed definition must opt in twice. Its credential list must include `webauthn-es256` alongside one or both hybrid types. Its top-level external IDs must contain exactly one [policy commitment](webauthn-enrollment-preview.md#approval-before-lock) matching that pin. The verifier checks each signed successor and refuses to add or remove platform support after lock. A marker by itself can be used for an enrollment rehearsal without enabling platform ballots.
+
+The [roll reader](../../SafeVote/Format2/RollHistory.lean) requires a changed key, the signed reason `device-change` and the effect `keep-earlier`. It checks the digest and canonical bytes of the new credential, the relying party hash and the P-256 point. Each later ballot must use the current credential. Once a key selects a signature algorithm, failure ends verification. [WebAuthn origin validation](https://www.w3.org/TR/webauthn-3/#sctn-validating-origin)
 
 ## Credential and ballot bytes
 
@@ -19,4 +21,16 @@ The current frozen definition authenticates the allowed credential types. The cu
 
 The [browser generator](../../tests/generate-webauthn-ballot.ts) registers two fresh keys and obtains assertions on a synthetic ballot tracker. The [Lean test](../../tests/WebAuthnPreview.lean) reads only the [captured public fields](../../tests/fixtures/webauthn-ballot.txt). Both keys succeed under their own credential IDs. Substituting the other voter's genuine assertion, changing the DER signature, or using a correctly signed different challenge, subdomain origin or UV-clear result gives `credential.webauthn`. Noncanonical framing also fails. After building the preview module, run `lake env lean --run tests/WebAuthnPreview.lean`.
 
-This exercises one browser with a virtual authenticator. The [offline registrar](webauthn-enrollment-preview.md#reserve-an-unsigned-replacement) can reserve an approved unsigned amendment. Ordinary replay still requires an authorized key change and current-credential and ballot checks on valid and invalid witnessed packets. The preview deliberately excludes backup-eligible credentials and assertions with authenticator extensions. It makes no device attestation, counter freshness, or post-quantum signature claim.
+### Witnessed admission
+
+Run `node tests/test_witnessed_platform.ts` after building the CLI. Add `--fresh` to use a new Chromium virtual authenticator. The [test](../../tests/test_witnessed_platform.ts) checks the possession proof against the exact amendment, then sends the public histories to `verify-admissions test DEFINITION_PIN ELECTION_CODE`. Both histories use the same amended key and encrypted contest. Each has its own signed checkpoint.
+
+| Evidence | Expected result |
+| --- | --- |
+| Assertion for the recorded tracker | One admitted ballot with the expected tracker and revision |
+| Genuine assertion by the same key for another tracker | `credential.webauthn` |
+| Damaged checkpoint signature on the second record | `log.signature` |
+
+The [captured vector](../../tests/fixtures/webauthn-witnessed.txt) also runs through the [browser verifier](../../wasm/test-admissions.ts) directly and in a worker. The approval journal is private. Public replay checks the two authorizing signatures and the ballot assertion. Verifying voter identity, registration and one-time approval remains the registrar’s responsibility.
+
+This profile exercises a virtual authenticator on a reserved test domain. The ordinary voter interface keeps drafting disabled for this credential list. The profile excludes backup-eligible credentials, authenticator extensions and platform-signed affidavits. ES256 alone provides no post-quantum signature protection.

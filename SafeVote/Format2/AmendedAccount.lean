@@ -68,6 +68,7 @@ def ballot (table : Audit.Accounts c styles) (current : Definition.Election) (id
             let snapshot := (request old style ids h state).snapshot
             let checked ← SignedBallot.verifyBound snapshot (DefinitionBallot.policy current)
               Audit.work ⟨item.credential,entry,item.header,item.parts⟩ h bound
+            require (checked.originOK leaf.credentialId) "credential.type"
             match admitted : Admission.step current.policy.replacement old.admission
                 (.ballot h.revision) with
             | .error e => throw e

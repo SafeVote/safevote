@@ -1,6 +1,6 @@
 # Election-bound ballot RP and prospective key enrollment
 
-The Format 2 test-mode preview checks which ballot relying party the election committed to and whether a candidate replacement key signed the registrar's enrollment challenge. An affirmative result carries no power to issue or replace a credential. The normal election-definition reader still excludes `webauthn-es256` from the accepted credential types. [Lean enrollment verifier](../../SafeVote/Format2/WebAuthnEnrollment.lean), [ballot assertion profile](webauthn-ballot-preview.md)
+The Format 2 test-mode preview checks which ballot relying party the election committed to and whether a candidate replacement key signed the registrar's enrollment challenge. An affirmative result carries no power to issue or replace a credential. Ordinary test elections can admit the new key through a [signed replacement](webauthn-ballot-preview.md#witnessed-admission) when their locked credential list and policy commitment explicitly allow it. [Lean enrollment verifier](../../SafeVote/Format2/WebAuthnEnrollment.lean), [ballot assertion profile](webauthn-ballot-preview.md)
 
 ## Approval before lock
 
@@ -37,4 +37,4 @@ The operator authenticates each new head and its extension from the prior histor
 
 The [proposal test](../../tests/test_platform_grant.ts) recomputes the checkpoint and signing bytes independently. The [registrar test](../../tests/test_platform_replacement.ts) checks expiry, exact consent and restart. The [journal test](../../tests/test_platform_claim.ts) races competing requests and interrupts a process on either side of commit. Run these with `make engine-test`. The browser suite also checks the proposal with a fresh virtual authenticator.
 
-This rehearsal stops before signing. It assumes a trusted registrar, a validated registration and an independently retained permit. [SIG-02](../open-work.md#sig-02) still requires ordinary witnessed ballot replay under an explicitly approved profile. The policy marker alone grants no permission to use a platform credential.
+This rehearsal stops before signing. It assumes a trusted registrar, a validated registration and an independently retained permit. The [witnessed admission test](../../tests/test_witnessed_platform.ts) checks that the two signers authorized the exact proposed replacement. The policy marker alone grants no permission to use a platform credential.

@@ -67,13 +67,17 @@ structure Checked (current : Definition.Election) (history : BallotContext.Histo
     (revision : UInt64) (budget : ContestRandomness.Budget) (e : SignedBallot.Evidence) where
   derived : Derived current history member revision
   ballot : SignedBallot.Checked derived.snapshot (policy current) budget e
+  origin : ballot.originOK member.leaf.credentialId = true
 
 def verify (current : Definition.Election) (history : BallotContext.History)
     {path : Roll.Path} (member : Roll.Member current.units history.rollHeadDigest path)
     (revision : UInt64) (budget : ContestRandomness.Budget) (e : SignedBallot.Evidence) :
     Check (Checked current history member revision budget e) := do
   let derived ← derive current history member revision
-  return ⟨derived, ← SignedBallot.verify derived.snapshot (policy current) budget e⟩
+  let signed ← SignedBallot.verify derived.snapshot (policy current) budget e
+  if origin : signed.originOK member.leaf.credentialId = true then
+    return ⟨derived, signed, origin⟩
+  throw "credential.type"
 
 variable {budget : ContestRandomness.Budget} {e : SignedBallot.Evidence}
 

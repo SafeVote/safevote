@@ -377,7 +377,7 @@ private def checkBallot : IO Unit := do
   let earlier := {ctx with history := {history with rollHeadDigest := ContestProof.digest original}}
   let oldPath : Path := ⟨original, ← unhex leaf1Hex, 1, ← pathHex.mapM unhex⟩
   let old ← unwrap (resolve earlier oldPath [])
-  let change : Change := ⟨54, repeated 3, old.current.id, r.current.id, credential, .voidEarlier⟩
+  let change : Change := ⟨54, repeated 3, old.current.id, r.current.id, credential, .voidEarlier, false⟩
   let updated ← unwrap (resolve earlier oldPath [change])
   unless updated.current.id == r.current.id && updated.current.voidBefore == some 54 &&
       updated.request.snapshot.state == 0 do throw (IO.userError "bad credential change")
@@ -396,8 +396,30 @@ private def checkBallot : IO Unit := do
       "amend.credential"
   IO.println "Roll-bound signature and tracker matched. Substitution and amendment errors refused."
 
+private def checkPlatformChange : IO Unit := do
+  let lines ← IO.FS.lines "tests/fixtures/webauthn-ballot.txt"
+  let some key := Log.readBase64 lines[1]!.toUTF8 | throw (IO.userError "bad WebAuthn vector")
+  let policy : SignedBallot.Policy := ⟨[.of "voter-hybrid", .of "webauthn-es256"], []⟩
+  let body := WebAuthnPreview.credentialBytes WebAuthnPolicy.testRp key
+  let id := ContestProof.digest body
+  let change : Change := ⟨54, repeated 3, repeated 4, id, body, .keepEarlier, true⟩
+  match ← unwrap (replacementKey policy change) with
+  | .platform actual _ _ _ _ _ =>
+    unless actual == key do throw (IO.userError "wrong WebAuthn key")
+  | .hybrid .. => throw (IO.userError "wrong credential suite")
+  let wrongRp := WebAuthnPreview.credentialBytes "another.example.test" key
+  let badHybrid := Cbor.encode (.array [.text "voter-hybrid", .bytes key, .array []])
+  for bad in [{change with oldId := id}, {change with effect := .voidEarlier},
+      {change with deviceChange := false},
+      {change with newBody := wrongRp, newId := ContestProof.digest wrongRp},
+      {change with newBody := badHybrid, newId := ContestProof.digest badHybrid}] do
+    refused (replacementKey policy bad) "amend.credential"
+  refused (replacementKey ⟨[.of "voter-hybrid"], []⟩ change) "amend.credential"
+  IO.println "Verified device-change replacement and refused wrong reason, effect, RP, suite and unchanged key."
+
 def main : IO Unit := do
   checkRoll
   checkUnitRange
   IO.println "Standalone roll ranges reconstructed the independent root and refused misplaced leaves and borders."
   checkBallot
+  checkPlatformChange

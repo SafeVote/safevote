@@ -203,6 +203,7 @@ def ballot (table : Accounts c styles) (work : ContestRandomness.Budget)
         let snapshot := LockedLog.earlierSnapshot old.config old.registration.leaf old.current.id h.revision
         let checked ← SignedBallot.verifyBound snapshot c.policy work
           ⟨item.credential, entry, item.header, item.parts⟩ h bound
+        require (checked.originOK old.registration.leaf.credentialId) "credential.type"
         match admitted : Admission.step c.replacement old.admission (.ballot h.revision) with
         | .error e => throw e
         | .ok final =>

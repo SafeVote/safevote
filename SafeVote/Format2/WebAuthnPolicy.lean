@@ -16,9 +16,14 @@ def validRp (s : String) : Bool :=
     let labels := s.splitOn "."
     labels.length ≥ 2 && labels.all labelOK && labels.getLast!.all Char.isLower
 
+/-- Independently selected ballot RP for the end-to-end test profile. -/
+def testRp : String := "vote.example.test"
+
 def policyBytes (rp : String) : Bytes :=
   Cbor.encode (.array [.text "sv2/ballot-rp", .uint 1, .text "webauthn-es256",
     .text rp, .text ("https://" ++ rp)])
+
+def testPin : Digest := ⟨sha (policyBytes testRp), Log.sha_size _⟩
 
 private def family := "urn:safevote:ballot-rp"
 
@@ -27,13 +32,20 @@ def marker (pin : Digest) : String × String :=
 
 /-- Inspect only the top-level election external IDs. Reserve the entire family,
 including unrecognized versions and noncanonical case, so aliases cannot coexist. -/
-def references (definition : Value) : List (String × String) := Id.run do
-  let .array [_,_,_,_,_,_,_,_,_,_,_,_,.array ids] := definition | return []
+def externalReferences (externalIds : Value) : List (String × String) := Id.run do
+  let .array ids := externalIds | return []
   return ids.filterMap fun v =>
     match v with
     | .array [.text kind, .text s] =>
       if s.trimAscii.toString.toLower.startsWith family then some (kind,s) else none
     | _ => none
+
+def references : Value → List (String × String)
+  | .array [_,_,_,_,_,_,_,_,_,_,_,_,externalIds] => externalReferences externalIds
+  | _ => []
+
+def testReference (externalIds : Value) : Bool :=
+  externalReferences externalIds == [marker testPin]
 
 structure Checked (approved : Digest) (raw : Bytes) where
   rp : String

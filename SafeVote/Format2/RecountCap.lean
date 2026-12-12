@@ -191,7 +191,7 @@ theorem GroupEvidence.row_cap (e : GroupEvidence t ri gi out reported) {i : Nat}
     (fun atTotal cell => e.bit_or_hit atTotal found cell) with bits | hit
   · have rule := ((Definition.parse_shape_sources v.audit.timeline.view.current.checked.parsed).1
       _ (List.mem_of_find?_eq_some e.verified.grouped.declared)).2
-    rcases ContestProof.cap_or_forced s.binding.2 s.read rule.binary rule.unranked
+    rcases ContestProof.cap_or_forced s.binding.2.2 s.read rule.binary rule.unranked
       v.audit.timeline.ceremony.keys.member e.opened.position.2 rule.votesFit bits with good | forced
     · exact .inl good
     · have name := s.signed.named.trans (congrArg Tally.Result.contest e.result_eq).symm

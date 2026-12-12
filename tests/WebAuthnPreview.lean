@@ -25,6 +25,14 @@ def main : IO Unit := do
   let credential := fun k => Cbor.encode (.array [.text "webauthn-es256",.bytes k,.array [.bytes (sha rp.toUTF8)]])
   let cred := credential key
   let id : Digest := ⟨sha cred, Log.sha_size _⟩
+  unless (WebAuthnPreview.readKey rp id cred).toOption == some key do
+    throw (IO.userError "credential reader returned a different key")
+  let offCurve := credential (ByteArray.mk (#[4] ++ Array.replicate 64 0))
+  let wrongForm := credential (key.set! 0 2)
+  for (label, bad) in [("off-curve key", offCurve), ("wrong point form", wrongForm),
+      ("trailing credential bytes", cred.push 0)] do
+    let candidate ← digest (sha bad)
+    failCheck label (WebAuthnPreview.readKey rp candidate bad) "credential.webauthn"
   let verify := WebAuthnPreview.verify rp id tracker cred
   let good := pack a c s
   unless (verify good).isOk do throw (IO.userError "genuine ballot assertion refused")

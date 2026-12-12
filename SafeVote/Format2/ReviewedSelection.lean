@@ -285,7 +285,7 @@ theorem GroupEvidence.bit_or_hit (e : GroupEvidence t ri gi out reported)
     e.opened.width ▸ (List.getElem?_eq_some_iff.mp claimed).choose
   have binary := ((Definition.parse_shape_sources v.audit.timeline.view.current.checked.parsed).1
     _ (List.mem_of_find?_eq_some e.verified.grouped.declared)).2.binary
-  rcases ContestProof.bit_or_forced s.binding.2 s.read binary v.audit.timeline.ceremony.keys.member
+  rcases ContestProof.bit_or_forced s.binding.2.2 s.read binary v.audit.timeline.ceremony.keys.member
       (Nat.lt_trans hj e.opened.position.2) cell with good | forced
   · exact .inl good
   · have name := s.signed.named.trans (congrArg Tally.Result.contest e.result_eq).symm

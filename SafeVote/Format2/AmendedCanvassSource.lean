@@ -238,13 +238,8 @@ structure SignedPart (v : Checked mode pin code x) (b : AmendedScan.Receipt)
   leaf : Roll.Leaf
   registered : ∃ reg ∈ v.audit.index.roster, reg.leaf = leaf
   handle : leaf.handle = b.header.handle
-  credential : Credential
-  allowed : Credential.read epoch.checked.election.policy.allowed
-    epoch.checked.election.authorities.authorities b.header.credentialId item.credential =
-      .ok credential
-  signed : Sig.verify (.composite SignedBallot.algorithm) credential.pub.val
-    (BallotHeader.signingInput 1 v.ballotCode b.header) b.header.signature.val
-    SignedBallot.context = true
+  signed : Nonempty (SignedBallot.AuthenticationAt 1 v.ballotCode b.header.credentialId
+    (DefinitionBallot.policy epoch.checked.election) ⟨item.credential, entry, item.header, item.parts⟩ b.header)
   style : Definition.Style
   listed : style ∈ epoch.checked.election.styles
   styled : style.ballot.id = b.header.styleId
@@ -274,7 +269,7 @@ theorem Checked.retained_source (v : Checked mode pin code x) (selected : b ∈ 
     verified.slot (source.retained.1.subset retained)
   refine ⟨⟨i, entry, item, hit, indexed, row, attached, source.update.checked.1,
     source.tracker, source.epoch, ?_, source.update.old.registration.leaf, ?_,
-    source.update.named, verified.checked.credential, ?_, ?_, verified.style,
+    source.update.named, ?_, verified.style,
     verified.listed, ?_, verified.assigned, slot, shape,
     raw, contest, named, part, ref, unique, hash, ok⟩⟩
   · rw [verified.state]
@@ -285,11 +280,10 @@ theorem Checked.retained_source (v : Checked mode pin code x) (selected : b ∈ 
     obtain ⟨reg, mem, _, start⟩ := (v.audit.index.lookup _ _).mp found
     exact ⟨reg, mem, congrArg Audit.Registration.leaf
       ((congrArg Audit.Account.registration start).trans old)⟩
-  · rw [source.update.checked.credential]
-    exact verified.checked.eligibleKey
-  · have signed := verified.checked.signed
-    rw [verified.same] at signed
-    exact signed
+  · have auth := verified.checked.auth
+    rw [verified.same] at auth
+    rw [source.update.checked.credential]
+    exact ⟨auth⟩
   · exact verified.styled.trans source.update.checked.styled.symm
 
 /-- An erased admission witness for the aggregate reader. -/

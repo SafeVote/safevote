@@ -192,6 +192,7 @@ research-test:
 .PHONY: engine-test
 engine-test: build node_modules/.safevote-stamp
 	node tests/test_platform_grant.ts
+	node tests/test_witnessed_platform.ts
 	node tests/test_platform_claim.ts
 	node tests/test_platform_replacement.ts
 	node tests/test_shuffle.ts
@@ -967,6 +968,7 @@ run-election-with-voter: poll-assets
 .PHONY: holder-platform-test
 holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-install
 	node tests/test_platform_device.ts
+	node tests/test_witnessed_platform.ts --fresh
 	"$(LAKE)" exe test-webauthn-enrollment
 	node tests/generate-webauthn-ballot.ts --enrollment | node tests/test_platform_grant.ts --fresh
 

@@ -43,13 +43,23 @@ structure Fields where
     inputs have separately passed the definition's uniqueness checks. -/
 def fields : Value → Check Fields
   | .array [fmt, suite, mode, _, metadata, .array units, _, _, .array contests, .array styles,
-      authorities, _, _] => do
+      authorities, settings, externalIds] => do
     let election ← fieldId metadata
     let us ← units.mapM fieldId
     let ss ← styles.mapM fieldId
-    let fixed := Value.array [fmt, suite, mode, .text election.val,
+    -- An enrollment preview can carry an RP marker without authorizing ballot
+    -- assertions. Only the explicit credential declaration freezes its marker.
+    let platform : Bool := match settings with
+      | .array values => match (values[8]? : Option Value) with
+        | some (Value.array kinds) => Definition.hasPlatform kinds
+        | _ => false
+      | _ => false
+    let commitment := if platform then
+      [Value.array ((WebAuthnPolicy.externalReferences externalIds).map fun (k,s) =>
+        .array [.text k,.text s])] else []
+    let fixed := Value.array ([fmt, suite, mode, .text election.val,
       .array (us.map fun u => .text u.val),
-      .array (((ss.map Subtype.val).mergeSort).map Value.text), authorities]
+      .array (((ss.map Subtype.val).mergeSort).map Value.text), authorities] ++ commitment)
     return ⟨Cbor.encode fixed, ← contests.mapM contest⟩
   | _ => throw "encoding.shape"
 

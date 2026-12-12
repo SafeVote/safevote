@@ -270,15 +270,15 @@ a record row is signed a few times and verified by everyone.
 
 ## 5.3 Voter credential types
 
-**Running test profile.** The [credential reader](../../SafeVote/Format2/Credential.lean)
-checks `voter-hybrid` and `voter-hybrid-prf` keys when the election allows
-them. A key alone cannot show how it was derived. The reader returns
-`class.unsupported` for an allowed `webauthn-es256` credential. The
-[test election](submission-wire.md#enroll-test-public-keys) uses only
-`voter-hybrid` keys held by separate signing processes. Organizer passkeys
-authenticate organizer accounts and never sign ballots. The [isolated ES256 ballot
-preview](webauthn-ballot-preview.md) specifies assertion bytes, the trusted
-RP binding and the checks required before enabling the class.
+**Running test profile.** The locked roll starts with `voter-hybrid` or
+`voter-hybrid-prf`. The [credential reader](../../SafeVote/Format2/Credential.lean)
+checks both hybrid types. A key alone cannot show how it was derived.
+A test election can also allow [ES256 ballot assertions](webauthn-ballot-preview.md)
+after a signed device change. Its locked definition must name the platform type
+and commit to the independently approved ballot relying party. The ordinary
+[test election](submission-wire.md#enroll-test-public-keys) uses `voter-hybrid`
+keys held by separate signing processes. Organizer passkeys authenticate
+organizer accounts and never sign ballots.
 
 A `credential` body binds a public key of a registered type:
 

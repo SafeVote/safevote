@@ -173,7 +173,7 @@ The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axio
 
 In the [integer opening-row check](../SafeVote/Format2/OpenRow.lean), `select_at` binds each selected guardian’s signed row and exact factor vector to its input position. The [compiled examples](../tests/OpenRow.lean) recover text across two chunks, accept nonconsecutive guardians in either order and refuse a changed chunk, wrong stage or invalid share proof. The check receives its final-stage identity, unit, layout and mixed ciphertexts as inputs. Authenticating them against the counted ballots requires the shuffle proof.
 
-The [independent replay](independent-kernel.md) covers all 4,388 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 403 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 4,408 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 406 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -1061,7 +1061,7 @@ row and record authority keys. `read_unique` gives equality or an explicit
 digest collision for two credentials accepted under one id.
 
 [SignedBallot.verify](../SafeVote/Format2/SignedBallot.lean) binds the entry,
-header, credential and ordered encrypted parts. `Checked.pinned` ties the
+header, credential and ordered encrypted parts. For a successful hybrid credential read, `Checked.pinned` ties the
 authorized key to the header. `Checked.tracker` ties the tracker to the full
 signing input and fixes the signature size. `Checked.both` requires ML-DSA-65
 and P-384 verification over the same message representative in the ballot
@@ -1075,7 +1075,13 @@ revision and reorder the parts. [Credential tests](../tests/Credential.lean)
 cover both hybrid types and component reuse. The caller must supply the
 authenticated current credential id, policy, complete authority list and
 revision at this log position. This code does not check roll membership,
-passkey derivation, WebAuthn assertions or inclusion in a trusted log.
+passkey derivation or inclusion in a trusted log.
+
+### Signed platform ballots
+
+[SignedBallot.Checked](../SafeVote/Format2/SignedBallot.lean) carries separate evidence for each credential family. `pinnedDigest` and `trackerDigest` bind the credential bytes and the signing input in both cases. `initial_hybrid` requires hybrid signature evidence when the origin check succeeds on the original credential ID. The [roll replay](../SafeVote/Format2/RollHistory.lean) checks the new credential when applying the signed device change. The [amended tally proof](../SafeVote/Format2/AmendedTallySound.lean) retains the actual signature family, credential, policy and tracker of the contributing ballot.
+
+[WebAuthnPreview.readKey_canonical](../SafeVote/Format2/WebAuthnPreview.lean) connects the accepted credential to its canonical bytes and decoded public point. `verify_ok` exposes the relying party hash, presence and verification flags, client data check for the expected challenge, and ES256 verification on the exact authenticator bytes and client data hash. These theorems describe the checks Lean ran. The [witnessed test](spec/webauthn-ballot-preview.md#witnessed-admission) exercises a real browser API with a virtual authenticator. Device custody, attestation and the registrar’s identity checks require separate evidence.
 
 ### Locked roll and credential succession
 

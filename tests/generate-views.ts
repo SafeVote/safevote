@@ -8,6 +8,7 @@
 // --privacy-worlds holds the original election and ballots fixed and swaps who returns.
 // --pending-branches emits the exact submissions and signed histories before closing.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
+// --platform-ballot exchanges two public challenges and three assertions with a browser fixture.
 // --scan-policy POLICY emits the two pins and an SVA1 packet for tests/IndexedRoll.lean.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
@@ -53,6 +54,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import type { Operators } from "../remote/format2/operator.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
@@ -78,7 +80,7 @@ import {
   freshVoter,
   prepareCount,
 } from "./fresh-recording.ts";
-import { item } from "./helpers.ts";
+import { fieldsOf, item, parse, textOf } from "./helpers.ts";
 import { makeComposite } from "./log/checkpoint.ts";
 import { fixtureKey } from "./sig/composite.ts";
 import { frameElection, frameTally } from "./tally-fixture.ts";
@@ -98,6 +100,7 @@ const revisionRivals =
   guardedRivals ||
   (options.length === 1 && options[0] === "--revision-rivals");
 // The caller supplies test policy references before the ceremony and lock are signed.
+const platformBallot = options.length === 1 && options[0] === "--platform-ballot";
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
@@ -248,6 +251,7 @@ assert(
     openEmpty ||
     scanPolicy !== undefined ||
     guardianTransport ||
+    platformBallot ||
     populated ||
     revisionRivals ||
     witnessedOpening ||
@@ -318,6 +322,13 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+const ballotRp = "vote.example.test";
+const ballotPolicy = () =>
+  bytes(["sv2/ballot-rp", 1n, "webauthn-es256", ballotRp, "https://" + ballotRp]);
+if (platformBallot) {
+  definition[11] = arrayAt(definition, 11).with(8, ["voter-hybrid", "webauthn-es256"]);
+  definition[12] = [["other", "urn:safevote:ballot-rp:v1:sha256:" + hex(sha256(ballotPolicy()))]];
+}
 if (scheduledDistricts || hoursExample || trialProfile) {
   // Sign the same window as the scheduled recorder tests before computing the election code.
   definition[4] = arrayAt(definition, 4).with(3, "unspecified").with(4, 100n).with(5, 200n);
@@ -920,7 +931,7 @@ function scalePartFlag() {
   return otherTallyKey ? "--scale-key" : "--scale";
 }
 const parts =
-  openEmpty || amendments || privacyWorlds || scanPolicy || trialProfile
+  openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
     ? []
     : populated
       ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -950,7 +961,7 @@ if (blankColumn) {
     parts[0] = Buffer.from(bytes(part.with(3, [proof.with(0, changedBranch)])));
   }
 }
-if (!openEmpty && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
+if (!openEmpty && !platformBallot && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
   assert.equal(parts.length, populated ? manyCount : scaledCasts.length || (districts ? 5 : 3));
 const header = (
   id: Uint8Array,
@@ -1140,6 +1151,117 @@ async function emitFields(fields: Uint8Array[]) {
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+if (platformBallot) {
+  const input = createInterface({ input: process.stdin });
+  const lines = input[Symbol.asyncIterator]();
+  async function line() {
+    const next = await lines.next();
+    assert(!next.done, "missing public browser response");
+    return next.value;
+  }
+  const pk = Buffer.from(await line(), "base64");
+  assert.equal(pk.length, 65);
+  assert.equal(pk[0], 4);
+  const credential = Buffer.from(bytes(["webauthn-es256", pk, [sha256(Buffer.from(ballotRp))]]));
+  const platformId = sha256(credential);
+  const policy = ballotPolicy(),
+    approved = sha256(policy),
+    nonce = randomBytes(32);
+  const opening = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+  const change = row(
+    "roll-amend",
+    [handle, oldId, platformId, "keep-earlier", "device-change"],
+    [handle, platformId, "keep-earlier"],
+    [issuer.row, reviewer.row],
+    hk,
+  );
+  const part = item(sealParts(["--scale", ballotHash(primary, platformId, 1n)]), 0);
+  // The tracker covers the header statement including the sealed part, independently of the assertion.
+  const statement = [primary.tag, platformId, 0n, 1n, primary.style, [["city", sha256(part)]]];
+  const tracker = digest("id", hk, "ballot-header", 1n, statement);
+  const challenge = digest(
+    "webauthn-enrollment",
+    1n,
+    pin,
+    hk,
+    approved,
+    BigInt(opening.length),
+    treeHash(opening),
+    handle,
+    oldId,
+    platformId,
+    nonce,
+  );
+  const snapshot = (reissued: boolean, cast?: Signed) => {
+    const entries = [
+      ...opening,
+      ...(reissued ? [Buffer.from(change.entry)] : []),
+      ...(cast ? [Buffer.from(cast.entry)] : []),
+    ];
+    return frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        prior: [],
+        entries,
+        note: Buffer.from(note(entries)),
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        changes: [],
+      },
+      leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+      replacements: reissued ? [[opening.length, Buffer.from(change.body), credential]] : [],
+      ballots: cast ? [[Buffer.from(cast.body), credential, [part]]] : [],
+    });
+  };
+  const history = snapshot(false);
+  const handshake = {
+    pin,
+    code: hk,
+    history,
+    policy,
+    approved,
+    handle,
+    nonce,
+    credential,
+    challenge,
+    tracker,
+  };
+  console.log(
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(handshake).map(([k, b]) => [k, Buffer.from(b).toString("base64")]),
+      ),
+    ),
+  );
+  const answer = fieldsOf(parse(await line()));
+  input.close();
+  const assertion = (field: string) => Buffer.from(textOf(answer[field]), "base64");
+  const cast = (a: Buffer) => row("ballot-header", statement, [handle, platformId, 0n, 1n], a, hk);
+  const good = cast(assertion("ballot")),
+    bad = cast(assertion("wrong"));
+  assert.deepEqual(good.id, tracker);
+  assert.deepEqual(bad.id, tracker);
+  assert.notDeepEqual(bad.entry, good.entry);
+  await emitFields([
+    pin,
+    hk,
+    history,
+    policy,
+    approved,
+    handle,
+    nonce,
+    credential,
+    assertion("enrollment"),
+    change.body,
+    snapshot(true),
+    tracker,
+    snapshot(true, good),
+    snapshot(true, bad),
+  ]);
+  process.exit(0);
 }
 
 if (openEmpty) {

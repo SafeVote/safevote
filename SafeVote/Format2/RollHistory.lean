@@ -1,4 +1,5 @@
 import SafeVote.Format2.RollEvidence
+import SafeVote.Format2.WebAuthnPreview
 
 /-! # Credential succession for one public handle (§5.4)
 
@@ -22,6 +23,8 @@ structure Change where
   newId : Digest
   newBody : Bytes
   effect : Effect
+  /-- Projected from the reason covered by both roll-amendment signatures. -/
+  deviceChange : Bool := false
 
 structure Context where
   history : BallotContext.History
@@ -45,12 +48,35 @@ def Current.advance (s : Current) (c : Change) : Current :=
     | .keepEarlier => s.voidBefore
     | .voidEarlier => some c.position⟩
 
+/-- Hybrid and platform replacements carry the evidence required by their
+    own credential suite. The test RP is fixed by the signed definition. -/
+inductive ReplacementKey (policy : SignedBallot.Policy) (c : Change) where
+  | hybrid (key : Credential)
+      (checked : Credential.read policy.allowed policy.authorities c.newId c.newBody = .ok key)
+  | platform (key : Bytes) (allowed : (.of "webauthn-es256" : Token) ∈ policy.allowed)
+      (keep : c.effect = .keepEarlier) (device : c.deviceChange = true) (changed : c.oldId ≠ c.newId)
+      (checked : WebAuthnPreview.readKey WebAuthnPolicy.testRp c.newId c.newBody = .ok key)
+
+def replacementKey (policy : SignedBallot.Policy) (c : Change) : Check (ReplacementKey policy c) :=
+  match hybrid : Credential.read policy.allowed policy.authorities c.newId c.newBody with
+  | .ok key => .ok (.hybrid key hybrid)
+  | .error reason =>
+    -- The hybrid reader returns this code only for the explicit platform tag.
+    if reason = "class.unsupported" then
+      if allowed : (.of "webauthn-es256" : Token) ∈ policy.allowed then
+        if action : c.effect = .keepEarlier ∧ c.deviceChange = true ∧ c.oldId ≠ c.newId then
+          match checked : WebAuthnPreview.readKey WebAuthnPolicy.testRp c.newId c.newBody with
+          | .ok key => .ok (.platform key allowed action.1 action.2.1 action.2.2 checked)
+          | .error _ => .error "amend.credential"
+        else .error "amend.credential"
+      else .error "amend.credential"
+    else .error "amend.credential"
+
 structure ValidChange (ctx : Context) (handle : Digest) (s : Current) (c : Change) : Prop where
   ordered : s.next ≤ c.position.toNat ∧ c.position < ctx.position
   replaces : c.handle = handle ∧ c.oldId = s.id
   permitted : c.effect = .voidEarlier → ctx.allowVoid = true
-  authorized : ∃ key, Credential.read ctx.policy.allowed ctx.policy.authorities
-    c.newId c.newBody = .ok key
+  authorized : ∃ key, replacementKey ctx.policy c = .ok key
 
 inductive Chain (ctx : Context) (handle : Digest) : Current → List Change → Current → Prop where
   | done (s) : Chain ctx handle s [] s
@@ -69,8 +95,7 @@ private def walk (ctx : Context) (handle : Digest) (start : Current) (all : List
     if ordered : s.next ≤ c.position.toNat ∧ c.position < ctx.position then
       if replaces : c.handle = handle ∧ c.oldId = s.id then
         if permitted : c.effect = .voidEarlier → ctx.allowVoid = true then
-          match authorized : Credential.read ctx.policy.allowed ctx.policy.authorities
-              c.newId c.newBody with
+          match authorized : replacementKey ctx.policy c with
           | .error _ => .error "amend.credential"
           | .ok key =>
             walk ctx handle start all (s.advance c) cs fun t rest =>
@@ -128,12 +153,20 @@ structure Checked (context : Context) (p : Path) (cs : List Change)
     (budget : ContestRandomness.Budget) (e : SignedBallot.Evidence) where
   resolved : Resolved context p cs
   ballot : SignedBallot.Checked resolved.request.snapshot context.policy budget e
+  origin : ballot.originOK resolved.member.leaf.credentialId = true
+
+def Resolved.verifyBallot (r : Resolved ctx path changes) (budget : ContestRandomness.Budget)
+    (e : SignedBallot.Evidence) : Check (Checked ctx path changes budget e) := do
+  let signed ← SignedBallot.verify r.request.snapshot ctx.policy budget e
+  if origin : signed.originOK r.member.leaf.credentialId = true then
+    return ⟨r, signed, origin⟩
+  throw "credential.type"
 
 def verify (context : Context) (p : Path) (cs : List Change)
     (budget : ContestRandomness.Budget) (e : SignedBallot.Evidence) :
     Check (Checked context p cs budget e) := do
   let r ← resolve context p cs
-  return ⟨r, ← SignedBallot.verify r.request.snapshot context.policy budget e⟩
+  r.verifyBallot budget e
 
 /-- The actual signed credential id is the endpoint of a checked chain
     starting at the proven leaf. With no changes this is the original id. -/

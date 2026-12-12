@@ -282,7 +282,6 @@ def Prefix.verify (p : Prefix ctx trust keys note rows) (path : Roll.Path)
       Roll.Checked ctx path (p.forHandle m.leaf.handle) budget e) := do
   let m ← Roll.checkPath ctx.units ctx.history.rollHeadDigest path
   let r ← Roll.resolveMember ctx m (p.forHandle m.leaf.handle)
-  let signed ← SignedBallot.verify r.request.snapshot ctx.policy budget e
-  return ⟨m, r, signed⟩
+  return ⟨m, ← r.verifyBallot budget e⟩
 
 end SafeVote.Format2.RollPrefix

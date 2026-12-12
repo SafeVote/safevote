@@ -88,6 +88,20 @@ theorem Authorized.request_snapshot (a : Authorized v handle credentialBody)
 
 end SafeVote.Format2.AuthenticatedDraft
 
+namespace SafeVote.Format2.SignedBallot
+open Profile
+
+theorem Checked.originOK_of_hybrid (c : Checked s policy budget e) (initial : Digest)
+    {key : Credential} (read : Credential.read policy.allowed policy.authorities
+      s.binding.credentialId e.credentialBody = .ok key) : c.originOK initial = true := by
+  unfold originOK
+  split
+  · rfl
+  · rename_i unsupported _ _ _ _
+    exact nomatch read.symm.trans unsupported
+
+end SafeVote.Format2.SignedBallot
+
 namespace SafeVote.Format2.AmendedAccount
 open Cbor Profile
 
@@ -109,6 +123,7 @@ theorem ballot_success {c : LockedLog.Config} {styles : List Definition.Style}
     (verified : SignedBallot.verifyBound (request old style ids h state).snapshot
       (DefinitionBallot.policy current) Audit.work ⟨item.credential, entry, item.header, item.parts⟩
       h bound = .ok checked)
+    (origin : checked.originOK old.registration.leaf.credentialId = true)
     (admitted : Admission.step current.policy.replacement old.admission
       (.ballot h.revision) = .ok final) :
     ∃ next, ballot table current ids entry item h bound = .ok next := by
@@ -130,7 +145,7 @@ theorem ballot_success {c : LockedLog.Config} {styles : List Definition.Style}
   subst actual
   rw [dite_eq_left assigned]
   rw [verified]
-  simp only [Bind.bind, Except.bind]
+  simp only [Bind.bind, Except.bind, require, origin, ↓reduceIte]
   split
   · rename_i err
     exact nomatch admitted.symm.trans err
@@ -174,8 +189,6 @@ private theorem verified_header {s : Snapshot} {policy : SignedBallot.Policy}
   rw [← SignedBallot.verifyBound_eq_verify bound]
   simp only [SignedBallot.verifyBound, tag, state, Bind.bind, Except.bind, dite_eq_left same]
   split
-  · rename_i fail
-    exact nomatch key.symm.trans fail
   · rename_i actual found
     have eq := Except.ok.inj (found.symm.trans key)
     subst actual
@@ -185,6 +198,8 @@ private theorem verified_header {s : Snapshot} {policy : SignedBallot.Policy}
         exact nomatch valid.symm.trans fail
       · rfl
     · rfl
+  · rename_i fail
+    exact nomatch key.symm.trans fail
 
 /-- The only remaining public check for these exact bytes is the signature
     under the authorized credential on the original signing input. -/
@@ -254,8 +269,8 @@ theorem finish_iff {seed : Nonce.Seed} {marks : List (List Nat)}
     exact ⟨checked, verified⟩
   obtain ⟨z, ok⟩ := full
   refine AmendedAccount.ballot_success bound state found (a.named.trans named.symm)
-    (AuthenticatedDraft.authorize_style authorized) a.assigned (checked := z) ?_ admitted
-  refine Eq.trans (SignedBallot.verifyBound_eq_verify _) ?_
-  exact ok
+    (AuthenticatedDraft.authorize_style authorized) a.assigned (checked := z) ?_ ?_ admitted
+  · exact (SignedBallot.verifyBound_eq_verify _).trans ok
+  · exact z.originOK_of_hybrid _ a.read
 
 end SafeVote.Format2.CompleteDraft

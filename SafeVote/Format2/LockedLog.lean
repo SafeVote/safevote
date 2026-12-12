@@ -195,7 +195,8 @@ private def scan (c : Config) (leaf : Roll.Leaf) (budget : ContestRandomness.Bud
                     pinned with
                 | .error e => .error e
                 | .ok checked =>
-                  scan c leaf budget code pin goal (i + 1) current (.ballot h.revision :: acc)
+                  if !checked.originOK leaf.credentialId then .error "credential.type"
+                  else scan c leaf budget code pin goal (i + 1) current (.ballot h.revision :: acc)
                     rest tail changes fun es later => by
                       rw [List.reverse_cons, List.append_assoc, List.singleton_append]
                       exact extend _ (.ballot decoded pinned state mine checked later)
@@ -342,8 +343,8 @@ def Checked.verify (v : Checked c rows note body) (pos : Position)
           if fits : previous.ballots + 1 < 2^64 then
             let ctx := c.context i (previous.ballots + 1)
             let r ← Roll.resolveMember ctx member changes
-            let signed ← SignedBallot.verify r.request.snapshot ctx.policy budget e
-            return ⟨eq, member, prior, extracted, previous, accepted, permitted, fits, r, signed⟩
+            let ballot ← r.verifyBallot budget e
+            return ⟨eq, member, prior, extracted, previous, accepted, permitted, fits, ballot⟩
           else throw "ballot.revision"
         else throw "ballot.replacement"
   else throw "log.inclusion"

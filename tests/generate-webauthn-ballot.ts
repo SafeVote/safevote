@@ -85,7 +85,10 @@ try {
       },
       { rp, id, challenge, uv },
     );
-  if (process.argv[2] === "--enrollment" && process.argv.length === 3) {
+  if (process.argv[2] === "--witnessed" && process.argv.length === 3) {
+    const { witnessedVectors } = await import("./webauthn-witnessed-vectors.ts");
+    await witnessedVectors(credential.pk, get);
+  } else if (process.argv[2] === "--enrollment" && process.argv.length === 3) {
     const { enrollmentVectors } = await import("./webauthn-enrollment-vectors.ts");
     await enrollmentVectors(rp, credential.pk, get);
   } else {

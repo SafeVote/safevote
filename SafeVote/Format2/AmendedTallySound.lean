@@ -216,24 +216,28 @@ theorem GroupEvidence.signed_row (e : GroupEvidence t ri gi out reported)
   refine ⟨⟨c, slot, read, b, selected, digest, ?_, ballot, s, part, cell, located⟩⟩
   rwa [named]
 
-/-- The ballot signature uses the pinned code. Its original part proof
-    uses that same code and the amendment prefix at the ballot position.
-    The final contest shape is used separately for the aggregate read. -/
+/-- The tracker hashes the signing input with the pinned election code.
+    The hybrid branch signs that input directly; the platform branch checks
+    an assertion challenging its tracker. The original part proof uses the
+    same code and the amendment prefix at the ballot position. -/
 theorem SignedInput.binding {e : GroupEvidence t ri gi out reported} {i : Nat} {row : List Cipher}
     (s : SignedInput e i row) :
-    Sig.verify (.composite SignedBallot.algorithm) s.signed.credential.pub.val
-      (BallotHeader.signingInput 1 code s.receipt.header) s.receipt.header.signature.val
-      SignedBallot.context = true ∧
+    s.signed.entry.id.val = sha (BallotHeader.signingInput 1 code s.receipt.header) ∧
+    Nonempty (SignedBallot.AuthenticationAt 1 code s.receipt.header.credentialId
+      (DefinitionBallot.policy s.signed.epoch.checked.election)
+      ⟨s.signed.item.credential, s.signed.entry, s.signed.item.header, s.signed.item.parts⟩
+      s.receipt.header) ∧
     ContestProof.verify s.signed.shape Audit.work
       (BallotHeader.binding (ElectionContext.state code
         (DefinitionTimeline.amendmentIds (base.admission.rules.entries.take s.receipt.position)))
         s.receipt.header).digest v.audit.timeline.ceremony.keys.joint s.digest s.contribution.part =
       .ok () := by
+  have tracker := (BallotHeader.bind_ok s.signed.bound).2.2.2.2.2.2.1
   have signature := s.signed.signed
   have proof := s.signed.verified
-  rw [v.ballotCode_eq] at signature proof
+  rw [v.ballotCode_eq] at tracker signature proof
   rw [s.part]
-  exact ⟨signature, proof⟩
+  exact ⟨tracker, signature, proof⟩
 
 /-- Filtering by the retained contest and then by reporting cell cannot
     duplicate a voter, even if ciphertexts or registration cells coincide. -/

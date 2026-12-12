@@ -112,8 +112,8 @@ private theorem parsed_member {α β : Type} {xs : List α} {ys : List β} {f : 
   cases Option.some.inj (same.symm.trans atY)
   exact ⟨_, done⟩
 
-private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p : Policy}
-    (ok : policy caps stop value = .ok p) : p.limits.options ≤ caps.options := by
+private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p : Policy} {allowPlatform : Bool}
+    (ok : policy caps stop value allowPlatform = .ok p) : p.limits.options ≤ caps.options := by
   unfold policy at ok
   split at ok
   · dsimp only at ok

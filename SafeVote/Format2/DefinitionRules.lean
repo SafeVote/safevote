@@ -1,4 +1,5 @@
 import SafeVote.Format2.LockedLog
+import SafeVote.Format2.WebAuthnPolicy
 import SafeVote.Profile.Checked
 
 /-! # A bounded first profile of chapter 4
@@ -93,7 +94,13 @@ def metadata : Value → Check (UInt64 × UInt64 × String)
 
 def rule (key : String) (args : List Value) : Value := .array (.text key :: args)
 
-def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
+def hasPlatform (kinds : List Value) : Bool :=
+  kinds.any fun | .text "webauthn-es256" => true | _ => false
+
+private def hybrid (k : Token) : Bool := ["voter-hybrid","voter-hybrid-prf"].contains k.val
+
+def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false) : Check Policy :=
+  match value with
   | .array [.text replace, .array [], .text accept, .array [], .array [.text "draft-check"],
       .array [.uint 0, .uint 0], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
@@ -108,9 +115,11 @@ def policy (caps : Caps) (stop : UInt64) : Value → Check Policy
       | "reviewed" => pure Acceptance.reviewed
       | _ => throw "definition.invalid"
     require (stop ≤ pub && pub ≤ archive) "definition.invalid"
-    require (!kinds.isEmpty && kinds.length ≤ 2) "definition.invalid"
+    let platform := hasPlatform kinds
+    require (!kinds.isEmpty && kinds.length ≤ (if platform then 3 else 2)) "definition.invalid"
     let allowed ← kinds.mapM token
-    require (allowed.all fun k => ["voter-hybrid", "voter-hybrid-prf"].contains k.val)
+    require (allowed.any hybrid && allowed.all fun k =>
+      hybrid k || (allowPlatform && k.val == "webauthn-es256"))
       "definition.registry"
     require allowed.Nodup "definition.invalid"
     require (contests.toNat ≤ caps.contests && opts.toNat ≤ caps.options &&

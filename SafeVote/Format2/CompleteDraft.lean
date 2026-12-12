@@ -97,8 +97,6 @@ theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
       (signingInput draft) signature SignedBallot.context = true := by
   obtain ⟨u⟩ := p.possible
   obtain ⟨verified⟩ := u.checked.2.2.2.1
-  have sig := verified.checked.signed
-  have key := verified.checked.eligibleKey
   have same := verified.same
   have pos : p.header.credentialId = a.old.current.id := by
     have ok := p.attached
@@ -114,11 +112,11 @@ theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
     · cases ok
   have active := verified.checked.current
   rw [same, pos] at active
-  rw [← active] at key
-  have authorized : verified.checked.credential = a.credential :=
-    Except.ok.inj (key.symm.trans a.read)
+  have sig := verified.checked.hybrid_signed (key := a.credential) (by
+    rw [← active]
+    exact a.read)
   unfold SignedBallot.signatureOK at sig
-  rw [same, authorized, p.bound.2.2.2.1] at sig
+  rw [same, p.bound.2.2.2.1] at sig
   rw [← p.bound.2.2.2.2]
   exact sig
 

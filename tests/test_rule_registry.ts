@@ -7,9 +7,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRules } from "../ui/draft/rules.ts";
+import { createSession } from "../ui/draft/session.ts";
 import { describeRules } from "../ui/i18n/rules.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { definitionFixture, definitionLines } from "./definition-fixture.ts";
+import { draftFixture } from "./draft-fixture.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { sha256 } from "./reference/log.ts";
 import { item, fieldsOf, parse } from "./helpers.ts";
@@ -95,6 +97,33 @@ for (const kinds of [
 ]) {
   accept([11, 8], kinds, 6, ["credential-types", kinds]);
 }
+// Mixed definitions opt into verification of a replacement platform credential.
+// The voter UI can present these rules but has no platform ballot signer.
+const mixedKinds = ["voter-hybrid", "webauthn-es256"];
+const mixedDefinition = replace(definition, [11, 8], mixedKinds);
+const mixedRules = baseline.with(6, ["credential-types", mixedKinds]);
+const enrollment = definitionLines("tests/fixtures/webauthn-enrollment.txt");
+const markerPrefix = "urn:safevote:ballot-rp:v1:sha256:";
+const marker = markerPrefix + item(enrollment, 4).toString("hex");
+add(
+  "mixed credential policy at the pinned test RP",
+  replace(mixedDefinition, [12], [["other", marker]]),
+  mixedRules,
+);
+add("mixed credential policy without an RP marker", mixedDefinition, "definition.registry");
+const wrongPolicy = pack([
+  "sv2/ballot-rp",
+  1n,
+  "webauthn-es256",
+  "other.example.test",
+  "https://other.example.test",
+]);
+const wrongMarker = markerPrefix + Buffer.from(sha256(wrongPolicy)).toString("hex");
+add(
+  "mixed credential policy at another RP",
+  replace(mixedDefinition, [12], [["other", wrongMarker]]),
+  "definition.registry",
+);
 for (const choice of ["none", "last-counts"]) accept([11, 0], choice, 7, ["replacement", choice]);
 accept([11, 2], "reviewed", 9, ["acceptance", "reviewed"]);
 for (const variation of ["n-of-m", "approval"]) {
@@ -270,6 +299,30 @@ try {
     assert.deepEqual(actual, want, label);
     if (typeof actual === "string") continue;
     const rules = readRules(displayValue(actual));
+    if (want === mixedRules) {
+      assert.equal(rules.known, false, label);
+      const template = fieldsOf(parse(draftFixture().presentation.toString()));
+      const presentation = Buffer.from(
+        JSON.stringify({ ...template, rules: displayValue(actual) }),
+      );
+      let prepareCalls = 0;
+      const session = createSession({
+        present: async () => presentation,
+        refresh: async (bytes) => bytes,
+        prepare: async () => {
+          prepareCalls++;
+          assert.fail("Platform drafting reached the ballot signer");
+        },
+      });
+      const opened = await session.send({ type: "start" });
+      assert.equal(opened.status, "choosing");
+      assert.equal(opened.ballot?.rules.known, false);
+      await session.send({ type: "toggle", contest: "city", option: "yes" });
+      assert.equal(session.state().ready, false);
+      assert.equal((await session.send({ type: "prepare" })).status, "choosing");
+      assert.equal(prepareCalls, 0);
+      continue;
+    }
     assert(rules.known, label);
     // Supported alternate identifiers must select the corresponding explanation.
     const tag = (row: number, field: number) => at(want, [row, field]);

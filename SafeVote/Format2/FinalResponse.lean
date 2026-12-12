@@ -66,7 +66,7 @@ theorem SignedBallot.Checked.same_attachments
   · have same : l.header = r.header := BallotHeader.codec.encode_injective
       (by rw [← enc]; exact Nat.lt_of_le_of_lt cap (by decide)) (enc.symm.trans (eq.trans enc'))
     have keys : sha left.credential = sha right.credential :=
-      l.pinned.1.trans ((congrArg (fun h : BallotHeader => h.credentialId.val) same).trans r.pinned.1.symm)
+      l.pinnedDigest.trans ((congrArg (fun h : BallotHeader => h.credentialId.val) same).trans r.pinnedDigest.symm)
     have parts : left.parts.map sha = right.parts.map sha :=
       (parts_hashed l.verified).trans ((congrArg (fun h : BallotHeader =>
         h.parts.val.map (fun ref => ref.2.val)) same).trans (parts_hashed r.verified).symm)
