@@ -19,7 +19,7 @@ class CompletionTests(unittest.TestCase):
 
     def test_formatting_cannot_hide_a_placeholder_or_repeated_outcome(self):
         for finish in (
-            "**TBD**", "…", "To be determined.", "[Resume signing](#core-01).",
+            "Done.", "**Completed**", "When done", "Work is complete.", "**TBD**", "…", "To be determined.", "[Resume signing](#core-01).",
             "[TBC](decision.md)", "N/A", "**Pending**", "To be confirmed.", "To be defined.",
         ):
             with self.subTest(finish=finish), self.assertRaisesRegex(ValueError, "finish condition"):
@@ -47,6 +47,23 @@ class CompletionTests(unittest.TestCase):
     def test_register_cannot_be_its_own_evidence(self):
         with self.assertRaisesRegex(ValueError, "evidence link"):
             register["check"](header + item(state="Done", finish="See [entry](open-work.md#core-01)."))
+
+    def test_table_needs_a_rendered_separator(self):
+        with self.assertRaisesRegex(ValueError, "table separator"):
+            register["check"](register["HEADER"] + "\n" + item())
+        with self.assertRaisesRegex(ValueError, "empty work table"):
+            register["check"](header + header + item())
+
+    def test_removing_referenced_row_or_table_is_visible(self):
+        core = header + item()
+        audit = header + item("AUDIT-01")
+        summary = "See the [audit](#audit-01).\n\n"
+        plan = "See [core acceptance](docs/open-work.md#core-01)."
+        self.assertEqual(register["check"](summary + core + "\n" + audit, master_plan=plan), {"Open": 2})
+        with self.assertRaisesRegex(ValueError, "unknown related work item #audit-01"):
+            register["check"](summary + core, master_plan=plan)
+        with self.assertRaisesRegex(ValueError, "MASTER_PLAN.md:1: unknown related work item #core-01"):
+            register["check"](summary + audit, master_plan=plan)
 
     def test_reused_id(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):

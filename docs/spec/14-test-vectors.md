@@ -236,6 +236,30 @@ paths directly.
 
 The [signed report tests](../../tests/ZeroReport.lean) generate a fresh two-member canvass and sign roots over existing log prefixes. They cover an empty log, the seven entries before the first ballot, a report published later, and a signed prefix with a ballot in the middle. The last case must fail with `report.zero`. The tests also change the root, size, signer set, public fields and entry position.
 
+## When WIRE-04 is complete
+
+Use the [frozen lists](#conformance-plan) for these three checks. Record the revision
+tested and link each expected result to the observed result.
+
+1. **Chapter cases.** Replay every listed positive and single fault, plus a complete
+   synthetic county election through verification steps 1–15. Confirm the specified
+   acceptance or exact refusal in every case.
+2. **Refusal inputs.** For each replayable [registered refusal](12-verification.md#121-refusal-code-registry),
+   retain the full input and any separate evidence. For `intake.not-open` and
+   `intake.closed`, retain the timed submission and observed protocol refusal.
+   If an earlier check prevents a code on a particular route, cite that check and
+   the profile rule that excludes the case on that route. A missing fixture or
+   required chapter case stays open.
+3. **Profiles.** For every [profile](wire-profile-scope.md), list the applicable
+   [service operations](wire-service-matrix.md), [organizer and voter actions](wire-page-matrix.md)
+   through the displayed result, and [all five client paths](wire-client-matrix.md).
+   Check each applicable case and explain each exclusion from the profile.
+
+The [component checks](refusal-vectors.md) cover all 90 codes. The [command cases](#replay-one-verification-command),
+[ordinary and open records](#ordinary-and-open-counts), [district records](#complete-district-records),
+[held-close pairs](#held-close-evidence), [intake observations](#intake-observations)
+and [witnessed platform ballot](#witnessed-platform-ballot) preserve the evidence collected so far.
+
 ## Conformance plan
 
 The [WIRE-04 baseline](https://github.com/SafeVote/safevote/tree/83b482e3) fixes

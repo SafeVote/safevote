@@ -4,11 +4,14 @@ from pathlib import Path
 import re
 
 REGISTER = Path(__file__).resolve().parents[1] / "docs/open-work.md"
+MASTER_PLAN = REGISTER.parent.parent / "MASTER_PLAN.md"
 STATES = ("Open", "Decision", "External", "Done")
 HEADER = "| ID | State | Outcome | Finish when |"
+SEPARATOR = "| --- | --- | --- | --- |"
 PLACEHOLDERS = {
     "", "todo", "tbd", "tbc", "pending", "n a", "to be decided", "to be defined",
-    "to be determined", "to be confirmed",
+    "to be determined", "to be confirmed", "done", "complete", "completed",
+    "when complete", "when completed", "when done", "work is complete",
 }
 
 
@@ -33,26 +36,40 @@ def words(value):
     return " ".join(re.findall(r"\w+", label.casefold()))
 
 
-def check(text):
+def work_links(line, path):
+    pattern = rf"\[[^]]+\]\({re.escape(path)}#([a-z]+-\d+)\)"
+    return re.findall(pattern, visible(line, mask_code=True), re.IGNORECASE)
+
+
+def check(text, *, master_plan=""):
     seen = set()
     counts = Counter()
     rows = None
     errors = []
-    related = []
+    related = [
+        (f"MASTER_PLAN.md:{number}", target)
+        for number, line in enumerate(master_plan.splitlines(), 1)
+        for target in work_links(line, "docs/open-work.md")
+    ]
     for number, line in enumerate(text.splitlines() + [""], 1):
-        if rows is not None and not line.startswith("|"):
+        related.extend((number, target) for target in work_links(line, ""))
+        if rows is not None and (not line.startswith("|") or line == HEADER):
             if not rows:
                 errors.append(f"{number}: empty work table")
             rows = None
         if line == HEADER:
             rows = 0
+            needs_separator = True
             continue
         if rows is None:
             if '<a id="' in line or re.match(r"^\| [A-Z]+-\d+", line):
                 errors.append(f"{number}: work item outside a register table")
             continue
-        if line == "| --- | --- | --- | --- |":
-            continue
+        if needs_separator:
+            needs_separator = False
+            if line == SEPARATOR:
+                continue
+            errors.append(f"{number}: missing work table separator")
         rows += 1
         cells = [part.strip() for part in line.split("|")]
         if len(cells) != 6 or cells[0] or cells[-1] or not all(cells[1:-1]):
@@ -75,8 +92,6 @@ def check(text):
             errors.append(f"{number}: {key} needs a concrete finish condition")
         links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", visible(finish, mask_code=True))
         for link in links:
-            if re.fullmatch(r"#[a-z]+-\d+", link, re.IGNORECASE):
-                related.append((number, key, link[1:]))
             if state != "Done" and not link.startswith(("#", "https://")):
                 target = REGISTER.parent / link.split("#")[0]
                 if not target.exists():
@@ -93,9 +108,9 @@ def check(text):
                 path = link.split("#")[0]
                 if not path.startswith("https://") and not (path and (REGISTER.parent / path).is_file()):
                     errors.append(f"{number}: {key} missing evidence file {link}")
-    for number, key, target in related:
+    for number, target in related:
         if target != target.lower() or target.upper() not in seen:
-            errors.append(f"{number}: {key} unknown related work item #{target}")
+            errors.append(f"{number}: unknown related work item #{target}")
     if not seen:
         errors.append("no work items found")
     if errors:
@@ -105,7 +120,7 @@ def check(text):
 
 if __name__ == "__main__":
     try:
-        counts = check(REGISTER.read_text(encoding="utf-8"))
+        counts = check(REGISTER.read_text(encoding="utf-8"), master_plan=MASTER_PLAN.read_text(encoding="utf-8"))
     except ValueError as error:
         raise SystemExit(str(error)) from None
     print("Work register — " + ", ".join(f"{counts[state]} {state}" for state in STATES))
