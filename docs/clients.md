@@ -344,7 +344,7 @@ The [C interface](../native/safevote.h) exposes `safevote_verify_receipt_lookup_
 
 For an open count, keep the same 36-byte selector and append the complete
 SVU1 file, up to 82 MiB. Use the same argument order as the ordinary call
-above with `verifyOpenReceipt` in Swift, Kotlin or Node and
+above with `verifyOpenReceipt` in Swift, Kotlin, Node or the browser and
 `verify_open_receipt` in Rust or Python. C exposes
 `safevote_verify_open_receipt_v1`. The CLI reads the request on standard
 input with `safevote verify-open-receipt test PIN CODE`. Keep the tracker

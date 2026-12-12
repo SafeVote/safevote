@@ -17,7 +17,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   hint: "Cada código tiene 64 caracteres. Usa solo letras minúsculas (a–f) y dígitos (0–9).",
   files: "Elige los archivos",
   receipt: "Tu comprobante (.json)",
-  record: "Registro final (.svt, .svx)",
+  record: "Registro final (.svt, .svx, .svu)",
   help: "Elige el registro final una sola vez. Se volverá a verificar con cada comprobante.",
   check: "Verificar mi comprobante",
   reset: "Borrar todo",
@@ -58,7 +58,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   "body.invalidReceipt":
     "Elige el comprobante original en formato JSON que guardaste durante el simulacro. El tamaño máximo es de 4 KB.",
   "body.invalidRecord":
-    "Elige el registro firmado completo en formato .svt o .svx, de hasta 16 MiB. Revisa los códigos y vuelve a intentarlo. No se puede confirmar el estado del voto.",
+    "Elige el registro firmado completo. El límite es de 16 MiB para archivos .svt y .svx y de 82 MiB para archivos .svu. Revisa los códigos de la elección y vuelve a intentarlo.",
   "body.unavailable":
     "No se pudo completar la lectura de los archivos o la verificación en este dispositivo. Vuelve a intentarlo con los archivos originales. No se puede confirmar el estado del voto.",
   tracker: "Código de seguimiento",

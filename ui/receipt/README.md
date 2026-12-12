@@ -10,7 +10,7 @@ Para usar el verificador en español, selecciona **Español** en la parte superi
 
 1. Open `offline.html` in Chromium or WebKit. If you need a copy, [build the checker](#build-and-test-the-checker).
 2. Enter the **Definition pin** and **Election code** you saved at setup or got separately from a trusted source. Each has 64 characters, using digits 0–9 and lowercase letters a–f.
-3. Choose the signed **Final record (.svt, .svx)** and **Your receipt (.json)** from the same election.
+3. Choose the signed **Final record (.svt, .svx, .svu)** and **Your receipt (.json)** from the same election.
 4. Select **Check my receipt**. When the check finishes, focus moves to the result.
 
 To check a later ballot, select **Check another receipt** below the result. The old receipt and tracker clear before the file picker opens. Choose your later receipt and select **Check my receipt**. Both election codes and the final record stay selected. The checker reads and verifies the record again.
@@ -34,11 +34,24 @@ Open the [example files](../../examples/sv2/rehearsal/). Copy the contents of `d
 
 Check `receipt-1.json` first. The original ballot was recorded but left out of the count. From the result, press Tab to reach **Check another receipt** and press Enter. Choose `receipt-2.json`, then press Tab and Enter to check it. The replacement counted. If Tab skips buttons in Safari on a Mac, use Option-Tab.
 
+## Try an open count
+
+Use the [two codes](../../examples/sv2/exchange/open-pins.txt) in order
+and select [open.svu](../../examples/sv2/exchange/open.svu). Check the
+[first receipt](../../examples/sv2/exchange/open-receipt-1.json), then
+the [replacement](../../examples/sv2/exchange/open-receipt-2.json).
+Only the replacement counted. Both results show the same final checkpoint.
+
+In this election, guardians shuffle the sealed ballots before opening
+them. Your checker verifies the shuffle and the totals. It uses your
+receipt to find out whether your ballot entered the count. The result
+doesn’t show how you voted.
+
 ## What the checker verifies
 
 The checker opens both files on your device and compares the election codes. Lean verifies the complete signed record and tally, then looks up your tracker and revision. The result shows your ballot’s status and the signed checkpoint it was checked against. [Receipt checker](session.ts).
 
-The [browser](host.tsx) runs Lean locally and accepts ordinary SVT1 and amended SVX1 final records up to 16 MiB, with receipts up to 4 KiB. For an amended record, enter the **original** definition pin and election code. The [amended receipt lookup](../../SafeVote/Format2/AmendedReceipt.lean) checks the complete count under those pins before looking up your tracker and revision. The screen shows which contests retained your part and the signed final checkpoint. Selection alone can leave a ballot with no surviving parts.
+The [browser](host.tsx) runs Lean locally. It accepts ordinary SVT1 and amended SVX1 records up to 16 MiB, open SVU1 records up to 82 MiB and receipts up to 4 KiB. The [open receipt lookup](../../SafeVote/Format2/OpenReceipt.lean) checks the entire record before reporting a status, even if your tracker appears earlier in the file. For an amended record, enter the **original** definition pin and election code. The [amended receipt lookup](../../SafeVote/Format2/AmendedReceipt.lean) checks the complete count under those pins before looking up your tracker and revision. The screen shows which contests retained your part and the signed final checkpoint. Selection alone can leave a ballot with no surviving parts.
 
 ## Build and test the checker
 

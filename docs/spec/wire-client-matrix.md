@@ -76,8 +76,8 @@ The native libraries and Node executable use the [same Lean check](../../SafeVot
 | Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
 
 In Chromium and WebKit the [offline worker](../../wasm/test-open-browser.ts)
-replayed the same 22 signed cases and the four pin and truncation controls.
-Each engine returned all seven expected reports and 19 refusals with no
+replayed the same 24 signed cases and the four pin and truncation controls.
+Each engine returned all eight expected reports and 20 refusals with no
 external requests. The host suite also tests an ordinary SVT1 on the open
 count route. This checks the worker API. The [page matrix](wire-page-matrix.md)
 tracks which profiles voters and organizers can use through screens.
@@ -106,6 +106,12 @@ all nine responses on 12 December 2026.
 The [C and CLI checks](../../tests/test_core.py) also cover an invalid
 revision, a different record family, live mode, the input limit and
 ownership of independently returned replies.
+
+In Chromium and WebKit the [direct and worker APIs](../../wasm/test-open-receipt.ts)
+matched the same nine responses after the caller cleared its input immediately.
+The [offline page](../../ui/receipt/test-browser.ts) checked the two exchange
+receipts against the final signed checkpoint, showed the original as excluded
+and its replacement as counted, and recovered after replacing a damaged record.
 
 ## Mixed credential final replay
 

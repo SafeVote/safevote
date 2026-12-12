@@ -13,6 +13,7 @@ async function execute(job: Job): Promise<unknown> {
   }
   if (!verifier) throw Error("wasm-init");
   switch (job.kind) {
+    case "open-receipt":
     case "pending-pair":
     case "pending": {
       const { bytes } = job;
@@ -23,6 +24,7 @@ async function execute(job: Job): Promise<unknown> {
           bytes.subarray(32, 64),
           bytes.subarray(64),
         ] as const;
+        if (job.kind === "open-receipt") return verifier.verifyOpenReceipt(...args);
         return job.kind === "pending-pair"
           ? verifier.checkPendingPair(...args)
           : verifier.checkPending(...args);

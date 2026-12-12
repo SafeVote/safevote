@@ -133,6 +133,7 @@ extern lean_object *safevote_lean_open_tally_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_disposition_v1(uint32_t, lean_object *);
 
 extern lean_object *safevote_lean_definition_v1(uint32_t, lean_object *);
+extern lean_object *safevote_lean_open_receipt_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_receipt_lookup_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_observer_continuity_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_amended_receipt_v1(uint32_t, lean_object *);
@@ -208,9 +209,8 @@ const char *verify_amended_ballot(uint32_t mode, const uint8_t *raw, size_t leng
 extern lean_object *safevote_lean_pending_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_pending_pair_v1(uint32_t, lean_object *);
 
-/* A pending check includes private ballot data. Keep our copy alive until
-   it can be cleared, whether comparing one witnessed history or two. */
-static const char *pending(uint32_t mode, const uint8_t *raw, size_t length,
+/* Keep private selector and pending-ballot input alive until its copy is cleared. */
+static const char *private_packet(uint32_t mode, const uint8_t *raw, size_t length,
                            lean_object *(*check)(uint32_t, lean_object *)) {
     if (mode > 1) return NULL;
     if (answer) lean_dec(answer);
@@ -223,14 +223,19 @@ static const char *pending(uint32_t mode, const uint8_t *raw, size_t length,
     return lean_string_cstr(answer);
 }
 
+const char *verify_open_receipt(uint32_t mode, const uint8_t *raw, size_t length) {
+    if (length > 64 + 36 + 82 * 1024 * 1024) return NULL;
+    return private_packet(mode, raw, length, safevote_lean_open_receipt_v1);
+}
+
 const char *check_pending(uint32_t mode, const uint8_t *raw, size_t length) {
     if (length > 64 + 72 + 2 * 16 * 1024 * 1024) return NULL;
-    return pending(mode, raw, length, safevote_lean_pending_v1);
+    return private_packet(mode, raw, length, safevote_lean_pending_v1);
 }
 
 const char *check_pending_pair(uint32_t mode, const uint8_t *raw, size_t length) {
     if (length > 64 + 76 + 3 * 16 * 1024 * 1024) return NULL;
-    return pending(mode, raw, length, safevote_lean_pending_pair_v1);
+    return private_packet(mode, raw, length, safevote_lean_pending_pair_v1);
 }
 
 extern lean_object *safevote_lean_agreement_v1(uint32_t, lean_object *);

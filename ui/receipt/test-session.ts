@@ -132,10 +132,6 @@ assert.equal(counted.revision, 2);
 assert.deepEqual(reads, ["2", "1", "verify-1", "3", "1", "verify-2"]);
 assert.deepEqual(await repeated.send({ type: "reset" }), createSession({ read, verify }).state());
 
-console.log(
-  "Receipt limits, ambiguity, cancellation, stale replies and fresh replacement checks passed",
-);
-
 // A malformed or misplaced public worker result cannot stand in for the
 // requested receipt decision, even when it contains a plausible status.
 const outcome = { root: pin, size: 17, status: "selected", parts: ["city"], unchecked: ["other"] };
@@ -187,3 +183,101 @@ for (const revision of [-1, 0, 1.5, 257]) {
   assert.throws(() => receiptEvidence(Buffer.alloc(1), { tracker, revision }));
 }
 assert.throws(() => receiptEvidence(Buffer.alloc(1), { tracker: "zz".repeat(32), revision: 1 }));
+
+// Only an SVU1 header can authorize loading a record above the ordinary
+// bound. File names are untrusted, and the complete read must match the check.
+const ordinaryLimit = 16 * 1024 * 1024;
+const openLimit = 82 * 1024 * 1024;
+async function checkFormat(size: number, prefix: string, fullMagic: string, reportedSize = size) {
+  const steps: string[] = [];
+  const routes: string[] = [];
+  let given: Uint8Array | undefined;
+  const file = { id: "open", name: fullMagic === "SVU1" ? "misnamed.svt" : "misnamed.svu", size };
+  const local = createSession({
+    async read(loaded, signal, limit) {
+      signal.throwIfAborted();
+      if (loaded === receipt) return ticket;
+      if (limit !== undefined) {
+        assert.equal(limit, 4);
+        steps.push("prefix");
+        return Buffer.from(prefix);
+      }
+      steps.push("full");
+      const content = Buffer.alloc(reportedSize);
+      content.write(fullMagic);
+      return content;
+    },
+    async verify(_pin, _code, request, _signal, amended) {
+      routes.push(amended ? "amended" : "ordinary");
+      given = request;
+      return amended ? Buffer.from("refuse invalid-wire") : data("counted");
+    },
+    async verifyOpen(p, election, request, signal) {
+      signal.throwIfAborted();
+      assert.equal(Buffer.from(p).toString("hex"), pin);
+      assert.equal(Buffer.from(election).toString("hex"), code);
+      assert.equal(request.byteLength, reportedSize + 36);
+      assert.equal(Buffer.from(request.subarray(0, 32)).toString("hex"), tracker);
+      assert.equal(new DataView(request.buffer, request.byteOffset).getUint32(32), 1);
+      assert.equal(Buffer.from(request.subarray(36, 40)).toString(), "SVU1");
+      routes.push("open");
+      given = request;
+      return data("counted");
+    },
+  });
+  await local.send({ type: "pin", value: pin });
+  await local.send({ type: "code", value: code });
+  await local.send({ type: "receipt", file: receipt });
+  await local.send({ type: "record", file });
+  const result = await local.send({ type: "check" });
+  if (given) assert(given.subarray(0, 36).every((byte) => byte === 0));
+  return { status: result.status, reads: steps, routes };
+}
+assert.deepEqual(await checkFormat(32, "", "SVU1"), {
+  status: "counted",
+  reads: ["full"],
+  routes: ["open"],
+});
+assert.deepEqual(await checkFormat(32, "", "SVT1"), {
+  status: "counted",
+  reads: ["full"],
+  routes: ["ordinary"],
+});
+assert.deepEqual(await checkFormat(32, "", "SVX1"), {
+  status: "invalidRecord",
+  reads: ["full"],
+  routes: ["amended"],
+});
+assert.deepEqual(await checkFormat(openLimit, "SVU1", "SVU1"), {
+  status: "counted",
+  reads: ["prefix", "full"],
+  routes: ["open"],
+});
+assert.deepEqual(await checkFormat(openLimit + 1, "SVU1", "SVU1"), {
+  status: "invalidRecord",
+  reads: [],
+  routes: [],
+});
+for (const prefix of ["SVT1", "SVX1", "SVU2", "SVU", "SVU1x"]) {
+  assert.deepEqual(await checkFormat(ordinaryLimit + 1, prefix, "SVU1"), {
+    status: "invalidRecord",
+    reads: ["prefix"],
+    routes: [],
+  });
+}
+for (const decoy of ["SVT1", "SVX1", "SVU2"]) {
+  assert.deepEqual(await checkFormat(ordinaryLimit + 1, "SVU1", decoy), {
+    status: "invalidRecord",
+    reads: ["prefix", "full"],
+    routes: [],
+  });
+}
+assert.deepEqual(await checkFormat(ordinaryLimit + 1, "SVU1", "SVU1", 32), {
+  status: "invalidRecord",
+  reads: ["prefix", "full"],
+  routes: [],
+});
+
+console.log(
+  "Receipt checks passed for ordinary, amended and open records, including size limits, cancellation and fresh retries",
+);

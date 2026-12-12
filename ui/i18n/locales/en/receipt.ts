@@ -15,7 +15,7 @@ export const en = {
   hint: "Each code has 64 characters. Use lowercase letters a–f and digits 0–9.",
   files: "Choose your files",
   receipt: "Your receipt (.json)",
-  record: "Final record (.svt, .svx)",
+  record: "Final record (.svt, .svx, .svu)",
   help: "Choose the final record once. The checker verifies it again for each receipt.",
   check: "Check my receipt",
   reset: "Clear all",
@@ -56,7 +56,7 @@ export const en = {
   "body.invalidReceipt":
     "Choose the original JSON receipt saved from the rehearsal. It must be 4 KB or smaller.",
   "body.invalidRecord":
-    "Choose the complete signed .svt or .svx record, up to 16 MiB. Check the codes and try again. No ballot status can be confirmed.",
+    "Choose the complete signed record. The size limit is 16 MiB for .svt and .svx files and 82 MiB for .svu files. Check the election codes and try again.",
   "body.unavailable":
     "The file reader or local verifier could not finish. Try again with the original files. No ballot status can be confirmed.",
   tracker: "Tracker",

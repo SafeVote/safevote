@@ -56,6 +56,8 @@ import {
   observerRecencyResponse,
   observerReplyLimit,
   observerResponse,
+  openReceiptInput,
+  openReceiptResponse,
   pendingInput,
   pendingPairInput,
   pendingPairResponse,
@@ -125,6 +127,8 @@ export type Format2 = {
   observerContinuity: Format2["verifyTally"];
   /** Match the private selector in a fully recounted SVT1. */
   verifyReceiptLookup: Format2["verifyTally"];
+  /** Replay a complete signed SVU1 before looking up a private receipt. */
+  verifyOpenReceipt: Format2["verifyTally"];
   /** Look up the receipt selector in a fully recounted test SVX1. */
   verifyAmendedReceipt: Format2["verifyTally"];
   /** Verify an SVX1 tally with amended rules. Retain the original Lean reply bytes. */
@@ -334,6 +338,7 @@ type Reactor = {
   verify_opening(this: void, mode: number, address: number, length: number): number;
   verify_admissions(this: void, mode: number, address: number, length: number): number;
   verify_amended_canvass(this: void, mode: number, address: number, length: number): number;
+  verify_open_receipt(this: void, mode: number, address: number, length: number): number;
   verify_receipt_lookup(this: void, mode: number, address: number, length: number): number;
   verify_amended_receipt(this: void, mode: number, address: number, length: number): number;
   verify_amended_tally(this: void, mode: number, address: number, length: number): number;
@@ -399,6 +404,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_admissions",
     "verify_amended_canvass",
     "verify_receipt_lookup",
+    "verify_open_receipt",
     "verify_amended_receipt",
     "verify_amended_tally",
     "verify_amended_ballot",
@@ -512,6 +518,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_admissions,
     verify_amended_canvass,
     verify_receipt_lookup,
+    verify_open_receipt,
     verify_amended_receipt,
     verify_amended_tally,
     verify_amended_ballot,
@@ -669,6 +676,12 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
         const result = verify_receipt_lookup(mode === "test" ? 0 : 1, address, length);
         return receiptLookupResponse(replyView(result, tallyLimit + 1).slice(), size);
       });
+    },
+    verifyOpenReceipt(mode, definitionPin, electionCode, evidence) {
+      const { bytes, shape } = openReceiptInput(mode, definitionPin, electionCode, evidence);
+      return checkPrivate(mode, bytes, verify_open_receipt, tallyLimit, (reply) =>
+        openReceiptResponse(reply, shape),
+      );
     },
     verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
       const bytes = packetInput(

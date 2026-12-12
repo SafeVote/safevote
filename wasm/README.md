@@ -771,6 +771,22 @@ in Chromium and WebKit, reusing the caller’s buffers immediately. The
 [case inventory](../docs/spec/wire-client-matrix.md#open-count-replay) records
 the expected outcomes. Run both tests with `make wasm-test`.
 
+### Check a receipt against an open count
+
+Use `await verifier.verifyOpenReceipt("test", definitionPin, electionCode, request)`
+on the worker. The direct adapter takes the same arguments. Prefix the
+original SVU1 file with the 32 tracker bytes and four-byte big-endian
+revision from the saved receipt. Keep this request local. The record
+allowance is 82 MiB plus 36 selector bytes. An ordinary or amended
+receipt keeps its separate 16 MiB record allowance.
+
+The [Lean reader](../SafeVote/Format2/OpenReceipt.lean) checks the full
+recount. The reply contains the status, final checkpoint root and size,
+and any unchecked fingerprint names. On a refusal, display the error
+and clear the previous result. The [two browser APIs](test-open-receipt.ts)
+are checked against the same [nine host cases](../docs/spec/wire-client-matrix.md#open-receipt-replay).
+Run `make receipt-test` for the [offline page](../ui/receipt/README.md#try-an-open-count).
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`

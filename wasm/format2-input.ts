@@ -36,6 +36,12 @@ import {
   observerResponse as checkedObserver,
   observerLimit,
 } from "../clients/typescript/observer-input.ts";
+import { selectorBytes } from "../clients/typescript/amended-receipt-response.ts";
+import { openTallyLimit } from "../clients/typescript/open-tally-response.ts";
+import {
+  openReceiptSize,
+  receiptLookupResponse,
+} from "../clients/typescript/receipt-lookup-response.ts";
 import { definitionShape } from "../clients/typescript/definition-response.ts";
 import { amendedTallyShape, tallyLimit, tallyShape } from "../clients/typescript/tally-response.ts";
 import type {
@@ -289,6 +295,15 @@ function framedResponse<S>(limit: number, validate: FramedResponse<S>): FramedRe
     throw Error("wasm-reply");
   };
 }
+
+export const openReceiptInput: FramedInput<number> = framedInput(
+  selectorBytes + openTallyLimit,
+  (mode, input) => (mode === "test" ? openReceiptSize(input) : undefined),
+);
+export const openReceiptResponse: FramedResponse<number> = framedResponse(
+  tallyLimit,
+  (value, size) => receiptLookupResponse(value, size ?? -1),
+);
 
 export const pendingInput: FramedInput<PendingShape> = framedInput(MAX_PENDING_BYTES, pendingShape);
 export const pendingPairInput: FramedInput<PendingPairShape> = framedInput(

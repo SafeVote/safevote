@@ -1,8 +1,12 @@
 // The receipt is a local reference, never an authority for either pin.
 // Only a successful Lean replay may supply counting decisions.
-import { isAmendedReceipt } from "../../clients/typescript/amended-receipt-response.ts";
+import {
+  isAmendedReceipt,
+  selectorBytes,
+} from "../../clients/typescript/amended-receipt-response.ts";
 import { isReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
-import { receiptRequest } from "./request.ts";
+import { openTallyLimit } from "../../clients/typescript/open-tally-response.ts";
+import { isOpenRecord, receiptRequest } from "./request.ts";
 import { savedReceipt } from "./saved.ts";
 import type { Picked, Session } from "../session.ts";
 import { digest } from "../../clients/typescript/admission-response.ts";
@@ -43,7 +47,13 @@ export type Intent =
   | { type: "receipt" | "record"; file: Picked | null }
   | { type: "check" | "cancel" | "reset" };
 export interface Ports {
-  read(file: Picked, signal: AbortSignal): Promise<Uint8Array>;
+  read(file: Picked, signal: AbortSignal, prefixBytes?: number): Promise<Uint8Array>;
+  verifyOpen?(
+    pin: Uint8Array,
+    code: Uint8Array,
+    input: Uint8Array,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
   verify(
     pin: Uint8Array,
     code: Uint8Array,
@@ -112,7 +122,12 @@ export function createSession(ports: Ports): Session<State, Intent> {
     if (!digest(pin) || !digest(code)) return update({ ...inputs, status: "invalid" });
     if (!receipt || receipt.size < 1 || receipt.size > 4096)
       return update({ ...inputs, status: "invalidReceipt" });
-    if (!record || record.size < 32 || record.size > tallyLimit)
+    if (
+      !record ||
+      !Number.isSafeInteger(record.size) ||
+      record.size < 32 ||
+      record.size > openTallyLimit
+    )
       return update({ ...inputs, status: "invalidRecord" });
     const work = new AbortController();
     task = work;
@@ -142,10 +157,28 @@ export function createSession(ports: Ports): Session<State, Intent> {
       work.signal.throwIfAborted();
       if (!ticket) return done("invalidReceipt");
       if (ticket.pin !== pin || ticket.code !== code) return done("mismatch");
+      if (record.size > tallyLimit) {
+        if (!ports.verifyOpen) return done("invalidRecord");
+        const prefix = await ports.read(record, work.signal, 4);
+        work.signal.throwIfAborted();
+        if (prefix.length !== 4 || !isOpenRecord(prefix)) return done("invalidRecord");
+      }
       const bytes = await ports.read(record, work.signal);
       work.signal.throwIfAborted();
-      const { amended, input } = receiptRequest(bytes, ticket);
-      const reply = await ports.verify(hex(pin), hex(code), input, work.signal, amended);
+      if (bytes.length !== record.size || (bytes.length > tallyLimit && !isOpenRecord(bytes)))
+        return done("invalidRecord");
+      const { amended, open, input } = receiptRequest(bytes, ticket);
+      let reply: Uint8Array;
+      try {
+        if (open) {
+          if (!ports.verifyOpen) return done("unavailable");
+          reply = await ports.verifyOpen(hex(pin), hex(code), input, work.signal);
+        } else {
+          reply = await ports.verify(hex(pin), hex(code), input, work.signal, amended);
+        }
+      } finally {
+        input.fill(0, 0, selectorBytes);
+      }
       work.signal.throwIfAborted();
       const text = new TextDecoder("utf-8", { fatal: true }).decode(reply);
       if (/^refuse [a-z][a-z0-9.-]{0,127}$/.test(text)) return done("invalidRecord", text.slice(7));

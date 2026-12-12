@@ -131,7 +131,7 @@ export function View(props: Props): JSX.Element {
                         (props.state.status === "invalidRecord" && key === "record") ||
                         undefined
                       }
-                      accept={key === "receipt" ? ".json" : ".svt,.svx"}
+                      accept={key === "receipt" ? ".json" : ".svt,.svx,.svu"}
                       onChange={(e) => {
                         const file = e.currentTarget.files?.[0];
                         props.send({ type: key, file: file ? props.pick(file) : null });

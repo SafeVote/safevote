@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { type JSHandle, launchBrowser } from "../tests/browser.ts";
 import { item } from "../tests/helpers.ts";
+import type { Format2 } from "./format2.ts";
 import type * as WorkerClient from "./format2-worker.ts";
 import { testBinary } from "./test-binary.ts";
 
@@ -23,7 +24,10 @@ async function bundle(file: string, globalName: string): Promise<string> {
 }
 
 export async function withPublicWorker(
-  run: (worker: JSHandle<WorkerClient.WorkerFormat2>) => Promise<void>,
+  run: (
+    worker: JSHandle<WorkerClient.WorkerFormat2>,
+    openDirect: () => Promise<JSHandle<Format2>>,
+  ) => Promise<void>,
 ): Promise<void> {
   const [source, thread] = await Promise.all([
     bundle("format2-worker", "TestPublicWorker"),
@@ -36,6 +40,7 @@ export async function withPublicWorker(
     context.on("request", (request) => requests.push(request.url()));
     const page = await context.newPage();
     await page.addScriptTag({ content: source });
+    const binary = testBinary("format2", "installed").toString("base64");
     const worker = await page.evaluateHandle(
       async ({ wasm, script }) =>
         TestPublicWorker.createFormat2Worker(
@@ -43,10 +48,17 @@ export async function withPublicWorker(
           script,
           { timeoutMs: 120000 },
         ),
-      { wasm: testBinary("format2", "installed").toString("base64"), script: thread },
+      { wasm: binary, script: thread },
     );
     try {
-      await run(worker);
+      await run(worker, async () => {
+        await page.addScriptTag({ content: await bundle("format2", "SafeVoteFormat2") });
+        return page.evaluateHandle(
+          (encoded) =>
+            SafeVoteFormat2.createFormat2(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))),
+          binary,
+        );
+      });
     } finally {
       await worker.evaluate((client) => client.close());
     }

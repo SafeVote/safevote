@@ -4,6 +4,8 @@ import { mkdtempSync, copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { openReceiptCases } from "../../tests/open-receipt-fixture.ts";
+import { fieldsOf, parse, textOf } from "../../tests/helpers.ts";
 import { witnessedPlatformFinal } from "../../tests/test_witnessed_platform.ts";
 import { launchBrowser, chosenEngine } from "../../tests/browser.ts";
 import { receiptCatalogues } from "../i18n/receipt.ts";
@@ -282,6 +284,45 @@ try {
   await mixedReceipt({ pin: wrongPin });
   await check("invalidRecord");
   assert.deepEqual(await displayCodes(), ["row.body-digest"]);
+
+  const openCases = openReceiptCases();
+  async function checkOpen(id: string, receiptFile?: string) {
+    const entry = openCases.find((sample) => sample.id === id);
+    assert(entry, id);
+    const { pin: definition, code: election, tracker, revision } = entry;
+    const receipt = { pin: definition, code: election, tracker, revision };
+    const receiptBytes =
+      receiptFile === undefined ? Buffer.from(JSON.stringify(receipt)) : readFileSync(receiptFile);
+    assert.deepEqual(parse(receiptBytes.toString()), receipt);
+    await page.fill("#pin", definition);
+    await page.fill("#code", election);
+    await change("receipt", receiptBytes);
+    await change("record", entry.record);
+    if (entry.reply.startsWith("refuse ")) {
+      await check("invalidRecord");
+      assert.deepEqual(await displayCodes(), [entry.reply.slice(7)]);
+      return;
+    }
+    const response = fieldsOf(parse(entry.reply));
+    const status = textOf(response["status"]);
+    const root = textOf(response["root"]);
+    await check(status);
+    assert.deepEqual(await displayCodes(), status === "mismatch" ? [root] : [tracker, root]);
+  }
+  await checkOpen("exchange-excluded", "examples/sv2/exchange/open-receipt-1.json");
+  await checkOpen("exchange-counted", "examples/sv2/exchange/open-receipt-2.json");
+  await checkOpen("exchange-mismatch");
+  await checkOpen("exchange-missing");
+  await checkOpen("write-in-damaged-count");
+  // Recover in place by changing only the file. Both pins and the saved receipt stay selected.
+  const recovered = openCases.find((entry) => entry.id === "write-in-counted");
+  assert(recovered);
+  await change("record", recovered.record);
+  await check("counted");
+  assert.deepEqual(await displayCodes(), [
+    recovered.tracker,
+    fieldsOf(parse(recovered.reply))["root"],
+  ]);
 
   assert.deepEqual(diagnostics, []);
   assert(

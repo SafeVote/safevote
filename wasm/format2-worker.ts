@@ -62,6 +62,8 @@ import {
   observerRecencyInput,
   observerRecencyResponse,
   observerResponse,
+  openReceiptInput,
+  openReceiptResponse,
   pendingInput,
   pendingPairInput,
   pendingPairResponse,
@@ -101,6 +103,7 @@ export type Job =
         | "admissions"
         | "amended-canvass"
         | "receipt-lookup"
+        | "open-receipt"
         | "amended-receipt"
         | "amended-tally";
       mode: "test" | "live";
@@ -414,6 +417,20 @@ export async function createFormat2Worker(
         (value) => receiptLookupResponse(value, size),
         [bytes.buffer],
       );
+    },
+    async verifyOpenReceipt(mode, definitionPin, electionCode, evidence) {
+      available();
+      const { bytes, shape } = openReceiptInput(mode, definitionPin, electionCode, evidence);
+      try {
+        return await request(
+          { kind: "open-receipt", mode, bytes },
+          (value) => openReceiptResponse(value, shape),
+          [bytes.buffer],
+        );
+      } finally {
+        // A failed transfer leaves this worker-owned snapshot on the caller thread.
+        if (bytes.byteLength) bytes.fill(0);
+      }
     },
     async verifyAmendedReceipt(mode, definitionPin, electionCode, evidence) {
       available();

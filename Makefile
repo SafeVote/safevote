@@ -1227,6 +1227,7 @@ wasm-test: wasm build integrity-test browser-install independent-challenge-test 
 	  SV_ENGINE=$$engine node wasm/test-cross-abi.ts; \
 	  SV_ENGINE=$$engine node wasm/test-platform-final.ts; \
 	  SV_ENGINE=$$engine node wasm/test-open-browser.ts; \
+	  SV_ENGINE=$$engine node wasm/test-open-receipt.ts; \
 	  SV_ENGINE=$$engine node wasm/test-format2.ts; \
 	  SV_ENGINE=$$engine node wasm/test-observer.ts; \
 	  SV_ENGINE=$$engine node wasm/test-draft.ts; \
