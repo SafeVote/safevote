@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "./reference/log.ts";
 import { districtsFixture, districtContestTotals } from "./districts-fixture.ts";
+import { replayDistricts } from "./test_wire_districts.ts";
 import { item } from "./helpers.ts";
 import { frameElection, tallyFixture } from "./tally-fixture.ts";
 
@@ -98,12 +99,16 @@ const rootOf = (indices: number[]) =>
   Buffer.from(treeHash(indices.map((i) => Buffer.from(item(entries, i), "base64")))).toString(
     "hex",
   );
-for (const [input, suffix, contests] of [
-  [districts.valid, [44, 46], districtContestTotals("city-first")],
-  [districts.reordered, [48, 50], districtContestTotals("library-first")],
+for (const [report, suffix, contests] of [
+  [replayDistricts(), [44, 46], districtContestTotals("city-first")],
+  [
+    JSON.parse(run(districts.reordered, 0, trusted)),
+    [48, 50],
+    districtContestTotals("library-first"),
+  ],
 ] as const) {
   const final = [...prior, 40, ...suffix];
-  assert.deepEqual(JSON.parse(run(input, 0, trusted)), {
+  assert.deepEqual(report, {
     root: rootOf(final),
     size: final.length,
     canvassRoot: rootOf(prior),
@@ -113,8 +118,6 @@ for (const [input, suffix, contests] of [
     contests,
   });
 }
-for (const [label, packet, reason] of districts.refusals)
-  assert.equal(run(packet, 1, trusted), "refuse " + reason, label);
 console.log(
   "Both contest orders matched the signed district election. Cross-group and history substitutions refused.",
 );

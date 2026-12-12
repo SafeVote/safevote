@@ -48,6 +48,20 @@ The [conformance plan](#conformance-plan) still requires fixed-seed
 generation, the complete county record, faulted records and the remaining
 examples in the table.
 
+### Complete district records
+
+Run `make build` and `node tests/test_wire_districts.ts`. The [manifest](../../tests/fixtures/wire-districts.json) pins the two-contest election at `4d6f5845`. It records the definition pin, election code, length and SHA-256 of each complete SVT1 packet and the expected report or refusal. The [runner](../../tests/test_wire_districts.ts) checks the source digest and reconstructs the packets from [retained signed fields](../../tests/fixtures/districts.txt). Each has its own witnessed final checkpoint. `make verify-tally` also checks the roots against the original log entries.
+
+| Packet selector | Expected and observed result |
+| --- | --- |
+| `city-first` | Two counted ballots. City totals are [0, 1] in Ward and [1, 0] in Annex. Library totals are [1, 0] in Ward. |
+| `copied group proof` | `proof.share` |
+| `reversed groups` | `tally.group` |
+| `stale second fingerprint` | `log.fingerprint` |
+| `duplicate city omits library` | `tally.rows` |
+
+To export a complete input, run `node tests/test_wire_districts.ts --emit 'copied group proof' > case.svt1`. Use the manifest's pins with `safevote verify-tally test PINHEX CODEHEX < case.svt1`. This inventory covers five retained district records. The [county election and deterministic generation](#conformance-plan) remain separate cases.
+
 ### Timed inclusion
 
 Run `make device-inclusion-test`. The [fixture](../../tests/device-inclusion-fixture.ts) creates a signed acknowledgement and an eight-entry witnessed history. All three supported method lists must admit revision 1 under the opt-in reader. The [checker](../../tests/test_device_service.ts) must confirm the expected root twice across a restart and refuse the third download. The [store test](../../tests/test_device_store.ts) requires exactly one success when two processes compete for one remaining download. See [§11.2](device-inclusion.md) for the packet layout.

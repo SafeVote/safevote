@@ -1,0 +1,104 @@
+{
+  "revision": "4d6f5845095619980284f57b94254373e65bd7a27fe6b367336eef4eb0e9d2bf",
+  "source": "tests/fixtures/districts.txt",
+  "sourceSha256": "b1757a6b80c9b2fd4c4bf21a59844464acf32c20f8dda4c65b04419914ee45d6",
+  "derivation": "The source contains 75 base64 fields. tests/districts-fixture.ts selects the witnessed checkpoint and both signed count entries and bodies for each case. tests/tally-fixture.ts frameElection places them after the common definition, ceremony, roll, ballots and closes in SVT1. The city-first selector uses districtsFixture().valid. The other selectors are the exact labels in districtsFixture().refusals. All sources are retained at the stated revision.",
+  "command": [
+    "verify-tally",
+    "test"
+  ],
+  "definitionPin": "9e600d02790a82063f046bbf98f19b8eb8f77e0d6a26ee04d9ef3a995cae06a3",
+  "electionCode": "01c0bfefc9d002bd525c3e90306b52dd29512b57d27946b6056bbf4008de4d1e",
+  "cases": [
+    {
+      "selector": "city-first",
+      "bytes": 279265,
+      "sha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf",
+      "report": {
+        "root": "74a61d84324e9a6bde9e6510b5e697d3074de79c09e12fe158cbd8c86ffb1793",
+        "size": 15,
+        "canvassRoot": "662a555e73981d14cf92f597d4f4dfab502d495a4c61531c2128978fdc764e10",
+        "counted": 2,
+        "votingUnknown": [],
+        "canvassUnknown": [],
+        "contests": [
+          {
+            "id": "city",
+            "unknown": [],
+            "groups": [
+              {
+                "cells": [
+                  {
+                    "unit": "ward",
+                    "category": "voter"
+                  }
+                ],
+                "ballots": 1,
+                "totals": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "unit": "annex",
+                    "category": "voter"
+                  }
+                ],
+                "ballots": 1,
+                "totals": [
+                  1,
+                  0
+                ]
+              }
+            ]
+          },
+          {
+            "id": "library",
+            "unknown": [],
+            "groups": [
+              {
+                "cells": [
+                  {
+                    "unit": "ward",
+                    "category": "voter"
+                  }
+                ],
+                "ballots": 1,
+                "totals": [
+                  1,
+                  0
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "selector": "copied group proof",
+      "bytes": 279265,
+      "sha256": "1b6530a582ce72c5f3bf9b277ef3593b8b94c7ed916e96b17b8a272a49bc8635",
+      "refusal": "proof.share"
+    },
+    {
+      "selector": "reversed groups",
+      "bytes": 279265,
+      "sha256": "9c157cc42b4459e4fa4d16ad39e6806b15c84ee142935251829c8d0e1cb88403",
+      "refusal": "tally.group"
+    },
+    {
+      "selector": "stale second fingerprint",
+      "bytes": 279265,
+      "sha256": "30383a4cd3e05963187a71a68bc524a291aa5fec6552763fc1b18c3d13c33947",
+      "refusal": "log.fingerprint"
+    },
+    {
+      "selector": "duplicate city omits library",
+      "bytes": 281625,
+      "sha256": "1593126e2683cdae5ee54f0d57eb5ffbae9ddec78c84aa7ced33d0f4bb9bde60",
+      "refusal": "tally.rows"
+    }
+  ]
+}
