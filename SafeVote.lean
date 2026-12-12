@@ -213,3 +213,5 @@ import SafeVote.Format2.CountedSource
 import SafeVote.Format2.MatrixSource
 import SafeVote.Format2.IntakeReply
 import SafeVote.Format2.IntakeDecision
+import SafeVote.Format2.ShuffleCapacity
+import SafeVote.Format2.OpenSizeBound

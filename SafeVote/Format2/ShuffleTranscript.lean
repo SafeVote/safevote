@@ -1,5 +1,7 @@
 import SafeVote.Format2.ShuffleCommitments
 import SafeVote.Format2.ReadyBase
+import SafeVote.Sig.Sha256Prefix
+import SafeVote.Cbor.Encoding
 
 /-! Draft integer TW transcript. Both lists enter each suite hash in full.
     These small-workload limits apply to the local verifier. -/
@@ -40,11 +42,30 @@ def statement (c : Context) (gs : List Bytes) (prior next : Rows) : Value :=
   .array (c.fields ++ [.bytes c.input.val,.text "tw-rows",.bytes c.key,
     vector gs,matrix prior,matrix next])
 
+private def batchPrefix (s p : Value) : Bytes :=
+  p.write (s.write (writeHead "sv2/mix-batch\x00".toUTF8 4 3))
+
+/-- Absorb the common transcript once. Each row resumes the saved SHA-256
+state with just its canonical CBOR index and final padding. -/
 def batchFor (s : Value) (proof : ShuffleProof.Body) : List Nat :=
-  let p := vector proof.permutation
+  let cached := Sig.Sha256Prefix.prepareMany (batchPrefix s (vector proof.permutation))
   (List.range proof.permutation.length).map fun i =>
-    int4096.challenge ("sv2/mix-batch\x00".toUTF8 ++
-      Cbor.encode (.array [s,p,.uint i.toUInt64]))
+    num (Sig.Sha256Prefix.finishMany cached (Cbor.encode (.uint i.toUInt64))) % q
+
+/-- Batch entries are exactly the suite challenges of the canonical, complete
+three-field transcripts, including index encodings that exceed a single byte. -/
+theorem batchFor_exact (s : Value) (proof : ShuffleProof.Body) :
+    batchFor s proof = (List.range proof.permutation.length).map fun i =>
+      int4096.challenge ("sv2/mix-batch\x00".toUTF8 ++
+        Cbor.encode (.array [s, vector proof.permutation, .uint i.toUInt64])) := by
+  unfold batchFor
+  apply List.map_congr_left
+  intro i _
+  rw [Sig.Sha256Prefix.finishMany_prepareMany]
+  change num (sha _) % q = num (sha _) % q
+  congr 3
+  simp [batchPrefix, Value.write_eq, writeHead_eq, encode_array, encodeAll_cons,
+    encodeAll_nil, ByteArray.append_assoc]
 
 def challengeFor (s : Value) (proof : ShuffleProof.Body) (t : Value) : Nat :=
   int4096.challenge ("sv2/mix\x00".toUTF8 ++

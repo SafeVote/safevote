@@ -557,4 +557,6 @@ refusal code. The target is at least one negative vector per registered code.
 
 The planned positive full-record vector is the Kanawha County design case
 ([MASTER_PLAN.md](../../MASTER_PLAN.md)): a US House contest with one selection
-and a write-in, at county scale, synthetic throughout.
+and a write-in, at county scale, synthetic throughout. The
+[county record calculation](county-record.md) identifies which reader
+limits block this vector and what the full run must include.

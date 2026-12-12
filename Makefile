@@ -159,6 +159,7 @@ test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-tes
 	"$(LAKE)" env lean --run tests/Roll.lean
 	"$(LAKE)" env lean --run tests/Admission.lean
 	"$(LAKE)" env lean --run tests/Canvass.lean
+	"$(LAKE)" env lean --run tests/CanvassIndex.lean
 	"$(LAKE)" env lean --run tests/ShakeInput.lean
 	"$(LAKE)" env lean --run tests/TallyLog.lean
 	"$(LAKE)" env lean --run tests/SumGroups.lean

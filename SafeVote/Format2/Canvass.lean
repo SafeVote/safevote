@@ -65,6 +65,37 @@ def select (handles : List Bytes) (eligibleForCount : Ballot → Bool)
   let latest := (ballots.filter eligibleForCount).reverse
   handles.filterMap fun h => latest.find? (fun b => b.handle == h)
 
+private abbrev Latest := Std.TreeMap Bytes Ballot
+
+private def recordEligible (p : Ballot → Bool) (seen : Latest) (b : Ballot) : Latest :=
+  if p b then seen.insert b.handle b else seen
+
+private theorem fold_lookup (p : Ballot → Bool) (bs : List Ballot) (h : Bytes) (seen : Latest) :
+    (bs.foldl (recordEligible p) seen)[h]? =
+      ((bs.filter p).reverse.find? (fun b => b.handle == h)).orElse (fun _ => seen[h]?) := by
+  induction bs generalizing seen with
+  | nil => simp
+  | cons b bs ih =>
+    rw [List.foldl_cons, ih]
+    by_cases ok : p b
+    · simp only [List.filter_cons_of_pos ok, List.reverse_cons, List.find?_append]
+      cases (bs.filter p).reverse.find? (fun a => a.handle == h) with
+      | some a => rfl
+      | none =>
+        by_cases same : b.handle = h <;>
+          simp [recordEligible, ok, Std.TreeMap.getElem?_insert, same]
+    · simp [List.filter_cons_of_neg ok, recordEligible, ok]
+
+/-- One pass over the ballots retains the last eligible entry per handle.
+    Looking it up once per roll slot preserves the published roster order. -/
+def selectIndexed (handles : List Bytes) (p : Ballot → Bool) (ballots : List Ballot) : List Ballot :=
+  let latest := ballots.foldl (recordEligible p) (∅ : Latest)
+  handles.filterMap fun h => latest[h]?
+
+@[csimp] theorem select_eq_selectIndexed : select = selectIndexed := by
+  funext handles p ballots
+  simp [select, selectIndexed, fold_lookup]
+
 theorem counted_iff_last {hs : List Bytes} {p : Ballot → Bool} {bs : List Ballot} {b : Ballot} :
     b ∈ select hs p bs ↔ b.handle ∈ hs ∧ Last (fun a => a.handle == b.handle) (bs.filter p) b := by
   simp only [select, List.mem_filterMap, last_iff]

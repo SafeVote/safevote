@@ -6,6 +6,23 @@ open Lean LeanExport
 
 private def required : List Name := [
   `SafeVote.Format2.Definition.CurveDraft.signedSuite,
+  `SafeVote.Format2.Canvass.select_eq_selectIndexed,
+  `SafeVote.Sig.Sha256Prefix.finishMany_prepareMany,
+  `SafeVote.Format2.ShuffleTranscript.batchFor_exact,
+  `SafeVote.Format2.OpenSizeBound.ciphertext_bytes,
+  `SafeVote.Format2.OpenSizeBound.binary_proof_bytes,
+  `SafeVote.Format2.OpenSizeBound.part_bytes,
+  `SafeVote.Format2.OpenSizeBound.county_part_floor,
+  `SafeVote.Format2.OpenSizeBound.bound_part_floor,
+  `SafeVote.Format2.OpenSizeBound.mix_row_bytes,
+  `SafeVote.Format2.OpenSizeBound.factor_bytes,
+  `SafeVote.Format2.OpenSizeBound.guardian_row_bytes,
+  `SafeVote.Format2.OpenSizeBound.county_originals,
+  `SafeVote.Format2.ShuffleCapacity.exact_size,
+  `SafeVote.Format2.ShuffleCapacity.max_rows,
+  `SafeVote.Format2.ShuffleCapacity.one_column_boundary,
+  `SafeVote.Format2.ShuffleCapacity.county_minimum,
+  `SafeVote.Format2.ShuffleCapacity.county_single_unit,
   `SafeVote.Sig.SlhDsa.fors_compressible,
   `SafeVote.Sig.SlhDsa.hypertree_compressible,
   `SafeVote.Sig.SlhDsa.rootsMatch_compressible,
@@ -594,7 +611,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 583 && required.eraseDups == required do
+  unless required.length ≥ 600 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

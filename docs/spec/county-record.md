@@ -1,0 +1,86 @@
+# One county election in one record
+
+[WIRE-04](../open-work.md#wire-04) needs a single election that a verifier
+can follow from the pinned definition through the signed export. The
+[design case](../us-federal-election.md) supplies a size and contest shape.
+For this synthetic run assume all 48,898 voters cast once, all ballots
+count, and everyone receives the same one-seat contest. Three named
+options and one write-in give four encrypted marks. Even a blank ballot
+carries an encrypted text slot. Use one ciphertext for that slot for the
+minimum-size calculation.
+
+All voters share one [mix unit](10-tally.md). Splitting the electorate
+into independent demonstrations would change which voters can be mixed
+together. Keep the same unit and the same global shuffle challenge across
+file boundaries.
+
+## Where the current reader stops
+
+[Lean derives the exact size](../../SafeVote/Format2/ShuffleCapacity.lean)
+of every integer proof the reader accepts. For `n` ballots and `w` columns,
+let `h(x)` be the length of the canonical CBOR array header for `x` items.
+
+```text
+proof bytes = 1098 n + 34 w + 137 + 4 h(n) + h(w)
+```
+
+At one column, 954 rows require 1,047,676 bytes and 955 require 1,048,774.
+The [proof reader](../../SafeVote/Format2/ShuffleProof.lean) caps the proof
+at 1,048,576 bytes. Even the narrowest 48,898-row proof needs 53,690,188
+bytes. The [stage verifier](../../SafeVote/Format2/ShuffleTranscript.lean)
+also caps an entire unit at 64 rows and 256 cells.
+
+The [encoded part and row sizes](../../SafeVote/Format2/OpenSizeBound.lean)
+give this lower bound for the five-column example with two mixers and
+two guardian openings.
+
+| Retained section | Minimum bytes per item | Items |
+| --- | ---: | ---: |
+| Original contest part | 5,858 | 48,898 |
+| Mixed ciphertext row | 5,156 | 2 × 48,898 |
+| Guardian opening row | 2,926 | 2 × 48,898 |
+| Complete integer proof | 53,690,324 | 2 |
+
+These sections alone total at least **1,184,212,404 bytes**. This is a
+calculation from the encodings. The roll, signatures, outer framing and
+other evidence add to it. Peak working memory requires a separate
+measurement.
+
+## What runs today
+
+The [canvass selector](../../SafeVote/Format2/Canvass.lean) indexes the last
+eligible ballot for each handle in a single pass. Its Lean equality
+preserves the original result in roll order, including fallback after a
+rejected replacement. The [selection test](../../tests/CanvassIndex.lean)
+exercises 48,898 handles without building a signed election.
+
+The [batch challenges](../../SafeVote/Format2/ShuffleTranscript.lean)
+hash the common statement and permutation once. Each row resumes the
+[saved SHA-256 state](../../SafeVote/Sig/Sha256Prefix.lean) with its
+canonical index. Lean proves equality to hashing each whole transcript.
+This implementation still constructs the shared prefix in memory.
+
+## What will count as the full run
+
+1. Check one roll, one election code and one witnessed log through both
+   closes. Even a two-guardian example with six ceremony entries, one lock
+   and no replacements needs 48,907 entries. The current
+   [audit](../../SafeVote/Format2/AuditReference.lean) bounds the roster
+   at 64 and the log at 256 entries. The [history reader](../../SafeVote/Format2/TallyWire.lean)
+   and [account index](../../SafeVote/Format2/AccountIndex.lean) have
+   their own bounds.
+2. Bind the proof length, dimensions and ordered chunk commitment to each
+   signed stage in a versioned record. Read exactly those bytes, verify
+   the full permutation and proof, and check both guardian openings.
+   Extend the [open packet reader](../../SafeVote/Format2/OpenTallyWire.lean)
+   to consume the evidence in bounded passes. The present v1 signed row
+   embeds the proof. Enlarging a file reader alone cannot make it fit.
+3. Recompute the totals and verify an export signed over the same history
+   through step 15. Check the actual [export bytes](../../SafeVote/Format2/FileExport.lean),
+   quorum and placement. The [current ballot projection](../../SafeVote/Format2/OpenedBallots.lean)
+   excludes open text. Keep this case open until an applicable export
+   verifies against this election.
+
+The separate [SHUFFLE-04 comparison](../open-work.md#shuffle-04) uses
+50,000 single-column rows. Its performance results cannot stand in for
+the signed election above.
