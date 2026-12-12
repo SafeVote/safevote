@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpus, release } from "node:os";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fieldsOf, listOf, parsed, textOf } from "./fuzz/read.ts";
 import { rngFor } from "./fuzz/prng.ts";
@@ -139,8 +139,8 @@ console.log(
     pairs,
     casesPerType: cases,
     corpusSha256: sha256(raw),
-    baseline,
-    candidate,
+    baseline: { ...baseline, path: relative(process.cwd(), baseline.path) },
+    candidate: { ...candidate, path: relative(process.cwd(), candidate.path) },
     node: process.version,
     platform: process.platform,
     osRelease: release(),
