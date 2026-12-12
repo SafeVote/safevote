@@ -55,20 +55,14 @@ list, input length and SHA-256 digests of the input and complete reply for each
 case. A refusal also names the expected code. Each case reconstructs the
 original request from retained public fixtures.
 
-| Command | Accepted | Refused |
-| --- | ---: | ---: |
-| [`verify-definition`](../../tests/wire-definitions.ts) | 2 | 14 |
-| [`verify-admissions`](../../tests/wire-admissions.ts) | 3 | 12 |
-| [`verify-amended-canvass`](../../tests/wire-amended-counts.ts) | 4 | 10 |
-| [`verify-amended-tally`](../../tests/wire-amended-counts.ts) | 7 | 18 |
-| [`verify-results-export`](../../tests/wire-exports.ts) | 1 | 2 |
-| [`verify-tally`](../../tests/wire-encoding.ts) | 2 | 14 |
-| [`verify-intake-reply`](../../tests/wire-encoding.ts) | 1 | 2 |
-| [`check-submission`](../../tests/wire-ballots.ts) | 1 | 5 |
-| [`verify-amended-ballot`](../../tests/wire-ballots.ts) | 2 | 3 |
-| [`verify-ceremony-stream`](../../tests/wire-ceremony.ts) | 2 | 3 |
-| [`verify-opening`](../../tests/wire-ceremony.ts) | 3 | 0 |
-| Total | 28 | 83 |
+The [command totals](wire-input-coverage.md#command-results) come from the
+manifest. Each case builder describes the exact change to the signed fixture.
+Start with the [definition](../../tests/wire-definitions.ts),
+[admission](../../tests/wire-admissions.ts), [ballot](../../tests/wire-ballots.ts),
+[amended count](../../tests/wire-amended-counts.ts) or [export](../../tests/wire-exports.ts)
+for the command you want to reproduce. The [log cases](../../tests/wire-log.ts)
+compare two witnessed histories, test a ballot against a checkpoint before its
+inclusion and remove a witness signature.
 
 The [policy cases](../../tests/wire-policy.ts) change the declared rules and
 recompute the definition pin so the reader reaches the policy check. The
@@ -77,7 +71,7 @@ that fail before root or signature verification. The [ceremony cases](../../test
 also exercise the roll, lock and voting close in signed histories. Verifying a saved
 intake reply leaves the [timed submission tests](#intake-observations) separate.
 
-After `make build`, run `node tests/test_wire_replays.ts` to compare all 111
+After `make build`, run `node tests/test_wire_replays.ts` to compare all
 commands with the manifest. To inspect one, run
 `node tests/test_wire_replays.ts --emit export-changed-time > build/changed-time.bin`
 and pass that file as standard input to `safevote` with the case’s `args`.
@@ -85,6 +79,41 @@ Changing the generation time by one second returns `refuse export.mismatch`.
 Only regenerate the manifest with `--write` after reviewing the expected
 cases and check the resulting diff. Each command covers its own verification
 steps. The fifteen-step county record remains a separate case.
+
+### Signed test fixtures
+
+Each generator creates a fresh test election. The manifest pins the retained
+public data. Use a separate output path for a new run. Replaying the retained
+files needs only the native verifier and the test dependencies.
+
+| Inputs and regeneration instructions | What the cases isolate |
+| --- | --- |
+| [Preset, ceremony and enrollment](../../tests/wire-parameters.ts) | The preset pin is independent of the definition pin. The ceremony checks the joint key. The four-slot enrollment command detects a reused key component before it prepares any signing request. |
+| [Readiness, zero report and amendment](../../tests/wire-history.ts) | Each signed branch has its own witnessed checkpoint. The changed cases use another guardian’s readiness factor, include a ballot in a zero report or request an unauthorized effect on an earlier ballot. |
+| [Ballot submissions](../../tests/wire-proofs.ts) | Two signed controls pass. Five new signatures bind the changed style, column count, proof shape, individual selection or aggregate limit. The shape case omits a proof. The approval case with an extra proof still needs its own example. |
+| [Open counts](../../tests/wire-open-faults.ts) | One case changes how many stages belong to the mix. Two more carry signed reports with another row’s audit ID or incorrect marks, each with a matching fingerprint and checkpoint. |
+
+### Remaining component checks
+
+These three codes have [component tests](refusal-vectors.md). The following
+observations explain why the particular full-command inputs tried so far
+yield other results. They leave the corresponding coverage gaps visible.
+
+- **`encoding.size`.** A [log entry](../../SafeVote/Format2/LogEntry.lean),
+  [intake reply](../../SafeVote/Format2/IntakeReply.lean) or
+  [preset](../../SafeVote/Format2/PolicyPreset.lean) above its limit encounters
+  the row size check before decoding. The [encoding test](../../tests/WireVectors/Encoding.lean)
+  supplies a smaller byte budget directly to the decoder.
+- **`suite.params`.** A [signed definition](../../SafeVote/Format2/Definition.lean)
+  selects a registered suite by name. The [ballot context](../../SafeVote/Format2/BallotContext.lean)
+  supplies the fixed integer parameters. The component test passes a conflicting
+  parameter block directly to the [suite reader](../../SafeVote/Format2/Suite.lean).
+- **`tally.cross-check`.** The [comparison](../../SafeVote/Format2/OpenCrossCheck.lean)
+  needs two independently accepted counts of the same contest. The
+  [open tally](../../SafeVote/Format2/OpenTally.lean) checks the shuffle,
+  opened marks and reported totals first. The signed changes reached
+  `proof.shuffle`, `tally.opened` or `tally.totals` at those checks.
+  Whether any complete supported input can reach this disagreement remains open.
 
 ### Ordinary and open counts
 
@@ -269,8 +298,8 @@ separately. The finish condition includes a complete synthetic county record
 through verification steps 1–15.
 
 The [input inventory](wire-input-coverage.md) lists retained verification inputs
-by refusal. The five manifests supply complete inputs for 68 of 90 codes.
-Another 20 have component checks only in this comparison. The two
+by refusal. The five manifests supply complete inputs for 85 of 90 codes.
+[Three codes](#remaining-component-checks) have component checks only. The two
 intake codes need observations at the service. A code with an example can
 still have other required single faults. Run `python3 -IB scripts/check-wire-coverage.py`
 to compare the inventory against the manifests and registry. The [record replays](#ordinary-and-open-counts) check the actual verifier replies.

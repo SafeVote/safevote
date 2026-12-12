@@ -1,6 +1,6 @@
 """Join retained verification inputs to the Format 2 refusal registry."""
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -64,6 +64,8 @@ def folder_packet(root, path):
 
 def replay_command(name, args):
     """Validate the native verifier arguments used by a retained selector."""
+    if args == ["prepare-enrollment", "test"]:
+        return args[0]
     require(isinstance(args, list) and len(args) >= 3 and isinstance(args[0], str)
             and (args[0] == "check-submission" or re.fullmatch(r"verify-[a-z0-9]+(?:-[a-z0-9]+)*", args[0]))
             and args[1] == "test", f"{name}: invalid verifier arguments")
@@ -77,6 +79,9 @@ def replay_command(name, args):
     if command == "verify-intake-reply":
         require(len(args) == 6 and args[4] in ("received", "refusal"), f"{name}: invalid intake selector")
         digest(args[5])
+    elif command in ("verify-preset-definition", "verify-preset-tally"):
+        require(len(args) == 5, f"{name}: expected a separate preset pin")
+        digest(args[4])
     elif re.fullmatch(r"verify-(?:witnessed-)?(?:results|cvr)-export", command):
         require(len(args) == 5 and isinstance(args[4], str) and
                 re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", args[4]),
@@ -97,6 +102,7 @@ def report(root):
     require(INTAKE.issubset(codes), "intake codes missing from registry")
     cases = defaultdict(list)
     inventories = []
+    outcomes = defaultdict(Counter)
     pins = {}
 
     def register(code, label, path):
@@ -199,6 +205,7 @@ def report(root):
                 keys.add("refusal")
             fields(row, keys)
             command = replay_command(name, row["args"])
+            outcomes[command]["refused" if "refusal" in row else "accepted"] += 1
             require(type(row["bytes"]) is int and row["bytes"] > 0, f"{name}: invalid byte length")
             digest(row["sha256"])
             reply = digest(row["replySha256"])
@@ -232,7 +239,7 @@ def report(root):
         "and commands. The held runner also exercises the CLI errors `invalid-arguments` and `invalid-wire`.", "",
         "The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each named input from "
         "retained signed fixtures. Use `node tests/test_wire_replays.ts --emit ID` for the exact stdin bytes "
-        "and pass the arguments from the manifest to `safevote`. The [command table](14-test-vectors.md#replay-one-verification-command) "
+        "and pass the arguments from the manifest to `safevote`. The [command table](#command-results) "
         "lists the checks and outcomes for each operation.", "",
         "“Component only” means the [Lean component table](refusal-vectors.md) has a case and these "
         "inventories have no matching full input. The two intake codes require a timed request and "
@@ -251,6 +258,15 @@ def report(root):
             require("[`" in component, f"{code}: malformed component evidence")
             evidence = "Component only"
         lines.append(f"| `{code}` | {evidence} |")
+    lines += ["", "## Command results", "",
+              "Each row counts [replay cases](14-test-vectors.md#replay-one-verification-command). "
+              "Several inputs can exercise the same refusal code.", "",
+              "| Command | Accepted | Refused |", "| --- | ---: | ---: |"]
+    totals = Counter()
+    for command, verdicts in sorted(outcomes.items()):
+        totals.update(verdicts)
+        lines.append(f"| `{command}` | {verdicts['accepted']} | {verdicts['refused']} |")
+    lines.append(f"| Total | {totals['accepted']} | {totals['refused']} |")
     lines += ["", "## Input inventories", "",
               "The inventory starts from revision `83b482e3`. "
               "Regenerate it with `python3 -IB scripts/check-wire-coverage.py --write`.", "",

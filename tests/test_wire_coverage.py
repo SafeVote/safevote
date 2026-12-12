@@ -117,6 +117,9 @@ class WireCoverageTests(unittest.TestCase):
         result = render(row, control)
         self.assertIn("[`verify-definition` / `changed-field`]", result)
         self.assertNotIn("unchanged-export", result)
+        self.assertIn("| `verify-definition` | 0 | 1 |", result)
+        self.assertIn("| `verify-results-export` | 1 | 0 |", result)
+        self.assertIn("| Total | 1 | 1 |", result)
         with self.assertRaisesRegex(ValueError, "refusal omitted"):
             render({k: v for k, v in row.items() if k != "refusal"})
         for update in [
@@ -134,13 +137,17 @@ class WireCoverageTests(unittest.TestCase):
     def test_command_specific_selectors_and_pins(self):
         pin, election, subject = (c * 64 for c in "abc")
         ceremony = ["verify-ceremony-stream", "test", pin]
+        setup = ["prepare-enrollment", "test"]
         submit = ["check-submission", "test", pin, election]
         intake = ["verify-intake-reply", "test", pin, election]
+        preset = ["verify-preset-definition", "test", pin, election]
         validate = CHECKER["replay_command"]
-        for args in [ceremony, submit, [*intake, "received", subject], [*intake, "refusal", subject]]:
+        for args in [setup, ceremony, submit, [*preset, subject], [*intake, "received", subject], [*intake, "refusal", subject]]:
             with self.subTest(args=args):
                 self.assertEqual(validate("case", args), args[0])
         for args in [
+            setup[:1], ["prepare-enrollment", "live"], [*setup, pin],
+            preset, [*preset, "broken"], [*preset, subject, pin],
             ceremony[:2], [*ceremony, election], [*ceremony[:2], "G" * 64],
             ["verify-definition", "test", pin], submit[:3], [*submit, subject],
             ["check-another-operation", *submit[1:]], ["../check-submission", *submit[1:]],

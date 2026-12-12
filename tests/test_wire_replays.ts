@@ -1,5 +1,5 @@
 // One full input per named command. All bytes are reconstructed from the
-// existing signed fixtures. The expected refusal comes from the case author.
+// public test fixtures. The expected refusal comes from the case author.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -12,6 +12,11 @@ import { policyCases } from "./wire-policy.ts";
 import { encodingCases } from "./wire-encoding.ts";
 import { ballotCases } from "./wire-ballots.ts";
 import { ceremonyCases } from "./wire-ceremony.ts";
+import { logCases } from "./wire-log.ts";
+import { openFaultCases } from "./wire-open-faults.ts";
+import { historyCases } from "./wire-history.ts";
+import { proofCases } from "./wire-proofs.ts";
+import { parameterCases } from "./wire-parameters.ts";
 import type { WireCase } from "./wire-case.ts";
 import { fieldsOf, itemsOf, parse } from "./helpers.ts";
 
@@ -57,11 +62,21 @@ const cases = [
   encodingCases(),
   ballotCases(),
   ceremonyCases(),
+  logCases(),
+  openFaultCases(),
+  historyCases(),
+  proofCases(),
+  parameterCases(),
 ].flat();
 assert.equal(new Set(cases.map(({ id }) => id)).size, cases.length, "duplicate replay ID");
 for (const { id, args, input } of cases) {
   assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  assert(input.length > 0, id);
   const command = args[0] ?? "";
+  if (command === "prepare-enrollment") {
+    assert.deepEqual(args, ["prepare-enrollment", "test"], id);
+    continue;
+  }
   assert.match(command, /^(?:verify-[a-z0-9]+(?:-[a-z0-9]+)*|check-submission)$/, id);
   assert.equal(args[1], "test", id);
   const digest = /^[a-f0-9]{64}$/;
@@ -74,12 +89,14 @@ for (const { id, args, input } of cases) {
       assert.equal(args.length, 6, id);
       assert.match(args[4] ?? "", /^(?:received|refusal)$/, id);
       assert.match(args[5] ?? "", digest, id);
+    } else if (command === "verify-preset-definition" || command === "verify-preset-tally") {
+      assert.equal(args.length, 5, id);
+      assert.match(args[4] ?? "", digest, id);
     } else if (/^verify-(?:witnessed-)?(?:results|cvr)-export$/.test(command)) {
       assert.equal(args.length, 5, id);
       assert.match(args[4] ?? "", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, id);
     } else assert.equal(args.length, 4, id);
   }
-  assert(input.length > 0, id);
 }
 if (write) {
   const rows = cases.map(replay);

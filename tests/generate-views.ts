@@ -5,6 +5,7 @@
 // --guarded-revision-rivals receives four public keys and emits unsigned checkpoint texts
 // so each guarded trial signs only its own branch.
 // node tests/generate-views.ts --witnessed-opening  # ephemeral input to WitnessedOpening.lean
+// --wire-history signs three pairs of opening and amendment histories for tests/wire-history.ts.
 // --privacy-worlds holds the original election and ballots fixed and swaps who returns.
 // --pending-branches emits the exact submissions and signed histories before closing.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
@@ -19,6 +20,7 @@
 // --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
 // --open-export uses one ballot style for both voters and signs supplied export digests.
 // --open-unit-write-in good|omitted|displaced signs a shuffle over counted marks and text.
+// --open-unit-report-faults emits a compact public capture for tests/wire-open-faults.ts.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
 // node tests/generate-views.ts --tally > build/tally.txt
@@ -120,6 +122,7 @@ if (presetCase !== undefined)
   );
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
+const wireHistory = options.length === 1 && options[0] === "--wire-history";
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
 const deviceInclusion = options[0] === "--device-inclusion";
 const deviceReceived = deviceInclusion ? Number(options[4] ?? 15) : undefined;
@@ -349,7 +352,9 @@ if (writeInCase !== undefined)
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
 const openExport = options.length === 1 && options[0] === "--open-export";
+const openReportFaults = options.length === 1 && options[0] === "--open-unit-report-faults";
 const openUnit =
+  openReportFaults ||
   writeInCase !== undefined ||
   openExport ||
   substitutedUnit ||
@@ -375,6 +380,7 @@ const multi =
   (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 ||
+    wireHistory ||
     deviceInclusion ||
     openEmpty ||
     scanPolicy !== undefined ||
@@ -387,7 +393,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --wire-history, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: capacity ? 16 << 20 : 1 << 20 };
 const bytes = (value: Value) => {
@@ -622,6 +628,7 @@ if (matrix) {
     definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 3n, 2n, 0n]);
   } else definition[8] = [contest];
 }
+if (wireHistory) definition[11] = arrayAt(definition, 11).with(0, "none");
 if (scanPolicy) {
   definition[5] = [...arrayAt(definition, 5), ["annex", "district", [["en", "Annex"]], [], []]];
   definition[11] = arrayAt(definition, 11).with(0, scanPolicy);
@@ -1108,6 +1115,16 @@ if (intakeReplies || (presetRaw && !presetTally)) {
   ]);
   process.exit(0);
 }
+function zeroReport(prior: Uint8Array[]) {
+  const reportSize = BigInt(prior.length);
+  const statement = [reportSize, treeHash(prior)];
+  const input = preimage("id", [hk, "zero-report", 1n, statement]);
+  const sig = authority.row.sign(input, Buffer.from("sv2/mldsa65-p384/zero-report")).sig;
+  const body = bytes([...statement, [[0n, sig]]]);
+  const report = bytes(["zero-report", 1n, 0n, sha256(input), sha256(body), [reportSize]]);
+  return { entry: report, body };
+}
+
 if (witnessedOpening) {
   const { readinessVectors } = await import("./readiness-vectors.ts");
   const [first, firstBody, second, secondBody] = readinessVectors(
@@ -1118,12 +1135,7 @@ if (witnessedOpening) {
   assert(first && firstBody && second && secondBody);
   const locked = [...ceremony, lock].map((r) => r.entry);
   const prior = [...locked, first];
-  const reportSize = BigInt(prior.length);
-  const statement = [reportSize, treeHash(prior)];
-  const input = preimage("id", [hk, "zero-report", 1n, statement]);
-  const sig = authority.row.sign(input, Buffer.from("sv2/mldsa65-p384/zero-report")).sig;
-  const body = bytes([...statement, [[0n, sig]]]);
-  const report = bytes(["zero-report", 1n, 0n, sha256(input), sha256(body), [reportSize]]);
+  const { entry: report, body } = zeroReport(prior);
   const entries = [...prior, report, second];
   const fields = [
     raw,
@@ -1186,27 +1198,28 @@ function scalePartFlag() {
   if (twoMarks) return "--two-marks";
   return otherTallyKey ? "--scale-key" : "--scale";
 }
-const parts = deviceInclusion
-  ? sealParts(["--scale", item(hashes, 0)])
-  : openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
-    ? []
-    : populated
-      ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
-      : sealParts(
-          scale
-            ? [
-                ...(capacity
-                  ? ["--capacity", String(capacity.width), String(capacity.limit)]
-                  : [scalePartFlag()]),
-                ...scaledCasts.map(({ account, revision }) =>
-                  ballotHash(account, account.id, revision),
-                ),
-              ]
-            : [
-                ...(writeInCase ? ["--open-write-in"] : districts ? ["--districts"] : []),
-                ...hashes,
-              ],
-        );
+const parts =
+  deviceInclusion || wireHistory
+    ? sealParts(["--scale", item(hashes, 0)])
+    : openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
+      ? []
+      : populated
+        ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
+        : sealParts(
+            scale
+              ? [
+                  ...(capacity
+                    ? ["--capacity", String(capacity.width), String(capacity.limit)]
+                    : [scalePartFlag()]),
+                  ...scaledCasts.map(({ account, revision }) =>
+                    ballotHash(account, account.id, revision),
+                  ),
+                ]
+              : [
+                  ...(writeInCase ? ["--open-write-in"] : districts ? ["--districts"] : []),
+                  ...hashes,
+                ],
+          );
 const libraryPart = joined ? parts.pop() : undefined;
 if (joined) assert(libraryPart);
 if (blankColumn) {
@@ -1228,7 +1241,11 @@ if (blankColumn) {
 if (!openEmpty && !platformBallot && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
   assert.equal(
     parts.length,
-    deviceInclusion ? 1 : populated ? manyCount : scaledCasts.length || (districts ? 5 : 3),
+    deviceInclusion || wireHistory
+      ? 1
+      : populated
+        ? manyCount
+        : scaledCasts.length || (districts ? 5 : 3),
   );
 const header = (
   id: Uint8Array,
@@ -1432,6 +1449,47 @@ async function emitFields(fields: Uint8Array[]) {
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+// Public fields for the three signed WIRE-04 history pairs. Each alternate
+// receives its own checkpoint over the submitted log.
+if (wireHistory) {
+  const { readinessRow } = await import("./readiness-vectors.ts");
+  const locked = [...ceremony, lock].map((r) => r.entry);
+  const part = item(parts, 0);
+  const vote = ballot(oldId, 1n, part, voter);
+  const afterVote = [...locked, vote.entry];
+  const ready = (secret: bigint) => {
+    const [entry, body] = readinessRow(hk, 1n, secret, 31n, east.row);
+    return { entry, body };
+  };
+  const branch = (prior: Uint8Array[], r: { entry: Uint8Array; body: Uint8Array }) => [
+    r.entry,
+    r.body,
+    note([...prior, r.entry]),
+  ];
+  await emitFields([
+    pin,
+    hk,
+    raw,
+    head,
+    leaf,
+    oldKey,
+    newKey,
+    lock.body,
+    ...locked,
+    ...ceremony.map((r) => r.body),
+    vote.entry,
+    vote.body,
+    part,
+    ...branch(locked, ready(guardianShareAt(1n))),
+    ...branch(locked, ready(guardianShareAt(2n))),
+    ...branch(afterVote, zeroReport(locked)),
+    ...branch(afterVote, zeroReport(afterVote)),
+    ...branch(afterVote, reissue(oldId, handle, newId, "keep-earlier")),
+    ...branch(afterVote, reissue(oldId, handle, newId, "void-earlier")),
+  ]);
+  process.exit(0);
 }
 
 if (platformBallot) {
@@ -3893,6 +3951,61 @@ if (extra) {
           const cross = countReport(openedTotals, names, [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
           const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
+          if (openReportFaults) {
+            const { openTallyPacket } = await import("./open-export-fixture.ts");
+            const { brotliCompressSync, constants } = await import("node:zlib");
+            const firstPlaintext = item(reports, 0);
+            const other = item(reports, 1);
+            const signedReports = [
+              b0,
+              ballotsReport(0n, [firstPlaintext.with(0, item(other, 0))]),
+              ballotsReport(0n, [firstPlaintext.with(1, [[0n, 1n]])]),
+            ];
+            const packets = signedReports.map((firstReport) => {
+              const revisedStream = [
+                ...stages,
+                ...openings,
+                ...pairBytes(firstReport),
+                ...pairBytes(b1),
+              ];
+              const revisedPrints = fingerprints([
+                ...closedStream,
+                ...pairBytes(sum),
+                ...revisedStream,
+              ]);
+              const count = countReport(openedTotals, [], [], revisedPrints);
+              const entries = [
+                ...closedEntries,
+                sum.entry,
+                mix0,
+                mix1,
+                open1,
+                open2,
+                firstReport.entry,
+                b1.entry,
+                count.entry,
+              ];
+              return openTallyPacket(
+                closedPacket,
+                note(entries),
+                stages,
+                openings,
+                [firstReport, b1],
+                sum,
+                count,
+              );
+            });
+            // Shared signed histories compress together. The capture contains only public wire data.
+            const capture = encode({ size: 4 << 20, depth: 1 }, [pin, hk, ...packets]);
+            assert(capture.ok);
+            const compressed = brotliCompressSync(capture.bytes, {
+              params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+            });
+            await new Promise<void>((resolve, reject) => {
+              process.stdout.write(compressed, (err) => (err ? reject(err) : resolve()));
+            });
+            process.exit(0);
+          }
           if (writeInCase) {
             const { openTallyPacket } = await import("./open-export-fixture.ts");
             const packet = (count: Signed) =>
