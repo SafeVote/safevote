@@ -45,7 +45,13 @@ device-inclusion-test: build node_modules/.safevote-stamp
 	node tests/test_check_device.ts
 	node tests/test_device_service.ts
 
-test: proofs wire-vectors curve-parts-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+.PHONY: shared-opening-test
+shared-opening-test:
+	"$(LAKE)" build SafeVote.Shared.Sound SafeVote.Shared.Unique SafeVote.Shared.Complaint
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
+
+test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean

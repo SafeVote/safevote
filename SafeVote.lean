@@ -17,6 +17,9 @@ import SafeVote.Profile.ScalarWords
 import SafeVote.Profile.ScalarProduct
 import SafeVote.Profile.NativeScalarWords
 import SafeVote.Profile.ScalarSchedule
+import SafeVote.Shared.Sound
+import SafeVote.Shared.Unique
+import SafeVote.Shared.Complaint
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
 import SafeVote.Reconcile.ChannelCommand

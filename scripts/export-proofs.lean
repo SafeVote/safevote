@@ -348,6 +348,28 @@ private def required : List Name := [
   `SafeVote.Format2.DraftPresentation.Position.interactive,
   `SafeVote.Format2.BallotHeader.id_eq_of_statement,
   `SafeVote.Format2.RollPrefix.remember_duplicate,
+  `SafeVote.Shared.total_swap,
+  `SafeVote.Shared.aggregate_sound,
+  `SafeVote.Shared.bit_sound,
+  `SafeVote.Shared.count_exact,
+  `SafeVote.Shared.limit_sound,
+  `SafeVote.Shared.bit_of_product_zero,
+  `SafeVote.Shared.Complaint.isolated_keys,
+  `SafeVote.Shared.Complaint.checked,
+  `SafeVote.Shared.Complaint.disclosed_inputs,
+  `SafeVote.Shared.Complaint.matches_opening,
+  `SafeVote.Shared.Complaint.matches_recipient,
+  `SafeVote.Shared.Complaint.key_counts,
+  `SafeVote.Shared.Complaint.component_counts,
+  `SafeVote.Shared.bit_polynomial,
+  `SafeVote.Shared.sub_polynomial,
+  `SafeVote.Shared.recover_eval,
+  `SafeVote.Shared.share_sound,
+  `SafeVote.Shared.budget_eq,
+  `SafeVote.Shared.check_sound,
+  `SafeVote.Shared.prepared_total,
+  `SafeVote.Shared.Matches.constant_unique,
+  `SafeVote.Shared.accepted_totals_unique,
   `SafeVote.Sig.Ecdsa.Der.length_iff,
   `SafeVote.Sig.Ecdsa.Der.value_iff,
   `SafeVote.Sig.Ecdsa.Der.integer_iff,
@@ -471,7 +493,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 460 && required.eraseDups == required do
+  unless required.length ≥ 482 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

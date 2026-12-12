@@ -158,10 +158,14 @@ disclose a vote, for example when only one person voted in a reported group.
    A commitment on its own hides your mark even after a group break. Enough
    individual shares reveal it. Guardians must protect those shares and their
    envelope keys, including copies. The proposal uses both classical and
-   post-quantum protection for delivery. During voting, a voter able to compute
-   discrete logarithms could supply shares that change the total. The proposed
-   additional guardian check and public handling of disputed shares still need
-   proofs. [Cramer, Franklin, Schoenmakers and Yung](https://ir.cwi.nl/pub/1953)
+   post-quantum protection for delivery. In the original [sharing
+   design](https://ir.cwi.nl/pub/1953), knowledge of discrete logarithms
+   during voting could let a voter supply shares that change the total.
+   The [additional Lean check](shared-openings.md) proves an exact count
+   of legal votes from the shares received by at least `2k − 1` honest
+   respondents with consistent masks. It models public replay of disputed
+   shares. Real delivery, secrecy of the masks and independent review
+   remain open.
 3. **Keep opening data in a private guardian store (proposed for opening
    whole ballots).** The public would see commitments, a proof that they were
    shuffled, and the opened ballots after shuffling. Anyone could check the

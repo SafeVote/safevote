@@ -116,7 +116,9 @@ can be opened after such a break
 ballots from the public is excluded
 ([§4.15](04-definition-policy.md#415-what-no-definition-can-switch-off)). A
 record cannot both fix each vote unconditionally and hide it unconditionally,
-so a type with lasting secrecy has a count whose soundness is computational.
+so a type with lasting secrecy needs a separate basis for trusting the count.
+The [shared-opening model](shared-openings.md) uses an honest guardian
+threshold and consistent private masks for this purpose.
 A type with lasting secrecy needs its own soundness statement. The
 [current tally theorems](13-trust.md#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)
 assume specific openings and share properties.
