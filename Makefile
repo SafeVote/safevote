@@ -26,6 +26,12 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
+.PHONY: curve-parts-test
+curve-parts-test: node_modules/.safevote-stamp
+	"$(LAKE)" build SafeVote.Format2.CurveParts
+	node tests/generate-curve-parts.ts --check
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveParts.lean
+
 .PHONY: wire-vectors
 wire-vectors:
 	"$(LAKE)" build test-wire-vectors
@@ -39,7 +45,7 @@ device-inclusion-test: build node_modules/.safevote-stamp
 	node tests/test_check_device.ts
 	node tests/test_device_service.ts
 
-test: proofs wire-vectors channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: proofs wire-vectors curve-parts-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean

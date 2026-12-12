@@ -39,12 +39,17 @@ def responses (rs : List Response) : Value :=
     each branch. The draft encodes them as distinct fields inside a pair. -/
 def commitment (b : Bytes) : Value := pair (b.extract 0 512) (b.extract 512 b.size)
 
-def Scope.fields (s : Scope) (ct : Cipher) (bound : UInt64) (commits : List Bytes) : Value :=
+/-- The suite determines element widths and hashing. Both suites commit to
+    exactly these fields, with the column present only for a selection. -/
+def Scope.statement (s : Scope) (ct : Value) (bound : UInt64) (commits : List Value) : Value :=
   let index : List Value := match s.purpose with
     | .selection j => [.uint j]
     | .limit => []
   .array ([.bytes s.ballot.val, .text s.contest.val] ++ index ++
-    [.uint bound, ciphertext ct, .array (commits.map commitment)])
+    [.uint bound, ct, .array commits])
+
+def Scope.fields (s : Scope) (ct : Cipher) (bound : UInt64) (commits : List Bytes) : Value :=
+  s.statement (ciphertext ct) bound (commits.map commitment)
 
 def Scope.prefix (s : Scope) : Bytes :=
   match s.purpose with
@@ -92,7 +97,7 @@ theorem Scope.input_fixes {x y : Scope} {a b : Cipher} {n m : UInt64} {r t : Lis
   cases x with | mk dx cx px =>
     cases y with | mk dy cy py =>
       cases px <;> cases py <;>
-        simp only [fields, List.cons_append, List.nil_append,
+        simp only [fields, statement, List.cons_append, List.nil_append,
           Value.array.injEq, List.cons.injEq, Value.bytes.injEq, Value.text.injEq, Value.uint.injEq,
           List.map_inj_right commitment_injective, and_true, reduceCtorEq, and_false] at eq
       · obtain ⟨hd, hc, hj, hn, hp, ht⟩ := eq
@@ -135,44 +140,57 @@ def readColumn : Value → Check Cipher
     return ct
   | _ => .error "ballot.shape"
 
-private def readBranch : Value → Check Response
+private def readBranch (width : Nat) (valid : Response → Bool) : Value → Check Response
   | .array [.bytes c, .bytes v] => do
-    require (c.size == 32 && v.size == 32) "suite.element"
+    require (c.size == width && v.size == width) "suite.element"
     let r : Response := ⟨num c, num v⟩
-    require r.valid "suite.element"
+    require (valid r) "suite.element"
     return r
   | _ => .error "ballot.shape"
 
-def readProof : Value → Check (List Response)
-  | .array xs => xs.mapM readBranch
+def readProofWith (width : Nat) (valid : Response → Bool) : Value → Check (List Response)
+  | .array xs => xs.mapM (readBranch width valid)
   | _ => .error "ballot.shape"
+
+def readProof := readProofWith 32 Response.valid
 
 /-- Reject impossible bounds before allocating branches or doing group work.
     Style and key authentication are caller obligations. -/
-private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Check Unit := do
+def checkDimensions (suite : Nonce.Suite) (shape : ContestShape) (budget : Budget) : Check Unit := do
   require (shape.textCiphertexts == 0) "class.unsupported"
   require (shape.columns > 0 && shape.bound > 0 && shape.votesAllowed > 0 &&
     (!shape.ranked || (shape.votesAllowed == 1 && shape.bound ≤ shape.columns))) "definition.invalid"
   require (shape.columns ≤ budget.maxColumns.toNat && shape.bound < 2^64 &&
     shape.votesAllowed < 2^64 && ContestRandomness.cost shape ≤ budget.maxDerivations.toNat &&
-    ContestRandomness.payloadFloor .int4096 shape ≤ BallotPart.maxBytes) "limits.exceeded"
+    ContestRandomness.payloadFloor suite shape ≤ BallotPart.maxBytes) "limits.exceeded"
+
+private def preflight (shape : ContestShape) (budget : Budget) (key : Nat) : Check Unit := do
+  checkDimensions .int4096 shape budget
   require (key != 1 && Profile.PublicProof.publicMember key) "suite.element"
 
-private def checkValue (shape : ContestShape) (ballot : Digest) (key : Nat) :
+/-- Both public verifiers use the dimensions authenticated by BallotPart.bind.
+    Only group operations, wire widths and the suite hash differ. -/
+@[inline] def checkBoundPart {G : Type} (suite : Profile.Suite G)
+    (column : Value → Check (Cipher G)) (proofsOf : Value → Check (List Response))
+    (check : Scope → G → Cipher G → Nat → List Response → Bool)
+    (shape : ContestShape) (ballot : Digest) (key : G) :
     Value → Check Unit
   | .array [_, .array columns, .array proofs, .array limits, .array []] => do
-    let cs ← columns.mapM readColumn
-    let rs ← proofs.mapM readProof
-    let sums ← limits.mapM readProof
+    let cs ← columns.mapM column
+    let rs ← proofs.mapM proofsOf
+    let sums ← limits.mapM proofsOf
     -- The structural check in bind fixes every list dimension before zipping.
     for ((ct, proof), j) in (cs.zip rs).zipIdx do
       let scope : Scope := ⟨ballot, shape.id, .selection j.toUInt64⟩
-      require (PublicLimit.check scope.challenge key ct shape.bound proof) "proof.selection"
+      require (check scope key ct shape.bound proof) "proof.selection"
     for proof in sums do
       let scope : Scope := ⟨ballot, shape.id, .limit⟩
-      require (PublicLimit.check scope.challenge key (int4096.product cs)
+      require (check scope key (suite.product cs)
         shape.votesAllowed proof) "proof.limit"
   | _ => .error "ballot.shape"
+
+private def checkValue := checkBoundPart int4096 readColumn readProof
+  (fun scope => PublicLimit.check scope.challenge)
 
 /-- Check the exact signed part reference, then every column and the
     aggregate proof where required. The verifier has no private inputs. -/
@@ -289,7 +307,7 @@ private def checkPrepared (shape : ContestShape) (ballot : Digest) (key : Nat) :
 
 private theorem checkPrepared_eq : checkPrepared = checkValue := by
   funext shape ballot key v
-  unfold checkPrepared checkValue
+  unfold checkPrepared checkValue checkBoundPart
   split
   · simp only [readColumns_eq, bind_map_left, List.zip_map_left, List.zipIdx_map,
       List.forIn_map, Cached.check, CombLimit.check_eq, aggregate_eq, Prod.map, id_eq]
@@ -445,7 +463,7 @@ private theorem step_ok {α β : Type} {x : Check α} {f : α → Check β} {b :
 private theorem preflight_member {shape : ContestShape} {budget : Budget} {key : Nat}
     (ok : preflight shape budget key = .ok ()) : member key = true := by
   unfold preflight at ok
-  iterate 3 obtain ⟨_, _, ok⟩ := step_ok ok
+  obtain ⟨_, _, ok⟩ := step_ok ok
   simp [require, Profile.PublicProof.publicMember] at ok
   exact ok.2
 
@@ -599,7 +617,7 @@ theorem sealPart_fields {shape : ContestShape} {budget : Budget} {ballot : Diges
 private theorem read_responses
     {rs : List Response} (valid : ∀ r ∈ rs, int4096.validResponse r = true) :
     readProof (responses rs) = .ok rs := by
-  simp only [responses, readProof]
+  simp only [responses, readProof, readProofWith]
   induction rs with
   | nil => rfl
   | cons r rs ih =>
@@ -608,7 +626,7 @@ private theorem read_responses
     obtain ⟨hc, hv⟩ := Suite.validResponse_iff.mp vr
     have rc : num (scalar r.c) = r.c := num_fixed (Nat.lt_of_lt_of_le hc q_le_scalar)
     have rv : num (scalar r.v) = r.v := num_fixed (Nat.lt_of_lt_of_le hv q_le_scalar)
-    have branch : readBranch (pair (scalar r.c) (scalar r.v)) = .ok r := by
+    have branch : readBranch 32 Response.valid (pair (scalar r.c) (scalar r.v)) = .ok r := by
       simp [readBranch, pair, rc, rv, show ∀ n, (scalar n).size = 32 from fixed_size 32,
         require, ok, Bind.bind, Except.bind]
       rfl
@@ -702,7 +720,7 @@ private theorem Accepted.check {shape : ContestShape} {ballot : Digest} {key : N
     · obtain ⟨r, rfl, valid⟩ := present
       exact ⟨[r], by rw [List.mapM_cons, read_checked valid]; rfl, by simpa using valid⟩
   obtain ⟨sums, sumsRead, sumsOK⟩ := sum
-  simp only [checkValue, read_columns hk, parsed, sumsRead, Bind.bind, Except.bind]
+  simp only [checkValue, checkBoundPart, read_columns hk, parsed, sumsRead, Bind.bind, Except.bind]
   rw [loop_ok]
   · simp only
     rw [loop_ok]
@@ -765,6 +783,8 @@ theorem sealPart_bounds {shape : ContestShape} {budget : Budget} {ballot : Diges
   unfold sealPart at ok
   obtain ⟨u, pre, ok⟩ := step_ok ok
   unfold preflight at pre
+  obtain ⟨_, pre, _⟩ := step_ok pre
+  unfold checkDimensions at pre
   obtain ⟨_, text, pre⟩ := step_ok pre
   obtain ⟨_, dims, _⟩ := step_ok pre
   simp [require] at text dims
@@ -939,7 +959,7 @@ theorem sealPart_exists {s : ContestShape} {b : Budget} {ballot : Digest}
     (total : s.ranked = false → marks.sum ≤ s.votesAllowed) :
     ∃ raw, sealPart s b ballot key seed marks = .ok raw := by
   have pre : preflight s b key = .ok () := by
-    simp only [preflight, require, f.text, f.cols, f.bound, f.votes, f.rank, f.within, f.bounded.1,
+    simp only [preflight, checkDimensions, require, f.text, f.cols, f.bound, f.votes, f.rank, f.within, f.bounded.1,
       f.votesFit, f.work, f.bounded.2.2, Profile.PublicProof.publicMember, hk, bne_iff_ne.mpr key_ne,
       beq_self_eq_true, decide_true, Bool.true_and, ite_true, Bind.bind, Except.bind]
   obtain ⟨draws, prepared⟩ := ContestRandomness.prepare_exists f rfl safe length valid total

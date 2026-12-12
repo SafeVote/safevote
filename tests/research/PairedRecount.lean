@@ -1,5 +1,5 @@
 import SafeVote.Format2.SumShares
-import SafeVote.Sig.Ecdsa
+import SafeVote.Profile.P384
 
 /-! Research-only timing of the public arithmetic after the counted set and keys
     have been supplied. This executable does not accept an election wire format. -/
@@ -10,35 +10,27 @@ namespace PairedRecount
 -- Test-only POSIX process clock paired with Lean's monotonic wall clock.
 @[extern "sv_recount_cpu_nanos"] private opaque cpuNanos : BaseIO Nat
 
-open Sig.Ecdsa (Projective P384 Point)
-private abbrev P := Projective
+open Sig.Ecdsa (Projective)
+private abbrev curve := Sig.Ecdsa.P384
+private abbrev group := Profile.P384.suite
 
-private instance : BEq P where
-  beq a b := P384.toAffine a == P384.toAffine b
+private instance : BEq Projective where
+  beq a b := curve.toAffine a == curve.toAffine b
 
-private def gen := P384.G.toProjective
-
-private def encodePoint (a : P) : Bytes :=
-  match P384.toAffine a with
-  | .infinity => zeros 49
-  | .affine x y => (ByteArray.empty.push (2 + y % 2).toUInt8) ++ fixed 48 x
-
--- Use the existing public scalar multiplication, projective addition and SP
--- 800-186 parameters. Coordinate input comes only from this in-memory fixture.
-private def curve : Suite P where
-  q := P384.n
+-- Keep the measured addition loop in projective coordinates. Convert at the
+-- boundaries to reuse the same affine membership, encoding and scalar checks.
+private def measured : Suite Projective where
+  q := group.q
   one := .infinity
-  g := gen
-  gInv := (Point.affine P384.Gx (P384.p - P384.Gy)).toProjective
-  mul := P384.add
-  power a n := (P384.combination 0 n (P384.toAffine a)).toProjective
-  member a :=
-    let pt := P384.toAffine a
-    pt == .infinity || (P384.validPublicKey pt && P384.combination 0 P384.n pt == .infinity)
-  eltBytes := 49
-  encode := encodePoint
-  scalarBytes := 48
-  challenge bytes := num (Sig.Sha512.sha512 bytes) % P384.n
+  g := group.g.toProjective
+  gInv := group.gInv.toProjective
+  mul := curve.add
+  power a n := (group.power (curve.toAffine a) n).toProjective
+  member a := group.member (curve.toAffine a)
+  eltBytes := group.eltBytes
+  encode a := group.encode (curve.toAffine a)
+  scalarBytes := group.scalarBytes
+  challenge := group.challenge
 
 private def period (contest : Nat) := #[3, 5, 7, 11][contest]!
 
@@ -153,7 +145,7 @@ def dispatch (args : List String) : IO Unit := do
   unless [1024,4096].contains ballots do throw (IO.userError "bad turnout")
   match suite with
   | "int4096" => run suite int4096 ballots
-  | "p384" => run suite curve ballots
+  | "p384" => run suite measured ballots
   | _ => throw (IO.userError "bad suite")
 end PairedRecount
 

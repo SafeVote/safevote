@@ -17,7 +17,8 @@ theorem read_of_verified (ok : ContestProof.verify shape budget ballot key expec
     ∃ cs, read shape raw = .ok cs := by
   unfold ContestProof.verify at ok
   obtain ⟨_, preflight, rest⟩ := Profile.Checked.bind_ok.mp ok
-  obtain ⟨_, noText, _⟩ := Profile.Checked.bind_ok.mp preflight
+  obtain ⟨_, dimensions, _⟩ := Profile.Checked.bind_ok.mp preflight
+  obtain ⟨_, noText, _⟩ := Profile.Checked.bind_ok.mp dimensions
   obtain ⟨part, bound, verified⟩ := Profile.Checked.bind_ok.mp rest
   obtain ⟨small, _, _, inspect⟩ := BallotPart.bind_ok bound
   obtain ⟨cols, proofs, limit, text, rfl, _, _⟩ := BallotPart.inspect_ok inspect

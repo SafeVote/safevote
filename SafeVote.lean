@@ -59,6 +59,7 @@ import SafeVote.Format2.OpenSumSound
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof
+import SafeVote.Format2.CurveParts
 import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse

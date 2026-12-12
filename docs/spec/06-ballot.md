@@ -137,6 +137,8 @@ For B = 1 there are two branches. For the integer suite, the
 what the challenge binds and the conditions under which the verifier
 accepts a proof produced by the sealer.
 
+The [P-384 coverage matrix](ballot-proof-coverage.md) maps the selection and limit rules to accepted and altered ballot parts.
+
 ## 6.5 Selection limit (0 to L)
 
 A contest states `votesAllowed` = L. With c columns, a ballot can hold at most

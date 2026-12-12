@@ -83,7 +83,7 @@ private theorem encoded_selection_size (b : Digest) (c : Token) (j : UInt64) (ct
   have hx := width x (by simp)
   have hy := width y (by simp)
   have token := token_bound c
-  simp only [ContestProof.Scope.fields, ContestProof.commitment, ContestProof.ciphertext, ContestProof.pair,
+  simp only [ContestProof.Scope.fields, ContestProof.Scope.statement, ContestProof.commitment, ContestProof.ciphertext, ContestProof.pair,
     List.cons_append, List.nil_append, List.map_cons, List.map_nil, encode_array, encodeAll_cons,
     encodeAll_nil, encode_bytes, encode_uint, ByteArray.size_append, ByteArray.size_empty,
     List.length_cons, List.length_nil, Nat.reduceAdd, ByteArray.size_extract, point, fixed_size,
