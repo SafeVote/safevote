@@ -35,6 +35,13 @@ import SafeVote.Log.Canonical
 import SafeVote.Sig
 import SafeVote.Sig.DerCanonical
 import SafeVote.Sig.DerDispatch
+import SafeVote.Sig.FixedDispatch
+import SafeVote.Sig.FixedComposite
+import SafeVote.Sig.Representative
+import SafeVote.Sig.EdEncoding
+import SafeVote.Sig.EdDispatch
+import SafeVote.Sig.InverseProof
+import SafeVote.Sig.VerifyEquation
 import SafeVote.Format2.Suite
 import SafeVote.Format2.LogEntry
 import SafeVote.Format2.BallotHeader

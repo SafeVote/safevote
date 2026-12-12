@@ -356,6 +356,25 @@ private def required : List Name := [
   `SafeVote.Sig.Ecdsa.Der.refuse_iff,
   `SafeVote.Sig.Ecdsa.Der.ecdsaDer_iff,
   `SafeVote.Sig.Ecdsa.Der.compositeDer_iff,
+  `SafeVote.Sig.Ecdsa.decodeFixed_iff,
+  `SafeVote.Sig.Ecdsa.decodePoint_iff,
+  `SafeVote.Sig.Ecdsa.ecdsaFixed_iff,
+  `SafeVote.Sig.verify_composite_iff,
+  `SafeVote.Sig.verify_compositeSlhDsa_iff,
+  `SafeVote.Sig.Representative.length_exact,
+  `SafeVote.Sig.Representative.wire_eq,
+  `SafeVote.Sig.Representative.checked_eq,
+  `SafeVote.Sig.Representative.election_lock_iff,
+  `SafeVote.Sig.Ed25519.toInt_eq_littleEndian,
+  `SafeVote.Sig.Ed25519.toInt_lt,
+  `SafeVote.Sig.Ed25519.toInt_injective_of_size,
+  `SafeVote.Sig.Ed25519.decode_fields,
+  `SafeVote.Sig.Ed25519.decode_bytes_unique,
+  `SafeVote.Sig.Ed25519.dispatch_iff,
+  `SafeVote.Sig.Ecdsa.inverse_some,
+  `SafeVote.Sig.Ecdsa.inverse_complete,
+  `SafeVote.Sig.Ecdsa.inverse_iff,
+  `SafeVote.Sig.Ecdsa.verify_equation_iff,
   `SafeVote.Sig.Ed25519.verified_points,
   `SafeVote.Format2.TallyReport.check_sound,
   `SafeVote.Format2.AmendedTally.check_sound,
@@ -451,7 +470,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 440 && required.eraseDups == required do
+  unless required.length ≥ 459 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
