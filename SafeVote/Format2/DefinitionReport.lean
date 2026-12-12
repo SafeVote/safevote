@@ -13,10 +13,24 @@ def digest (b : Bytes) : Check Digest :=
 
 private def hex (d : Digest) := Hash.Sha256.Hex.encode d.val
 
-def report {mode : Definition.Mode} (code : Digest) (r : Result mode) : Check String := do
+/-- Positions and fingerprint warnings from a verified canvass. -/
+structure Closes where
+  voting : Nat
+  canvass : Nat
+  votingUnknown : List String
+  canvassUnknown : List String
+
+def report {mode : Definition.Mode} (code : Digest) (r : Result mode)
+    (closes : Option Closes := none) : Check String := do
   let current := r.view.current
   let final := r.checkpoint.checkpoint
-  let text := (Json.mkObj ((← AmendmentReview.fields r) ++ [("version",AmendmentReview.version current.number),
+  let boundaries := match closes with
+    | none => []
+    | some c => [("votingClose", toJson c.voting), ("canvassClose", toJson c.canvass),
+      ("votingUnknown", toJson c.votingUnknown), ("canvassUnknown", toJson c.canvassUnknown)]
+  let review ← AmendmentReview.fields r (closes.map Closes.voting)
+  let text := (Json.mkObj (review ++ boundaries ++ [
+    ("version",AmendmentReview.version current.number),
     ("oldest",AmendmentReview.version r.oldest),
     ("state",toJson r.view.ids.length),
     ("stateDigest",toJson (hex (ElectionContext.state code r.view.ids))),

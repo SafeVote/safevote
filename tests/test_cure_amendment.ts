@@ -18,11 +18,11 @@ const fields = parseDefinitionLines(
 );
 assert.equal(fields.length, 9);
 const hex = (index: number) => item(fields, index).toString("hex");
-function run(command: string, index: number, refusal?: string) {
+function run(command: string, input: Buffer, refusal?: string) {
   const result = runPublicVerifier(
     ".lake/build/bin/safevote",
     [command, "test", hex(0), hex(1)],
-    item(fields, index),
+    input,
     1 << 20,
   );
   if (result.error) throw result.error;
@@ -35,7 +35,7 @@ function run(command: string, index: number, refusal?: string) {
   return fieldsOf(parse(output));
 }
 
-const review = run("verify-definition", 5);
+const review = run("verify-definition", item(fields, 5));
 assert.equal(review["lockedVersion"], 2);
 assert.equal(review["version"], 3);
 assert.equal(review["state"], 1);
@@ -43,35 +43,61 @@ const before = ["cure-deadline", ["30"]];
 const after = ["cure-deadline", ["31"]];
 assert.deepEqual(item(itemsOf(review["rules"]), 10), after);
 assert.deepEqual(review["ruleChanges"], [[10, before, after]]);
-assert.deepEqual(review["amendments"], [
-  {
-    position: 7,
-    state: 1,
-    stateDigest: hex(4),
-    version: 3,
-    definition: hex(3),
-    changed: [
-      [3, 0],
-      [3, 1, 0],
-      [11, 3, 0],
-    ],
-    values: [
-      [{ uint: "2" }, { uint: "3" }],
-      [{ hex: hex(2) }, { hex: hex(0) }],
-      [{ uint: "30" }, { uint: "31" }],
-    ],
-    options: [],
-    effects: [],
-    stage: "pre-close",
-  },
-]);
-for (const index of [6, 7]) {
-  const accepted = run("verify-amended-canvass", index);
+const amendment = {
+  position: 7,
+  state: 1,
+  stateDigest: hex(4),
+  version: 3,
+  definition: hex(3),
+  changed: [
+    [3, 0],
+    [3, 1, 0],
+    [11, 3, 0],
+  ],
+  values: [
+    [{ uint: "2" }, { uint: "3" }],
+    [{ hex: hex(2) }, { hex: hex(0) }],
+    [{ uint: "30" }, { uint: "31" }],
+  ],
+  options: [],
+  effects: [],
+  stage: "pre-close",
+};
+assert.deepEqual(review["amendments"], [amendment]);
+for (const [index, position, stage, votingClose] of [
+  [6, 7, "pre-close", 8],
+  [7, 8, "between-closes", 7],
+] as const) {
+  const packet = item(fields, index);
+  const accepted = run("verify-amended-canvass", packet);
   assert.equal(accepted["state"], 1);
   assert.equal(accepted["size"], 10);
   assert.deepEqual(accepted["selected"], []);
+  assert.deepEqual(run("review-canvass-rules", packet), {
+    ...review,
+    root: accepted["root"],
+    size: accepted["size"],
+    amendments: [{ ...amendment, position, stage }],
+    votingClose,
+    canvassClose: 9,
+    votingUnknown: accepted["votingUnknown"],
+    canvassUnknown: accepted["canvassUnknown"],
+  });
 }
-run("verify-amended-canvass", 8, "close.order");
+const afterCanvass = item(fields, 8);
+run("verify-amended-canvass", afterCanvass, "close.order");
+run("review-canvass-rules", afterCanvass, "close.order");
+
+// Keep the first signed history intact but supply the second history's two
+// close bodies. Each signature belongs to a different ordering of the entries.
+const beforeVoting = item(fields, 6);
+const betweenCloses = item(fields, 7);
+const historyEnd = (packet: Buffer) => 12 + packet.readUInt32BE(8);
+const swapped = Buffer.concat([
+  beforeVoting.subarray(0, historyEnd(beforeVoting)),
+  betweenCloses.subarray(historyEnd(betweenCloses)),
+]);
+run("review-canvass-rules", swapped, "row.body-digest");
 console.log(
-  "Verified the signed cure-deadline change, its published rule and paths, and the canvass cutoff.",
+  "Verified the signed cure-deadline paths and stages against both closes and the witnessed checkpoint.",
 );

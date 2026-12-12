@@ -49,6 +49,32 @@ revision leaves just East's empty list. The audit checks election-record
 evidence through canvass. It does not decrypt the tally, verify a private
 eligibility file or establish that the checkpoint is fresh.
 
+## Review the rules after both closes
+
+To see which rules changed while a poll was open or during canvass, run the
+rule review on the same witnessed packet and original pins.
+
+```sh
+.lake/build/bin/safevote review-canvass-rules test PIN CODE < election.svc
+```
+
+[Lean](../../SafeVote/Format2/AmendedCanvass.lean) verifies the full canvass
+before reading the two signed close positions. The result includes the
+[definition report](definition-wire.md), the final witnessed checkpoint,
+`votingClose`, `canvassClose` and both lists of unknown fingerprints.
+Positions start at zero. An amendment before the voting close has stage
+`pre-close`. An amendment after that close and before the close of canvass
+has stage `between-closes`. These labels describe log order. Establishing
+the wall-clock time of a change requires separate evidence.
+
+Use `ruleChanges` to compare the locked rules with the final rules. Read
+`amendments` for the full sequence. Each amendment pairs every path in
+`changed` with the old and new values in `values`. For example, a
+[correction deadline](../../tests/test_cure_amendment.ts) at path
+`[11,3,0]` can change from `{"uint":"30"}` to `{"uint":"31"}` on either
+side of the voting close. When officials [remove and restore a contest](../../tests/test_canvass_rules.ts),
+the report preserves both changes and their effects on earlier ballots.
+
 ## Amendment boundaries in the preview
 
 A version linked before the lock may change the election ID. The signed lock fixes the ID for every later version. A signed `definition-amend` belongs after the lock and before the canvass close. The voting close alone does not end that interval. For example, a signed retention extension with evidence can follow the voting close and enter the canvass fingerprint. These boundaries use witnessed row order. The civil-time permissions at opening and the jurisdiction-specific requirements for evidence still need the decision in [§4.10](04-definition-policy.md#410-what-may-change-and-when).

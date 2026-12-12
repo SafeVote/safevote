@@ -133,6 +133,18 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let v ← verify (if mode == 0 then .test else .live) pin code x
   return report v
 
+/-- The definition timeline alone cannot authenticate a close. Classify
+    edits only after verifying both signed prefixes and the complete schedule. -/
+def reviewRules (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
+  require (mode ≤ 1) "invalid-arguments"
+  let pin ← DefinitionReport.digest definitionPin
+  let code ← DefinitionReport.digest electionCode
+  let x ← read input
+  let v ← verify (if mode == 0 then .test else .live) pin code x
+  let c := v.certified
+  DefinitionReport.report code v.audit.timeline (some
+    ⟨c.voting.body.size.toNat, c.canvass.body.size.toNat, c.votingUnknown, c.canvassUnknown⟩)
+
 @[export safevote_lean_amended_canvass_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=
   DefinitionReport.respond check mode input

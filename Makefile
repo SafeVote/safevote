@@ -87,6 +87,7 @@ test: proofs wire-vectors device-inclusion-test native archive verify verify-exc
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
 	node tests/test_cure_amendment.ts
+	node tests/test_canvass_rules.ts
 	node tests/test_amended_tally.ts
 	node tests/test_amended_count_producer.ts
 	node tests/test_report_suffix.ts
@@ -886,6 +887,7 @@ verify-amended-tally: poll-cli
 verify-amended-canvass: poll-cli
 	node tests/test_amended_close.ts
 	node tests/test_cure_amendment.ts
+	node tests/test_canvass_rules.ts
 
 .PHONY: diagnostics check-submission
 diagnostics:

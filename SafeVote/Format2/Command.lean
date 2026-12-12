@@ -64,7 +64,7 @@ private def presetReport (pin : ByteArray) (closes : UInt64) (input : ByteArray)
     ("openFields", Lean.toJson (checked.openFields.map (·.val)))]).compress
 
 private inductive Evidence where
-  | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | amendedTally
+  | submission | proposal | appendBallot | recording | extension | tally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
@@ -115,7 +115,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
-    | .definition | .amendedBallot | .admissions | .opening | .openingStart | .window | .scheduleReview | .amendedCanvass | .amendedTally => DefinitionWire.maxBytes
+    | .definition | .amendedBallot | .admissions | .opening | .openingStart | .window | .scheduleReview | .amendedCanvass | .canvassRules | .amendedTally => DefinitionWire.maxBytes
     | .retention => 8 + TallyWire.maxBytes
     | .disposition | .operation | .tally => TallyWire.maxBytes
     | .admissionPrefix | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
@@ -151,6 +151,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .observerContinuity => ObserverContinuity.check mode definitionPin electionCode evidence
     | .amendedReceipt => AmendedReceipt.check mode definitionPin electionCode evidence
     | .amendedTally => AmendedTally.check mode definitionPin electionCode evidence
+    | .canvassRules => AmendedCanvass.reviewRules mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
     | .admissionPrefix => AdmissionPrefix.check mode definitionPin electionCode evidence
     | .scheduleAppend propose => ScheduleAppend.check definitionPin electionCode evidence propose
@@ -355,6 +356,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "observer-continuity" :: rest := args then return ← verify input rest .observerContinuity
   if let "verify-amended-receipt" :: rest := args then return ← verify input rest .amendedReceipt
   if let "verify-amended-tally" :: rest := args then return ← verify input rest .amendedTally
+  if let "review-canvass-rules" :: rest := args then return ← verify input rest .canvassRules
   if let "verify-amended-canvass" :: rest := args then return ← verify input rest .amendedCanvass
   if let "verify-admission-prefix" :: rest := args then return ← verify input rest .admissionPrefix
   if let "check-opening-start" :: rest := args then return ← verify input rest .openingStart

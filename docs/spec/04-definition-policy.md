@@ -539,7 +539,8 @@ Run `make cure-deadline-test` to compare the [native and Wasm checks](../../test
 Both refuse a substitution under the original pin with `row.body-digest`.
 The [signed amendment cases](../../tests/test_cure_amendment.ts) change the
 deadline using the interim rules in §4.10. The pre-close definition report
-shows the old and new times and path `[11,3,0]`. An amendment after the
+shows the old and new times and path `[11,3,0]`. The [closed rule review](amended-canvass-wire.md#review-the-rules-after-both-closes)
+locates the change relative to both signed closes. An amendment after the
 close of canvass returns `close.order`.
 
 ## 4.13 The rules of an election

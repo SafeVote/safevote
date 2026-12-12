@@ -107,6 +107,10 @@ roll leaf under the current rules and verifies the credential, header and
 ordered parts. Success gives `recorded <tracker> <root> <index>`. Compare
 the tracker to the one the voter saved independently.
 
+For a history that includes both closes, use the
+[closed rule review](amended-canvass-wire.md#review-the-rules-after-both-closes)
+with the same pins and the complete SVC1 packet.
+
 ## Limits of the result
 
 The rules report checks public header projections. It does not authenticate

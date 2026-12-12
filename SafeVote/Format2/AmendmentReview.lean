@@ -50,10 +50,13 @@ private def optionId (tree : Indexed) (contest slot : Nat) : Json :=
   | some (.text id) => toJson id
   | _ => .null
 
-private def changes (trace : List Change) : Check Json := do
+private def changes (trace : List Change) (votingClose : Option Nat) : Check Json := do
   let mut rows := #[]
   let mut n := 0
   for c in trace do
+    let stage := match votingClose with
+      | some close => if c.position < close then "pre-close" else "between-closes"
+      | none => "pre-close"
     let paths := DefinitionDiff.changed c.before c.after
     n := n + paths.length
     require (n ≤ 8192) "limits.exceeded"
@@ -73,13 +76,13 @@ private def changes (trace : List Change) : Check Json := do
       ("stateDigest",toJson (Hash.Sha256.Hex.encode c.digest.val)),("version",version c.version),
       ("definition",toJson (Hash.Sha256.Hex.encode c.definition.val)),("changed",toJson paths),
       ("options",Json.arr options), ("values",Json.arr values), ("effects",toJson (c.effects.map fun p => [p.1.val,p.2.val])),
-      ("stage",toJson "pre-close")])
+      ("stage",toJson stage)])
   return .arr rows
 
 /-- Mark each differing §4.13 position, including removed or appended contest
     rows. Per-amendment effects remain visible even if a later edit restores
     every locked rule. The amendment verifier has already checked each effect. -/
-def fields {mode} (r : Result mode) : Check (List (String × Json)) := do
+def fields {mode} (r : Result mode) (votingClose : Option Nat := none) : Check (List (String × Json)) := do
   let .arr locked ← json false 8 r.start.checked.election.rules | throw "encoding.shape"
   let .arr current ← json false 8 r.view.current.checked.election.rules | throw "encoding.shape"
   let mut diffs := #[]
@@ -87,6 +90,6 @@ def fields {mode} (r : Result mode) : Check (List (String × Json)) := do
     if locked[i]? != current[i]? then
       diffs := diffs.push (.arr #[toJson i, (locked[i]?).getD .null, (current[i]?).getD .null])
   return [("rules", .arr current), ("ruleChanges", .arr diffs), ("lockedVersion", version r.start.number),
-    ("amendments", ← changes r.view.changes)]
+    ("amendments", ← changes r.view.changes votingClose)]
 
 end SafeVote.Format2.AmendmentReview
