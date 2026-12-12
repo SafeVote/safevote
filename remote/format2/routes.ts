@@ -84,6 +84,7 @@ const refused = new Set([
   "ballot.revision",
   "ballot.credential",
   "ballot.signature",
+  "credential.webauthn",
   "ballot.style",
   "ballot.part",
   "ballot.shape",

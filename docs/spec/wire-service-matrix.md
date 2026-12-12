@@ -26,9 +26,31 @@ For a supervised poll, the organizer's GET operations are `/manage/session`, `/m
 | Profile or attachment | Applicable operation and expected outcome | Observed evidence or boundary |
 | --- | --- | --- |
 | Amended integer sum (SVX1) | For the supported scheduled poll, the store installs one co-signed closing extension at the expected head. Separate authorization activates it. A voter can read the updated head and cast under the new schedule. A fresh reservation at the new close is refused. The operator can freeze and produce SVC1 and SVX1. | The documented case admitted at 225, refused early freeze at 225 with `still-open`, stopped fresh reservations at 250 and reproduced both final packets after restart. Both 256-row store trials also report exact retry and `limits.exceeded` for the next eligible submission. A complete HTTP transcript through final delivery is pending. Other verifier-supported definition amendments have no general-purpose installation route. [Hosted extension and restart](schedule-amendments.md#what-the-hosted-poll-does-today) · [SQLite observation](../measurements/index-history-fd039707/sqlite-extended.json) · [PostgreSQL observation](../measurements/index-history-fd039707/postgres-extended.json) |
-| Mixed hybrid/platform credentials (test relying party) | The registrar authorizes the specific platform replacement. The recording host's verified head/prefix readers accept the witnessed ES256 ballot and reject the genuine assertion for another tracker. | The captured history has one replacement and one revision-1 ballot at position 8. The head has size 9. Substitution gives `credential.webauthn`, and a damaged witness signature gives `log.signature`. The capture exercises verifier adapters. Route-level replacement, submission, head retrieval and final delivery for this credential profile are pending. [Public input and observed adapter results](14-test-vectors.md#witnessed-platform-ballot) · [Registrar controls](../../tests/test_platform_replacement.ts) |
+| Mixed hybrid/platform credentials (test relying party) | Approve the specific device change, refuse an assertion for a different tracker and accept the signed ballot at the expected head. | The [SQLite service replay](#platform-ballot-admission) checked the registrar capability and both public voter routes. The [adapter tests](14-test-vectors.md#witnessed-platform-ballot) also refuse a damaged witness signature with `log.signature`. Organizer approval through the management route and delivery of a newly signed final count remain open. |
 | Integer open (SVU1) | Building the final record needs signed shuffle stages, guardian openings, opened ballots and open counts. The reusable service exposes a sum finalizer and has no operation to perform these SVU1 stages or serve a completed open count. | The offline checker accepts the retained valid SVU1 and refuses displaced inputs. The service has no SVU1 finalization verdict to compare. [Count operator](../../remote/format2/operator.ts) · [Open count vectors](14-test-vectors.md#ordinary-and-open-counts) |
 | P-384 contest preview | A correctly repinned P-384 definition presented for end-to-end verification gives `class.unsupported`. No P-384 poll is provisioned for head, cast, replacement or finish. | The applicable check is at definition verification. Contest-proof measurements exercise individual parts. [Definition gate](../../SafeVote/Format2/Definition.lean) · [Definition suite controls](../../tests/DefinitionSuites.lean) |
 | Independently pinned policy preset | Verifying the adoption or final count consumes the separate preset evidence. The hosted poll has no provision or tally endpoint for a bound preset. | The signed standalone examples verify their adopted terms. The ordinary hosted flow requires a definition without the preset. [Preset procedure and scope](04-definition-policy.md#check-a-signed-election-against-a-preset) |
 | Second-device inclusion | The separate loopback `POST /api/check-inclusion` takes a 36-byte tracker/revision query. An available entry returns its signed packet. Missing entry, wrong revision, exhausted allowance or expired window gives the same empty 404. The offline client checks the returned signatures under the original pins. | The service test expects two successful downloads across restart and refusal of the third. A retained HTTP result for each supported signed method list is pending. [Method lists and service test](14-test-vectors.md#timed-inclusion) · [Service implementation](../../remote/format2/device-server.ts) · [Checker](../../tests/test_device_service.ts) |
 | Results, participation, events, CVR and print | These are local file operations. The first three consume an SVT1. CVR and print consume an eligible SVU1. The service's finish response carries the tally. | The five reference file digests are available for offline comparison. No HTTP export dispatcher appears in the service route table. [Export file profiles](file-exports.md) · [Service routes](../../remote/format2/routes.ts) |
+
+## Platform ballot admission
+
+After `make build`, run `node tests/test_platform_service.ts`. The
+[replay](../../tests/test_platform_service.ts) starts SQLite with the
+seven entries from the [retained test election](wire-client-matrix.md#mixed-credential-final-replay).
+It checks the approved enrollment statement before sending the signed change
+to the registrar. The witness callback returns a retained signature only
+when the requested checkpoint matches its original bytes.
+
+| Operation | Observed result |
+| --- | --- |
+| Read `/api/head` before and after the registrar applies the device change | The history grew from seven entries to eight. Both signed roots matched the pinned values. |
+| Submit a valid assertion for a different tracker to `/api/cast` | HTTP 422 `cast-rejected`. The recorder requested no witness signature and returned the same eight entries on the next read. |
+| Submit the correct ballot at the same head | HTTP 200. The response and the next head matched the archived nine-entry history byte for byte. |
+| Repeat the exact signed submission with the original head | HTTP 200 with the same history. The witness received no additional request. |
+
+The registrar used the signed `keep-earlier` device change. The
+[organizer workflow](../../remote/organizer/lifecycle.ts) approves
+`void-earlier` replacements. This replay exercises the registrar directly.
+The [final receipt checks](wire-client-matrix.md#mixed-credential-final-replay)
+use the archived signed count.
