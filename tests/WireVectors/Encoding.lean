@@ -2,6 +2,7 @@ import WireVectors.Check
 import SafeVote.Format2.RollAmendment
 import SafeVote.Format2.Suite
 import SafeVote.Format2.ContestProof
+import SafeVote.Profile.P384
 
 namespace WireVectors.Encoding
 open SafeVote SafeVote.Format2 SafeVote.Profile SafeVote.Cbor
@@ -84,9 +85,25 @@ private def suiteCases : IO Unit := do
   let _ ← accept "scalar.below-order" (proof (q - 1))
   refuse "scalar.at-order" "suite.element" (proof q)
 
+/-- §1.4 gives Gx and the odd Gy. G and -G have the same 48-byte x;
+    their SEC 1 tags select opposite roots. SafeVote gives infinity its
+    own 49-byte all-zero encoding. Check each direction against these bytes. -/
+private def curveEncodings : IO Unit := do
+  let some x := Hash.Sha256.Hex.decode?
+      "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7"
+    | throw (IO.userError "invalid test Gx")
+  let suite := P384.suite
+  for (name, expected, raw) in [
+      ("element.curve-even-y", suite.gInv, (ByteArray.empty.push 2) ++ x),
+      ("element.curve-odd-y", suite.g, (ByteArray.empty.push 3) ++ x),
+      ("element.curve-identity", suite.one, bytes 49)] do
+    let _ ← accept name <| require
+      (P384.decode raw == some expected && suite.encode expected == raw) "curve encoding mismatch"
+
 def run : IO Unit := do
   primitiveCases
   rowCases
   suiteCases
+  curveEncodings
 
 end WireVectors.Encoding

@@ -90,7 +90,7 @@ The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each 
 | `tally.range` | [ordinary `column-overflow`](../../tests/fixtures/wire-tallies.json), [ordinary `contest-overvote`](../../tests/fixtures/wire-tallies.json) |
 | `tally.unit` | [open `district-reversed-units`](../../tests/fixtures/wire-open-counts/district-reversed-units.svu), [open `district-omitted-unit`](../../tests/fixtures/wire-open-counts/district-omitted-unit.svu) |
 | `tally.input` | [open `omitted-write-in`](../../tests/fixtures/wire-open-counts/omitted-write-in.svu) |
-| `tally.mixers` | [`verify-open-tally` / `open-fault-short-mix`](../../tests/fixtures/wire-replays.json) |
+| `tally.mixers` | [`verify-open-tally` / `open-fault-short-mix`](../../tests/fixtures/wire-replays.json), [`verify-open-tally` / `open-fault-repeat-mixer`](../../tests/fixtures/wire-replays.json) |
 | `proof.shuffle` | [open `substituted-ballot`](../../tests/fixtures/wire-open-counts/substituted-ballot.svu), [open `displaced-write-in`](../../tests/fixtures/wire-open-counts/displaced-write-in.svu) |
 | `tally.opened` | [`verify-open-tally` / `open-fault-incorrect-marks`](../../tests/fixtures/wire-replays.json) |
 | `tally.audit-id` | [`verify-open-tally` / `open-fault-other-audit-id`](../../tests/fixtures/wire-replays.json) |
@@ -117,12 +117,12 @@ Each row counts [replay cases](14-test-vectors.md#replay-one-verification-comman
 | `verify-definition` | 2 | 14 |
 | `verify-extension` | 1 | 1 |
 | `verify-intake-reply` | 1 | 2 |
-| `verify-open-tally` | 1 | 3 |
+| `verify-open-tally` | 2 | 4 |
 | `verify-opening` | 5 | 2 |
 | `verify-preset-definition` | 1 | 1 |
 | `verify-results-export` | 1 | 2 |
 | `verify-tally` | 2 | 16 |
-| Total | 39 | 102 |
+| Total | 40 | 103 |
 
 ## Input inventories
 
@@ -134,4 +134,4 @@ The inventory starts from revision `83b482e3`. Regenerate it with `python3 -IB s
 | [district](../../tests/fixtures/wire-districts.json) | 5 records | `5eeda2fde703701634660867ff52aff38794fdf27fd3eab66522b056c4cf32a7` |
 | [open](../../tests/fixtures/wire-open-counts/manifest.json) | 18 records | `784f1a2fc8661b3ade0ff14b420b28bbbeed3818ab83d41981019e4f244ec8bb` |
 | [held](../../tests/fixtures/held-close.json) | 16 pairs, 27 checks | `5211848fd1eda970f1801b6d0752ca577bc7afd69b252784c282f97e8b9d7f9f` |
-| [replays](../../tests/fixtures/wire-replays.json) | 141 verifier inputs | `de2e80627d6002a3994c87a7ecb5b6814d81ba24258bb8ac060ba71d632a01a3` |
+| [replays](../../tests/fixtures/wire-replays.json) | 143 verifier inputs | `b0600189a63371111b712212876c681f16b3f3dca8fe8a27af0e5a651c30c14f` |

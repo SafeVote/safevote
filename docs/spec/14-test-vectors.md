@@ -36,8 +36,24 @@ After changing the cases, build `lake build test-wire-vectors`, run
 
 All 90 registered codes have a component example. A single code can cover
 several scenarios. For example, the time check uses a locked schedule before
-opening. Chapter 11 also calls for submission before the lock. The tally
-suite checks a short mixer chain. Chapter 10 also calls for a repeated mixer.
+opening. Chapter 11 also calls for submission before the lock. The [open tally cases](#two-shuffle-stages)
+now cover a short mixer chain and a guardian who signs both stages.
+
+### Suite encodings
+
+For chapter 1, `make wire-vectors` checks the two registered suites,
+a changed descriptor, an unknown suite ID and the scalar and subgroup
+boundaries. The [curve vectors](../../tests/WireVectors/Encoding.lean)
+encode and decode the generator, its opposite and the identity. The first
+two use the same x-coordinate with opposite parity tags. The identity
+occupies 49 zero bytes. The [curve contest cases](../../tests/CurveParts.lean)
+exercise the four invalid point encodings and a scalar equal to the order.
+
+The [suite descriptors](../../tests/Format2Suite.lean),
+[hash-to-scalar answers](../../tests/Format2Nonce.lean) and
+[integer hash-to-group answers](../../tests/Readiness.lean) run in
+`make test`. The P-384 hash-to-group answer depends on the domain tag
+in [CURVE-05](../open-work.md#curve-05).
 
 The signed fixtures replay the same bytes each time. Some are captures from
 fresh keys. The [export generator](../../tests/generate-wire-export.ts)
@@ -184,6 +200,22 @@ node tests/test_wire_open_counts.ts
 node tests/test_wire_tallies.ts --emit missing-count > missing-count.svt1
 node tests/test_wire_open_counts.ts --emit substituted-ballot > substituted-ballot.svu
 ```
+
+### Two shuffle stages
+
+The [retained pair](../../tests/fixtures/open-repeat-mixer.br) holds the
+ballots and ciphertexts fixed. In `open-fault-distinct-mixers` two
+guardians each sign one stage. Two ballots count, with one vote for each
+city option. In `open-fault-repeat-mixer` the first guardian also proves
+and signs stage two. The [generator](../../tests/mix-row-vectors.ts)
+binds its proof to that guardian and stage. The guardian openings, count
+fingerprints and final checkpoint follow the changed chain.
+`verify-open-tally` returns `tally.mixers`. The separate short-chain
+case returns the same code.
+
+Use the [command replay](#replay-one-verification-command) for either case.
+To sample a fresh signed pair, run
+`node tests/generate-views.ts --open-unit-repeat-mixer > build/repeat-mixer.br`.
 
 ### Intake observations
 

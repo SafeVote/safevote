@@ -1,6 +1,6 @@
 # Refusal codes exercised by Lean
 
-Lean accepted 65 controls and refused 113 cases across 11 suites. The refusals exercise 90 of 90 codes in [§12.1](12-verification.md#121-refusal-code-registry).
+Lean accepted 68 controls and refused 113 cases across 11 suites. The refusals exercise 90 of 90 codes in [§12.1](12-verification.md#121-refusal-code-registry).
 
 Run `make wire-vectors` to replay the cases. Each link opens the test that checks the exact verdict. The [chapter 14 plan](14-test-vectors.md#conformance-plan) also requires complete records and site checks.
 
@@ -105,7 +105,7 @@ Match a case to its controls by suite and the name before the dot.
 | --- | --- |
 | [Ballot](../../tests/WireVectors/Ballot.lean) | `hybrid-ballot.good`, `contest-proof.good`, `contest-proof.alternate`, `approval.good`, `platform-ballot.good` |
 | [Definition](../../tests/WireVectors/Definition.lean) | `definition.good`, `history.good`, `effects.good`, `amendment.good` |
-| [Encoding](../../tests/WireVectors/Encoding.lean) | `cbor.uint`, `cbor.uint-argument`, `cbor.array`, `cbor.two-levels`, `cbor.bytes`, `cbor.utf8`, `plain.printable`, `token.full-width`, `entry.at-limit`, `entry.six-fields`, `amendment.at-limit`, `critical.known-type`, `suite.integer`, `suite.curve`, `element.subgroup`, `scalar.below-order` |
+| [Encoding](../../tests/WireVectors/Encoding.lean) | `cbor.uint`, `cbor.uint-argument`, `cbor.array`, `cbor.two-levels`, `cbor.bytes`, `cbor.utf8`, `plain.printable`, `token.full-width`, `entry.at-limit`, `entry.six-fields`, `amendment.at-limit`, `critical.known-type`, `suite.integer`, `suite.curve`, `element.subgroup`, `scalar.below-order`, `element.curve-even-y`, `element.curve-odd-y`, `element.curve-identity` |
 | [Guardian](../../tests/WireVectors/Guardian.lean) | `ceremony.good`, `readiness.good`, `zero-report.good` |
 | [Intake](../../tests/WireVectors/Intake.lean) | `intake.at-opening`, `intake.last-open-second`, `intake.in-range-after-rollback` |
 | [Lifecycle](../../tests/WireVectors/Lifecycle.lean) | `ballot-admission.good`, `close-order.good`, `voting-close.good`, `decision-row.good`, `close-fingerprint.good`, `held-close.good` |

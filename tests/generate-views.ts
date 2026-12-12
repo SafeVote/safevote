@@ -353,7 +353,9 @@ const substitutedUnit = options.length === 1 && options[0] === "--open-unit-subs
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
 const openExport = options.length === 1 && options[0] === "--open-export";
 const openReportFaults = options.length === 1 && options[0] === "--open-unit-report-faults";
+const openMixerFault = options.length === 1 && options[0] === "--open-unit-repeat-mixer";
 const openUnit =
+  openMixerFault ||
   openReportFaults ||
   writeInCase !== undefined ||
   openExport ||
@@ -3951,36 +3953,20 @@ if (extra) {
           const cross = countReport(openedTotals, names, [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
           const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
-          if (openReportFaults) {
+          if (openReportFaults || openMixerFault) {
             const { openTallyPacket } = await import("./open-export-fixture.ts");
             const { brotliCompressSync, constants } = await import("node:zlib");
-            const firstPlaintext = item(reports, 0);
-            const other = item(reports, 1);
-            const signedReports = [
-              b0,
-              ballotsReport(0n, [firstPlaintext.with(0, item(other, 0))]),
-              ballotsReport(0n, [firstPlaintext.with(1, [[0n, 1n]])]),
-            ];
-            const packets = signedReports.map((firstReport) => {
-              const revisedStream = [
-                ...stages,
-                ...openings,
-                ...pairBytes(firstReport),
-                ...pairBytes(b1),
-              ];
-              const revisedPrints = fingerprints([
-                ...closedStream,
-                ...pairBytes(sum),
-                ...revisedStream,
-              ]);
+            const packet = (mix: Uint8Array[], open: Uint8Array[], firstReport: Signed) => {
+              const records = [...mix, ...open, ...pairBytes(firstReport), ...pairBytes(b1)];
+              const revisedPrints = fingerprints([...closedStream, ...pairBytes(sum), ...records]);
               const count = countReport(openedTotals, [], [], revisedPrints);
               const entries = [
                 ...closedEntries,
                 sum.entry,
-                mix0,
-                mix1,
-                open1,
-                open2,
+                item(mix, 0),
+                item(mix, 4),
+                item(open, 0),
+                item(open, 4),
                 firstReport.entry,
                 b1.entry,
                 count.entry,
@@ -3988,13 +3974,32 @@ if (extra) {
               return openTallyPacket(
                 closedPacket,
                 note(entries),
-                stages,
-                openings,
+                mix,
+                open,
                 [firstReport, b1],
                 sum,
                 count,
               );
-            });
+            };
+            const packets = [packet(stages, openings, b0)];
+            if (openMixerFault) {
+              const repeated = await chain.repeatMixer();
+              const reopened = openRowVectors(hk, signers, polynomial, {
+                canvassRoot,
+                finalStageId: repeated.finalId,
+                unit,
+                finalRows: chain.finalRows,
+              });
+              packets.push(packet(repeated.stages, reopened, b0));
+            } else {
+              const firstPlaintext = item(reports, 0),
+                other = item(reports, 1);
+              for (const faulty of [
+                firstPlaintext.with(0, item(other, 0)),
+                firstPlaintext.with(1, [[0n, 1n]]),
+              ])
+                packets.push(packet(stages, openings, ballotsReport(0n, [faulty])));
+            }
             // Shared signed histories compress together. The capture contains only public wire data.
             const capture = encode({ size: 4 << 20, depth: 1 }, [pin, hk, ...packets]);
             assert(capture.ok);

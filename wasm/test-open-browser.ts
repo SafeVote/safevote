@@ -44,7 +44,7 @@ function readExamples(): Example[] {
   const faults = itemsOf(replay["cases"])
     .map(fieldsOf)
     .filter((c) => itemsOf(c["args"])[0] === "verify-open-tally");
-  assert.equal(faults.length, 4);
+  assert.equal(faults.length, 6);
   const packets = openFaultCases();
   for (const c of faults) {
     const name = textOf(c["id"]);

@@ -1,5 +1,6 @@
 // Capture a fresh public signed election with:
 // node tests/generate-views.ts --open-unit-report-faults > tests/fixtures/open-report-faults.br
+// node tests/generate-views.ts --open-unit-repeat-mixer > tests/fixtures/open-repeat-mixer.br
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
@@ -22,14 +23,14 @@ function shortenedChain(good: Buffer): Buffer {
   return packet;
 }
 
-export function openFaultCases(): WireCase[] {
+function readCapture(name: string, count: number): { args: string[]; packets: Buffer[] } {
   const limit = 4 << 20;
-  const capture = brotliDecompressSync(readFileSync("tests/fixtures/open-report-faults.br"), {
+  const capture = brotliDecompressSync(readFileSync("tests/fixtures/" + name), {
     maxOutputLength: limit,
   });
   const fields = decode({ size: limit, depth: 1 }, capture);
   assert(fields.ok && typeof fields.value === "object" && !(fields.value instanceof Uint8Array));
-  assert.equal(fields.value.length, 5);
+  assert.equal(fields.value.length, 2 + count);
   const parts = fields.value.map((field) => {
     assert(field instanceof Uint8Array);
     return Buffer.from(field);
@@ -42,11 +43,24 @@ export function openFaultCases(): WireCase[] {
     item(parts, 0).toString("hex"),
     item(parts, 1).toString("hex"),
   ];
-  const good = item(parts, 2);
+  return { args, packets: parts.slice(2) };
+}
+
+export function openFaultCases(): WireCase[] {
+  const { args, packets } = readCapture("open-report-faults.br", 3);
+  const good = item(packets, 0);
+  const mixers = readCapture("open-repeat-mixer.br", 2);
   return [
     { id: "open-fault-signed", args, input: good },
     { id: "open-fault-short-mix", args, input: shortenedChain(good), refusal: "tally.mixers" },
-    { id: "open-fault-other-audit-id", args, input: item(parts, 3), refusal: "tally.audit-id" },
-    { id: "open-fault-incorrect-marks", args, input: item(parts, 4), refusal: "tally.opened" },
+    { id: "open-fault-other-audit-id", args, input: item(packets, 1), refusal: "tally.audit-id" },
+    { id: "open-fault-incorrect-marks", args, input: item(packets, 2), refusal: "tally.opened" },
+    { id: "open-fault-distinct-mixers", args: mixers.args, input: item(mixers.packets, 0) },
+    {
+      id: "open-fault-repeat-mixer",
+      args: mixers.args,
+      input: item(mixers.packets, 1),
+      refusal: "tally.mixers",
+    },
   ];
 }

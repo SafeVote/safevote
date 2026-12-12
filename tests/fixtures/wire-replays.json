@@ -1561,6 +1561,31 @@
       "refusal": "tally.opened"
     },
     {
+      "id": "open-fault-distinct-mixers",
+      "args": [
+        "verify-open-tally",
+        "test",
+        "b89333f996b1831d3707d2177184ff33276d5ca5df4dddfad0fb113e5de6529b",
+        "ce04712d2625e357840f3bc7aa391bb4a24cfb035422ce4492e2f2e9f1a36b25"
+      ],
+      "bytes": 318154,
+      "sha256": "692d8df3dde27f1219de421c2ec6f1101ae99690056c1193b8f50d29b4ad81c5",
+      "replySha256": "74d86e71fb082413b1ddf122b765bb12b780be930d6d1fdcd72ddad90fbe0091"
+    },
+    {
+      "id": "open-fault-repeat-mixer",
+      "args": [
+        "verify-open-tally",
+        "test",
+        "b89333f996b1831d3707d2177184ff33276d5ca5df4dddfad0fb113e5de6529b",
+        "ce04712d2625e357840f3bc7aa391bb4a24cfb035422ce4492e2f2e9f1a36b25"
+      ],
+      "bytes": 318154,
+      "sha256": "a6f895648c1509dfb8e4ff9f998c1e505ea1024b994de8200bf50712890ac96a",
+      "replySha256": "2dcde67f285d97a0f9e3eafcd3e9e1affaa2d5a4e1291d3893fcfa24a6af2ba4",
+      "refusal": "tally.mixers"
+    },
+    {
       "id": "history-own-readiness-factor",
       "args": [
         "verify-opening",

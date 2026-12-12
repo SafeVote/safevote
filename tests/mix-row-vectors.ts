@@ -131,14 +131,19 @@ export async function signedShuffleChain(
   finalRows: Row<bigint>[];
   finalId: Uint8Array;
   substituteProof(): Uint8Array[];
+  repeatMixer(): Promise<{ stages: Uint8Array[]; finalId: Uint8Array }>;
 }> {
   const { encodeRows, shuffleInputs, shuffleVector } =
     await import("./shuffle-transcript-vector.ts");
   const key = pow(G, polynomial(0n)),
     unit = selected?.unit ?? Buffer.alloc(32, 3);
   const original = selected?.rows ?? shuffleInputs(key);
-  async function prove(index: number, input: Uint8Array, rows: readonly Row<bigint>[]) {
-    const mixer = index + 1;
+  async function prove(
+    index: number,
+    mixer: number,
+    input: Uint8Array,
+    rows: readonly Row<bigint>[],
+  ) {
     const { outputs, proofBytes } = await shuffleVector(
       { code, canvassRoot, unit, stage: BigInt(index), mixer: BigInt(mixer), input },
       key,
@@ -150,11 +155,11 @@ export async function signedShuffleChain(
       .filter((chunk) => chunk.length > 0)
       .map(bytes);
     const stage = { code, unit, index, mixer, input, chunks, proof: proofBytes };
-    const signed = signedStage(stage, item(signers, index));
+    const signed = signedStage(stage, item(signers, mixer - 1));
     return { outputs, stage, signed };
   }
-  const first = await prove(0, firstInput(code, unit, selected?.trackers), original);
-  const last = await prove(1, first.signed.id, first.outputs);
+  const first = await prove(0, 1, firstInput(code, unit, selected?.trackers), original);
+  const last = await prove(1, 2, first.signed.id, first.outputs);
   return {
     original: bytes(encodeRows(original)),
     stages: [...first.signed.attachment, ...last.signed.attachment],
@@ -162,6 +167,15 @@ export async function signedShuffleChain(
     finalId: last.signed.id,
     substituteProof: () =>
       signedStage({ ...last.stage, proof: first.stage.proof }, item(signers, 1)).attachment,
+    async repeatMixer() {
+      // Preserve the permutation and ciphertexts while binding the proof to mixer one.
+      const other = await prove(1, 1, first.signed.id, first.outputs);
+      assert.deepEqual(other.outputs, last.outputs);
+      return {
+        stages: [...first.signed.attachment, ...other.signed.attachment],
+        finalId: other.signed.id,
+      };
+    },
   };
 }
 

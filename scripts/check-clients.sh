@@ -98,8 +98,8 @@ if suite in ("all", "wire-open-tallies"):
         raise SystemExit("expected 18 distinct SVU1 cases")
     replay = json.loads((fixtures / "wire-replays.json").read_bytes())
     faults = [c for c in replay["cases"] if c["args"][:2] == manifest["command"]]
-    if len(faults) != 4 or len({c["id"] for c in faults}) != 4:
-        raise SystemExit("expected four distinct signed open-fault cases")
+    if len(faults) != 6 or len({c["id"] for c in faults}) != 6:
+        raise SystemExit("expected six distinct signed open-fault cases")
     cache = observer.parent / "open-faults"
     if not cache.exists():
         cache.mkdir()
@@ -142,7 +142,7 @@ if suite in ("all", "wire-open-tallies"):
         exchange = next(c for c in cases if c["name"] == "exchange")
         for c in faults:
             data = pinned_packet(cache / c["id"], c)
-            # Both positive elections count the same selections and write-ins.
+            # The positive elections count the same selections and write-ins.
             expected = c if "refusal" in c else {"report": exchange["report"]}
             check_open(c["id"], data, *c["args"][2:], expected, c["replySha256"])
 
