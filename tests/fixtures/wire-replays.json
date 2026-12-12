@@ -1813,6 +1813,31 @@
       "refusal": "proof.limit"
     },
     {
+      "id": "contest-proof-approval-no-limit",
+      "args": [
+        "check-submission",
+        "test",
+        "d40d43f2d9e387a237a4bd91b4b73312c648fce54d10c7b0614b7eeae3521f5e",
+        "d8b49b301178116e0dc993a9fee54197307a41fa336a2cfcd72e26aa7a70cc40"
+      ],
+      "bytes": 150233,
+      "sha256": "93f3ec658e498a13579d2abc7b5cae6487fb51a2430c713b9a778586e6b6bc6c",
+      "replySha256": "4e5e84e1a89e257b253cfc6dfd9a4e44ae17137c830d833bb82d39d24b58c251"
+    },
+    {
+      "id": "contest-proof-approval-extra-limit",
+      "args": [
+        "check-submission",
+        "test",
+        "d40d43f2d9e387a237a4bd91b4b73312c648fce54d10c7b0614b7eeae3521f5e",
+        "d8b49b301178116e0dc993a9fee54197307a41fa336a2cfcd72e26aa7a70cc40"
+      ],
+      "bytes": 150372,
+      "sha256": "f6bc7d834d2332703a1f6676aa4420707a1142ddf5abef8c2bd92925082c0788",
+      "replySha256": "13fd42450d6f81d147fb47ff3d38f992a8cea11dbf073712e43a559d05470c7e",
+      "refusal": "ballot.shape"
+    },
+    {
       "id": "parameters-signed-preset-good",
       "args": [
         "verify-preset-definition",

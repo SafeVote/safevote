@@ -2,7 +2,9 @@
 // node tests/wire-proofs.ts --generate NEW_FILE
 // Each run creates a fresh test roll. The retained file contains only the two
 // public pins, one witnessed opening and seven signed SVB1 submissions.
+// --generate-approval NEW_FILE captures a separate matched pair under a signed approval rule.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
@@ -13,6 +15,7 @@ import { provisionTestElection } from "../remote/format2/setup.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
 import { holderDraft } from "../scripts/dev/holder-draft.ts";
 import { readOriginalAssignmentInput } from "../ui/format2-voter/assignment.ts";
+import { parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { G, P, pow } from "./reference/group.ts";
@@ -51,25 +54,43 @@ function framedValues(raw: Buffer, offset: number) {
   return { next, count, end };
 }
 
-function readCases(bytes: Buffer): WireCase[] {
+const approvalCases = [["approval-no-limit"], ["approval-extra-limit", "ballot.shape"]] as const;
+
+function readCases(bytes: Buffer, approval = false): WireCase[] {
+  const variants: readonly (readonly [string, string?])[] = approval ? approvalCases : cases;
   const pins = [bytes.toString("hex", 0, 32), bytes.toString("hex", 32, 64)];
   const fields = framedValues(bytes, 64);
   const opening = frame(fields.next());
-  const values = cases.map(([id, refusal]) => {
+  const packets = variants.map(() => fields.next());
+  fields.end();
+  if (approval) {
+    const control = split(item(packets, 0));
+    const changed = split(item(packets, 1));
+    assert.deepEqual(control.credential, changed.credential);
+    assert.deepEqual(control.header.slice(0, 5), changed.header.slice(0, 5));
+    assert.deepEqual(item(control.part, 3), []);
+    const proof = array(item(changed.part, 3));
+    assert.equal(proof.length, 1);
+    assert.equal(array(item(proof, 0)).length, 2);
+    assert.deepEqual(changed.part.with(3, []), control.part);
+    for (const { header, part } of [control, changed]) {
+      assert.deepEqual(pack(item(header, 5)), pack([[item(part, 0), digest(pack(part))]]));
+    }
+  }
+  return variants.map(([id, refusal], index) => {
     const entry: WireCase = {
       id: "contest-proof-" + id,
       args: ["check-submission", "test", ...pins],
-      input: Buffer.concat([opening, fields.next()]),
+      input: Buffer.concat([opening, item(packets, index)]),
     };
     if (refusal) entry.refusal = refusal;
     return entry;
   });
-  fields.end();
-  return values;
 }
 
 export function proofCases(): WireCase[] {
-  return readCases(readFileSync(source));
+  const approval = readFileSync("tests/fixtures/wire-approval-proofs.bin");
+  return [...readCases(readFileSync(source)), ...readCases(approval, true)];
 }
 
 const limits = { depth: 16, size: 1 << 20 };
@@ -104,6 +125,39 @@ function asNumber(element: Value) {
   return BigInt("0x" + Buffer.from(element).toString("hex"));
 }
 const digest = (bytes: Uint8Array) => hash("sha256", bytes, "buffer");
+
+// Reuse a genuine limit proof for the same ciphertexts from the stricter L=1
+// contest. Both submissions bind their own part digest to a newly signed header.
+export function approvalSubmissions(
+  good: Buffer,
+  limited: Buffer,
+  credential: Uint8Array,
+  sign: (part: Buffer) => { entry: Uint8Array; body: Uint8Array },
+): Buffer[] {
+  return [good, limited].map((body) => {
+    const signed = sign(body);
+    return Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(signed.entry),
+      frame(signed.body),
+      frame(credential),
+      word(1, 4),
+      frame(body),
+    ]);
+  });
+}
+
+function generateApproval() {
+  const [pin, election, history, good, extra] = parseDefinitionLines(
+    execFileSync(
+      process.execPath,
+      ["tests/generate-views.ts", "--rule-combination", "8", "--approval-proof-pair"],
+      { encoding: "utf8", maxBuffer: 4 << 20 },
+    ),
+  );
+  assert(pin?.length === 32 && election?.length === 32 && history && good && extra);
+  return Buffer.concat([pin, election, frame(history), frame(good), frame(extra)]);
+}
 
 async function generate() {
   const authorities = createTestAuthorities();
@@ -192,9 +246,13 @@ async function generate() {
 }
 if (import.meta.main) {
   const [, , mode, path, ...rest] = process.argv;
-  assert(mode === "--generate" && path && !rest.length, "Use --generate NEW_FILE");
-  const bytes = await generate();
-  for (const { id, input, args, refusal } of readCases(bytes)) {
+  assert(
+    path && !rest.length && (mode === "--generate" || mode === "--generate-approval"),
+    "Use --generate NEW_FILE or --generate-approval NEW_FILE",
+  );
+  const approval = mode === "--generate-approval";
+  const bytes = approval ? generateApproval() : await generate();
+  for (const { id, input, args, refusal } of readCases(bytes, approval)) {
     const result = runPublicVerifier(".lake/build/bin/safevote", args, input);
     if (result.error) throw result.error;
     assert.equal(result.status, refusal ? 1 : 0, id);

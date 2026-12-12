@@ -157,7 +157,7 @@ files needs only the native verifier and the test dependencies.
 | --- | --- |
 | [Preset, ceremony and enrollment](../../tests/wire-parameters.ts) | The preset pin is independent of the definition pin. The ceremony checks the joint key. The four-slot enrollment command detects a reused key component before it prepares any signing request. |
 | [Readiness, zero report and amendment](../../tests/wire-history.ts) | Each signed branch has its own witnessed checkpoint. The changed cases use another guardian’s readiness factor, include a ballot in a zero report or request an unauthorized effect on an earlier ballot. |
-| [Ballot submissions](../../tests/wire-proofs.ts) | Two signed controls pass. Five new signatures bind the changed style, column count, proof shape, individual selection or aggregate limit. The shape case omits a proof. The approval case with an extra proof still needs its own example. |
+| [Ballot submissions](../../tests/wire-proofs.ts) | Two vote-for-one controls pass. Five new signatures bind the changed style, column count, proof shape, individual selection or aggregate limit. The shape case omits a required limit proof. The [approval pair](../../tests/fixtures/wire-approval-proofs.bin) exercises the reverse rule. The ballot without a limit proof passes. Adding a limit proof for the same ciphertexts and signing the changed part gives `ballot.shape`. |
 | [Open counts](../../tests/wire-open-faults.ts) | One case changes how many stages belong to the mix. Two more carry signed reports with another row’s audit ID or incorrect marks, each with a matching fingerprint and checkpoint. |
 
 ### Remaining component checks
@@ -305,7 +305,24 @@ Run [the timed intake test](../../tests/test_wire_intake.ts) with `node tests/te
 | 100 | HTTP 200 with a witnessed history | Eight entries, verified by Lean |
 | 201 with intake frozen | HTTP 409 `recording-frozen` | Original seven entries |
 
-The HTTP refusals are unsigned and leave the signer idle. A pre-opening submission to a locked store differs from a submission before the lock. This service requires a verified lock to start. It also gives the same public window error on both sides. Chapter 11 still needs distinct observations of `intake.not-open` before the lock and `intake.closed` after the voting close. To capture another synthetic trial without replacing these fixtures, supply `--capture` followed by a new directory name.
+The HTTP refusals are unsigned and leave the signer idle. This service
+requires a verified lock to start and gives the same window error on
+both sides. To capture another synthetic trial without replacing these
+fixtures, supply `--capture` followed by a new directory name.
+
+Two [chapter 11](11-cast-as-intended.md#115-dispute-evidence) observations
+remain. Retain the submission, arrival time, signed reply and witnessed
+history before and after each refusal. The refused row stays out of the log.
+
+| Submission | Expected evidence |
+| --- | --- |
+| After the ceremony and before the lock | `intake.not-open` for the submitted row ID. In a rehearsal that later locks, check that the lock authenticates the same election code and intake key. |
+| After the signed close of voting | `intake.closed` for a fresh submission. Include the voting close in the witnessed history. |
+
+The [signed reply fixtures](../../tests/test_intake_replies.ts) already
+exercise both strings. The [reply verifier](../../SafeVote/Format2/IntakeReply.lean)
+checks the signer, election and subject. The observed submission and
+history establish whether the refusal was justified.
 
 ### Complete district records
 

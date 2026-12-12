@@ -77,7 +77,7 @@ The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each 
 | `ballot.style` | [`check-submission` / `contest-proof-other-style`](../../tests/fixtures/wire-replays.json) |
 | `ballot.part` | [`verify-admissions` / `admission-substituted-part`](../../tests/fixtures/wire-replays.json) |
 | `ballot.column-count` | [`check-submission` / `contest-proof-missing-column`](../../tests/fixtures/wire-replays.json) |
-| `ballot.shape` | [`check-submission` / `contest-proof-missing-required-limit`](../../tests/fixtures/wire-replays.json) |
+| `ballot.shape` | [`check-submission` / `contest-proof-missing-required-limit`](../../tests/fixtures/wire-replays.json), [`check-submission` / `contest-proof-approval-extra-limit`](../../tests/fixtures/wire-replays.json) |
 | `proof.selection` | [`check-submission` / `contest-proof-encrypted-two`](../../tests/fixtures/wire-replays.json) |
 | `proof.limit` | [`check-submission` / `contest-proof-two-selections`](../../tests/fixtures/wire-replays.json) |
 | `ballot.revision` | [`verify-admissions` / `admission-skipped-revision`](../../tests/fixtures/wire-replays.json), [`check-submission` / `ballot-skipped-revision`](../../tests/fixtures/wire-replays.json) |
@@ -107,7 +107,7 @@ Each row counts [replay cases](14-test-vectors.md#replay-one-verification-comman
 
 | Command | Accepted | Refused |
 | --- | ---: | ---: |
-| `check-submission` | 3 | 10 |
+| `check-submission` | 4 | 11 |
 | `prepare-enrollment` | 1 | 1 |
 | `verify-admissions` | 4 | 13 |
 | `verify-amended-ballot` | 3 | 5 |
@@ -122,7 +122,7 @@ Each row counts [replay cases](14-test-vectors.md#replay-one-verification-comman
 | `verify-preset-definition` | 1 | 1 |
 | `verify-results-export` | 1 | 2 |
 | `verify-tally` | 4 | 19 |
-| Total | 42 | 106 |
+| Total | 43 | 107 |
 
 ## Input inventories
 
@@ -134,4 +134,4 @@ The inventory starts from revision `83b482e3`. Regenerate it with `python3 -IB s
 | [district](../../tests/fixtures/wire-districts.json) | 5 records | `5eeda2fde703701634660867ff52aff38794fdf27fd3eab66522b056c4cf32a7` |
 | [open](../../tests/fixtures/wire-open-counts/manifest.json) | 19 records | `28ed473b44e36c45abc9337f397e5f667401cfe0e1e0b715253001b1843f417a` |
 | [held](../../tests/fixtures/held-close.json) | 16 pairs, 27 checks | `5211848fd1eda970f1801b6d0752ca577bc7afd69b252784c282f97e8b9d7f9f` |
-| [replays](../../tests/fixtures/wire-replays.json) | 148 verifier inputs | `17d4dbfeb38e8cac96922c311ae0062684cba9d9692b5dd7ebc08a413269c548` |
+| [replays](../../tests/fixtures/wire-replays.json) | 150 verifier inputs | `8b513420feeed01f86eaf1eda496a3bc167771ae0fc0b266d1bc3c72317f2b2f` |

@@ -24,7 +24,7 @@ Work in this order when goals compete.
 
 **Verifier coverage.** [WIRE-04](docs/open-work.md#wire-04) has [three finish conditions](docs/spec/14-test-vectors.md#when-wire-04-is-complete). The remaining work includes chapter cases, a complete county election, the [open count comparison](docs/spec/14-test-vectors.md#open-count-disagreement), [two timed submissions](docs/spec/14-test-vectors.md#intake-observations) and uncovered [profiles](docs/spec/wire-profile-scope.md).
 
-- `make wire-vectors` checks all [90 registered refusals](docs/spec/refusal-vectors.md) in Lean. The [retained inputs](docs/spec/wire-input-coverage.md) cover 85 codes. The [148 command replays](docs/spec/14-test-vectors.md#replay-one-verification-command) check 42 acceptances and 106 refusals.
+- `make wire-vectors` checks all [90 registered refusals](docs/spec/refusal-vectors.md) in Lean. The [retained inputs](docs/spec/wire-input-coverage.md) cover 85 codes. The [150 command replays](docs/spec/14-test-vectors.md#replay-one-verification-command) check 43 acceptances and 107 refusals.
 - [Five clients](docs/spec/wire-client-matrix.md) matched 18 ordinary and 30 open count cases. Chromium and WebKit matched [29 open count cases](wasm/README.md#recount-a-signed-open-election) in the worker.
 - The [Lean receipt verifier](SafeVote/Format2/OpenReceipt.lean) checks the whole signed open count, including the shuffle. [Lean proves](SafeVote/Format2/ReceiptExact.lean) the selector preserves both pins, tracker, revision and record. All five clients and both browser engines matched [nine open receipt cases](docs/spec/wire-client-matrix.md#open-receipt-replay). The [offline page](docs/spec/wire-page-matrix.md) shows which of two receipts counted and the final checkpoint.
 

@@ -225,7 +225,10 @@ if (registered)
       matrix.acceptance === "reviewed" &&
       matrix.replacement === "none",
   );
-const twoMarks = matrix && (options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
+const approvalPair = options[2] === "--approval-proof-pair";
+if (approvalPair) assert(matrix && options[1] === "8" && matrix.variation === "approval");
+const twoMarks =
+  matrix && (approvalPair || options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
 const blankColumn =
   matrix &&
   ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
@@ -583,7 +586,7 @@ if (matrix) {
     definition[9] = [style.with(4, [["city", ids.toReversed()]])];
     definition[11] = arrayAt(definition, 11).with(11, capacity.caps);
   }
-  if (options[2] === "--two-marks") contest = contest.with(5, 2n);
+  if (approvalPair || options[2] === "--two-marks") contest = contest.with(5, 2n);
   if (matrix.kind === "candidate") {
     const candidates = arrayAt(contest, 9).map((option) => arrayAt(option));
     definition[7] = candidates.map((option) => [item(option, 0), item(option, 4), [], []]);
@@ -3263,6 +3266,42 @@ if (scale) {
       });
     return { signed: ballot(x.id, revision, part, x.owner, x), part, credential: x.credential };
   });
+  if (approvalPair) {
+    const account = item(scaled, 1);
+    const good = item(parts, 1);
+    // Both provers receive this same second voter's seed, ballot hash and [0,0].
+    const limited = item(
+      sealParts([
+        "--capacity",
+        "2",
+        "1",
+        ...scaledCasts.map(({ account: a, revision }) => ballotHash(a, a.id, revision)),
+      ]),
+      1,
+    );
+    const locked = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+    const history = frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        note: Buffer.from(note(locked)),
+        prior: [],
+        entries: locked,
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        changes: [],
+      },
+      leaves: scaled.map((a) => [Buffer.from(a.leaf), Buffer.from(a.credential)]),
+      replacements: [],
+      ballots: [],
+    });
+    const { approvalSubmissions } = await import("./wire-proofs.ts");
+    const signed = approvalSubmissions(good, limited, account.credential, (part) =>
+      ballot(account.id, 1n, part, account.owner, account),
+    );
+    await emitFields([pin, hk, history, ...signed]);
+    process.exit(0);
+  }
   if (guardedScale) {
     // No checkpoint here. The supervised poll owns both signing keys.
     const opening = [...ceremony, lock].map((r) => r.entry);
