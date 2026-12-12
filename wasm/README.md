@@ -393,32 +393,29 @@ These checks cover the pinned layout and exercised paths.
 ### Worker cleanup after a synchronous trap
 
 Run `make wasm-hacl-retirement-test` with the pinned WASI SDK and Playwright
-Chromium and WebKit installed. This builds a disposable module in a temporary
-directory. The same tests run in `make wasm-hacl`. No probe or additional
-export enters the ballot worker.
+Chromium and WebKit installed. The same tests run in `make wasm-hacl`.
+Both modules are disposable. The ballot worker ships without the probes.
 
-The [test adapter](test-hacl-retirement.ts) connects the real HACL* arithmetic
-and its Wasm memory to [the worker’s job and cleanup code](draft-thread.ts).
-Each case starts in a fresh worker. The test confirms that the kernel wrote to
-scratch space. On the fault path, the [probe](test-hacl-alloc.c) traps just
-after the operation returns and before its usual stack wipe. The test inspects
-all current linear memory when the worker finishes handling the operation.
+The [test adapter](test-hacl-retirement.ts) connects HACL* arithmetic and its
+Wasm memory to [the worker’s cleanup code](draft-thread.ts). A fresh worker
+runs each case. The first module tests normal return and a trap after the
+kernel returns, before the ordinary scratch wipe. A [second build](test-hacl-interrupt.py)
+inserts a trap inside power, multiplication and reduction. Each marker
+identifies the exact operation that was interrupted. A normal run with
+those traps disarmed checks the same instrumented code.
 
 | macOS 27.2.1 arm64 | Cases | Bytes checked per case | Bytes remaining nonzero | Reply bytes, normal / trap |
 | --- | ---: | ---: | ---: | ---: |
-| Chromium 159.0.8154.6 | 3 operations × 2 paths | 196,608 | 0 | 1 / 0 |
-| WebKit 27.2 | 3 operations × 2 paths | 196,608 | 0 | 1 / 0 |
+| Chromium 159.0.8154.6 | 3 operations × 4 paths | 196,608 | 0 | 1 / 0 |
+| WebKit 27.2 | 3 operations × 4 paths | 196,608 | 0 | 1 / 0 |
 
-Each engine also detected a test copy with the full-memory wipe omitted.
-The normal reply is one synthetic byte. Two builds in fresh directories
-produced the same probe SHA-256,
-`1ecf4d351121c86139199548b4bde53042fdaf738ecfebfb7263358acff08bb1`.
-The compiler maps the temporary HACL* directory to a stable name in diagnostics.
+Both engines detected an omitted retirement wipe at both trap points.
+Two fresh builds reproduced both module digests. See the
+[measurements and exact interruption points](../docs/measurements/arithmetic-a927f2cb/retirement.md).
 
-This result depends on JavaScript regaining control. A hard termination
-can preempt cleanup. Interruptions inside a kernel, engine registers and
-spills, copies outside the probe memory and mobile targets remain under
-[ARITH-02](../docs/open-work.md#arith-02).
+Cleanup requires JavaScript to regain control. Hard termination can prevent
+it. The [private arithmetic review](../docs/open-work.md#arith-02) tracks
+engine registers, spills, other copies and physical devices separately.
 
 Both draft builds use the same [proof assembly](../docs/assurance.md#integer-contest-proofs).
 They derive a candidate pair at every public branch and scan all pairs

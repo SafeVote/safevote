@@ -4,7 +4,8 @@ import { runDraftJob } from "./draft-thread.ts";
 import { instantiate } from "./reactor.ts";
 
 let operation = 0;
-let interrupt = false;
+export type Phase = "normal" | "pre-wipe" | "during";
+let phase: Phase = "normal";
 let memory: WebAssembly.Memory | undefined;
 let wroteScratch = false;
 let reachedTrap = false;
@@ -18,6 +19,10 @@ function zeroed(bytes: Uint8Array): boolean {
 }
 
 function isScratch(value: WebAssembly.ExportValue | undefined): value is (op: number) => void {
+  return typeof value === "function";
+}
+
+function isAddress(value: WebAssembly.ExportValue | undefined): value is () => number {
   return typeof value === "function";
 }
 
@@ -43,6 +48,9 @@ export async function probeReactor(binary: Uint8Array<ArrayBuffer>): Promise<Web
       typeof initialize === "function",
     "probe-abi",
   );
+  const siteAddress = api["probe_site_address"];
+  const marker = isAddress(siteAddress) ? siteAddress() : undefined;
+  ensure(phase !== "during" || marker !== undefined, "missing-kernel-marker");
   memory = mem;
   const top = Number(stack.value) - 256;
   const frameSize = 16384;
@@ -77,11 +85,16 @@ export async function probeReactor(binary: Uint8Array<ArrayBuffer>): Promise<Web
       guarded.fill(0xa5);
       const frame = guarded.subarray(frameSize, frameSize * 2);
       try {
-        scratch(interrupt ? operation + 8 : operation);
+        const selector = { normal: 0, "pre-wipe": 8, during: 16 }[phase];
+        scratch(operation + selector);
       } catch (error) {
         reachedTrap = error instanceof WebAssembly.RuntimeError;
         throw error;
       } finally {
+        if (marker !== undefined) {
+          const site = new DataView(mem.buffer).getUint32(marker, true);
+          ensure(site === (phase === "during" ? operation : 0), "wrong-kernel-marker");
+        }
         wroteScratch = frame.some((b) => b !== 0xa5);
         ensure(
           guarded.subarray(0, frameSize).every((b) => b === 0xa5) &&
@@ -101,10 +114,11 @@ export async function probeReactor(binary: Uint8Array<ArrayBuffer>): Promise<Web
 export async function measure(
   binary: Uint8Array<ArrayBuffer>,
   op: number,
-  trap: boolean,
+  requested: Phase,
 ): Promise<{ pages: number; replyBytes: number }> {
   operation = op;
-  interrupt = trap;
+  phase = requested;
+  const trap = phase !== "normal";
   let replyBytes = 0;
   try {
     const reply = await runDraftJob({

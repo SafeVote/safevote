@@ -80,6 +80,20 @@ int probe_field(unsigned fail) {
     return 0;
 }
 
+/* Only the instrumented Wasm link can arm a fault within a kernel. Record the
+   reached site in probe-owned memory before raising the synchronous trap. */
+#ifdef SV_HACL_INTERRUPT_PROBE
+static unsigned armed_site;
+static volatile unsigned reached_site;
+const volatile unsigned *probe_site_address(void) { return &reached_site; }
+void safevote_probe_interrupt(unsigned site) {
+    if (armed_site == site) {
+        reached_site = site;
+        __builtin_trap();
+    }
+}
+#endif
+
 /* Public fixture only. Keep inputs out of the range the JS probe observes.
    Call each primitive without cleanup as a positive control for stack writes. */
 void scratch(unsigned op) {
@@ -88,6 +102,10 @@ void scratch(unsigned op) {
     static mont_context *context;
     /* Fault cases run the same kernel, then trap before the adapter's wipe. */
     const int interrupt = op >= 9 && op <= 11;
+#ifdef SV_HACL_INTERRUPT_PROBE
+    armed_site = op >= 17 && op <= 19 ? op - 16 : 0;
+    if (armed_site) op = armed_site;
+#endif
     switch (interrupt ? op - 8 : op) {
     case 0: context = init_context(m); break;
     case 1: group_power(context, a, 256, e, out); break;

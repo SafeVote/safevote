@@ -1,5 +1,6 @@
 // One fresh disposable reactor per allocation. Inspect only the count after a trap.
 import assert from "node:assert/strict";
+import type { Phase } from "./test-hacl-retirement.ts";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
@@ -124,23 +125,35 @@ async function browserBundle(omitWipe: boolean): Promise<string> {
 }
 const source = await browserBundle(false);
 const noWipe = await browserBundle(true);
+const duringBinary = readFileSync(item(process.argv, 3));
+const guardedModule = await WebAssembly.compile(new Uint8Array(duringBinary));
+const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
+const guarded = await WebAssembly.instantiate(guardedModule, { ...wasi.getImportObject() });
+wasi.initialize(guarded);
+function isEdge(value: WebAssembly.ExportValue | undefined): value is (n: number) => number {
+  return typeof value === "function";
+}
+const edge = guarded.exports["probe"];
+assert(isEdge(edge) && edge(0) === 0, "instrumented arithmetic result differs from reference");
 const encoded = binary.toString("base64");
+const during = duringBinary.toString("base64");
 async function trial(
   page: Page,
   script: string,
   operation: number,
-  trap: boolean,
+  phase: Phase,
+  payload: string,
 ): Promise<{ pages: number; replyBytes: number }> {
   // Discard the realm after each observation. The main thread receives
   // only page and reply lengths. A trapped call produces no reply bytes.
   const workerCode =
     script +
     "\nRetirement.measure(Uint8Array.from(atob(" +
-    JSON.stringify(encoded) +
+    JSON.stringify(payload) +
     "), c => c.charCodeAt(0)), " +
     operation +
     ", " +
-    trap +
+    JSON.stringify(phase) +
     ").then(result => postMessage({result}), err => postMessage({error: String(err)}));";
   return page.evaluate(async (code) => {
     const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
@@ -178,17 +191,28 @@ try {
     const browser = await launchBrowser(undefined);
     try {
       const page = await browser.newPage();
-      await assert.rejects(trial(page, noWipe, 1, true), /retained-pages/);
-      console.log(engine, browser.version(), "omitted retirement wipe detected");
+      for (const [phase, payload] of [
+        ["pre-wipe", encoded],
+        ["during", during],
+      ] as const) {
+        await assert.rejects(trial(page, noWipe, 1, phase, payload), /retained-pages/);
+        console.log(engine, browser.version(), phase, "omitted retirement wipe detected");
+      }
       for (const [i, op] of ["power", "product", "reduction"].entries()) {
-        for (const trap of [false, true]) {
-          const stats = await trial(page, source, i + 1, trap);
-          assert(stats.pages > 1 && stats.replyBytes === (trap ? 0 : 1));
+        for (const [artifact, phase, payload] of [
+          ["baseline", "normal", encoded],
+          ["baseline", "pre-wipe", encoded],
+          ["instrumented", "normal", during],
+          ["instrumented", "during", during],
+        ] as const) {
+          const stats = await trial(page, source, i + 1, phase, payload);
+          assert(stats.pages > 1 && stats.replyBytes === (phase === "normal" ? 1 : 0));
           console.log(
             engine,
             browser.version(),
             op,
-            trap ? "pre-wipe trap" : "normal",
+            artifact,
+            phase,
             stats.pages,
             "pages retired;",
             stats.replyBytes,
@@ -207,4 +231,8 @@ try {
 console.log(
   "Disposable retirement probe SHA-256:",
   createHash("sha256").update(binary).digest("hex"),
+);
+console.log(
+  "During-operation probe SHA-256:",
+  createHash("sha256").update(duringBinary).digest("hex"),
 );

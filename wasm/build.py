@@ -222,7 +222,18 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
         module = work / "alloc.wasm"
         run(*command, "-mexec-model=reactor", "-Wl,--export=probe,--export=probe_field,--export=allocations",
             "-Wl,--export=scratch,--export=__stack_pointer", "-o", module)
-        run("node", "wasm/test-hacl-alloc.ts", module)
+        # Second disposable link only: retain the unmodified HACL* executable
+        # above for the normal/post-kernel comparison and stack-depth baseline.
+        patched, core = runpy.run_path(str(SRC / "test-hacl-interrupt.py"))["sources"](work, portable)
+        test_flags = [*flags, f"-ffile-prefix-map={work}=probe"]
+        obj = work / "during.o"
+        run(*test_flags, "-include", SRC / "hacl-alloc.h", "-Dmalloc=probe_malloc",
+            "-Dcalloc=probe_calloc", "-c", patched, "-o", obj)
+        during = work / "during.wasm"
+        run(*test_flags, "-DSV_HACL_INTERRUPT_PROBE", obj, objects[1], SRC / "test-hacl-alloc.c",
+            core, "-mexec-model=reactor", "-Wl,--export=scratch,--export=__stack_pointer",
+            "-Wl,--export=probe_site_address,--export=probe", "-o", during)
+        run("node", "wasm/test-hacl-alloc.ts", module, during)
     else:
         probe = work / "alloc"
         run(*command, "-o", probe)
