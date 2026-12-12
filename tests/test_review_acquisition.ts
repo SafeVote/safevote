@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fieldsOf, item } from "./helpers.ts";
 import { digest } from "./review-fixture.ts";
+import { witnessRotation } from "./review-witness-rotation.ts";
 import { runReviewRotation } from "./review-rotation.ts";
 import {
   withAcquisition,
@@ -130,13 +131,18 @@ if (args.length === 0) {
   withAcquisition((h) => {
     for (const test of cases) interruption(h, test.side, test.cut);
     missingAndCorrupt(h);
+    witnessRotation(h);
   });
   runReviewRotation();
   console.log("Both source rotations, locked witness quorums, and signed time windows verified.");
 } else {
   assert.equal(args.length, 2);
   assert.equal(item(args, 0), "--case");
-  const test = cases.find((entry) => entry.name === item(args, 1));
-  assert(test, "unknown source interruption case");
-  withAcquisition((h) => interruption(h, test.side, test.cut));
+  const name = item(args, 1);
+  if (name === "witness-rotation") withAcquisition(witnessRotation);
+  else {
+    const test = cases.find((entry) => entry.name === name);
+    assert(test, "unknown acquisition case");
+    withAcquisition((h) => interruption(h, test.side, test.cut));
+  }
 }

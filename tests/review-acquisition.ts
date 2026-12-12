@@ -14,7 +14,8 @@ import { witnessQuorumsFixture } from "./witness-quorums-fixture.ts";
 export type Side = 0 | 1;
 type Pair = readonly [Buffer, Buffer];
 type Cut = "before-commit" | "after-commit";
-export interface ReviewRequest {
+type ElectionPins = Pick<ReturnType<typeof witnessQuorumsFixture>, "pin" | "election">;
+export interface ReviewRequest extends ElectionPins {
   keys: Pair;
   challenges: Pair;
 }
@@ -28,7 +29,7 @@ export interface Acquisition {
   dirs: readonly [string, string];
   keys: Pair;
   rotate(side: Side): Buffer;
-  request(keys?: Pair): ReviewRequest;
+  request(keys?: Pair, election?: ElectionPins): ReviewRequest;
   attempt(
     side: Side,
     request: ReviewRequest,
@@ -116,8 +117,8 @@ export function withAcquisition<T>(run: (h: Acquisition) => T): T {
       const args = [
         "deliver",
         dirs[side],
-        f.pin,
-        f.election,
+        request.pin,
+        request.election,
         request.challenges[side].toString("hex"),
         String(issued),
       ];
@@ -136,8 +137,10 @@ export function withAcquisition<T>(run: (h: Acquisition) => T): T {
         keys = side === 0 ? [next, keys[1]] : [keys[0], next];
         return next;
       },
-      request(pinned = keys) {
+      request(pinned = keys, election = f) {
         return {
+          pin: election.pin,
+          election: election.election,
           keys: [Buffer.from(pinned[0]), Buffer.from(pinned[1])],
           challenges: [fresh(), fresh()],
         };
@@ -157,7 +160,7 @@ export function withAcquisition<T>(run: (h: Acquisition) => T): T {
         ]);
         const output = runPublicVerifier(
           ".lake/build/bin/safevote",
-          ["verify-review", "test", f.pin, f.election, policy.toString("hex")],
+          ["verify-review", "test", request.pin, request.election, policy.toString("hex")],
           frameReview(left, right),
           MAX_REVIEW_BYTES + 1,
         );

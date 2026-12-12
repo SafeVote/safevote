@@ -106,6 +106,10 @@ The probes inspect journal recovery in isolation. The reviewer never uses their 
 
 The [rotation cases](../../tests/review-rotation.ts) replace each delivery key in turn. The spent challenges stay spent. Both old-with-new and new-with-old key substitutions fail. A new request with the replacement pin succeeds. A reviewer can still replay archived evidence with its original keys and review time.
 
+Run `node tests/test_review_acquisition.ts --case witness-rotation` for [the change of witness keys between elections](../../tests/review-witness-rotation.ts). At revision `24f8b832`, the same two sources supply an election with one witness and a successor election requiring two of three witnesses. Each definition pins its own keys. The same witness name has different public keys in the two elections. Both sources pass with the roster for their election.
+
+Replacing a required successor signature with the retired line gives `log.cosignature`. Relabeling the retired signature with the new ID gives `log.signature`. Submitting the previous record under the new definition pin gives `row.body-digest`. An extra retired line alongside a current quorum leaves the result unchanged. The rehearsal checks each substitution independently on both sources.
+
 The test fixes the review time at 1800000022, the maximum age at 10 seconds and future skew at one second. Moving the files’ modification times by a day has no effect. An early or late signed delivery fails the source time check. A current delivery with too few timely final witnesses fails the quorum check. In each case Lean identifies the affected side and reports `satisfied=false`.
 
-For [AMEND-05](../open-work.md#amend-05), independent operators still need to demonstrate their identities, key custody, distribution and rotation, and supply calibration records for the sources and witness quorum. This rehearsal runs on one machine with synthetic source keys, a fixed clock and the election’s original witness roster.
+For [AMEND-05](../open-work.md#amend-05), independent operators still need to demonstrate their identities, key custody, distribution and rotation, and supply calibration records for the sources and witness quorum. This rehearsal runs on one machine with synthetic source keys, a fixed clock and two separately locked witness rosters.
