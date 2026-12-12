@@ -139,7 +139,7 @@ private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
   | .testPreset t =>
     let .array proposed := settings | throw "definition.preset"
     let _ ← t.compare proposed
-    return .array [.text (Hash.Sha256.Hex.encode t.pin.val)]
+    return ref
   | _ =>
     let .array [] := ref | throw "class.unsupported"
     return .array []

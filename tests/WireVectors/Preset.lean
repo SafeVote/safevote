@@ -38,6 +38,16 @@ def run : IO Unit := do
   unless result.name.val == "test-preset" && result.jurisdiction == "Example district" &&
       result.openFields.map (·.val) == permitted do
     throw (IO.userError "verified preset metadata differs")
+  -- The JSON report uses hex, but the §4.13 rule must retain the CBOR byte string.
+  let .ok template := PolicyPreset.prepare Definition.profileCaps pin body
+    | throw (IO.userError "preset template refused")
+  let reference := Value.array [.bytes pin.val]
+  let .ok accepted := Definition.policy Definition.profileCaps 70
+      (.array (adopted.set 12 reference)) false (.testPreset template.val)
+    | throw (IO.userError "preset policy refused")
+  let expected := Definition.rule "preset" [reference]
+  unless accepted.rules[12]?.map Cbor.encode == some (Cbor.encode expected) do
+    throw (IO.userError "preset digest changed in canonical rules")
   WireVectors.refuse "preset.fixed-credential-order" "definition.preset"
     (check pin body (proposed (adopted.set 8 reversed) pin))
   WireVectors.refuse "preset.no-reference" "definition.preset"

@@ -18,7 +18,7 @@ private def json (typed : Bool) : Nat → Value → Check Json
       else toJson (toString n))
   | _ + 1, .text s => pure (toJson s)
   | _ + 1, .bytes b => if typed then pure (Json.mkObj [("hex", toJson (Hash.Sha256.Hex.encode b))])
-      else throw "class.unsupported"
+      else pure (toJson (Hash.Sha256.Hex.encode b))
   | k + 1, .array xs => return .arr (← xs.mapM (json typed k)).toArray
 
 -- Index each decoded tree once. Repeated path lookups then avoid linear
