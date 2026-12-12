@@ -1091,12 +1091,17 @@ holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_transport.ts
 	node tests/test_holder_retry.ts
 	node tests/test_holder_verify.ts
+	node tests/test_device_location.ts
+	node tests/test_guarded_envelope.ts
+	node tests/test_restart_grant.ts
+	node tests/test_restart_approval.ts
 	node tests/test_device_resume.ts
 	node tests/test_voter_resume.ts
 	node tests/test_holder_recovery.ts
 	node tests/test_holder_fork.ts
 	node tests/test_observer_delivery.ts
 	node tests/test_custodian_terminal.ts
+	node tests/test_guarded_journey.ts
 	node tests/test_holder_draft.ts
 	node tests/test_holder_refresh.ts
 	node tests/test_connected_signing.ts

@@ -2,6 +2,7 @@
 // ordered IPC channel. The caller receives public bytes and signatures only.
 // Retention is opt-in and assumes a trusted host and separate unlock storage.
 import { fork } from "node:child_process";
+import { locationLimit, writeDeviceLocation } from "./device-location.ts";
 import type { EnrollmentScope } from "./enrollment-proof.ts";
 
 export interface TestDevice {
@@ -18,34 +19,13 @@ export interface RetainableTestDevice extends TestDevice {
     unlockFolder: string,
     assignment: string,
     checkpointFolder?: string,
+    reviewer?: string,
   ): Promise<void>;
 }
 
-// A fixed digest followed by two or three bounded UTF-8 paths separated by NUL.
-// The paths never go on argv. Both storage operations run inside the child.
-const locationLimit = 32 + 3 * 4096 + 2;
-function location(
-  folder: string,
-  unlockFolder: string,
-  assignment: string,
-  checkpointFolder?: string,
-) {
-  if (typeof assignment !== "string" || !/^[a-f0-9]{64}$/.test(assignment))
-    throw Error("device-refused");
-  const paths = [folder, unlockFolder];
-  if (checkpointFolder !== undefined) paths.push(checkpointFolder);
-  for (const path of paths) {
-    if (
-      typeof path !== "string" ||
-      !path.length ||
-      path.length > 4096 ||
-      path.includes("\0") ||
-      Buffer.byteLength(path) > 4096 ||
-      Buffer.from(path).toString() !== path
-    )
-      throw Error("device-refused");
-  }
-  return Buffer.concat([Buffer.from(assignment, "hex"), Buffer.from(paths.join("\0"))]);
+export interface RestartApproval {
+  reviewer: string;
+  signature: string;
 }
 
 // Enrollment IPC carries three fixed 32-byte pins followed by the exact
@@ -207,8 +187,19 @@ export async function openRetainableTestDevice(): Promise<RetainableTestDevice> 
         unlockFolder: string,
         assignment: string,
         checkpointFolder?: string,
+        reviewer?: string,
       ) {
-        await send("retain", location(folder, unlockFolder, assignment, checkpointFolder));
+        await send(
+          "retain",
+          writeDeviceLocation(
+            folder,
+            unlockFolder,
+            assignment,
+            checkpointFolder,
+            reviewer === undefined ? 0 : 1,
+            reviewer,
+          ),
+        );
       },
     }),
   );
@@ -219,10 +210,19 @@ export async function resumeTestDevice(
   unlockFolder: string,
   assignment: string,
   checkpointFolder?: string,
+  approval?: RestartApproval,
 ): Promise<Pick<TestDevice, "publicKey" | "sign" | "close">> {
   const { publicKey, send, close } = await connect(
     "resume",
-    location(folder, unlockFolder, assignment, checkpointFolder),
+    writeDeviceLocation(
+      folder,
+      unlockFolder,
+      assignment,
+      checkpointFolder,
+      approval === undefined ? 0 : 2,
+      approval?.reviewer,
+      approval?.signature,
+    ),
   );
   return Object.freeze({
     get publicKey() {

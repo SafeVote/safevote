@@ -111,7 +111,7 @@ This clears Lean’s build cache, rebuilds the verifier, native library and all 
 | `make dev-web` | Build the guided rehearsal. | `build/web/scripts/dev/` |
 | `make run-election-with-roster` | [Use three approved public IDs and ballot styles](organizer.md#use-an-approved-voter-list). | Have the file and separately confirmed SHA-256 ready. |
 | `make run-election-with-voter` | [Run the local poll with a voter-held key](organizer.md#let-the-second-voter-hold-the-signing-key). OpenSSL generates two one-day loopback identities. Start the voter with `--paired`. | Keep the voter’s assignment and code separately for recovery. |
-| `make holder-test` | Exercise mutually authenticated enrollment, terminal approval, a [pre-signing restart](organizer.md#resume-before-signing), a race between two signers, encrypted retry and [recovery without a key](#observer-test-prerequisites). | Uses temporary test directories. |
+| `make holder-test` | Exercise mutually authenticated enrollment, terminal approval, a [reviewer-approved restart](organizer.md#one-approved-restart), replay after restoring both voter folders, a race between two signers, encrypted retry and [recovery without a key](#observer-test-prerequisites). | Uses temporary test directories. |
 | `make voter-web` | Build the [voter site](../ui/format2-voter/README.md) for the separate voter origin. | `build/format2-voter/` |
 | `make review-web` | Build the passkey organizer dashboard. | `build/organizer-review/` |
 | `make receipt` | Build the [standalone Format 2 checker](../ui/receipt/README.md) for a saved receipt and signed SVT1 record. | Open `build/web/remote/offline.html` directly from disk. |

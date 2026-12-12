@@ -28,7 +28,13 @@ const checkpoint = {
   column: "identifier",
   length: "= 32",
 } as const;
-type Slot = typeof device | typeof grant | typeof checkpoint;
+const restart = {
+  name: "restart-grant.sqlite",
+  application: 0x53564452, // SVDR
+  column: "identifier",
+  length: "= 32",
+} as const;
+type Slot = typeof device | typeof grant | typeof checkpoint | typeof restart;
 
 class VaultError extends Error {}
 
@@ -134,6 +140,21 @@ export function readSigningCheckpoint(folder: string): Buffer {
 
 export function spendSigningCheckpoint(folder: string, id: Buffer): void {
   consume(checkpoint, folder, snapshot(id));
+}
+
+// A custodian authorizes a single pre-signing restart for the active checkpoint.
+// Exclusive creation also refuses an existing spent grant.
+export function createRestartGrant(folder: string, id: Buffer): void {
+  const expected = snapshot(id);
+  if (!readSigningCheckpoint(folder).equals(expected))
+    throw new VaultError("device-vault-mismatch");
+  create(restart, folder, expected);
+}
+
+// Commit the separate restart spend before releasing the resumed device.
+// The signing checkpoint remains available for its ordinary pre-signature spend.
+export function spendRestartGrant(folder: string, id: Buffer): void {
+  consume(restart, folder, snapshot(id));
 }
 
 export function createVault(folder: string, envelope: Uint8Array): void {

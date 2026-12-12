@@ -589,6 +589,10 @@ async function exercise(
 
 for (const flags of [
   ["--checkpoint"],
+  ["--guarded"],
+  ["--recover", "--guarded"],
+  ["--keep", "--guarded", "--checkpoint"],
+  ["--resume", "--checkpoint", "--guarded"],
   ["--recover", "--checkpoint"],
   ["--resume", "--custodian"],
   ["--paired", "--recover", "--custodian"],
@@ -604,9 +608,9 @@ for (const flags of [
   assert.equal(result.stdout, "");
   assert.equal(
     result.stderr,
-    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n" +
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint|--guarded]|--resume [--checkpoint|--guarded]] PRIVATE_FOLDER\n" +
       "       node scripts/dev/voter-device.ts --recover [--custodian] PRIVATE_FOLDER\n" +
-      "       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER\n",
+      "       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint|--guarded]] PRIVATE_FOLDER\n",
   );
 }
 await exercise("interrupted-save");

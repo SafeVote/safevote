@@ -10,6 +10,13 @@ finding by itself authorizes that step. This design note separates the
 [current voter page](../../ui/format2-voter/README.md#if-you-lose-your-connection)
 from the open policy questions below.
 
+The [guarded terminal restart](../organizer.md#one-approved-restart) applies
+before the first signature. It lets a reviewer authorize reopening the same
+unused key once. If the voter has a saved submission, the terminal routes
+them to keyless recovery before requesting approval. A fork still requires
+preserving both histories and suspending further signing. The decision about
+[a new ballot](#before-authorizing-another-ballot) remains separate.
+
 ## What to collect
 
 1. Keep the original assignment, its separately supplied code and the browser’s

@@ -18,6 +18,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | --- | --- | --- |
 | [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [device-grants.qnt](device-grants.qnt) | [Two commits before the key call](#two-commits-before-the-key-call) across the voter and unlock folders | One enrolled envelope, two openers and valid messages. Each spend is atomic. The optional checkpoint must survive independently. |
+| [guarded-restart.qnt](guarded-restart.qnt) | [One authorized restart](#one-authorized-restart) of a retained voting key before signing | One guarded assignment and two competing processes. The custodian’s grant and the signing checkpoint survive local restores. |
 | [draft-check.qnt](draft-check.qnt) | [Challenging a sealed draft](#challenging-a-sealed-draft) before signing | One voter and two fresh seeds. Equality of byte strings represents exact recomputation. |
 | [voter-signing.qnt](voter-signing.qnt) | [Restarting a voter’s terminal](#restarting-a-voters-terminal) with a one-use signing key and an independent retry slot | One assignment and revision. Validation, encryption and durable commits are abstract. No reissue or coordination across devices. |
 | [admission-signer.qnt](admission-signer.qnt) | [Signing a supervised admission](#signing-a-supervised-admission) with one signer file bound to the pending reservation | One writer generation, one exact request and two keys. Authentication, verification and the freshness of custody are assumptions. |
@@ -187,6 +188,14 @@ Suppose two recovery terminals have already read the packet. The first finds the
 | `receiptFirst` | A receipt matches the recorded packet. Clearing a saved packet requires that exact receipt. |
 
 The model assumes intact local storage, one atomic claim, one transmission at a time and correct verification of the assignment, ballot and receipt. It abstracts signed bytes as exact values. Restoring the entire grant can allow a second signature, as the rollback scenario shows. Key protection, availability and coordination with credential reissue are outside this check. The [vault tests](../tests/test_device_vault.ts) exercise the storage operation. The [device restart tests](../tests/test_device_resume.ts) race two real signers against the same slot. The [terminal test](../tests/test_holder_recovery.ts) runs two keyless recovery processes and checks that they keep the same receipt file.
+
+### One authorized restart
+
+Two processes can present the same signed restart authorization for one guarded assignment. The [model](guarded-restart.qnt) checks the custodian, signing purpose, checkpoint ID and envelope binding before either process can claim the grant. An ordinary restore cannot open this envelope. The winner commits the independent restart grant before it receives a signing handle. A crash in that interval consumes the restart. To sign, the winner must then spend the unlock grant, the vault and the independent signing checkpoint in that order. [Checkpoint and grant storage](../remote/format2/device-vault.ts)
+
+Either local store or both can roll back between any two steps. The independent restart grant and signing checkpoint each have one atomic spend and survive every such restore. One assignment, one checkpoint ID and one custodian key are fixed throughout. A matching envelope represents successful authentication of the key, checkpoint ID and assignment digest. Signature verification is an input. The [ordinary restart model](voter-signing.qnt) covers packet recovery after signing. The guarded model ends at the signing call.
+
+All ten scenarios and 1,000 fixed-seed simulations of up to 40 steps passed. Veil explored all 116 reachable states, checked five invariants and found a trace that signed once. The ordinary-restore bypass exposed a handle without a grant (2,258 reachable states). Skipping the independent restart spend allowed two openings (788 states). Each weakened model kept the independent signing checkpoint and allowed at most one signing call. Run `node specs/check.ts guarded-restart` for the scenarios and simulation and `node specs/check.ts verify guarded-restart` for the exhaustive checks.
 
 ### Signing a supervised admission
 

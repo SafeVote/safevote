@@ -232,10 +232,16 @@ Choose **one** way to start.
 
   The extra file, `signing-checkpoint.sqlite`, records whether the key can still sign. Keeping this file current prevents reuse even if both other folders revert to their earlier state. Restoring all three together defeats this safeguard. Separate folder names alone cannot prevent that.
 
+- **Require a reviewer to approve one restart.** Set up the three folders described above. Ask the reviewer to run `node scripts/dev/approve-restart.ts` in a separate terminal and keep it open. Confirm the **Restart reviewer key** directly with the reviewer, independently of the voting site. Use this command for enrollment.
+
+  ```sh
+  node scripts/dev/voter-device.ts --paired --keep --guarded "$VOTER_DIR"
+  ```
+
 1. **Pair the terminals.** In the voter terminal, enter the **Voter identity folder** and the enrollment port. The voter key stays on the device. The organizer receives the public key over the encrypted connection.
 2. **Check the election.** The organizer creates a proposal, completes the dashboard approval and presses Enter. Compare the definition, voter list digest and election code on the voter terminal with the approved proposal. Type `enroll` to sign the enrollment request.
 3. **Activate the assignment.** Lean checks the assignment against the witnessed voter list and the device key. Review the voter handle and type `bind` to approve. The terminal saves `assignment.json` in the voter folder. Keep the assignment code separately for recovery. The organizer cannot reissue this file with the `second` command. If the connection times out or either step fails, stop the test election and start a fresh rehearsal. The channel has a two-minute inactivity limit.
-4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. If you added `--checkpoint`, paste the third path at **Checkpoint folder**. If the terminal asks again, keep it open and correct the path. Choose an empty private folder you can write to. Leave any existing files where they are. The voter folder holds the encrypted signing key in `device.sqlite`. The unlock folder holds `safevote-unlock.bin` and a one-use record in `unlock-grant.sqlite`. Keep every file in its original folder. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
+4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. For `--checkpoint` or `--guarded`, paste the third path at **Checkpoint folder**. For `--guarded`, enter the reviewer’s public key and save the **Restart request** with the reviewer. If the terminal asks again, keep it open and correct the path. Choose an empty private folder you can write to. Leave any existing files where they are. The voter folder holds the encrypted signing key in `device.sqlite`. The unlock folder holds `safevote-unlock.bin` and a one-use record in `unlock-grant.sqlite`. Keep every file in its original folder. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
 5. **Vote in the terminal.** At **Voter site**, paste the printed address including the port. Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
 6. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
 
@@ -244,6 +250,8 @@ Choose **one** way to start.
 For the separate file-based exercise, run `make poll-assets`, then `node scripts/dev/organizer-review.ts --vote --external-second`. Omit `--paired` from the voter command. The organizer checks the public key against an independently confirmed digest before creating the proposal. After approval, give the voter the request file. Confirm the three approval values and enrollment digest separately. Return the voter’s proof file to the organizer. Once the poll opens, the organizer types `second` and delivers the private assignment file and its separately confirmed code. The same voter checks and approves binding before voting.
 
 #### Resume before signing
+
+For `--guarded`, follow [One approved restart](#one-approved-restart).
 
 Use this if you chose `--keep` and paused after **Signing key saved** but before signing. If setup stopped earlier, you may have an unlock file and a one-use record without a saved signing key. Neither can recreate the key. Keep all your folders private, leave every file in place and check with the organizer before restarting the rehearsal.
 
@@ -269,6 +277,25 @@ Otherwise enter the **Unlock folder** path, the **Checkpoint folder** path if pr
 
 - **You may have typed `cast`.** Check for `receipt.json` and use [`--recover`](#recover-a-saved-terminal-ballot). If you cannot confirm what happened, contact the organizer before doing anything else.
 - **You know you never approved a ballot.** If the key is unavailable, ask the organizer about fresh enrollment for a new rehearsal. A failed unlock does not authorize a replacement or another vote.
+
+#### One approved restart
+
+Use this rehearsal when the voter chose `--guarded` and quit before signing. If you may have typed `cast`, go directly to [ballot recovery](#recover-a-saved-terminal-ballot).
+
+1. **Reviewer.** Check that the original session ended before signing. Compare the saved **Restart request** with the ID in the independently kept checkpoint folder. Set `CHECKPOINT_DIR` to that folder and read the ID from the repository root.
+
+   ```sh
+   node --input-type=module -e 'import { readSigningCheckpoint } from "./remote/format2/device-vault.ts"; console.log(readSigningCheckpoint(process.argv[1]).toString("hex"))' "$CHECKPOINT_DIR"
+   ```
+
+2. In the original reviewer terminal enter the matching ID. Check the echoed request and type `approve` once. Give the voter the **Restart approval** directly. The reviewer's private key lasts only for this session. If the IDs differ or the session was lost, stop and keep the original files.
+3. **Voter.** Run the command below. Enter the original assignment file, assignment code, unlock folder and checkpoint folder. Enter the original reviewer key and the approval. At **Voter site**, continue with the poll and review your choice again.
+
+   ```sh
+   node scripts/dev/voter-device.ts --resume --guarded "$VOTER_DIR"
+   ```
+
+Opening the key spends the restart approval, even if you quit before voting. Signing consumes a separate permission. Keep both records in the checkpoint folder outside backups of the other two folders. If a restart is interrupted, preserve the folders and contact the organizer. An approval can never resolve a disputed ballot.
 
 #### Recover a saved terminal ballot
 

@@ -91,6 +91,7 @@ async function bind(
 interface TerminalOptions {
   mode: Mode;
   checkpoint: boolean;
+  guarded: boolean;
   connected: boolean;
   paired: boolean;
   custodian: boolean;
@@ -112,7 +113,7 @@ async function observerCopy(prompt: Prompt, signal: AbortSignal) {
 }
 
 async function run(folder: string, prompt: Prompt, options: TerminalOptions, signal: AbortSignal) {
-  const { mode, checkpoint, connected, paired, custodian } = options;
+  const { mode, checkpoint, guarded, connected, paired, custodian } = options;
   const initial = await privateFolder(folder);
   if (mode === "--recover" || mode === "--resume") {
     const pending = await lstat(join(folder, "retry.sqlite"));
@@ -191,6 +192,14 @@ async function run(folder: string, prompt: Prompt, options: TerminalOptions, sig
               return path;
             }
           : undefined,
+        guarded
+          ? async () => {
+              const reviewer = await prompt("Restart reviewer key");
+              const signature = await prompt("Restart approval");
+              await checkFolder();
+              return { reviewer, signature };
+            }
+          : undefined,
       );
     } else if (mode === "--keep") {
       const fresh = await openRetainableTestDevice();
@@ -199,9 +208,23 @@ async function run(folder: string, prompt: Prompt, options: TerminalOptions, sig
       for (;;) {
         const unlockFolder = await prompt("Unlock folder");
         const extra = checkpoint ? { checkpointFolder: await prompt("Checkpoint folder") } : {};
+        const reviewer = guarded ? await prompt("Restart reviewer key") : undefined;
+        if (reviewer !== undefined && !/^[0-9a-f]{64}$/.test(reviewer)) {
+          console.log("Check the reviewer's 64 lowercase hexadecimal characters and try again.");
+          continue;
+        }
         await checkFolder();
         try {
-          await retainHolderKey(fresh, { ...assignment, folder, unlockFolder, ...extra, signal });
+          const request = await retainHolderKey(fresh, {
+            ...assignment,
+            folder,
+            unlockFolder,
+            ...extra,
+            ...(reviewer && { reviewer }),
+            signal,
+          });
+          signal.throwIfAborted();
+          if (request) console.log("Restart request " + request);
           break;
         } catch (error) {
           signal.throwIfAborted();
@@ -215,9 +238,11 @@ async function run(folder: string, prompt: Prompt, options: TerminalOptions, sig
       }
       signal.throwIfAborted();
       console.log(
-        checkpoint
-          ? "Signing key saved. Keep all three folders separate. Use --resume --checkpoint before signing or --recover after a submission."
-          : "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
+        guarded
+          ? "Signing key saved. Use --resume --guarded before signing or --recover after a submission."
+          : checkpoint
+            ? "Signing key saved. Keep all three folders separate. Use --resume --checkpoint before signing or --recover after a submission."
+            : "Signing key saved. Keep the unlock folder separate. Use --resume before signing or --recover after a submission.",
       );
     } else {
       const fresh = await openTestDevice();
@@ -299,7 +324,9 @@ if (paired) args.shift();
 const flag = args[0];
 const mode: Mode =
   flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
-const checkpoint = (mode === "--keep" || mode === "--resume") && args[1] === "--checkpoint";
+const retaining = mode === "--keep" || mode === "--resume";
+const guarded = retaining && args[1] === "--guarded";
+const checkpoint = guarded || (retaining && args[1] === "--checkpoint");
 const custodian = mode === "--recover" && args[1] === "--custodian";
 const folderIndex = mode === "temporary" ? 0 : checkpoint || custodian ? 2 : 1;
 const folder = args[folderIndex];
@@ -312,12 +339,12 @@ if (
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
   console.error(
-    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover [--custodian] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER",
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint|--guarded]|--resume [--checkpoint|--guarded]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover [--custodian] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint|--guarded]] PRIVATE_FOLDER",
   );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), { mode, checkpoint, connected, paired, custodian });
+    await terminal(resolve(folder), { mode, checkpoint, guarded, connected, paired, custodian });
   } catch (error) {
     if (error !== quit) {
       if (error instanceof SaveInterrupted)
@@ -336,9 +363,11 @@ if (
         );
       else if (mode === "--resume" && error instanceof SavedKeyError)
         console.error(
-          checkpoint
-            ? "Could not open the signing key. Check all three original folders. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup."
-            : "Could not open the signing key. Check both original folders. If you saved with --checkpoint, use --resume --checkpoint. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.",
+          guarded
+            ? "Could not authorize a restart. Keep all three original folders. If you may have signed, use --recover. Do not restore a backup or reuse a restart approval."
+            : checkpoint
+              ? "Could not open the signing key. Check all three original folders. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup."
+              : "Could not open the signing key. Check both original folders. If you saved with --checkpoint, use --resume --checkpoint. Keys saved before unlock-grant.sqlite was introduced cannot resume. If you may have typed cast, use --recover. Otherwise ask the organizer about fresh enrollment. Never restore a backup.",
         );
       else if (mode === "--resume")
         console.error(

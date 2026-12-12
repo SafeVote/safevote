@@ -61,6 +61,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "guarded-replay",
       "primary-snapshot",
       "device-child",
+      "device-location",
       "device",
       "enrollment-proof",
       "enrollment",

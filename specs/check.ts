@@ -83,6 +83,7 @@ const repairSafety = [
 ];
 const deviceGrantSafety = ["orderedSpends", "gapBlocks", "bothRequired"];
 const deviceCheckpointSafety = [...deviceGrantSafety, "checkpointOrder"];
+const guardedSigning = ["oneSignature", "checkpointBeforeKey"];
 const voterSigningSafety = [
   "oneGrant",
   "oneSignature",
@@ -1109,6 +1110,28 @@ const relations: Relation[] = [
     enumerate: ["retention"],
   },
   {
+    file: "guarded-restart",
+    step: "step",
+    holds: [...guardedSigning, "oneOpener", "grantBeforeOpen", "onlyWinnerSigns"],
+    reaches: ["honestSignature"],
+    simulate: ["guardedRestart", 1000, 40],
+    enumerate: ["guardedRestart"],
+  },
+  {
+    file: "guarded-restart",
+    step: "stepBypass",
+    holds: guardedSigning,
+    reaches: ["openedWithoutGrant"],
+    enumerate: ["guardedRestart"],
+  },
+  {
+    file: "guarded-restart",
+    step: "stepMissingGrant",
+    holds: guardedSigning,
+    reaches: ["replayedOpening"],
+    enumerate: ["guardedRestart"],
+  },
+  {
     file: "device-grants",
     step: "step",
     holds: [...deviceGrantSafety, "oneGrant", "oneCall", "spentMarker"],
@@ -1561,6 +1584,7 @@ const tests = [
   ["draft-check", "draftCheck"],
   ["voter-signing", "voterSigning"],
   ["device-grants", "deviceGrants"],
+  ["guarded-restart", "guardedRestart"],
   ["append-winner", "appendWinner"],
   ["append-ack", "appendAck"],
   ["displacement-approval", "displacementApproval"],
@@ -1593,6 +1617,7 @@ const groups: [string[], string[], string[]] = [
     "draft-check",
     "voter-signing",
     "device-grants",
+    "guarded-restart",
     "signer-provisioning",
     "count-prefix-ack",
     "guarded-close",
