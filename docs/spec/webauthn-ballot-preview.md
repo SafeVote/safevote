@@ -31,6 +31,8 @@ Run `node tests/test_witnessed_platform.ts` after building the CLI. Add `--fresh
 | Genuine assertion by the same key for another tracker | `credential.webauthn` |
 | Damaged checkpoint signature on the second record | `log.signature` |
 
+With `--fresh`, the [generator](../../tests/generate-views.ts) also closes voting and canvass and signs a city count. The [final tally test](../../tests/platform-tally.ts) compares the first nine log entries with the authenticated admission checkpoint. Both ballot assertions refer to the same statement, so matching the tracker alone would leave the signature ambiguous. Lean verifies the final record, reports one Yes and zero No, and returns `counted` for the admitted tracker at revision 1. The final checkpoint covers twelve entries. Run `make holder-platform-test` for this case and the enrollment and device checks.
+
 The [captured vector](../../tests/fixtures/webauthn-witnessed.txt) also runs through the [browser verifier](../../wasm/test-admissions.ts) directly and in a worker. The approval journal is private. Public replay checks the two authorizing signatures and the ballot assertion. Verifying voter identity, registration and one-time approval remains the registrar’s responsibility.
 
 This profile exercises a virtual authenticator on a reserved test domain. The ordinary voter interface keeps drafting disabled for this credential list. The profile excludes backup-eligible credentials, authenticator extensions and platform-signed affidavits. ES256 alone provides no post-quantum signature protection.

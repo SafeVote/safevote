@@ -49,7 +49,7 @@ export async function witnessedVectors(
     const [status, signal] = await exited;
     assert.equal(signal, null);
     assert.equal(status, 0);
-    assert.equal(output.length, 14);
+    assert.equal(output.length, 15);
     await new Promise<void>((resolve, reject) =>
       process.stdout.write(output.join("\n") + "\n", (error) =>
         error ? reject(error) : resolve(),

@@ -1279,6 +1279,53 @@ if (platformBallot) {
   assert.deepEqual(good.id, tracker);
   assert.deepEqual(bad.id, tracker);
   assert.notDeepEqual(bad.entry, good.entry);
+  const entries = [...opening, change.entry, good.entry];
+  const stream = [
+    ...ceremony.flatMap(pairBytes),
+    ...pairBytes(lock),
+    raw,
+    head,
+    leaf,
+    oldKey,
+    ...pairBytes(change),
+    credential,
+    ...pairBytes(good),
+    part,
+  ];
+  const voting = close("voting", entries, fingerprints(stream));
+  entries.push(voting.entry);
+  stream.push(...pairBytes(voting));
+  const root = treeHash(entries);
+  const canvass = close("canvass", entries, fingerprints(stream));
+  entries.push(canvass.entry);
+  stream.push(...pairBytes(canvass));
+  const marks = [1n, 0n];
+  const aggregate = columns(part, marks).flatMap(({ alpha, beta }) => [
+    residue(alpha),
+    residue(beta),
+  ]);
+  const groups = [[[["ward", "voter"]], 1n, marks, sharesFor(aggregate, root, 100n)]];
+  const count = row(
+    "count-row",
+    ["city", "sum", groups, fingerprints(stream)],
+    ["city", "sum"],
+    authority.record,
+    hk,
+  );
+  const finalPacket = frameTally({
+    definition: raw,
+    canvass: note(entries),
+    lock: lock.body,
+    head,
+    checkpoint: note([...entries, count.entry]),
+    entries,
+    ceremony: ceremony.map((r) => r.body),
+    roll: [[leaf, oldKey]],
+    changes: [[opening.length, change.body, credential]],
+    ballots: [[good.body, credential, [part]]],
+    bodies: [voting.body, canvass.body],
+    counts: [[count.entry, count.body]],
+  });
   await emitFields([
     pin,
     hk,
@@ -1294,6 +1341,7 @@ if (platformBallot) {
     tracker,
     snapshot(true, good),
     snapshot(true, bad),
+    finalPacket,
   ]);
   process.exit(0);
 }

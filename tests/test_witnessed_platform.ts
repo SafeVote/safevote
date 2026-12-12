@@ -109,8 +109,7 @@ export interface WitnessedPlatformFixture {
   good: Buffer;
   bad: Buffer;
 }
-function readFixture(output: string): WitnessedPlatformFixture {
-  const fields = parseDefinitionLines(output);
+function readFixture(fields: Buffer[]): WitnessedPlatformFixture {
   assert.equal(fields.length, 14);
   return {
     pin: item(fields, 0),
@@ -131,7 +130,9 @@ function readFixture(output: string): WitnessedPlatformFixture {
 }
 export function witnessedPlatformFixture(): WitnessedPlatformFixture {
   return readFixture(
-    readFileSync(new URL("./fixtures/webauthn-witnessed.txt", import.meta.url), "utf8"),
+    parseDefinitionLines(
+      readFileSync(new URL("./fixtures/webauthn-witnessed.txt", import.meta.url), "utf8"),
+    ),
   );
 }
 
@@ -331,18 +332,28 @@ async function test(fixture: WitnessedPlatformFixture) {
   console.log(
     "Verified the signed credential replacement and the witnessed Chromium ballot; refused the same authenticator's genuine assertion for another tracker.",
   );
+  return head;
 }
 if (import.meta.main) {
   const args = process.argv.slice(2);
   assert(args.length === 0 || (args.length === 1 && args[0] === "--fresh"));
-  await test(
-    args.length
-      ? readFixture(
-          execFileSync(process.execPath, ["tests/generate-webauthn-ballot.ts", "--witnessed"], {
-            encoding: "utf8",
-            maxBuffer: 8 * 1024 * 1024,
-          }),
-        )
-      : witnessedPlatformFixture(),
-  );
+  if (args.length) {
+    const fields = parseDefinitionLines(
+      execFileSync(process.execPath, ["tests/generate-webauthn-ballot.ts", "--witnessed"], {
+        encoding: "utf8",
+        maxBuffer: 8 * 1024 * 1024,
+      }),
+    );
+    assert.equal(fields.length, 15);
+    const fixture = readFixture(fields.slice(0, 14));
+    const admission = await test(fixture);
+    const { pin, code, tracker } = fixture;
+    const { checkPlatformTally } = await import("./platform-tally.ts");
+    await checkPlatformTally(pin, code, tracker, item(fields, 14), admission);
+    console.log(
+      "The signed final count extends the admitted history and counts the same WebAuthn ballot once. City totals are 1 Yes and 0 No.",
+    );
+  } else {
+    await test(witnessedPlatformFixture());
+  }
 }
