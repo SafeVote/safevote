@@ -28,6 +28,7 @@
 // --scheduled-districts signs the handoff fixture for the [100, 200) clock tests.
 // --populated-count N is used by the optional one-ballot count benchmark.
 // --rule-combination INDEX emits the signed lock, final SVT1 and both pins for one registry case.
+// Add --quorums W C [short-voting|short-canvass|short-count] for two three-member panels.
 // --registered also signs a misattributed count over the identical counted ballot and shares.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
@@ -138,6 +139,21 @@ if (scanPolicy !== undefined)
   assert(options.length === 2 && ["none", "last-counts", "reissue"].includes(scanPolicy));
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
+function readQuorumProfile(args: string[]) {
+  const [w, c, refusal] = args;
+  assert(
+    (args.length === 2 || args.length === 3) && w && c && /^[123]$/.test(w) && /^[123]$/.test(c),
+  );
+  const witnesses = Number(w),
+    canvass = Number(c);
+  if (refusal !== undefined) {
+    assert(["short-voting", "short-canvass", "short-count"].includes(refusal));
+    assert((refusal === "short-voting" ? witnesses : canvass) >= 2);
+  }
+  return { witnesses, canvass, refusal };
+}
+const matrixQuorum =
+  matrix && options[2] === "--quorums" ? readQuorumProfile(options.slice(3)) : undefined;
 const affidavit = matrix && options[2] === "--affidavit";
 const registered = matrix && options[2] === "--registered";
 if (registered)
@@ -152,7 +168,8 @@ const blankColumn =
   ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
 if (matrix)
   assert(
-    options.length === (twoMarks || blankColumn || affidavit || registered ? 3 : 2) &&
+    (matrixQuorum !== undefined ||
+      options.length === (twoMarks || blankColumn || affidavit || registered ? 3 : 2)) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
 const otherTallyKey = options[0] === "--scale-key";
@@ -323,7 +340,8 @@ const issuer = pair(),
   reviewer = pair(),
   witness = pair(),
   authority = pair();
-const otherCanvass = keyRoster ? pair() : undefined;
+const extraCanvass = matrixQuorum ? [pair(), pair()] : keyRoster ? [pair()] : [];
+const canvassPanel = [authority, ...extraCanvass];
 const east = pair(),
   west = pair(),
   intake = key(),
@@ -354,8 +372,10 @@ const origin = "log.example/lock",
 
 const panel = [
   { name: witnessName, ...witness },
-  ...(quorums || votingRoster ? [{ name: "witness.example/south", ...pair() }] : []),
-  ...(quorums ? [{ name: "witness.example/west", ...pair() }] : []),
+  ...(quorums || votingRoster || matrixQuorum
+    ? [{ name: "witness.example/south", ...pair() }]
+    : []),
+  ...(quorums || matrixQuorum ? [{ name: "witness.example/west", ...pair() }] : []),
 ];
 
 // Keep revision.txt's public contest and replace every authority. The
@@ -570,13 +590,17 @@ definition[10] = [
     freshLog
       ? [[witnessName, [rowType, freshLog.witnessKey], named(witness.record)]]
       : panel.map((member) => [member.name, ...keys(member)]),
-    votingRoster ? BigInt(item(options, 1)) : quorums ? 2n : 1n,
+    matrixQuorum
+      ? BigInt(matrixQuorum.witnesses)
+      : votingRoster
+        ? BigInt(item(options, 1))
+        : quorums
+          ? 2n
+          : 1n,
   ],
   [
-    otherCanvass
-      ? [keys(authority), keys(otherCanvass)]
-      : [openingKeys(authority, openRoles?.canvass)],
-    keyRoster ? BigInt(item(options, 1)) : 1n,
+    extraCanvass.length ? canvassPanel.map(keys) : [openingKeys(authority, openRoles?.canvass)],
+    matrixQuorum ? BigInt(matrixQuorum.canvass) : keyRoster ? BigInt(item(options, 1)) : 1n,
   ],
   [
     2n,
@@ -692,6 +716,15 @@ const ranges =
       ]
     : [["ward", 0n, size]];
 const head = bytes([size, treeHash(leaves), ranges, scalar(54n)]);
+// Public wire positions are zero-based. Use a noninitial member for one
+// signature and a nonconsecutive pair for two.
+function quorumIndices(count: number): number[] {
+  if (count === 1) return [2];
+  if (count === 2) return [0, 2];
+  assert.equal(count, 3);
+  return [0, 1, 2];
+}
+
 function row(
   kind: string,
   statement: Value[],
@@ -702,24 +735,28 @@ function row(
 ) {
   const msg = preimage("id", [scope, kind, version, statement]);
   const sign = (k: typeof intake) => k.sign(msg, Buffer.from("sv2/" + k.kind + "/" + kind)).sig;
-  const cosigner =
-    kind === "close-row" && statement[0] === "voting" && quorums
-      ? item(panel, 1).record
-      : kind === "close-row" && statement[0] === "canvass" && keyRoster && options[1] === "2"
-        ? otherCanvass?.record
-        : undefined;
+  function indexed(signerKey: typeof intake) {
+    const voting = kind === "close-row" && statement[0] === "voting";
+    if (matrixQuorum) {
+      const role = voting ? "voting" : kind === "count-row" ? "count" : "canvass";
+      const threshold = voting ? matrixQuorum.witnesses : matrixQuorum.canvass;
+      const members = voting ? panel : canvassPanel;
+      const count = matrixQuorum.refusal === "short-" + role ? threshold - 1 : threshold;
+      return quorumIndices(count).map((i) => [BigInt(i), sign(item(members, i).record)]);
+    }
+    const signatures = [[0n, sign(signerKey)]];
+    if (voting && quorums) signatures.push([1n, sign(item(panel, 1).record)]);
+    if (kind === "close-row" && statement[0] === "canvass" && keyRoster && options[1] === "2")
+      signatures.push([1n, sign(item(canvassPanel, 1).record)]);
+    return signatures;
+  }
   const signatures =
     signer instanceof Uint8Array
       ? signer
       : Array.isArray(signer)
         ? signer.map(sign)
         : kind === "close-row" || kind === "count-row"
-          ? cosigner
-            ? [
-                [0n, sign(signer)],
-                [1n, sign(cosigner)],
-              ]
-            : [[0n, sign(signer)]]
+          ? indexed(signer)
           : kind === "decision" || kind === "ballots-row"
             ? [0n, sign(signer)]
             : sign(signer);
@@ -1103,25 +1140,26 @@ function checkpoint(entries: Uint8Array[]) {
 function note(entries: Uint8Array[]) {
   const text = checkpoint(entries);
   if (guardedRivals) return text;
+  const noteWitnesses = matrixQuorum
+    ? quorumIndices(matrixQuorum.witnesses).map((i) => item(panel, i))
+    : panel.slice(0, 2);
   const time = deviceReceived ?? 1800000000 + entries.length;
   return printNote({
     text,
     lines: [
       makeComposite(text, time, origin, intake.sign).line,
-      ...panel
-        .slice(0, 2)
-        .map(
-          (w, i) =>
-            makeComposite(
-              text,
-              deviceReceived !== undefined ||
-                (hoursExample && (options[1] === "install" || options[1] === "install-close"))
-                ? time
-                : time + i + 1,
-              w.name,
-              w.row.sign,
-            ).line,
-        ),
+      ...noteWitnesses.map(
+        (w, i) =>
+          makeComposite(
+            text,
+            deviceReceived !== undefined ||
+              (hoursExample && (options[1] === "install" || options[1] === "install-close"))
+              ? time
+              : time + i + 1,
+            w.name,
+            w.row.sign,
+          ).line,
+      ),
     ],
   });
 }
@@ -3021,14 +3059,14 @@ if (scale) {
     ]),
     bodies: [voting.body, ...decisions.map((d) => d.body), canvass.body],
   };
-  if (otherCanvass) {
+  if (keyRoster) {
     const closedPacket = frameTally({ ...evidence, checkpoint: evidence.canvass, counts: [] });
     await emitFields([
       pin,
       hk,
       closedPacket,
       authority.record.pk,
-      otherCanvass.record.pk,
+      item(canvassPanel, 1).record.pk,
       authority.row.pk,
       witness.record.pk,
     ]);

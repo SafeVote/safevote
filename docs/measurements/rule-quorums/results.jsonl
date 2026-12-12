@@ -1,0 +1,15 @@
+{"case":"w1-c1","witnesses":1,"canvass":1,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w1-c2","witnesses":1,"canvass":2,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w1-c3","witnesses":1,"canvass":3,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w2-c1","witnesses":2,"canvass":1,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w2-c2","witnesses":2,"canvass":2,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w2-c3","witnesses":2,"canvass":3,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w3-c1","witnesses":3,"canvass":1,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w3-c2","witnesses":3,"canvass":2,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w3-c3","witnesses":3,"canvass":3,"selected":[[7,1],[8,1]],"counted":2,"totals":[1,1]}
+{"case":"w2-c1-short-voting","witnesses":2,"canvass":1,"refusal":"close.quorum"}
+{"case":"w1-c2-short-canvass","witnesses":1,"canvass":2,"refusal":"close.quorum"}
+{"case":"w1-c2-short-count","witnesses":1,"canvass":2,"refusal":"row.signature"}
+{"case":"w3-c1-short-voting","witnesses":3,"canvass":1,"refusal":"close.quorum"}
+{"case":"w1-c3-short-canvass","witnesses":1,"canvass":3,"refusal":"close.quorum"}
+{"case":"w1-c3-short-count","witnesses":1,"canvass":3,"refusal":"row.signature"}
