@@ -8,6 +8,12 @@ STATES = ("Open", "Decision", "External", "Done")
 HEADER = "| ID | State | Outcome | Finish when |"
 
 
+# A formatting change or a link back to the outcome adds no acceptance test.
+def words(value):
+    label = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", value)
+    return " ".join(re.findall(r"\w+", label.casefold()))
+
+
 def check(text):
     seen = set()
     counts = Counter()
@@ -45,14 +51,18 @@ def check(text):
         if state not in STATES:
             errors.append(f"{number}: {key} has unknown state {state}")
         counts[state] += 1
-        if finish.strip(" .").lower() in ("todo", "tbd", "-", outcome.lower()):
+        if words(finish) in ("", "todo", "tbd", "to be decided", "to be determined", words(outcome)):
             errors.append(f"{number}: {key} needs a concrete finish condition")
         links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
         for link in links:
             if re.fullmatch(r"#[a-z]+-\d+", link, re.IGNORECASE):
                 related.append((number, key, link[1:]))
         if state == "Done":
-            evidence = [link for link in links if not link.startswith("#")]
+            evidence = [
+                link for link in links
+                if not link.startswith("#")
+                and (link.startswith("https://") or (REGISTER.parent / link.split("#")[0]).resolve() != REGISTER)
+            ]
             if not evidence:
                 errors.append(f"{number}: {key} needs an evidence link")
             for link in evidence:

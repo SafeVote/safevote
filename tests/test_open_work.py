@@ -17,6 +17,15 @@ class CompletionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finish condition"):
             register["check"](header + item(finish=""))
 
+    def test_formatting_cannot_hide_a_placeholder_or_repeated_outcome(self):
+        for finish in ("**TBD**", "…", "To be determined.", "[Resume signing](#core-01)."):
+            with self.subTest(finish=finish), self.assertRaisesRegex(ValueError, "finish condition"):
+                register["check"](header + item(finish=finish))
+
+    def test_register_cannot_be_its_own_evidence(self):
+        with self.assertRaisesRegex(ValueError, "evidence link"):
+            register["check"](header + item(state="Done", finish="See [entry](open-work.md#core-01)."))
+
     def test_reused_id(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             register["check"](header + item() + item())
