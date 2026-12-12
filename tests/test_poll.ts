@@ -39,24 +39,25 @@ import { voterCatalogues, voterInvitation } from "../ui/i18n/voter.ts";
 import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
+import { acceptPairedAssignment, checkPairedPoll, pairPollDevices } from "./paired-poll.ts";
 import { pollCompose } from "./poll-compose.ts";
 import { checkPollLimits, pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
 const externalSecond = process.argv[2] === "--external-second";
+const pairedSecond = process.argv[2] === "--paired-second";
+const secondMode = pairedSecond
+  ? "--paired-second"
+  : externalSecond
+    ? "--external-second"
+    : undefined;
 const postgres = process.argv[2] === "--postgres";
 const mode = process.argv[3];
 const launch =
   mode === "--compose" ? pollCompose : mode === "--container" ? pollContainer : undefined;
 assert.deepEqual(
   process.argv.slice(2),
-  launch
-    ? ["--postgres", mode]
-    : postgres
-      ? ["--postgres"]
-      : externalSecond
-        ? ["--external-second"]
-        : [],
+  launch ? ["--postgres", mode] : postgres ? ["--postgres"] : secondMode ? [secondMode] : [],
 );
 const socket = process.env["SV_POLL_SOCKET"] ?? "";
 if (postgres) {
@@ -94,11 +95,11 @@ if (postgres) {
     symlinkSync(resolve(name), join(root, name));
 }
 assert.deepEqual(
-  readdirSync(join(root, "scripts/dev")).filter(
-    (name) => name === "voter-device.ts" || name.startsWith("holder-"),
-  ),
-  [],
-  "the poll package cannot include the voter’s terminal",
+  readdirSync(join(root, "scripts/dev"))
+    .filter((name) => name === "voter-device.ts" || name.startsWith("holder-"))
+    .toSorted(),
+  ["holder-channel.ts", "holder-frames.ts", "holder-identity.ts", "holder-offer.ts"],
+  "only the enrollment authority and shared channel belong in the poll package",
 );
 assert.deepEqual(
   readdirSync(join(root, "remote/format2")).filter((name) =>
@@ -175,7 +176,7 @@ const child = spawn(
     "--ephemeral",
     "--vote",
     ...(postgres ? ["--postgres"] : []),
-    ...(externalSecond ? ["--external-second", "--roster"] : []),
+    ...(secondMode ? [secondMode, "--roster"] : []),
   ],
   {
     cwd,
@@ -230,11 +231,15 @@ const { lines, expectLine, send, valueAfter } = organizer;
 
 function startHolder() {
   const folder = mkdtempSync(join(cwd, "second device "));
-  const device = spawn(process.execPath, [resolve("scripts/dev/voter-device.ts"), folder], {
-    cwd: folder,
-    timeout: 240000,
-    killSignal: "SIGKILL",
-  });
+  const device = spawn(
+    process.execPath,
+    [resolve("scripts/dev/voter-device.ts"), ...(pairedSecond ? ["--paired"] : []), folder],
+    {
+      cwd: folder,
+      timeout: 240000,
+      killSignal: "SIGKILL",
+    },
+  );
   const stopped = once(device, "close");
   const io = terminal(device);
   async function file(label: string, size?: number) {
@@ -249,6 +254,7 @@ function startHolder() {
   }
   return {
     ...io,
+    folder,
     file,
     async expectExit() {
       assert.equal((await stopped)[0], 0);
@@ -259,7 +265,7 @@ function startHolder() {
     },
   };
 }
-const holder = externalSecond ? startHolder() : undefined;
+const holder = secondMode ? startHolder() : undefined;
 
 async function issuedAssignment(name: "Primary" | "Replacement" | "Second") {
   const path = await valueAfter(name + " assignment");
@@ -345,9 +351,9 @@ async function download(page: Page, id: string) {
 
 let prefix: PrefixStore | undefined;
 let unfrozen: PrefixStore | undefined;
-try {
+poll: try {
   const rosterCode = "191b3e7ebbc5f21df726bbfd8429f00b01737656fc82c71fb95f2e559af2c900";
-  if (externalSecond) {
+  if (secondMode) {
     const file = resolve("examples/sv2/approved-roster.txt");
     assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), rosterCode);
     await organizer.answer("Approved roster file", file);
@@ -364,7 +370,9 @@ try {
   assert(registrar.account !== operator.account);
   send(operator.account);
   let publicKey: Buffer | undefined;
-  if (holder) {
+  if (pairedSecond && holder) {
+    await pairPollDevices(cwd, organizer, holder);
+  } else if (holder) {
     const path = await holder.file("Public key", 2049);
     publicKey = readFileSync(path);
     const digest = await holder.valueAfter("Public key SHA-256");
@@ -383,7 +391,7 @@ try {
   await admin.getByTestId("review.propose").click();
   await admin.getByTestId("review.approve").waitFor();
   await expectLine(/^Manual timing$/);
-  if (externalSecond) assert.equal(await valueAfter("Roster SHA-256"), rosterCode);
+  if (secondMode) assert.equal(await valueAfter("Roster SHA-256"), rosterCode);
   const definition = await valueAfter("Election definition");
   const roll = await valueAfter("Voter list");
   const election = await valueAfter("Election code");
@@ -391,7 +399,7 @@ try {
   await panel.getByRole("heading", { name: en["review.manual"], exact: true }).waitFor();
   assert.equal(await panel.locator("time").count(), 0);
   assert.deepEqual(await panel.locator("dl code").allTextContents(), [definition, roll, election]);
-  if (externalSecond)
+  if (secondMode)
     assert.deepEqual(
       await panel.locator("ol code").allTextContents(),
       ["1", "2", "3"].map((digit) => digit.repeat(64)),
@@ -401,7 +409,10 @@ try {
   await admin.getByTestId("review.approve").click();
   await admin.getByTestId("review.approved").waitFor();
   send("");
-  if (holder) {
+  let delivered: { path: string; code: string } | undefined;
+  if (pairedSecond && holder) {
+    delivered = await acceptPairedAssignment(holder, definition, roll, election, "3".repeat(64));
+  } else if (holder) {
     const path = await valueAfter("Enrollment request file");
     const digest = await valueAfter("Enrollment approval SHA-256");
     const request = readFileSync(path);
@@ -441,6 +452,17 @@ try {
       assert(!line.done && line.value === expected, "Unexpected " + locale + " voter invitation");
     }
   }
+  const primaryAssignment = await issuedAssignment("Primary");
+  const folder = dirname(primaryAssignment.path);
+  if (delivered && holder) {
+    await checkPairedPoll(organizer, holder, delivered, folder, site);
+    send("quit");
+    assert.equal((await exit)[0], 0);
+    console.log(
+      "Paired organizer delivered the verified assignment only to its holder. Local assignment and signing were refused before and after restart.",
+    );
+    break poll;
+  }
   const voter = await browser.newPage();
   voter.setDefaultTimeout(90000);
   // Reach the published listeners with the other site's Host or Origin.
@@ -456,8 +478,6 @@ try {
     assert.equal(crossOrigin.status(), 403);
     assert.deepEqual(parse(await crossOrigin.text()), { error });
   }
-  const primaryAssignment = await issuedAssignment("Primary");
-  const folder = dirname(primaryAssignment.path);
   const ballotDatabase = join(folder, "test.sqlite");
   const prefixPath = join(folder, "prefix.sqlite");
   const reservationPath = join(folder, "reservation.sqlite");

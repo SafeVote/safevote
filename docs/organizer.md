@@ -92,7 +92,7 @@ You should find **all three ballots** in the record. The first is excluded. The 
 
 | What happened | What to do |
 | --- | --- |
-| You need an assignment again | While voting is open, type the active device name alone. Use `primary` before replacement, `replacement` afterward or `second` for the other voter. The original code survives a supervised restart, even if the file changes. The terminal can’t restore a lost file. |
+| You need an assignment again | While voting is open, type the active device name alone. Use `primary` before replacement, `replacement` afterward or `second` for a file-based second voter. A paired voter keeps their original private copy. The original code survives a supervised restart, even if the file changes. The terminal can’t restore a lost file. |
 | The page can’t verify the assignment | Choose **Try again** and check the file and code with the organizer. Never calculate a new code from the file you’re checking. |
 | The device refuses to sign | Check the device name against the assignment. A device refuses a different election, voter or key. The primary and replacement devices belong to the same voter but can’t sign each other’s requests. |
 | The voter site says it’s outside voting hours | Check the UTC schedule. If you submitted earlier, choose **Check the record** to look for your ballot without resending it. |
@@ -191,13 +191,15 @@ The sample registrar command generates a new key and reference every time and di
 
 The second voter can read the question, choose an answer, sign and check the receipt in a terminal they control. The terminal prepares the ballot with the same Lean code as the browser. The organizer receives the public key and proof of enrollment.
 
-Use two terminals on the same computer for this rehearsal. The voter site listens only on the loopback address. Both terminals need the same [development tools](development.md). Keep the voter’s files private. Confirm codes separately from the files they identify.
+Use two terminals on the same computer for this rehearsal. The voter site listens only on the loopback address. Both terminals need the same [development tools](development.md). Have OpenSSL on the command path. The organizer command creates two private folders with different one-day test certificates. Each terminal trusts the other certificate in its folder. This demonstrates delivery on one computer where the person running setup controls both folders. An election would need separate provisioning and an eligibility check for the person behind each certificate.
 
 **Organizer** — start the poll in the first terminal.
 
 ```sh
 make run-election-with-voter
 ```
+
+Keep the two identity paths handy. Sign in to both organizer accounts. At **Enrollment identity folder** enter the **Authority identity folder**. The terminal will print a port number.
 
 **Voter** — after the organizer site starts, open a second terminal in the repository root. Create an empty private folder and save its path for recovery.
 
@@ -211,7 +213,7 @@ Choose **one** way to start.
 - **Vote in one sitting.** Run the usual command below. The signing key lasts only while this terminal is running.
 
   ```sh
-  node scripts/dev/voter-device.ts "$VOTER_DIR"
+  node scripts/dev/voter-device.ts --paired "$VOTER_DIR"
   ```
 
 - **Keep the option to pause before signing.** Create a second empty private folder and save its path too. Use separate storage you control for the unlock folder when possible. Both folders must stay writable until signing finishes. Neither folder can be inside the other. Use direct paths without symbolic links.
@@ -219,25 +221,27 @@ Choose **one** way to start.
   ```sh
   UNLOCK_DIR="$(mktemp -d "$HOME/safevote-unlock.XXXXXX")"
   echo "$UNLOCK_DIR"
-  node scripts/dev/voter-device.ts --keep "$VOTER_DIR"
+  node scripts/dev/voter-device.ts --paired --keep "$VOTER_DIR"
   ```
 
   **Optional extra protection against restoring an old key.** If you can keep a third folder outside the backups of the first two, use the following command **instead of** the plain `--keep` command. Create the unlock folder as above and choose a separate, empty, private, writable checkpoint folder. None of the three folders can be inside another.
 
   ```sh
-  node scripts/dev/voter-device.ts --keep --checkpoint "$VOTER_DIR"
+  node scripts/dev/voter-device.ts --paired --keep --checkpoint "$VOTER_DIR"
   ```
 
   The extra file, `signing-checkpoint.sqlite`, records whether the key can still sign. Keeping this file current prevents reuse even if both other folders revert to their earlier state. Restoring all three together defeats this safeguard. Separate folder names alone cannot prevent that.
 
-Both options start with the same enrollment steps.
-
-1. **Enroll the key.** After signing in both organizer accounts, the organizer supplies the voter’s public key file and the SHA-256 value confirmed with the voter. Do this before creating the election proposal.
-2. **Check the election.** The registrar reviews and approves the proposal. The organizer presses Enter and gives the voter the enrollment request file. The voter checks the definition, voter list digest and election code against the approved proposal, then enters those three values and the separately confirmed enrollment digest. This digest identifies the exact message to sign. The voter types `enroll` and returns the enrollment proof file. The organizer enters its path.
-3. **Connect the assignment.** When voting starts, the organizer enters `second` to issue the assignment. Enter the private file path and the separately confirmed assignment code in the voter terminal. The terminal checks that the voter list assigns this ballot to your key. If it refuses the file, keep the terminal open and ask the organizer for the correct file and code. When prompted, type `bind`.
+1. **Pair the terminals.** In the voter terminal, enter the **Voter identity folder** and the enrollment port. The voter key stays on the device. The organizer receives the public key over the encrypted connection.
+2. **Check the election.** The organizer creates a proposal, completes the dashboard approval and presses Enter. Compare the definition, voter list digest and election code on the voter terminal with the approved proposal. Type `enroll` to sign the enrollment request.
+3. **Activate the assignment.** Lean checks the assignment against the witnessed voter list and the device key. Review the voter handle and type `bind` to approve. The terminal saves `assignment.json` in the voter folder. Keep the assignment code separately for recovery. The organizer cannot reissue this file with the `second` command. If the connection times out or either step fails, stop the test election and start a fresh rehearsal. The channel has a two-minute inactivity limit.
 4. **If you chose `--keep`**, paste the second folder’s path at **Unlock folder**. If you added `--checkpoint`, paste the third path at **Checkpoint folder**. If the terminal asks again, keep it open and correct the path. Choose an empty private folder you can write to. Leave any existing files where they are. The voter folder holds the encrypted signing key in `device.sqlite`. The unlock folder holds `safevote-unlock.bin` and a one-use record in `unlock-grant.sqlite`. Keep every file in its original folder. Wait for **Signing key saved**. You can now type `quit` and [resume before signing](#resume-before-signing), or continue voting.
 5. **Vote in the terminal.** At **Voter site**, paste the printed address including the port. Read the election name, question and answer labels. Type `yes`, `no` or `skip`. Check the displayed choice before typing `cast`. If the record changed during review, the terminal checks the new history and asks you to choose again if still eligible.
 6. **Keep the receipt.** The terminal verifies the recorded ballot and saves `receipt.json` in the private folder. After the terminal exits, the organizer can finish counting. Use the [offline checker](../ui/receipt/README.md) to check the receipt against the final count.
+
+#### Practice the file handoff
+
+For the separate file-based exercise, run `make poll-assets`, then `node scripts/dev/organizer-review.ts --vote --external-second`. Omit `--paired` from the voter command. The organizer checks the public key against an independently confirmed digest before creating the proposal. After approval, give the voter the request file. Confirm the three approval values and enrollment digest separately. Return the voter’s proof file to the organizer. Once the poll opens, the organizer types `second` and delivers the private assignment file and its separately confirmed code. The same voter checks and approves binding before voting.
 
 #### Resume before signing
 

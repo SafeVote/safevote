@@ -590,6 +590,8 @@ async function exercise(
 for (const flags of [
   ["--checkpoint"],
   ["--recover", "--checkpoint"],
+  ["--paired", "--resume"],
+  ["--paired", "--recover"],
   ["--keep", "--checkpoint", "--checkpoint"],
 ]) {
   const result = spawnSync(process.execPath, [script, ...flags, "private-folder"], {
@@ -600,7 +602,8 @@ for (const flags of [
   assert.equal(
     result.stderr,
     "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n" +
-      "       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n",
+      "       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n" +
+      "       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER\n",
   );
 }
 await exercise("interrupted-save");

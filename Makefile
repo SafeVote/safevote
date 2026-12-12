@@ -709,6 +709,7 @@ help:
 	  'make verify-canvass  Check signed closes, selection and encrypted products' \
 	  'make benchmark  Time a signed Format 2 browser recount against native Lean' \
 	  'make run-election  Run a local Format 2 election with two passkeys and test devices' \
+	  'make run-election-with-voter  Pair a separate voter terminal for enrollment and voting' \
 	  'make run-election-with-signed-roster  Require a registrar signature for enrollment' \
 	  'make run-election-with-roster  Check a supplied list of three voters before enrollment' \
 	  'make package-poll           Package the local PostgreSQL poll with its Format 2 CLI' \
@@ -1064,9 +1065,13 @@ run-election-with-signed-roster: poll-assets
 run-election-with-roster: poll-assets
 	node scripts/dev/organizer-review.ts --vote --roster
 
-.PHONY: run-election-with-voter
+.PHONY: run-election-with-voter pair-identities
+pair-identities:
+	node scripts/dev/holder-identities.ts
+
 run-election-with-voter: poll-assets
-	node scripts/dev/organizer-review.ts --vote --external-second
+	node scripts/dev/holder-identities.ts
+	node scripts/dev/organizer-review.ts --vote --paired-second
 
 .PHONY: holder-test
 .PHONY: holder-platform-test
@@ -1077,6 +1082,11 @@ holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-in
 	node tests/generate-webauthn-ballot.ts --enrollment | node tests/test_platform_grant.ts --fresh
 
 holder-test: poll-cli dev-cores node_modules/.safevote-stamp
+	node tests/test_holder_identity.ts
+	node tests/test_holder_channel.ts
+	node tests/test_holder_activation.ts
+	node tests/test_holder_delivery.ts
+	node tests/test_paired_voter.ts
 	node tests/test_holder_session.ts
 	node tests/test_holder_transport.ts
 	node tests/test_holder_retry.ts
@@ -1093,6 +1103,7 @@ poll-test: poll-assets browser-install holder-test
 	node tests/test_file_signer.ts
 	node tests/test_poll.ts
 	node tests/test_poll.ts --external-second
+	node tests/test_poll.ts --paired-second
 
 .PHONY: review-election review-web
 review-web: node_modules/.safevote-stamp

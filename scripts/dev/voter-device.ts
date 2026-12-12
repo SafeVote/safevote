@@ -94,6 +94,7 @@ async function run(
   mode: Mode,
   checkpoint: boolean,
   connected: boolean,
+  paired: boolean,
   signal: AbortSignal,
 ) {
   const initial = await privateFolder(folder);
@@ -114,6 +115,28 @@ async function run(
   }
 
   async function provision(device: TestDevice) {
+    if (paired) {
+      console.log(
+        "Keep this terminal open while the organizer enrolls your device. Type quit to stop.",
+      );
+      try {
+        const { pairHolder } = await import("./holder-pairing.ts");
+        const assignment = await pairHolder(device, prompt, signal, async (file) => {
+          const bytes = Buffer.from(await file.arrayBuffer());
+          try {
+            await save("assignment.json", bytes);
+          } finally {
+            bytes.fill(0);
+          }
+        });
+        console.log("Private assignment file " + join(folder, "assignment.json"));
+        console.log("Keep this assignment code separately: " + assignment.expected);
+        return assignment;
+      } catch (error) {
+        signal.throwIfAborted();
+        throw error;
+      }
+    }
     const key = enrollmentKey(device);
     console.log("Public key " + (await save("enrollment-key.bin", key.bytes)));
     console.log("Public key SHA-256 " + key.digest);
@@ -210,7 +233,13 @@ class SaveInterrupted extends Error {}
 const quit = Error("quit");
 
 // A tty with no readline output or history keeps pasted values off the screen.
-async function terminal(folder: string, mode: Mode, checkpoint: boolean, connected: boolean) {
+async function terminal(
+  folder: string,
+  mode: Mode,
+  checkpoint: boolean,
+  connected: boolean,
+  paired: boolean,
+) {
   const input = createInterface({
     input: process.stdin,
     terminal: process.stdin.isTTY,
@@ -245,6 +274,7 @@ async function terminal(folder: string, mode: Mode, checkpoint: boolean, connect
       mode,
       checkpoint,
       connected,
+      paired,
       controller.signal,
     );
   } finally {
@@ -256,6 +286,8 @@ process.umask(0o077);
 const args = process.argv.slice(2);
 const connected = args[0] === "--connected";
 if (connected) args.shift();
+const paired = args[0] === "--paired";
+if (paired) args.shift();
 const flag = args[0];
 const mode: Mode =
   flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
@@ -265,17 +297,18 @@ const folder = args[folderIndex];
 if (
   args.length !== folderIndex + 1 ||
   (connected && mode === "--recover") ||
+  (paired && (mode === "--resume" || mode === "--recover")) ||
   folder?.startsWith("--") ||
   !folder ||
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
   console.error(
-    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER",
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER",
   );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), mode, checkpoint, connected);
+    await terminal(resolve(folder), mode, checkpoint, connected, paired);
   } catch (error) {
     if (error !== quit) {
       if (error instanceof SaveInterrupted)

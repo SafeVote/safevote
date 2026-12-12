@@ -33,7 +33,7 @@ interface Options {
   election: PublicElection;
   backend: PollBackend;
   roll: TestRoll;
-  externalSecond: boolean;
+  secondVoter: "local" | "external" | "paired";
   id: string;
   recent: (reference: string) => boolean;
   prompt: (text: string) => Promise<string>;
@@ -157,9 +157,9 @@ export async function runPoll(options: Options): Promise<void> {
             }
             for (;;) {
               const command = await prompt(
-                (options.externalSecond
-                  ? "Enter primary or replacement"
-                  : "Enter primary, second or replacement") +
+                (options.secondVoter === "local"
+                  ? "Enter primary, second or replacement"
+                  : "Enter primary or replacement") +
                   " followed by a request file path to sign. Enter a device name alone for its assignment and code, restart to reopen the poll, revoke registrar or revoke operator to remove access, assign registrar or assign operator to fill a vacancy, or quit to retire local devices.",
               );
               if (command === "quit") return;
@@ -187,6 +187,10 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
               if (command === "second") {
+                if (options.secondVoter === "paired") {
+                  console.log("The second voter received their assignment on their own device.");
+                  continue;
+                }
                 assignment("Second", () =>
                   privateAssignment(pins, second.handle, { ...second, history }),
                 );
@@ -214,7 +218,7 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
 
-              if (name === "second" && options.externalSecond) {
+              if (name === "second" && options.secondVoter !== "local") {
                 console.log("The second voter signs on their own device.");
                 continue;
               }

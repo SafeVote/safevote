@@ -54,6 +54,17 @@ export function externalEnrollment(
 ): ExternalEnrollment {
   const publicKey = copy(key, keySize);
   if (hash("sha256", publicKey) !== expectedKeyDigest) throw Error("enrollment.key");
+  return authenticatedEnrollment(publicKey, exchange);
+}
+
+/** The file path checks an independent digest above. A paired connection
+ * authenticates the sender before accepting these bytes. Both use the same
+ * Lean enrollment transcript and roll verification. */
+export function authenticatedEnrollment(
+  key: Uint8Array,
+  exchange: (request: EnrollmentFile, scope: EnrollmentScope) => Promise<Uint8Array>,
+): ExternalEnrollment {
+  const publicKey = copy(key, keySize);
   return Object.freeze({
     get publicKey() {
       return copy(publicKey, keySize);

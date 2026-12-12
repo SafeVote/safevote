@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { createTestAuthorities } from "../../remote/format2/authorities.ts";
-import type { PendingRoll } from "../../remote/format2/enrollment.ts";
+import type { ExternalEnrollment, PendingRoll } from "../../remote/format2/enrollment.ts";
 import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
 import { createProposalSlot, type ProposalSlot } from "../../remote/format2/proposal.ts";
 import { verifyHead } from "../../remote/format2/recording.ts";
@@ -24,6 +24,9 @@ import { bindProposal, type ProposalBinding } from "../../remote/organizer/propo
 import { startOrganizer } from "../../remote/organizer/server.ts";
 import { externalEnrollment } from "./enrollment-files.ts";
 import { readRequestFile } from "./file-signer.ts";
+import { listenHolder, type HolderChannel } from "./holder-channel.ts";
+import { readHolderIdentity } from "./holder-identity.ts";
+import { deliverAssignment, receiveEnrollment } from "./holder-offer.ts";
 import type { PollBackend } from "./poll-recording.ts";
 
 process.umask(0o077);
@@ -31,6 +34,7 @@ const args = new Set(process.argv.slice(2));
 const voting = args.has("--vote");
 const postgres = args.has("--postgres");
 const externalSecond = args.has("--external-second");
+const pairedSecond = args.has("--paired-second");
 const directory = "organizer-data";
 const id = randomBytes(16).toString("hex");
 // No readline output or history. A terminal is placed into raw mode so the
@@ -185,6 +189,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
     },
   });
   let slot: ProposalSlot | undefined;
+  let enrollment: Awaited<ReturnType<typeof listenHolder>> | undefined;
   try {
     stop.signal.throwIfAborted();
     console.log("Synthetic election only. Use a test passkey and no real voter data.");
@@ -204,7 +209,21 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       }
     }
     const authorities = createTestAuthorities();
-    const participant = externalSecond ? await secondVoter() : undefined;
+    let channel: HolderChannel | undefined;
+    let participant: ExternalEnrollment | undefined;
+    if (pairedSecond) {
+      const identity = await readHolderIdentity(await prompt("Enrollment identity folder"));
+      try {
+        enrollment = await listenHolder(identity, stop.signal);
+      } finally {
+        identity.key.fill(0);
+      }
+      console.log("Enrollment port " + enrollment.port);
+      channel = await enrollment.accept();
+      participant = await receiveEnrollment(channel);
+    } else if (externalSecond) {
+      participant = await secondVoter();
+    }
     slot = createProposalSlot(admin.origin, reference, authorities, participant, roster);
     const journal = join(directory, "approvals.sqlite");
     const store = openApprovalStore(journal, true, policy);
@@ -245,6 +264,11 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
           await roll.bind(election.pins.election);
           await verifyHead(election.pins, election.history);
           stop.signal.throwIfAborted();
+          if (channel) {
+            await deliverAssignment(channel, election);
+            enrollment?.close();
+            stop.signal.throwIfAborted();
+          }
           save(approved, election.history);
           if (closingRef) {
             const { runPoll } = await import("./poll.ts");
@@ -262,7 +286,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
                 question,
                 election,
                 roll,
-                externalSecond,
+                secondVoter: pairedSecond ? "paired" : externalSecond ? "external" : "local",
                 id,
                 recent: (account) => accounts.recent(account),
                 prompt,
@@ -286,6 +310,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       store.close();
     }
   } finally {
+    enrollment?.close();
     const closed = new Promise<void>((resolve) => admin.server.close(() => resolve()));
     admin.server.closeAllConnections();
     await Promise.all([closed, slot?.close()]);
@@ -295,6 +320,13 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
 // Select storage once, before opening either site. A failed PostgreSQL
 // connection must never silently create a different election in SQLite.
 async function start() {
+  if (pairedSecond && (!voting || externalSecond)) {
+    console.error(
+      "Use --paired-second with --vote. Choose one enrollment method for the second voter.",
+    );
+    process.exitCode = 2;
+    return;
+  }
   if (
     ((postgres || externalSecond) && !voting) ||
     (args.has("--roster") && args.has("--signed-roster")) ||
@@ -306,6 +338,7 @@ async function start() {
           "--vote",
           "--postgres",
           "--external-second",
+          "--paired-second",
           "--roster",
           "--signed-roster",
         ].includes(arg),
