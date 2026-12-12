@@ -359,7 +359,9 @@ exact log prefix before the signed voting close. The output gives the
 subject, arrival, observed size, zero-based boundary positions and timing
 refusal. A null refusal allows admission to continue. A malformed request
 or invalid evidence fails the command. The log proves prefix order.
-Arrival is supplied by the observer. An election that never locks cannot
+The observer supplies the arrival time and the checkpoint current at that
+time. A witnessed prefix can be replayed later, so its verdict alone cannot
+establish whether voting is still open. An election that never locks cannot
 use the later lock to authenticate its pre-lock note.
 
 ### Complete district records

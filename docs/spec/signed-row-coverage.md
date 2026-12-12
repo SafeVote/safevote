@@ -72,7 +72,7 @@ Run `lake env lean --run tests/CurveDefinition.lean` after `make build`. The [fi
 | Old pin or trailing data with a fresh pin | `row.body-digest` or `encoding.trailing`, respectively |
 | Integer identifier or unregistered suite | `class.unsupported` or `suite.unknown`, respectively |
 | Reserved or unknown cipher, unregistered shuffle or a contest with voter-supplied text | `definition.registry` |
-| Open tally with `tw-rows`, ranked open contest or weighted marks | `class.unsupported` |
+| Open tally with `tw-rows`, ranked open contest, nonzero rank limit or ranked variation on a sum contest, or weighted marks | `class.unsupported` |
 | Missing filed candidate or missing policy permission | `definition.invalid` |
 
 These checks end at the definition. An authenticated election still needs the ceremony, lock, ballot, count and other applicable signed rows in the table above.

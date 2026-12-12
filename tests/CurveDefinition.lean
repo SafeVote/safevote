@@ -87,6 +87,8 @@ def main : IO Unit := do
     refused s!"shuffle {shuffle}" "definition.registry" (read (render (openPath.set 14 (.array [.text shuffle])) [] []))
   refused "ranked open" "class.unsupported"
     (read (render ((openPath.set 4 (.text "rcv")).set 7 (.uint 2)) [] []))
+  refused "rank field on sum" "class.unsupported" (read (render (measure.set 7 (.uint 2)) [] []))
+  refused "ranked variation on sum" "class.unsupported" (read (render (measure.set 4 (.text "rcv")) [] []))
   refused "weighted marks" "class.unsupported" (read (render (measure.set 8 (.uint 2)) [] []))
   -- Both text descriptors have a mixing group, signed write-in permission, and
   -- room for the named slot and byte. Rule 9 has no curve text embedding.
