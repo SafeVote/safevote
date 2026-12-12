@@ -2101,21 +2101,21 @@ The [signature proof checklist](spec/signature-proof-coverage.md#encoding-and-ve
 
 [`make sig-test`](../tests/test_sig.ts) checks published cases, multipart signatures and agreement with Node on generated signatures and seeded edits. These tests and proofs concern verifier behavior. A security argument for unforgeability is a separate task.
 
-| Verifier | Published cases | Edited cases on which Lean and Node agree |
+| Verifier | Published cases | Differential cases on which Lean and Node agree |
 | --- | --- | --- |
 | SHA-3, SHAKE128 and SHAKE256, SHA-384, SHA-512 | 1,674: NIST example values and CAVP short, long, variable-output and Monte Carlo tests | 100,000 messages for each of the eight functions, SHAKE output also squeezed in pieces |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | 727: 90 from ACVP, 631 from Wycheproof, 6 from RFC 10073 | 100,000 for each parameter set |
 | ECDSA over P-256, P-384, P-521 | 4,608 from Wycheproof, in both encodings | 100,000 for each curve |
 | Ed25519 | 222: 210 from Wycheproof, 12 from ed25519-speccheck | 100,000 |
-| SLH-DSA-SHA2-128s, 192s, 256s | 84 from ACVP | 100,000 for 192s, 600 for each of the other two |
-| Composite ML-DSA with ECDSA, five pairs | 10 from RFC 10073, which publishes accepted signatures only | 100,000 for ML-DSA-65 with P-384, 600 for each of the other four |
+| SLH-DSA-SHA2-128s, 192s, 256s | 84 from ACVP | 100,000 for each parameter set |
+| Composite ML-DSA with ECDSA, five pairs | 10 from RFC 10073, which publishes accepted signatures only | 100,000 for each pair |
 | That composite followed by SLH-DSA-SHA2-192s | none exist | 100,000 |
 
-Lean gives the published answer to every published case. Wycheproof leaves 29 of its Ed25519 cases to the verifier and ed25519-speccheck publishes no verdict for its 12. For those the expected answer is the rule stated below, and Node 26 gives the same. The last column is from runs of 9 December 2026 with Node 26.12.1 and OpenSSL 3.5.9, and no case differed. `make sig-test SIG='--cases 100000'` runs that many for every type. `make test` runs the published cases, the known cases and 200 edited cases for every type.
+Lean gives the published answer to every published case. Wycheproof leaves 29 of its Ed25519 cases to the verifier and ed25519-speccheck publishes no verdict for its 12. For those the expected answer is the rule stated below, and Node 26 gives the same. The last column counts differential cases, including unchanged controls. The [six final campaigns](measurements/signatures-e6bbf3f6/README.md) ran on 12 December 2026 with Node 24.24.0 and OpenSSL 3.5.10 for SLH-DSA-SHA2-128s, 256s and the four two-part composites other than ML-DSA-65 with P-384. The other long campaigns ran on 9 December 2026 with Node 26.12.1 and OpenSSL 3.5.9. No case differed. `make sig-test SIG='--cases 100000'` runs that many for every type. `make test` runs the published cases, the known cases and 200 edited cases for every type.
 
 The default campaign also passed on 10 December 2026 with Node 24.24.0,
 OpenSSL 3.5.10 and seed 1. All families ran the 200-case comparisons.
-The longer runs in the table remain specific to Node 26. The harness
+The harness
 accounts for the key encoding differences described below.
 
 The edits are bit flips in each part of a signature, a key, a message and a context, truncation and extension, values out of range, encodings that are not the canonical one, parts of a composite swapped or taken from another message, another key or a standalone signature, and contexts from empty to 256 bytes. Node has no composite, so the test assembles one from Node's ML-DSA, ECDSA and SLH-DSA as RFC 10073 says, and the vectors of the RFC run through that assembly as well as through Lean. The [vector files](../tests/sig/vectors/manifest.json) name their sources, versions and digests. A Node without one of the algorithms still runs the published cases and names in its last lines each comparison it left out.

@@ -1,6 +1,25 @@
 # SIG-05 native signature verification
 
-This pre-run plan fixes the correctness cases and the speed criterion before comparing binaries. The six baseline campaigns are pending. The paired trials start after those campaigns finish and the machine is idle. [Work register](../../open-work.md#sig-05)
+The native verifier at `917e807a` took less time for both signature types. All 1,536 responses matched the independent Node verdicts. [SIG-05](../../open-work.md#sig-05) uses the workload and decision rule committed in `41ccc02a`. The harness at `37fafcae` records relative paths for the binaries.
+
+| Median per verification | Baseline | Candidate | Time saved |
+| --- | ---: | ---: | ---: |
+| Two parts | 3.277 ms | 3.078 ms | 6.1% |
+| Three parts | 13.528 ms | 9.608 ms | 29.0% |
+
+These are wall times for a mix of accepted and refused requests on one host. Each process uses one sequential verification loop. macOS can move it between cores. A run of valid signatures alone or a browser recount has a different workload.
+
+## Evidence from 12 December 2026
+
+- The [six baseline campaigns](campaign.txt) gave the same answers as Node on 600,000 cases with zero skips or differences. Each 100,000-case campaign includes unchanged controls alongside edits to signatures, keys, messages and contexts. The log breaks down each category. Check it with `python3 -IB scripts/check-signature-campaign.py docs/measurements/signatures-e6bbf3f6/campaign.txt`.
+- The candidate passed `make sig-test` with the published vectors, known answers and 200 generated cases per target. [Seven Lean proofs](../../spec/signature-proof-coverage.md#compiler-substitutions-in-signature-verification) cover the substitutions behind the speedup. Both `make proofs` and `make independent-kernel` passed.
+- The [32 timed batches](paired-trials.jsonl) record the executable hashes, corpus hash and separate medians. Both programs answered the same [96 public requests](paired-corpus.json.gz) eight times each. The candidate executable had SHA-256 `97f7bdc3186e3b280f94b3ff9a0ca12228b10a63ef57414db7d2450d846e04d3`. The run exited successfully with empty stderr.
+
+To repeat the comparison, build `lake build safevote-sig` at each revision and keep the two executables in separate paths. Decompress the public cases with `gzip -dc docs/measurements/signatures-e6bbf3f6/paired-corpus.json.gz >build/sig05/replay.json`. Use the command under [paired trials](#paired-trials) with `--load-corpus build/sig05/replay.json` in place of the save option. Set both executable paths to the binaries you built and redirect output to a fresh file.
+
+## Original measurement plan
+
+The paired trials start after the six baseline campaigns finish and the other builds and tests stop.
 
 ## Baseline and host
 

@@ -1,0 +1,314 @@
+Node v24.24.0 with OpenSSL 3.5.10, seed 1
+slhdsa-acvp.txt.gz: 56 published answers, Node asked about 28
+composite-rfc10073.txt.gz: 8 published answers, Node asked about 8
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  refused   the context left out
+  accepted  no context
+  refused   a context where none was signed
+  refused   another parameter set
+  refused   no signature
+  refused   no key
+slh-dsa-sha2-128s: 8 cases with known answers
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  refused   the context left out
+  accepted  no context
+  refused   a context where none was signed
+  refused   another parameter set
+  refused   no signature
+  refused   no key
+slh-dsa-sha2-256s: 8 cases with known answers
+  accepted  the record's form
+  accepted  the form of RFC 10073
+  refused   lattice part valid, curve part of another message
+  refused   curve part valid, lattice part of another message
+  refused   RFC 10073: lattice part valid, curve part of another message
+  refused   RFC 10073: curve part valid, lattice part of another message
+  refused   lattice part: the message itself signed by the same key, as a standalone key signs
+  refused   curve part: the message itself signed by the same key, as a standalone key signs
+  refused   lattice part: the representative signed without the label
+  refused   the lattice part as a standalone ML-DSA signature of the message
+  accepted  the lattice part as a standalone ML-DSA signature of the representative under the label
+  refused   the curve part as a standalone ECDSA signature of the message
+  accepted  the curve part as a standalone ECDSA signature of the representative
+  refused   the composite key as an ML-DSA key
+  refused   the ML-DSA key alone as the composite key
+  refused   the bytes of RFC 10073 under the record's type
+  refused   the record's bytes under the type of RFC 10073
+  accepted  a second signature: (r, n − s) in the curve part
+  accepted  RFC 10073: a second signature: (r, n − s) in the curve part
+  refused   RFC 10073: the curve part with a zero byte before r
+  refused   the parts in the other order
+  refused   the keys in the other order
+  refused   another context
+  refused   no context where one was signed
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  accepted  rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 s: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 s: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 s: the second signature (r, n − s)
+  accepted  rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 sWithContext: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 sWithContext: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA44-ECDSA-P256-SHA256 sWithContext: the second signature (r, n − s)
+mldsa44-ecdsa-p256-sha256: 32 cases with known answers
+  accepted  the record's form
+  accepted  the form of RFC 10073
+  refused   lattice part valid, curve part of another message
+  refused   curve part valid, lattice part of another message
+  refused   RFC 10073: lattice part valid, curve part of another message
+  refused   RFC 10073: curve part valid, lattice part of another message
+  refused   lattice part: the message itself signed by the same key, as a standalone key signs
+  refused   curve part: the message itself signed by the same key, as a standalone key signs
+  refused   lattice part: the representative signed without the label
+  refused   the lattice part as a standalone ML-DSA signature of the message
+  accepted  the lattice part as a standalone ML-DSA signature of the representative under the label
+  refused   the curve part as a standalone ECDSA signature of the message
+  accepted  the curve part as a standalone ECDSA signature of the representative
+  refused   the composite key as an ML-DSA key
+  refused   the ML-DSA key alone as the composite key
+  refused   the bytes of RFC 10073 under the record's type
+  refused   the record's bytes under the type of RFC 10073
+  accepted  a second signature: (r, n − s) in the curve part
+  accepted  RFC 10073: a second signature: (r, n − s) in the curve part
+  refused   RFC 10073: the curve part with a zero byte before r
+  refused   the parts in the other order
+  refused   the keys in the other order
+  refused   another context
+  refused   no context where one was signed
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  accepted  rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 s: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 s: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 s: the second signature (r, n − s)
+  accepted  rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 sWithContext: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 sWithContext: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA65-ECDSA-P256-SHA512 sWithContext: the second signature (r, n − s)
+mldsa65-ecdsa-p256-sha512: 32 cases with known answers
+  accepted  the record's form
+  accepted  the form of RFC 10073
+  refused   lattice part valid, curve part of another message
+  refused   curve part valid, lattice part of another message
+  refused   RFC 10073: lattice part valid, curve part of another message
+  refused   RFC 10073: curve part valid, lattice part of another message
+  refused   lattice part: the message itself signed by the same key, as a standalone key signs
+  refused   curve part: the message itself signed by the same key, as a standalone key signs
+  refused   lattice part: the representative signed without the label
+  refused   the lattice part as a standalone ML-DSA signature of the message
+  accepted  the lattice part as a standalone ML-DSA signature of the representative under the label
+  refused   the curve part as a standalone ECDSA signature of the message
+  accepted  the curve part as a standalone ECDSA signature of the representative
+  refused   the composite key as an ML-DSA key
+  refused   the ML-DSA key alone as the composite key
+  refused   the bytes of RFC 10073 under the record's type
+  refused   the record's bytes under the type of RFC 10073
+  accepted  a second signature: (r, n − s) in the curve part
+  accepted  RFC 10073: a second signature: (r, n − s) in the curve part
+  refused   RFC 10073: the curve part with a zero byte before r
+  refused   the parts in the other order
+  refused   the keys in the other order
+  refused   another context
+  refused   no context where one was signed
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 s: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 s: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 s: the second signature (r, n − s)
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 sWithContext: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 sWithContext: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P384-SHA512 sWithContext: the second signature (r, n − s)
+mldsa87-ecdsa-p384-sha512: 32 cases with known answers
+  accepted  the record's form
+  accepted  the form of RFC 10073
+  refused   lattice part valid, curve part of another message
+  refused   curve part valid, lattice part of another message
+  refused   RFC 10073: lattice part valid, curve part of another message
+  refused   RFC 10073: curve part valid, lattice part of another message
+  refused   lattice part: the message itself signed by the same key, as a standalone key signs
+  refused   curve part: the message itself signed by the same key, as a standalone key signs
+  refused   lattice part: the representative signed without the label
+  refused   the lattice part as a standalone ML-DSA signature of the message
+  accepted  the lattice part as a standalone ML-DSA signature of the representative under the label
+  refused   the curve part as a standalone ECDSA signature of the message
+  accepted  the curve part as a standalone ECDSA signature of the representative
+  refused   the composite key as an ML-DSA key
+  refused   the ML-DSA key alone as the composite key
+  refused   the bytes of RFC 10073 under the record's type
+  refused   the record's bytes under the type of RFC 10073
+  accepted  a second signature: (r, n − s) in the curve part
+  accepted  RFC 10073: a second signature: (r, n − s) in the curve part
+  refused   RFC 10073: the curve part with a zero byte before r
+  refused   the parts in the other order
+  refused   the keys in the other order
+  refused   another context
+  refused   no context where one was signed
+  accepted  a context of 255 bytes
+  refused   a context of 256 bytes
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 s: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 s: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 s: the second signature (r, n − s)
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 sWithContext: its curve part rewritten as r ‖ s, under the record's type
+  refused   rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 sWithContext: unchanged, under the record's type
+  accepted  rfc10073 Appendix E id-MLDSA87-ECDSA-P521-SHA512 sWithContext: the second signature (r, n − s)
+mldsa87-ecdsa-p521-sha512: 32 cases with known answers
+slh-dsa-sha2-128s: 100,000 cases in 69.6 s, 17,385 accepted and 82,615 refused by both, 0 differences
+  context bit: 0 accepted, 4,421 refused
+  context longer: 0 accepted, 2,161 refused
+  context of 256 bytes: 0 accepted, 2,188 refused
+  context other: 0 accepted, 2,159 refused
+  FORS signature bit: 0 accepted, 6,496 refused
+  hypertree signature bit: 0 accepted, 6,335 refused
+  key bit: 0 accepted, 8,493 refused
+  key longer: 0 accepted, 2,189 refused
+  key shorter: 0 accepted, 2,262 refused
+  message bit: 0 accepted, 6,559 refused
+  other key: 0 accepted, 4,449 refused
+  other parameter set: 0 accepted, 2,141 refused
+  randomizer bit: 0 accepted, 4,414 refused
+  root bit: 0 accepted, 2,161 refused
+  seed bit: 0 accepted, 2,173 refused
+  signature bit: 0 accepted, 13,089 refused
+  signature longer: 0 accepted, 4,380 refused
+  signature random: 0 accepted, 2,162 refused
+  signature shorter: 0 accepted, 4,383 refused
+  unchanged: 17,385 accepted, 0 refused
+  40 signatures of Node were edited
+slh-dsa-sha2-256s: 100,000 cases in 165.6 s, 17,097 accepted and 82,903 refused by both, 0 differences
+  context bit: 0 accepted, 4,334 refused
+  context longer: 0 accepted, 2,201 refused
+  context of 256 bytes: 0 accepted, 2,175 refused
+  context other: 0 accepted, 2,193 refused
+  FORS signature bit: 0 accepted, 6,430 refused
+  hypertree signature bit: 0 accepted, 6,579 refused
+  key bit: 0 accepted, 8,722 refused
+  key longer: 0 accepted, 2,162 refused
+  key shorter: 0 accepted, 2,243 refused
+  message bit: 0 accepted, 6,561 refused
+  other key: 0 accepted, 4,364 refused
+  other parameter set: 0 accepted, 2,123 refused
+  randomizer bit: 0 accepted, 4,413 refused
+  root bit: 0 accepted, 2,181 refused
+  seed bit: 0 accepted, 2,180 refused
+  signature bit: 0 accepted, 13,140 refused
+  signature longer: 0 accepted, 4,334 refused
+  signature random: 0 accepted, 2,277 refused
+  signature shorter: 0 accepted, 4,291 refused
+  unchanged: 17,097 accepted, 0 refused
+  40 signatures of Node were edited
+mldsa44-ecdsa-p256-sha256: 100,000 cases in 44.6 s, 17,795 accepted and 82,205 refused by both, 0 differences
+  bytes under the other type: 0 accepted, 3,217 refused
+  context bit: 0 accepted, 3,222 refused
+  context longer: 0 accepted, 1,692 refused
+  context of 256 bytes: 0 accepted, 1,642 refused
+  context other: 0 accepted, 1,602 refused
+  curve part bit: 0 accepted, 6,528 refused
+  curve part by another key: 0 accepted, 1,648 refused
+  curve part in the form of the other type: 0 accepted, 3,258 refused
+  curve part of another message: 0 accepted, 3,194 refused
+  curve part second signature (r, n − s): 4,792 accepted, 0 refused
+  curve part: the message itself signed, as a standalone key signs: 0 accepted, 3,304 refused
+  key bit: 0 accepted, 6,271 refused
+  key longer: 0 accepted, 1,621 refused
+  key shorter: 0 accepted, 1,608 refused
+  keys in the other order: 0 accepted, 1,644 refused
+  lattice part bit: 0 accepted, 6,541 refused
+  lattice part by another key: 0 accepted, 1,574 refused
+  lattice part of another message: 0 accepted, 3,184 refused
+  lattice part: signed without the label: 0 accepted, 1,632 refused
+  lattice part: the message itself signed, as a standalone key signs: 0 accepted, 3,178 refused
+  message bit: 0 accepted, 4,814 refused
+  other key: 0 accepted, 1,604 refused
+  parts in the other order: 0 accepted, 1,677 refused
+  signature bit: 0 accepted, 9,572 refused
+  signature longer: 0 accepted, 3,220 refused
+  signature random: 0 accepted, 1,536 refused
+  signature shorter: 0 accepted, 3,222 refused
+  unchanged: 13,003 accepted, 0 refused
+mldsa65-ecdsa-p256-sha512: 100,000 cases in 74.1 s, 17,697 accepted and 82,303 refused by both, 0 differences
+  bytes under the other type: 0 accepted, 3,201 refused
+  context bit: 0 accepted, 3,189 refused
+  context longer: 0 accepted, 1,525 refused
+  context of 256 bytes: 0 accepted, 1,636 refused
+  context other: 0 accepted, 1,584 refused
+  curve part bit: 0 accepted, 6,496 refused
+  curve part by another key: 0 accepted, 1,606 refused
+  curve part in the form of the other type: 0 accepted, 3,308 refused
+  curve part of another message: 0 accepted, 3,247 refused
+  curve part second signature (r, n − s): 4,819 accepted, 0 refused
+  curve part: the message itself signed, as a standalone key signs: 0 accepted, 3,189 refused
+  key bit: 0 accepted, 6,325 refused
+  key longer: 0 accepted, 1,646 refused
+  key shorter: 0 accepted, 1,625 refused
+  keys in the other order: 0 accepted, 1,642 refused
+  lattice part bit: 0 accepted, 6,497 refused
+  lattice part by another key: 0 accepted, 1,591 refused
+  lattice part of another message: 0 accepted, 3,291 refused
+  lattice part: signed without the label: 0 accepted, 1,570 refused
+  lattice part: the message itself signed, as a standalone key signs: 0 accepted, 3,232 refused
+  message bit: 0 accepted, 4,868 refused
+  other key: 0 accepted, 1,650 refused
+  parts in the other order: 0 accepted, 1,657 refused
+  signature bit: 0 accepted, 9,648 refused
+  signature longer: 0 accepted, 3,196 refused
+  signature random: 0 accepted, 1,676 refused
+  signature shorter: 0 accepted, 3,208 refused
+  unchanged: 12,878 accepted, 0 refused
+mldsa87-ecdsa-p384-sha512: 100,000 cases in 143.8 s, 17,755 accepted and 82,245 refused by both, 0 differences
+  bytes under the other type: 0 accepted, 3,179 refused
+  context bit: 0 accepted, 3,104 refused
+  context longer: 0 accepted, 1,609 refused
+  context of 256 bytes: 0 accepted, 1,712 refused
+  context other: 0 accepted, 1,612 refused
+  curve part bit: 0 accepted, 6,452 refused
+  curve part by another key: 0 accepted, 1,654 refused
+  curve part in the form of the other type: 0 accepted, 3,214 refused
+  curve part of another message: 0 accepted, 3,210 refused
+  curve part second signature (r, n − s): 4,805 accepted, 0 refused
+  curve part: the message itself signed, as a standalone key signs: 0 accepted, 3,269 refused
+  key bit: 0 accepted, 6,586 refused
+  key longer: 0 accepted, 1,622 refused
+  key shorter: 0 accepted, 1,640 refused
+  keys in the other order: 0 accepted, 1,556 refused
+  lattice part bit: 0 accepted, 6,379 refused
+  lattice part by another key: 0 accepted, 1,565 refused
+  lattice part of another message: 0 accepted, 3,199 refused
+  lattice part: signed without the label: 0 accepted, 1,691 refused
+  lattice part: the message itself signed, as a standalone key signs: 0 accepted, 3,171 refused
+  message bit: 0 accepted, 4,845 refused
+  other key: 0 accepted, 1,685 refused
+  parts in the other order: 0 accepted, 1,611 refused
+  signature bit: 0 accepted, 9,619 refused
+  signature longer: 0 accepted, 3,294 refused
+  signature random: 0 accepted, 1,590 refused
+  signature shorter: 0 accepted, 3,177 refused
+  unchanged: 12,950 accepted, 0 refused
+mldsa87-ecdsa-p521-sha512: 100,000 cases in 201.3 s, 17,946 accepted and 82,054 refused by both, 0 differences
+  bytes under the other type: 0 accepted, 3,129 refused
+  context bit: 0 accepted, 3,263 refused
+  context longer: 0 accepted, 1,604 refused
+  context of 256 bytes: 0 accepted, 1,624 refused
+  context other: 0 accepted, 1,624 refused
+  curve part bit: 0 accepted, 6,408 refused
+  curve part by another key: 0 accepted, 1,590 refused
+  curve part in the form of the other type: 0 accepted, 3,185 refused
+  curve part of another message: 0 accepted, 3,234 refused
+  curve part second signature (r, n − s): 4,952 accepted, 0 refused
+  curve part: the message itself signed, as a standalone key signs: 0 accepted, 3,166 refused
+  key bit: 0 accepted, 6,465 refused
+  key longer: 0 accepted, 1,598 refused
+  key shorter: 0 accepted, 1,597 refused
+  keys in the other order: 0 accepted, 1,626 refused
+  lattice part bit: 0 accepted, 6,336 refused
+  lattice part by another key: 0 accepted, 1,647 refused
+  lattice part of another message: 0 accepted, 3,291 refused
+  lattice part: signed without the label: 0 accepted, 1,639 refused
+  lattice part: the message itself signed, as a standalone key signs: 0 accepted, 3,248 refused
+  message bit: 0 accepted, 4,790 refused
+  other key: 0 accepted, 1,718 refused
+  parts in the other order: 0 accepted, 1,633 refused
+  signature bit: 0 accepted, 9,587 refused
+  signature longer: 0 accepted, 3,238 refused
+  signature random: 0 accepted, 1,654 refused
+  signature shorter: 0 accepted, 3,160 refused
+  unchanged: 12,994 accepted, 0 refused
+Lean gives every published answer, every known answer and agrees with Node.
