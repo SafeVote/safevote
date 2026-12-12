@@ -1841,6 +1841,8 @@ the same log root still requires independent verification.
 
 ### Pinned definition and rules
 
+The [signed rule inventory](measurements/rule-combinations-1530983e/coverage.md) covers the integer sum registry at `1530983e`. All 144 profiles ran in three layouts. The retained results also cover refusals and selected numerical boundaries. [QuorumBoundary](../SafeVote/Format2/QuorumBoundary.lean) characterizes close and count signature checks on fixed messages and ordered keys. [SelectionBoundary](../SafeVote/Format2/SelectionBoundary.lean) proves exact equality of verification results on fixed ordinary binary parts when both limits cover the full width. The new results use the same three kernel axioms. Each changed signed definition requires new cryptographic evidence.
+
 [Definition.read](../SafeVote/Format2/Definition.lean) takes the expected
 mode, digest and resource limits independently of the bytes. It checks
 canonical encoding, the registered integer suite and the definition

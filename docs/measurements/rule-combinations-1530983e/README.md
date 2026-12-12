@@ -1,5 +1,7 @@
 # Two-voter elections across the integer rule registry
 
+The [complete case inventory](coverage.md) reconciles 511 results across the signed campaigns and explains which rule choices can share evidence.
+
 At `1530983e`, the [registry driver](../../../tests/registry-combinations.ts) lists 144 cases for a two-option, one-selection contest. Each case creates a fresh signed election, including the lock, roll, ballots, witnesses, closes, two guardians’ decryption evidence and final count. The [test](../../../tests/test_rule_matrix.ts) verifies the signed definition and the completed SVT1 under the same original pins. It compares every ballot's log position, revision and counted status, the group size, and both decrypted totals with independent expectations.
 
 | Axis | Values |

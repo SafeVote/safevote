@@ -21,7 +21,7 @@ Run `make verify-definition` to check both. The [rule vectors](../../tests/test_
 
 The [registration criteria](04-definition-policy.md#414-what-may-be-registered) distinguish reserved identifiers from choices specified for another profile. A refusal by this reader does not settle the status of a choice elsewhere. The [trust table](13-trust.md#137-what-each-declared-choice-rests-on) records the assumptions for proposed alternatives such as opened ballots and a second-device check. The [draft-choice evidence table](draft-choice-evidence.md) gives voter descriptions, prerequisites, positive component examples, execution refusals and the missing end-to-end checks for each group of alternatives.
 
-The [signed combination matrix](../measurements/rule-combinations-1530983e/README.md) follows the accepted categorical choices through complete elections. Its denominator, other active parameter regimes and the distinction between a planned case and a verified result are recorded alongside the run instructions.
+The [signed combination matrix](../measurements/rule-combinations-1530983e/README.md) follows the accepted categorical choices through complete elections. The [case inventory](../measurements/rule-combinations-1530983e/coverage.md) identifies the pinned registry, signed examples, representative cases and joint resource limits. Run `make rule-evidence` to check the retained results.
 
 ### Minimum ballots per published group
 
