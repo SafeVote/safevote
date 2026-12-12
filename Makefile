@@ -1215,6 +1215,7 @@ cure-deadline-test: wasm-draft build
 	node tests/test_cure_deadline.ts
 
 wasm-test: wasm build integrity-test browser-install independent-challenge-test cure-deadline-test
+	node wasm/test-open-tally.ts
 	node tests/test_draft_host.ts
 	node tests/test_draft_memory.ts
 	node tests/fuzz_format2.ts --cases 300
@@ -1222,6 +1223,7 @@ wasm-test: wasm build integrity-test browser-install independent-challenge-test 
 	node tests/test_dev_server.ts
 	@set -e; for engine in chromium webkit; do \
 	  SV_ENGINE=$$engine node wasm/test-cross-abi.ts; \
+	  SV_ENGINE=$$engine node wasm/test-open-browser.ts; \
 	  SV_ENGINE=$$engine node wasm/test-format2.ts; \
 	  SV_ENGINE=$$engine node wasm/test-observer.ts; \
 	  SV_ENGINE=$$engine node wasm/test-draft.ts; \

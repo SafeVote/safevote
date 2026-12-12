@@ -22,6 +22,11 @@ import { agreementReportResponse } from "../clients/typescript/agreement-report-
 import { reviewResponse } from "../clients/typescript/review-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
+  openTallyLimit,
+  openTallyResponse,
+  openTallyShape,
+} from "../clients/typescript/open-tally-response.ts";
+import {
   tallyLimit,
   amendedTallyShape,
   tallyResponse,
@@ -81,6 +86,7 @@ export type Job =
         | "extension"
         | "disposition"
         | "tally"
+        | "open-tally"
         | "review"
         | AgreementKind
         | "definition"
@@ -552,6 +558,16 @@ export async function createFormat2Worker(
       return request({ kind: "tally", mode, bytes }, (value) => tallyResponse(value, shape), [
         bytes.buffer,
       ]);
+    },
+    async verifyOpenTally(mode, definitionPin, electionCode, evidence) {
+      available();
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence, openTallyLimit);
+      const shape = openTallyShape(bytes.subarray(64));
+      return request(
+        { kind: "open-tally", mode, bytes },
+        (value) => openTallyResponse(value, shape, mode),
+        [bytes.buffer],
+      );
     },
     async verifyReview(mode, definitionPin, electionCode, policy, left, right) {
       available();

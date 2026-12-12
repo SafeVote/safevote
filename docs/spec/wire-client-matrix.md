@@ -73,6 +73,13 @@ The native libraries and Node executable use the [same Lean check](../../SafeVot
 | [Four signed cases](../../tests/wire-open-faults.ts) | One city count of `[1, 1]`. The three changed inputs returned `tally.mixers`, `tally.audit-id` and `tally.opened`. |
 | Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
 
+In Chromium and WebKit the [offline worker](../../wasm/test-open-browser.ts)
+replayed the same 22 signed cases and the four pin and truncation controls.
+Each engine returned all seven expected reports and 19 refusals with no
+external requests. The host suite also tests an ordinary SVT1 on the open
+count route. This checks the worker API. The [page matrix](wire-page-matrix.md)
+tracks which profiles voters and organizers can use through screens.
+
 The [native boundary checks](../../tests/test_core.py) cover an 82 MiB malformed
 packet, an input one byte over the limit, live mode, missing pins and ownership
 of two replies. The [Lean framing theorem](../../SafeVote/Format2/DefinitionReply.lean)

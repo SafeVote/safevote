@@ -1,6 +1,7 @@
 import SafeVote.Format2.EntryCodec
 import SafeVote.Format2.Recorded
 import SafeVote.Format2.TallyReport
+import SafeVote.Format2.OpenTallyReport
 import SafeVote.Format2.Disposition
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.AdmissionReport

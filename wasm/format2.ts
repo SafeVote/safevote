@@ -30,6 +30,11 @@ import {
 import { MAX_REVIEW_BYTES, reviewResponse } from "../clients/typescript/review-response.ts";
 import { agreementResponse } from "../clients/typescript/agreement-response.ts";
 import {
+  openTallyLimit,
+  openTallyResponse,
+  openTallyShape,
+} from "../clients/typescript/open-tally-response.ts";
+import {
   tallyLimit,
   amendedTallyShape,
   tallyResponse,
@@ -213,6 +218,8 @@ export type Format2 = {
     electionCode: Uint8Array,
     evidence: Uint8Array,
   ): Uint8Array;
+  /** Check combined SVU1 evidence in test mode and return the original Lean report or refusal. */
+  verifyOpenTally: Format2["verifyTally"];
   /** Check both SVT1 views under the same independent pins. Return the original Lean reply. */
   verifyAgreement(
     mode: "test" | "live",
@@ -316,6 +323,7 @@ type Reactor = {
   ): number;
   verify_disposition(this: void, mode: number, address: number, length: number): number;
   verify_tally(this: void, mode: number, address: number, length: number): number;
+  verify_open_tally(this: void, mode: number, address: number, length: number): number;
   verify_definition(this: void, mode: number, address: number, length: number): number;
   check_pending(this: void, mode: number, address: number, length: number): number;
   check_pending_pair(this: void, mode: number, address: number, length: number): number;
@@ -379,6 +387,7 @@ function isReactor(e: WebAssembly.Exports): e is WebAssembly.Exports & Reactor {
     "verify_amended_agreement_report",
     "verify_disposition",
     "verify_tally",
+    "verify_open_tally",
     "verify_definition",
     "check_pending",
     "check_pending_pair",
@@ -491,6 +500,7 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
     verify_amended_agreement_report,
     verify_disposition,
     verify_tally,
+    verify_open_tally,
     verify_definition,
     check_pending,
     check_pending_pair,
@@ -784,6 +794,14 @@ export async function createFormat2(binary: Uint8Array<ArrayBuffer>): Promise<Fo
           replyView(result, tallyLimit + 1).slice(),
           tallyShape(bytes.subarray(64)),
         );
+      });
+    },
+    verifyOpenTally(mode, definitionPin, electionCode, evidence) {
+      const bytes = packetInput(mode, definitionPin, electionCode, evidence, openTallyLimit);
+      const shape = openTallyShape(bytes.subarray(64));
+      return withInput(bytes, (address, length) => {
+        const result = verify_open_tally(mode === "test" ? 0 : 1, address, length);
+        return openTallyResponse(replyView(result, tallyLimit + 1).slice(), shape, mode);
       });
     },
     verifyReview(mode, definitionPin, electionCode, policy, left, right) {

@@ -56,6 +56,7 @@ export async function ballotBundle(entry: string): Promise<string> {
       "verify_receipt_lookup",
       "verify_admissions",
       "verify_tally",
+      "verify_open_tally",
       "check_pending",
       "check_pending_pair",
       "verify_observer_approval",

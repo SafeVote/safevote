@@ -306,6 +306,7 @@ gives the number of counted ballots and the open contests. Each contest has an
 | Rust | `safevote::verify_open_tally(Mode::Test, &pin, &code, &packet)` |
 | Python | `api.verify_open_tally("test", pin, code, packet)` |
 | Node | `verifyOpenTally(executable, "test", pin, code, packet)` |
+| [Browser worker](../wasm/README.md#recount-a-signed-open-election) | `await verifier.verifyOpenTally("test", pin, code, packet)` |
 
 The [C interface](../native/safevote.h) exports `safevote_verify_open_tally_v1`.
 The SVU1 input limit is 82 MiB excluding the two pins. The reply limit is

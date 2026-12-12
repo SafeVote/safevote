@@ -129,6 +129,7 @@ const char *assess_observer_history(uint32_t mode, const uint8_t *raw, size_t le
 }
 
 extern lean_object *sv_format2_tally(uint32_t, lean_object *);
+extern lean_object *safevote_lean_open_tally_v1(uint32_t, lean_object *);
 extern lean_object *safevote_lean_disposition_v1(uint32_t, lean_object *);
 
 extern lean_object *safevote_lean_definition_v1(uint32_t, lean_object *);
@@ -170,6 +171,10 @@ const char *verify_amended_receipt(uint32_t mode, const uint8_t *raw, size_t len
 
 const char *verify_tally(uint32_t mode, const uint8_t *raw, size_t length) {
     return verify_packet(mode, raw, length, sv_format2_tally);
+}
+
+const char *verify_open_tally(uint32_t mode, const uint8_t *raw, size_t length) {
+    return verify_bounded_packet(mode, raw, length, 82 * 1024 * 1024, safevote_lean_open_tally_v1);
 }
 
 const char *verify_disposition(uint32_t mode, const uint8_t *raw, size_t length) {

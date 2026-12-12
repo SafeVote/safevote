@@ -751,6 +751,26 @@ size using the nested canvass and the number of appended count rows.
 Lean derives surviving parts, products and totals. The result has the
 same shape and bounds as the integer recount below.
 
+### Recount a signed open election
+
+Call `await verifier.verifyOpenTally("test", definitionPin, electionCode, packet)`
+with an [SVU1 record](../docs/spec/file-exports.md#svu1-transport) and two
+independent 32-byte pins. The direct adapter takes the same arguments.
+The [Lean verifier](../SafeVote/Format2/OpenTallyReport.lean) authenticates
+both counts. The report lists the open contests, their column totals and
+write-ins. Check the returned UTF-8 bytes for `refuse <code>` before
+displaying any result. Keep the independent sum and open records in their
+respective formats when choosing a method.
+
+The worker snapshots the packet and pins before returning its promise.
+The SVU1 input limit is 82 MiB before adding the pins and the reply limit
+is 16 MiB. The [direct test](test-open-tally.ts) exercises the maximum with
+a malformed packet. Actual memory use also depends on record contents.
+The [browser replay](test-open-browser.ts) checks signed records and refusals
+in Chromium and WebKit, reusing the caller’s buffers immediately. The
+[case inventory](../docs/spec/wire-client-matrix.md#open-count-replay) records
+the expected outcomes. Run both tests with `make wasm-test`.
+
 ### Recount a signed integer election
 
 Use `await verifier.verifyTally("test", definitionPin, electionCode, packet)`
