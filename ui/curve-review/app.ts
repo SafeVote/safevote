@@ -22,13 +22,14 @@ export function terminal(
   ballot: BallotName,
   session: CurveReviewSession,
   write: (text: string) => void,
-): { input(line: string): boolean; close(): void } {
+): { input(line: string): boolean; endInput(): Promise<number>; close(): void } {
   let screen: Screen = "contest";
   let index = 0;
   let editing = false;
   let closed = false;
   let generation = 0;
   let progress = -1;
+  let lastCheck = Promise.resolve(0);
 
   function show() {
     write(render(ballot, screen, index, session.state(), editing));
@@ -70,7 +71,9 @@ export function terminal(
     if (attempt === generation && !closed) {
       screen = next;
       show();
+      return next === "failed" ? 1 : 0;
     }
+    return 0;
   }
   function input(line: string): boolean {
     if (closed) return false;
@@ -122,7 +125,7 @@ export function terminal(
       editing = true;
       screen = "contest";
     } else if ((screen === "summary" || screen === "failed") && intent.kind === "check") {
-      void check();
+      lastCheck = check();
       return true;
     } else {
       write(invalidInput(screen));
@@ -131,7 +134,7 @@ export function terminal(
     show();
     return true;
   }
-  return { input, close };
+  return { input, endInput: () => lastCheck, close };
 }
 
 async function main() {
@@ -149,9 +152,13 @@ async function main() {
     const session = createCurveReviewSession(contests, "on-leave", host);
     const ui = terminal(ballot, session, (text) => process.stdout.write(text + "\n"));
     const lines = createInterface({ input: process.stdin, output: process.stdout, historySize: 0 });
-    lines.on("SIGINT", () => lines.close());
+    lines.on("SIGINT", () => {
+      ui.close();
+      lines.close();
+    });
     try {
-      for await (const line of lines) if (!ui.input(line)) break;
+      for await (const line of lines) if (!ui.input(line)) return;
+      process.exitCode = await ui.endInput();
     } finally {
       lines.close();
       ui.close();

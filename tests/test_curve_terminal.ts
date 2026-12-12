@@ -73,8 +73,9 @@ async function editorJourney() {
   ui.input("change 2");
   ui.input("skip");
   ui.input("check");
+  const endAfterFailure = ui.endInput();
   jobs.at(-1)?.fail();
-  await tick();
+  assert.equal(await endAfterFailure, 1);
   assert.match(lastScreen(), /could not finish/);
   ui.input("check");
   assert.match(lastScreen(), /Checking your ballot/);
@@ -108,7 +109,7 @@ function referenceScreens() {
   }
 }
 
-async function realTerminal() {
+async function realTerminal(endAtCheck: boolean) {
   const child = spawn(process.execPath, ["ui/curve-review/app.ts", "demo"], {
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -128,11 +129,12 @@ async function realTerminal() {
     for await (const line of lines) {
       if (!sent && line.includes("Contest 1 of 2")) {
         sent = true;
-        child.stdin.write("2\n3\ncheck\n");
+        if (endAtCheck) child.stdin.end("2\n3\ncheck\n");
+        else child.stdin.write("2\n3\ncheck\n");
       }
       if (line.includes("passed all checks")) {
         checked = true;
-        child.stdin.end("exit\n");
+        if (!endAtCheck) child.stdin.end("exit\n");
       }
     }
     const code = await finished;
@@ -147,7 +149,8 @@ async function realTerminal() {
 
 await editorJourney();
 referenceScreens();
-await realTerminal();
+await realTerminal(false);
+await realTerminal(true);
 console.log(
   "Terminal navigation, progress, cancellation, both reference ballots and local P-384 demo passed.",
 );

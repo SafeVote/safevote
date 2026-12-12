@@ -114,7 +114,6 @@ export function createNativeCurveReview(options: Options = {}): NativeCurveRevie
   let driver = worker(executable);
   let busy = false;
   let disposed = false;
-  let restart = false;
   let lastSize: number | undefined;
 
   return {
@@ -127,15 +126,11 @@ export function createNativeCurveReview(options: Options = {}): NativeCurveRevie
     async sealAndVerify(request, signal) {
       if (disposed || busy || signal.aborted) throw failed();
       const bits = marksOf(request);
-      if (restart) {
+      if (driver.stopped) {
         await driver.closed;
         if (disposed || busy || signal.aborted) throw failed();
-        if (restart) {
-          driver = worker(executable);
-          restart = false;
-        }
+        driver = worker(executable);
       }
-      if (driver.stopped) throw failed();
       busy = true;
       lastSize = undefined;
       const { id, width, limit, index, revision } = request;
@@ -147,10 +142,7 @@ export function createNativeCurveReview(options: Options = {}): NativeCurveRevie
         [mode, id, width, limit, bits, draw.toString("hex")].join(" ") + "\n",
       );
       draw.fill(0);
-      const cancel = () => {
-        restart = true;
-        driver.stop();
-      };
+      const cancel = () => driver.stop();
       signal.addEventListener("abort", cancel, { once: true });
       try {
         return await new Promise<Uint8Array>((resolve, reject) => {
