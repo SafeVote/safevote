@@ -62,6 +62,10 @@ def check(text):
         for link in links:
             if re.fullmatch(r"#[a-z]+-\d+", link, re.IGNORECASE):
                 related.append((number, key, link[1:]))
+            if state != "Done" and not link.startswith(("#", "https://")):
+                target = REGISTER.parent / link.split("#")[0]
+                if not target.exists():
+                    errors.append(f"{number}: {key} missing finish condition reference {link}")
         if state == "Done":
             evidence = [
                 link for link in links

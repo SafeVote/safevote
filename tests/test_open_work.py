@@ -46,6 +46,13 @@ class CompletionTests(unittest.TestCase):
             with self.subTest(state=state), self.assertRaisesRegex(ValueError, "unknown related work item"):
                 register["check"](header + item(state=state, finish="Record the observation for [qualification](#spec-07)."))
 
+    def test_unfinished_criteria_link_to_existing_cases(self):
+        for state in ("Open", "Decision", "External"):
+            with self.subTest(state=state):
+                register["check"](header + item(state=state, finish="Run the [cases](../tests/)."))
+                with self.assertRaisesRegex(ValueError, "missing finish condition reference"):
+                    register["check"](header + item(state=state, finish="Run the [cases](missing.md#results)."))
+
     def test_missing_receipt_file(self):
         with self.assertRaisesRegex(ValueError, "missing evidence file"):
             register["check"](header + item(state="Done", finish="See the [result](missing-result.json)."))
