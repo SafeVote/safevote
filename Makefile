@@ -132,6 +132,8 @@ test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-tes
 	node tests/test_held_close.ts
 	node tests/test_wire_replays.ts
 	node tests/test_witness_quorums.ts
+	node tests/test_wire_undeclared_witness.ts
+	node tests/test_timed_protocol.ts
 	node tests/test_review.ts
 	node tests/test_review_acquisition.ts
 	python3 tests/test_reconcile.py

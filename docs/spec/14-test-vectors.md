@@ -129,7 +129,10 @@ Start with the [definition](../../tests/wire-definitions.ts),
 [amended count](../../tests/wire-amended-counts.ts) or [export](../../tests/wire-exports.ts)
 for the command you want to reproduce. The [log cases](../../tests/wire-log.ts)
 compare two witnessed histories, test a ballot against a checkpoint before its
-inclusion and remove a witness signature.
+inclusion and remove a witness signature. The [witness quorum test](../../tests/test_wire_undeclared_witness.ts)
+adds a valid ML-DSA-44 cosignature from outside the roster to a full SVT1.
+The tally report stays identical. Removing a required cosigner then gives
+`log.cosignature` even with the extra signature present.
 
 The [policy cases](../../tests/wire-policy.ts) change the declared rules and
 recompute the definition pin so the reader reaches the policy check. The
@@ -310,19 +313,54 @@ requires a verified lock to start and gives the same window error on
 both sides. To capture another synthetic trial without replacing these
 fixtures, supply `--capture` followed by a new directory name.
 
-Two [chapter 11](11-cast-as-intended.md#115-dispute-evidence) observations
-remain. Retain the submission, arrival time, signed reply and witnessed
-history before and after each refusal. The refused row stays out of the log.
+The [local protocol replay](../../tests/test_timed_protocol.ts) covers the
+two [chapter 11](11-cast-as-intended.md#115-dispute-evidence) cases. It
+uses three distinct eligible voters and a synthetic clock. The fixture
+generator prepares the signed histories in advance. Each submission goes
+through the Lean verifier against the observed history. The test signer
+then signs the refusal returned for the submitted ballot. The
+[manifest](../../tests/fixtures/wire-intake-protocol/observed.json)
+pins the ten inputs and all three observations.
 
-| Submission | Expected evidence |
-| --- | --- |
-| After the ceremony and before the lock | `intake.not-open` for the submitted row ID. In a rehearsal that later locks, check that the lock authenticates the same election code and intake key. |
-| After the signed close of voting | `intake.closed` for a fresh submission. Include the voting close in the witnessed history. |
+| Arrival | Witnessed state | Observed result |
+| --- | --- | --- |
+| 98 | Six ceremony entries. The lock comes next. | Signed `intake.not-open`. History stays at six entries. |
+| 150 | The seventh entry locks voting for seconds 100 through 199. | Accepted. The eighth entry is the submitted ballot, with its exact attachments. |
+| 202 | The ninth and tenth entries close voting and canvass. | Signed `intake.closed`. History stays at ten entries. |
 
-The [signed reply fixtures](../../tests/test_intake_replies.ts) already
-exercise both strings. The [reply verifier](../../SafeVote/Format2/IntakeReply.lean)
-checks the signer, election and subject. The observed submission and
-history establish whether the refusal was justified.
+Run `node tests/test_timed_protocol.ts` after `make build`. To generate
+a new signed example, append `--capture build/new-intake` with a fresh
+directory name. The [progression checks](../../tests/timed-prefixes.ts)
+match both signed timestamps at each observed checkpoint and compare the
+entries and attachments across the trial. The replay checks both signed
+refusals with `verify-intake-reply` under the later authenticated lock.
+Swapping subjects gives `row.id`. Moving the clock to 150 leaves both
+log-based refusals unchanged. With the locked history held fixed, only
+100 and 199 pass out of 99, 100, 199 and 200.
+
+#### Check one intake observation
+
+Run `safevote check-intake-step test PIN CODE checkpoint` for a witnessed
+note or replace `checkpoint` with `canvass` for the closing SVC1. Standard
+input is the arrival second (unsigned big-endian 64-bit, at most 2^53 − 1)
+followed by three nonempty fields. Each starts with its unsigned big-endian
+32-bit byte length.
+
+1. The unamended SVA1 used to validate the fresh candidate, up to 16 MiB.
+2. The signed SVB1 submission, up to 16 MiB.
+3. A witnessed note up to 1 MiB or the complete SVC1 up to 16 MiB.
+
+The [decision](../../SafeVote/Format2/IntakeDecision.lean) authenticates
+the candidate against the base, including its signature and eligibility.
+For an observation before the lock, the base must end at the lock and
+the earlier note must cover exactly the preceding rows. During voting the
+note is the base checkpoint. For the closed case the base must be the
+exact log prefix before the signed voting close. The output gives the
+subject, arrival, observed size, zero-based boundary positions and timing
+refusal. A null refusal allows admission to continue. A malformed request
+or invalid evidence fails the command. The log proves prefix order.
+Arrival is supplied by the observer. An election that never locks cannot
+use the later lock to authenticate its pre-lock note.
 
 ### Complete district records
 
@@ -491,8 +529,8 @@ through verification steps 1–15.
 
 The [input inventory](wire-input-coverage.md) lists retained verification inputs
 by refusal. The five manifests supply complete inputs for 85 of 90 codes.
-[Three codes](#remaining-component-checks) have component checks only. The two
-intake codes need observations at the service. A code with an example can
+[Three codes](#remaining-component-checks) have component checks only. Two further codes have
+[signed timed observations](#intake-observations). A code with an example can
 still have other required single faults. Run `python3 -IB scripts/check-wire-coverage.py`
 to compare the inventory against the manifests and registry. The [record replays](#ordinary-and-open-counts) check the actual verifier replies.
 

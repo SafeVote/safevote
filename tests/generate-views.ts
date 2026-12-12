@@ -15,6 +15,7 @@
 // node tests/generate-views.ts --closed > build/closed.txt
 // --mix-opening appends two signed mix stages and both guardian openings to that election.
 // --witnessed-shuffle-opening also proves both shuffles and emits the original ciphertext rows.
+// --timed-intake exchanges a signed three-voter history and two observed intake decisions as JSON lines.
 // --open-unit shuffles the two actually counted city ballots and signs both sum and open counts.
 // --open-empty closes the same contest without a cast and signs both zero-turnout count rows.
 // --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
@@ -130,6 +131,7 @@ if (deviceReceived !== undefined) {
   assert(options.length === 4 || options.length === 5);
   assert(Number.isSafeInteger(deviceReceived) && deviceReceived >= 5);
 }
+const timedIntake = options.length === 1 && options[0] === "--timed-intake";
 const intakeReplies = options.length === 1 && options[0] === "--intake-replies";
 const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
 const witnessedOpening =
@@ -296,17 +298,19 @@ const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
 const mixedUnits = options.length === 1 && options[0] === "--mixed-units";
-const scale = mixedUnits
-  ? 4
-  : capacity
-    ? capacity.voters
-    : matrix || trialProfile
-      ? 2
-      : presetTally || refusalSections || quorums || keyRoster || votingRoster
-        ? 1
-        : scaledRun
-          ? Number(options[1])
-          : 0;
+const scale = timedIntake
+  ? 3
+  : mixedUnits
+    ? 4
+    : capacity
+      ? capacity.voters
+      : matrix || trialProfile
+        ? 2
+        : presetTally || refusalSections || quorums || keyRoster || votingRoster
+          ? 1
+          : scaledRun
+            ? Number(options[1])
+            : 0;
 if (
   scaledRun &&
   !(
@@ -533,7 +537,7 @@ if (platformBallot) {
   definition[11] = arrayAt(definition, 11).with(8, ["voter-hybrid", "webauthn-es256"]);
   definition[12] = [["other", "urn:safevote:ballot-rp:v1:sha256:" + hex(sha256(ballotPolicy()))]];
 }
-if (scheduledDistricts || hoursExample || trialProfile) {
+if (scheduledDistricts || hoursExample || trialProfile || timedIntake) {
   // Sign the same window as the scheduled recorder tests before computing the election code.
   definition[4] = arrayAt(definition, 4).with(3, "unspecified").with(4, 100n).with(5, 200n);
   definition[11] = arrayAt(definition, 11).with(10, [300n, 400n]);
@@ -1322,7 +1326,9 @@ function note(entries: Uint8Array[]) {
   const noteWitnesses = matrixQuorum
     ? quorumIndices(matrixQuorum.witnesses).map((i) => item(panel, i))
     : panel.slice(0, 2);
-  const time = deviceReceived ?? 1800000000 + entries.length;
+  const time = timedIntake
+    ? item([98, 99, 150, 200, 201], entries.length - ceremony.length)
+    : (deviceReceived ?? 1800000000 + entries.length);
   return printNote({
     text,
     lines: [
@@ -1331,7 +1337,8 @@ function note(entries: Uint8Array[]) {
         (w, i) =>
           makeComposite(
             text,
-            deviceReceived !== undefined ||
+            timedIntake ||
+              deviceReceived !== undefined ||
               (hoursExample && (options[1] === "install" || options[1] === "install-close"))
               ? time
               : time + i + 1,
@@ -2001,6 +2008,83 @@ function closeUnamended(
     bodies: [voting.body, canvass.body],
   };
   return { evidence, entries, stream, root, signed };
+}
+
+if (timedIntake) {
+  const { frame } = await import("../remote/format2/recording.ts");
+  const { serveTimedElection } = await import("./timed-election.ts");
+  const casts = scaled.map((account, i) => {
+    const part = item(parts, i);
+    const signed = ballot(account.id, 1n, part, account.owner, account);
+    const keyBytes = Buffer.from(account.credential);
+    return {
+      row: signed,
+      key: keyBytes,
+      parts: [part],
+      packet: Buffer.concat([
+        Buffer.from("SVB1"),
+        frame(signed.entry),
+        frame(signed.body),
+        frame(keyBytes),
+        Buffer.from([0, 0, 0, 1]),
+        frame(part),
+      ]),
+    };
+  });
+  const before = ceremony.map((r) => r.entry);
+  const roll = scaled.map((a): [Buffer, Buffer] => [
+    Buffer.from(a.leaf),
+    Buffer.from(a.credential),
+  ]);
+  const early = item(casts, 0),
+    accepted = item(casts, 1),
+    late = item(casts, 2);
+  const closeResult = closeUnamended([accepted], roll, true);
+  const rules = (entries: Uint8Array[], signedNote = note(entries)): DefinitionView => ({
+    locked: Buffer.from(raw),
+    head: Buffer.from(head),
+    lock: Buffer.from(lock.body),
+    entries: entries.map((e) => Buffer.from(e)),
+    note: Buffer.from(signedNote),
+    prior: [],
+    ceremony: ceremony.map((r) => Buffer.from(r.body)),
+    changes: [],
+  });
+  const start = {
+    rules: rules([...before, lock.entry]),
+    leaves: roll,
+    replacements: [],
+    ballots: [],
+  };
+  const after = {
+    ...start,
+    rules: rules([...before, lock.entry, accepted.row.entry]),
+    ballots: [
+      [Buffer.from(accepted.row.body), accepted.key, accepted.parts] as [Buffer, Buffer, Buffer[]],
+    ],
+  };
+  const end = { ...after, rules: rules(closeResult.entries, closeResult.signed) };
+  await serveTimedElection(
+    {
+      pin,
+      code: hk,
+      prelockNote: note(before),
+      definition: frameDefinition(start.rules),
+      locked: frameAdmissions(start),
+      admitted: frameAdmissions(after),
+      closed: frameAmendedCanvass(
+        end,
+        closeResult.evidence.bodies.map((b) => Buffer.from(b)),
+      ),
+      early: early.packet,
+      accepted: accepted.packet,
+      late: late.packet,
+    },
+    [hex(early.row.id), hex(late.row.id)],
+    (subject, code, time) =>
+      row("refusal", [subject, code, "window", [], time], [], intake, hk).body,
+  );
+  process.exit(0);
 }
 
 if (mixedUnits) {

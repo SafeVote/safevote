@@ -1,0 +1,50 @@
+{
+  "pins": {
+    "definition": "2744032031eca776f59ff36cf26261c85492b1076d952f809eca560de939aa10",
+    "election": "9b945482192cfe94a0e5f76edd36632c3b8c5159572fa5c03a0bd1983418deec"
+  },
+  "files": {
+    "prelock.note": "afc1cbea5db73088ae2f0a2d62e29d6695a9a970fa388444c4ce9a468416b783",
+    "lock.svd": "beba1e3ffb4bfc7e17f1e4f64d4f1719bd92e68f717780c2f42e37ea6249db97",
+    "locked.sva": "bd236004bef9c58cfe14ff729c3c1b83630ddc649223530f081284a6a761c367",
+    "admitted.sva": "d13fecfec4270053bbf7aeb74940fe87e198987c392e6c08bd16c963c2ee459f",
+    "closed.svc": "dd27bbf2f5996cdd890fd3d824466d9d78db92e05c5e3f226399167c8cfd4582",
+    "early.svb": "9e3caa55e1423bb453545f2ea18a613faa7356ff92623e63137d0cd3f80c78b1",
+    "accepted.svb": "39816579a53c2408b46f76ba832f3db49bf66db0d261d12f159c6df688d1c258",
+    "late.svb": "f5242f4c2afd70dfe12a15369af11887ae1f5c3c1bba8f813f4d6b96d5321906",
+    "early.reply": "c2828157f6226442610db5445ace9d297e067a0dfda4683ffb39ea24f009be4f",
+    "late.reply": "6da8852ed618f5bd4ee4ff7be0400134cd941cac336250f2757660e9576205be"
+  },
+  "trials": [
+    {
+      "id": "before-lock",
+      "arrival": 98,
+      "submission": "early.svb",
+      "before": "prelock.note",
+      "after": "prelock.note",
+      "reply": "early.reply",
+      "subject": "aafaeb4504966de2808c69587ff962b60c938ded0a57464594854084d7f0d0a8",
+      "refusal": "intake.not-open"
+    },
+    {
+      "id": "admitted",
+      "arrival": 150,
+      "submission": "accepted.svb",
+      "before": "locked.sva",
+      "after": "admitted.sva",
+      "reply": null,
+      "subject": "ed9689df98f8deeb8a85bec29b345e66c89a4bf0aa575f232df73a91132f3ffc",
+      "refusal": null
+    },
+    {
+      "id": "after-close",
+      "arrival": 202,
+      "submission": "late.svb",
+      "before": "closed.svc",
+      "after": "closed.svc",
+      "reply": "late.reply",
+      "subject": "f8c1aeece6830140ea6a381b2f160b49f464c2e2e1e513ae81c366f530715515",
+      "refusal": "intake.closed"
+    }
+  ]
+}

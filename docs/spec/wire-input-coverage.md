@@ -1,12 +1,12 @@
 # Retained inputs for registered refusals
 
-Of the 90 codes in [§12.1](12-verification.md#121-refusal-code-registry), 85 have at least one full verification input in the inventories below. Each linked selector names one case. Other causes of the same refusal may still need evidence.
+Of the 90 codes in [§12.1](12-verification.md#121-refusal-code-registry), 85 have at least one full verification input and 2 have timed intake observations. Each linked selector names one case. Other causes of the same refusal may still need evidence.
 
 Ordinary and district cases reconstruct an SVT1 from retained fields. Open cases link to the SVU1 itself. For a held pair, use its selector, phase and pin choice together. The [replay instructions](14-test-vectors.md#ordinary-and-open-counts) include the separate pins and commands. The held runner also exercises the CLI errors `invalid-arguments` and `invalid-wire`.
 
 The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each named input from retained signed fixtures. Use `node tests/test_wire_replays.ts --emit ID` for the exact stdin bytes and pass the arguments from the manifest to `safevote`. The [command table](#command-results) lists the checks and outcomes for each operation.
 
-“Component only” means the [Lean component table](refusal-vectors.md) has a case and these inventories have no matching full input. The two intake codes require a timed request and the corresponding protocol response. The [HTTP observations](14-test-vectors.md#intake-observations) capture the service’s window and freeze errors.
+“Component only” means the [Lean component table](refusal-vectors.md) has a case and these inventories have no matching full input. The [intake observations](14-test-vectors.md#intake-observations) retain the timed submissions, witnessed histories and signed refusals. Separate HTTP trials capture the service’s window and freeze errors.
 
 | Registered refusal | Retained full-input examples |
 | --- | --- |
@@ -98,8 +98,8 @@ The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each 
 | `tally.cross-check` | Component only · [Open count comparison](14-test-vectors.md#open-count-disagreement) |
 | `export.signature` | [`verify-results-export` / `export-canvass-signature`](../../tests/fixtures/wire-replays.json) |
 | `export.mismatch` | [`verify-results-export` / `export-changed-time`](../../tests/fixtures/wire-replays.json) |
-| `intake.not-open` | Intake observation missing |
-| `intake.closed` | Intake observation missing |
+| `intake.not-open` | Timed observation [before-lock](../../tests/fixtures/wire-intake-protocol/observed.json) |
+| `intake.closed` | Timed observation [after-close](../../tests/fixtures/wire-intake-protocol/observed.json) |
 
 ## Command results
 
@@ -135,3 +135,4 @@ The inventory starts from revision `83b482e3`. Regenerate it with `python3 -IB s
 | [open](../../tests/fixtures/wire-open-counts/manifest.json) | 19 records | `28ed473b44e36c45abc9337f397e5f667401cfe0e1e0b715253001b1843f417a` |
 | [held](../../tests/fixtures/held-close.json) | 16 pairs, 27 checks | `5211848fd1eda970f1801b6d0752ca577bc7afd69b252784c282f97e8b9d7f9f` |
 | [replays](../../tests/fixtures/wire-replays.json) | 150 verifier inputs | `8b513420feeed01f86eaf1eda496a3bc167771ae0fc0b266d1bc3c72317f2b2f` |
+| [timed intake](../../tests/fixtures/wire-intake-protocol/observed.json) | 2 refusals, 1 admission | `b683036688387c5dff3f2031a3d271ad65bb2cb37f48d8bab537d9d72be7541e` |

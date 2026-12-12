@@ -1,4 +1,5 @@
 import SafeVote.Format2.IntakeReply
+import SafeVote.Format2.IntakeDecision
 import SafeVote.Format2.StreamIO
 import Lean.Data.Json
 
@@ -41,9 +42,37 @@ private def check (input : IO.FS.Stream) (args : List String) : Session Json := 
     IntakeReply.trust .test pin election x
   return report (← fromCheck (scope.verify kind subject raw)).statement
 
-def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
-  match ← (check input args).run with
+/-- Offline test replay. A successful response for a refused submission
+    includes its authenticated subject and the refusal to compare with
+    the separately signed intake reply. Invalid evidence fails the command. -/
+private def step (input : IO.FS.Stream) (args : List String) : Session Json := do
+  let ["test", pinText, electionText, kind] := args | throw "invalid-arguments"
+  let some pin := digest pinText | throw "invalid-arguments"
+  let some election := digest electionText | throw "invalid-arguments"
+  unless kind == "checkpoint" || kind == "canvass" do throw "invalid-arguments"
+  let t := num (← readExact input 8 "invalid-wire")
+  if t > Log.maxNumber then throw "limits.exceeded"
+  let base ← field input DefinitionWire.maxBytes
+  let packet ← field input SubmissionWire.maxBytes
+  let seen ← if kind == "checkpoint" then
+      pure (IntakeDecision.Observation.checkpoint (← field input Log.maxNoteBytes))
+    else pure (IntakeDecision.Observation.canvass (← field input DefinitionWire.maxBytes))
+  unless (← input.read 1).isEmpty do throw "invalid-wire"
+  let d ← fromCheck (IntakeDecision.check pin election base packet seen t.toUInt64)
+  return Json.mkObj [("subject", toJson (Hash.Sha256.Hex.encode d.subject.val)),
+    ("arrival", toJson t), ("size", toJson d.observed.size),
+    ("lockIndex", toJson d.observed.lock), ("closeIndex", toJson d.observed.close),
+    ("refusal", toJson d.refusal)]
+
+private def finish (request : Session Json) : IO UInt32 := do
+  match ← request.run with
   | .error why => IO.println ("refuse " ++ why); return 1
   | .ok answer => IO.println answer.compress; return 0
+
+def run (input : IO.FS.Stream) (args : List String) : IO UInt32 :=
+  finish (check input args)
+
+def runStep (input : IO.FS.Stream) (args : List String) : IO UInt32 :=
+  finish (step input args)
 
 end SafeVote.Format2.IntakeReplyCommand

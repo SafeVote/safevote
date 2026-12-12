@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 registry = runpy.run_path(str(Path(__file__).with_name("check-wire-vectors.py")))["registry"]
 REPORT = "docs/spec/wire-input-coverage.md"
 INTAKE = {"intake.not-open", "intake.closed"}
+TIMED_MANIFEST = "tests/fixtures/wire-intake-protocol/observed.json"
 MANIFESTS = {
     "ordinary": "tests/fixtures/wire-tallies.json",
     "district": "tests/fixtures/wire-districts.json",
@@ -90,6 +91,80 @@ def replay_command(name, args):
     else:
         require(len(args) == 4, f"{name}: unexpected verifier arity")
     return command
+
+
+def timed_observations(root):
+    """Index observed submissions. The timed replay authenticates the histories and replies."""
+    path = root / TIMED_MANIFEST
+    raw = path.read_bytes()
+    data = json.loads(raw, object_pairs_hook=unique)
+    fields(data, {"pins", "files", "trials"})
+    fields(data["pins"], {"definition", "election"})
+    for pin in data["pins"].values():
+        digest(pin)
+    expected = [
+        ("before-lock", 98, "early.svb", "prelock.note", "prelock.note", "early.reply", "intake.not-open"),
+        ("admitted", 150, "accepted.svb", "locked.sva", "admitted.sva", None, None),
+        ("after-close", 202, "late.svb", "closed.svc", "closed.svc", "late.reply", "intake.closed"),
+    ]
+    packets = {"locked.sva": b"SVA1", "admitted.sva": b"SVA1", "closed.svc": b"SVC1",
+               "lock.svd": b"SVD1", "early.svb": b"SVB1", "accepted.svb": b"SVB1", "late.svb": b"SVB1"}
+    fields(data["files"], set(packets) | {"prelock.note", "early.reply", "late.reply"})
+    evidence = {}
+    for name, checksum in data["files"].items():
+        payload = (path.parent / name).read_bytes()
+        require(payload and sha256(payload).hexdigest() == digest(checksum), f"{name}: observation digest differs")
+        if name in packets:
+            require(payload.startswith(packets[name]), f"{name}: wrong observation packet")
+        evidence[name] = payload
+    require(evidence["admitted.sva"] != evidence["locked.sva"], "missing successful admission")
+    lock = evidence["lock.svd"]
+    def frame(packet, pos):
+        start = pos + 4
+        end = start + int.from_bytes(packet[pos:start], "big")
+        require(start < end <= len(packet), "truncated observation frame")
+        return packet[start:end], end
+
+    definition, pos = frame(lock, 20)
+    head, pos = frame(lock, pos)
+    signed_lock, pos = frame(lock, pos)
+    locked_note, _ = frame(lock, pos)
+    definition_pin = sha256(definition).digest()
+    election = bytes.fromhex(data["pins"]["election"])
+    require(definition_pin.hex() == data["pins"]["definition"], "wrong observation definition pin")
+    # The retained lock's signed fields begin [H_D, H_R, H_K, ...].
+    require(signed_lock.startswith(b"\x84\x58\x20" + definition_pin + b"\x58\x20" + sha256(head).digest()
+                                   + b"\x58\x20" + election), "wrong observation lock pins")
+    size = int.from_bytes(lock[8:12], "big")
+    locked_lines = locked_note.split(b"\n", 2)
+    prelock_lines = evidence["prelock.note"].split(b"\n", 2)
+    require(size > 1 and len(locked_lines) == len(prelock_lines) == 3 and
+            prelock_lines[0] == locked_lines[0] and prelock_lines[1] == str(size - 1).encode("ascii") and
+            locked_lines[1] == str(size).encode("ascii"), "wrong observed pre-lock checkpoint")
+    require(isinstance(data["trials"], list) and len(data["trials"]) == len(expected),
+            "incomplete timed observations")
+    seen = set()
+    for trial, case in zip(data["trials"], expected):
+        keys = ("id", "arrival", "submission", "before", "after", "reply", "refusal")
+        fields(trial, set(keys) | {"subject"})
+        require(tuple(trial[k] for k in keys) == case and type(trial["arrival"]) is int,
+                f"{case[0]}: wrong observation or control")
+        subject = bytes.fromhex(digest(trial["subject"]))
+        require(subject not in seen, "reused submission in timed observations")
+        seen.add(subject)
+        packet = evidence[trial["submission"]]
+        entry, pos = frame(packet, 4)
+        require(pos < len(packet) and entry.startswith(b"\x86\x6dballot-header\x01\x01\x58\x20" + subject),
+                f"{case[0]}: subject differs from submitted ballot row")
+        if trial["refusal"]:
+            code = trial["refusal"].encode("ascii")
+            # This capture uses location "window", no detail, and one-byte integer arguments.
+            observed = (b"\x86\x58\x20" + subject + bytes([0x60 + len(code)]) + code
+                        + b"\x66window\x80\x18" + bytes([trial["arrival"]]))
+            require(evidence[trial["reply"]].startswith(observed),
+                    f"{case[0]}: signed reply differs from the timed refusal")
+    return {case[-1]: f"Timed observation [{case[0]}](../../{TIMED_MANIFEST})"
+            for case in expected if case[-1]}, sha256(raw).hexdigest()
 
 
 def report(root):
@@ -228,10 +303,13 @@ def report(root):
             count = packet_cases(group, manifest, path)
         inventories.append(f'| [{group}](../../{path}) | {count} | `{sha256(raw).hexdigest()}` |')
 
+    timed, timed_digest = timed_observations(root)
+    inventories.append(f"| [timed intake](../../{TIMED_MANIFEST}) | 2 refusals, 1 admission | `{timed_digest}` |")
+
     lines = [
         "# Retained inputs for registered refusals", "",
         f"Of the {len(codes)} codes in [§12.1](12-verification.md#121-refusal-code-registry), "
-        f"{len(cases)} have at least one full verification input in the inventories below. "
+        f"{len(cases)} have at least one full verification input and {len(timed)} have timed intake observations. "
         "Each linked selector names one case. Other causes of the same refusal may still need evidence.", "",
         "Ordinary and district cases reconstruct an SVT1 from retained fields. Open cases link to the "
         "SVU1 itself. For a held pair, use its selector, phase and pin choice together. "
@@ -242,14 +320,14 @@ def report(root):
         "and pass the arguments from the manifest to `safevote`. The [command table](#command-results) "
         "lists the checks and outcomes for each operation.", "",
         "“Component only” means the [Lean component table](refusal-vectors.md) has a case and these "
-        "inventories have no matching full input. The two intake codes require a timed request and "
-        "the corresponding protocol response. The [HTTP observations](14-test-vectors.md#intake-observations) "
+        "inventories have no matching full input. The [intake observations](14-test-vectors.md#intake-observations) "
+        "retain the timed submissions, witnessed histories and signed refusals. Separate HTTP trials "
         "capture the service’s window and freeze errors.", "",
         "| Registered refusal | Retained full-input examples |", "| --- | --- |",
     ]
     for code, component in components:
         if code in INTAKE:
-            evidence = "Intake observation missing"
+            evidence = timed[code]
         elif code in cases:
             evidence = ", ".join(cases[code])
         elif component == "**Missing**":

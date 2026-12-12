@@ -14,6 +14,7 @@ CHECKER = runpy.run_path(str(ROOT / "scripts/check-wire-coverage.py"))
 TALLIES = Path("tests/fixtures/wire-tallies.json")
 OPEN = Path("tests/fixtures/wire-open-counts/manifest.json")
 REPLAYS = Path("tests/fixtures/wire-replays.json")
+TIMED = Path("tests/fixtures/wire-intake-protocol/observed.json")
 REPORT = Path("docs/spec/wire-input-coverage.md")
 
 
@@ -26,7 +27,7 @@ class WireCoverageTests(unittest.TestCase):
         # directories are replaced by the controls below.
         local = {
             Path("docs"), Path("docs/spec"), Path("tests"), Path("tests/fixtures"),
-            Path("tests/fixtures/wire-open-counts"),
+            Path("tests/fixtures/wire-open-counts"), TIMED.parent,
         }
 
         def mount(relative):
@@ -90,9 +91,59 @@ class WireCoverageTests(unittest.TestCase):
         result = self.render()
         self.assertIn("copied-column-proof", result)
         self.assertIn("substituted-ballot", result)
-        for code in ("intake.not-open", "intake.closed"):
+        for code, trial in (("intake.not-open", "before-lock"), ("intake.closed", "after-close")):
             line = next(line for line in result.splitlines() if line.startswith(f"| `{code}` |"))
-            self.assertEqual(line, f"| `{code}` | Intake observation missing |")
+            self.assertEqual(line, f"| `{code}` | Timed observation [{trial}](../../{TIMED}) |")
+        self.assertIn("2 have timed intake observations", result)
+
+    def test_timed_intake_requires_linked_trials_and_control(self):
+        original = (self.root / TIMED).read_text()
+        for name, edit in (
+            ("missing positive", lambda d: d["trials"].pop(1)),
+            ("late arrival", lambda d: d["trials"][2].update(arrival=201)),
+            ("wrong verdict", lambda d: d["trials"][0].update(refusal="intake.closed")),
+            ("missing later lock", lambda d: d["files"].pop("lock.svd")),
+            ("changed refused log", lambda d: d["trials"][0].update(after="admitted.sva")),
+            ("stale positive", lambda d: d["trials"][1].update(after="locked.sva")),
+            ("wrong subject", lambda d: d["trials"][0].update(subject="f" * 64)),
+            ("reused subject", lambda d: d["trials"][2].update(subject=d["trials"][1]["subject"])),
+            ("wrong election", lambda d: d["pins"].update(election="f" * 64)),
+            ("wrong definition", lambda d: d["pins"].update(definition="f" * 64)),
+        ):
+            with self.subTest(name=name):
+                self.replace(TIMED, original)
+                self.change(TIMED, edit)
+                with self.assertRaises(ValueError):
+                    self.render()
+
+    def test_signed_refusal_alone_cannot_replace_a_timed_observation(self):
+        timed_dir = self.root / TIMED.parent
+        late_reply = (timed_dir / "late.reply").read_bytes()
+        for name, reason in (("early.svb", "wrong observation packet"),
+                             ("prelock.note", "wrong observed pre-lock checkpoint"),
+                             ("early.reply", "signed reply differs from the timed refusal")):
+            with self.subTest(name=name):
+                original = (timed_dir / name).read_bytes()
+                (timed_dir / name).unlink()
+                (timed_dir / name).write_bytes(late_reply)
+                with self.assertRaisesRegex(ValueError, "observation digest differs"):
+                    self.render()
+                self.change(TIMED, lambda d: d["files"].update({name: sha256(late_reply).hexdigest()}))
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.render()
+                (timed_dir / name).write_bytes(original)
+                self.change(TIMED, lambda d: d["files"].update({name: sha256(original).hexdigest()}))
+
+    def test_arrival_must_match_retained_reply(self):
+        reply = self.root / TIMED.parent / "early.reply"
+        original = reply.read_bytes()
+        changed = original.replace(b"window\x80\x18\x62", b"window\x80\x18\x63", 1)
+        self.assertNotEqual(original, changed)
+        reply.unlink()
+        reply.write_bytes(changed)
+        self.change(TIMED, lambda d: d["files"].update({"early.reply": sha256(changed).hexdigest()}))
+        with self.assertRaisesRegex(ValueError, "signed reply differs from the timed refusal"):
+            self.render()
 
     def test_route_notes_keep_component_checks_separate_from_full_inputs(self):
         result = self.render()
