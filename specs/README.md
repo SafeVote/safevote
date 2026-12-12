@@ -65,7 +65,7 @@ Each file describes its assumptions. The models include the following failures.
 | --- | --- |
 | release | An author approves their own change, a different diff, configuration or artifact is installed, a frozen baseline changes, or a stale restore happens after reconciliation. |
 | deviceGrants | Two openers may read the same envelope. Either can stop between the two spends. Old unspent copies can return between commits. With the optional checkpoint, both local folders can roll back repeatedly. |
-| draftCheck | A voter can cancel while a worker seals, checks or signs a draft. A late reply may arrive while a new draft is underway. |
+| draftCheck | A voter can cancel during sealing, checking, signing or transfer to an independent checker. The signing worker can fail to retire. A late reply may arrive while a new draft is underway. |
 | voterSigning | Two terminals open the same vault. A process stops before or after signing, saving or sending. The recorder can accept the ballot and lose its reply. A second reader can still hold the saved packet after the first clears it. |
 | admissionSigner | Two callers can compete to open a signer or claim the same key. The signer can stop during a call, lose a local commit or lose the complete reply before the recorder saves it. A fence can arrive while the key is in use. |
 | appendWinner | A verified reply can be lost before custody saves it or the primary can stop after that save. Two different valid notes can race. A fence, a missing reservation, an altered credential or a substituted note can interrupt the operation. |
@@ -160,9 +160,9 @@ The [checkpoint replay](mbt/device-grants.py) compares 51 observations across fi
 
 ### Challenging a sealed draft
 
-A voter can ask to open a draft after the device commits to its ciphertexts. A match or mismatch ends that draft. If the voter continues, the device seals another draft with a fresh seed. The model also follows the signing path through a matching signer reply to a cast. [Cast-as-intended contract](../docs/spec/11-cast-as-intended.md#111-draft-check)
+After the voter challenges a sealed draft, the signing worker must confirm it has retired the draft. A second worker can then recompute the encryption. The voter can send the original commitment, seed and marks to an independent checker, including when the local result is a mismatch. The recipient may see those bytes as soon as the transfer starts. Cancelling a transfer or losing its reply still leaves the challenged draft retired. A voter who continues seals a new draft with fresh randomness. [Cast-as-intended contract](../docs/spec/11-cast-as-intended.md#111-draft-check)
 
-The two-seed model checks six invariants over every reachable state. Signing and checking require an existing commitment and are exclusive. Each draft completes at most once. The result of a check reflects the committed bytes, a checked draft stays out of the cast set, and a cancelled job cannot complete. Seven scenarios exercise those rules, including duplicate and delayed worker replies. The reachability checks find a mismatch, a fresh cast after a successful challenge, and a fresh cast after cancellation. [Model and scenarios](draft-check.qnt)
+The two-seed model checks eight invariants. A challenge and a signing request are exclusive for each commitment. Disclosure requires successful retirement and a local check. Each draft completes at most once, and late replies cannot revive an abandoned draft. Fourteen scenarios exercise those rules. The exhaustive reachability checks include a successful challenge disclosure followed by casting a fresh draft and an interrupted disclosure after the recipient gained access. [Model and scenarios](draft-check.qnt)
 
 ### Restarting a voter’s terminal
 
