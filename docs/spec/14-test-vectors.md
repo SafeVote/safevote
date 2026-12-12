@@ -200,6 +200,19 @@ The [signed report tests](../../tests/ZeroReport.lean) generate a fresh two-memb
 
 ## Conformance plan
 
+The [WIRE-04 baseline](https://github.com/SafeVote/safevote/tree/83b482e3) fixes
+the chapter cases below, the [refusal registry](12-verification.md#121-refusal-code-registry)
+and the [five profile families](wire-profile-scope.md). Track any later additions
+separately. The finish condition includes a complete synthetic county record
+through verification steps 1–15.
+
+The [input inventory](wire-input-coverage.md) lists retained verification inputs
+by refusal. At this baseline the four manifests provide examples for 18 of
+90 codes. Another 70 have component checks only in this comparison. The two
+intake codes need observations at the service. A code with an example can
+still have other required single faults. Run `python3 -IB scripts/check-wire-coverage.py`
+to compare the inventory against the manifests and registry. The [record replays](#ordinary-and-open-counts) check the actual verifier replies.
+
 The table lists required coverage. Vectors must be synthetic and deterministic,
 with randomness from a fixed seed ([§3.5](03-context-hashing.md#35-nonce-derivation)).
 Each chapter needs conformant inputs a verifier MUST accept and single-fault

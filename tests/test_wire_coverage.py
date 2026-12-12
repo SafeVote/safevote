@@ -1,0 +1,113 @@
+"""Keep retained complete inputs, component checks and timed intake observations distinct."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKER = runpy.run_path(str(ROOT / "scripts/check-wire-coverage.py"))
+TALLIES = Path("tests/fixtures/wire-tallies.json")
+OPEN = Path("tests/fixtures/wire-open-counts/manifest.json")
+REPORT = Path("docs/spec/wire-input-coverage.md")
+
+
+class WireCoverageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        # Keep large retained records in place. Only files inside these local
+        # directories are replaced by the controls below.
+        local = {
+            Path("docs"), Path("docs/spec"), Path("tests"), Path("tests/fixtures"),
+            Path("tests/fixtures/wire-open-counts"),
+        }
+
+        def mount(relative):
+            directory = self.root / relative
+            directory.mkdir(exist_ok=True)
+            for source in (ROOT / relative).iterdir():
+                child = relative / source.name
+                if child in local:
+                    mount(child)
+                else:
+                    (self.root / child).symlink_to(source, target_is_directory=source.is_dir())
+
+        mount(Path("."))
+
+    def replace(self, relative, text):
+        file = self.root / relative
+        file.unlink(missing_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    def change(self, relative, edit):
+        data = json.loads((self.root / relative).read_text(encoding="utf-8"))
+        edit(data)
+        self.replace(relative, json.dumps(data))
+
+    def render(self):
+        return CHECKER["report"](self.root)
+
+    def test_tally_cannot_supply_an_unknown_or_intake_only_refusal(self):
+        for code in ("unregistered.test", "intake.closed", "intake.not-open"):
+            with self.subTest(code=code):
+                def change_code(data):
+                    rejected = next(case for case in data["cases"] if "refusal" in case)
+                    rejected["refusal"] = code
+
+                self.change(TALLIES, change_code)
+                with self.assertRaisesRegex(ValueError, "unexpected full-record refusal"):
+                    self.render()
+
+    def test_duplicate_selector_does_not_count_twice(self):
+        self.change(TALLIES, lambda data: data["cases"].append(data["cases"][0].copy()))
+        with self.assertRaisesRegex(ValueError, "duplicate selector"):
+            self.render()
+
+    def test_missing_open_packet_cannot_supply_a_full_input(self):
+        def missing(data):
+            rejected = next(case for case in data["cases"] if "refusal" in case)
+            rejected["packet"] = "tests/fixtures/wire-open-counts/absent.svu"
+        self.change(OPEN, missing)
+        with self.assertRaisesRegex(FileNotFoundError, "absent.svu"):
+            self.render()
+
+    def test_wrong_packet_digest_is_not_accepted(self):
+        def change_hash(data):
+            rejected = next(case for case in data["cases"] if "refusal" in case)
+            rejected["sha256"] = "0" * 64
+        self.change(OPEN, change_hash)
+        with self.assertRaisesRegex(ValueError, "invalid retained SVU1"):
+            self.render()
+
+    def test_report_records_source_and_distinguishes_intake(self):
+        result = self.render()
+        self.assertIn("copied-column-proof", result)
+        self.assertIn("substituted-ballot", result)
+        for code in ("intake.not-open", "intake.closed"):
+            line = next(line for line in result.splitlines() if line.startswith(f"| `{code}` |"))
+            self.assertEqual(line, f"| `{code}` | Intake observation missing |")
+
+    def test_component_case_remains_visible_without_retained_packet(self):
+        def remove_input(data):
+            data["cases"] = [case for case in data["cases"] if case.get("refusal") != "tally.input"]
+
+        self.change(OPEN, remove_input)
+        self.assertIn("| `tally.input` | Component only |", self.render())
+
+    def test_cli_rejects_stale_published_report(self):
+        expected = self.render()
+        self.replace(REPORT, expected)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            CHECKER["main"]([], root=self.root)
+            self.replace(REPORT, expected.replace("copied-column-proof", "obsolete-selector", 1))
+            with self.assertRaisesRegex(SystemExit, "Wire coverage changed"):
+                CHECKER["main"]([], root=self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

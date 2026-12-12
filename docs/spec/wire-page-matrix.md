@@ -1,0 +1,41 @@
+# WIRE-04 organizer and voter pages
+
+This matrix uses the Format 2 profiles at `83b482e3`. A page observation ends at the text, status, or downloadable artifact the person receives. The same election can also have a service verdict, a command-line result, and a Wasm worker result. Those checks have their own entries in the [conformance plan](14-test-vectors.md#conformance-plan).
+
+## Hosted integer sum election
+
+The ordinary SVT1 rehearsal opens one binary measure, issues a replacement and closes with two counted ballots. In the `--external-second` run the second voter uses a terminal. The primary and replacement voters use Chromium. The `--paired-second` run exercises a different enrollment handoff and ends before anyone casts. All three commands passed on macOS arm64 27.2.1 with Node 24.24.0 and Playwright Chromium at the guarded restart revision `c777f3b9`. The commands were `node tests/test_poll.ts`, `node tests/test_poll.ts --external-second` and `node tests/test_poll.ts --paired-second`. [Poll driver](../../tests/test_poll.ts) · [Pairing assertions](../../tests/paired-poll.ts)
+
+| Person and action | Expected displayed result | Observed coverage |
+| --- | --- | --- |
+| Registrar and operator each register a passkey | Each account page displays its own account code. | All three modes compare the codes and require them to differ. |
+| Registrar enters the election title and question, proposes the election, reviews the roster, then approves | The review panel shows manual timing, the pinned definition, roll and election code, and the approved roster handles. Approval displays a confirmation. | All modes compare the displayed pins to the organizer terminal. Both external enrollment variants also compare all three handles to the approved roster. |
+| Second voter enrolls through the paired holder | The holder receives the verified assignment and code. Only the holder can use the assigned key. | The paired run checks the holder terminal and the organizer's refusal to supply the assignment or sign for that voter, before and after restart. Its voter page has no cast result to record. |
+| Voter opens the assignment using its separate code, chooses a mark, reviews and seals it, then imports the signature | The page shows the signed question, request digest and recorded tracker. The saved receipt identifies the tracker and revision. | The default and external-second runs check the primary vote in English and replacement in Spanish. The request digest matches the downloaded bytes. The receipts name revisions 1 and 2. |
+| Registrar authorizes reissue for the displayed voter handle | The panel shows the pinned election, current record size and target. Confirmation enables download of the updated admission history. | The default and external-second runs check the target and size 8, then independently replay the downloaded history at size 9 with one replacement. |
+| Operator reviews and confirms the count | The panel reaches the completed state, shows 2 counted ballots, Yes 0 and No 2, and offers the signed tally. | The default and external-second runs check both displayed columns, both counted trackers and the excluded original against the downloaded record. |
+| Voter checks a saved receipt against the closed record | The checker shows the original receipt as excluded, and the replacement and other voter's receipts as counted. | The default and external-second runs open all three in the offline receipt page and check each displayed status. [Receipt checks](../../tests/format2-browser-voter.ts) |
+
+The default run also exercised the second voter through the browser to the displayed tracker and downloaded revision-1 receipt. After a service restart and operator handover the operator page reproduced the same final tally bytes. The registrar’s revoked session lost access to its operation. [Role and restart checks](../../tests/test_poll.ts)
+
+## Other supported profiles and attached operations
+
+| Profile or operation | Applicable page action and expected result | Evidence and remaining observation |
+| --- | --- | --- |
+| Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). A single amended election from organizer setup to displayed final result remains pending. |
+| Integer records with platform voter credentials, test RP | The ordinary voter page keeps drafting disabled for the mixed credential list. A separate Chromium harness obtains an assertion for the ballot tracker. | The [platform fixture](../../tests/test_witnessed_platform.ts) verifies admission, count and receipt through adapters. No organizer or voter page walk from creating that profile to viewing its count is recorded here. [Profile boundary](webauthn-ballot-preview.md#witnessed-admission) |
+| Integer open count, SVU1 | The open-count verifier can report opened marks and write-ins. The hosted organizer and voter journey above offers the integer sum workflow. | The [18 signed open-count records](14-test-vectors.md#ordinary-and-open-counts) have native results. An organizer open-count display or voter receipt page replay for SVU1 is unobserved here. |
+| P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | This profile has a contest review terminal. A hosted organizer election, voter cast and final count page are outside that preview. |
+| Preset, second-device inclusion and signed exports | The corresponding commands check a pinned policy, return a witnessed inclusion result, or produce the signed export evidence. | The [preset](04-definition-policy.md#check-a-signed-election-against-a-preset), [second-device](device-inclusion.md) and [export](file-exports.md) routes have separate inputs. None of these command results establishes a displayed organizer or voter verdict. |
+| Independent comparison of ordinary or amended records | A reviewer supplies pins, two files and optionally a witness window and signed deliveries. The offline page displays agreement, conflict or an incomplete check. | [Browser assertions](../../ui/compare/test-browser.ts) cover both record families, including a bad delivery on an otherwise matching pair. Chromium and WebKit passed these cases under `make wasm-compare-test`. |
+
+## Interrupted votes
+
+With `SV_ENGINE=chromium` and `SV_A11Y=1`, run each of the following commands in the same environment as the poll tests. The recorded results use the browser code at `c777f3b9`.
+
+| Command | Expected result | Observation |
+| --- | --- | --- |
+| [`node tests/test_voter_hours.ts`](../../tests/test_voter_hours.ts) | Display the signed deadline before signing, including an extension. | Both English and Spanish displayed the original and revised times. |
+| [`node tests/test_voter_retry.ts`](../../tests/test_voter_retry.ts) | Recover a saved signed ballot after interruption. Check deletion and rollback. | Recovery retained the exact signed bytes. Storage, deletion and rollback cases passed. |
+| [`node tests/test_voter_office_check.ts`](../../tests/test_voter_office_check.ts) | Require fresh office approval before signing. | Rotation, withdrawal and cancellation passed. One approved ballot was recorded. |
+| [`node tests/test_concurrent_cast.ts`](../../tests/test_concurrent_cast.ts) | After interruption, compare the signed histories independently. Preserve both ballots. | Chromium kept both ballots and compared the histories offline. It issued no receipt and sent no retry. |

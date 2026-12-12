@@ -1,0 +1,221 @@
+"""Join retained verification inputs to the Format 2 refusal registry."""
+import argparse
+from collections import defaultdict
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import runpy
+
+ROOT = Path(__file__).resolve().parents[1]
+registry = runpy.run_path(str(Path(__file__).with_name("check-wire-vectors.py")))["registry"]
+REPORT = "docs/spec/wire-input-coverage.md"
+INTAKE = {"intake.not-open", "intake.closed"}
+MANIFESTS = {
+    "ordinary": "tests/fixtures/wire-tallies.json",
+    "district": "tests/fixtures/wire-districts.json",
+    "open": "tests/fixtures/wire-open-counts/manifest.json",
+    "held": "tests/fixtures/held-close.json",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def unique(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "duplicate JSON key")
+    return fields
+
+
+def fields(row, expected):
+    require(isinstance(row, dict) and row.keys() == expected,
+            f"expected fields {', '.join(sorted(expected))}")
+
+
+def digest(value):
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value), "invalid SHA-256")
+    return value
+
+
+def named(rows, key):
+    require(isinstance(rows, list) and rows, "empty or invalid case list")
+    seen = set()
+    for row in rows:
+        name = row.get(key) if isinstance(row, dict) else None
+        require(isinstance(name, str) and re.fullmatch(r"[a-z0-9]+(?:[ -][a-z0-9]+)*", name),
+                f"malformed {key}")
+        require(name not in seen, f"duplicate selector {name}")
+        seen.add(name)
+        yield name, row
+
+
+def folder_packet(root, path):
+    name = Path(path)
+    require(name.suffix == ".svu" and not name.is_absolute() and ".." not in name.parts and
+            (name.parent == Path("tests/fixtures/wire-open-counts") or
+             name == Path("examples/sv2/exchange/open.svu")), f"invalid packet path {path}")
+    return (root / name).read_bytes()
+
+
+def report(root):
+    spec = root / "docs/spec"
+    codes = registry((spec / "12-verification.md").read_text(encoding="utf-8"))
+    component_table = (spec / "refusal-vectors.md").read_text(encoding="utf-8").split(
+        "## Accepted controls")[0]
+    components = re.findall(r"^\| `([a-z0-9.-]+)` \| (.*?) \|$", component_table, re.M)
+    require([code for code, _ in components] == codes, "component table differs from registry")
+    require(INTAKE.issubset(codes), "intake codes missing from registry")
+    cases = defaultdict(list)
+    inventories = []
+    pins = {}
+
+    def register(code, label, path):
+        require(isinstance(code, str) and code in codes and code not in INTAKE,
+                f"unexpected full-record refusal {code}")
+        cases[code].append(f"[{label}](../../{path})")
+
+    def packet_cases(group, manifest, path):
+        opened = group == "open"
+        header = {"command", "cases"}
+        if not opened:
+            header.update({"revision", "source", "sourceSha256", "derivation", "definitionPin", "electionCode"})
+        fields(manifest, header)
+        require(manifest["command"] == ["verify-open-tally" if opened else "verify-tally", "test"],
+                f"{group}: wrong command")
+        if not opened:
+            source = "tests/fixtures/" + ("tally.txt" if group == "ordinary" else "districts.txt")
+            require(manifest["source"] == source and
+                    sha256((root / source).read_bytes()).hexdigest() == digest(manifest["sourceSha256"]),
+                    f"{group}: wrong source")
+            digest(manifest["revision"])
+            pins["tally" if group == "ordinary" else group] = {
+                "definition": digest(manifest["definitionPin"]), "election": digest(manifest["electionCode"])}
+        checkpoints = set()
+        for name, row in named(manifest["cases"], "name" if opened else "selector"):
+            keys = {"bytes", "sha256", "report" if "report" in row else "refusal"}
+            keys.update({"name", "source", "detail", "packet", "definitionPin", "electionCode"}
+                        if opened else {"selector"})
+            if group == "ordinary":
+                keys.add("checkpointField")
+            fields(row, keys)
+            require(type(row["bytes"]) is int and row["bytes"] > 0, f"{name}: invalid byte length")
+            expected = digest(row["sha256"])
+            if opened:
+                require(all(isinstance(row[key], str) and row[key].strip() for key in ("source", "detail")),
+                        f"{name}: missing source or description")
+                for key in ["definitionPin", "electionCode"]:
+                    digest(row[key])
+                packet = folder_packet(root, row["packet"])
+                require(packet.startswith(b"SVU1") and len(packet) == row["bytes"] and
+                        sha256(packet).hexdigest() == expected, f"{name}: invalid retained SVU1")
+            if group == "ordinary":
+                field = row["checkpointField"]
+                require(type(field) is int and field >= 0 and field not in checkpoints,
+                        f"{name}: invalid checkpoint field")
+                checkpoints.add(field)
+            if "report" in row:
+                require(isinstance(row["report"], dict) and row["report"], f"{name}: invalid report")
+            else:
+                register(row["refusal"], f"{group} `{name}`", row["packet"] if opened else path)
+        return f'{len(manifest["cases"])} records'
+
+    def held_cases(manifest, path):
+        fields(manifest, {"revision", "command", "derivation", "pins", "records", "pairs"})
+        require(manifest["command"] == "safevote verify-held-close test PIN CODE PHASE" and
+                manifest["pins"] == pins, "held-close command or pins differ")
+        digest(manifest["revision"])
+        records = manifest["records"]
+        for name, meta in records.items():
+            fields(meta, {"family", "bytes", "sha256"})
+            require(meta["family"] in pins and type(meta["bytes"]) is int and
+                    (meta["bytes"] == 0 if name == "absent" else meta["bytes"] > 0),
+                    f"invalid held record {name}")
+            digest(meta["sha256"])
+        total = 0
+        for name, pair in named(manifest["pairs"], "id"):
+            fields(pair, {"id", "left", "right", "sha256", "checks"})
+            digest(pair["sha256"])
+            left, right = pair["left"], pair["right"]
+            require(left in records and right in records and records[left]["family"] == records[right]["family"],
+                    f"{name}: unknown or mismatched held sources")
+            seen = set()
+            require(isinstance(pair["checks"], list) and pair["checks"], f"{name}: missing checks")
+            for check in pair["checks"]:
+                require(isinstance(check, list) and len(check) == 3 and all(isinstance(v, str) for v in check),
+                        f"{name}: malformed held check")
+                phase, trust, verdict = check
+                require((phase, trust) not in seen and trust in {"original", "wrong-definition", "wrong-code"},
+                        f"{name}: duplicate check or unknown pin choice")
+                seen.add((phase, trust))
+                total += 1
+                if (phase, trust, verdict) == ("ballot", "original", "refuse invalid-arguments"):
+                    continue
+                require(phase in {"voting", "canvass"}, f"{name}: invalid phase")
+                if "absent" in (left, right):
+                    require(verdict == "refuse invalid-wire", f"{name}: expected invalid-wire")
+                elif verdict != f"matched {phase}":
+                    require(verdict.startswith("refuse "), f"{name}: unknown verdict")
+                    register(verdict[7:], f"held `{name}` ({phase}, {trust})", path)
+        return f'{len(manifest["pairs"])} pairs, {total} checks'
+
+    for group, path in MANIFESTS.items():
+        raw = (root / path).read_bytes()
+        manifest = json.loads(raw, object_pairs_hook=unique)
+        count = held_cases(manifest, path) if group == "held" else packet_cases(group, manifest, path)
+        inventories.append(f'| [{group}](../../{path}) | {count} | `{sha256(raw).hexdigest()}` |')
+
+    lines = [
+        "# Retained inputs for registered refusals", "",
+        f"Of the {len(codes)} codes in [§12.1](12-verification.md#121-refusal-code-registry), "
+        f"{len(cases)} have at least one full verification input in the four inventories below. "
+        "Each linked selector names one case. Other causes of the same refusal may still need evidence.", "",
+        "Ordinary and district cases reconstruct an SVT1 from retained fields. Open cases link to the "
+        "SVU1 itself. For a held pair, use its selector, phase and pin choice together. "
+        "The [replay instructions](14-test-vectors.md#ordinary-and-open-counts) include the separate pins "
+        "and commands. The held runner also exercises the CLI errors `invalid-arguments` and `invalid-wire`.", "",
+        "“Component only” means the [Lean component table](refusal-vectors.md) has a case and these "
+        "inventories have no matching full input. The two intake codes require a timed request and "
+        "the corresponding protocol response. The [HTTP observations](14-test-vectors.md#intake-observations) "
+        "capture the service’s window and freeze errors.", "",
+        "| Registered refusal | Retained full-input examples |", "| --- | --- |",
+    ]
+    for code, component in components:
+        if code in INTAKE:
+            evidence = "Intake observation missing"
+        elif code in cases:
+            evidence = ", ".join(cases[code])
+        elif component == "**Missing**":
+            evidence = "Missing component and full input"
+        else:
+            require("[`" in component, f"{code}: malformed component evidence")
+            evidence = "Component only"
+        lines.append(f"| `{code}` | {evidence} |")
+    lines += ["", "## Input inventories", "",
+              "The inventory starts from revision `83b482e3`. "
+              "Regenerate it with `python3 -IB scripts/check-wire-coverage.py --write`.", "",
+              "| Manifest | Inputs | Manifest SHA-256 |", "| --- | --- | --- |", *inventories]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None, root=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="update the tracked coverage table")
+    args = parser.parse_args(argv)
+    root = ROOT if root is None else root
+    result = report(root)
+    destination = root / REPORT
+    if args.write:
+        destination.write_text(result, encoding="utf-8")
+    elif result != destination.read_text(encoding="utf-8"):
+        raise SystemExit("Wire coverage changed. Review the inputs and regenerate " + REPORT)
+    print(result.splitlines()[2])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        raise SystemExit(str(error)) from None

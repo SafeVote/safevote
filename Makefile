@@ -663,6 +663,8 @@ check: format-check lint typecheck rule-evidence
 	python3 -IB tests/test_signature_campaign.py
 	python3 -IB scripts/check-signature-campaign.py docs/measurements/signatures-e6bbf3f6/campaign.txt
 	python3 -IB tests/test_wire_vectors.py
+	python3 -IB scripts/check-wire-coverage.py
+	python3 -IB tests/test_wire_coverage.py
 	python3 -IB tests/test_nist_catalog.py
 	node tests/test_poll_resources.ts
 	node tests/test_compare_poll_uploads.ts
