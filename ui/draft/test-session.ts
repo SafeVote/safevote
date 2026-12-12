@@ -144,20 +144,91 @@ function bench(overrides: Partial<Ports> = {}) {
     variation: "plurality",
     votesAllowed: "1",
     options: [
+      {
+        id: "filed",
+        title: "Robin Lee",
+        kind: "write-in",
+        candidateId: "robin",
+        canonicalIndex: 1,
+      },
       { id: "name", title: "Alex", kind: "candidate", candidateId: "alex", canonicalIndex: 0 },
     ],
   };
   const template: unknown = JSON.parse(text);
-  assert(template && typeof template === "object");
+  assert(
+    template &&
+      typeof template === "object" &&
+      "rules" in template &&
+      Array.isArray(template.rules),
+  );
+  const baseRules: unknown[] = template.rules;
   const bytes = encode(
     JSON.stringify({
       ...template,
       contests: [contest, second],
+      rules: [
+        ...baseRules
+          .slice(0, 19)
+          .with(14, ["write-in-modes", ["registered"]])
+          .with(17, ["limits", ["2", "3", "5", "3", "0"]]),
+        [
+          "contest",
+          "mayor",
+          "plurality",
+          "1",
+          "1",
+          "0",
+          "1",
+          "dl",
+          "sum",
+          [],
+          [],
+          [["0", "registered", "0"]],
+          ["plurality", []],
+          [],
+        ],
+        [
+          "contest",
+          "city",
+          "n-of-m",
+          "2",
+          "0",
+          "0",
+          "1",
+          "dl",
+          "sum",
+          [],
+          [],
+          [],
+          ["plurality", []],
+          [],
+        ],
+      ],
     }),
   );
   const b = bench({ present: async () => bytes });
   await b.send({ type: "start" });
-  await b.send({ ...skip, contest: "mayor" });
+  const loaded = b.state().ballot;
+  assert(loaded?.rules.known);
+  assert.deepEqual(loaded.contests[1]?.options[0], { id: "filed", title: "Robin Lee" });
+  for (const [locale, policy, rule] of [
+    ["en", "select those candidates by name", "registered write-in candidates"],
+    ["es", "seleccionar sus nombres", "candidaturas inscritas por nominación directa"],
+  ] as const) {
+    const lines = describeRules(loaded.rules, locale).lines;
+    assert(lines[14]?.includes(policy));
+    assert(lines[19]?.includes(rule));
+  }
+  const rendered = new TextDecoder().decode(bytes);
+  for (const [from, to] of [
+    ['"candidateId":"robin"', '"candidateId":null'],
+    ['"candidateId":"robin"', '"candidateId":["robin","alex"]'],
+    ['"kind":"choice","candidateId":null', '"kind":"write-in","candidateId":"robin"'],
+  ]) {
+    assert(from && to && rendered.includes(from));
+    assert.throws(() => readPresentation(encode(rendered.replace(from, to))), /presentation/);
+  }
+  await b.send({ ...yes, contest: "mayor", option: "filed" });
   assert(!b.state().ready);
   const toggle = (option: string) => b.send({ ...yes, option });
   await toggle("ivy");
@@ -168,7 +239,7 @@ function bench(overrides: Partial<Ports> = {}) {
   assert.equal((await b.send({ type: "prepare" })).status, "review");
   assert.deepEqual(b.calls[0]?.selections, [
     ["city", ["rose", "ash"]],
-    ["mayor", []],
+    ["mayor", ["filed"]],
   ]);
   assert.equal(await b.send({ type: "background" }), b.initial);
   assert.deepEqual(b.retired, [1]);
@@ -254,6 +325,9 @@ for (const [from, to] of [
   ['["cast-as-intended",', '["future-rule",'],
   ['["limits",["1"', '["limits",["18446744073709551616"'],
   ['"sum",[],[],[]', '"sum",[],["unknown-shuffle"],[]'],
+  ['"sum",[],[],[]', '"sum",[],[],[["1","registered","0"]]'],
+  ['"sum",[],[],[]', '"sum",[],[],[["0","registered","2"]]'],
+  ['["write-in-modes",[]]', '["write-in-modes",["counter"]]'],
 ] as const) {
   assert(text.includes(from));
   const b = bench({ present: async () => encode(text.replace(from, to)) });

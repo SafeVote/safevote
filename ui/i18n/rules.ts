@@ -49,9 +49,10 @@ export function describeRules(
         fields.length,
         new Intl.ListFormat(messages.formatLocale).format(fields.map((k) => messages.t(k, {}))),
       );
-    } else if (key.startsWith("contest-")) {
-      fields.splice(1, 0, messages.t(key.slice(8), {}));
-      key = "contest";
+    } else if (key.startsWith("contest-") || key.startsWith("contestRegistered-")) {
+      const split = key.indexOf("-");
+      fields.splice(1, 0, messages.t(key.slice(split + 1), {}));
+      key = key.slice(0, split);
     }
     return messages.t(
       key,

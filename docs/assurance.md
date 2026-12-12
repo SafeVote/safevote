@@ -173,7 +173,7 @@ The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axio
 
 In the [integer opening-row check](../SafeVote/Format2/OpenRow.lean), `select_at` binds each selected guardian’s signed row and exact factor vector to its input position. The [compiled examples](../tests/OpenRow.lean) recover text across two chunks, accept nonconsecutive guardians in either order and refuse a changed chunk, wrong stage or invalid share proof. The check receives its final-stage identity, unit, layout and mixed ciphertexts as inputs. Authenticating them against the counted ballots requires the shuffle proof.
 
-The [independent replay](independent-kernel.md) covers all 4,568 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 459 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 4,573 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 460 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -1918,7 +1918,7 @@ locates the policy in the original definition bytes and proves the exact
 preset reference and canonical equality for each fixed field. The [signed
 tally tests](../tests/test_preset_tally.ts) exercise the attachment order at
 close. The ordinary reader refuses preset references, other languages,
-parties, ranked contests and write-ins. In addition to the 16 MiB bound, the generic reader
+parties, ranked contests and write-in text. In addition to the 16 MiB bound, the generic reader
 allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
 maximum of 99 witnesses and 64 guardians. It refuses impossible
 minimum part sizes and checks both column and derivation totals across the entire style.
@@ -2177,6 +2177,8 @@ The exhaustive results establish safety within the modeled bounds and depend on 
 The [history tool](../SafeVote/Format2/ObserverHistoryCommand.lean) and [office tool](../SafeVote/Format2/ObserverApprovalCommand.lean) generate the bytes to sign and check the resulting public files in Lean. OpenSSH holds the signing key and enforces the office’s allowed signers. [History tests](../tests/test_observer_history.ts) · [Office tests](../tests/test_observer_authorization.ts)
 
 ## Verifiable shuffle
+
+A candidate who filed as a registered write-in appears by name. [`contest_registered_fields`](../SafeVote/Format2/ChoiceDefinition.lean) proves the signed declaration requires policy approval, one mark column per listed option and zero text ciphertexts. The [signed election test](../tests/test_registered_tally.ts) places Lee Rivera first on the ballot and second in the count. It follows the counted tracker through the signed header to the two encrypted marks and empty text field. A newly signed count that awards the vote to the other candidate fails with `tally.combine`.
 
 For encrypted write-ins the [signed contest proof](../SafeVote/Format2/ChoiceDefinition.lean) fixes the slot count, byte bound and mark and text widths. The ordinary profile retains its zero-text guarantee. [Admission](../SafeVote/Format2/ContestProof.lean) checks both group elements of each text ciphertext and the nonidentity pad. [Selection.signed_digest](../SafeVote/Format2/MixInput.lean) identifies the header slot and tracker for the digest used to read that counted part. [BlockSource](../SafeVote/Format2/MixInputSource.lean) fixes the order of the marks followed by text chunks, including the positions occupied by identity padding for absent contests.
 

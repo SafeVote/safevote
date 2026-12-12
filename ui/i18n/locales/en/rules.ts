@@ -37,6 +37,8 @@ export const en = {
   check: "Second-device checks have a window of zero seconds and allow zero downloads.",
   "mismatch-threshold": "The office promises a review when {a} failed checks have been reported.",
   "write-in-modes": "Write-in votes are unavailable.",
+  registeredWriteIns:
+    "Where a contest allows registered write-ins, you can select those candidates by name on the ballot.",
   "minimum-group-size":
     "Each published group must cover at least {a} ballots unless the contest has only one group. Small groups can reveal how people voted.",
   retention: "The office promises public access until {a} and archiving until {b}.",
@@ -48,6 +50,8 @@ export const en = {
   "n-of-m": "choose from a list",
   contest:
     "Contest {a} uses {b}. Maximum marks: {c}. Seats: {d}. No rankings. Each option takes zero or one mark. Encrypted marks are summed, with no mixing group, shuffle or write-ins. The counting rule is plurality with no extra parameters or controls.",
+  contestRegistered:
+    "Contest {a} uses {b}. You can select up to {c} of the names listed, including registered write-in candidates. The number of seats is {d}. Each selection adds one vote to that candidate’s total.",
   amendIntro:
     "The signed record starts at locked definition {locked}. The changes below apply to this copy. They do not establish that a service adopted a new schedule or that local law permits a change.",
   amendTitle: "Changes since the definition was locked",

@@ -169,7 +169,7 @@ export function readPresentation(
     const options = ordered(c["options"], Math.min(remaining, 1024), (o): Option => {
       object(o, 5);
       const ref = o["candidateId"];
-      if (o["kind"] === "candidate") {
+      if (o["kind"] === "candidate" || o["kind"] === "write-in") {
         check(kind === "candidate");
         id(ref);
       } else

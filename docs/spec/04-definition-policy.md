@@ -199,7 +199,12 @@ verifier refuses an invalid definition with a stated code
    `1 ≤ maxBytes ≤ limits.maxWriteInBytes`; `open` appears only on an
    open-path contest and `counter` only on a sum-path contest. For the mode
    `registered`, `slots` and `maxBytes` are 0. An option of kind `write-in`
-   appears only in a contest whose mode is `registered`;
+   appears only in a contest whose mode is `registered`. In the first signed
+   count profile for this mode, the contest is a candidate contest on the
+   integer sum path. Each filed name is an option of kind `write-in` whose
+   `candidateIds` contains exactly one candidate from the signed definition.
+   The contest declares `[0, "registered", 0]` inside the optional `writeIns`
+   field, and the signed policy lists `registered` in `writeInModes`;
 5. each `style` has at least one contest, and for every text it shows there is
    a string for each of its `languages`;
 6. a contest has a `mixGroup`, and with it a `shuffle`, exactly when its

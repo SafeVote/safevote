@@ -139,6 +139,7 @@ for (const variation of ["n-of-m", "approval"]) {
 }
 accept([4, 5], 25n, 2, ["voting", 10n, 25n]);
 accept([11, 6], 4n, 13, ["mismatch-threshold", 4n]);
+accept([11, 7], ["registered"], 14, ["write-in-modes", ["registered"]]);
 accept([11, 9], 5n, 15, ["minimum-group-size", 5n]);
 accept([11, 10], [30n, 30n], 16, ["retention", [30n, 30n]]);
 accept([11, 11, 3], 3n, 17, ["limits", [1n, 2n, 2n, 3n, 0n]]);
@@ -175,7 +176,6 @@ const refused: readonly [number[], Value, string][] = [
   [[11, 4], ["second-device-deniable"], "class.unsupported"],
   [[11, 5], [60n, 1n], "class.unsupported"],
   [[11, 6], "four", "class.unsupported"],
-  [[11, 7], ["registered"], "class.unsupported"],
   [[11, 7], ["counter"], "class.unsupported"],
   [[11, 7], ["open"], "class.unsupported"],
   [[11, 9], "five", "class.unsupported"],
@@ -196,7 +196,7 @@ const refused: readonly [number[], Value, string][] = [
   [[8, 0, 12], "open", "class.unsupported"],
   [[8, 0, 13], ["city"], "class.unsupported"],
   [[8, 0, 14], ["tw-rows"], "class.unsupported"],
-  [[8, 0, 10], [[0n, "registered", 0n]], "class.unsupported"],
+  [[8, 0, 10], [[0n, "registered", 0n]], "definition.invalid"],
   [[8, 0, 15], ["irv", []], "class.unsupported"],
   [[8, 0, 16], [[["city"], "unknown"]], "class.unsupported"],
 ];
@@ -211,9 +211,9 @@ const openContest: Edit[] = [
   [[8, 0, 13], ["city-unit"]],
   [[8, 0, 14], ["tw-rows"]],
 ];
-function declared(label: string, edits: Edit[]) {
+function declared(label: string, edits: Edit[], reason = "class.unsupported") {
   const raw = edits.reduce((v, [path, next]) => replace(v, path, next), definition);
-  add(label, raw, "class.unsupported");
+  add(label, raw, reason);
 }
 declared("open tally with mix unit and shuffle", openContest);
 for (const methods of [
@@ -238,11 +238,15 @@ for (const mode of ["counter", "open"]) {
     [[11, 11, 4], 16n],
   ]);
 }
-declared("filed write-in with no free text", [
-  [[11, 7], ["registered"]],
-  [[8, 0, 10], [[0n, "registered", 0n]]],
-  [[8, 0, 9, 0, 1], "write-in"],
-]);
+declared(
+  "a measure cannot contain a filed candidate",
+  [
+    [[11, 7], ["registered"]],
+    [[8, 0, 10], [[0n, "registered", 0n]]],
+    [[8, 0, 9, 0, 1], "write-in"],
+  ],
+  "definition.invalid",
+);
 declared("ranked contest with open count", [
   ...openContest,
   [[8, 0, 4], "rcv"],

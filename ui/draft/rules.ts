@@ -62,6 +62,7 @@ const forms: Form[] = [
     key,
     fields: [key, []],
   })),
+  { key: "registeredWriteIns", fields: ["write-in-modes", ["registered"]] },
   { key: "cure-deadline-at", fields: ["cure-deadline", [uint]] },
   ...["auto", "reviewed"].map((value) => ({
     key: "acceptance-" + value,
@@ -103,25 +104,30 @@ const forms: Form[] = [
   })),
   { key: "retention", fields: ["retention", [uint, uint]] },
   { key: "limits", fields: ["limits", [uint, uint, uint, uint, uint]] },
-  ...variations.map((value) => ({
-    key: "contest-" + value,
-    fields: [
-      "contest",
-      id,
-      value,
-      uint,
-      uint,
-      "0",
-      "1",
-      "dl",
-      "sum",
-      [],
-      [],
-      [],
-      ["plurality", []],
-      [],
-    ] as Pattern[],
-  })),
+  ...variations.flatMap((value) =>
+    [
+      { key: "contest", descriptor: [] },
+      { key: "contestRegistered", descriptor: [["0", "registered", "0"]] },
+    ].map(({ key, descriptor }) => ({
+      key: key + "-" + value,
+      fields: [
+        "contest",
+        id,
+        value,
+        uint,
+        uint,
+        "0",
+        "1",
+        "dl",
+        "sum",
+        [],
+        [],
+        descriptor,
+        ["plurality", []],
+        [],
+      ] as Pattern[],
+    })),
+  ),
 ];
 type RuleValue = string | Rule;
 export interface RuleLine {

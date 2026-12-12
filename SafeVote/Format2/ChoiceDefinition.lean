@@ -52,8 +52,8 @@ structure IntegerShape (limit : Nat) (s : ContestShape) (allowText := false) : P
   unranked : s.ranked = false
   width : s.columns ≤ limit
 
-theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText : Bool}
-    (ok : contest caps units candidates v allowText = .ok c) :
+theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText allowRegistered : Bool}
+    (ok : contest caps units candidates v allowText allowRegistered = .ok c) :
     c.canonical.Nodup ∧ IntegerShape caps.markLimit c.shape caps.openBinary := by
   unfold contest at ok
   split at ok
@@ -77,16 +77,16 @@ theorem contest_shape {caps : Caps} {units candidates : Ids} {v : Value} {c : Co
     · exact Nat.lt_of_lt_of_le (List.length_pos_iff.mpr (by simpa using dims.1.2)) (Nat.le_add_right ..)
   · cases ok
 
-theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText : Bool}
-    (ok : contest caps units candidates v allowText = .ok c) :
+theorem contest_canonical {caps : Caps} {units candidates : Ids} {v : Value} {c : Contest} {allowText allowRegistered : Bool}
+    (ok : contest caps units candidates v allowText allowRegistered = .ok c) :
     c.canonical.Nodup ∧ c.shape.bound = 1 :=
   ⟨(contest_shape ok).1, (contest_shape ok).2.binary⟩
 
 /-- The dimensions consumed by the open-row verifier are the exact integers in the
     signed contest descriptor. The accepted policy enabled those text slots. -/
 theorem contest_writeIn_fields {caps : Caps} {units candidates : Ids} {v : Value}
-    {allowText : Bool} {c : Contest} {l : WriteInChunks.Layout}
-    (ok : contest caps units candidates v allowText = .ok c) (has : c.writeIns = some l) :
+    {allowText allowRegistered : Bool} {c : Contest} {l : WriteInChunks.Layout}
+    (ok : contest caps units candidates v allowText allowRegistered = .ok c) (has : c.writeIns = some l) :
     caps.openBinary = true ∧ allowText = true ∧ l.options = c.labels.length ∧
     0 < l.slots ∧ 0 < l.maxBytes ∧ l.maxBytes ≤ caps.writeInBytes ∧
     c.shape.columns = l.options + l.slots ∧ c.shape.textCiphertexts = l.slots * l.width ∧
@@ -105,6 +105,8 @@ theorem contest_writeIn_fields {caps : Caps} {units candidates : Ids} {v : Value
     unfold readOpenText at read
     split at read
     · cases read
+    · obtain ⟨_, _, read⟩ := Profile.Checked.bind_ok.mp read
+      cases Profile.Checked.pure_ok.mp read
     · obtain ⟨_, enabled, read⟩ := Profile.Checked.bind_ok.mp read
       obtain ⟨_, bounds, read⟩ := Profile.Checked.bind_ok.mp read
       cases Option.some.inj (Profile.Checked.pure_ok.mp read).symm
@@ -116,6 +118,33 @@ theorem contest_writeIn_fields {caps : Caps} {units candidates : Ids} {v : Value
         UInt64.lt_iff_toNat_lt.mp slots, UInt64.lt_iff_toNat_lt.mp size, cap, rfl, rfl,
         _, rfl, by simp [path], by simp⟩
     · cases read
+  · cases ok
+
+/-- A filed write-in occupies an ordinary option column. The signed registered declaration
+    adds neither mark slots nor ciphertexts for text. -/
+theorem contest_registered_fields {caps : Caps} {units candidates : Ids} {fields : List Value}
+    {allowText allowRegistered : Bool} {c : Contest}
+    (ok : contest caps units candidates (.array fields) allowText allowRegistered = .ok c)
+    (declared : fields[10]? = some (.array [.array [.uint 0, .text "registered", .uint 0]])) :
+    allowRegistered = true ∧ c.writeIns = none ∧ c.shape.textCiphertexts = 0 ∧
+      c.shape.columns = c.labels.length := by
+  unfold contest at ok
+  split at ok
+  · rename_i descriptor
+    cases Value.array.inj descriptor
+    simp at declared
+    subst_vars
+    iterate 8 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨text, read, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨labels, named, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    cases Profile.Checked.pure_ok.mp ok
+    simp only [readOpenText] at read
+    obtain ⟨_, enabled, read⟩ := Profile.Checked.bind_ok.mp read
+    cases Profile.Checked.pure_ok.mp read
+    exact ⟨by simpa using Profile.Checked.require_ok.mp enabled, rfl, rfl,
+      (ContestProof.traversal named).1.symm⟩
   · cases ok
 
 private theorem style_forall {P : ContestShape → Prop} {caps : Caps} {units : Ids} {cs : List Contest}

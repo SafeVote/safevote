@@ -71,6 +71,7 @@ test: proofs wire-vectors curve-parts-test channel-cli device-inclusion-test nat
 	node tests/test_tally.ts
 	node tests/test_rule_minimum.ts
 	node tests/test_rule_mark_limit.ts
+	node tests/test_registered_tally.ts
 	node tests/test_rule_matrix.ts --blank-column 143 148
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
@@ -89,6 +90,7 @@ test: proofs wire-vectors curve-parts-test channel-cli device-inclusion-test nat
 	node tests/benchmark_count_scale.ts --smoke
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/RegisteredDefinition.lean
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
 	LAKE="$(LAKE)" node tests/test_preset_definition.ts
 	LAKE="$(LAKE)" node tests/test_preset_tally.ts
@@ -935,6 +937,7 @@ verify-admissions: poll-cli
 verify-definition: poll-cli
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/RegisteredDefinition.lean
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
 	LAKE="$(LAKE)" node tests/test_preset_definition.ts
 	LAKE="$(LAKE)" node tests/test_preset_tally.ts
@@ -958,6 +961,7 @@ verify-tally: poll-cli
 	node tests/test_tally.ts
 	node tests/test_rule_minimum.ts
 	node tests/test_rule_mark_limit.ts
+	node tests/test_registered_tally.ts
 	node tests/test_rule_matrix.ts --blank-column 143 148
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts

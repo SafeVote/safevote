@@ -34,9 +34,9 @@ private theorem columns {xs : List Value} {labels : List Definition.OptionLabel}
       eq, len, tail, and_true]
     exact Nat.add_le_add size le
 
-private theorem projected {caps units candidates} {allowText : Bool} {raw : Value}
+private theorem projected {caps units candidates} {allowText allowRegistered : Bool} {raw : Value}
     {c : Definition.Contest} {a : Contest}
-    (parsed : Definition.contest caps units candidates raw allowText = .ok c)
+    (parsed : Definition.contest caps units candidates raw allowText allowRegistered = .ok c)
     (checked : contest raw = .ok a) :
     a.body = encode raw ∧ a.id = c.shape.id ∧ a.layout.size ≤ a.body.size ∧
     ∃ ids rest, a.layout = encode (.array (.array ids :: rest)) ∧
@@ -73,15 +73,14 @@ private theorem projected {caps units candidates} {allowText : Bool} {raw : Valu
           omega
         · dsimp only at l
           split at l
-          case' h_1 => iterate 2 obtain ⟨_, _, l⟩ := Profile.Checked.bind_ok.mp l
-          case' h_2 => obtain ⟨_, _, l⟩ := Profile.Checked.bind_ok.mp l
-          case h_4 => obtain ⟨_, no, _⟩ := Profile.Checked.bind_ok.mp l; cases no
           all_goals
-            obtain ⟨_, _, l⟩ := Profile.Checked.bind_ok.mp l
-            obtain ⟨_, ident', l⟩ := Profile.Checked.bind_ok.mp l
-            cases Except.ok.inj (ident'.symm.trans ident)
-            cases Profile.Checked.pure_ok.mp l
-            rfl
+            repeat' first
+              | (obtain ⟨_, ident', l⟩ := Profile.Checked.bind_ok.mp l
+                 cases Except.ok.inj (ident'.symm.trans ident)
+                 cases Profile.Checked.pure_ok.mp l
+                 rfl)
+              | (obtain ⟨_, refused, _⟩ := Profile.Checked.bind_ok.mp l; cases refused; done)
+              | obtain ⟨_, _, l⟩ := Profile.Checked.bind_ok.mp l
       · cases l)
     refine ⟨rfl, rfl, ?_, ids, _, rfl, ?_⟩
     · dsimp only
@@ -125,8 +124,8 @@ private theorem columns_eq {a b : Contest} {c d : Definition.Contest}
   exact Subtype.ext slot
 
 private theorem pairs {raw : List Value} {cs : List Definition.Contest} {as : List Contest}
-    {caps units candidates} {allowText : Bool}
-    (parsed : raw.mapM (fun v => Definition.contest caps units candidates v allowText) = .ok cs)
+    {caps units candidates} {allowText allowRegistered : Bool}
+    (parsed : raw.mapM (fun v => Definition.contest caps units candidates v allowText allowRegistered) = .ok cs)
     (project : raw.mapM contest = .ok as)
     (small : (encodeAll raw).size < 2 ^ 64) :
     (∀ c ∈ cs, ∃ a ∈ as, Represents a c) ∧ (∀ a ∈ as, ∃ c ∈ cs, Represents a c) := by

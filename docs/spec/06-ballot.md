@@ -192,9 +192,13 @@ are specified here and form a conformance class of their own
 `writeIns = [slots, mode, maxBytes]`. The mode is declared per contest and must
 be in `policy.writeInModes`:
 
-- **`registered`**: write-in candidates who filed are ordinary options of kind
-  `write-in`; no new cryptography. They are in the definition when it is
-  locked. `slots` and `maxBytes` are 0.
+- **`registered`.** The voter selects a filed candidate by name from the
+  locked ballot. The ballot part's `writeIn` field is empty because this
+  choice carries no voter-entered text. In the first signed count profile,
+  the option occupies an ordinary encrypted mark column in canonical option
+  order. Its mark has the same binary proof as the other options and counts
+  toward the contest's selection limit. The signed sum row reports the
+  filed candidate's total at that column in each reporting group. [Definition requirements](04-definition-policy.md#46-validity)
 - **`counter`** (sum path): one extra column per slot, after the option
   columns, counts write-in votes like any other column. The text travels
   encrypted in the part's `writeIn` field and is opened, after a shuffle of

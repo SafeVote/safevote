@@ -28,6 +28,7 @@
 // --scheduled-districts signs the handoff fixture for the [100, 200) clock tests.
 // --populated-count N is used by the optional one-ballot count benchmark.
 // --rule-combination INDEX emits the signed lock, final SVT1 and both pins for one registry case.
+// --registered also signs a misattributed count over the identical counted ballot and shares.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
@@ -138,13 +139,20 @@ if (scanPolicy !== undefined)
 const matrix =
   options[0] === "--rule-combination" ? item(ruleCombinations, Number(options[1])) : undefined;
 const affidavit = matrix && options[2] === "--affidavit";
+const registered = matrix && options[2] === "--registered";
+if (registered)
+  assert(
+    matrix.kind === "candidate" &&
+      matrix.acceptance === "reviewed" &&
+      matrix.replacement === "none",
+  );
 const twoMarks = matrix && (options[2] === "--two-marks" || options[2] === "--wrong-mark-limit");
 const blankColumn =
   matrix &&
   ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
 if (matrix)
   assert(
-    options.length === (twoMarks || blankColumn || affidavit ? 3 : 2) &&
+    options.length === (twoMarks || blankColumn || affidavit || registered ? 3 : 2) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
 const otherTallyKey = options[0] === "--scale-key";
@@ -454,6 +462,17 @@ if (matrix) {
         9,
         candidates.map((option) => option.with(1, "candidate").with(2, [item(option, 0)])),
       );
+  }
+  if (registered) {
+    const title = [["en", "Lee Rivera"]];
+    definition[7] = arrayAt(definition, 7).with(1, ["lee", title, [], []]);
+    const filed = ["filed-lee", "write-in", ["lee"], [], title, []];
+    contest = contest
+      .with(9, arrayAt(contest, 9).with(1, filed))
+      .with(10, [[0n, "registered", 0n]]);
+    const style = arrayAt(definition, 9, 0);
+    definition[9] = [style.with(4, [["city", ["filed-lee", "yes"]]])];
+    definition[11] = arrayAt(definition, 11).with(7, ["registered"]);
   }
   if (blankColumn) {
     const blank = ["abstain", "blank", [], [], [["en", "Explicit blank"]], []];
@@ -3024,20 +3043,25 @@ if (scale) {
     root,
     100n,
   );
-  const groups = [[[["ward", "voter"]], BigInt(winners.size), totals.map(BigInt), openings]];
-  const count = row(
-    "count-row",
-    ["city", "sum", groups, fingerprints(stream)],
-    ["city", "sum"],
-    authority.record,
-    hk,
-  );
+  const countWith = (reported: number[]) => {
+    const groups = [[[["ward", "voter"]], BigInt(winners.size), reported.map(BigInt), openings]];
+    return row(
+      "count-row",
+      ["city", "sum", groups, fingerprints(stream)],
+      ["city", "sum"],
+      authority.record,
+      hk,
+    );
+  };
+  const packetWith = (reported: Signed) =>
+    frameTally({
+      ...evidence,
+      checkpoint: note([...entries, reported.entry]),
+      counts: [[reported.entry, reported.body]],
+    });
+  const count = countWith(totals);
   const final = [...entries, count.entry];
-  const packet = frameTally({
-    ...evidence,
-    checkpoint: note(final),
-    counts: [[count.entry, count.body]],
-  });
+  const packet = packetWith(count);
   if (presetRaw) {
     await emitFields([pin, hk, presetRaw, packet]);
     process.exit(0);
@@ -3055,7 +3079,12 @@ if (scale) {
       prior: [],
       changes: [],
     });
-    await emitFields([opening, packet, pin, hk]);
+    const fields = [opening, packet, pin, hk];
+    if (registered) {
+      const counted = item(votes, 1);
+      fields.push(packetWith(countWith(totals.toReversed())), counted.signed.body, counted.part);
+    }
+    await emitFields(fields);
     process.exit(0);
   }
   const child = runPublicVerifier(

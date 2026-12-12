@@ -73,6 +73,7 @@ structure Policy where
   rules : List Value
   secondDevice : Option CheckTerms := none
   openWriteIns : Bool := false
+  registeredWriteIns : Bool := false
 
 /-- Read the second-device limits accepted from this election's signed policy. -/
 def checkLimits (policy : Policy) : Check (Nat × Nat) :=
@@ -166,10 +167,23 @@ private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
     let .array [] := ref | throw "class.unsupported"
     return .array []
 
-private def readWriteModes (caps : Caps) : List Value → Check Bool
-  | [] => pure false
-  | [.text "open"] => do require caps.openBinary "class.unsupported"; pure true
-  | _ => throw "class.unsupported"
+private structure WriteModes where
+  openText : Bool := false
+  registered : Bool := false
+
+private def readWriteModes (caps : Caps) (values : List Value) : Check WriteModes := do
+  let mut modes : WriteModes := {}
+  for value in values do
+    match value with
+    | .text "registered" =>
+      require (!modes.registered) "definition.invalid"
+      modes := {modes with registered := true}
+    | .text "open" =>
+      require caps.openBinary "class.unsupported"
+      require (!modes.openText) "definition.invalid"
+      modes := {modes with openText := true}
+    | _ => throw "class.unsupported"
+  return modes
 
 def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
     (mode := Mode.test) : Check Policy :=
@@ -180,7 +194,7 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], ref] => do
     let preset ← readPreset mode value ref
     checkOrder mode precedence
-    let openText ← readWriteModes caps writeModes
+    let modes ← readWriteModes caps writeModes
     let _ ← ((Codec.option Codec.uint64).dec cureDeadline).mapError (fun _ => "class.unsupported")
     let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
@@ -212,7 +226,7 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
        rule "check" [.array [.uint window, .uint fetches]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array writeModes], rule "minimum-group-size" [.uint minimum],
        rule "retention" [.array [.uint pub, .uint archive]], rule "limits" [.array limits],
-       rule "preset" [preset]], terms, openText⟩
+       rule "preset" [preset]], terms, modes.openText, modes.registered⟩
   | _ => throw "class.unsupported"
 
 private theorem compared_policy {t : PolicyPreset.Template} {xs r}
@@ -316,15 +330,22 @@ def requireSumOnly (contests : List Contest) : Check (PLift (sumOnly contests = 
 
 def Contest.canonical (c : Contest) := c.labels.map OptionLabel.id
 
-private def optionLabel (kind : String) (candidates : Ids) : Value → Check OptionLabel
+/-- Signed contest policy for filed candidates whose names are ordinary option columns. -/
+def registeredDeclaration : Value → Bool
+  | .array [.array [.uint 0, .text "registered", .uint 0]] => true
+  | _ => false
+
+private def optionLabel (kind : String) (candidates : Ids) (registered : Bool) : Value → Check OptionLabel
   | .array [id, .text option, .array refs, .array [], title, ext] => do
     let label ← name title
     external ext
     let candidate ← match option, refs with
-    | "candidate", [ref] => do
+    | "candidate", [ref] | "write-in", [ref] => do
       let candidate ← token ref
-      require (kind == "candidate" && candidates.contains candidate.val) "definition.invalid"
+      require (kind == "candidate" && candidates.contains candidate.val &&
+        (option != "write-in" || registered)) "definition.invalid"
       pure (some candidate)
+    | "write-in", _ => throw "definition.invalid"
     | "choice", [] => do
       require (kind == "measure") "definition.invalid"
       pure none
@@ -334,9 +355,13 @@ private def optionLabel (kind : String) (candidates : Ids) : Value → Check Opt
   | _ => throw "class.unsupported"
 
 /-- Parse the signed optional [slots, mode, maxBytes] descriptor of a binary contest. -/
-def readOpenText (caps : Caps) (allowText : Bool) (options : Nat) (path : String) :
-    Value → Check (Option WriteInChunks.Layout)
+def readOpenText (caps : Caps) (allowText : Bool) (options : Nat) (path : String)
+    (value : Value) (allowRegistered := false) : Check (Option WriteInChunks.Layout) :=
+  match value with
   | .array [] => pure none
+  | .array [.array [.uint slots, .text "registered", .uint size]] => do
+    require (allowRegistered && slots == 0 && size == 0) "definition.invalid"
+    return none
   | .array [.array [.uint slots, .text "open", .uint size]] => do
     require caps.openBinary "class.unsupported"
     require (allowText && path == "open" && slots > 0 && size > 0 &&
@@ -344,7 +369,8 @@ def readOpenText (caps : Caps) (allowText : Bool) (options : Nat) (path : String
     return some ⟨options, slots.toNat, size.toNat⟩
   | _ => throw "class.unsupported"
 
-def contest (caps : Caps) (units candidates : Ids) (value : Value) (allowText := false) : Check Contest :=
+def contest (caps : Caps) (units candidates : Ids) (value : Value)
+    (allowText := false) (allowRegistered := false) : Check Contest :=
   match value with
   | .array [id, .text kind, title, district, .text variation, .uint votes, .uint seats,
       .uint 0, .uint 1, .array options, writeIns, .text cipher, .text tally,
@@ -359,7 +385,7 @@ def contest (caps : Caps) (units candidates : Ids) (value : Value) (allowText :=
       "definition.invalid"
     require (["plurality", "n-of-m", "approval"].contains variation && counting == "plurality")
       "class.unsupported"
-    let text ← readOpenText caps allowText options.length tally writeIns
+    let text ← readOpenText caps allowText options.length tally writeIns allowRegistered
     let markColumns := options.length + (text.map (·.slots)).getD 0
     let textColumns := (text.map (fun l => l.slots * l.width)).getD 0
     let shape : ContestShape := ⟨key, markColumns, 1, votes.toNat, false, textColumns⟩
@@ -367,7 +393,7 @@ def contest (caps : Caps) (units candidates : Ids) (value : Value) (allowText :=
       shape.columns ≤ caps.columns && (caps.openBinary || shape.textCiphertexts == 0) &&
       ContestRandomness.cost shape + shape.textCiphertexts ≤ caps.derivations &&
       ContestRandomness.payloadFloor .int4096 shape + 1024 * textColumns ≤ BallotPart.maxBytes) "limits.exceeded"
-    let labels ← options.mapM (optionLabel kind candidates)
+    let labels ← options.mapM (optionLabel kind candidates (registeredDeclaration writeIns))
     let ids ← uniqueIds (labels.map OptionLabel.id)
     let path ← tallyPath caps tally group shuffle
     return ⟨shape, labels, label, kind, variation, ids, rule "contest" [id, .text variation, .uint votes,
@@ -391,8 +417,8 @@ private theorem tallyPath_open {caps : Caps} {declared : String} {mix shuffle : 
 /-- The route a consumer obtains with mixGroup? identifies the exact three
     signed contest fields. An enabled reader gets no group from its settings. -/
 theorem contest_open_fields {caps units candidates} {v : Value} {c : Contest} {group : Token}
-    {allowText : Bool}
-    (parsed : contest caps units candidates v allowText = .ok c) (opened : c.mixGroup? = some group) :
+    {allowText allowRegistered : Bool}
+    (parsed : contest caps units candidates v allowText allowRegistered = .ok c) (opened : c.mixGroup? = some group) :
     caps.openBinary = true ∧ ∃ fields, v = .array fields ∧
       fields[12]? = some (.text "open") ∧ fields[13]? = some (.array [.text group.val]) ∧
       fields[14]? = some (.array [.text "tw-rows"]) := by

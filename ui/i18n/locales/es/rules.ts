@@ -42,6 +42,8 @@ export const es = {
   "mismatch-threshold":
     "La oficina se compromete a revisar el caso cuando se hayan comunicado {a} comprobaciones fallidas.",
   "write-in-modes": "No se admiten votos por nombres escritos a mano.",
+  registeredWriteIns:
+    "En las contiendas que admiten candidaturas inscritas por nominación directa, puede seleccionar sus nombres en la papeleta.",
   "minimum-group-size":
     "Cada grupo publicado debe abarcar al menos {a} papeletas, salvo si la contienda solo tiene un grupo. Los grupos pequeños pueden revelar cómo votaron las personas.",
   retention:
@@ -54,6 +56,8 @@ export const es = {
   "n-of-m": "selección de opciones de una lista",
   contest:
     "La contienda {a} usa {b}. Máximo de marcas: {c}. Escaños: {d}. Sin clasificación por preferencias. Cada opción admite cero o una marca. Las marcas cifradas se suman sin grupo de mezcla, barajado ni votos por nombres escritos. El recuento usa mayoría relativa sin parámetros ni controles adicionales.",
+  contestRegistered:
+    "La contienda {a} usa {b}. De los nombres en la papeleta, puede marcar hasta {c}, incluidos los de las candidaturas inscritas por nominación directa. El número de puestos es {d}. Cada selección suma un voto a esa candidatura.",
   amendIntro:
     "El registro firmado parte de la definición fijada {locked}. Los cambios siguientes corresponden a esta copia. No acreditan que un servicio haya adoptado un horario nuevo ni que la ley local permita un cambio.",
   amendTitle: "Cambios desde que se fijó la definición",
