@@ -6,6 +6,10 @@ import re
 REGISTER = Path(__file__).resolve().parents[1] / "docs/open-work.md"
 STATES = ("Open", "Decision", "External", "Done")
 HEADER = "| ID | State | Outcome | Finish when |"
+PLACEHOLDERS = {
+    "", "todo", "tbd", "tbc", "pending", "n a", "to be decided", "to be defined",
+    "to be determined", "to be confirmed",
+}
 
 
 # A formatting change or a link back to the outcome adds no acceptance test.
@@ -51,7 +55,8 @@ def check(text):
         if state not in STATES:
             errors.append(f"{number}: {key} has unknown state {state}")
         counts[state] += 1
-        if words(finish) in ("", "todo", "tbd", "to be decided", "to be determined", words(outcome)):
+        criterion = words(finish)
+        if criterion in PLACEHOLDERS or criterion == words(outcome):
             errors.append(f"{number}: {key} needs a concrete finish condition")
         links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", finish)
         for link in links:

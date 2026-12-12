@@ -18,9 +18,16 @@ class CompletionTests(unittest.TestCase):
             register["check"](header + item(finish=""))
 
     def test_formatting_cannot_hide_a_placeholder_or_repeated_outcome(self):
-        for finish in ("**TBD**", "…", "To be determined.", "[Resume signing](#core-01)."):
+        for finish in (
+            "**TBD**", "…", "To be determined.", "[Resume signing](#core-01).",
+            "[TBC](decision.md)", "N/A", "**Pending**", "To be confirmed.", "To be defined.",
+        ):
             with self.subTest(finish=finish), self.assertRaisesRegex(ValueError, "finish condition"):
                 register["check"](header + item(finish=finish))
+
+    def test_concrete_condition_may_mention_pending_status(self):
+        counts = register["check"](header + item(finish="Restart with a pending signature and verify its receipt."))
+        self.assertEqual(counts, {"Open": 1})
 
     def test_register_cannot_be_its_own_evidence(self):
         with self.assertRaisesRegex(ValueError, "evidence link"):
