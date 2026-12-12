@@ -130,6 +130,7 @@ SafeVote.Format2.ObserverTime
 SafeVote.Format2.OpenCountRow
 SafeVote.Format2.OpenCrossCheck
 SafeVote.Format2.OpenPlaintext
+SafeVote.Format2.OpenReceipt
 SafeVote.Format2.OpenRow
 SafeVote.Format2.OpenTally
 SafeVote.Format2.OpenTallyReport

@@ -84,6 +84,7 @@ import SafeVote.Format2.QuorumBoundary
 import SafeVote.Format2.CurveParts
 import SafeVote.Format2.CurveJoint
 import SafeVote.Format2.CurveSeal
+import SafeVote.Format2.ReceiptExact
 import SafeVote.Format2.ResponseBinding
 import SafeVote.Format2.ResponseWire
 import SafeVote.Format2.SubmittedResponse

@@ -16,10 +16,10 @@ structure Request where
   revision : UInt64
   record : Bytes
 
-/-- All three lookup commands use the same 32-byte tracker and unsigned big-endian
-    four-byte revision before the original self-identifying evidence packet. -/
-def request (definitionPin electionCode input : Bytes) : Check Request := do
-  require (input.size ≤ maxBytes) "limits.exceeded"
+/-- Receipt profiles share the 32-byte tracker and unsigned big-endian four-byte
+    revision. The caller fixes the maximum for the selector and record together. -/
+def requestBounded (limit : Nat) (definitionPin electionCode input : Bytes) : Check Request := do
+  require (input.size ≤ limit) "limits.exceeded"
   require (36 < input.size) "invalid-wire"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
@@ -27,6 +27,9 @@ def request (definitionPin electionCode input : Bytes) : Check Request := do
   let revision := HistoryWire.word input 32
   require (0 < revision && revision ≤ 256) "invalid-wire"
   return ⟨pin,code,tracker,revision.toUInt64,input.extract 36 input.size⟩
+
+def request (definitionPin electionCode input : Bytes) : Check Request :=
+  requestBounded maxBytes definitionPin electionCode input
 
 inductive Match (α : Type) where
   | found (row : α)
@@ -86,6 +89,10 @@ theorem signed_outcome {caps mode pin raw code base} {d : Definition.Checked cap
   refine ⟨b,listed,pos.symm,track.symm.trans key,rev ▸ signed,?_⟩
   cases bit : r.counted <;> simp_all [status]
 
+def report (cp : Log.Checkpoint) (result : String) (unknown : List String) : String :=
+  (Json.mkObj [("root",toJson (Hash.Sha256.Hex.encode cp.root)),("size",toJson cp.size),
+    ("status",toJson result),("unchecked",toJson unknown)]).compress
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   let q ← request definitionPin electionCode input
@@ -93,9 +100,7 @@ def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check Str
   let cp := view.tally.anchored.log.checkpoint
   let unknown := view.closed.votingUnknown ++ view.closed.canvassUnknown ++
     view.tally.results.flatMap Tally.Result.unknown
-  return (Json.mkObj [("root",toJson (Hash.Sha256.Hex.encode cp.root)),("size",toJson cp.size),
-    ("status",toJson (status (Disposition.ballots view.closed) q.tracker q.revision)),
-    ("unchecked",toJson unknown)]).compress
+  return report cp (status (Disposition.ballots view.closed) q.tracker q.revision) unknown
 
 def respond (run : UInt32 → Bytes → Bytes → Bytes → Check String) (mode : UInt32) (input : Bytes) : String :=
   if input.size < 64 then "refuse invalid-wire"

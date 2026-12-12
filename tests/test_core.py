@@ -506,6 +506,60 @@ sys.stdout.buffer.write(api.verify_disposition(
         for revision in (0, 257):
             self.assertEqual(verify(packet(replacement["tracker"], revision)), b"refuse invalid-wire")
 
+    def test_open_receipt_replay_and_ownership(self):
+        lib = self.api._lib
+        call = lib["safevote_verify_open_receipt_v1"]
+        ordinary = lib.safevote_verify_receipt_lookup_v1
+        call.argtypes, call.restype = ordinary.argtypes, c.c_int
+        self.check_packet_arguments(call, maximum=36 + 82 * 1024 * 1024)
+
+        directory = ROOT / "tests/fixtures/wire-open-counts"
+        cases = json.loads((directory / "manifest.json").read_bytes())["cases"]
+        fixture = next(c for c in cases if c["name"] == "replacement")
+        pin, code = (bytes.fromhex(fixture[key]) for key in ("definitionPin", "electionCode"))
+        record = (ROOT / fixture["packet"]).read_bytes()
+        # Signed ballot-header IDs at log positions 7 and 10, before and after
+        # replacement. The expected root belongs to the final 21-entry checkpoint.
+        original = bytes.fromhex("d15f14821ce0ba5f3b02f953634b6a5cd47a1eccf01f0a2f45256a0c15bae6dc")
+        replacement = bytes.fromhex("b9578940784b6588cee50984199d70375955cd25f2515c040beaf99ece42f220")
+        root = "c476a4b162d9569b8fd2ed4a338690649cab576ece20db7bcc4d3681f75a9d8b"
+
+        def native(packet, operation=call):
+            return self.api._call(operation, 0, pin, 32, code, 32, packet, len(packet))
+
+        def cli(packet, command="verify-open-receipt"):
+            return subprocess.run([CLI, command, "test", pin.hex(), code.hex()],
+                                  input=packet, capture_output=True)
+
+        for tracker, revision, status in ((original, 1, "excluded"), (replacement, 2, "counted"),
+                                          (replacement, 1, "mismatch"), (bytes(32), 2, "missing")):
+            with self.subTest(status=status):
+                packet = tracker + revision.to_bytes(4, "big") + record
+                response = native(packet)
+                self.assertEqual(json.loads(response), {
+                    "root": root, "size": 21, "status": status, "unchecked": [],
+                })
+                replay = cli(packet)
+                self.assertEqual((replay.returncode, replay.stdout, replay.stderr),
+                                 (0, response + b"\n", b""))
+                if status == "counted":
+                    self.check_output_ownership(call, pin, code, packet, response)
+                    self.assertEqual(native(packet, ordinary), b"refuse invalid-wire")
+                    prior = cli(packet, "verify-receipt-lookup")
+                    self.assertEqual((prior.returncode, prior.stdout, prior.stderr),
+                                     (1, b"refuse invalid-wire\n", b""))
+
+        selector = replacement + (2).to_bytes(4, "big")
+        # The same signed ballot appears in the closed prefix of this alternate
+        # record. An incorrect signed count must still prevent a counted receipt.
+        wrong_count = (directory / "wrong-open-total.svu").read_bytes()
+        for data, refusal in ((selector + wrong_count, b"refuse tally.totals"),
+                              (selector + self.record, b"refuse invalid-wire"),
+                              (selector + record[:-1], b"refuse invalid-wire"),
+                              (replacement + bytes(4) + record, b"refuse invalid-wire"),
+                              (replacement + (257).to_bytes(4, "big") + record, b"refuse invalid-wire")):
+            self.assertEqual(native(data), refusal)
+
     def check_packet_arguments(self, call, maximum=16 * 1024 * 1024):
         pin = bytes(32)
         # The pins do not consume any of the packet's allowance.

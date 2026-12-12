@@ -21,6 +21,7 @@ import SafeVote.Format2.AmendedAgreement
 import SafeVote.Format2.AgreementReport
 import SafeVote.Format2.Review
 import SafeVote.Format2.Receipt
+import SafeVote.Format2.OpenReceipt
 import SafeVote.Format2.AdmissionReceipt
 import SafeVote.Format2.ObserverContinuity
 import SafeVote.Format2.AmendedReceipt
@@ -83,7 +84,7 @@ private inductive Evidence where
   | review (policy : ByteArray)
   | heldClose (canvass : Bool)
   | platformGrant
-  | receiptLookup
+  | receiptLookup | openReceipt
   | admissionReceipt
   | observerContinuity
   | amendedReceipt | amendedAgreement | agreementReport | amendedAgreementReport
@@ -117,6 +118,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .pendingPair => Pending.maxPairBytes
     | .appendBallot => Recording.maxBytes
     | .receiptLookup => Receipt.maxBytes
+    | .openReceipt => OpenReceipt.maxBytes
     | .admissionReceipt => AdmissionReceipt.maxBytes
     | .observerContinuity => ObserverContinuity.maxBytes
     | .amendedReceipt => AmendedReceipt.maxBytes
@@ -157,6 +159,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .amendedAgreementReport => AgreementReport.checkAmended mode definitionPin electionCode evidence
     | .amendedAgreement => AmendedAgreement.check mode definitionPin electionCode evidence
     | .receiptLookup => Receipt.check mode definitionPin electionCode evidence
+    | .openReceipt => OpenReceipt.check mode definitionPin electionCode evidence
     | .admissionReceipt => AdmissionReceipt.check mode definitionPin electionCode evidence
     | .observerContinuity => ObserverContinuity.check mode definitionPin electionCode evidence
     | .amendedReceipt => AmendedReceipt.check mode definitionPin electionCode evidence
@@ -381,6 +384,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement
   if let "verify-amended-agreement" :: rest := args then return ← verify input rest .amendedAgreement
   if let "verify-receipt-lookup" :: rest := args then return ← verify input rest .receiptLookup
+  if let "verify-open-receipt" :: rest := args then return ← verify input rest .openReceipt
   if let "verify-admission-receipt" :: rest := args then return ← verify input rest .admissionReceipt
   if let "observer-continuity" :: rest := args then return ← verify input rest .observerContinuity
   if let "verify-amended-receipt" :: rest := args then return ← verify input rest .amendedReceipt
