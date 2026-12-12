@@ -45,6 +45,14 @@ import SafeVote.Sig.EdEncoding
 import SafeVote.Sig.EdDispatch
 import SafeVote.Sig.InverseProof
 import SafeVote.Sig.VerifyEquation
+import SafeVote.Sig.Sha512Padding
+import SafeVote.Sig.NamedEcdsa
+import SafeVote.Sig.EdCurveDecode
+import SafeVote.Sig.MlDispatch
+import SafeVote.Sig.SlhIndex
+import SafeVote.Sig.SlhDispatch
+import SafeVote.Sig.CompositeVerdict
+import SafeVote.Sig.LockVerdict
 import SafeVote.Format2.Suite
 import SafeVote.Format2.LogEntry
 import SafeVote.Format2.BallotHeader

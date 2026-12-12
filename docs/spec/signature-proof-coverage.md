@@ -24,10 +24,33 @@ These results use the same kernel axioms as the DER proofs. Each row identifies 
 | [Fixed ECDSA](../../SafeVote/Sig/FixedDispatch.lean) | `decodePoint_iff` and `decodeFixed_iff` require the uncompressed key prefix, padded coordinates and padded scalar pair. `ecdsaFixed_iff` connects those bytes and the empty context to the curve check. | Curve verification on the decoded values |
 | [Modular inverse](../../SafeVote/Sig/InverseProof.lean) | `inverse_some` gives the reduced inverse equation. `inverse_complete` proves the loop budget suffices for all coprime inputs in range. [`inverse_iff`](../../SafeVote/Sig/VerifyEquation.lean) characterizes the exact returned value. | None. The proof works for composite moduli too. |
 | [ECDSA equation](../../SafeVote/Sig/VerifyEquation.lean) | `verify_equation_iff` covers the coordinate and scalar bounds, curve equation, leftmost digest bits, inverse, finite result and final x-coordinate test. | Named curve constants, the selected hash and equivalence of projective double-scalar multiplication to the affine group calculation |
-| [Ed25519 bytes](../../SafeVote/Sig/EdEncoding.lean) | `toInt_eq_littleEndian`, `toInt_lt` and `toInt_injective_of_size` establish the integer value, its bound and fixed-width uniqueness. [`decode_fields` and `decode_bytes_unique`](../../SafeVote/Sig/EdDispatch.lean) recover the y coordinate and x parity and prove that they identify one accepted encoding. | Correctness and completeness of point recovery on the curve |
+| [Ed25519 bytes](../../SafeVote/Sig/EdEncoding.lean) | `toInt_eq_littleEndian`, `toInt_lt` and `toInt_injective_of_size` establish the integer value, its bound and fixed-width uniqueness. [`decode_fields` and `decode_bytes_unique`](../../SafeVote/Sig/EdDispatch.lean) recover the y coordinate and x parity and prove that they identify one accepted encoding. | Completeness of point recovery and correspondence of the field operations |
 | [Ed25519 verification](../../SafeVote/Sig/EdDispatch.lean) | `dispatch_iff` covers the empty context, exact key and signature widths, both small-order checks, scalar bound, challenge input and uncofactored equation. | SHA-512, point decoding, small-order test and group operations |
-| [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | Component verifiers and message construction |
+| [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | Component verifiers and correctness of the prehash |
 | [Message construction](../../SafeVote/Sig/Representative.lean) | `wire_eq`, `length_exact` and `checked_eq` fix the prefix, label, one-byte length, context and choice of prehash for the five instances below. `election_lock_iff` applies the three-part rule to the actual signed record context. | Digest and component verifiers |
+
+## From the signed bytes to the verdict
+
+For an election lock, [`lock_accepts_iff` and `lock_refuses_iff`](../../SafeVote/Sig/LockVerdict.lean)
+describe the actual decision of `Format2.ElectionLock.signatureOK`. The three
+components receive the same message representative, including the election
+lock context. The key splits into 1,952, 97 and 48 bytes. The signature splits
+into 3,309, 96 and 16,224 bytes. Acceptance requires all three conditions
+below. Failure of any one is enough to refuse the signature.
+
+These proofs use the [standard kernel axioms](../independent-kernel.md).
+The last column lists executable operations or mathematical steps that still
+need independent specifications and proofs. The composite and lock results
+inherit the dependencies of their components.
+
+| Procedure | Proved in Lean | Remaining dependency |
+| --- | --- | --- |
+| [Named ECDSA](../../SafeVote/Sig/NamedEcdsa.lean) | `p256_sha256`, `p384_sha384` and `p521_sha512` relate acceptance and refusal in both encodings to the decoded key, scalars, digest and verification equation. | Curve parameters, projective group operations and hashes |
+| [ML-DSA](../../SafeVote/Sig/MlDispatch.lean) | `verify_iff` and `refuse_iff` cover 44, 65 and 87. They identify the context, key and signature slices, successful decoding and sampling, strict bound on every response coefficient and equality of the reconstructed challenge. | Bit unpacking, hint validity, sampling limits, polynomial arithmetic, challenge reconstruction and SHAKE in [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) |
+| [SLH-DSA](../../SafeVote/Sig/SlhDispatch.lean) | `dispatch_iff` and `refuse_iff` cover SHA2-128s, 192s and 256s. `layout_exact`, `challenge_eq`, `challenge_size` and the [index proofs](../../SafeVote/Sig/SlhIndex.lean) give the signature regions, single mask block and big-endian tree and leaf indices. | Hashes, address construction, FORS and hypertree operations in [FIPS 205, algorithms 20 and 24](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
+| [Two-part composites](../../SafeVote/Sig/CompositeVerdict.lean) | `accepts_iff` and `refuses_iff` cover both encodings for all five instances. They connect the bytes to ML-DSA and ECDSA conditions, including the ML-DSA label and common representative. | Prehash and both component procedures |
+| [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | Decoder completeness, small-order tests, group operations and SHA-512 |
+| [SHA-384 and SHA-512](../../SafeVote/Sig/Sha512Padding.lean) | For a message shorter than 2¹²⁸ bits, `pad_fips` proves the marker, shortest zero padding and 128-bit big-endian length in [FIPS 180-4 §5.1.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf). Block alignment and the two digest sizes hold for every input. | Initialization, message schedule, compression rounds and digest values |
 
 ## Compiler substitutions in signature verification
 

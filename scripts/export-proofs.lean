@@ -422,6 +422,35 @@ private def required : List Name := [
   `SafeVote.Sig.Ecdsa.inverse_complete,
   `SafeVote.Sig.Ecdsa.inverse_iff,
   `SafeVote.Sig.Ecdsa.verify_equation_iff,
+  `SafeVote.Sig.Sha512Padding.length_field,
+  `SafeVote.Sig.Sha512Padding.pad_fips,
+  `SafeVote.Sig.Sha512Padding.pad_block_size,
+  `SafeVote.Sig.Sha512Padding.sha512_size,
+  `SafeVote.Sig.Sha512Padding.sha384_size,
+  `SafeVote.Sig.Ecdsa.Named.accepts_iff,
+  `SafeVote.Sig.Ecdsa.Named.dispatch_verdict,
+  `SafeVote.Sig.Ecdsa.Named.p256_sha256,
+  `SafeVote.Sig.Ecdsa.Named.p384_sha384,
+  `SafeVote.Sig.Ecdsa.Named.p521_sha512,
+  `SafeVote.Sig.Ed25519.decode_onCurve,
+  `SafeVote.Sig.Ed25519.decode_curve_fields,
+  `SafeVote.Sig.MlDispatch.parameter_table,
+  `SafeVote.Sig.MlDispatch.decode_key_eq,
+  `SafeVote.Sig.MlDispatch.decode_signature_eq,
+  `SafeVote.Sig.MlDispatch.verify_iff,
+  `SafeVote.Sig.MlDispatch.refuse_iff,
+  `SafeVote.Sig.SlhDsa.toInt_eq_bigEndian,
+  `SafeVote.Sig.SlhDsa.toInt_lt_pow,
+  `SafeVote.Sig.SlhDsa.toInt_extract_eq_indexWord,
+  `SafeVote.Sig.SlhDsa.layout_exact,
+  `SafeVote.Sig.SlhDsa.challenge_eq,
+  `SafeVote.Sig.SlhDsa.challenge_size,
+  `SafeVote.Sig.SlhDsa.dispatch_iff,
+  `SafeVote.Sig.SlhDsa.refuse_iff,
+  `SafeVote.Sig.CompositeVerdict.accepts_iff,
+  `SafeVote.Sig.CompositeVerdict.refuses_iff,
+  `SafeVote.Sig.Representative.lock_accepts_iff,
+  `SafeVote.Sig.Representative.lock_refuses_iff,
   `SafeVote.Sig.Ed25519.verified_points,
   `SafeVote.Format2.TallyReport.check_sound,
   `SafeVote.Format2.AmendedTally.check_sound,
@@ -518,7 +547,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 507 && required.eraseDups == required do
+  unless required.length ≥ 536 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
