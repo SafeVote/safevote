@@ -1,0 +1,332 @@
+{
+  "revision": "90b10bb5235c40d3bf444f5c55def4a286a8507f7aab3f38ad863073e3528ccb",
+  "command": "safevote verify-held-close test PIN CODE PHASE",
+  "derivation": "Each pair is u32be(left length), left SVT1 bytes, right SVT1 bytes to EOF. Rebuild or export by running node tests/test_held_close.ts --emit PAIR. The test reconstructs inputs from tests/fixtures/districts.txt and tally.txt using their fixture helpers. The absent control is zero bytes. The damaged control changes one witness signature byte in the final note. The missing-canvass control drops the framed signed canvass body and decrements its attachment count. Each check lists the phase, trust selection and exact stdout line. Wrong-definition substitutes the election code as the definition pin. Wrong-code substitutes the definition pin as the election code.",
+  "pins": {
+    "district": {
+      "definition": "9e600d02790a82063f046bbf98f19b8eb8f77e0d6a26ee04d9ef3a995cae06a3",
+      "election": "01c0bfefc9d002bd525c3e90306b52dd29512b57d27946b6056bbf4008de4d1e"
+    },
+    "tally": {
+      "definition": "01f4b6ca07c76ce93f074aa15e42d68927f486e846af4ed5aa9c3322c8a4b7a4",
+      "election": "0fb4e7abf8721d27a34d301dcc5c31c038eebb72164adb4deb774ee68c93b29b"
+    }
+  },
+  "records": {
+    "city": {
+      "family": "district",
+      "bytes": 279265,
+      "sha256": "021deb3d39113b59b6c9a30ec6d76f2cf0e13eace4b45c7e362a6be3143d4fdf"
+    },
+    "fingerprint": {
+      "family": "district",
+      "bytes": 279202,
+      "sha256": "7930a24c63387f3e79f15b916ba390f65ed65e75e6c5ce4edb8804660aa255e4"
+    },
+    "renewed": {
+      "family": "district",
+      "bytes": 279265,
+      "sha256": "01ed6ab11486ad2ec70d9180c6dad17a5b53862c0a6242e91ac6664142d88ca3"
+    },
+    "reordered": {
+      "family": "district",
+      "bytes": 279265,
+      "sha256": "221f260ad36fc76a17cd217a65a22df8300957cdc8bf45ce531e8082cb09b738"
+    },
+    "damaged": {
+      "family": "district",
+      "bytes": 279265,
+      "sha256": "11a1c09e9c3e3bdab48770b5a8a8902939af9286aed04bdf72bd5809eb928801"
+    },
+    "populated": {
+      "family": "tally",
+      "bytes": 249333,
+      "sha256": "10c047b7b47a85436fb3af9dceec35a815172cb0618f4bdab8b0acee8cc492c5"
+    },
+    "empty-count": {
+      "family": "tally",
+      "bytes": 254190,
+      "sha256": "ea42789ae6e7dec2f11011d738e2f94ac87aa761e187d7fee5bd7408ce02649b"
+    },
+    "missing-canvass": {
+      "family": "tally",
+      "bytes": 229649,
+      "sha256": "21c1eafabc9b6fda947b65e46a95025a6bd2bed6d0dde758349a5eed3553202b"
+    },
+    "wrong-total": {
+      "family": "tally",
+      "bytes": 249333,
+      "sha256": "6b85a501eef49529f3755b7c8610d0259667e57e9aa136ba3e51c2ffe5421778"
+    },
+    "absent": {
+      "family": "tally",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "pairs": [
+    {
+      "id": "same",
+      "left": "city",
+      "right": "city",
+      "sha256": "810e13bef9fc4f87ba122d459348caa30ce48f758fd0b0451dbc1c32504e6019",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "matched canvass"
+        ],
+        [
+          "ballot",
+          "original",
+          "refuse invalid-arguments"
+        ],
+        [
+          "voting",
+          "wrong-definition",
+          "refuse row.body-digest"
+        ],
+        [
+          "canvass",
+          "wrong-code",
+          "refuse lock.code"
+        ]
+      ]
+    },
+    {
+      "id": "renewed",
+      "left": "city",
+      "right": "renewed",
+      "sha256": "d62bb51778691463c07e43f46d17c5f9acb1a49dbb67a60e452e5ecd50111e5c",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "matched canvass"
+        ]
+      ]
+    },
+    {
+      "id": "renewed-reverse",
+      "left": "renewed",
+      "right": "city",
+      "sha256": "320b6af50b0046c2229f3316604e44fe137af6b9ff7384de8279d9626430aeba",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "matched canvass"
+        ]
+      ]
+    },
+    {
+      "id": "voting-fingerprint",
+      "left": "city",
+      "right": "fingerprint",
+      "sha256": "2598ee8c3f04e340235ee54d5db88405177192c648db219fdbf2d3b3f5c6d411",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse close.conflict"
+        ],
+        [
+          "canvass",
+          "original",
+          "refuse close.conflict"
+        ]
+      ]
+    },
+    {
+      "id": "voting-fingerprint-reverse",
+      "left": "fingerprint",
+      "right": "city",
+      "sha256": "dee2ade879e8e3f52017eaf6a19049c86b19a989c77cd13a43c73b3bb698c82a",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse close.conflict"
+        ],
+        [
+          "canvass",
+          "original",
+          "refuse close.conflict"
+        ]
+      ]
+    },
+    {
+      "id": "canvass-only",
+      "left": "populated",
+      "right": "empty-count",
+      "sha256": "966ccc7bfcad0be9889ae2b53311efa628de3e57a9ba4998c10e5717034a0d1f",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "refuse close.conflict"
+        ]
+      ]
+    },
+    {
+      "id": "canvass-only-reverse",
+      "left": "empty-count",
+      "right": "populated",
+      "sha256": "2a507f7ab6e7c28ae67e979b507228c951bba583eb2cc5559fb81f65d99bdb5c",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "refuse close.conflict"
+        ]
+      ]
+    },
+    {
+      "id": "later-count-order",
+      "left": "city",
+      "right": "reordered",
+      "sha256": "c21293b093f9728da1e900023d5f005da645017b02f334e987a30db22da59db8",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "matched voting"
+        ],
+        [
+          "canvass",
+          "original",
+          "matched canvass"
+        ]
+      ]
+    },
+    {
+      "id": "damaged-witness",
+      "left": "fingerprint",
+      "right": "damaged",
+      "sha256": "7a42696c044a1350a97ede671205fae1c9ffd67da34f194eab867270c2491e31",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse log.signature"
+        ]
+      ]
+    },
+    {
+      "id": "damaged-witness-reverse",
+      "left": "damaged",
+      "right": "fingerprint",
+      "sha256": "73ae1b54646ec1103d55d61e628f2b10dd318025e262ee3bff715f6271dbd61f",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse log.signature"
+        ]
+      ]
+    },
+    {
+      "id": "missing-close-body",
+      "left": "empty-count",
+      "right": "missing-canvass",
+      "sha256": "5fc0dd879fad8c61beca1ff46363ef30dee060dace0e9a0011e28fc45a6d3e27",
+      "checks": [
+        [
+          "canvass",
+          "original",
+          "refuse row.missing"
+        ]
+      ]
+    },
+    {
+      "id": "missing-close-body-reverse",
+      "left": "missing-canvass",
+      "right": "empty-count",
+      "sha256": "a24a5f33cd84b0c5a4b8deded20f662dc7061e2a265c4e57359767be8eea2e47",
+      "checks": [
+        [
+          "canvass",
+          "original",
+          "refuse row.missing"
+        ]
+      ]
+    },
+    {
+      "id": "wrong-tally",
+      "left": "empty-count",
+      "right": "wrong-total",
+      "sha256": "518bed2f748def66cf762ec1863fbc982ae8e135c59993d2a0f34dbb08100d14",
+      "checks": [
+        [
+          "canvass",
+          "original",
+          "refuse tally.combine"
+        ]
+      ]
+    },
+    {
+      "id": "wrong-tally-reverse",
+      "left": "wrong-total",
+      "right": "empty-count",
+      "sha256": "bfaf3570b8b1abd396c45017b4224c2394e7c25441bdb8b1c0cdfc3116fbecbb",
+      "checks": [
+        [
+          "canvass",
+          "original",
+          "refuse tally.combine"
+        ]
+      ]
+    },
+    {
+      "id": "absent-held-record",
+      "left": "populated",
+      "right": "absent",
+      "sha256": "1d60a4604d451f36a7a9b1495b9d125003185ca162760cb541611361e8b25681",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse invalid-wire"
+        ]
+      ]
+    },
+    {
+      "id": "absent-presented-record",
+      "left": "absent",
+      "right": "populated",
+      "sha256": "102a34e995e07928821f57da84a692373531a455f3d8c2332cc321dbd58db9b6",
+      "checks": [
+        [
+          "voting",
+          "original",
+          "refuse invalid-wire"
+        ]
+      ]
+    }
+  ]
+}

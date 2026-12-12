@@ -62,6 +62,21 @@ Run `make build` and `node tests/test_wire_districts.ts`. The [manifest](../../t
 
 To export a complete input, run `node tests/test_wire_districts.ts --emit 'copied group proof' > case.svt1`. Use the manifest's pins with `safevote verify-tally test PINHEX CODEHEX < case.svt1`. This inventory covers five retained district records. The [county election and deterministic generation](#conformance-plan) remain separate cases.
 
+### Held close evidence
+
+The [pair manifest](../../tests/fixtures/held-close.json) fixes the source records, pins, input hashes and expected replies for [the held-close command](tally-wire.md#check-a-separately-held-close) at the `90b10bb5` fixture revision. Run `make build` and `node tests/test_held_close.ts` to replay the pairs. To extract the voting conflict, run the following from the repository root.
+
+```sh
+node tests/test_held_close.ts --emit voting-fingerprint > build/voting.pair
+.lake/build/bin/safevote verify-held-close test \
+  9e600d02790a82063f046bbf98f19b8eb8f77e0d6a26ee04d9ef3a995cae06a3 \
+  01c0bfefc9d002bd525c3e90306b52dd29512b57d27946b6056bbf4008de4d1e voting < build/voting.pair
+```
+
+Expect `refuse close.conflict`. The [signed voting bodies](../../tests/fixtures/districts.txt) in fields 39 and 66, numbered from zero, both close an eleven-entry prefix with the same root. One includes a fingerprint and one omits it. The earlier [checkpoint control](../../tests/WireVectors/Lifecycle.lean) exercises incompatible checkpoint roots. A full agreement comparison reports `log.voting-conflict` on this pair because it names the earliest disputed stage.
+
+The `canvass-only` pair matches for voting and conflicts for canvass. Refreshed witness signatures and a changed order of later count rows leave both close statements intact. The [test](../../tests/test_held_close.ts) also covers a missing close attachment, a damaged witness, incorrect totals, missing records, bad pins and an unknown phase.
+
 ### Timed inclusion
 
 Run `make device-inclusion-test`. The [fixture](../../tests/device-inclusion-fixture.ts) creates a signed acknowledgement and an eight-entry witnessed history. All three supported method lists must admit revision 1 under the opt-in reader. The [checker](../../tests/test_device_service.ts) must confirm the expected root twice across a restart and refuse the third download. The [store test](../../tests/test_device_store.ts) requires exactly one success when two processes compete for one remaining download. See [§11.2](device-inclusion.md) for the packet layout.

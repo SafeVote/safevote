@@ -81,6 +81,7 @@ private inductive Evidence where
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
   | review (policy : ByteArray)
+  | heldClose (canvass : Bool)
   | platformGrant
   | receiptLookup
   | admissionReceipt
@@ -127,7 +128,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .retention => 8 + TallyWire.maxBytes
     | .disposition | .operation | .tally => TallyWire.maxBytes
     | .admissionPrefix | .amendedAgreement | .amendedAgreementReport => 4 + 2 * DefinitionWire.maxBytes
-    | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
+    | .agreement | .agreementReport | .heldClose _ => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
     | .platformGrant => WebAuthnGrant.check mode definitionPin electionCode evidence
@@ -151,6 +152,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .review policy => Review.check mode definitionPin electionCode policy evidence
     | .recording => Recorded.check mode (definitionPin ++ electionCode ++ evidence)
     | .extension => Recorded.extension mode definitionPin electionCode evidence
+    | .heldClose canvass => TallyReport.checkHeldClose canvass mode definitionPin electionCode evidence
     | .agreementReport => AgreementReport.check mode definitionPin electionCode evidence
     | .amendedAgreementReport => AgreementReport.checkAmended mode definitionPin electionCode evidence
     | .amendedAgreement => AmendedAgreement.check mode definitionPin electionCode evidence
@@ -369,6 +371,11 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
     return 1
   if let "verify-recorded" :: rest := args then return ← verify input rest .recording
   if let "verify-extension" :: rest := args then return ← verify input rest .extension
+  if let "verify-held-close" :: rest := args then
+    match rest with
+    | [mode, pin, code, "voting"] => return ← verify input [mode,pin,code] (.heldClose false)
+    | [mode, pin, code, "canvass"] => return ← verify input [mode,pin,code] (.heldClose true)
+    | _ => IO.println "refuse invalid-arguments"; return 1
   if let "verify-agreement-report" :: rest := args then return ← verify input rest .agreementReport
   if let "verify-amended-agreement-report" :: rest := args then return ← verify input rest .amendedAgreementReport
   if let "verify-agreement" :: rest := args then return ← verify input rest .agreement

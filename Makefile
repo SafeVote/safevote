@@ -125,6 +125,7 @@ test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli devic
 	node tests/test_amended_dispute.ts
 	node tests/test_amended_agreement.ts
 	node tests/test_agreement_report.ts
+	node tests/test_held_close.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
 	node tests/test_review_acquisition.ts
@@ -929,6 +930,7 @@ draft-native-test: native node_modules/.safevote-stamp
 .PHONY: verify-agreement-report
 verify-agreement-report: poll-cli
 	node tests/test_agreement_report.ts
+	node tests/test_held_close.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
 	node tests/test_review_acquisition.ts

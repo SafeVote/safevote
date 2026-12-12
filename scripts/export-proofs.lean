@@ -154,6 +154,8 @@ private def required : List Name := [
   `SafeVote.Format2.Pending.compatible_displacement,
   `SafeVote.Format2.Dispute.slotConflict_iff,
   `SafeVote.Format2.Agreement.agrees_iff,
+  `SafeVote.Format2.TallyReport.heldClose_ok_iff,
+  `SafeVote.Format2.TallyReport.heldClose_error_iff,
   `SafeVote.Format2.Lifecycle.Checked.counted_iff_last,
   `SafeVote.Format2.Tally.Checked.once,
   `SafeVote.Format2.Tally.Checked.turnout,
@@ -516,7 +518,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 505 && required.eraseDups == required do
+  unless required.length ≥ 507 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

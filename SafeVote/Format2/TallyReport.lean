@@ -82,7 +82,7 @@ def pair (max : Nat) (input : Bytes) : Check (Bytes × Bytes) := do
 /-- Both public packets are verified independently. A comparison is
     meaningful only after every check succeeds under the same trust pins.
     Each input has its own SVT1 budget. -/
-def compareWith (render : ∀ {m p c}, View m p c → View m p c → String)
+private def withVerifiedPair (compare : ∀ {m p c}, View m p c → View m p c → Check String)
     (mode : UInt32) (definitionPin electionCode input : Bytes) :
     Check String := do
   require (mode ≤ 1) "invalid-arguments"
@@ -92,8 +92,47 @@ def compareWith (render : ∀ {m p c}, View m p c → View m p c → String)
   let kind := if mode == 0 then Definition.Mode.test else Definition.Mode.live
   let left ← read kind expected code a
   let right ← read kind expected code b
-  let _ ← Agreement.verify left.tally right.tally
-  return render left right
+  compare left right
+
+def compareWith (render : ∀ {m p c}, View m p c → View m p c → String)
+    (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
+  withVerifiedPair (fun left right => do
+    let _ ← Agreement.verify left.tally right.tally
+    return render left right) mode definitionPin electionCode input
+
+variable {m : Definition.Mode} {definitionPin code : Digest}
+
+/-- The complete version-one message authenticated by the selected close. -/
+def closeStatement (canvass : Bool) (view : View m definitionPin code) : Bytes :=
+  Close.signingInput 1 code (if canvass then view.closed.canvass.body else view.closed.voting.body)
+
+/-- Compare one phase across two independently authenticated views. Signing
+    the same close with a different valid quorum preserves this verdict. -/
+def heldClose (canvass : Bool) (left right : View m definitionPin code) : Check String :=
+  if left.raw = right.raw then
+    if closeStatement canvass left = closeStatement canvass right then
+      .ok (if canvass then "matched canvass" else "matched voting")
+    else .error "close.conflict"
+  else .error "log.definition-conflict"
+
+theorem heldClose_ok_iff (canvass : Bool) (left right : View m definitionPin code) (result : String) :
+    heldClose canvass left right = .ok result ↔
+      left.raw = right.raw ∧ closeStatement canvass left = closeStatement canvass right ∧
+      result = (if canvass then "matched canvass" else "matched voting") := by
+  unfold heldClose
+  split <;> (try split) <;> simp_all [eq_comm (a := result)]
+
+theorem heldClose_error_iff (canvass : Bool) (left right : View m definitionPin code) (reason : String) :
+    heldClose canvass left right = .error reason ↔
+      (left.raw ≠ right.raw ∧ reason = "log.definition-conflict") ∨
+      (left.raw = right.raw ∧ closeStatement canvass left ≠ closeStatement canvass right ∧
+        reason = "close.conflict") := by
+  unfold heldClose
+  split <;> (try split) <;> simp_all [eq_comm (a := reason)]
+
+def checkHeldClose (canvass : Bool) (mode : UInt32) (definitionPin electionCode input : Bytes) :
+    Check String :=
+  withVerifiedPair (heldClose canvass) mode definitionPin electionCode input
 
 def agreement (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String :=
   compareWith (fun left _ =>

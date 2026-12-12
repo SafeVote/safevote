@@ -241,6 +241,14 @@ caller whether either source withheld a newer record.
 Use the [detailed report](checkpoint-times.md) to inspect each copy’s signed
 intake and witness times after a successful comparison.
 
+### Check a separately held close
+
+Use `safevote verify-held-close test DEFINITION_HEX ELECTION_HEX voting` to check a voting close. Substitute `canvass` for the canvass close, or `live` for the mode when applicable. Supply the same two bounded SVT1 packets as above. The second carries the independently held statement, signatures and authenticated history. This command accepts ordinary integer sum records.
+
+Lean replays both packets with the same caller-supplied pins, including each tally and final witness quorum. A missing packet gives `invalid-wire`. Any error in either record takes precedence over the comparison. For two valid records, different definition bytes give `log.definition-conflict`. Lean then compares the exact version-one signing inputs for the requested close, including the kind, size, prefix root and ordered fingerprints. Different statements give `refuse close.conflict` and exit 1.
+
+A match prints `matched voting` or `matched canvass` and exits 0. Multiple valid signatures can authenticate the same statement. A voting match can coexist with a later canvass disagreement. Run `verify-agreement` for the full history comparison. The [held-close examples](14-test-vectors.md#held-close-evidence) exercise these distinctions.
+
 ## Produce integer results locally
 
 These native commands are for synthetic elections. Supply `test PIN CODE` after each name, with independent definition and election digests as lowercase hex. An ordinary input close is an SVT1 packet with zero count rows and the exact witnessed canvass note repeated in the final checkpoint field. An amended input close is an SVC1 packet. Lean checks the ceremony, roll, ballots, decisions and both closes under the original pins. For SVC1 it derives surviving contributions and contest order from the authenticated amendments.
