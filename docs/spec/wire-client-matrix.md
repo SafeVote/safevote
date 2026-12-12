@@ -1,6 +1,6 @@
 # Format 2 public client conformance
 
-The five public clients share a verifier. This matrix checks whether each host passes the right bytes and pins to Lean and returns the expected result. The snapshot is `83b482e3`, in test mode. Swift, Kotlin/JVM, Rust and Python load the host library. Node TypeScript invokes the local executable. Browser Wasm, the service and the voter and organizer pages have separate paths in the [profile inventory](wire-profile-scope.md). [Client entry points](../clients.md#host-clients)
+The five public clients share a verifier. This matrix checks whether each host passes the right bytes and pins to Lean and returns the expected result. The profile list was frozen at `83b482e3` in test mode. The rows below include later adapter results. Swift, Kotlin/JVM, Rust and Python load the host library. Node TypeScript invokes the local executable. Browser Wasm, the service and the voter and organizer pages have separate paths in the [profile inventory](wire-profile-scope.md). [Client entry points](../clients.md#host-clients)
 
 | Profile and public operation | Swift | Kotlin/JVM | Rust | Python | Node TS |
 | --- | --- | --- | --- | --- | --- |
@@ -8,10 +8,10 @@ The five public clients share a verifier. This matrix checks whether each host p
 | Integer sum, 13 ordinary and five district SVT1 packets | Passed | Passed | Passed | Passed | Passed |
 | Amended integer sum, SVD1 definition and recording, SVA1 admissions, SVC1 canvass, SVX1 recount and receipt | Host | Host | Host | Host | Host + direct recount |
 | Mixed/platform credential, witnessed SVA1 admission under the test relying party | Recorded + host | Recorded + host | Recorded + host | Recorded + host | Recorded + host |
-| Integer open, SVU1 combined recount and write-ins | CLI only | CLI only | CLI only | CLI only | CLI only |
+| Integer open, SVU1 combined recount and write-ins | Passed | Passed | Passed | Passed | Passed |
 | Curve contest preview, P-384 sealing and verification | Preview only | Preview only | Preview only | Preview only | Preview only |
 
-**Host** identifies cases in the common adapter replay listed below. **Recorded** identifies a published five-host result for the exact fixed input. **Direct** identifies a separate run through the Node public wrapper recorded below. **Passed** covers every packet in the two SVT1 manifests. **CLI only** and **Preview only** mark the supported boundary at this revision. SVU1 has a local verifier. P-384 has a contest-part implementation. Neither has a public client operation for a complete count. [Open-count packets](14-test-vectors.md#ordinary-and-open-counts) · [Curve contest vectors](../../tests/CurveParts.lean)
+**Host** identifies cases in the common adapter replay listed below. **Recorded** identifies a published five-host result for the exact fixed input. **Direct** identifies a separate run through the Node public wrapper recorded below. **Passed** covers all the listed records and controls for that operation. **Preview only** covers P-384 contest parts. A complete curve count still needs its own client operation. [Open-count packets](14-test-vectors.md#ordinary-and-open-counts) · [Curve contest vectors](../../tests/CurveParts.lean)
 
 ## Expected and observed results
 
@@ -59,8 +59,28 @@ Run `./scripts/check-clients.sh --wire-tallies` after building the CLI and nativ
 | `stale second fingerprint` | `30383a4cd3e05963187a71a68bc524a291aa5fec6552763fc1b18c3d13c33947` | `refuse log.fingerprint` | `refuse log.fingerprint` in all five |
 | `duplicate city omits library` | `1593126e2683cdae5ee54f0d57eb5ffbae9ddec78c84aa7ced33d0f4bb9bde60` | `refuse tally.rows` | `refuse tally.rows` in all five |
 
+## Open count replay
+
+Run `./scripts/check-clients.sh --wire-open-tallies` after `make build native`.
+The [runner](../../scripts/check-clients.sh) compares the digest of each retained
+input, every field of the resulting report and each exact refusal string.
+Swift, Kotlin/JVM, Rust, Python and Node each passed all 27 cases on macOS arm64.
+The native libraries and Node executable use the [same Lean check](../../SafeVote/Format2/OpenTallyReport.lean).
+
+| Evidence | Expected and observed on each host |
+| --- | --- |
+| [18 retained records](../../tests/fixtures/wire-open-counts/manifest.json) | Six reports, including write-ins, distinct and merged districts and zero turnout. Twelve refusals matched the manifest. |
+| [Four signed cases](../../tests/wire-open-faults.ts) | One city count of `[1, 1]`. The three changed inputs returned `tally.mixers`, `tally.audit-id` and `tally.opened`. |
+| Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
+
+The [native boundary checks](../../tests/test_core.py) cover an 82 MiB malformed
+packet, an input one byte over the limit, live mode, missing pins and ownership
+of two replies. The [Lean framing theorem](../../SafeVote/Format2/DefinitionReply.lean)
+shows that two 32-byte pins and any in-budget packet reach the designated check
+unchanged. The host tests cover the C interface and language bindings.
+
 ## Remaining binding evidence
 
 For the mixed credential profile, all five hosts have evidence through admission. The final count and receipt observed in Chromium used a fresh election. Retain its count input and independent receipt selector before claiming the same final outcome on a host. Node also exposes the [admission receipt selector](../clients.md#look-up-one-saved-receipt-locally).
 
-The integer open and curve rows have dedicated entry points. The five file exports, held-close command and device-inclusion service have separate checks. The [complete record through all fifteen steps](14-test-vectors.md#conformance-plan) and the synthetic county case remain open.
+The curve profile remains limited to individual contest parts. The five file exports, held-close command and device-inclusion service have separate checks. The [complete record through all fifteen steps](14-test-vectors.md#conformance-plan) and the synthetic county case remain open.

@@ -289,6 +289,33 @@ executable with a valid result, an empty contest, an incorrect signed
 total, truncation and the 16 MiB input boundary. These host tests run
 on the developer machine. Mobile packaging and measurements remain open.
 
+## Recount an open election
+
+For a test election with an [SVU1 record](spec/file-exports.md#svu1-transport),
+supply the original definition pin and election code independently. Lean verifies
+the close, the sum counts, the shuffles and the guardian openings. It checks
+the opened records against the signed open counts and compares their mark totals
+with the sum counts. The [report](../SafeVote/Format2/OpenTallyReport.lean)
+gives the number of counted ballots and the open contests. Each contest has an
+`id`, column `totals` and a `writeIns` list of names and vote counts.
+
+| Host | Recount a test election |
+| --- | --- |
+| Swift | `try SafeVote.verifyOpenTally(mode: .test, definitionPin: pin, electionCode: code, evidence: packet)` |
+| Kotlin | `SafeVote.verifyOpenTally(SafeVote.Mode.TEST, pin, code, packet)` |
+| Rust | `safevote::verify_open_tally(Mode::Test, &pin, &code, &packet)` |
+| Python | `api.verify_open_tally("test", pin, code, packet)` |
+| Node | `verifyOpenTally(executable, "test", pin, code, packet)` |
+
+The [C interface](../native/safevote.h) exports `safevote_verify_open_tally_v1`.
+The SVU1 input limit is 82 MiB excluding the two pins. The reply limit is
+16 MiB. Inspect the returned UTF-8 bytes for `refuse <code>` before parsing
+JSON. Live mode returns `refuse invalid-arguments`. Ordinary SVT1 records
+still use `verifyTally` with their own 16 MiB limit.
+
+Run `./scripts/check-clients.sh --wire-open-tallies` after `make build native`
+for the [shared cases](spec/wire-client-matrix.md#open-count-replay).
+
 ## Check a receipt after a rule change
 
 With the original definition pin and election code, call `verifyAmendedReceipt` in Swift, Kotlin, Node or the browser, or `verify_amended_receipt` in Python or Rust. C exposes `safevote_verify_amended_receipt_v1`. In test mode, pass the tracker's 32 bytes, the saved revision (four bytes, big-endian), and the signed SVX1 final record together as the evidence argument. Keep this check on the voter's device. [Input format and five possible outcomes](spec/amended-tally-wire.md#check-a-saved-voter-receipt)

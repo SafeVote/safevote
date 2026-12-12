@@ -30,8 +30,9 @@ fun main() {
     val amendedTally = System.getenv("SAFEVOTE_TEST_AMENDED_TALLY")
     val amendedReceipt = System.getenv("SAFEVOTE_TEST_AMENDED_RECEIPT")
     val disposition = System.getenv("SAFEVOTE_TEST_DISPOSITION")
+    val openTally = System.getenv("SAFEVOTE_TEST_OPEN_TALLY")
     val packet = definition ?: amended ?: admissions ?: observer ?: pending ?: opening ?: canvass ?:
-        amendedTally ?: amendedReceipt ?: disposition ?: System.getenv("SAFEVOTE_TEST_TALLY")
+        amendedTally ?: amendedReceipt ?: disposition ?: openTally ?: System.getenv("SAFEVOTE_TEST_TALLY")
     val extension = System.getenv("SAFEVOTE_TEST_EXTENSION")
     val directory = System.getenv("SAFEVOTE_TEST_RECORDING")
     val response = when {
@@ -89,6 +90,7 @@ fun main() {
                 amendedTally != null -> SafeVote::verifyAmendedTally
                 amendedReceipt != null -> SafeVote::verifyAmendedReceipt
                 disposition != null -> SafeVote::verifyDisposition
+                openTally != null -> SafeVote::verifyOpenTally
                 else -> SafeVote::verifyTally
             }
             val pin = File(packet, "definition.bin").readBytes()
@@ -96,6 +98,7 @@ fun main() {
             val evidence = File(packet, "evidence.bin").readBytes()
             val result = verify(SafeVote.Mode.TEST, pin, code, evidence)
             if (!result.decodeToString().startsWith("refuse ") &&
+                (openTally == null || System.getenv("SAFEVOTE_TEST_OPEN_LIMITS") == "1") &&
                 ((pending == null && amendedReceipt == null) || System.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1")) {
                 for ((a, b) in listOf(ByteArray(31) to code, pin to ByteArray(33))) {
                     try {
@@ -103,10 +106,11 @@ fun main() {
                     } catch (_: IllegalArgumentException) {}
                 }
                 val live = verify(SafeVote.Mode.LIVE, pin, code, evidence)
-                val expected = if (amendedReceipt != null || disposition != null || pending != null || observer != null)
+                val expected = if (openTally != null || amendedReceipt != null || disposition != null || pending != null || observer != null)
                     "refuse invalid-arguments" else "refuse definition.invalid"
                 check(live.decodeToString() == expected)
                 val limit = when {
+                    openTally != null -> 82 * 1024 * 1024
                     amendedReceipt != null -> 16 * 1024 * 1024 + 36
                     observer != null -> 16 * 1024 * 1024 + 8232 + if (recency != null) 24 else 0
                     pendingPair != null -> 48 * 1024 * 1024 + 76

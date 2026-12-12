@@ -6,6 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 suite=all
 if [ "${1:-}" = --wire-tallies ]; then suite=wire-tallies; shift; fi
+if [ "${1:-}" = --wire-open-tallies ]; then suite=wire-open-tallies; shift; fi
 if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
 if [ "${1:-}" = --amended-receipt ]; then suite=amended-receipt; shift; fi
@@ -30,6 +31,8 @@ os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_RECEIPT", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
+os.environ.pop("SAFEVOTE_TEST_OPEN_TALLY", None)
+os.environ.pop("SAFEVOTE_TEST_OPEN_LIMITS", None)
 os.environ.pop("SAFEVOTE_TEST_DISPOSITION", None)
 os.environ.pop("SAFEVOTE_TEST_DEFINITION", None)
 os.environ.pop("SAFEVOTE_TEST_ADMISSIONS", None)
@@ -82,6 +85,78 @@ if suite in ("all", "wire-tallies"):
                 raise SystemExit(f"{client} {family} {selector}: expected {verdict}, got {reply!r}")
             print(f"{client} {family} {selector} {digest} {verdict}", flush=True)
     if suite == "wire-tallies":
+        sys.exit(0)
+
+if suite in ("all", "wire-open-tallies"):
+    from hashlib import sha256
+    fixtures = Path("tests/fixtures")
+    manifest = json.loads((fixtures / "wire-open-counts/manifest.json").read_bytes())
+    cases = manifest["cases"]
+    if manifest["command"] != ["verify-open-tally", "test"] or len(cases) != 18 or len({c["name"] for c in cases}) != 18:
+        raise SystemExit("expected 18 distinct SVU1 cases")
+    replay = json.loads((fixtures / "wire-replays.json").read_bytes())
+    faults = [c for c in replay["cases"] if c["args"][:2] == manifest["command"]]
+    if len(faults) != 4 or len({c["id"] for c in faults}) != 4:
+        raise SystemExit("expected four distinct signed open-fault cases")
+    cache = observer.parent / "open-faults"
+    if not cache.exists():
+        cache.mkdir()
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import {writeFileSync} from "node:fs";
+            import {openFaultCases} from "./tests/wire-open-faults.ts";
+            for (const c of openFaultCases()) writeFileSync(process.argv[1] + "/" + c.id, c.input);
+        """, str(cache)], check=True)
+
+    def pinned_packet(path, case):
+        data = path.read_bytes()
+        if len(data) != case["bytes"] or sha256(data).hexdigest() != case["sha256"] or data[:4] != b"SVU1":
+            raise SystemExit(f"changed open tally packet: {path}")
+        return data
+
+    with tempfile.TemporaryDirectory() as directory:
+        files = Path(directory)
+        def check_open(name, data, pin, code, expected, reply_digest=None):
+            (files / "evidence.bin").write_bytes(data)
+            (files / "definition.bin").write_bytes(bytes.fromhex(pin))
+            (files / "election.bin").write_bytes(bytes.fromhex(code))
+            reply = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={
+                **os.environ, "SAFEVOTE_TEST_OPEN_TALLY": directory,
+                "SAFEVOTE_TEST_OPEN_LIMITS": "1" if name == "exchange" else "0"})
+            if "refusal" in expected:
+                verdict = "refuse " + expected["refusal"]
+                matched = reply == verdict.encode("ascii")
+                normalized = reply
+            else:
+                verdict = "accepted"
+                normalized = json.dumps(json.loads(reply), sort_keys=True, separators=(",", ":")).encode()
+                matched = normalized == json.dumps(expected["report"], sort_keys=True, separators=(",", ":")).encode()
+            if not matched or (reply_digest and sha256(normalized + b"\n").hexdigest() != reply_digest):
+                raise SystemExit(f"{client} open-tallies {name}: expected {expected}, got {reply!r}")
+            print(f"{client} open-tallies {name} {sha256(data).hexdigest()} {verdict}", flush=True)
+
+        for c in cases:
+            data = pinned_packet(Path(c["packet"]), c)
+            check_open(c["name"], data, c["definitionPin"], c["electionCode"], c)
+        exchange = next(c for c in cases if c["name"] == "exchange")
+        for c in faults:
+            data = pinned_packet(cache / c["id"], c)
+            # Both positive elections count the same selections and write-ins.
+            expected = c if "refusal" in c else {"report": exchange["report"]}
+            check_open(c["id"], data, *c["args"][2:], expected, c["replySha256"])
+
+        data = pinned_packet(Path(exchange["packet"]), exchange)
+        pin, code = exchange["definitionPin"], exchange["electionCode"]
+        ordinary = Path("examples/sv2/rehearsal")
+        for name, packet, p, e, refusal in (
+                ("swapped-pins", data, code, pin, "row.body-digest"),
+                ("wrong-definition", data, "00" * 32, code, "row.body-digest"),
+                ("wrong-election", data, pin, "00" * 32, "lock.code"),
+                ("truncated", data[:-1], pin, code, "invalid-wire"),
+                ("ordinary-svt1", (ordinary / "record.svt").read_bytes(),
+                 (ordinary / "definition.txt").read_text().strip(),
+                 (ordinary / "election.txt").read_text().strip(), "invalid-wire")):
+            check_open(name, packet, p, e, {"refusal": refusal})
+    if suite == "wire-open-tallies":
         sys.exit(0)
 
 if suite in ("all", "witnessed-platform"):
@@ -579,7 +654,7 @@ if agreement:
 for op in ("definition", "amended_ballot", "admissions", "observer", "observer_recency",
            "pending", "pending_pair", "opening",
            "amended_canvass", "amended_tally", "amended_receipt",
-           "tally", "disposition"):
+           "tally", "open_tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
         root = pathlib.Path(folder)
@@ -588,10 +663,11 @@ for op in ("definition", "amended_ballot", "admissions", "observer", "observer_r
                      getattr(api, ("check_" if op.startswith("pending") else "verify_") + op))
         pin, code, packet = [(root / (name + ".bin")).read_bytes()
                              for name in ("definition", "election", "evidence")]
-        if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1":
+        if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1" or os.getenv("SAFEVOTE_TEST_OPEN_LIMITS") == "1":
             limit = {"observer_recency": 24 + 32 + 8 + 8192 + 16777216,
                      "observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
-                     "pending": 72 + 2 * 16777216, "amended_receipt": 36 + 16777216}[op]
+                     "pending": 72 + 2 * 16777216, "amended_receipt": 36 + 16777216,
+                     "open_tally": 82 * 1024 * 1024}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
             for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),

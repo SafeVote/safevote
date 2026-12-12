@@ -21,6 +21,12 @@ object SafeVote {
                                evidence: ByteArray): ByteArray =
         verifyTallyNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Test mode only. Verify a combined SVU1 tally (up to 82 MiB) against the two
+     * independent pins. Returns the UTF-8 count report or "refuse <code>". */
+    @JvmStatic fun verifyOpenTally(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                   evidence: ByteArray): ByteArray =
+        verifyOpenTallyNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Test mode only. Verify an SVT1 tally and the counted status of each
      * admitted ballot. Returns the original UTF-8 JSON or "refuse <code>". */
     @JvmStatic fun verifyDisposition(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
@@ -151,6 +157,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyTallyNative(mode: Int, definitionPin: ByteArray,
                                                       electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyOpenTallyNative(mode: Int, definitionPin: ByteArray,
+                                                          electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyDispositionNative(mode: Int, definitionPin: ByteArray,
                                                             electionCode: ByteArray, evidence: ByteArray): ByteArray

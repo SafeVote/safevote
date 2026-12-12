@@ -33,6 +33,13 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_tally_v1)
     }
 
+    /// In test mode, verify the signed sums and opened ballots in one SVU1
+    /// record. Returns the Lean verifier's UTF-8 report or "refuse <code>".
+    public static func verifyOpenTally(mode: Mode, definitionPin: Data, electionCode: Data,
+                                       evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_open_tally_v1)
+    }
+
     /// Test mode only. Verify an SVT1 tally and the counted status of each
     /// admitted ballot. Returns the original UTF-8 JSON or "refuse <code>".
     public static func verifyDisposition(mode: Mode, definitionPin: Data, electionCode: Data,

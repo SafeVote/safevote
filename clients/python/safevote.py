@@ -13,6 +13,7 @@ class SafeVote:
         pins = [c.c_uint32, c.c_char_p, c.c_size_t, c.c_char_p, c.c_size_t]
         for operation in (
             self._lib.safevote_verify_recorded_v1, self._lib.safevote_verify_tally_v1,
+            self._lib.safevote_verify_open_tally_v1,
             self._lib.safevote_verify_definition_v1, self._lib.safevote_verify_amended_ballot_v1,
             self._lib.safevote_verify_opening_v1, self._lib.safevote_verify_admissions_v1,
             self._lib.safevote_verify_amended_canvass_v1, self._lib.safevote_verify_amended_tally_v1,
@@ -60,6 +61,16 @@ class SafeVote:
         Return the exact UTF-8 JSON report or 'refuse <code>' without a newline.
         """
         return self._verify(self._lib.safevote_verify_tally_v1, mode,
+                            definition_pin, election_code, evidence)
+
+    def verify_open_tally(self, mode: str, definition_pin: bytes, election_code: bytes,
+                          evidence: bytes) -> bytes:
+        """Verify a public SVU1 packet under independent pins in test mode.
+
+        Return the exact JSON report or 'refuse <code>' without a newline.
+        The native verifier checks the 82 MiB limit before copying evidence.
+        """
+        return self._verify(self._lib.safevote_verify_open_tally_v1, mode,
                             definition_pin, election_code, evidence)
 
     def verify_disposition(self, mode: str, definition_pin: bytes, election_code: bytes,

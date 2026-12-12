@@ -11,6 +11,7 @@ extern lean_obj_res safevote_lean_decode_log_entry_v1(lean_obj_arg);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_EntryCodec(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Recorded(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_TallyReport(uint8_t builtin);
+extern lean_obj_res initialize_safevote_SafeVote_Format2_OpenTallyReport(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_Disposition(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_AmendedReceipt(uint8_t builtin);
 extern lean_obj_res initialize_safevote_SafeVote_Format2_DefinitionReport(uint8_t builtin);
@@ -54,6 +55,7 @@ extern lean_obj_res safevote_lean_amended_agreement_report_v1(uint32_t mode, lea
 extern lean_obj_res safevote_lean_disposition_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_amended_receipt_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_tally_v1(uint32_t mode, lean_obj_arg bytes);
+extern lean_obj_res safevote_lean_open_tally_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_recorded_v1(uint32_t mode, lean_obj_arg bytes);
 extern lean_obj_res safevote_lean_extension_v1(uint32_t mode, lean_obj_arg bytes);
 extern void lean_initialize_thread(void);
@@ -80,6 +82,10 @@ static void initialize(void) {
     lean_dec_ref(res);
     if (!ready) return;
     res = initialize_safevote_SafeVote_Format2_TallyReport(1);
+    ready = lean_io_result_is_ok(res);
+    lean_dec_ref(res);
+    if (!ready) return;
+    res = initialize_safevote_SafeVote_Format2_OpenTallyReport(1);
     ready = lean_io_result_is_ok(res);
     lean_dec_ref(res);
     if (!ready) return;
@@ -214,7 +220,7 @@ static uint8_t *put_frame(uint8_t *dest, const uint8_t *field, size_t length) {
 }
 
 enum evidence_kind {
-    VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_DISPOSITION, VERIFY_AMENDED_RECEIPT,
+    VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_OPEN_TALLY, VERIFY_DISPOSITION, VERIFY_AMENDED_RECEIPT,
     VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
@@ -235,6 +241,7 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         operation == VERIFY_AGREEMENT_REPORT || operation == VERIFY_AMENDED_AGREEMENT_REPORT;
     const int compare = operation == VERIFY_EXTENSION || agreement;
     const size_t limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
+        : operation == VERIFY_OPEN_TALLY ? SAFEVOTE_MAX_OPEN_TALLY_BYTES_V1
         : operation == VERIFY_AMENDED_RECEIPT ? SAFEVOTE_MAX_AMENDED_RECEIPT_BYTES_V1
         : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
         : operation == ASSESS_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_RECENCY_BYTES_V1
@@ -312,6 +319,9 @@ static int verify_pinned(uint32_t mode, enum evidence_kind operation,
         return copy_reply(safevote_lean_amended_ballot_v1(mode, bytes), response, response_len);
     if (operation == VERIFY_DISPOSITION)
         return copy_reply(safevote_lean_disposition_v1(mode, bytes), response, response_len);
+    if (operation == VERIFY_OPEN_TALLY)
+        return copy_bounded_reply(safevote_lean_open_tally_v1(mode, bytes),
+                                  SAFEVOTE_MAX_OPEN_TALLY_RESPONSE_BYTES_V1, response, response_len);
     if (operation == VERIFY_TALLY)
         return copy_reply(safevote_lean_tally_v1(mode, bytes), response, response_len);
     return copy_reply(safevote_lean_recorded_v1(mode, bytes), response, response_len);
@@ -333,6 +343,16 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len) {
     return verify_pinned(mode, VERIFY_TALLY, definition_pin, definition_pin_len,
+                         election_code, election_code_len, evidence, evidence_len,
+                         NULL, 0, response, response_len);
+}
+
+int safevote_verify_open_tally_v1(uint32_t mode,
+                                  const uint8_t *definition_pin, size_t definition_pin_len,
+                                  const uint8_t *election_code, size_t election_code_len,
+                                  const uint8_t *evidence, size_t evidence_len,
+                                  uint8_t **response, size_t *response_len) {
+    return verify_pinned(mode, VERIFY_OPEN_TALLY, definition_pin, definition_pin_len,
                          election_code, election_code_len, evidence, evidence_len,
                          NULL, 0, response, response_len);
 }

@@ -423,6 +423,40 @@ sys.stdout.buffer.write(api.verify_disposition(
             with self.subTest(operation=call.__name__):
                 self.check_packet_arguments(call)
 
+    def test_open_tally_arguments_and_ownership(self):
+        lib = self.api._lib
+        call = lib["safevote_verify_open_tally_v1"]
+        call.argtypes = lib.safevote_verify_tally_v1.argtypes
+        call.restype = c.c_int
+        self.check_packet_arguments(call, maximum=82 * 1024 * 1024)
+
+        exchange = ROOT / "examples/sv2/exchange"
+        pin, code = map(bytes.fromhex, (exchange / "open-pins.txt").read_text().splitlines())
+        packet = (exchange / "open.svu").read_bytes()
+        report = subprocess.check_output(
+            [CLI, "verify-open-tally", "test", pin.hex(), code.hex()],
+            input=packet).removesuffix(b"\n")
+        self.assertEqual(json.loads(report), {
+            "counted": 2, "contests": [{"id": "city", "totals": [1, 1], "writeIns": []}],
+        })
+        # Hold the accepted native result across a live-mode refusal, then
+        # free the two outputs independently in reverse order.
+        self.check_output_ownership(call, pin, code, packet, report)
+        self.assertEqual(self.api.verify_open_tally("test", pin, code, packet), report)
+
+        # A real signed count that disagrees with the opened votes reaches
+        # the semantic check using the pins for that election.
+        manifest = json.loads((ROOT / "tests/fixtures/wire-open-counts/manifest.json").read_text())
+        wrong = next(row for row in manifest["cases"] if row["name"] == "wrong-open-total")
+        self.assertEqual(self.api.verify_open_tally(
+            "test", bytes.fromhex(wrong["definitionPin"]), bytes.fromhex(wrong["electionCode"]),
+            (ROOT / wrong["packet"]).read_bytes()), b"refuse tally.totals")
+
+        # Each reader rejects the other packet before interpreting its history.
+        self.assertEqual(self.api.verify_open_tally("test", self.pin, self.code, self.record),
+                         b"refuse invalid-wire")
+        self.assertEqual(self.api.verify_tally("test", pin, code, packet), b"refuse invalid-wire")
+
     def test_amended_receipt_arguments_and_ownership(self):
         call = self.api._lib.safevote_verify_amended_receipt_v1
         self.check_packet_arguments(call, 36 + 16 * 1024 * 1024)

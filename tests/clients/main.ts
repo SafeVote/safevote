@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkOpenTallyResponse } from "./open-tally-response.ts";
 import {
   assessObserverHistory,
   decodeLogEntry,
@@ -14,6 +15,7 @@ import {
   verifyDefinition,
   verifyAmendedBallot,
   verifyTally,
+  verifyOpenTally,
   verifyDisposition,
   verifyAmendedReceipt,
   verifyReview,
@@ -33,7 +35,8 @@ const logEntry = process.env["SAFEVOTE_TEST_LOG_ENTRY"];
 const directory = process.env["SAFEVOTE_TEST_RECORDING"];
 const extension = process.env["SAFEVOTE_TEST_EXTENSION"];
 const disposition = process.env["SAFEVOTE_TEST_DISPOSITION"];
-const tally = disposition ?? process.env["SAFEVOTE_TEST_TALLY"];
+const openTally = process.env["SAFEVOTE_TEST_OPEN_TALLY"];
+const tally = openTally ?? disposition ?? process.env["SAFEVOTE_TEST_TALLY"];
 const amendedAgreement = process.env["SAFEVOTE_TEST_AMENDED_AGREEMENT"];
 const agreement = amendedAgreement ?? process.env["SAFEVOTE_TEST_AGREEMENT"];
 const rules = process.env["SAFEVOTE_TEST_DEFINITION"];
@@ -160,13 +163,36 @@ if (logEntry !== undefined) {
   const pin = read("definition.bin");
   const code = read("election.bin");
   const evidence = read("evidence.bin");
-  const verify = disposition === undefined ? verifyTally : verifyDisposition;
+  const verify =
+    openTally !== undefined
+      ? verifyOpenTally
+      : disposition === undefined
+        ? verifyTally
+        : verifyDisposition;
   const result = verify(executable, "test", pin, code, evidence);
-  assert.throws(() => verify(executable, "test", pin.subarray(1), code, evidence), RangeError);
-  assert.throws(
-    () => verify(executable, "test", pin, code, new Uint8Array(16 * 1024 * 1024 + 1)),
-    RangeError,
-  );
+  if (openTally === undefined || process.env["SAFEVOTE_TEST_OPEN_LIMITS"] === "1") {
+    assert.throws(() => verify(executable, "test", pin.subarray(1), code, evidence), RangeError);
+    const maximum = (openTally === undefined ? 16 : 82) * 1024 * 1024;
+    assert.throws(
+      () => verify(executable, "test", pin, code, new Uint8Array(maximum + 1)),
+      RangeError,
+    );
+    if (openTally !== undefined) {
+      checkOpenTallyResponse(evidence);
+      assert.equal(
+        text(verify(executable, "live", pin, code, evidence)),
+        "refuse invalid-arguments",
+      );
+      const atLimit = new Uint8Array(maximum);
+      assert.equal(text(verify(executable, "test", pin, code, atLimit)), "refuse invalid-wire");
+      const aboveSumLimit = atLimit.subarray(0, 16 * 1024 * 1024 + 1);
+      assert.throws(() => verifyTally(executable, "test", pin, code, aboveSumLimit), RangeError);
+      assert.equal(
+        text(verify(executable, "test", pin, code, aboveSumLimit)),
+        "refuse invalid-wire",
+      );
+    }
+  }
   if (disposition !== undefined && result[0] === "{".charCodeAt(0))
     assert.equal(
       Buffer.from(verify(executable, "live", pin, code, evidence)).toString(),

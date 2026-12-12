@@ -11,6 +11,8 @@ extern "C" {
 #define SAFEVOTE_MAX_LOG_ENTRY_RESPONSE_BYTES_V1 131582
 #define SAFEVOTE_MAX_RECORDED_BYTES_V1 4194304
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
+#define SAFEVOTE_MAX_OPEN_TALLY_BYTES_V1 85983232
+#define SAFEVOTE_MAX_OPEN_TALLY_RESPONSE_BYTES_V1 16777216
 #define SAFEVOTE_MAX_AMENDED_RECEIPT_BYTES_V1 (36 + SAFEVOTE_MAX_TALLY_BYTES_V1)
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
 #define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
@@ -65,6 +67,16 @@ int safevote_verify_tally_v1(uint32_t mode,
                              const uint8_t *election_code, size_t election_code_len,
                              const uint8_t *evidence, size_t evidence_len,
                              uint8_t **response, size_t *response_len);
+
+/* Combined open tally, test elections only. Verifies both count paths and
+   reports the open contests, including write-ins. Supply one SVU1 packet
+   of at most 82 MiB excluding the pins. Same status and reply ownership as
+   safevote_verify_tally_v1. Mode 1 returns a Lean refusal. */
+int safevote_verify_open_tally_v1(uint32_t mode,
+                                  const uint8_t *definition_pin, size_t definition_pin_len,
+                                  const uint8_t *election_code, size_t election_code_len,
+                                  const uint8_t *evidence, size_t evidence_len,
+                                  uint8_t **response, size_t *response_len);
 
 /* Test elections only. Same SVT1 input, limits, status and ownership as
    safevote_verify_tally_v1. Adds one disposition per ballot in log order

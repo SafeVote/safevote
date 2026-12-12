@@ -5,11 +5,15 @@ the outer payload bound before forwarding a verifier's refusal. -/
 namespace SafeVote.Format2.DefinitionReport
 open Profile
 
-theorem respond_error {run : UInt32 → Bytes → Bytes → Bytes → Check String} {mode : UInt32}
-    {pin code : Digest} {payload : Bytes} {reason : String}
-    (bad : run mode pin.val code.val payload = .error reason) :
-    respond run mode (pin.val ++ code.val ++ payload) =
-      if payload.size ≤ DefinitionWire.maxBytes then "refuse " ++ reason
+/-- Under two external pins the native reply preserves the complete
+    verifier output for every in-budget packet, including all refusals. -/
+theorem respondBounded_eq (limit : Nat) (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+    (mode : UInt32) (pin code : Digest) (payload : Bytes) :
+    respondBounded limit run mode (pin.val ++ code.val ++ payload) =
+      if payload.size ≤ limit then
+        match run mode pin.val code.val payload with
+        | .ok result => result
+        | .error reason => "refuse " ++ reason
       else "refuse limits.exceeded" := by
   let input := pin.val ++ code.val ++ payload
   have size : input.size = 64 + payload.size := by
@@ -26,13 +30,22 @@ theorem respond_error {run : UInt32 → Bytes → Bytes → Bytes → Check Stri
     ByteArray.extract_append_eq_right
       (by rw [ByteArray.size_append, pin.property, code.property]) ByteArray.size_append
   have enough : ¬ input.size < 64 := by omega
-  change respond run mode input = _
-  unfold respond
-  rw [ite_eq_right enough, first, second, rest, bad]
-  by_cases small : payload.size ≤ DefinitionWire.maxBytes
-  · rw [ite_eq_right (show ¬ input.size > 64 + DefinitionWire.maxBytes by omega),
+  change respondBounded limit run mode input = _
+  unfold respondBounded
+  rw [ite_eq_right enough, first, second, rest]
+  by_cases small : payload.size ≤ limit
+  · rw [ite_eq_right (show ¬ input.size > 64 + limit by omega),
       ite_eq_left small]
-  · rw [ite_eq_left (show input.size > 64 + DefinitionWire.maxBytes by omega),
+    cases run mode pin.val code.val payload <;> rfl
+  · rw [ite_eq_left (show input.size > 64 + limit by omega),
       ite_eq_right small]
+
+theorem respond_error {run : UInt32 → Bytes → Bytes → Bytes → Check String} {mode : UInt32}
+    {pin code : Digest} {payload : Bytes} {reason : String}
+    (bad : run mode pin.val code.val payload = .error reason) :
+    respond run mode (pin.val ++ code.val ++ payload) =
+      if payload.size ≤ DefinitionWire.maxBytes then "refuse " ++ reason
+      else "refuse limits.exceeded" := by
+  rw [respond, respondBounded_eq, bad]
 
 end SafeVote.Format2.DefinitionReport

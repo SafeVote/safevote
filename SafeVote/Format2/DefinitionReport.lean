@@ -94,14 +94,20 @@ def ballot (mode : UInt32) (definitionPin electionCode input : Bytes) : Check St
     return s!"recorded {hex entry.id} {root} {position}"
   else throw "limits.exceeded"
 
-def respond (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+/-- Pinned native requests carry the definition pin and election code in
+    front of the packet. Each reader supplies its own packet limit. -/
+def respondBounded (limit : Nat) (run : UInt32 → Bytes → Bytes → Bytes → Check String)
     (mode : UInt32) (input : Bytes) : String :=
   if input.size < 64 then "refuse invalid-wire"
-  else if input.size > 64 + DefinitionWire.maxBytes then "refuse limits.exceeded"
+  else if input.size > 64 + limit then "refuse limits.exceeded"
   else
     match run mode (input.extract 0 32) (input.extract 32 64) (input.extract 64 input.size) with
     | .ok result => result
     | .error reason => "refuse " ++ reason
+
+def respond (run : UInt32 → Bytes → Bytes → Bytes → Check String)
+    (mode : UInt32) (input : Bytes) : String :=
+  respondBounded DefinitionWire.maxBytes run mode input
 
 @[export safevote_lean_definition_v1]
 def reply (mode : UInt32) (input : Bytes) : String := respond check mode input
