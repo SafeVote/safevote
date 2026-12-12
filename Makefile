@@ -176,6 +176,7 @@ verify-ceremony-stream-test: build test-archives
 	node tests/test_ceremony_stream.ts "$$work/reference"
 
 sig-test: build
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/Der.lean
 	node tests/test_sig.ts $(SIG)
 
 clients: poll-cli native

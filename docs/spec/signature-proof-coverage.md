@@ -1,0 +1,48 @@
+# Which signature-verifier proofs finish SIG-04?
+
+The target is the byte-level verdict of `SafeVote.Sig.verify` at revision `b9cb3f606bd5ba8396683e0351cfed2da9f1ef2487eb993d4b14377b16431218`. A proof must cover arbitrary public-key, message, signature and context bytes for each procedure below. A 256-byte context, a validly encoded zero scalar and a trailing byte each have a specified outcome. This matters when two clients verify the same election record. [Pinned dispatcher](https://github.com/SafeVote/safevote/blob/b9cb3f606bd5ba8396683e0351cfed2da9f1ef2487eb993d4b14377b16431218/SafeVote/Sig.lean) · [Work register](../open-work.md#sig-04)
+
+## Canonical DER · Done
+
+The [grammar](../../SafeVote/Sig/DerGrammar.lean) describes a sequence of two nonnegative integers by concatenating byte strings. It has no dependency on a parser verdict. Its integer interpretation uses the same big-endian numerical value as the reader. [DerNumber](../../SafeVote/Sig/DerNumber.lean) connects that operation to the existing fixed-width reconstruction theorem. The proofs use the standard Lean kernel axioms listed in the [replay guide](../independent-kernel.md) and require no arithmetic or cryptographic hypotheses.
+
+| Question | Evidence |
+| --- | --- |
+| Can a nested field consume bytes belonging to the next one? | [`length_iff`](../../SafeVote/Sig/DerLength.lean), [`value_iff` and `integer_iff`](../../SafeVote/Sig/DerDecode.lean) recover exactly the header, value and untouched suffix. |
+| Which pairs does the decoder accept? | [`decode_iff`](../../SafeVote/Sig/DerDecode.lean) proves both directions for arbitrary bytes. [`refuse_iff`](../../SafeVote/Sig/DerCanonical.lean) characterizes every rejection. |
+| Could a pair be encoded two ways? | [`decode_unique`](../../SafeVote/Sig/DerCanonical.lean) forces equal input bytes for equal decoded pairs. This says nothing about two different pairs signing the same message. |
+| How do callers use it? | [`ecdsaDer_iff` and `compositeDer_iff`](../../SafeVote/Sig/DerDispatch.lean) characterize the two public branches, including context and message slicing. They retain the executable key, representative and primitive checks. |
+
+Run `make sig-test` for the [25 boundary cases](../../tests/Der.lean) and existing signature vectors. Run `make proofs` and `make independent-kernel` to replay the universal results.
+
+## Primitive procedures
+
+| Procedure and pinned instances | Required equivalence |
+| --- | --- |
+| **DER signature decoder** · `Ecdsa.decodeDer` | For all byte strings and natural numbers `r,s`, the decoder returns that pair iff the whole input is the canonical SEQUENCE of their two minimal nonnegative INTEGER encodings. Prove that any two accepted encodings of that pair coincide. Cover definite short and long lengths, required sign padding, minimal integers, truncation and trailing data. Zero has a DER encoding and later fails the ECDSA range check. [X.690 §§8.1, 8.3, 10.1 (2021)](https://www.itu.int/rec/T-REC-X.690-202102-I/en) · [RFC 3279 §2.2.3](https://www.rfc-editor.org/rfc/rfc3279#section-2.2.3) |
+| **Ed25519** · pure Ed25519, 32-byte key, 64-byte signature, empty context | Decode both A and R canonically, require S < L, reject points for which multiplication by eight gives the identity, and compare the uncofactored group equation using the SHA-512 challenge reduced modulo L. The reference must retain SafeVote's small-order checks on both points. Account for mixed-order points as well as prime-order points. [RFC 8032 §§5.1.3, 5.1.7 and 6](https://www.rfc-editor.org/rfc/rfc8032#section-5.1.7) · [SafeVote's Ed25519 profile](../../SafeVote/Sig/Ed25519.lean) |
+| **ECDSA** · P-256/SHA-256, P-384/SHA-384, P-521/SHA-512, each with fixed-width and DER signatures | Use the named curve constants and the validated uncompressed SEC 1 key (65, 97 or 133 bytes). The fixed signature is two unsigned big-endian scalars (64, 96 or 132 bytes total). The DER entry uses the grammar above. Both standalone entries require an empty context. Prove the scalar range checks, digest-to-integer step, inversion, projective double-scalar calculation, infinity refusal and final x-coordinate comparison against the reference, including both low and high valid s. [FIPS 186-5 §6.4.2](https://csrc.nist.gov/pubs/fips/186-5/final) · [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final) · [SEC 1 v2 §2.3.4](https://www.secg.org/sec1-v2.pdf) |
+| **ML-DSA** · ML-DSA-44, -65 and -87, pure mode | Prove equivalence to Algorithms 3 and 8 with each named parameter set. Include exact public-key and signature sizes, message/context formatting, signature and hint decoding, the strict coefficient bound, NTT arithmetic and challenge recomputation. Pin the implementation's Appendix C sampling limits: 121 retries for a rejected draw in `SampleInBall` and 298 iterations for `RejNTTPoly`. Exhaustion returns false. Include contexts of lengths 0, 255 and 256. [FIPS 204 (2024)](https://csrc.nist.gov/pubs/fips/204/final) · [Lean parameters and bounded loops](../../SafeVote/Sig/MlDsa.lean) |
+| **SLH-DSA** · SLH-DSA-SHA2-128s, -192s and -256s, pure mode | Prove equivalence to Algorithms 24 and 20 under the Table 2 parameters for each instance. Cover context formatting and its 255-byte maximum, exact key/signature sizes, message digest partition, compressed SHA-2 address construction, FORS public-key recovery, WOTS+ and hypertree reconstruction, and equality with the public root. [FIPS 205 (2024)](https://csrc.nist.gov/pubs/fips/205/final) · [Lean parameter sets](../../SafeVote/Sig/SlhDsa.lean) |
+
+## Composite procedures
+
+For **each row** below prove both registered implementation forms. `Composite.Verify` splits the ML-DSA prefix from the DER ECDSA suffix. `Composite.VerifyFixed` uses SafeVote's fixed-width ECDSA suffix. Pin the algorithm label from RFC 10073 §6 for each row. The composite prehash and the ECDSA message hash have separate roles. [RFC 10073 §§3.3, 4 and 6](https://www.rfc-editor.org/rfc/rfc10073.html#section-3.3) · [Lean algorithm table](../../SafeVote/Sig/Composite.lean)
+
+| ML-DSA | ECDSA curve | Composite prehash | ECDSA hash |
+| --- | --- | --- | --- |
+| 44 | P-256 | SHA-256 | SHA-256 |
+| 65 | P-256 | SHA-512 | SHA-256 |
+| 65 | P-384 | SHA-512 | SHA-384 |
+| 87 | P-384 | SHA-512 | SHA-384 |
+| 87 | P-521 | SHA-512 | SHA-512 |
+
+Acceptance must be equivalent to correct framing **and** acceptance by every specified component on its assigned bytes. Prove equality of the representative built from the RFC prefix, label, one-byte context length, context and prehash. Apply ML-DSA to that representative with the algorithm label as its context, and ECDSA to the same representative. The theorem must account for a failed component at either position, wrong lengths, changed order and application contexts longer than 255 bytes.
+
+The **three-part record scheme** has one additional instance: fixed ML-DSA-65/P-384 followed by SLH-DSA-SHA2-192s. The SLH part signs the same representative under the ASCII context `mldsa65-p384-slh192s`. Prove the iff for the actual three-way key and signature split and all three component verdicts. The reference for this extension is the SafeVote record rule. RFC 10073 supplies the two-part representative. [Record-key verifier and context](../../SafeVote/Format2/ElectionLock.lean) · [Component slicing](../../SafeVote/Sig/Scheme.lean)
+
+## Evidence to close the item
+
+- For each row, link a named Lean theorem that equates the shipping verifier's result with a separately specified reference procedure. A parameterized theorem can cover several rows when its instantiations identify their actual constants, hashes and encodings. Require both acceptance and refusal. A reference that calls back into the operation under review cannot establish correspondence.
+- Record the kernel axioms, imported proof versions and any hash or arithmetic premises per theorem. Identify the proofs connecting executable SHA-256/384/512 and SHAKE128/256 to the reference operations, or explicitly mark the resulting equivalence as conditional. Keep a conditional row open while a premise assumes the implementation correspondence that row is meant to establish. A functional-equivalence theorem concerns verification decisions. Unforgeability and implementation side channels have separate evidence requirements. [SHA-2](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [SHAKE](https://csrc.nist.gov/pubs/fips/202/final) · [Reusable proof survey](../crypto-reuse.md#signature-checks)
+- Replay the named results in the project's clean kernel gate. At the pinned revision, size and dispatch theorems and the composite implications to individual components already exist. Published vectors and differential checks exercise every listed family. Full verifier equivalences remain open. [Existing theorem and test inventory](../assurance.md#format-2-signature-verification) · [Vector sources](../../tests/sig/vectors/manifest.json)

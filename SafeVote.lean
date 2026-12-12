@@ -33,6 +33,8 @@ import SafeVote.Log
 import SafeVote.Log.TileReconstruction
 import SafeVote.Log.Canonical
 import SafeVote.Sig
+import SafeVote.Sig.DerCanonical
+import SafeVote.Sig.DerDispatch
 import SafeVote.Format2.Suite
 import SafeVote.Format2.LogEntry
 import SafeVote.Format2.BallotHeader
