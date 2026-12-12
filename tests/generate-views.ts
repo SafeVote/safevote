@@ -71,6 +71,7 @@ import { ruleCombinations } from "./registry-combinations.ts";
 import { frameDefinition, type DefinitionView } from "./definition-fixture.ts";
 import { G, P, Q, pow } from "./reference/group.ts";
 import { bigEndian, fromBigEndian, hex } from "./sig/harness.ts";
+import { frameAmendedTally } from "./amended-tally-fixture.ts";
 import { frameAmendedCanvass } from "./closed-amended-fixture.ts";
 import { amendedFixture, frameAdmissions } from "./amended-fixture.ts";
 import {
@@ -1175,6 +1176,9 @@ const fingerprints = (stream: Uint8Array[]) => {
   return [["shake256-48", hash.digest()]];
 };
 type Signed = ReturnType<typeof row>;
+const wardGroup = (members: Value[], totals = [0n, 1n], n = 1n) => [
+  [[["ward", "voter"]], n, totals, members],
+];
 const pairBytes = (r: Signed) => [r.entry, r.body];
 function close(
   kind: "voting" | "canvass",
@@ -2544,6 +2548,23 @@ if (amendments) {
       };
       const closedEntries = [...after, voting.entry];
       const closedStream = [...votingStream, ...pairBytes(voting)];
+      const countContext = (ruling: Signed, end: Signed) => {
+        const prior = [...closedEntries, ruling.entry];
+        const stream = [...closedStream, ...pairBytes(ruling), ...pairBytes(end)];
+        const packet = (groups: Value[], blocks = stream) => {
+          const count = row(
+            "count-row",
+            ["city", "sum", groups, fingerprints(blocks)],
+            ["city", "sum"],
+            authority.record,
+            hk,
+          );
+          return [note([...prior, end.entry, count.entry]), count.entry, count.body] as const;
+        };
+        return { root: treeHash(prior), stream, packet };
+      };
+      const aggregate = (index: number, marks: bigint[]) =>
+        columns(item(sealed, index), marks).flatMap((c) => [residue(c.alpha), residue(c.beta)]);
       if (privateCanvass) {
         const { view } = amendedFixture(fields.map((field) => Buffer.from(field)));
         const { checkPrivateCanvass } = await import("./private-canvass.ts");
@@ -2569,7 +2590,25 @@ if (amendments) {
               { ...view, rules: { ...view.rules, entries, note: Buffer.from(witnessed) } },
               [voting.body, ruling.body, canvass.body].map((body) => Buffer.from(body)),
             );
-            return { packet, body: Buffer.from(ruling.body) };
+            const finalTally = () => {
+              const context = countContext(ruling, canvass);
+              // East's city part was voided by the amendment. Only the newest West ballot can contribute.
+              const withWest = wardGroup(sharesFor(aggregate(1, [0n, 1n]), context.root, 100n));
+              const activeWest = !target.equals(handle) || status === "accepted";
+              const signCount = (groups: Value[]) => {
+                const [finalNote, entry, body] = context.packet(groups);
+                return {
+                  entry: Buffer.from(entry),
+                  result: frameAmendedTally(packet, Buffer.from(finalNote), [
+                    [Buffer.from(entry), Buffer.from(body)],
+                  ]),
+                };
+              };
+              const good = signCount(activeWest ? withWest : []);
+              const wrong = signCount(activeWest ? [] : withWest);
+              return { good: good.result, wrong: wrong.result, entries: [...entries, good.entry] };
+            };
+            return { packet, body: Buffer.from(ruling.body), tally: finalTally };
           },
         );
         process.exit(0);
@@ -2626,45 +2665,25 @@ if (amendments) {
           arrayAt(reversed, 9).map((o) => item(arrayAt(o), 0)),
           ["no", "yes"],
         );
-        const aggregate = (index: number, marks: bigint[]) =>
-          columns(item(sealed, index), marks).flatMap((c) => [residue(c.alpha), residue(c.beta)]);
         const retained = aggregate(1, [0n, 1n]);
         const voided = aggregate(2, [1n, 0n]);
         const together = products(item(sealed, 1), item(sealed, 2));
-        const countContext = (ruling: Signed, end: Signed) => {
-          const prior = [...closedEntries, ruling.entry];
-          const stream = [...closedStream, ...pairBytes(ruling), ...pairBytes(end)];
-          const packet = (groups: Value[], blocks = stream) => {
-            const count = row(
-              "count-row",
-              ["city", "sum", groups, fingerprints(blocks)],
-              ["city", "sum"],
-              authority.record,
-              hk,
-            );
-            return [note([...prior, end.entry, count.entry]), ...pairBytes(count)];
-          };
-          return { root: treeHash(prior), stream, packet };
-        };
         const base = countContext(reject, full.canvass);
         const empty = countContext(rejectWest, rejected.canvass);
         const yes = countContext(acceptWest, accepted.canvass);
         const openings = sharesFor(retained, base.root, 100n);
-        const group = (members: Value[] = openings, totals = [0n, 1n], n = 1n) => [
-          [[["ward", "voter"]], n, totals, members],
-        ];
         fields.push(
-          ...base.packet(group()), // 99–101 valid West in [no, yes] order
-          ...base.packet(group(openings, [1n, 0n])), // 102–104 reversed totals
-          ...base.packet(group(sharesFor(together, base.root, 200n), [1n, 1n], 2n)), // 105–107 counts East too
-          ...base.packet(group(sharesFor(voided, base.root, 300n), [1n, 0n])), // 108–110 substitutes only East
+          ...base.packet(wardGroup(openings)), // 99–101 valid West in [no, yes] order
+          ...base.packet(wardGroup(openings, [1n, 0n])), // 102–104 reversed totals
+          ...base.packet(wardGroup(sharesFor(together, base.root, 200n), [1n, 1n], 2n)), // 105–107 counts East too
+          ...base.packet(wardGroup(sharesFor(voided, base.root, 300n), [1n, 0n])), // 108–110 substitutes only East
           ...empty.packet([]), // 111–113 West rejected, East has no city part
           ...base.packet(
-            group(),
+            wardGroup(openings),
             base.stream.filter((block) => block !== v3),
           ), // 114–116 omitted v3
-          ...yes.packet(group(sharesFor(retained, yes.root, 400n))), // 117–119 explicit acceptance
-          ...yes.packet(group(openings)), // 120–122 proofs from a different canvass root
+          ...yes.packet(wardGroup(sharesFor(retained, yes.root, 400n))), // 117–119 explicit acceptance
+          ...yes.packet(wardGroup(openings)), // 120–122 proofs from a different canvass root
         );
         assert.equal(fields.length, 123);
       }

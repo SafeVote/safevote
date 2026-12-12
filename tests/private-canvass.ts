@@ -7,6 +7,7 @@ import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 import { decode } from "./reference/cbor.ts";
+import { treeHash } from "./reference/log.ts";
 
 function array(bytes: Buffer) {
   const decoded = decode({ depth: 16, size: 1 << 20 }, bytes);
@@ -17,6 +18,7 @@ function digest(value: unknown): Buffer {
   assert(value instanceof Uint8Array && value.length === 32);
   return Buffer.from(value);
 }
+const root = (entries: Buffer[]) => Buffer.from(treeHash(entries)).toString("hex");
 const reviewers = ["office-private-north", "office-private-south"];
 const provisional = "office-paper-return-601";
 const paperGrant = "office-paper-credential-221";
@@ -41,7 +43,11 @@ export function checkPrivateCanvass(
     status: string,
     reason: string,
     wrongKey: boolean,
-  ) => { packet: Buffer; body: Buffer },
+  ) => {
+    packet: Buffer;
+    body: Buffer;
+    tally: () => { good: Buffer; wrong: Buffer; entries: Buffer[] };
+  },
 ): void {
   function inspect(command: string, packet: Buffer, reason?: string) {
     const result = runPublicVerifier(
@@ -244,16 +250,39 @@ export function checkPrivateCanvass(
       publicResult["selected"],
       barred ? [east.receipt] : [subject.receipt, east.receipt],
     );
+    const tally = signed.tally();
+    assert.equal(tally.entries.length, 17);
+    assert.equal(publicResult["root"], root(tally.entries.slice(0, -1)));
+    const finalResult = inspect("verify-amended-tally", tally.good);
+    // East's signed ballot survives the canvass, but its city part was voided.
+    // West's replacement supplies the sole city vote when the paper return loses.
+    const group = { cells: [{ unit: "ward", category: "voter" }], ballots: 1, totals: [0, 1] };
+    assert.deepEqual(finalResult, {
+      root: root(tally.entries),
+      size: 17,
+      canvassRoot: root(tally.entries.slice(0, 15)),
+      counted: remoteWinners.length,
+      votingUnknown: [],
+      canvassUnknown: [],
+      contests: [{ id: "city", unknown: [], groups: barred ? [] : [group] }],
+    });
+    inspect("verify-amended-tally", tally.wrong, "tally.group");
+    const artifacts = [
+      signed.packet,
+      tally.good,
+      tally.wrong,
+      Buffer.from(JSON.stringify(publicResult)),
+      Buffer.from(JSON.stringify(finalResult)),
+    ];
     for (const marker of [
-      ...openings.flatMap((o) => [o.person, o.salt]),
+      ...openings.flatMap((o) => [o.person, o.salt, o.salt.toString("hex")]),
       ...reviewers,
       provisional,
       paperGrant,
       "private-case-finding",
       "trial-policy",
     ]) {
-      assert(!signed.packet.includes(marker));
-      assert(!Buffer.from(JSON.stringify(publicResult)).includes(marker));
+      for (const artifact of artifacts) assert(!artifact.includes(marker));
     }
     if (barred) {
       // Public signatures alone cannot establish that the office named the
@@ -271,6 +300,6 @@ export function checkPrivateCanvass(
     }
   }
   console.log(
-    "Private provisional reviews matched signed canvass rulings and both public selections.",
+    "Both provisional rulings matched the signed canvass and final tally. Each contrary contribution was refused.",
   );
 }

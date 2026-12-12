@@ -47,6 +47,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 | [guarded-close.qnt](guarded-close.qnt) | [Choosing a voting close response](#choosing-a-voting-close-response) after an acknowledged freeze | One writer, one signer call at a time and two valid randomized replies. The model stops at the derived canvass request. |
 | [signer-provisioning.qnt](signer-provisioning.qnt) | [Recovery before the first signing request](#provisioning-a-signer-before-its-first-request) after creating an empty checkpoint | One frozen scope and two candidate signer identities. A separate authority must retain its decision across a restore of both local files. |
 | [voting-signer.qnt](voting-signer.qnt) | [Recovering a voting or canvass signature](#recovering-a-voting-close-signature) before the recorder saves it | One writer generation and one independently checkpointed key operation per role. The canvass signer also binds the acknowledged voting row. |
+| [channel-precedence.qnt](channel-precedence.qnt) | [Following a private ruling into the public count](#following-a-private-ruling-into-the-public-count) | Two handles, three witnessed remote ballots, one provisional return and a fixed channel order. |
 | [guarded-canvass.qnt](guarded-canvass.qnt) | [Releasing a verified close](#releasing-a-verified-close) after canvass and witness acknowledgment | One election, either voting winner and two valid replies per downstream request. |
 | [checkpoint-signer.qnt](checkpoint-signer.qnt) | [Recovering checkpoint signatures](#recovering-checkpoint-signatures) between the intake and witness calls | One close or count checkpoint, two keys in order, one writer generation and an independent record of signer progress. |
 | [guarded-tally.qnt](guarded-tally.qnt) | [Signing a complete count batch](#signing-a-complete-count-batch) and witnessing the tally | One verified close, an external guardian response, two ordered count rows and competing signatures for the first. |
@@ -96,6 +97,7 @@ Each file describes its assumptions. The models include the following failures.
 | signerProvisioning | A crash can leave an empty checkpoint, a signer file without a committed row or a checkpoint ahead of the signer. A restore can make an issued signer look unused. |
 | votingSigner | A writer can lose authority between the grant, the key call and the reply. A crash can lose the signature before the signer saves it or lose the reply before the recorder saves it. |
 | canvassSigner | A restored ledger can show an unacknowledged voting row, a different valid signature on the same voting close or a canvass statement derived from the wrong row. |
+| channelPrecedence | Two reviewers may disagree or a private inventory may omit a superseded ballot. A signed ruling may name the wrong handle. A signed count may retain an excluded contribution or cite an earlier canvass. |
 | guardedCanvass | A competing response can win while a signer is working. A retry can lose its local verification result or discover an acknowledged row missing from the primary. |
 | checkpointSigner | The signer can stop during a key operation or between the two signatures. A competing request, a changed timestamp, a stale signer database or withdrawal of the writer’s authority can interrupt a retry. |
 | guardedTally | A writer can be fenced during a callback. Two callers can sign the same row. A restart can interrupt either append or the replacement of both saved rows by their complete batch. |
@@ -712,6 +714,12 @@ The [canvass signer](../remote/format2/canvass-signer.ts) also checks which voti
 | `exactVotingRow` | Canvass grants, key calls, replies and recorder commits require the acknowledged voting request and winning row, with the statement derived from that row. |
 
 Run `node specs/check.ts voting-signer` for eighteen scenarios and both seeded simulations, then `node specs/check.ts verify voting-signer` for six relations and eight [expected violations](#expected-violations). Each role fixes the signer identity, writer generation, journal identities, pins, frozen history, head, mode and statement. It assumes a surviving independent checkpoint and close ledger. It abstracts cryptographic checks and makes no claim about promotion, progress after an unresolved grant or recovery after loss of both signer copies.
+
+### Following a private ruling into the public count
+
+The rehearsal ranks provisional returns ahead of remote, mail, backup and in-person returns, in that order. West’s second remote ballot replaces the first. When both reviewers approve West’s provisional return, the office bars West’s remote ballots. East remains selected, and its voided city part leaves the city contest empty. When both reviewers reject the provisional return, East and West’s replacement count. West supplies the one city vote for Yes. [Signed rehearsal](../tests/private-canvass.ts)
+
+The model represents the decision signer, the canvass close and the final signed count as separate steps. A public checker verifies the exact remote contributions, turnout and city result authorized by the frozen ruling. A genuine ruling barring East instead of West can also produce a valid public count. The office detects that mistake by comparing the selected trackers with the frozen private inventory and both reviewers’ decision. Eight scenarios cover the two intended counts, the wrong-handle ruling, mismatched private inputs, late corrections and inconsistent signed counts. Each ruling names one candidate canvass close in this instance. The signed rehearsal checks the full checkpoint and ciphertext evidence. [Quint model and scenarios](channel-precedence.qnt)
 
 ### Releasing a verified close
 

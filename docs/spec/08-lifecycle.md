@@ -111,7 +111,19 @@ ballots, revisions and credential change. The public verifier also accepts
 a correctly signed ruling naming a different enrolled handle. Detecting that
 mistake requires the office’s private comparison. Identity, grant times,
 source completeness and the reviewers’ actual judgments remain office inputs.
-This exercise checks selection through the canvass close.
+The same rehearsal checks the signed final count against both outcomes.
+East’s city selection was voided by an amendment. If the provisional
+return wins, East remains in turnout and the city contest has no votes.
+If the reviewers decline it, turnout is two and West’s replacement supplies
+the only city vote, for Yes. The verifier rejects a signed count that
+includes West when barred or drops West when eligible with `tally.group`.
+
+The [Quint model](../../specs/channel-precedence.qnt) checks four invariants
+across 52 states for this inventory and priority order. It includes a valid
+public tally following a ruling against the wrong handle. The private
+comparison prevents release in that case. The test supplies the channel
+order privately. [RULE-02](../open-work.md#rule-02) still requires a
+signed declaration checked against the private plan.
 
 VVSG 10.2.1-C to -F require that a ballot with any indirect link to the voter is
 not counted until eligibility is settled, that the link is removed first, and
