@@ -91,6 +91,30 @@ include both optional forms. The [entry limits](../../tests/WireVectors/Encoding
 [row checks](../../tests/WireVectors/Rows.lean) and [open rows](../../tests/OpenRow.lean)
 exercise the remaining encoding and attachment checks.
 
+### Hash inputs and derived identifiers
+
+The [Lean replay](../../tests/ChapterThree.lean) compares 15 integer-suite
+statements and 15 single-field changes with the [reference encoder](../../tests/chapter-three.ts).
+It compares the entire byte string given to SHA-256, the [retained digest](../../tests/fixtures/chapter-three-digests.txt)
+and each applicable challenge scalar. The cases cover the context chain,
+both share positions, guardian and readiness proofs, selection and limit
+proofs and both shuffle challenges. An election with zero amendments
+keeps its election code. Run both replays after `make build` or as part of `make test`.
+
+```sh
+lake env lean -DwarningAsError=true --run tests/ChapterThree.lean
+lake env lean -DwarningAsError=true --run tests/DerivationAnswers.lean
+```
+
+The [derived values](../../tests/DerivationAnswers.lean) check the registration
+opening against the exact ID and salt, a synthetic private affidavit
+commitment, the order of trackers in the first mix input and the order of
+ciphertexts in the final audit ID. The public [affidavit check](../../SafeVote/Format2/Affidavit.lean)
+authenticates the signed commitment. The election office retains its opening.
+The other cases cover [trackers and credential IDs](../../tests/SignedBallot.lean),
+[nonces](../../tests/Format2Nonce.lean), [mix units](../../tests/MixUnits.lean),
+[the readiness base](../../tests/Readiness.lean) and [ceremony identifiers](../../tests/Ceremony.lean).
+
 ### Replay one verification command
 
 The [command manifest](../../tests/fixtures/wire-replays.json) fixes the argument

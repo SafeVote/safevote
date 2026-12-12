@@ -144,6 +144,8 @@ test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-tes
 	"$(LAKE)" env lean --run tests/ScalarSelect.lean
 	"$(LAKE)" env lean --run tests/SimulationScan.lean
 	"$(LAKE)" env lean --run tests/Format2Nonce.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/ChapterThree.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/DerivationAnswers.lean
 	"$(LAKE)" env lean --run tests/ContestRandomness.lean
 	"$(LAKE)" env lean --run tests/ContestProof.lean
 	"$(LAKE)" env lean --run tests/DraftBallot.lean
