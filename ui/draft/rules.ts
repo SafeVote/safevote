@@ -62,6 +62,7 @@ const forms: Form[] = [
     key,
     fields: [key, []],
   })),
+  { key: "cure-deadline-at", fields: ["cure-deadline", [uint]] },
   ...["auto", "reviewed"].map((value) => ({
     key: "acceptance-" + value,
     fields: ["acceptance", value],

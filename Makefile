@@ -86,6 +86,7 @@ test: proofs wire-vectors device-inclusion-test native archive verify verify-exc
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
+	node tests/test_cure_amendment.ts
 	node tests/test_amended_tally.ts
 	node tests/test_amended_count_producer.ts
 	node tests/test_report_suffix.ts
@@ -884,6 +885,7 @@ verify-amended-tally: poll-cli
 .PHONY: verify-amended-canvass
 verify-amended-canvass: poll-cli
 	node tests/test_amended_close.ts
+	node tests/test_cure_amendment.ts
 
 .PHONY: diagnostics check-submission
 diagnostics:
@@ -1098,7 +1100,11 @@ wasm-hacl-pairs: wasm build browser-install
 
 wasm-dev: dev
 
-wasm-test: wasm build integrity-test browser-install independent-challenge-test
+.PHONY: cure-deadline-test
+cure-deadline-test: wasm-draft build
+	node tests/test_cure_deadline.ts
+
+wasm-test: wasm build integrity-test browser-install independent-challenge-test cure-deadline-test
 	node tests/test_draft_host.ts
 	node tests/test_draft_memory.ts
 	node tests/fuzz_format2.ts --cases 300

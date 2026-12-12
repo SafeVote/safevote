@@ -68,7 +68,7 @@ import {
   checkCount,
 } from "../remote/format2/close.ts";
 import { ruleCombinations } from "./registry-combinations.ts";
-import { frameDefinition } from "./definition-fixture.ts";
+import { frameDefinition, type DefinitionView } from "./definition-fixture.ts";
 import { G, P, Q, pow } from "./reference/group.ts";
 import { bigEndian, fromBigEndian, hex } from "./sig/harness.ts";
 import { frameAmendedCanvass } from "./closed-amended-fixture.ts";
@@ -145,7 +145,10 @@ const amendedTally = options.length === 1 && options[0] === "--amended-tally";
 const privateCanvass = options.length === 1 && options[0] === "--private-canvass";
 const amendedClose =
   privateCanvass || amendedTally || (options.length === 1 && options[0] === "--amended-close");
-const practiceReissue = options.length === 1 && options[0] === "--practice-reissue";
+const cureDeadline =
+  options.length === 2 && options[0] === "--practice-reissue" && options[1] === "--cure-deadline";
+const practiceReissue =
+  cureDeadline || (options.length === 1 && options[0] === "--practice-reissue");
 const freshEmpty = options.length === 1 && options[0] === "--fresh-empty";
 const freshRecording = freshEmpty || (options.length === 1 && options[0] === "--fresh-recording");
 const recordingStages = options.length === 1 && options[0] === "--recording-stages";
@@ -163,7 +166,12 @@ const amendedAudit =
   practiceReissue ||
   amendedClose ||
   (options.length === 1 && options[0] === "--amended-audit");
-const amendmentBoundaries = options.length === 1 && options[0] === "--amendment-boundaries";
+const cureAmendment =
+  options.length === 2 &&
+  options[0] === "--amendment-boundaries" &&
+  options[1] === "--cure-deadline";
+const amendmentBoundaries =
+  cureAmendment || (options.length === 1 && options[0] === "--amendment-boundaries");
 const amendments =
   amendmentBoundaries ||
   mixed ||
@@ -265,7 +273,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -329,6 +337,7 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+if (cureDeadline || cureAmendment) definition[11] = arrayAt(definition, 11).with(3, [30n]);
 const ballotRp = "vote.example.test";
 const ballotPolicy = () =>
   bytes(["sv2/ballot-rp", 1n, "webauthn-es256", ballotRp, "https://" + ballotRp]);
@@ -1956,6 +1965,22 @@ if (amendments) {
     const retention = bytes(next.with(11, policy.with(10, [31n, 41n])));
     const immutable = bytes(next.with(4, arrayAt(next, 4).with(0, "town")));
     const evidence = [["official-act", "Test retention extension", []]];
+    function rulesView(
+      entries: Uint8Array[],
+      successor: Uint8Array,
+      attachment: Uint8Array | null,
+    ): DefinitionView {
+      return {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        note: Buffer.from(note(entries)),
+        prior: [Buffer.from(previousDefinition)],
+        entries: entries.map((v) => Buffer.from(v)),
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        changes: attachment ? [[Buffer.from(attachment), Buffer.from(successor)]] : [],
+      };
+    }
     function branch(
       at: "before-lock" | "before-voting-close" | "before-canvass-close" | "after-canvass-close",
       successor: Uint8Array,
@@ -1979,22 +2004,32 @@ if (amendments) {
       if (at === "after-canvass-close") add(amendment, successor);
       return frameAmendedCanvass(
         {
-          rules: {
-            locked: Buffer.from(raw),
-            head: Buffer.from(head),
-            lock: Buffer.from(lock.body),
-            note: Buffer.from(note(entries)),
-            prior: [Buffer.from(previousDefinition)],
-            entries: entries.map((v) => Buffer.from(v)),
-            ceremony: ceremony.map((r) => Buffer.from(r.body)),
-            changes: attachment ? [[Buffer.from(attachment), Buffer.from(successor)]] : [],
-          },
+          rules: rulesView(entries, successor, attachment),
           replacements: [],
           ballots: [],
           leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
         },
         [Buffer.from(voting.body), Buffer.from(canvass.body)],
       );
+    }
+    if (cureAmendment) {
+      const successor = bytes(next.with(11, policy.with(3, [31n])));
+      const change = amend(1n, pin, successor, null, [
+        ["official-act", "Cure deadline extension", []],
+      ]);
+      const entries = [...ceremony, lock, change].map((r) => r.entry);
+      await emitFields([
+        pin,
+        hk,
+        sha256(previousDefinition),
+        sha256(successor),
+        digest("state", hk, change.id),
+        frameDefinition(rulesView(entries, successor, change.body)),
+        branch("before-voting-close", successor, change),
+        branch("before-canvass-close", successor, change),
+        branch("after-canvass-close", successor, change),
+      ]);
+      process.exit(0);
     }
     const extend = amend(1n, pin, retention, null, evidence);
     const rename = amend(1n, pin, immutable, null, evidence);

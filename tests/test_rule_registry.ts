@@ -126,6 +126,14 @@ add(
 );
 for (const choice of ["none", "last-counts"]) accept([11, 0], choice, 7, ["replacement", choice]);
 accept([11, 2], "reviewed", 9, ["acceptance", "reviewed"]);
+const uint64Max = 0xffffffffffffffffn;
+for (const seconds of [0n, 30n, uint64Max]) {
+  add(
+    "declared cure deadline " + seconds,
+    replace(definition, [11, 3], [seconds]),
+    baseline.with(10, ["cure-deadline", [seconds]]),
+  );
+}
 for (const variation of ["n-of-m", "approval"]) {
   accept([8, 0, 4], variation, 19, [...contest].with(2, variation));
 }
@@ -159,7 +167,9 @@ const refused: readonly [number[], Value, string][] = [
   [[11, 0], "unknown", "definition.invalid"],
   [[11, 1], ["paper"], "class.unsupported"],
   [[11, 2], "unknown", "definition.invalid"],
-  [[11, 3], [30n], "class.unsupported"],
+  [[11, 3], 30n, "class.unsupported"],
+  [[11, 3], ["30"], "class.unsupported"],
+  [[11, 3], [30n, 30n], "class.unsupported"],
   [[11, 4], ["second-device"], "class.unsupported"],
   [[11, 4], ["mailed-codes"], "class.unsupported"],
   [[11, 4], ["second-device-deniable"], "class.unsupported"],
@@ -330,6 +340,11 @@ try {
     assert.equal(item(rules.lines, 9).key, "acceptance-" + String(tag(9, 1)));
     assert.equal(item(rules.lines, 19).key, "contest-" + String(tag(19, 2)));
     assert.deepEqual(item(rules.lines, 6).args, tag(6, 1));
+    const [deadline] = children(tag(10, 1));
+    assert.deepEqual(item(rules.lines, 10), {
+      key: deadline === undefined ? "cure-deadline" : "cure-deadline-at",
+      args: deadline === undefined ? [] : [String(deadline)],
+    });
     for (const locale of ["en", "es"]) {
       const shown = describeRules(rules, locale);
       assert.equal(shown.lines.length, baseline.length);
@@ -340,6 +355,20 @@ try {
             : "La comprobación descarta ese borrador",
         ),
       );
+      const deadlineLine = item(shown.lines, 10);
+      assert(deadlineLine.includes(locale === "en" ? "disputed ballot" : "papeleta impugnada"));
+      if (deadline === uint64Max) {
+        assert(
+          deadlineLine.includes(
+            locale === "en"
+              ? "18446744073709551615 Unix seconds"
+              : "18446744073709551615 segundos Unix",
+          ),
+        );
+      } else if (typeof deadline === "bigint") {
+        assert(deadlineLine.includes("1970") && deadlineLine.includes("UTC"), deadlineLine);
+        assert(deadlineLine.includes(deadline === 0n ? ":00:00" : ":00:30"), deadlineLine);
+      }
       if (tag(5, 1) === 2n) {
         const canvass = item(shown.lines, 5);
         assert(canvass.includes(locale === "en" ? "One canvass member" : "Un miembro"));
@@ -349,6 +378,17 @@ try {
         assert(line.trim() && !/[{}]/.test(line), line);
         assert.notEqual(line, item(rules.lines, index).key);
       }
+    }
+  }
+  // A malformed projected deadline cannot enable sealing, even when a future
+  // presenter supplies a number outside the signed wire range.
+  for (const malformed of ["30", ["00"], ["18446744073709551616"], ["30", "30"]]) {
+    const row = ["cure-deadline", malformed];
+    const rules = readRules(displayValue(baseline.with(10, row)));
+    assert.equal(rules.known, false);
+    assert.equal(item(rules.lines, 10).key, "unknown");
+    for (const locale of ["en", "es"]) {
+      assert(item(describeRules(rules, locale).lines, 10).includes(JSON.stringify(row)));
     }
   }
   // Future values remain visible in their own position and halt sealing.

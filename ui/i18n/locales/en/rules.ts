@@ -31,6 +31,7 @@ export const en = {
   "acceptance-auto": "An admitted ballot is eligible for counting unless the canvass rejects it.",
   "acceptance-reviewed": "A ballot needs an explicit signed acceptance before it counts.",
   "cure-deadline": "There is no declared deadline for correcting a disputed ballot.",
+  "cure-deadline-at": "The deadline to correct a disputed ballot is {a}.",
   "cast-as-intended":
     "On the voter website, you can check a sealed draft before signing. Checking discards that draft. Seal a fresh ballot to vote.",
   check: "Second-device checks have a window of zero seconds and allow zero downloads.",

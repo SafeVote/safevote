@@ -527,6 +527,21 @@ election uses. Three rules hold for every such field:
 The last four rows are choices a verifier cannot fully check from the record,
 and the table says so rather than claim more.
 
+### Checking a declared cure deadline
+
+The test profile accepts `[]` for an election with no stated deadline or
+`[seconds]` for an unsigned 64-bit Unix time. The voter sees the deadline
+in UTC. For a time outside the calendar formatter’s range, the display
+preserves the exact decimal seconds. The signed declaration tells voters
+when to send a correction. The office records its arrival separately.
+
+Run `make cure-deadline-test` to compare the [native and Wasm checks](../../tests/test_cure_deadline.ts).
+Both refuse a substitution under the original pin with `row.body-digest`.
+The [signed amendment cases](../../tests/test_cure_amendment.ts) change the
+deadline using the interim rules in §4.10. The pre-close definition report
+shows the old and new times and path `[11,3,0]`. An amendment after the
+close of canvass returns `close.order`.
+
 ## 4.13 The rules of an election
 
 Anyone can read the rules of an election. A fixed function gives, from a

@@ -132,10 +132,11 @@ private def hybrid (k : Token) : Bool := ["voter-hybrid","voter-hybrid-prf"].con
 def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
     (mode := Mode.test) : Check Policy :=
   match value with
-  | .array [.text replace, .array [], .text accept, .array [], .array methods,
+  | .array [.text replace, .array [], .text accept, cureDeadline, .array methods,
       .array [.uint window, .uint fetches], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], .array []] => do
+    let _ ← ((Codec.option Codec.uint64).dec cureDeadline).mapError (fun _ => "class.unsupported")
     let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
       | "last-counts" => pure Admission.Policy.lastCounts
@@ -162,7 +163,7 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
       ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations, caps.openBinary⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
        rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],
-       rule "cure-deadline" [.array []], rule "cast-as-intended" [.array methods],
+       rule "cure-deadline" [cureDeadline], rule "cast-as-intended" [.array methods],
        rule "check" [.array [.uint window, .uint fetches]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array []], rule "minimum-group-size" [.uint minimum],
        rule "retention" [.array [.uint pub, .uint archive]], rule "limits" [.array limits],

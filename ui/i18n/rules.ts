@@ -41,6 +41,8 @@ export function describeRules(
         return messages.t("manual", {});
       fields[0] = date(fields[0]);
       fields[1] = date(fields[1]);
+    } else if (key === "cure-deadline-at") {
+      fields[0] = date(fields[0]);
     } else if (key === "credential-types") {
       fields.splice(
         0,

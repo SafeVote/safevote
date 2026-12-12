@@ -34,6 +34,7 @@ export const es = {
     "Una papeleta admitida puede contarse salvo que la junta de escrutinio la rechace.",
   "acceptance-reviewed": "Para contar una papeleta se requiere una aceptación firmada explícita.",
   "cure-deadline": "No se declara un plazo para corregir una papeleta impugnada.",
+  "cure-deadline-at": "La fecha límite para corregir una papeleta impugnada es {a}.",
   "cast-as-intended":
     "En el sitio de votación puede comprobar un borrador sellado antes de firmar. La comprobación descarta ese borrador. Para votar, selle otra papeleta.",
   check:

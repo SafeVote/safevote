@@ -118,7 +118,7 @@ private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p 
   unfold policy at ok
   split at ok
   · dsimp only at ok
-    obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     all_goals
       split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
