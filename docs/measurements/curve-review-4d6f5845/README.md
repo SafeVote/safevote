@@ -2,6 +2,23 @@
 
 This native experiment measures the time from requesting review to receiving every verified selection. It uses the [reference ballot sizes](../../spec/06-ballot.md#69-bounds-on-the-voters-device) and runs the same P-384 Lean worker in both modes. The worker seals each contest, verifies its proofs with the joint arithmetic and checks the sealed selections against the supplied marks. It returns the digest, byte length and checked marks. The native host matches the marks to the request. The timing includes queued work and communication with the worker. The earlier browser timings and the 4 s and 10 s device targets refer to a different execution environment.
 
+## Result on the native Mac
+
+All four medians fell on [the measured revision](https://github.com/SafeVote/safevote/commit/e8b5d220db2e10edaef9360a6853d0f175e981e160b6f6371bb7f04d7a1eb75a). The voter spent about 6.8 seconds navigating the typical ballot and 24.9 seconds navigating the longest one before requesting review. The worker used that time to check every contest except the last. A late edit invalidated one more digest.
+
+| Ballot | Last edit | Median at review | Median with background work | Current contests already verified |
+| --- | --- | ---: | ---: | ---: |
+| 28 contests | No | 3,443.11 ms | 97.44 ms | 27 of 28 |
+| 28 contests | Yes | 3,469.47 ms | 234.19 ms | 26 of 28 |
+| 100 contests | No | 14,102.14 ms | 133.17 ms | 99 of 100 |
+| 100 contests | Yes | 14,016.06 ms | 301.32 ms | 98 of 100 |
+
+All 32 trials returned the expected selections in order. Each of the 16 pairs gave identical final contest digests. The [raw trials](curve-review-trials.jsonl) include every pair, timestamp interval, part length, revision and digest. The file’s SHA-256 is `2a698526f7d9f108bd14ba5463c429aa70c577d6cfbe832ecce56f539f192cbb`.
+
+Run `make curve-parts-test` for [OpenSSL examples and altered proofs](../../../tests/CurveSeal.lean), [edit and cancellation races](../../../tests/test_curve_review.ts), [worker integration](../../../tests/test_curve_native.ts) and the [practice terminal](../../../tests/test_curve_terminal.ts). The arithmetic checks compare the baseline and joint verifiers on six valid shapes and altered inputs. The timing comparison keeps the joint verifier fixed.
+
+This closes [CURVE-02](../../open-work.md#curve-02) for the local practice journey. The result measures how much work the session can overlap with voter input. Faster navigation can leave a longer queue. The shipping voter uses the integer suite. [Physical phone measurements](../../open-work.md#curve-01), [secret arithmetic review](../../open-work.md#curve-03) and [P-384 group laws](../../open-work.md#curve-04) remain separate.
+
 ## Frozen inputs and timing protocol
 
 We fixed this protocol against repository base `4d6f5845095619980284f57b94254373e65bd7a27fe6b367336eef4eb0e9d2bf`. The measurement host is an Apple M5 Max running macOS 27.2.1 (26B131) on arm64, Node 24.24.0 and native Lean 4.36.0. The first output line identifies the precise implementation revision, executable and TypeScript sources. Both schedules use the same combined proof check. This is a shared development host with the repository test suite running in parallel. Alternating the order limits the effect of load changes. Treat the results as a local comparison of schedules.
