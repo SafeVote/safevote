@@ -31,7 +31,15 @@ wire-vectors:
 	"$(LAKE)" build test-wire-vectors
 	python3 -IB scripts/check-wire-vectors.py
 
-test: proofs wire-vectors native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+.PHONY: device-inclusion-test
+device-inclusion-test: build node_modules/.safevote-stamp
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/FetchBudget.lean
+	node tests/test_device_inclusion.ts
+	node tests/test_device_store.ts
+	node tests/test_check_device.ts
+	node tests/test_device_service.ts
+
+test: proofs wire-vectors device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean

@@ -47,6 +47,18 @@ the cast ballot it checks inclusion only, never selections. `policy.check` is
 which the intake serves the check, and the largest number of fetches it serves
 for one tracker.
 
+The [local inclusion rehearsal](device-inclusion.md) exercises the cast-ballot
+part of this method. A second process submits the tracker and revision from
+the receipt. Lean checks the evidence under the original election pins.
+The allowance starts at the intake-signed receipt time and ends just before
+`received + window`. Each successful release spends one attempt, even when
+delivery fails. Run `make device-inclusion-test` to check the exact boundary,
+a restart and two processes requesting the last copy.
+
+This demonstration uses separate processes on one host. A separate device
+checking a disclosed challenge draft and the fault reporting procedure
+in §11.4 remain outside the demonstration.
+
 ## 11.3 Methods reserved
 
 - `second-device-deniable`: a variant in which the second device learns the

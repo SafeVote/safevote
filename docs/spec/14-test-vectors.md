@@ -48,6 +48,10 @@ The [conformance plan](#conformance-plan) still requires fixed-seed
 generation, the complete county record, faulted records and the remaining
 examples in the table.
 
+### Timed inclusion
+
+Run `make device-inclusion-test`. The [fixture](../../tests/device-inclusion-fixture.ts) creates a signed acknowledgement and an eight-entry witnessed history. All three supported method lists must admit revision 1 under the opt-in reader. The [checker](../../tests/test_device_service.ts) must confirm the expected root twice across a restart and refuse the third download. The [store test](../../tests/test_device_store.ts) requires exactly one success when two processes compete for one remaining download. See [§11.2](device-inclusion.md) for the packet layout.
+
 ### Witnessed platform ballot
 
 The [public fixture](../../tests/fixtures/webauthn-witnessed.txt) captured at `bfb434e9` contains 14 base64 lines. In order these are the definition pin, election code, original SVA1 history, policy, approved digest, handle, nonce, credential, enrollment assertion, signed amendment, amended history, tracker, accepted history and wrong-tracker history. Reuse these exact bytes to compare hosts. Fresh Chromium recordings use new keys and new election pins.

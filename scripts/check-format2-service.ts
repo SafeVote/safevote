@@ -4,6 +4,8 @@
 import { build } from "esbuild";
 
 const entries = [
+  "scripts/dev/serve-device.ts",
+  "scripts/dev/check-device.ts",
   "clients/typescript/safevote.ts",
   "remote/format2/authorities.ts",
   "remote/format2/device-child.ts",
@@ -70,6 +72,29 @@ const accountPackages = [
 ];
 const succession = "remote/organizer/succession.ts";
 const allowed = new Map<string, readonly string[]>([
+  [
+    "scripts/dev/serve-device.ts",
+    [
+      "remote/format2/device-check.ts",
+      "remote/format2/device-store.ts",
+      "remote/format2/device-server.ts",
+    ],
+  ],
+  ["scripts/dev/check-device.ts", ["node:http", "node:net", "remote/format2/device-check.ts"]],
+  ["remote/format2/device-server.ts", ["node:http"]],
+  ["remote/format2/device-check.ts", ["node:child_process", "node:url", fields]],
+  [
+    "remote/format2/device-store.ts",
+    [
+      "node:crypto",
+      "node:fs",
+      "node:path",
+      "remote/private-folder.ts",
+      "remote/sqlite.ts",
+      "remote/format2/count-signer-checkpoint.ts",
+      "remote/format2/device-check.ts",
+    ],
+  ],
   ["remote/format2/authorities.ts", ["remote/format2/checkpoint.ts", "remote/format2/signing.ts"]],
   [
     "remote/format2/device-child.ts",
