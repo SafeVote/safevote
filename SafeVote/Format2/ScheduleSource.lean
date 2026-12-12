@@ -96,8 +96,8 @@ private def Inv (rows rest : List RollPrefix.Row) (s : State) : Prop :=
 
 private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
     {raw : Bytes} {code : Digest} {hs : List Bytes} {x : Input} {record : Schedule}
-    {amendments : List (Bytes × Bytes)}
-    (read : schedule a valid raw code hs x amendments = .ok record) :
+    {amendments : List (Bytes × Bytes)} {lockPreset : Option Bytes}
+    (read : schedule a valid raw code hs x amendments lockPreset = .ok record) :
     Aligned x.snapshot.rows x.snapshot.rows record.ballots ∧
     record.ballots.Pairwise (fun a b => a.position < b.position) ∧
     ∀ b ∈ record.ballots, b.position < record.voting.position := by
@@ -218,8 +218,8 @@ private theorem schedule_aligned {a : Authorities.Block} {valid : Authorities.va
     either close signature or the replay of the voter roll. -/
 theorem schedule_ordered {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
     {raw : Bytes} {code : Digest} {hs : List Bytes} {x : Input} {record : Schedule}
-    {amendments : List (Bytes × Bytes)}
-    (read : schedule a valid raw code hs x amendments = .ok record) :
+    {amendments : List (Bytes × Bytes)} {lockPreset : Option Bytes}
+    (read : schedule a valid raw code hs x amendments lockPreset = .ok record) :
     record.ballots.Pairwise (fun a b => a.position < b.position) ∧
     ∀ b ∈ record.ballots, b.position < record.voting.position :=
   (schedule_aligned read).2
@@ -253,8 +253,8 @@ theorem Checked.counted_iff_greatest (v : Checked d code x) (b : Canvass.Ballot)
 /-- The position is an index in the original log. The evidence index counts
     only ballot headers strictly before that position. -/
 theorem schedule_ballot_at {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
-    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)}
-    (read : schedule a valid raw code hs x amendments = .ok record) {i : Nat} {b : Canvass.Ballot}
+    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)} {lockPreset : Option Bytes}
+    (read : schedule a valid raw code hs x amendments lockPreset = .ok record) {i : Nat} {b : Canvass.Ballot}
     (atBallot : record.ballots[i]? = some b) :
     ∃ row entry, x.snapshot.rows[b.position]? = some row ∧
       LogEntry.decode ⟨16, Log.maxEntryBytes⟩ row.raw = .ok entry ∧
@@ -264,8 +264,8 @@ theorem schedule_ballot_at {a : Authorities.Block} {valid : Authorities.validate
   (schedule_aligned read).1.2 i b atBallot
 
 theorem schedule_ballots_length {a : Authorities.Block} {valid : Authorities.validate a = .ok ()}
-    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)}
-    (read : schedule a valid raw code hs x amendments = .ok record) :
+    {hs : List Bytes} {record : Schedule} {amendments : List (Bytes × Bytes)} {lockPreset : Option Bytes}
+    (read : schedule a valid raw code hs x amendments lockPreset = .ok record) :
     record.ballots.length =
       (LockedLog.publicHeaders (x.snapshot.rows.map RollPrefix.Row.raw)).length :=
   (schedule_aligned read).1.1

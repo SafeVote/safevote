@@ -1,6 +1,7 @@
 import SafeVote.Format2.DeviceInclusion
 import SafeVote.Format2.FetchBudget
 import SafeVote.Format2.PolicyPreset
+import SafeVote.Format2.PresetReport
 import SafeVote.Format2.FileExport
 import SafeVote.Format2.EntryCodec
 import SafeVote.BoundedInput
@@ -49,6 +50,11 @@ private def digest (hex : String) : Option ByteArray := do
   let b ← Hash.Sha256.Hex.decode? hex
   guard (b.size == 32)
   return b
+
+private def canonicalDigest (hex : String) : Option ByteArray := do
+  let pin ← digest hex
+  guard (Hash.Sha256.Hex.encode pin == hex)
+  return pin
 
 private def presetReport (pin : ByteArray) (closes : UInt64) (input : ByteArray) :
     Except String String := do
@@ -196,11 +202,24 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match FetchBudget.check (← readRequest input FetchBudget.inputBytes) with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
+    if op == "verify-preset-definition" || op == "verify-preset-tally" then
+      let some (pin, code, preset) := (do
+        let ["test", d, e, p] := rest | none
+        return (← canonicalDigest d, ← canonicalDigest e, ← canonicalDigest p))
+        | IO.println "refuse invalid-arguments"; return 1
+      let limit := PresetReport.maxBytes
+      let bytes ← readRequest input limit
+      if bytes.size > limit then
+        IO.println "refuse limits.exceeded"
+        return 1
+      match PresetReport.check (op == "verify-preset-tally") pin code preset bytes with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "check-policy-preset" then
       let some (pin, closes) := (do
         let ["test", hex, seconds] := rest | none
-        let pin ← digest hex
-        guard (Hash.Sha256.Hex.encode pin == hex && seconds.utf8ByteSize ≤ 20)
+        let pin ← canonicalDigest hex
+        guard (seconds.utf8ByteSize ≤ 20)
         let closes := (← seconds.toNat?).toUInt64
         guard (toString closes == seconds)
         return (pin, closes))

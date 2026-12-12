@@ -1,4 +1,4 @@
-import SafeVote.Format2.LockedLog
+import SafeVote.Format2.PresetBinding
 import SafeVote.Format2.WebAuthnPolicy
 import SafeVote.Profile.Checked
 
@@ -31,9 +31,14 @@ def openPreviewCaps : Caps := { profileCaps with openBinary := true }
 
 inductive Mode where
   | test | live | testCheck
+  | testPreset (preset : PolicyPreset.Template)
+
+def Mode.presetBody : Mode → Option Bytes
+  | .testPreset p => some p.raw
+  | _ => none
 
 def Mode.label : Mode → String
-  | .test | .testCheck => "test"
+  | .test | .testCheck | .testPreset _ => "test"
   | .live => "live"
 
 inductive Acceptance where
@@ -129,13 +134,24 @@ def hasPlatform (kinds : List Value) : Bool :=
 
 private def hybrid (k : Token) : Bool := ["voter-hybrid","voter-hybrid-prf"].contains k.val
 
+private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
+  match mode with
+  | .testPreset t =>
+    let .array proposed := settings | throw "definition.preset"
+    let _ ← t.compare proposed
+    return .array [.text (Hash.Sha256.Hex.encode t.pin.val)]
+  | _ =>
+    let .array [] := ref | throw "class.unsupported"
+    return .array []
+
 def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
     (mode := Mode.test) : Check Policy :=
   match value with
   | .array [.text replace, .array [], .text accept, cureDeadline, .array methods,
       .array [.uint window, .uint fetches], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
-      .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], .array []] => do
+      .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], ref] => do
+    let preset ← readPreset mode value ref
     let _ ← ((Codec.option Codec.uint64).dec cureDeadline).mapError (fun _ => "class.unsupported")
     let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
@@ -167,8 +183,38 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
        rule "check" [.array [.uint window, .uint fetches]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array []], rule "minimum-group-size" [.uint minimum],
        rule "retention" [.array [.uint pub, .uint archive]], rule "limits" [.array limits],
-       rule "preset" [.array []]], terms⟩
+       rule "preset" [preset]], terms⟩
   | _ => throw "class.unsupported"
+
+private theorem compared_policy {t : PolicyPreset.Template} {xs r}
+    (ok : t.compare xs = .ok r) :
+    xs[12]? = some (.array [.bytes t.pin.val]) ∧
+      PolicyPreset.fixed t.baseline xs t.openFields = true := by
+  unfold PolicyPreset.Template.compare at ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  split at ok
+  · rename_i target ref
+    split at ok
+    · rename_i same
+      split at ok
+      · exact ⟨by rw [ref, same], by assumption⟩
+      · cases ok
+    · cases ok
+  · cases ok
+
+/-- A policy accepted in the pinned profile carries the caller's exact digest
+    and agrees with every fixed field of that template. -/
+theorem policy_preset {caps stop settings allowPlatform p t}
+    (ok : policy caps stop settings allowPlatform (.testPreset t) = .ok p) :
+    ∃ xs, settings = .array xs ∧ xs[12]? = some (.array [.bytes t.pin.val]) ∧
+      PolicyPreset.fixed t.baseline xs t.openFields = true := by
+  unfold policy at ok
+  split at ok
+  · obtain ⟨_, bound, _⟩ := Profile.Checked.bind_ok.mp ok
+    simp only [readPreset] at bound
+    obtain ⟨_, compared, _⟩ := Profile.Checked.bind_ok.mp bound
+    exact ⟨_, rfl, compared_policy compared⟩
+  · cases ok
 
 abbrev Ids := Std.TreeSet String
 

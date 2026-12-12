@@ -13,6 +13,14 @@ def digest (b : Bytes) : Check Digest :=
 
 private def hex (d : Digest) := Hash.Sha256.Hex.encode d.val
 
+/-- Label only a report checked with an independently authenticated preset. -/
+def presetFields : Definition.Mode → List (String × Json)
+  | .testPreset t => [("preset", Json.mkObj [
+      ("digest", toJson (hex t.pin)), ("name", toJson t.name.val),
+      ("jurisdiction", toJson t.jurisdiction),
+      ("openFields", toJson (t.openFields.map (·.val)))])]
+  | _ => []
+
 /-- Positions and fingerprint warnings from a verified canvass. -/
 structure Closes where
   voting : Nat
@@ -29,7 +37,7 @@ def report {mode : Definition.Mode} (code : Digest) (r : Result mode)
     | some c => [("votingClose", toJson c.voting), ("canvassClose", toJson c.canvass),
       ("votingUnknown", toJson c.votingUnknown), ("canvassUnknown", toJson c.canvassUnknown)]
   let review ← AmendmentReview.fields r (closes.map Closes.voting)
-  let text := (Json.mkObj (review ++ boundaries ++ [
+  let text := (Json.mkObj (review ++ boundaries ++ presetFields mode ++ [
     ("version",AmendmentReview.version current.number),
     ("oldest",AmendmentReview.version r.oldest),
     ("state",toJson r.view.ids.length),

@@ -37,10 +37,11 @@ def target (handles : List Bytes) (seen : List Canvass.Ballot) (d : Ruling) : Bo
 /-- Called only after the admission pass has authenticated all ballot
     bodies, credential changes, the exact ceremony, lock and any amendments.
     Each amendment contributes its signed body and complete successor in
-    entry order (§8.1). The supported integer profile excludes presets. -/
+    entry order (§8.1). For an unamended election the preset checked against
+    the locked definition follows that definition in the fingerprint stream. -/
 def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
     (raw : Bytes) (code : Digest) (handles : List Bytes) (x : Input)
-    (amendments : List (Bytes × Bytes) := []) : Check Schedule := do
+    (amendments : List (Bytes × Bytes) := []) (lockPreset : Option Bytes := none) : Check Schedule := do
   let s := x.snapshot
   let mut ceremony := s.ceremonyBodies
   let mut ballots := s.ballots
@@ -83,7 +84,7 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
       changes := more
       chunks := definition :: body :: chunks
     else if kind == "lock" then
-      chunks := s.rollHead :: raw :: s.lock :: chunks
+      chunks := s.rollHead :: (lockPreset.toList ++ raw :: s.lock :: chunks)
       for (leaf,credential) in s.roll do chunks := credential :: leaf :: chunks
     else if ["ceremony-commit","ceremony-share","ceremony-final"].contains kind then
       let body :: more := ceremony | throw "ceremony.incomplete"
@@ -152,7 +153,8 @@ structure Checked (d : Definition.Checked caps mode pin raw) (code : Digest) (x 
   replayed : Audit.admissions d code x.snapshot true = .ok admitted
   valid : Authorities.validate d.election.authorities = .ok ()
   record : Schedule
-  read : schedule d.election.authorities valid raw code (handles admitted) x = .ok record
+  read : schedule d.election.authorities valid raw code (handles admitted) x
+    (lockPreset := mode.presetBody) = .ok record
   positioned : Positioned x record
   voting : Close.Checked d.election.authorities 1 code "voting" (record.voting.prior x)
     record.voting.entry record.voting.body
@@ -199,7 +201,8 @@ def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input
   match valid : Authorities.validate a with
   | .error reason => throw reason
   | .ok _ =>
-    match read : schedule a valid raw code (handles (x := x) audit.val) x with
+    match read : schedule a valid raw code (handles (x := x) audit.val) x
+        (lockPreset := mode.presetBody) with
     | .error reason => throw reason
     | .ok record =>
       let closes ← certify a valid code x record

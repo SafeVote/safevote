@@ -118,7 +118,7 @@ private theorem policy_options {caps : Caps} {stop : UInt64} {value : Value} {p 
   unfold policy at ok
   split at ok
   · dsimp only at ok
-    iterate 2 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    iterate 3 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
     all_goals
       split at ok <;> obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
@@ -184,5 +184,31 @@ theorem parse_width {mode : Mode} {value : Value} {e : Election}
     (ok : parse profileCaps mode value = .ok e) :
     ∀ s ∈ e.styles, ∀ shape ∈ s.ballot.contests, shape.columns ≤ 1024 :=
   fun s hs c hc => ((parse_shapes ok).2 s hs c hc).width
+
+/-- A preset applies to the policy at index 11 of the pinned definition.
+    Its reference and closed fields are checked on the same wire values. -/
+theorem Checked.preset_field {caps : Caps} {t : PolicyPreset.Template} {pin : Digest} {raw : Bytes}
+    (d : Checked caps (.testPreset t) pin raw) {name : String} {i : Nat}
+    (field : (name, i) ∈ PolicyPreset.fieldNames.zipIdx)
+    (closed : t.openFields.any (fun f => f.val == name) = false) :
+    ∃ fields proposed : List Value,
+      d.value = .array fields ∧ raw = Cbor.encode (.array fields) ∧
+      fields[11]? = some (.array proposed) ∧
+      proposed[12]? = some (.array [.bytes t.pin.val]) ∧
+      t.baseline[i]?.map Cbor.encode = proposed[i]?.map Cbor.encode := by
+  have ok := d.parsed
+  generalize source : d.value = value at ok
+  unfold parse at ok
+  obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+  conv at ok => lhs; whnf
+  split at ok
+  · iterate 6 obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨⟨_, _, _⟩, _, ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_, settings, _⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨proposed, atPolicy, ref, fixed⟩ := policy_preset settings
+    have agreed := (List.all_eq_true.mp fixed) _ field
+    exact ⟨_, proposed, rfl, d.canonical.trans (congrArg Cbor.encode source),
+      congrArg some atPolicy, ref, by simpa [closed] using agreed⟩
+  · cases ok
 
 end SafeVote.Format2.Definition

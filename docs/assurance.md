@@ -173,7 +173,7 @@ The proof target runs `lake env leanchecker --fresh SafeVote` and then the [axio
 
 In the [integer opening-row check](../SafeVote/Format2/OpenRow.lean), `select_at` binds each selected guardian’s signed row and exact factor vector to its input position. The [compiled examples](../tests/OpenRow.lean) recover text across two chunks, accept nonconsecutive guardians in either order and refuse a changed chunk, wrong stage or invalid share proof. The check receives its final-stage identity, unit, layout and mixed ciphertexts as inputs. Authenticating them against the counted ballots requires the shuffle proof.
 
-The [independent replay](independent-kernel.md) covers all 4,467 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 419 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
+The [independent replay](independent-kernel.md) covers all 4,478 public SafeVote theorem roots and their dependencies with the Rust kernel nanoda. It requires 420 named roots, including the HMAC refinement, generator equation, conditional tally results, streaming log roots, the memoized challenge bound and the minimum size of a tally group. The gate tests rejection of an invalid proof and an additional axiom, and detects a truncated export by counting declarations. Separate lemmas for four-byte conversion and the [SHA-256 round](../third_party/lean4-hash/Hash/Sha256/Fast.lean#L230) keep both proofs within the checker’s normal stack limit.
 
 The hash proof ends at a human transcription of FIPS 180-4. `make proofs` replays the nine vendored SHA-256 modules under the project toolchain. The ElectionGuard tests check the [five-guardian parameter hash](protocol-review.md#electionguard--what-the-verifier-can-establish) and compare both context hashes with [independent Python HMAC calculations](../tests/research_vectors.py) for manifests up to 65,536 bytes. Context success identifies consistent data even if the entire input was fabricated. The remote model treats credentials as opaque test handles and assumes authorization, a complete log and its order. An issuer creating extra credentials or a host hiding a final submission lies outside its guarantee. [SHA-256 provenance](../third_party/README.md#sha-256-used-by-the-executable) · [Research models](development.md#research-models)
 
@@ -1903,9 +1903,14 @@ contest list and option lists. The style can rotate display order.
 
 The reader supports English, flat units, unaffiliated candidates and
 measures with ordinary marks, sum tally, plurality counting, draft checks,
-automatic or reviewed acceptance and hybrid credentials. It refuses unsupported
-profiles, including presets, other languages, parties, ranked
-contests and write-ins. In addition to the 16 MiB bound, the generic reader
+automatic or reviewed acceptance and hybrid credentials. The [preset
+commands](spec/04-definition-policy.md#check-a-signed-election-against-a-preset)
+use a separately pinned body. [Definition.Checked.preset_field](../SafeVote/Format2/ChoiceDefinition.lean)
+locates the policy in the original definition bytes and proves the exact
+preset reference and canonical equality for each fixed field. The [signed
+tally tests](../tests/test_preset_tally.ts) exercise the attachment order at
+close. The ordinary reader refuses preset references, other languages,
+parties, ranked contests and write-ins. In addition to the 16 MiB bound, the generic reader
 allows 262,144 CBOR nodes, 1,024 contests, 65,536 style–contest pairs and a
 maximum of 99 witnesses and 64 guardians. It refuses impossible
 minimum part sizes and checks both column and derivation totals across the entire style.

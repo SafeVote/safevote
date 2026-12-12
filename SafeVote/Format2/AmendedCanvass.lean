@@ -85,6 +85,8 @@ private def select (rs : List AmendedScan.Receipt) (bs : List Canvass.Ballot) :
 
 def verify (mode : Definition.Mode) (pin code : Digest) (x : Input) :
     Check (Checked mode pin code x) := do
+  -- Amended closes need a preset attachment for each successor definition.
+  require mode.presetBody.isNone "class.unsupported"
   let a ← AdmissionReport.verify mode pin code x.admission true
   let auth := a.timeline.start.checked.election.authorities
   match valid : Authorities.validate auth with

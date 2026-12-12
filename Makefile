@@ -84,6 +84,8 @@ test: proofs wire-vectors device-inclusion-test native archive verify verify-exc
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
+	LAKE="$(LAKE)" node tests/test_preset_definition.ts
+	LAKE="$(LAKE)" node tests/test_preset_tally.ts
 	node tests/test_amended.ts
 	node tests/test_amended_close.ts
 	node tests/test_cure_amendment.ts
@@ -921,6 +923,8 @@ verify-definition: poll-cli
 	node tests/test_definition.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
+	LAKE="$(LAKE)" node tests/test_preset_definition.ts
+	LAKE="$(LAKE)" node tests/test_preset_tally.ts
 
 .PHONY: verify-exchange
 verify-exchange: poll-cli

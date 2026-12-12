@@ -481,9 +481,43 @@ object with `name`, `jurisdiction` and `openFields`. A different preset body
 returns `refuse row.body-digest`. Changing an otherwise valid fixed field
 returns `refuse definition.preset`. See the [command examples](../../tests/test_policy_preset.ts).
 
-The command is for review. The preview election reader continues to
-return `class.unsupported` for an attached preset. [RULE-08](../open-work.md#rule-08)
-tracks reviewed endorsements and election-level tests.
+### Check a signed election against a preset
+
+A reviewer can check whether the election followed the published rules at
+lock and whether the signed count commits to those same rules. Obtain the
+definition pin, election code and preset digest independently of the files.
+Use 64 lowercase hexadecimal characters for each.
+
+```sh
+safevote verify-preset-definition test PIN CODE PRESET_SHA256 < rules.bin
+safevote verify-preset-tally test PIN CODE PRESET_SHA256 < tally.bin
+```
+
+Each input starts with the four-byte big-endian length of the preset body,
+then the exact body bytes. Append one complete witnessed SVD1 record for
+the first command or an unamended SVT1 tally for the second. Each part
+has a 16 MiB limit. The record takes up the remainder of the input.
+
+Both commands check the preset digest and compare the actual signed policy
+against the template. Every adopted version in the rules review must name
+the same preset. Each report includes a `preset` object with `digest`,
+`name`, `jurisdiction` and `openFields`. The rules report also shows the
+digest in the preset row. The ordinary commands lack a separate preset
+pin and continue to refuse attached presets with `class.unsupported`.
+
+Run `make verify-definition` to replay these examples.
+
+| Signed evidence | Expected result |
+| --- | --- |
+| [Town rules](../../tests/test_preset_definition.ts) let the election change the retention dates from 30 and 40 to 50 and 60 | Seven entries through the witnessed lock, with the adopted dates |
+| Change the fixed replacement rule from reissue to last-counts, or omit the reference | `definition.preset` |
+| Supply a different preset body under the original pin | `row.body-digest` |
+| [Final tally](../../tests/test_preset_tally.ts) with the preset immediately after the locked definition in the [fingerprint stream](08-lifecycle.md#81-the-two-closes) | Eleven witnessed entries and one counted Yes ballot |
+| Sign the closes over a stream that omits the preset or places it after the roll head | `log.fingerprint` |
+
+This test profile covers one independently pinned template. The hosted
+voter flow and amended tallies still require elections without a preset.
+[RULE-08](../open-work.md#rule-08) covers adoption of reviewed jurisdictional rules.
 
 ## 4.12 Declared choices
 

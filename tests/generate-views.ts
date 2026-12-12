@@ -101,6 +101,17 @@ const revisionRivals =
   (options.length === 1 && options[0] === "--revision-rivals");
 // The caller supplies test policy references before the ceremony and lock are signed.
 const platformBallot = options.length === 1 && options[0] === "--platform-ballot";
+const presetTally = options[0] === "--preset-tally";
+const presetCase =
+  presetTally || options[0] === "--preset-definition" ? item(options, 1) : undefined;
+if (presetCase !== undefined)
+  assert(
+    options.length === 2 &&
+      (presetTally
+        ? ["good", "fixed", "omitted", "misordered"]
+        : ["good", "fixed", "unbound"]
+      ).includes(presetCase),
+  );
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
@@ -192,7 +203,7 @@ if (keyRoster || votingRoster)
 const scale =
   matrix || trialProfile
     ? 2
-    : refusalSections || quorums || keyRoster || votingRoster
+    : presetTally || refusalSections || quorums || keyRoster || votingRoster
       ? 1
       : scaledRun
         ? Number(options[1])
@@ -267,13 +278,14 @@ assert(
     scanPolicy !== undefined ||
     guardianTransport ||
     platformBallot ||
+    presetCase !== undefined ||
     populated ||
     revisionRivals ||
     witnessedOpening ||
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -337,6 +349,18 @@ const decoded = decode(limits, Buffer.from(template, "base64"));
 const isArray = (v: Value): v is readonly Value[] => Array.isArray(v);
 assert(decoded.ok && isArray(decoded.value) && decoded.value[2] === "test");
 const definition: Value[] = [...decoded.value];
+let presetRaw: Uint8Array | undefined;
+if (presetCase !== undefined) {
+  const baseline = arrayAt(definition, 11);
+  assert.equal(baseline[0], "reissue");
+  assert.deepEqual(baseline[10], [30n, 40n]);
+  presetRaw = bytes(["town-rules", "Example town", baseline, ["retention"]]);
+  const adopted = baseline.with(10, [50n, 60n]);
+  definition[11] = (presetCase === "fixed" ? adopted.with(0, "last-counts") : adopted).with(
+    12,
+    presetCase === "unbound" ? [] : [sha256(presetRaw)],
+  );
+}
 if (cureDeadline || cureAmendment) definition[11] = arrayAt(definition, 11).with(3, [30n]);
 const ballotRp = "vote.example.test";
 const ballotPolicy = () =>
@@ -860,8 +884,7 @@ if (openRoles) {
   }
   process.exit(0);
 }
-if (intakeReplies) {
-  const { signedIntakeReplies } = await import("./intake-reply-fixture.ts");
+if (intakeReplies || (presetRaw && !presetTally)) {
   const entries = [...ceremony, lock].map((r) => Buffer.from(r.entry));
   const history = frameDefinition({
     locked: Buffer.from(raw),
@@ -873,6 +896,11 @@ if (intakeReplies) {
     prior: [],
     changes: [],
   });
+  if (presetRaw) {
+    await emitFields([pin, hk, presetRaw, history]);
+    process.exit(0);
+  }
+  const { signedIntakeReplies } = await import("./intake-reply-fixture.ts");
   const subject = sha256(Buffer.from("intake reply test subject"));
   await emitFields([
     pin,
@@ -2881,7 +2909,9 @@ if (scale) {
     ...ceremony.flatMap(pairBytes),
     ...pairBytes(lock),
     raw,
+    ...(presetRaw && presetCase !== "omitted" && presetCase !== "misordered" ? [presetRaw] : []),
     head,
+    ...(presetRaw && presetCase === "misordered" ? [presetRaw] : []),
     ...scaled.flatMap((x) => [x.leaf, x.credential]),
     ...admission.flatMap((event) => event.blocks),
   ];
@@ -2957,6 +2987,10 @@ if (scale) {
     checkpoint: note(final),
     counts: [[count.entry, count.body]],
   });
+  if (presetRaw) {
+    await emitFields([pin, hk, presetRaw, packet]);
+    process.exit(0);
+  }
   const pins = { pin: hex(pin), election: hex(hk) };
   if (matrix) {
     const locked = [...ceremony, lock].map((r) => Buffer.from(r.entry));
