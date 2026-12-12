@@ -1,6 +1,7 @@
 """Join retained verification inputs to the Format 2 refusal registry."""
 import argparse
 from collections import defaultdict
+from datetime import datetime
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ MANIFESTS = {
     "district": "tests/fixtures/wire-districts.json",
     "open": "tests/fixtures/wire-open-counts/manifest.json",
     "held": "tests/fixtures/held-close.json",
+    "replays": "tests/fixtures/wire-replays.json",
 }
 
 
@@ -161,21 +163,64 @@ def report(root):
                     register(verdict[7:], f"held `{name}` ({phase}, {trust})", path)
         return f'{len(manifest["pairs"])} pairs, {total} checks'
 
+    def replay_cases(manifest, path):
+        fields(manifest, {"revision", "cases"})
+        digest(manifest["revision"])
+        refusal_digests = {sha256(f"refuse {code}\n".encode("ascii")).hexdigest(): code for code in codes}
+        for name, row in named(manifest["cases"], "id"):
+            require(" " not in name, f"{name}: expected kebab-case ID")
+            keys = {"id", "args", "bytes", "sha256", "replySha256"}
+            if "refusal" in row:
+                keys.add("refusal")
+            fields(row, keys)
+            args = row["args"]
+            require(isinstance(args, list) and len(args) in (4, 5) and isinstance(args[0], str)
+                    and re.fullmatch(r"verify-[a-z0-9]+(?:-[a-z0-9]+)*", args[0])
+                    and args[1] == "test", f"{name}: invalid verifier arguments")
+            dated = re.fullmatch(r"verify-(?:witnessed-)?(?:results|cvr)-export", args[0])
+            require(len(args) == (5 if dated else 4), f"{name}: unexpected verifier arity")
+            if dated:
+                require(isinstance(args[4], str) and
+                        re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", args[4]),
+                        f"{name}: invalid export timestamp")
+                datetime.strptime(args[4], "%Y-%m-%dT%H:%M:%SZ")
+            digest(args[2])
+            digest(args[3])
+            require(type(row["bytes"]) is int and row["bytes"] > 0, f"{name}: invalid byte length")
+            digest(row["sha256"])
+            reply = digest(row["replySha256"])
+            if "refusal" in row:
+                code = row["refusal"]
+                register(code, f"`{args[0]}` / `{name}`", path)
+                require(refusal_digests.get(reply) == code, f"{name}: refusal and reply digest differ")
+            else:
+                require(reply not in refusal_digests, f"{name}: refusal omitted")
+        return f'{len(manifest["cases"])} verifier inputs'
+
     for group, path in MANIFESTS.items():
         raw = (root / path).read_bytes()
         manifest = json.loads(raw, object_pairs_hook=unique)
-        count = held_cases(manifest, path) if group == "held" else packet_cases(group, manifest, path)
+        if group == "held":
+            count = held_cases(manifest, path)
+        elif group == "replays":
+            count = replay_cases(manifest, path)
+        else:
+            count = packet_cases(group, manifest, path)
         inventories.append(f'| [{group}](../../{path}) | {count} | `{sha256(raw).hexdigest()}` |')
 
     lines = [
         "# Retained inputs for registered refusals", "",
         f"Of the {len(codes)} codes in [§12.1](12-verification.md#121-refusal-code-registry), "
-        f"{len(cases)} have at least one full verification input in the four inventories below. "
+        f"{len(cases)} have at least one full verification input in the inventories below. "
         "Each linked selector names one case. Other causes of the same refusal may still need evidence.", "",
         "Ordinary and district cases reconstruct an SVT1 from retained fields. Open cases link to the "
         "SVU1 itself. For a held pair, use its selector, phase and pin choice together. "
         "The [replay instructions](14-test-vectors.md#ordinary-and-open-counts) include the separate pins "
         "and commands. The held runner also exercises the CLI errors `invalid-arguments` and `invalid-wire`.", "",
+        "The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each named input from "
+        "retained signed fixtures. Use `node tests/test_wire_replays.ts --emit ID` for the exact stdin bytes "
+        "and pass the arguments from the manifest to `safevote`. A command can check a definition, "
+        "admission, amended count or export. Its result covers the steps that command performs.", "",
         "“Component only” means the [Lean component table](refusal-vectors.md) has a case and these "
         "inventories have no matching full input. The two intake codes require a timed request and "
         "the corresponding protocol response. The [HTTP observations](14-test-vectors.md#intake-observations) "

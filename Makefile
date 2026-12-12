@@ -126,6 +126,7 @@ test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli devic
 	node tests/test_amended_agreement.ts
 	node tests/test_agreement_report.ts
 	node tests/test_held_close.ts
+	node tests/test_wire_replays.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
 	node tests/test_review_acquisition.ts
@@ -429,6 +430,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_handover.ts
 	node tests/test_format2_voter_server.ts
 	node tests/test_wire_intake.ts
+	node tests/test_wire_service.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts

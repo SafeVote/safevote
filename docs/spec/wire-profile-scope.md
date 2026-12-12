@@ -10,6 +10,15 @@ This inventory fixes the scope at **`83b482e3`**. Each row names the signed inpu
 | **Integer open (SVU1)** | The open verifier derives the selected ciphertext rows, verifies signed shuffle stages and guardian openings, and checks the opened records and signed totals against the sum cross-check. Its opt-in definition reader permits bounded encrypted write-in slots. | The offline verifier takes a supplied SVU1. The ordinary recount clients use the sum reader. Open-count fixtures and file export commands have their own evidence. [Combined integer preview](10-tally.md#combined-integer-preview) · [SVU1 transport](file-exports.md#svu1-transport) · [Open preview caps](../../SafeVote/Format2/DefinitionRules.lean) |
 | **Curve contest preview (P-384)** | A local native driver seals and checks synthetic contest choices. The terminal can exercise a short ballot and two reference ballot sizes. | Record the terminal result as a contest-operation test. A complete P-384 election from service intake through signed close and recount is outside the implemented election profiles at this revision. [Terminal](../../ui/curve-review/app.ts) · [Reference ballots and measurements](../measurements/curve-review-4d6f5845/README.md) |
 
+## Evidence for each route
+
+| Route | What to compare |
+| --- | --- |
+| [Service operations](wire-service-matrix.md) | The request, the HTTP status, the returned history and the resulting recorder state |
+| [Organizer and voter pages](wire-page-matrix.md) | The action someone takes and the result they can see or save |
+| [Five public clients](wire-client-matrix.md) | The signed input, independently supplied pins and the report or refusal each binding returns |
+| [Retained refusal inputs](wire-input-coverage.md) | The registered code and the command that can reproduce it from the retained input |
+
 ## Operations attached to the profiles
 
 - **Public clients.** Swift, Kotlin, Rust and Python call the native Lean library. Node TypeScript calls the Lean executable. Browser pages use Lean/Wasm. For each operation, record the five host results separately from the browser result. The page matrix records the actions and results visible to the organizer and voter. [Page matrix](wire-page-matrix.md) · [Client operations and bindings](../clients.md) · [Browser operations](../../wasm/README.md)

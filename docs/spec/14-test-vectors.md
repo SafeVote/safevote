@@ -48,6 +48,30 @@ The [conformance plan](#conformance-plan) still requires fixed-seed
 generation, the complete county record, faulted records and the remaining
 examples in the table.
 
+### Replay one verification command
+
+The [command manifest](../../tests/fixtures/wire-replays.json) fixes the argument
+list, input length and SHA-256 digests of the input and complete reply for each
+case. A refusal also names the expected code. Each case reconstructs the
+original request from retained public fixtures.
+
+| Command | Accepted | Refused |
+| --- | ---: | ---: |
+| [`verify-definition`](../../tests/wire-definitions.ts) | 1 | 9 |
+| [`verify-admissions`](../../tests/wire-admissions.ts) | 2 | 11 |
+| [`verify-amended-canvass`](../../tests/wire-amended-counts.ts) | 3 | 7 |
+| [`verify-amended-tally`](../../tests/wire-amended-counts.ts) | 7 | 18 |
+| [`verify-results-export`](../../tests/wire-exports.ts) | 1 | 2 |
+
+After `make build`, run `node tests/test_wire_replays.ts` to compare all 61
+commands with the manifest. To inspect one, run
+`node tests/test_wire_replays.ts --emit export-changed-time > build/changed-time.bin`
+and pass that file as standard input to `safevote` with the case’s `args`.
+Changing the generation time by one second returns `refuse export.mismatch`.
+Only regenerate the manifest with `--write` after reviewing the expected
+cases and check the resulting diff. Each command covers its own verification
+steps. The fifteen-step county record remains a separate case.
+
 ### Ordinary and open counts
 
 The [ordinary manifest](../../tests/fixtures/wire-tallies.json) freezes 13 complete SVT1 packets reconstructed from [the signed ordinary election](../../tests/fixtures/tally.txt). One accepted election counts two ballots. In the other both voters withdrew. The eleven refusals cover a missing count, an incorrect total, two misplaced decryption proofs, an absent guardian, an unauthorized signer, a stale fingerprint, a repeated contest, reversed guardians and two range violations. [The tally test](../../tests/test_tally.ts) also calculates both accepted roots directly from the log entries.
@@ -207,8 +231,8 @@ separately. The finish condition includes a complete synthetic county record
 through verification steps 1–15.
 
 The [input inventory](wire-input-coverage.md) lists retained verification inputs
-by refusal. At this baseline the four manifests provide examples for 18 of
-90 codes. Another 70 have component checks only in this comparison. The two
+by refusal. The five manifests supply complete inputs for 34 of 90 codes.
+Another 54 have component checks only in this comparison. The two
 intake codes need observations at the service. A code with an example can
 still have other required single faults. Run `python3 -IB scripts/check-wire-coverage.py`
 to compare the inventory against the manifests and registry. The [record replays](#ordinary-and-open-counts) check the actual verifier replies.

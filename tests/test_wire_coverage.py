@@ -1,5 +1,6 @@
 """Keep retained complete inputs, component checks and timed intake observations distinct."""
 import contextlib
+from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKER = runpy.run_path(str(ROOT / "scripts/check-wire-coverage.py"))
 TALLIES = Path("tests/fixtures/wire-tallies.json")
 OPEN = Path("tests/fixtures/wire-open-counts/manifest.json")
+REPLAYS = Path("tests/fixtures/wire-replays.json")
 REPORT = Path("docs/spec/wire-input-coverage.md")
 
 
@@ -97,7 +99,37 @@ class WireCoverageTests(unittest.TestCase):
             data["cases"] = [case for case in data["cases"] if case.get("refusal") != "tally.input"]
 
         self.change(OPEN, remove_input)
+        self.change(REPLAYS, remove_input)
         self.assertIn("| `tally.input` | Component only |", self.render())
+
+    def test_command_specific_full_inputs(self):
+        code = "amend.field"
+        args = ["verify-definition", "test", "a" * 64, "b" * 64]
+        row = {"id": "changed-field", "args": args, "bytes": 24, "sha256": "c" * 64,
+               "refusal": code, "replySha256": sha256(f"refuse {code}\n".encode()).hexdigest()}
+        control = {key: value for key, value in row.items() if key != "refusal"}
+        control.update(id="unchanged-export", args=["verify-results-export", *args[1:], "2026-01-02T12:00:00Z"],
+                       replySha256="d" * 64)
+        def render(*rows):
+            self.replace(REPLAYS, json.dumps({"revision": "e" * 64, "cases": rows}))
+            return self.render()
+
+        result = render(row, control)
+        self.assertIn("[`verify-definition` / `changed-field`]", result)
+        self.assertNotIn("unchanged-export", result)
+        with self.assertRaisesRegex(ValueError, "refusal omitted"):
+            render({k: v for k, v in row.items() if k != "refusal"})
+        for update in [
+            {"args": ["/tmp/verify-definition", *args[1:]]},
+            {"args": [args[0], "live", *args[2:]]},
+            {"args": [*args, "extra"]},
+            {"args": ["verify-results-export", *args[1:]]},
+            {"args": ["verify-results-export", *args[1:], "2026-02-30T12:00:00Z"]},
+            {"id": "not kebab"}, {"bytes": True}, {"replySha256": "d" * 64},
+            {"refusal": "intake.closed"}, {"refusal": "unknown.verdict"}, {"unexpected": 1},
+        ]:
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                render({**row, **update})
 
     def test_cli_rejects_stale_published_report(self):
         expected = self.render()
