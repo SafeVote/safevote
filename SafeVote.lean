@@ -54,6 +54,8 @@ import SafeVote.Sig.SlhIndex
 import SafeVote.Sig.SlhDispatch
 import SafeVote.Sig.CompositeVerdict
 import SafeVote.Sig.LockVerdict
+import SafeVote.Sig.SlhAddressBounds
+import SafeVote.Sig.SlhAddressTraversal
 import SafeVote.Format2.Suite
 import SafeVote.Format2.LogEntry
 import SafeVote.Format2.BallotHeader

@@ -5,6 +5,25 @@ import LeanExport.Basic
 open Lean LeanExport
 
 private def required : List Name := [
+  `SafeVote.Sig.SlhDsa.fors_compressible,
+  `SafeVote.Sig.SlhDsa.hypertree_compressible,
+  `SafeVote.Sig.SlhDsa.rootsMatch_compressible,
+  `SafeVote.Sig.SlhDsa.compressible_zero,
+  `SafeVote.Sig.SlhDsa.Compressible.setLayer,
+  `SafeVote.Sig.SlhDsa.Compressible.setTree,
+  `SafeVote.Sig.SlhDsa.Compressible.setType,
+  `SafeVote.Sig.SlhDsa.Compressible.setKeyPair,
+  `SafeVote.Sig.SlhDsa.Compressible.setChain,
+  `SafeVote.Sig.SlhDsa.Compressible.setHash,
+  `SafeVote.Sig.SlhDsa.Compressible.setHeight,
+  `SafeVote.Sig.SlhDsa.Compressible.setIndex,
+  `SafeVote.Sig.SlhDsa.initial_tree_bound,
+  `SafeVote.Sig.SlhDsa.verification_types_fit,
+  `SafeVote.Sig.SlhDsa.fors_address_compressible,
+  `SafeVote.Sig.SlhDsa.hypertree_step_compressible,
+  `SafeVote.Sig.SlhDsa.chain_compressible,
+  `SafeVote.Sig.SlhDsa.wots_compressible,
+  `SafeVote.Sig.SlhDsa.xmss_compressible,
   `SafeVote.Format2.WebAuthnPreview.readKey_canonical,
   `SafeVote.Format2.WebAuthnPreview.verify_ok,
   `SafeVote.Format2.SignedBallot.Checked.initial_hybrid,
@@ -574,7 +593,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 563 && required.eraseDups == required do
+  unless required.length ≥ 582 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
