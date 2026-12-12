@@ -1,6 +1,10 @@
 // One fresh disposable reactor per allocation. Inspect only the count after a trap.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { build } from "esbuild";
+import { launchBrowser, type Page } from "../tests/browser.ts";
 import { WASI } from "node:wasi";
 import { item } from "../tests/helpers.ts";
 
@@ -58,7 +62,8 @@ function checkScratch(api: Probe): void {
   assert.throws(() => api.scratch(4), WebAssembly.RuntimeError);
 }
 
-const module = await WebAssembly.compile(new Uint8Array(readFileSync(item(process.argv, 2))));
+const binary = readFileSync(item(process.argv, 2));
+const module = await WebAssembly.compile(new Uint8Array(binary));
 for (const name of ["probe", "probe_field"] as const) {
   for (let fail = 0; fail <= 3; fail++) {
     const wasi = new WASI({ version: "preview1", args: [], env: {}, preopens: {} });
@@ -74,4 +79,132 @@ for (const name of ["probe", "probe_field"] as const) {
 }
 console.log(
   "Wasm HACL* power and public field contexts passed and all six allocation failures trapped.",
+);
+
+const fixture = resolve("wasm/test-hacl-retirement.ts");
+// Only the draft-thread import is redirected. The test adapter loads the actual
+// disposable reactor through the original instantiate() and lends its memory.
+async function browserBundle(omitWipe: boolean): Promise<string> {
+  const bundle = await build({
+    entryPoints: [fixture],
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "iife",
+    globalName: "Retirement",
+    plugins: [
+      {
+        name: "disposable-draft-abi",
+        setup(plugin) {
+          if (omitWipe)
+            plugin.onLoad({ filter: /[/\\]draft-thread\.ts$/ }, ({ path }) => {
+              const text = readFileSync(path, "utf8");
+              const wipe = "new Uint8Array(memory.buffer).fill(0);";
+              assert.equal(text.split(wipe).length, 2, "retirement wipe control no longer matches");
+              return {
+                contents: text.replace(wipe, "void memory;"),
+                loader: "ts",
+                resolveDir: resolve("wasm"),
+              };
+            });
+          plugin.onResolve({ filter: /^\.\/reactor\.ts$/ }, (args) =>
+            args.importer === resolve("wasm/draft-thread.ts")
+              ? { path: "probe", namespace: "disposable" }
+              : undefined,
+          );
+          plugin.onLoad({ filter: /^probe$/, namespace: "disposable" }, () => ({
+            contents: 'export { probeReactor as instantiate } from "./test-hacl-retirement.ts";',
+            resolveDir: resolve("wasm"),
+          }));
+        },
+      },
+    ],
+  });
+  return item(bundle.outputFiles, 0).text;
+}
+const source = await browserBundle(false);
+const noWipe = await browserBundle(true);
+const encoded = binary.toString("base64");
+async function trial(
+  page: Page,
+  script: string,
+  operation: number,
+  trap: boolean,
+): Promise<{ pages: number; replyBytes: number }> {
+  // Discard the realm after each observation. The main thread receives
+  // only page and reply lengths. A trapped call produces no reply bytes.
+  const workerCode =
+    script +
+    "\nRetirement.measure(Uint8Array.from(atob(" +
+    JSON.stringify(encoded) +
+    "), c => c.charCodeAt(0)), " +
+    operation +
+    ", " +
+    trap +
+    ").then(result => postMessage({result}), err => postMessage({error: String(err)}));";
+  return page.evaluate(async (code) => {
+    const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    try {
+      return await new Promise<{ pages: number; replyBytes: number }>((ok, fail) => {
+        const timeout = setTimeout(() => fail(Error("probe timed out")), 10000);
+        worker.addEventListener(
+          "message",
+          ({
+            data,
+          }: MessageEvent<
+            { error: string } | { result: { pages: number; replyBytes: number } }
+          >) => {
+            clearTimeout(timeout);
+            if ("error" in data) fail(Error(data.error));
+            else ok(data.result);
+          },
+        );
+        worker.addEventListener("error", (err) => {
+          clearTimeout(timeout);
+          fail(Error(err.message));
+        });
+      });
+    } finally {
+      worker.terminate();
+      URL.revokeObjectURL(url);
+    }
+  }, workerCode);
+}
+const originalEngine = process.env["SV_ENGINE"];
+try {
+  for (const engine of ["chromium", "webkit"] as const) {
+    process.env["SV_ENGINE"] = engine;
+    const browser = await launchBrowser(undefined);
+    try {
+      const page = await browser.newPage();
+      await assert.rejects(trial(page, noWipe, 1, true), /retained-pages/);
+      console.log(engine, browser.version(), "omitted retirement wipe detected");
+      for (const [i, op] of ["power", "product", "reduction"].entries()) {
+        for (const trap of [false, true]) {
+          const stats = await trial(page, source, i + 1, trap);
+          assert(stats.pages > 1 && stats.replyBytes === (trap ? 0 : 1));
+          console.log(
+            engine,
+            browser.version(),
+            op,
+            trap ? "pre-wipe trap" : "normal",
+            stats.pages,
+            "pages retired;",
+            stats.replyBytes,
+            "reply bytes",
+          );
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+} finally {
+  if (originalEngine === undefined) delete process.env["SV_ENGINE"];
+  else process.env["SV_ENGINE"] = originalEngine;
+}
+console.log(
+  "Disposable retirement probe SHA-256:",
+  createHash("sha256").update(binary).digest("hex"),
 );

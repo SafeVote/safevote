@@ -204,6 +204,10 @@ def test_hacl_alloc(work, dist, sdk=None, wide=False, *, sysroot=None):
         sdk / "bin/clang", "--target=wasm32-wasip1", f"--sysroot={sysroot}", "-D__USE_SYSTEM_ENDIAN_H__"]
     flags += ["-std=c11", "-O2", "-D_DEFAULT_SOURCE", f"-I{portable}",
               f"-I{dist}/karamel/include", f"-I{dist}/karamel/krmllib/dist/minimal"]
+    if sdk:
+        # HACL* diagnostics include __FILE__. Keep the disposable probe
+        # independent of the checkout and its randomized extraction path.
+        flags += [f"-ffile-prefix-map={dist}=hacl", f"-ffile-prefix-map={SRC}=wasm"]
     if wide:
         flags.append("-DSAFEVOTE_HACL_64")
     source = "Hacl_Bignum4096.c" if wide else "Hacl_Bignum4096_32.c"
@@ -636,6 +640,8 @@ def main():
                          help="build the isolated HACL* private draft reactor")
     reactor.add_argument("--test-cbor", action="store_true",
                          help="test the encoding and log vectors offline in both browsers")
+    reactor.add_argument("--test-hacl-alloc", action="store_true",
+                         help="check HACL* allocation and browser worker cleanup in isolation")
     reactor.add_argument("--hacl-web", action="store_true",
                          help="compare both installed HACL* reactors with disposable portable builds")
     reactor.add_argument("--draft-device-pair", action="store_true",
@@ -655,7 +661,7 @@ def main():
     compare = args.hacl_web or args.measure_hacl_pairs or args.draft_device_pair
     benchmark = args.benchmark_hacl_draft or args.benchmark_hacl_format2
     portable_probe = args.test_cbor or args.profile_tally or args.benchmark_choices
-    if args.keep_link_map and (compare or benchmark or portable_probe):
+    if args.keep_link_map and (compare or benchmark or portable_probe or args.test_hacl_alloc):
         parser.error("--keep-link-map requires an installed draft or Format 2 build")
     if args.measure_hacl_pairs:
         os.environ.setdefault("SV_HACL_PAIRS", "4")
@@ -674,8 +680,9 @@ def main():
     with (DEPS / ".fetch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         archive = None if portable_probe else benchmark or hacl_archive(args.fetch)
-        lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
-        vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
+        if not args.test_hacl_alloc:
+            lean = checkout("lean4", LEAN, "LEAN4_SRC", args.fetch)
+            vir = checkout("lean-vir", VIR, "LEAN_VIR_SRC", args.fetch)
         sdk = sdk_path(args.fetch)
         target_archive = sysroot_archive(args.fetch)
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -703,6 +710,10 @@ def main():
         sysroot = Path(stage) / SYSROOT
         if not (sysroot / "lib/wasm32-wasip1/noeh/libc++abi.a").is_file():
             raise SystemExit("Missing WASI target library")
+        if args.test_hacl_alloc:
+            work = Path(stage)
+            test_hacl_alloc(work, hacl_dist(work, archive), sdk, sysroot=sysroot)
+            return
         for kind in kinds:
             with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
                 build(Path(tmp), lean, vir, sdk, jobs, kind, sysroot=sysroot, hacl=archive,

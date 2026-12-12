@@ -86,7 +86,9 @@ void scratch(unsigned op) {
     static limb m[BASE_WORDS] = {17}, a[BASE_WORDS] = {3}, e[EXP_WORDS] = {5};
     static limb out[BASE_WORDS], wide[2 * BASE_WORDS];
     static mont_context *context;
-    switch (op) {
+    /* Fault cases run the same kernel, then trap before the adapter's wipe. */
+    const int interrupt = op >= 9 && op <= 11;
+    switch (interrupt ? op - 8 : op) {
     case 0: context = init_context(m); break;
     case 1: group_power(context, a, 256, e, out); break;
     case 2: group_mul(out, out, wide); break;
@@ -95,5 +97,6 @@ void scratch(unsigned op) {
     case 5: free_context(context); break;
     default: __builtin_trap();
     }
+    if (interrupt) __builtin_trap();
 }
 #endif

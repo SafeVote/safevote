@@ -1096,6 +1096,10 @@ native-hacl-test:
 	python3 -B wasm/test-native-hacl.py --fetch --bits 32 --public-trials "$(NATIVE_HACL_PUBLIC_TRIALS)"
 	python3 -B wasm/test-native-hacl.py --fetch --bits 64 --public-trials "$(NATIVE_HACL_PUBLIC_TRIALS)"
 
+.PHONY: wasm-hacl-retirement-test
+wasm-hacl-retirement-test: node_modules/.safevote-stamp browser-install
+	python3 -B wasm/build.py --fetch --test-hacl-alloc
+
 # Compare the installed HACL* workers with temporary portable Lean builds.
 # The portable binaries stay outside the shipped asset directories.
 wasm-hacl: wasm build browser-install
