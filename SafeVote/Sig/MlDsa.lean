@@ -208,6 +208,69 @@ def SampleInBall (p : Params) (ρ : Bytes) : Option IntPoly := Id.run do
     c := c.set! j (if h[i + p.τ - 256]! == 1 then -1 else 1)
   return some c
 
+/-- The reference draw from the SHAKE128 stream in Algorithm 30. -/
+def coefficientDraw (s : Keccak.Sponge) : Option Nat × Keccak.Sponge :=
+  let (bytes, next) := s.squeeze 3
+  (CoeffFromThreeBytes bytes[0]! bytes[1]! bytes[2]!, next)
+
+/-- Read one byte with the same permutation boundary as Sponge.squeeze. -/
+@[inline] private def nextByte (s : Keccak.Sponge) : UInt8 × Keccak.Sponge :=
+  let read := fun (state : Keccak.State) (pos : Nat) =>
+    ((state.lane (pos / 8 % 5) (pos / 40) >>> (8 * (pos % 8)).toUInt64).toUInt8,
+      {s with S := state, pos := pos + 1})
+  if s.pos == s.r then read (Keccak.keccakP s.S) 0 else read s.S s.pos
+
+private def directDraw (s : Keccak.Sponge) : Option Nat × Keccak.Sponge :=
+  let (b₀, s₁) := nextByte s
+  let (b₁, s₂) := nextByte s₁
+  let (b₂, s₃) := nextByte s₂
+  (CoeffFromThreeBytes b₀ b₁ b₂, s₃)
+
+private abbrev Cursor := Keccak.State × Nat × Bytes
+
+private noncomputable def emit (rate _ : Nat) (c : Cursor) : Id (ForInStep Cursor) :=
+  let put := fun (state : Keccak.State) (pos : Nat) =>
+    ForInStep.yield (state, pos+1,
+      c.2.2.push (state.lane (pos / 8 % 5) (pos / 40) >>> (8 * (pos % 8)).toUInt64).toUInt8)
+  if c.2.1 == rate then put (Keccak.keccakP c.1) 0 else put c.1 c.2.1
+
+private theorem emit_eq (s : Keccak.Sponge) (n : Nat) (buf : Bytes) :
+    emit s.r n (s.S, s.pos, buf) =
+      .yield ((nextByte s).2.S, (nextByte s).2.pos, buf.push (nextByte s).1) := by
+  unfold emit nextByte
+  dsimp only
+  split <;> rfl
+
+private theorem nextByte_rate (s : Keccak.Sponge) : (nextByte s).2.r = s.r := by
+  unfold nextByte
+  split <;> rfl
+
+@[csimp] theorem coefficientDraw_eq : coefficientDraw = directDraw := by
+  funext s
+  let one := nextByte s
+  let two := nextByte one.2
+  let three := nextByte two.2
+  have first := emit_eq s 0 (ByteArray.emptyWithCapacity 3)
+  have second := emit_eq one.2 1 ((ByteArray.emptyWithCapacity 3).push one.1)
+  have third := emit_eq two.2 2 (((ByteArray.emptyWithCapacity 3).push one.1).push two.1)
+  have r₁ : one.2.r = s.r := nextByte_rate s
+  have r₂ : two.2.r = s.r := (nextByte_rate one.2).trans r₁
+  have r₃ : three.2.r = s.r := (nextByte_rate two.2).trans r₂
+  rw [r₁] at second
+  rw [r₂] at third
+  dsimp only [one] at second
+  dsimp only [two, one] at third
+  change (let out := (forIn [:3] (s.S, s.pos, ByteArray.emptyWithCapacity 3) (emit s.r) : Id Cursor).run
+          (CoeffFromThreeBytes out.2.2[0]! out.2.2[1]! out.2.2[2]!, ⟨out.1, s.r, out.2.1⟩)) =
+    (CoeffFromThreeBytes one.1 two.1 three.1, three.2)
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  have steps : List.range' ([:3] : Std.Legacy.Range).start [:3].size [:3].step = [0,1,2] := by decide
+  rw [steps]
+  simp only [List.forIn_cons, first, second, third, List.forIn_nil, bind, pure, Id.run]
+  change (_, (⟨three.2.S, s.r, three.2.pos⟩ : Keccak.Sponge)) = _
+  rw [← r₃]
+  rfl
+
 /-- Algorithm 30. `none` when 256 coefficients have not been found in the 298 iterations
     that Appendix C, Table 3 allows an implementation to set as its limit. -/
 def RejNTTPoly (ρ : Bytes) : Option Poly := Id.run do
@@ -216,9 +279,9 @@ def RejNTTPoly (ρ : Bytes) : Option Poly := Id.run do
   let mut a : Poly := Array.replicate 256 0
   for _ in [0:298] do
     if j < 256 then
-      let (s, next) := ctx.squeeze 3
+      let (candidate, next) := coefficientDraw ctx
       ctx := next
-      if let some coefficient := CoeffFromThreeBytes s[0]! s[1]! s[2]! then
+      if let some coefficient := candidate then
         a := a.set! j coefficient
         j := j + 1
   return if j == 256 then some a else none
@@ -340,12 +403,28 @@ def SubtractNTT (a b : Poly) : Poly := (Array.range 256).map fun i => (a[i]! + q
 /-- Algorithm 47. -/
 def ScalarVectorNTT (c : Poly) (v : Array Poly) : Array Poly := v.map (MultiplyNTT c)
 
+/-- One matrix entry's contribution to a row accumulator in Algorithm 48. -/
+def addProductNTT (acc a b : Poly) : Poly := AddNTT acc (MultiplyNTT a b)
+
+private def fusedAddProductNTT (acc a b : Poly) : Poly :=
+  (Array.range 256).map fun i => (acc[i]! + (a[i]! * b[i]!) % q) % q
+
+@[csimp] theorem addProductNTT_eq : addProductNTT = fusedAddProductNTT := by
+  funext acc a b
+  unfold addProductNTT AddNTT MultiplyNTT fusedAddProductNTT
+  apply Array.ext
+  · simp
+  · intro i left right
+    simp only [Array.getElem_map, Array.getElem_range]
+    rw [getElem!_pos (Array.map _ (Array.range 256)) i (by simpa using left)]
+    simp
+
 /-- Algorithm 48. -/
 def MatrixVectorNTT (M : Array (Array Poly)) (v : Array Poly) : Array Poly :=
   M.map fun row => Id.run do
     let mut w : Poly := Array.replicate 256 0
     for j in [0:v.size] do
-      w := AddNTT w (MultiplyNTT row[j]! v[j]!)
+      w := addProductNTT w row[j]! v[j]!
     return w
 
 /-- The polynomial of `R_q` that a polynomial with integer coefficients stands for. -/

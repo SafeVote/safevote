@@ -139,6 +139,12 @@ def Curve.toAffine (c : Curve) (P : Projective) : Point :=
   | none => .infinity
   | some inverted => .affine (P.X * inverted % c.p).toNat (P.Y * inverted % c.p).toNat
 
+@[inline] private def doubledCoordinates (p : Int) (P : Projective) (w s square cube : Int) :
+    Projective :=
+  let B := P.X * P.Y % p * s % p
+  let h := (w ^ 2 - 8 * B) % p
+  ⟨2 * h * s % p, (w * (4 * B - h) - 8 * (P.Y ^ 2 % p) * (square % p)) % p, 8 * cube % p⟩
+
 /-- `2P` (Appendix A.1.1) without a division. With `x1 = X/Z` and `y1 = Y/Z` the slope is
     `λ = (3 x1² + a)/(2 y1) = w/(2s)` for `w = 3X² + aZ²` and `s = YZ`. With `B = XYs`, so
     that `x1 = 4B/(4s²)`, and `h = w² − 8B`:
@@ -147,9 +153,26 @@ def Curve.double (c : Curve) (P : Projective) : Projective :=
   let p : Int := c.p
   let w := (3 * P.X ^ 2 + c.a * P.Z ^ 2) % p
   let s := P.Y * P.Z % p
-  let B := P.X * P.Y % p * s % p
-  let h := (w ^ 2 - 8 * B) % p
-  ⟨2 * h * s % p, (w * (4 * B - h) - 8 * (P.Y ^ 2 % p) * (s ^ 2 % p)) % p, 8 * s ^ 3 % p⟩
+  doubledCoordinates p P w s (s ^ 2) (s ^ 3)
+
+/-- Doubling for signature verification on curves with coefficient −3. -/
+private def Curve.doubleMinusThree (c : Curve) (P : Projective) : Projective :=
+  let p : Int := c.p
+  let w := 3 * (P.X - P.Z) * (P.X + P.Z) % p
+  let s := P.Y * P.Z % p
+  let square := s * s
+  doubledCoordinates p P w s square (square * s)
+
+/-- The faster doubling returns exactly the same three integer coordinates for every input. -/
+theorem Curve.doubleMinusThree_eq (c : Curve) (coefficient : c.a + 3 = c.p) :
+    c.doubleMinusThree = c.double := by
+  funext P
+  have coeff : (c.a : Int) + 3 = c.p := by omega
+  have slope : 3 * P.X ^ 2 + (c.a : Int) * P.Z ^ 2 =
+      3 * (P.X - P.Z) * (P.X + P.Z) + P.Z ^ 2 * c.p := by rw [← coeff]; grind
+  unfold Curve.doubleMinusThree Curve.double
+  rw [slope]
+  simp [Int.pow_succ]
 
 /-- `P1 + P2` (Appendix A.1.1) without a division. With `xi = Xi/Zi` and `yi = Yi/Zi` the
     slope is `λ = (y2 − y1)/(x2 − x1) = u/v` for `u = Y2 Z1 − Y1 Z2` and `v = X2 Z1 − X1 Z2`.
@@ -180,20 +203,40 @@ def Curve.G (c : Curve) : Point := .affine c.Gx c.Gy
 /-- `[u]G + [v]Q`. The bits of `u` and `v` are read together from the most significant one
     down. At each bit the sum so far is doubled, and `G`, `Q` or `G + Q` is added to it when
     the bit is set in `u`, in `v` or in both. -/
-def Curve.combination (c : Curve) (u v : Nat) (Q : Point) : Point := Id.run do
+@[specialize] private def Curve.combinationWith (c : Curve) (twice : Projective → Projective)
+    (u v : Nat) (Q : Point) : Point := Id.run do
   let G := c.G.toProjective
   let Q := Q.toProjective
   let GQ := c.add G Q
   let bits := Nat.log2 (max u v) + 1
   let mut R := Projective.infinity
   for i in [0:bits] do
-    R := c.double R
+    R := twice R
     match u.testBit (bits - 1 - i), v.testBit (bits - 1 - i) with
     | true, true => R := c.add R GQ
     | true, false => R := c.add R G
     | false, true => R := c.add R Q
     | false, false => pure ()
   return c.toAffine R
+
+/-- Compute the double-scalar combination using the general doubling formula. -/
+def Curve.combination (c : Curve) : Nat → Nat → Point → Point :=
+  c.combinationWith c.double
+
+private abbrev Curve.signatureCombination (c : Curve) : Nat → Nat → Point → Point :=
+  c.combination
+
+private def Curve.signatureCombinationImpl (c : Curve) : Nat → Nat → Point → Point :=
+  if c.a + 3 = c.p then c.combinationWith c.doubleMinusThree else c.combination
+
+/-- Signature verification may select its doubling formula once from the public parameters. -/
+@[csimp] theorem Curve.signatureCombination_eq :
+    Curve.signatureCombination = Curve.signatureCombinationImpl := by
+  funext c
+  unfold Curve.signatureCombination Curve.signatureCombinationImpl
+  split
+  · next h => rw [c.doubleMinusThree_eq h]; rfl
+  · rfl
 
 /-- `[0]G, [1]G, …, [count − 1]G` by repeated addition under the group law of Appendix A.1.1. -/
 def Curve.multiplesAffine (c : Curve) (count : Nat) : Array Point := Id.run do
@@ -231,7 +274,7 @@ def Curve.verify (c : Curve) (Hash : Bytes → Bytes) (Q : Point) (M : Bytes) (r
   let some sInverse := inverse s c.n | return false                       -- 4
   let u := e * sInverse % c.n                                             -- 5
   let v := r * sInverse % c.n
-  let R1 := c.combination u v Q                                           -- 6
+  let R1 := c.signatureCombination u v Q                                           -- 6
   let .affine xR _ := R1 | return false
   let r1 := xR                                                            -- 7, 8
   return r == r1 % c.n                                                    -- 9

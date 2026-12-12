@@ -1,4 +1,4 @@
-import Hash.Sha256.Api
+import SafeVote.Sig.Sha256Prefix
 import SafeVote.Sig.Sha512
 
 /-!
@@ -143,6 +143,25 @@ def H_msg (p : Params) (R PKseed PKroot M : Bytes) : Bytes :=
 def F (p : Params) (PKseed : Bytes) (ADRS : Address) (M1 : Bytes) : Bytes :=
   (SHA_256 (PKseed ++ toByte 0 (64 - p.n) ++ compressed ADRS ++ M1)).extract 0 p.n
 
+/-- Both the FORS leaves and every WOTS chain use the same public seed. -/
+def withF (p : Params) (seed : Bytes) (check : (Address → Bytes → Bytes) → Bool) : Bool :=
+  check (F p seed)
+
+private def withPreparedF (p : Params) (seed : Bytes)
+    (check : (Address → Bytes → Bytes) → Bool) : Bool :=
+  let cached := Sha256Prefix.prepare (seed ++ toByte 0 (64 - p.n))
+  check fun address payload =>
+    (Sha256Prefix.finish cached (compressed address ++ payload)).extract 0 p.n
+
+/-- Reusing the seed block preserves F for every address and payload passed by the verifier. -/
+@[csimp] theorem withF_eq_withPreparedF : withF = withPreparedF := by
+  funext p seed check
+  unfold withF withPreparedF
+  apply congrArg check
+  funext address payload
+  rw [Sha256Prefix.finish_prepare]
+  simp only [F,SHA_256,ByteArray.append_assoc]
+
 /-- §11.2.1 and §11.2.2: `H`. -/
 def H (p : Params) (PKseed : Bytes) (ADRS : Address) (M2 : Bytes) : Bytes :=
   if p.n == 16 then
@@ -158,17 +177,19 @@ def T (p : Params) (PKseed : Bytes) (ADRS : Address) (M : Bytes) : Bytes :=
     (SHA_512 (PKseed ++ toByte 0 (128 - p.n) ++ compressed ADRS ++ M)).extract 0 p.n
 
 /-- Algorithm 5. -/
-def chain (p : Params) (X : Bytes) (i s : Nat) (PKseed : Bytes) (ADRS : Address) : Bytes :=
+def chain (p : Params) (X : Bytes) (i s : Nat) (PKseed : Bytes) (ADRS : Address)
+    (leaf : Address → Bytes → Bytes := F p PKseed) : Bytes :=
   Id.run do
   let mut ADRS := ADRS
   let mut tmp := X
   for j in [i:i + s] do
     ADRS := setHashAddress ADRS j
-    tmp := F p PKseed ADRS tmp
+    tmp := leaf ADRS tmp
   return tmp
 
 /-- Algorithm 8. `sig[i]` is the `i`th string of `n` bytes in `sig` (§4.4). -/
-def wots_pkFromSig (p : Params) (sig M PKseed : Bytes) (ADRS : Address) : Bytes := Id.run do
+def wots_pkFromSig (p : Params) (sig M PKseed : Bytes) (ADRS : Address)
+    (leaf : Address → Bytes → Bytes := F p PKseed) : Bytes := Id.run do
   let (n, w, lg_w, len1, len2, len) := (p.n, p.w, p.lg_w, p.len1, p.len2, p.len)
   let mut ADRS := ADRS
   let mut csum := 0
@@ -181,22 +202,22 @@ def wots_pkFromSig (p : Params) (sig M PKseed : Bytes) (ADRS : Address) : Bytes 
   for i in [0:len] do
     ADRS := setChainAddress ADRS i
     tmp := tmp ++
-      chain p (sig.extract (i * n) ((i + 1) * n)) msg[i]! (w - 1 - msg[i]!) PKseed ADRS
+      chain p (sig.extract (i * n) ((i + 1) * n)) msg[i]! (w - 1 - msg[i]!) PKseed ADRS leaf
   let mut wotspkADRS := ADRS
   wotspkADRS := setTypeAndClear wotspkADRS WOTS_PK
   wotspkADRS := setKeyPairAddress wotspkADRS (getKeyPairAddress ADRS)
   return T p PKseed wotspkADRS tmp
 
 /-- Algorithm 11. `node` is the standard's `node[0]`. -/
-def xmss_pkFromSig (p : Params) (idx : Nat) (SIG_XMSS M PKseed : Bytes) (ADRS : Address) :
-    Bytes := Id.run do
+def xmss_pkFromSig (p : Params) (idx : Nat) (SIG_XMSS M PKseed : Bytes) (ADRS : Address)
+    (leaf : Address → Bytes → Bytes := F p PKseed) : Bytes := Id.run do
   let (n, h', len) := (p.n, p.h', p.len)
   let mut ADRS := ADRS
   ADRS := setTypeAndClear ADRS WOTS_HASH
   ADRS := setKeyPairAddress ADRS idx
   let sig := SIG_XMSS.extract 0 (len * n)
   let AUTH := SIG_XMSS.extract (len * n) ((len + h') * n)
-  let mut node := wots_pkFromSig p sig M PKseed ADRS
+  let mut node := wots_pkFromSig p sig M PKseed ADRS leaf
   ADRS := setTypeAndClear ADRS TREE
   ADRS := setTreeIndex ADRS idx
   for k in [0:h'] do
@@ -210,26 +231,27 @@ def xmss_pkFromSig (p : Params) (idx : Nat) (SIG_XMSS M PKseed : Bytes) (ADRS : 
   return node
 
 /-- Algorithm 13. -/
-def ht_verify (p : Params) (M SIG_HT PKseed : Bytes) (idx_tree idx_leaf : Nat) (PKroot : Bytes) :
-    Bool := Id.run do
+def ht_verify (p : Params) (M SIG_HT PKseed : Bytes) (idx_tree idx_leaf : Nat) (PKroot : Bytes)
+    (leaf : Address → Bytes → Bytes := F p PKseed) : Bool := Id.run do
   let (n, d, h', len) := (p.n, p.d, p.h', p.len)
   let mut idx_tree := idx_tree
   let mut idx_leaf := idx_leaf
   let mut ADRS : Address := toByte 0 32
   ADRS := setTreeAddress ADRS idx_tree
   let mut SIG_tmp := SIG_HT.extract 0 ((h' + len) * n)
-  let mut node := xmss_pkFromSig p idx_leaf SIG_tmp M PKseed ADRS
+  let mut node := xmss_pkFromSig p idx_leaf SIG_tmp M PKseed ADRS leaf
   for j in [1:d] do
     idx_leaf := idx_tree % 2 ^ h'
     idx_tree := idx_tree >>> h'
     ADRS := setLayerAddress ADRS j
     ADRS := setTreeAddress ADRS idx_tree
     SIG_tmp := SIG_HT.extract (j * (h' + len) * n) ((j + 1) * (h' + len) * n)
-    node := xmss_pkFromSig p idx_leaf SIG_tmp node PKseed ADRS
+    node := xmss_pkFromSig p idx_leaf SIG_tmp node PKseed ADRS leaf
   return node == PKroot
 
 /-- Algorithm 17. `node` is the standard's `node[0]`. -/
-def fors_pkFromSig (p : Params) (SIG_FORS md PKseed : Bytes) (ADRS : Address) : Bytes := Id.run do
+def fors_pkFromSig (p : Params) (SIG_FORS md PKseed : Bytes) (ADRS : Address)
+    (leaf : Address → Bytes → Bytes := F p PKseed) : Bytes := Id.run do
   let (n, a, k) := (p.n, p.a, p.k)
   let mut ADRS := ADRS
   let indices := base_2b md a k
@@ -238,7 +260,7 @@ def fors_pkFromSig (p : Params) (SIG_FORS md PKseed : Bytes) (ADRS : Address) : 
     let sk := SIG_FORS.extract (i * (a + 1) * n) ((i * (a + 1) + 1) * n)
     ADRS := setTreeHeight ADRS 0
     ADRS := setTreeIndex ADRS (i * 2 ^ a + indices[i]!)
-    let mut node := F p PKseed ADRS sk
+    let mut node := leaf ADRS sk
     let auth := SIG_FORS.extract ((i * (a + 1) + 1) * n) ((i + 1) * (a + 1) * n)
     for j in [0:a] do
       ADRS := setTreeHeight ADRS (j + 1)
@@ -294,8 +316,9 @@ def slh_verify_internal (p : Params) (M SIG PK : Bytes) : Bool := Id.run do
   ADRS := setTreeAddress ADRS idx_tree                                            -- 14
   ADRS := setTypeAndClear ADRS FORS_TREE                                          -- 15
   ADRS := setKeyPairAddress ADRS idx_leaf                                         -- 16
-  let PK_FORS := fors_pkFromSig p SIG_FORS md PKseed ADRS                         -- 17
-  return ht_verify p PK_FORS SIG_HT PKseed idx_tree idx_leaf PKroot               -- 18
+  return withF p PKseed fun leaf =>
+    let PK_FORS := fors_pkFromSig p SIG_FORS md PKseed ADRS leaf                  -- 17
+    ht_verify p PK_FORS SIG_HT PKseed idx_tree idx_leaf PKroot leaf               -- 18
 
 /-- Algorithm 24. A context string of more than 255 bytes is refused. -/
 def slh_verify (p : Params) (M SIG ctx PK : Bytes) : Bool :=

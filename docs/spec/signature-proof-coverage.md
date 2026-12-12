@@ -29,6 +29,18 @@ These results use the same kernel axioms as the DER proofs. Each row identifies 
 | [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | Component verifiers and message construction |
 | [Message construction](../../SafeVote/Sig/Representative.lean) | `wire_eq`, `length_exact` and `checked_eq` fix the prefix, label, one-byte length, context and choice of prehash for the five instances below. `election_lock_iff` applies the three-part rule to the actual signed record context. | Digest and component verifiers |
 
+## Compiler substitutions in signature verification
+
+Lean uses the following function equalities, registered with `@[csimp]`, to compile the public verifier. Each proof compares two computations in SafeVote. SIG-05 measures their effect on whole-signature verification time. [SIG-05 acceptance criteria](../open-work.md#sig-05)
+
+| Verification step | Equality proved in Lean |
+| --- | --- |
+| ECDSA point doubling | For any curve with `a + 3 = p`, `Curve.doubleMinusThree_eq` proves that factoring the slope numerator as `3(X − Z)(X + Z)` and reusing the squared denominator term returns exactly the same three projective coordinates for every input. `Curve.signatureCombination_eq` gives the same double-scalar result for every curve, scalar pair and input point. Verification selects the doubling formula once from the public curve parameters. [ECDSA](../../SafeVote/Sig/Ecdsa.lean) |
+| SLH-DSA public seed | `finish_prepare` proves that hashing any suffix with a prepared prefix gives the SHA-256 bytes of their concatenation, including the final padding. The implementation compresses a 64-byte prefix once. `withF_eq_withPreparedF` lifts this equality to every call of the SLH-DSA leaf and chain function `F`, for every seed, address and payload. [SHA-256 prefix](../../SafeVote/Sig/Sha256Prefix.lean) · [SLH-DSA](../../SafeVote/Sig/SlhDsa.lean) |
+| ML-DSA matrix expansion and multiplication | `coefficientDraw_eq` proves that reading three bytes directly from any SHAKE sponge returns the same optional coefficient and next sponge state as squeezing a three-byte buffer, including when a draw crosses a permutation boundary. `addProductNTT_eq` proves that one coefficient pass gives the same 256-entry array as multiplying and then adding in the number-theoretic transform domain. [ML-DSA](../../SafeVote/Sig/MlDsa.lean) |
+
+SIG-04 still needs the mathematical link from projective multiplication to the affine group calculation, and the byte-level correspondence of SLH-DSA and ML-DSA to their reference procedures, including the hashes they use. The remaining obligations for each instance appear below.
+
 ## Primitive procedures
 
 | Procedure and pinned instances | Required equivalence |

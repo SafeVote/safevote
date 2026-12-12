@@ -263,5 +263,6 @@ SafeVote.Sig.Ed25519
 SafeVote.Sig.Keccak
 SafeVote.Sig.MlDsa
 SafeVote.Sig.Scheme
+SafeVote.Sig.Sha256Prefix
 SafeVote.Sig.Sha512
 SafeVote.Sig.SlhDsa
