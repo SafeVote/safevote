@@ -1,0 +1,300 @@
+{
+  "command": [
+    "verify-open-tally",
+    "test"
+  ],
+  "cases": [
+    {
+      "name": "exchange",
+      "source": "examples/sv2/exchange/open.svu",
+      "detail": "Existing signed exchange example. Two counted ballots and one city count.",
+      "packet": "examples/sv2/exchange/open.svu",
+      "bytes": 318121,
+      "sha256": "7e248d1af2a991e748285dc078f36cd6905ad967c44d96b1f6f194ba4504c16b",
+      "definitionPin": "0018670172fec58891e3dd7859e5f4653dc106e7655aa0dcaec9f5bbc187e279",
+      "electionCode": "edafdb260ae0a84e21573f0ca5ff3417ed4fc9ac847d6e93635552637b3a6511",
+      "report": {
+        "counted": 2,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              1,
+              1
+            ],
+            "writeIns": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "district-distinct",
+      "source": "tests/generate-views.ts --open-districts 1",
+      "detail": "One East and one West ballot, mixed as two separate units.",
+      "packet": "tests/fixtures/wire-open-counts/district-distinct.svu",
+      "bytes": 389404,
+      "sha256": "672e07121582fac189986349b3ebd2699ead8d67cccc980b60348622e4273ed1",
+      "definitionPin": "6aa5ace6a3cc89ebbc901dc6d92ce329422733ef017e7483778ddfd8e6d0d2a5",
+      "electionCode": "fb5ee1a6c8587d40ce8fe27dc47ae1d2985cdaf0321df38fa01d56cc98d877b7",
+      "report": {
+        "counted": 2,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              1,
+              1
+            ],
+            "writeIns": []
+          },
+          {
+            "id": "library",
+            "totals": [
+              1,
+              0
+            ],
+            "writeIns": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "district-reversed-units",
+      "source": "tests/generate-views.ts --open-districts 1",
+      "detail": "The signed suffix lists the two valid units in reverse order.",
+      "packet": "tests/fixtures/wire-open-counts/district-reversed-units.svu",
+      "bytes": 389404,
+      "sha256": "3a2d4ff2bfc2a1c0a9db034b7f37c91004dcd8883e7657c4e91da0b50d23f89f",
+      "definitionPin": "6aa5ace6a3cc89ebbc901dc6d92ce329422733ef017e7483778ddfd8e6d0d2a5",
+      "electionCode": "fb5ee1a6c8587d40ce8fe27dc47ae1d2985cdaf0321df38fa01d56cc98d877b7",
+      "refusal": "tally.unit"
+    },
+    {
+      "name": "district-merged",
+      "source": "tests/generate-views.ts --open-districts 2",
+      "detail": "One merged unit with padded library columns for the shorter East style.",
+      "packet": "tests/fixtures/wire-open-counts/district-merged.svu",
+      "bytes": 378650,
+      "sha256": "414d4a165587e06e8b65e570c279831a036d192ad3f0248c4fadb48147c54b2f",
+      "definitionPin": "4a52e4da53dc30dd5d5658b6439ba6d228298f3c5e4cb078b95a588b50b06361",
+      "electionCode": "94403829432c612eb743ba89157b4fb6cab2db1caed5559d91fc9521513783c9",
+      "report": {
+        "counted": 2,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              1,
+              1
+            ],
+            "writeIns": []
+          },
+          {
+            "id": "library",
+            "totals": [
+              1,
+              0
+            ],
+            "writeIns": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "district-omitted-unit",
+      "source": "tests/generate-views.ts --open-districts 2",
+      "detail": "The signed suffix omits the sole planned merged unit.",
+      "packet": "tests/fixtures/wire-open-counts/district-omitted-unit.svu",
+      "bytes": 325844,
+      "sha256": "d3b7e514533f5345ae2075166bb9f17aa581ee9e864151516e8e54c4d4e06926",
+      "definitionPin": "4a52e4da53dc30dd5d5658b6439ba6d228298f3c5e4cb078b95a588b50b06361",
+      "electionCode": "94403829432c612eb743ba89157b4fb6cab2db1caed5559d91fc9521513783c9",
+      "refusal": "tally.unit"
+    },
+    {
+      "name": "replacement",
+      "source": "tests/generate-views.ts --open-unit",
+      "detail": "The shuffle input uses the selected replacement.",
+      "packet": "tests/fixtures/wire-open-counts/replacement.svu",
+      "bytes": 318154,
+      "sha256": "a5fbc30769870afcd4a9105e506e5ce6647af6cb7c7ad96bf91d57a3a748bed2",
+      "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
+      "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
+      "report": {
+        "counted": 2,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              1,
+              1
+            ],
+            "writeIns": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "wrong-open-total",
+      "source": "tests/generate-views.ts --open-unit",
+      "detail": "The signed open count reports an extra vote in the first option.",
+      "packet": "tests/fixtures/wire-open-counts/wrong-open-total.svu",
+      "bytes": 318154,
+      "sha256": "53df89b797081da15ebf565bf930b1b13601330f9a64aedce9b4d5b17635a652",
+      "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
+      "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
+      "refusal": "tally.totals"
+    },
+    {
+      "name": "wrong-count-fingerprint",
+      "source": "tests/generate-views.ts --open-unit",
+      "detail": "The signed open count replaces the known SHAKE-256 fingerprint with zero bytes.",
+      "packet": "tests/fixtures/wire-open-counts/wrong-count-fingerprint.svu",
+      "bytes": 318154,
+      "sha256": "5f1b9fcf018671315eaee838fedb7b064a09ea70fcd44601f8afc2ea7fee7642",
+      "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
+      "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
+      "refusal": "log.fingerprint"
+    },
+    {
+      "name": "substituted-ballot",
+      "source": "tests/generate-views.ts --open-unit-substituted",
+      "detail": "The shuffle uses a superseded ciphertext in place of the selected replacement.",
+      "packet": "tests/fixtures/wire-open-counts/substituted-ballot.svu",
+      "bytes": 318154,
+      "sha256": "88073569a7957a63ee88cb4f5ee5e0ab9046d54b6aa84edb322fa193e2ab1520",
+      "definitionPin": "33678298365e485636bf2ba690155a9915c3ae5c83682a59a2301061e7ff6283",
+      "electionCode": "c5a162a7a8567ff2cc01e1d049154ec6f6652aac575b6356800b91b02773ebf2",
+      "refusal": "proof.shuffle"
+    },
+    {
+      "name": "write-in",
+      "source": "tests/generate-views.ts --open-unit-write-in good",
+      "detail": "A counted replacement supplies one marked write-in named A.",
+      "packet": "tests/fixtures/wire-open-counts/write-in.svu",
+      "bytes": 339021,
+      "sha256": "0a6753c894e5aa6b258ebd75428b1e16d6efa90fa7c3b827402c27b17976a93c",
+      "definitionPin": "02b227a5ce6e8dca75fc544e37f2b6b8638f2f5b9efe01c9e52b8d4c71e90bb0",
+      "electionCode": "d36f29134538a021e3c1648348ccf7bf34b244934fdbcd3a4f31d47ddf7da8b6",
+      "report": {
+        "counted": 2,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              1,
+              0,
+              1
+            ],
+            "writeIns": [
+              {
+                "name": "A",
+                "votes": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "renamed-write-in",
+      "source": "tests/generate-views.ts --open-unit-write-in good",
+      "detail": "The signed count names B for the opened A.",
+      "packet": "tests/fixtures/wire-open-counts/renamed-write-in.svu",
+      "bytes": 339021,
+      "sha256": "423866f8ec8dde820e50425e0bd82694b8bc2610c0e476dccfe42b9c739d18d9",
+      "definitionPin": "02b227a5ce6e8dca75fc544e37f2b6b8638f2f5b9efe01c9e52b8d4c71e90bb0",
+      "electionCode": "d36f29134538a021e3c1648348ccf7bf34b244934fdbcd3a4f31d47ddf7da8b6",
+      "refusal": "tally.totals"
+    },
+    {
+      "name": "omitted-write-in",
+      "source": "tests/generate-views.ts --open-unit-write-in omitted",
+      "detail": "The shuffle omits the selected write-in ciphertext column.",
+      "packet": "tests/fixtures/wire-open-counts/omitted-write-in.svu",
+      "bytes": 332483,
+      "sha256": "5da57b0f3f3c5e8564f427e2bfb86520d5a0a657b97212dc58c59d12440d9674",
+      "definitionPin": "7cf6b94be43f690b1f7739e8efe8df6fab3188b9cbef25e483efbf31ed2d0fb4",
+      "electionCode": "0ddf9558885b0acf01d7697f93edf2a589c501ec1189c1060a8744c65a5ff8e1",
+      "refusal": "tally.input"
+    },
+    {
+      "name": "displaced-write-in",
+      "source": "tests/generate-views.ts --open-unit-write-in displaced",
+      "detail": "The shuffle input exchanges the text ciphertexts of the two counted ballots.",
+      "packet": "tests/fixtures/wire-open-counts/displaced-write-in.svu",
+      "bytes": 339021,
+      "sha256": "0df950895181171e1a0bbb028503decf53536ed086b559c9a033a2e822677fb4",
+      "definitionPin": "830c64676b417d66774f86fae2575bc478c2925bdf788943eec226558c24cbbe",
+      "electionCode": "123836f7fd8f2722ecd4b4572d2f4a95f7283fa664790d0760ceae1ba1e9b197",
+      "refusal": "proof.shuffle"
+    },
+    {
+      "name": "empty-election",
+      "source": "tests/generate-views.ts --open-empty",
+      "detail": "One registered voter, zero ballots and zero mix units.",
+      "packet": "tests/fixtures/wire-open-counts/empty-election.svu",
+      "bytes": 237776,
+      "sha256": "00ad329a69a5a61ba72f027f22da768a9699bf4a543174bdfbc23681e7e4f982",
+      "definitionPin": "1465df0bceebf6572305aa5a23a0f124cbd7105b32016796674729f959302037",
+      "electionCode": "b2ebb099aa5aa6e1540c8a9987504f82ae39a4653620702c185482678c00e4d8",
+      "report": {
+        "counted": 0,
+        "contests": [
+          {
+            "id": "city",
+            "totals": [
+              0,
+              0
+            ],
+            "writeIns": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty-false-vote",
+      "source": "tests/generate-views.ts --open-empty",
+      "detail": "The authenticated open count claims one vote at zero turnout.",
+      "packet": "tests/fixtures/wire-open-counts/empty-false-vote.svu",
+      "bytes": 237776,
+      "sha256": "cdfcdfec1bff2c1d6e0a3554cc88227262fae9f6666e52b2c7ba877b9c2ac1ca",
+      "definitionPin": "1465df0bceebf6572305aa5a23a0f124cbd7105b32016796674729f959302037",
+      "electionCode": "b2ebb099aa5aa6e1540c8a9987504f82ae39a4653620702c185482678c00e4d8",
+      "refusal": "tally.totals"
+    },
+    {
+      "name": "missing-sum",
+      "source": "tests/generate-views.ts --open-unit",
+      "detail": "The signed suffix includes the open tally only. Its homomorphic cross-check row is missing.",
+      "packet": "tests/fixtures/wire-open-counts/missing-sum.svu",
+      "bytes": 295980,
+      "sha256": "ece8336135ba774e70ee86b54eb17a7495c4fafd4507f0b380bb030667895eb0",
+      "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
+      "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
+      "refusal": "tally.rows"
+    },
+    {
+      "name": "premature-checkpoint",
+      "source": "examples/sv2/exchange/open.svu",
+      "detail": "The outer record presents the genuine earlier canvass checkpoint before its count rows.",
+      "packet": "tests/fixtures/wire-open-counts/premature-checkpoint.svu",
+      "bytes": 318121,
+      "sha256": "5ded5b2d234e219d4cfb84056c0703bb90f9ffe167806d941764861be8aa6059",
+      "definitionPin": "0018670172fec58891e3dd7859e5f4653dc106e7655aa0dcaec9f5bbc187e279",
+      "electionCode": "edafdb260ae0a84e21573f0ca5ff3417ed4fc9ac847d6e93635552637b3a6511",
+      "refusal": "log.root"
+    },
+    {
+      "name": "wrong-count-body",
+      "source": "tests/generate-views.ts --open-unit",
+      "detail": "The correct witnessed count entry receives the body of a different, genuinely signed count in the same election.",
+      "packet": "tests/fixtures/wire-open-counts/wrong-count-body.svu",
+      "bytes": 318154,
+      "sha256": "12a0d61448f2294748d361e25bdb440056ae815f0468e65a2bd71736e914a90a",
+      "definitionPin": "f496f547d629ced1d1832c8aa1d60cff9a889fd3520d32165054057dc99ab341",
+      "electionCode": "01873dd29810300dc8d2f60e9e75f3299896da4bca9b7e91d4777d67c448ed6b",
+      "refusal": "row.body-digest"
+    }
+  ]
+}

@@ -428,6 +428,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_recent_accounts.ts
 	node tests/test_handover.ts
 	node tests/test_format2_voter_server.ts
+	node tests/test_wire_intake.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts
@@ -999,6 +1000,7 @@ verify-exchange: poll-cli
 	node tests/test_record_exports.ts
 	node tests/test_open_exports.ts
 	node tests/test_open_tally.ts
+	node tests/test_wire_open_counts.ts
 	node tests/test_open_signed_rows.ts
 
 .PHONY: verify-tally

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { treeHash } from "./reference/log.ts";
 import { districtsFixture, districtContestTotals } from "./districts-fixture.ts";
+import { replayTallies } from "./test_wire_tallies.ts";
 import { replayDistricts } from "./test_wire_districts.ts";
 import { item } from "./helpers.ts";
 import { frameElection, tallyFixture } from "./tally-fixture.ts";
@@ -33,11 +34,14 @@ const reasons = new Map<number, string>([
   [129, "tally.range"],
   [132, "tally.range"],
 ]);
-for (const [index, input] of fixture.cases) {
+const replies = replayTallies();
+for (const [index] of fixture.cases) {
+  const output = replies.get(index);
+  assert(output);
   if (index !== 102 && index !== 140) {
     const reason = reasons.get(index);
     assert(reason);
-    assert.equal(run(input, 1), "refuse " + reason);
+    assert.equal(output, "refuse " + reason);
     continue;
   }
   const empty = index === 140;
@@ -46,7 +50,7 @@ for (const [index, input] of fixture.cases) {
   const groups = empty
     ? []
     : [{ cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: [1, 1] }];
-  assert.deepEqual(JSON.parse(run(input, 0)), {
+  assert.deepEqual(JSON.parse(output), {
     root: Buffer.from(treeHash(final.map(raw))).toString("hex"),
     size: final.length,
     canvassRoot: Buffer.from(treeHash(prior.map(raw))).toString("hex"),

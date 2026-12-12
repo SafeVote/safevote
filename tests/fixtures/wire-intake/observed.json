@@ -1,0 +1,68 @@
+{
+  "method": "POST",
+  "path": "/api/cast",
+  "schedule": {
+    "opens": 100,
+    "closes": 200
+  },
+  "initial": {
+    "size": 7,
+    "root": "e42ce3adb50bdfcf3c59af2caaec30e177c92d52cb37ca74ffdaedf77a67bb6d"
+  },
+  "pins": {
+    "definition": "e3a66931bfa2eae174a8ca56579e5a836c9898370cda871554cf2614884688a7",
+    "election": "30ff43ac81e961f1ecd54ceeaf04b1c46481812c3acfac973de1320a802ac7e0"
+  },
+  "lockedSha256": "0db9c5196f812375acd57723b2bf1569e2851584e47cbc72da0fa040616e6339",
+  "requestSha256": "8086e101ded3c3119090e326e10f5f94d3fde8f16f80fe75951c7187d0ddf896",
+  "submissionSha256": "bf73cb840ca1ad282de9c800c24e93555f02ce6835e28c0a2d8b8f2c2ed30b1e",
+  "checkpointSha256": "7de60bd5536c3dc7d2b6c747c21350f84a670c9235ece7c1228897d5c17c2d59",
+  "tracker": "de10b2558e14b7f753cb29276e0920efe5fe64afd297e9add18f9f41d7f2097a",
+  "trials": [
+    {
+      "id": "before-opening",
+      "now": 99,
+      "status": 409,
+      "body": "outside-window.json",
+      "sha256": "50fd1d57e4a2a8431344f3ce0a05ecf593ffeac1ed7e8ff21c5e954ec234fa9b",
+      "size": 7,
+      "root": "e42ce3adb50bdfcf3c59af2caaec30e177c92d52cb37ca74ffdaedf77a67bb6d"
+    },
+    {
+      "id": "at-opening",
+      "now": 100,
+      "status": 200,
+      "body": "accepted.json",
+      "sha256": "e8b64e84ec0e0b68415a8fb632915e53281360722fde6bcd3fa91688e8138587",
+      "size": 8,
+      "root": "84efce8f173785e23087c342f2a8199c95f72bbb74672952947af5a4f78a49bd"
+    },
+    {
+      "id": "at-closing",
+      "now": 200,
+      "status": 409,
+      "body": "outside-window.json",
+      "sha256": "50fd1d57e4a2a8431344f3ce0a05ecf593ffeac1ed7e8ff21c5e954ec234fa9b",
+      "size": 7,
+      "root": "e42ce3adb50bdfcf3c59af2caaec30e177c92d52cb37ca74ffdaedf77a67bb6d"
+    },
+    {
+      "id": "after-closing",
+      "now": 201,
+      "status": 409,
+      "body": "outside-window.json",
+      "sha256": "50fd1d57e4a2a8431344f3ce0a05ecf593ffeac1ed7e8ff21c5e954ec234fa9b",
+      "size": 7,
+      "root": "e42ce3adb50bdfcf3c59af2caaec30e177c92d52cb37ca74ffdaedf77a67bb6d"
+    },
+    {
+      "id": "after-freeze",
+      "now": 201,
+      "status": 409,
+      "body": "recording-frozen.json",
+      "sha256": "cc74a1a9e4b6438f17d4382d1bd895e6623cf45c51eec1b6392a77a6312a9b74",
+      "size": 7,
+      "root": "e42ce3adb50bdfcf3c59af2caaec30e177c92d52cb37ca74ffdaedf77a67bb6d"
+    }
+  ]
+}

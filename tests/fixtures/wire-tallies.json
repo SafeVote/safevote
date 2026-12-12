@@ -1,0 +1,147 @@
+{
+  "revision": "4d6f5845095619980284f57b94254373e65bd7a27fe6b367336eef4eb0e9d2bf",
+  "source": "tests/fixtures/tally.txt",
+  "sourceSha256": "09cb9b48ccf51315e402958becd1d5d3b6b581a66d23f3bbd9137d0b7c9a52d6",
+  "derivation": "Fields are zero-based in the retained 143-line base64 source. tallyFixture().cases pairs each witnessed checkpoint field with its SVT1. For missing-count, frameElection ends at canvass field 95 as both checkpoints, with no count frames. Report roots cover the actual retained entries. SHA-256 covers the complete exported packet.",
+  "command": [
+    "verify-tally",
+    "test"
+  ],
+  "definitionPin": "01f4b6ca07c76ce93f074aa15e42d68927f486e846af4ed5aa9c3322c8a4b7a4",
+  "electionCode": "0fb4e7abf8721d27a34d301dcc5c31c038eebb72164adb4deb774ee68c93b29b",
+  "cases": [
+    {
+      "selector": "counted",
+      "checkpointField": 102,
+      "bytes": 249333,
+      "sha256": "10c047b7b47a85436fb3af9dceec35a815172cb0618f4bdab8b0acee8cc492c5",
+      "report": {
+        "root": "6b25b4a03a1645c9482e89d113f01da9ca89e882d85785705b841143d0a1d965",
+        "size": 14,
+        "canvassRoot": "5ad073a2756eb06f7e754b778092b9634f62dc56832fc620ecfeab2f5b9ccb57",
+        "counted": 2,
+        "votingUnknown": [],
+        "canvassUnknown": [],
+        "contests": [
+          {
+            "id": "city",
+            "unknown": [],
+            "groups": [
+              {
+                "cells": [
+                  {
+                    "unit": "ward",
+                    "category": "voter"
+                  }
+                ],
+                "ballots": 2,
+                "totals": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "selector": "withdrawn",
+      "checkpointField": 140,
+      "bytes": 254190,
+      "sha256": "ea42789ae6e7dec2f11011d738e2f94ac87aa761e187d7fee5bd7408ce02649b",
+      "report": {
+        "root": "041aee1cdd3712b25234ca24a65e01e466bd47f92bb311cb5870877a35ce449b",
+        "size": 16,
+        "canvassRoot": "1d5bc9ed912632b4cb657623daa9ecb2be063416e36d7cb3e84aeb0260812b3a",
+        "counted": 0,
+        "votingUnknown": [],
+        "canvassUnknown": [],
+        "contests": [
+          {
+            "id": "city",
+            "unknown": [],
+            "groups": []
+          }
+        ]
+      }
+    },
+    {
+      "selector": "missing-count",
+      "checkpointField": 95,
+      "bytes": 227159,
+      "sha256": "ec7218679698873a8b9c1848033179d1d4f1e99f9c456ed11e13c8693801b0dd",
+      "refusal": "tally.rows"
+    },
+    {
+      "selector": "wrong-total",
+      "checkpointField": 105,
+      "bytes": 249333,
+      "sha256": "6b85a501eef49529f3755b7c8610d0259667e57e9aa136ba3e51c2ffe5421778",
+      "refusal": "tally.combine"
+    },
+    {
+      "selector": "copied-column-proof",
+      "checkpointField": 108,
+      "bytes": 249333,
+      "sha256": "97b92f0acef4731d37a1ce7b0e301a4570df0b1519ccfbf8dc53056508a9bf13",
+      "refusal": "proof.share"
+    },
+    {
+      "selector": "wrong-proof-root",
+      "checkpointField": 111,
+      "bytes": 249333,
+      "sha256": "34f9d0f7ab9e00b6fb5705f38ac37db1b9218f0e6e957da2b60473f2b5b70963",
+      "refusal": "proof.share"
+    },
+    {
+      "selector": "missing-guardian",
+      "checkpointField": 114,
+      "bytes": 248160,
+      "sha256": "149b86c16386f984cec1ea51de19435953ff2c9a18ae21f5f801bc2d3731ad88",
+      "refusal": "tally.quorum"
+    },
+    {
+      "selector": "unauthorized-signer",
+      "checkpointField": 117,
+      "bytes": 249333,
+      "sha256": "bb2dd77f80812059e496066784e28a1f6a86746c4ea6bb08f7ca874baa5acd55",
+      "refusal": "row.signature"
+    },
+    {
+      "selector": "stale-fingerprint",
+      "checkpointField": 120,
+      "bytes": 249333,
+      "sha256": "24ef11b10ef6a8fe1abf4348a58d65d4e14a778bdbbb84698d3cd5b311629ba8",
+      "refusal": "log.fingerprint"
+    },
+    {
+      "selector": "repeated-contest",
+      "checkpointField": 123,
+      "bytes": 271507,
+      "sha256": "beff29c7bc371ed342ba9a301097f25126f14843016b741656d4c3ee9494b4de",
+      "refusal": "tally.rows"
+    },
+    {
+      "selector": "reversed-guardians",
+      "checkpointField": 126,
+      "bytes": 249333,
+      "sha256": "f90991611b5cad9c4cd5567e498bbacc1666d2ee06a29481789436566226e409",
+      "refusal": "tally.quorum"
+    },
+    {
+      "selector": "column-overflow",
+      "checkpointField": 129,
+      "bytes": 249333,
+      "sha256": "861374e5b76fd0b26349a296e3a60e53efa0b06b2f9575fcef84588172e47350",
+      "refusal": "tally.range"
+    },
+    {
+      "selector": "contest-overvote",
+      "checkpointField": 132,
+      "bytes": 249333,
+      "sha256": "5d46364980a8e31ff0831a0288169bf7755b702f27f166463dfa993a53ea5dc1",
+      "refusal": "tally.range"
+    }
+  ]
+}

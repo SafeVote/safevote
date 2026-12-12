@@ -48,6 +48,33 @@ The [conformance plan](#conformance-plan) still requires fixed-seed
 generation, the complete county record, faulted records and the remaining
 examples in the table.
 
+### Ordinary and open counts
+
+The [ordinary manifest](../../tests/fixtures/wire-tallies.json) freezes 13 complete SVT1 packets reconstructed from [the signed ordinary election](../../tests/fixtures/tally.txt). One accepted election counts two ballots. In the other both voters withdrew. The eleven refusals cover a missing count, an incorrect total, two misplaced decryption proofs, an absent guardian, an unauthorized signer, a stale fingerprint, a repeated contest, reversed guardians and two range violations. [The tally test](../../tests/test_tally.ts) also calculates both accepted roots directly from the log entries.
+
+The [open-count inventory](../../tests/fixtures/wire-open-counts/manifest.json) contains 18 complete SVU1 cases with their pins, source, packet length, SHA-256 and report or refusal. Six accepted records cover the exchange sample, separate units, a merged unit, a replacement, a write-in and zero turnout. Twelve refused records cover eight distinct errors. The two district layouts are separate elections. The planned single election with two units and one merge still needs a vector.
+
+After `make build`, run both replay commands or use `--emit` with one name from the relevant manifest to obtain the original binary input. For example, the following commands write the missing ordinary count and a substituted open ballot.
+
+```sh
+node tests/test_wire_tallies.ts
+node tests/test_wire_open_counts.ts
+node tests/test_wire_tallies.ts --emit missing-count > missing-count.svt1
+node tests/test_wire_open_counts.ts --emit substituted-ballot > substituted-ballot.svu
+```
+
+### Intake observations
+
+Run [the timed intake test](../../tests/test_wire_intake.ts) with `node tests/test_wire_intake.ts`. The [observations](../../tests/fixtures/wire-intake/observed.json) pin one synthetic signed submission and the exact HTTP responses at revision `24f8b832`. Each trial starts from the same authenticated seven-entry lock in a new SQLite store. Voting opens at second 100 and closes at 200.
+
+| Observation | Expected and observed response | Resulting log |
+| --- | --- | --- |
+| 99, 200 and 201 | HTTP 409 `outside-window` | Original seven entries |
+| 100 | HTTP 200 with a witnessed history | Eight entries, verified by Lean |
+| 201 with intake frozen | HTTP 409 `recording-frozen` | Original seven entries |
+
+The HTTP refusals are unsigned and leave the signer idle. A pre-opening submission to a locked store differs from a submission before the lock. This service requires a verified lock to start. It also gives the same public window error on both sides. Chapter 11 still needs distinct observations of `intake.not-open` before the lock and `intake.closed` after the voting close. To capture another synthetic trial without replacing these fixtures, supply `--capture` followed by a new directory name.
+
 ### Complete district records
 
 Run `make build` and `node tests/test_wire_districts.ts`. The [manifest](../../tests/fixtures/wire-districts.json) pins the two-contest election at `4d6f5845`. It records the definition pin, election code, length and SHA-256 of each complete SVT1 packet and the expected report or refusal. The [runner](../../tests/test_wire_districts.ts) checks the source digest and reconstructs the packets from [retained signed fields](../../tests/fixtures/districts.txt). Each has its own witnessed final checkpoint. `make verify-tally` also checks the roots against the original log entries.
