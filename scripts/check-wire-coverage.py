@@ -62,6 +62,31 @@ def folder_packet(root, path):
     return (root / name).read_bytes()
 
 
+def replay_command(name, args):
+    """Validate the native verifier arguments used by a retained selector."""
+    require(isinstance(args, list) and len(args) >= 3 and isinstance(args[0], str)
+            and (args[0] == "check-submission" or re.fullmatch(r"verify-[a-z0-9]+(?:-[a-z0-9]+)*", args[0]))
+            and args[1] == "test", f"{name}: invalid verifier arguments")
+    command = args[0]
+    digest(args[2])
+    if command == "verify-ceremony-stream":
+        require(len(args) == 3, f"{name}: ceremony takes only a definition pin")
+        return command
+    require(len(args) >= 4, f"{name}: missing election code")
+    digest(args[3])
+    if command == "verify-intake-reply":
+        require(len(args) == 6 and args[4] in ("received", "refusal"), f"{name}: invalid intake selector")
+        digest(args[5])
+    elif re.fullmatch(r"verify-(?:witnessed-)?(?:results|cvr)-export", command):
+        require(len(args) == 5 and isinstance(args[4], str) and
+                re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", args[4]),
+                f"{name}: invalid export timestamp")
+        datetime.strptime(args[4], "%Y-%m-%dT%H:%M:%SZ")
+    else:
+        require(len(args) == 4, f"{name}: unexpected verifier arity")
+    return command
+
+
 def report(root):
     spec = root / "docs/spec"
     codes = registry((spec / "12-verification.md").read_text(encoding="utf-8"))
@@ -173,25 +198,13 @@ def report(root):
             if "refusal" in row:
                 keys.add("refusal")
             fields(row, keys)
-            args = row["args"]
-            require(isinstance(args, list) and len(args) in (4, 5) and isinstance(args[0], str)
-                    and re.fullmatch(r"verify-[a-z0-9]+(?:-[a-z0-9]+)*", args[0])
-                    and args[1] == "test", f"{name}: invalid verifier arguments")
-            dated = re.fullmatch(r"verify-(?:witnessed-)?(?:results|cvr)-export", args[0])
-            require(len(args) == (5 if dated else 4), f"{name}: unexpected verifier arity")
-            if dated:
-                require(isinstance(args[4], str) and
-                        re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", args[4]),
-                        f"{name}: invalid export timestamp")
-                datetime.strptime(args[4], "%Y-%m-%dT%H:%M:%SZ")
-            digest(args[2])
-            digest(args[3])
+            command = replay_command(name, row["args"])
             require(type(row["bytes"]) is int and row["bytes"] > 0, f"{name}: invalid byte length")
             digest(row["sha256"])
             reply = digest(row["replySha256"])
             if "refusal" in row:
                 code = row["refusal"]
-                register(code, f"`{args[0]}` / `{name}`", path)
+                register(code, f"`{command}` / `{name}`", path)
                 require(refusal_digests.get(reply) == code, f"{name}: refusal and reply digest differ")
             else:
                 require(reply not in refusal_digests, f"{name}: refusal omitted")
@@ -219,8 +232,8 @@ def report(root):
         "and commands. The held runner also exercises the CLI errors `invalid-arguments` and `invalid-wire`.", "",
         "The [command replay runner](../../tests/test_wire_replays.ts) reconstructs each named input from "
         "retained signed fixtures. Use `node tests/test_wire_replays.ts --emit ID` for the exact stdin bytes "
-        "and pass the arguments from the manifest to `safevote`. A command can check a definition, "
-        "admission, amended count or export. Its result covers the steps that command performs.", "",
+        "and pass the arguments from the manifest to `safevote`. The [command table](14-test-vectors.md#replay-one-verification-command) "
+        "lists the checks and outcomes for each operation.", "",
         "“Component only” means the [Lean component table](refusal-vectors.md) has a case and these "
         "inventories have no matching full input. The two intake codes require a timed request and "
         "the corresponding protocol response. The [HTTP observations](14-test-vectors.md#intake-observations) "

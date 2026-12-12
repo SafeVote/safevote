@@ -57,13 +57,27 @@ original request from retained public fixtures.
 
 | Command | Accepted | Refused |
 | --- | ---: | ---: |
-| [`verify-definition`](../../tests/wire-definitions.ts) | 1 | 9 |
-| [`verify-admissions`](../../tests/wire-admissions.ts) | 2 | 11 |
-| [`verify-amended-canvass`](../../tests/wire-amended-counts.ts) | 3 | 7 |
+| [`verify-definition`](../../tests/wire-definitions.ts) | 2 | 14 |
+| [`verify-admissions`](../../tests/wire-admissions.ts) | 3 | 12 |
+| [`verify-amended-canvass`](../../tests/wire-amended-counts.ts) | 4 | 10 |
 | [`verify-amended-tally`](../../tests/wire-amended-counts.ts) | 7 | 18 |
 | [`verify-results-export`](../../tests/wire-exports.ts) | 1 | 2 |
+| [`verify-tally`](../../tests/wire-encoding.ts) | 2 | 14 |
+| [`verify-intake-reply`](../../tests/wire-encoding.ts) | 1 | 2 |
+| [`check-submission`](../../tests/wire-ballots.ts) | 1 | 5 |
+| [`verify-amended-ballot`](../../tests/wire-ballots.ts) | 2 | 3 |
+| [`verify-ceremony-stream`](../../tests/wire-ceremony.ts) | 2 | 3 |
+| [`verify-opening`](../../tests/wire-ceremony.ts) | 3 | 0 |
+| Total | 28 | 83 |
 
-After `make build`, run `node tests/test_wire_replays.ts` to compare all 61
+The [policy cases](../../tests/wire-policy.ts) change the declared rules and
+recompute the definition pin so the reader reaches the policy check. The
+[encoding cases](../../tests/wire-encoding.ts) include malformed entries
+that fail before root or signature verification. The [ceremony cases](../../tests/wire-ceremony.ts)
+also exercise the roll, lock and voting close in signed histories. Verifying a saved
+intake reply leaves the [timed submission tests](#intake-observations) separate.
+
+After `make build`, run `node tests/test_wire_replays.ts` to compare all 111
 commands with the manifest. To inspect one, run
 `node tests/test_wire_replays.ts --emit export-changed-time > build/changed-time.bin`
 and pass that file as standard input to `safevote` with the case’s `args`.
@@ -231,8 +245,8 @@ separately. The finish condition includes a complete synthetic county record
 through verification steps 1–15.
 
 The [input inventory](wire-input-coverage.md) lists retained verification inputs
-by refusal. The five manifests supply complete inputs for 34 of 90 codes.
-Another 54 have component checks only in this comparison. The two
+by refusal. The five manifests supply complete inputs for 68 of 90 codes.
+Another 20 have component checks only in this comparison. The two
 intake codes need observations at the service. A code with an example can
 still have other required single faults. Run `python3 -IB scripts/check-wire-coverage.py`
 to compare the inventory against the manifests and registry. The [record replays](#ordinary-and-open-counts) check the actual verifier replies.

@@ -8,6 +8,10 @@ import { admissionsCases } from "./wire-admissions.ts";
 import { amendedCountCases } from "./wire-amended-counts.ts";
 import { definitionCases } from "./wire-definitions.ts";
 import { exportCases } from "./wire-exports.ts";
+import { policyCases } from "./wire-policy.ts";
+import { encodingCases } from "./wire-encoding.ts";
+import { ballotCases } from "./wire-ballots.ts";
+import { ceremonyCases } from "./wire-ceremony.ts";
 import type { WireCase } from "./wire-case.ts";
 import { fieldsOf, itemsOf, parse } from "./helpers.ts";
 
@@ -44,16 +48,37 @@ assert(
   emit || write || flags.length === 0,
   "Usage: node tests/test_wire_replays.ts [--emit ID | --write]",
 );
-const cases = [definitionCases(), admissionsCases(), amendedCountCases(), exportCases()].flat();
+const cases = [
+  definitionCases(),
+  admissionsCases(),
+  amendedCountCases(),
+  exportCases(),
+  policyCases(),
+  encodingCases(),
+  ballotCases(),
+  ceremonyCases(),
+].flat();
 assert.equal(new Set(cases.map(({ id }) => id)).size, cases.length, "duplicate replay ID");
 for (const { id, args, input } of cases) {
   assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-  const timed = args[0] === "verify-results-export";
-  assert.equal(args.length, timed ? 5 : 4, id);
-  if (timed) assert.match(args[4] ?? "", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-  assert.match(args[0] ?? "", /^verify-[a-z0-9-]+$/);
-  assert.equal(args[1], "test");
-  for (const pin of args.slice(2, 4)) assert.match(pin, /^[a-f0-9]{64}$/);
+  const command = args[0] ?? "";
+  assert.match(command, /^(?:verify-[a-z0-9]+(?:-[a-z0-9]+)*|check-submission)$/, id);
+  assert.equal(args[1], "test", id);
+  const digest = /^[a-f0-9]{64}$/;
+  assert.match(args[2] ?? "", digest, id);
+  if (command === "verify-ceremony-stream") {
+    assert.equal(args.length, 3, id);
+  } else {
+    assert.match(args[3] ?? "", digest, id);
+    if (command === "verify-intake-reply") {
+      assert.equal(args.length, 6, id);
+      assert.match(args[4] ?? "", /^(?:received|refusal)$/, id);
+      assert.match(args[5] ?? "", digest, id);
+    } else if (/^verify-(?:witnessed-)?(?:results|cvr)-export$/.test(command)) {
+      assert.equal(args.length, 5, id);
+      assert.match(args[4] ?? "", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, id);
+    } else assert.equal(args.length, 4, id);
+  }
   assert(input.length > 0, id);
 }
 if (write) {

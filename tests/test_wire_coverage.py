@@ -131,6 +131,24 @@ class WireCoverageTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 render({**row, **update})
 
+    def test_command_specific_selectors_and_pins(self):
+        pin, election, subject = (c * 64 for c in "abc")
+        ceremony = ["verify-ceremony-stream", "test", pin]
+        submit = ["check-submission", "test", pin, election]
+        intake = ["verify-intake-reply", "test", pin, election]
+        validate = CHECKER["replay_command"]
+        for args in [ceremony, submit, [*intake, "received", subject], [*intake, "refusal", subject]]:
+            with self.subTest(args=args):
+                self.assertEqual(validate("case", args), args[0])
+        for args in [
+            ceremony[:2], [*ceremony, election], [*ceremony[:2], "G" * 64],
+            ["verify-definition", "test", pin], submit[:3], [*submit, subject],
+            ["check-another-operation", *submit[1:]], ["../check-submission", *submit[1:]],
+            intake, [*intake, "refusal"], [*intake, "failure", subject], [*intake, "received", "a"],
+        ]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                validate("case", args)
+
     def test_cli_rejects_stale_published_report(self):
         expected = self.render()
         self.replace(REPORT, expected)
