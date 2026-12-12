@@ -83,7 +83,7 @@ private def parseFields (caps : Caps) (mode : Mode) : Value → Check Election
     require (!units.isEmpty && !contests.isEmpty && !styles.isEmpty) "definition.invalid"
     external ext
     let (start, stop, label) ← metadata metadataValue
-    let p ← policy caps stop settings (mode.label == "test" && WebAuthnPolicy.testReference ext)
+    let p ← policy caps stop settings (mode.label == "test" && WebAuthnPolicy.testReference ext) mode
     require (contests.length ≤ p.limits.contests) "limits.exceeded"
     -- Bound the full style × contest scan and the Nodup decision per style.
     require (contests.length ≤ 1024 && styles.length * contests.length ≤ 65536) "limits.exceeded"

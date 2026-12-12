@@ -104,6 +104,12 @@ const platformBallot = options.length === 1 && options[0] === "--platform-ballot
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
+const deviceInclusion = options[0] === "--device-inclusion";
+const deviceReceived = deviceInclusion ? Number(options[4] ?? 15) : undefined;
+if (deviceReceived !== undefined) {
+  assert(options.length === 4 || options.length === 5);
+  assert(Number.isSafeInteger(deviceReceived) && deviceReceived >= 5);
+}
 const intakeReplies = options.length === 1 && options[0] === "--intake-replies";
 const openingSignatures = options.length === 1 && options[0] === "--opening-signatures";
 const witnessedOpening =
@@ -248,6 +254,7 @@ const multi =
   (options.length === 1 && options[0] === "--multi");
 assert(
   options.length === 0 ||
+    deviceInclusion ||
     openEmpty ||
     scanPolicy !== undefined ||
     guardianTransport ||
@@ -258,7 +265,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries, --practice-reissue, --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: 1 << 20 };
 const bytes = (value: Value) => {
@@ -325,6 +332,19 @@ const definition: Value[] = [...decoded.value];
 const ballotRp = "vote.example.test";
 const ballotPolicy = () =>
   bytes(["sv2/ballot-rp", 1n, "webauthn-es256", ballotRp, "https://" + ballotRp]);
+if (deviceReceived !== undefined) {
+  const methods = item(options, 1);
+  const time = BigInt(deviceReceived);
+  definition[4] = arrayAt(definition, 4)
+    .with(4, time - 5n)
+    .with(5, time + 5n);
+  const policy = arrayAt(definition, 11);
+  const retention = deviceReceived === 15 ? item(policy, 10) : [time + 90000n, time + 180000n];
+  definition[11] = policy
+    .with(10, retention)
+    .with(4, methods ? methods.split(",") : [])
+    .with(5, [BigInt(item(options, 2)), BigInt(item(options, 3))]);
+}
 if (platformBallot) {
   definition[11] = arrayAt(definition, 11).with(8, ["voter-hybrid", "webauthn-es256"]);
   definition[12] = [["other", "urn:safevote:ballot-rp:v1:sha256:" + hex(sha256(ballotPolicy()))]];
@@ -930,8 +950,9 @@ function scalePartFlag() {
   if (twoMarks) return "--two-marks";
   return otherTallyKey ? "--scale-key" : "--scale";
 }
-const parts =
-  openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
+const parts = deviceInclusion
+  ? sealParts(["--scale", item(hashes, 0)])
+  : openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
     ? []
     : populated
       ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -962,7 +983,10 @@ if (blankColumn) {
   }
 }
 if (!openEmpty && !platformBallot && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
-  assert.equal(parts.length, populated ? manyCount : scaledCasts.length || (districts ? 5 : 3));
+  assert.equal(
+    parts.length,
+    deviceInclusion ? 1 : populated ? manyCount : scaledCasts.length || (districts ? 5 : 3),
+  );
 const header = (
   id: Uint8Array,
   revision: bigint,
@@ -998,7 +1022,7 @@ function checkpoint(entries: Uint8Array[]) {
 function note(entries: Uint8Array[]) {
   const text = checkpoint(entries);
   if (guardedRivals) return text;
-  const time = 1800000000 + entries.length;
+  const time = deviceReceived ?? 1800000000 + entries.length;
   return printNote({
     text,
     lines: [
@@ -1009,7 +1033,8 @@ function note(entries: Uint8Array[]) {
           (w, i) =>
             makeComposite(
               text,
-              hoursExample && (options[1] === "install" || options[1] === "install-close")
+              deviceReceived !== undefined ||
+                (hoursExample && (options[1] === "install" || options[1] === "install-close"))
                 ? time
                 : time + i + 1,
               w.name,
@@ -2973,6 +2998,37 @@ if (scale) {
 }
 
 const first = ballot(oldId, 1n, item(parts, 0), voter);
+if (deviceReceived !== undefined) {
+  const { frame } = await import("../remote/format2/recording.ts");
+  const entries = [...ceremony, lock, first].map((r) => Buffer.from(r.entry));
+  const history = frameAdmissions({
+    rules: {
+      locked: Buffer.from(raw),
+      head: Buffer.from(head),
+      lock: Buffer.from(lock.body),
+      prior: [],
+      entries,
+      note: Buffer.from(note(entries)),
+      ceremony: ceremony.map((r) => Buffer.from(r.body)),
+      changes: [],
+    },
+    leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+    replacements: [],
+    ballots: [[Buffer.from(first.body), Buffer.from(oldKey), [item(parts, 0)]]],
+  });
+  // The intake promises inclusion by the close of this signed voting window.
+  const timestamp = BigInt(deviceReceived);
+  const received = row("received", [first.id, timestamp, timestamp + 5n], [], intake, hk).body;
+  const revision = Buffer.alloc(4);
+  revision.writeUInt32BE(1);
+  await emitFields([
+    pin,
+    hk,
+    first.id,
+    Buffer.concat([first.id, revision, frame(received), frame(history)]),
+  ]);
+  process.exit(0);
+}
 const change = reissue();
 const second = ballot(newId, 2n, item(parts, 1), replacement);
 const before = [...ceremony, lock, first].map((r) => r.entry);

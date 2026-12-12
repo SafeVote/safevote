@@ -1,3 +1,5 @@
+import SafeVote.Format2.DeviceInclusion
+import SafeVote.Format2.FetchBudget
 import SafeVote.Format2.PolicyPreset
 import SafeVote.Format2.FileExport
 import SafeVote.Format2.EntryCodec
@@ -178,6 +180,21 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
         return ← verify input [mode,pin,code] (.file kind action generated)
       return ← verify input rest (.file kind action "")
     if op == "prepare-platform-replacement" then return ← verify input rest .platformGrant
+    if op == "verify-device-inclusion" then
+      let some (pin, code) := (do
+        let ["test", d, e] := rest | none
+        return (← digest d, ← digest e))
+        | IO.println "refuse invalid-arguments"; return 1
+      match DeviceInclusion.check pin code (← readRequest input DeviceInclusion.maxBytes) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
+    if op == "decide-device-fetch" then
+      unless rest == ["test"] do
+        IO.println "refuse invalid-arguments"
+        return 1
+      match FetchBudget.check (← readRequest input FetchBudget.inputBytes) with
+      | .ok message => IO.println message; return 0
+      | .error reason => IO.println ("refuse " ++ reason); return 1
     if op == "check-policy-preset" then
       let some (pin, closes) := (do
         let ["test", hex, seconds] := rest | none

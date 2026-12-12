@@ -30,10 +30,10 @@ def profileCaps : Caps :=
 def openPreviewCaps : Caps := { profileCaps with openBinary := true }
 
 inductive Mode where
-  | test | live
+  | test | live | testCheck
 
 def Mode.label : Mode → String
-  | .test => "test"
+  | .test | .testCheck => "test"
   | .live => "live"
 
 inductive Acceptance where
@@ -44,6 +44,14 @@ def Acceptance.label : Acceptance → String
   | .auto => "auto"
   | .reviewed => "reviewed"
 
+/-- Local resource bounds for the opt-in integer second-device reader (§11.2).
+    The wire format carries each election's own window and fetch allowance. -/
+structure CheckTerms where
+  window : Nat
+  fetches : Nat
+  windowBound : 1 ≤ window ∧ window ≤ 86400
+  fetchBound : 1 ≤ fetches ∧ fetches ≤ 64
+
 structure Policy where
   replacement : Admission.Policy
   acceptance : Acceptance
@@ -51,6 +59,28 @@ structure Policy where
   allowed : List Token
   limits : Caps
   rules : List Value
+  secondDevice : Option CheckTerms := none
+
+/-- Read the second-device limits accepted from this election's signed policy. -/
+def checkLimits (policy : Policy) : Check (Nat × Nat) :=
+  match policy.secondDevice with
+  | some t => pure (t.window, t.fetches)
+  | none => throw "class.unsupported"
+
+private def readCheckTerms (mode : Mode) (methods : List Value) (w f : UInt64) :
+    Check (Option CheckTerms) :=
+  match mode, methods with
+  | _, [.text "draft-check"] =>
+    if w == 0 && f == 0 then pure none else throw "class.unsupported"
+  | .testCheck, [.text "second-device"]
+  | .testCheck, [.text "second-device", .text "draft-check"]
+  | .testCheck, [.text "draft-check", .text "second-device"] => do
+    if positive : 1 ≤ w.toNat ∧ 1 ≤ f.toNat then
+      if bounded : w.toNat ≤ 86400 ∧ f.toNat ≤ 64 then
+        return some ⟨w.toNat, f.toNat, ⟨positive.1, bounded.1⟩, ⟨positive.2, bounded.2⟩⟩
+      else throw "limits.exceeded"
+    else throw "definition.invalid"
+  | _, _ => throw "class.unsupported"
 
 def token (v : Value) : Check Token :=
   (Codec.token.dec v).mapError (fun e => e.code)
@@ -99,12 +129,14 @@ def hasPlatform (kinds : List Value) : Bool :=
 
 private def hybrid (k : Token) : Bool := ["voter-hybrid","voter-hybrid-prf"].contains k.val
 
-def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false) : Check Policy :=
+def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
+    (mode := Mode.test) : Check Policy :=
   match value with
-  | .array [.text replace, .array [], .text accept, .array [], .array [.text "draft-check"],
-      .array [.uint 0, .uint 0], .uint mismatch, .array [], .array kinds, .uint minimum,
+  | .array [.text replace, .array [], .text accept, .array [], .array methods,
+      .array [.uint window, .uint fetches], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], .array []] => do
+    let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
       | "last-counts" => pure Admission.Policy.lastCounts
       | "none" => pure Admission.Policy.single
@@ -130,11 +162,11 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
       ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations, caps.openBinary⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
        rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],
-       rule "cure-deadline" [.array []], rule "cast-as-intended" [.array [.text "draft-check"]],
-       rule "check" [.array [.uint 0, .uint 0]], rule "mismatch-threshold" [.uint mismatch],
+       rule "cure-deadline" [.array []], rule "cast-as-intended" [.array methods],
+       rule "check" [.array [.uint window, .uint fetches]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array []], rule "minimum-group-size" [.uint minimum],
        rule "retention" [.array [.uint pub, .uint archive]], rule "limits" [.array limits],
-       rule "preset" [.array []]]⟩
+       rule "preset" [.array []]], terms⟩
   | _ => throw "class.unsupported"
 
 abbrev Ids := Std.TreeSet String

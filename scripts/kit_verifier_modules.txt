@@ -95,6 +95,7 @@ SafeVote.Format2.DefinitionSelection
 SafeVote.Format2.DefinitionTimeline
 SafeVote.Format2.DefinitionWire
 SafeVote.Format2.DeviceAssignment
+SafeVote.Format2.DeviceInclusion
 SafeVote.Format2.Disposition
 SafeVote.Format2.Dispute
 SafeVote.Format2.DisputeCommand
@@ -102,6 +103,7 @@ SafeVote.Format2.DraftBallot
 SafeVote.Format2.ElectionContext
 SafeVote.Format2.ElectionLock
 SafeVote.Format2.EntryCodec
+SafeVote.Format2.FetchBudget
 SafeVote.Format2.FileExport
 SafeVote.Format2.GuardianProof
 SafeVote.Format2.HistoryWire

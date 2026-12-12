@@ -90,6 +90,13 @@ structure Trust where
   election : Digest
   key : Bytes
 
+/-- An SVA1 replay already authenticated the lock, election code, and checkpoint.
+    Reuse its intake key without replaying a definition-only history. -/
+def trustAt {mode : Definition.Mode} {pin election : Digest} {x : DefinitionWire.Input}
+    {rows : List RollPrefix.Row} {closed : Bool} (r : DefinitionTimeline.Result mode)
+    (_ : DefinitionTimeline.verifyRows mode pin election x rows closed = .ok r) : Trust :=
+  ⟨election, r.start.checked.election.authorities.intake.key.pub⟩
+
 def trust (mode : Definition.Mode) (pin election : Digest) (history : DefinitionWire.Input) :
     Check Trust := do
   let r ← DefinitionTimeline.verify mode pin election history
