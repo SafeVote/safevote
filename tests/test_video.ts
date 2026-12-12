@@ -13,6 +13,7 @@ import {
   spoken,
   srt,
 } from "../video/engine/schedule.ts";
+import { arrange } from "../video/engine/score.ts";
 import { Track } from "../video/engine/track.ts";
 import { film } from "../video/storyboard.ts";
 
@@ -157,6 +158,18 @@ assert.equal(problems(crowded).length, 2);
 
 // The storyboard itself is sound, and every shot has narration to record.
 assert.deepEqual(problems(film), []);
+const score = arrange(film);
+assert.deepEqual(arrange(film), score);
+for (const note of score) {
+  assert(note.start >= 0 && note.length > 0 && note.start + note.length <= lengthOf(film) + 1e-6);
+  assert(Number.isInteger(note.pitch) && note.pitch >= 0 && note.pitch <= 127);
+  assert(note.gain > 0 && note.gain <= 1);
+}
+for (const { start, end } of place(film))
+  assert(score.some((note) => note.start >= start && note.start < end));
+assert(score.some((note) => note.instrument === "strings"));
+assert(score.some((note) => note.instrument === "piano"));
+assert.equal(Math.max(...score.map((n) => n.start + n.length)), lengthOf(film));
 assert(film.shots.every((shot) => shot.voice.length > 0));
 console.log(
   `The film's timing rules hold: ${film.shots.length} shots, ${lengthOf(film).toFixed(1)} seconds.`,

@@ -551,6 +551,17 @@ video-preview: node_modules/.safevote-stamp
 video: node_modules/.safevote-stamp browser-install
 	node video/render.ts $(VIDEO)
 
+.PHONY: video-score video-scored video-score-test
+video-score: node_modules/.safevote-stamp
+	node video/score.ts
+
+video-score-test: video-score
+	node tests/test_video.ts
+	node tests/test_video_narration.ts
+
+video-scored: video-score browser-install
+	node video/render.ts --score
+
 video-stills: node_modules/.safevote-stamp browser-install
 	node video/render.ts --stills $(VIDEO)
 

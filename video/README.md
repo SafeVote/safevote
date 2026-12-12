@@ -32,6 +32,9 @@ This writes the finished film, with its narration and music, to `build/video/saf
 | Command | Writes to `build/video/` |
 | --- | --- |
 | `make video` | `safevote.mp4`, 1920 by 1080 at 30 frames a second, with any sound mixed in |
+| `make video-score` | `score.wav`, the [original piano and strings score](audio/README.md#in-plain-sight) for the 99.3-second cut |
+| `make video-scored` | `safevote-scored.mp4`, the complete film with the new score and the same narration |
+| `make video-score-test` | Rebuilds the score and checks the narration in a temporary directory |
 | `make video VIDEO="--shot sealed"` | `safevote-sealed.mp4`, one shot, for a quick look at a change |
 | `make video VIDEO="--from 40 --to 55"` | That span of the film |
 | `make video VIDEO="--scale 2"` | `safevote-2160p.mp4`, 3840 by 2160 |

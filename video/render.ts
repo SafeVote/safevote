@@ -1,6 +1,6 @@
 /* Renders the film to a video file, or to still pictures.
 
-   node video/render.ts [--shot ID] [--from S] [--to S] [--scale N] [--workers N] [--out FILE]
+   node video/render.ts [--score] [--shot ID] [--from S] [--to S] [--scale N] [--workers N] [--out FILE]
    node video/render.ts --stills [--at S,S,...] [--scale N]
 
    A headless browser opens the same page as the preview and is told which second to show,
@@ -41,12 +41,14 @@ const { values: asked } = parseArgs({
     scale: { type: "string", default: "1" },
     workers: { type: "string" },
     out: { type: "string" },
+    score: { type: "boolean", default: false },
     stills: { type: "boolean", default: false },
     at: { type: "string" },
   },
 });
 
 const total = lengthOf(film);
+const score = asked.score ? join(out, "score.wav") : undefined;
 const shots = place(film);
 const only =
   asked.shot === undefined ? undefined : shots.find((each) => each.shot.id === asked.shot);
@@ -173,7 +175,7 @@ function mix(
   const steps: string[] = [];
   const shape = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
   for (const clip of found) {
-    const file = join(audio, clip.file);
+    const file = resolve(audio, clip.file);
     const input = steps.length + 1; // input 0 is the picture
     const label = `a${input}`;
     if (clip.kind === "music") {
@@ -229,7 +231,7 @@ async function movie(browser: Browser, url: string): Promise<void> {
     Number(asked.workers) || Math.max(2, Math.min(6, availableParallelism() - 2)),
     Math.ceil(frames / film.fps),
   );
-  const parts = join(out, "parts");
+  const parts = join(out, asked.score ? "parts-scored" : "parts");
   rmSync(parts, { recursive: true, force: true });
   mkdirSync(parts, { recursive: true });
   let done = 0;
@@ -255,12 +257,22 @@ async function movie(browser: Browser, url: string): Promise<void> {
   const { clips: found, unknown } = clips(film, soundFiles());
   for (const file of unknown)
     console.warn(`Left out video/audio/${file}: its name matches no shot, line or cue`);
-  const sound = mix(found, to - from);
+  const soundtrack: Clip[] =
+    score === undefined
+      ? found
+      : [
+          ...found.filter((clip) => clip.kind !== "music"),
+          { file: score, kind: "music", start: 0, gain: film.mix.music },
+        ];
+  const sound = mix(soundtrack, to - from);
   const name =
     only === undefined && from === 0 && to === total
       ? "safevote"
       : `safevote-${only?.shot.id ?? `${from}-${to}`}`;
-  const target = resolve(asked.out ?? join(out, `${name}${scale === 2 ? "-2160p" : ""}.mp4`));
+  const target = resolve(
+    asked.out ??
+      join(out, `${name}${asked.score ? "-scored" : ""}${scale === 2 ? "-2160p" : ""}.mp4`),
+  );
   await ffmpeg([
     "-f", "concat", "-safe", "0", "-i", list,
     ...(sound === undefined ? [] : [...sound.inputs, "-filter_complex", sound.filter, "-map", "0:v", "-map", "[sound]", "-c:a", "aac", "-b:a", "192k"]),
@@ -271,12 +283,13 @@ async function movie(browser: Browser, url: string): Promise<void> {
     `Wrote ${target}\n${(to - from).toFixed(1)} s at ${film.width * scale} by ${film.height * scale}, ` +
       (sound === undefined
         ? "silent: no sound files in video/audio/"
-        : `with ${found.length} sound files`),
+        : `with ${soundtrack.length} sound files`),
   );
 }
 
 check();
 needFfmpeg();
+if (score !== undefined && !asked.stills) lasts(score);
 const program = browserPath();
 writeScript();
 const served = await serve(false);
