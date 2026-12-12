@@ -29,10 +29,10 @@ The Node direct run used Node 24.24.0 on macOS arm64 with the retained packets o
 
 | Gate | Expected completion | Observation at this snapshot |
 | --- | --- | --- |
-| `./scripts/check-clients.sh` | Each of the five drivers prints `Passed CLIENT` after comparing every applicable case. This also exercises opening and recording, log extension, observer checks, pending submissions, agreements and review policy. | The [18-packet run](#full-svt1-replay) passed on all five hosts. Record the result of the broader run separately. |
+| `./scripts/check-clients.sh` | Each of the five drivers prints `Passed CLIENT` after comparing every applicable case. This also exercises opening and recording, log extension, observer checks, pending submissions, agreements and review policy. | All five drivers passed the full suite on macOS 27.2.1 arm64 using the script at `57eff9ce`. Each ran in a separate process with its host name as the only argument. The [18-packet comparison](#full-svt1-replay) also passed in one shared run. |
 | `./scripts/check-draft-clients.sh` | Each of the four native private session drivers completes its independently signed synthetic draft. Browser and terminal drafting use the Wasm path. | Python, Rust, Swift and Kotlin passed on macOS arm64. |
 
-Both scripts require an already built executable and native library. The public script accepts host names for an individual rerun. For just the fixed platform pair use `./scripts/check-clients.sh --witnessed-platform`. The accepted reply is computed from fixed report fields and each wrong-tracker reply is checked byte-for-byte. [Public replay](../../scripts/check-clients.sh) · [Private draft replay](../../scripts/check-draft-clients.sh)
+Both scripts require an already built executable and native library. For an individual run, append `python`, `swift`, `rust`, `typescript` or `kotlin` to the public script command. For just the fixed platform pair use `./scripts/check-clients.sh --witnessed-platform`. The accepted reply is computed from fixed report fields and each wrong-tracker reply is checked byte-for-byte. [Public replay](../../scripts/check-clients.sh) · [Private draft replay](../../scripts/check-draft-clients.sh)
 
 ## Full SVT1 replay
 
