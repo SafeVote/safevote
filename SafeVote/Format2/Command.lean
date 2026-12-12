@@ -37,6 +37,7 @@ import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
+import SafeVote.Format2.WebAuthnGrant
 
 namespace SafeVote.Format2.Command
 
@@ -57,6 +58,7 @@ private inductive Evidence where
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
   | review (policy : ByteArray)
+  | platformGrant
   | receiptLookup
   | admissionReceipt
   | observerContinuity
@@ -72,6 +74,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .platformGrant => WebAuthnGrant.maxBytes
     | .affidavit => Affidavit.maxBytes
     | .file k op _ => FileExport.limit k op
     | .setup _ => SetupCommand.maxBytes
@@ -103,6 +106,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .agreement | .agreementReport => 4 + 2 * TallyWire.maxBytes
   let evidence ← readRequest input limit
   let result := match kind with
+    | .platformGrant => WebAuthnGrant.check mode definitionPin electionCode evidence
     | .file k op generated => FileExport.run k op generated mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
@@ -159,6 +163,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
         let [mode,pin,code,generated] := rest | IO.println "refuse invalid-arguments"; return 1
         return ← verify input [mode,pin,code] (.file kind action generated)
       return ← verify input rest (.file kind action "")
+    if op == "prepare-platform-replacement" then return ← verify input rest .platformGrant
     if op == "decode-log-entry" then
       unless rest.isEmpty do
         IO.println "refuse invalid-arguments"

@@ -6,24 +6,8 @@ replacement. Verifying the policy and bound key does not issue a credential. -/
 namespace SafeVote.Format2.WebAuthnEnrollment
 open Cbor Profile
 
-def policyBytes (rp : String) : Bytes :=
-  Cbor.encode (.array [.text "sv2/ballot-rp", .uint 1, .text "webauthn-es256",
-    .text rp, .text ("https://" ++ rp)])
-
-private def family := "urn:safevote:ballot-rp"
-
-private def marker (pin : Digest) : String × String :=
-  ("other", family ++ ":v1:sha256:" ++ Hash.Sha256.Hex.encode pin.val)
-
-/-- Inspect only the top-level election external IDs. Reserve the entire family,
-including unrecognized versions and noncanonical case, so aliases cannot coexist. -/
-def references (definition : Value) : List (String × String) := Id.run do
-  let .array [_,_,_,_,_,_,_,_,_,_,_,_,.array ids] := definition | return []
-  return ids.filterMap fun v =>
-    match v with
-    | .array [.text kind, .text s] =>
-      if s.trimAscii.toString.toLower.startsWith family then some (kind,s) else none
-    | _ => none
+abbrev policyBytes := WebAuthnPolicy.policyBytes
+abbrev references := WebAuthnPolicy.references
 
 variable {pin code : Digest} {x : AdmissionWire.Input}
 
@@ -33,23 +17,17 @@ structure Policy (v : AdmissionReport.Checked .test pin code x false)
   valid : WebAuthnPreview.validRp rp = true
   canonical : raw = policyBytes rp
   pinned : sha raw = approved.val
-  locked : references v.timeline.start.checked.value = [marker approved]
+  locked : references v.timeline.start.checked.value = [WebAuthnPolicy.marker approved]
   retained : v.timeline.view.successors.all (fun e =>
-    references e.checked.value == [marker approved]) = true
+    references e.checked.value == [WebAuthnPolicy.marker approved]) = true
 
 def policy (v : AdmissionReport.Checked .test pin code x false) (approved : Digest) (raw : Bytes) :
     Check (Policy v approved raw) := do
-  require (raw.size ≤ 1024) "limits.exceeded"
-  if pinned : sha raw = approved.val then
-    let .ok (.array [_,_,_,.text rp,_]) := Cbor.decode ⟨2,1024⟩ raw | throw "enrollment.policy"
-    if valid : WebAuthnPreview.validRp rp = true then
-      if canonical : raw = policyBytes rp then
-        if locked : references v.timeline.start.checked.value = [marker approved] then
-          if retained : v.timeline.view.successors.all (fun e =>
-              references e.checked.value == [marker approved]) = true then
-            return ⟨rp,valid,canonical,pinned,locked,retained⟩
-    throw "enrollment.policy"
-  else throw "enrollment.policy"
+  let p ← WebAuthnPolicy.atDefinition v.timeline.start.checked.value approved raw
+  if retained : v.timeline.view.successors.all (fun e =>
+      references e.checked.value == [WebAuthnPolicy.marker approved]) = true then
+    return ⟨p.rp,p.valid,p.canonical,p.pinned,p.referenced,retained⟩
+  throw "enrollment.policy"
 
 /-- Off-log key possession has its own challenge domain, including the independently
 issued nonce, pinned election, observed checkpoint and both credential IDs. -/

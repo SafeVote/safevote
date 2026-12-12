@@ -203,6 +203,10 @@ SafeVote.Format2.TestGuardian
 SafeVote.Format2.TestSetup
 SafeVote.Format2.TimelineAppend
 SafeVote.Format2.VerifiedWindow
+SafeVote.Format2.WebAuthnEnrollment
+SafeVote.Format2.WebAuthnGrant
+SafeVote.Format2.WebAuthnPolicy
+SafeVote.Format2.WebAuthnPreview
 SafeVote.Format2.WitnessedMix
 SafeVote.Format2.WitnessedReports
 SafeVote.Format2.WriteInChunks

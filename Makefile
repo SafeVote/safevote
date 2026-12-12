@@ -191,6 +191,9 @@ research-test:
 # need the build: the Lean executable and the TypeScript get the same input and must reply alike.
 .PHONY: engine-test
 engine-test: build node_modules/.safevote-stamp
+	node tests/test_platform_grant.ts
+	node tests/test_platform_claim.ts
+	node tests/test_platform_replacement.ts
 	node tests/test_shuffle.ts
 	node tests/test_shuffle_vectors.ts
 	node tests/test_shuffle_seeded.ts
@@ -965,6 +968,7 @@ run-election-with-voter: poll-assets
 holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-install
 	node tests/test_platform_device.ts
 	"$(LAKE)" exe test-webauthn-enrollment
+	node tests/generate-webauthn-ballot.ts --enrollment | node tests/test_platform_grant.ts --fresh
 
 holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 	node tests/test_holder_session.ts

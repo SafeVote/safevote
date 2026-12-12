@@ -105,6 +105,11 @@ function fields(line: string): Fields {
   return result;
 }
 
+/** The private enrollment proof stays on stdin. Only election pins go on argv. */
+export function preparePlatformReplacement(pins: Pins, input: Buffer): Promise<Fields> {
+  return run(pins, "prepare-platform-replacement", input);
+}
+
 /** Lean checks the private assignment against the witnessed history and this device's key. */
 export async function checkDeviceAssignment(
   pins: Pins,

@@ -1,4 +1,5 @@
 import SafeVote.Format2.Credential
+import SafeVote.Format2.WebAuthnPolicy
 import SafeVote.Log.Text
 
 /-! Isolated ballot assertion verifier. The caller supplies the authenticated current
@@ -20,15 +21,7 @@ abbrev Assertion := { b : Bytes // b.size = 37 } × { b : Bytes // b.size ≤ 40
 def assertionCodec : Codec Assertion :=
   .record (.field (.bytes 37) (.field (.bytesUpTo 4096) (.field (.bytesUpTo 72) .nil)))
 
-private def labelOK (s : String) : Bool :=
-  let alnum := fun (c : Char) => c.isLower || c.isDigit
-  0 < s.utf8ByteSize && s.utf8ByteSize ≤ 63 && alnum s.front && alnum s.back &&
-    s.all (fun c => alnum c || c == '-')
-
-def validRp (s : String) : Bool :=
-  if s.utf8ByteSize > 253 then false else
-    let labels := s.splitOn "."
-    labels.length ≥ 2 && labels.all labelOK && labels.getLast!.all Char.isLower
+abbrev validRp := WebAuthnPolicy.validRp
 
 private def challengeText (tracker : Digest) : Bytes :=
   let padded := Log.base64 tracker.val
