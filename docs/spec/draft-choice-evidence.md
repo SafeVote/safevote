@@ -2,6 +2,23 @@
 
 The signed definition tells a voter which rules apply. The running profile supports the integer suite, binary marks and encrypted sums. Its [registry](rule-registry-coverage.md) and [signed elections](../measurements/rule-blank-column/README.md) exercise that path. This page covers alternatives in the [draft registry](04-definition-policy.md#412-declared-choices). Its [registration requirements](04-definition-policy.md#414-what-may-be-registered) call for evidence that a checker can accept an honest record and detect a departure.
 
+## RULE-02 finish checklist
+
+The [scope at ced441bc](https://github.com/SafeVote/safevote/blob/ced441bc43757db9cd63d4103c92a8658ce0d6951f29fa756898633788dc6788/docs/spec/draft-choice-evidence.md) fixes the examples for this item. Keep the [78 definition cases](../../tests/test_rule_registry.ts), [open ballot example](file-exports.md#svu1-transport), [hosted challenge](../../tests/format2-browser-voter.ts) and [timed inclusion check](device-inclusion.md) passing. The table lists the remaining evidence. For each case, record the expected result and exact refusal before testing. Link the passing example and refusal in the same row. One signed election can cover several rows.
+
+| Remaining case | Evidence that closes it |
+| --- | --- |
+| Independent draft challenge | A separate checker reproduces the displayed selection from a disclosed draft and detects an altered commitment. Show that the challenged draft is discarded and only a freshly sealed ballot can proceed to signing. |
+| P-384 | Verify signed admission and the final tally under the agreed suite. Reject a substituted suite. |
+| Standalone WebAuthn | Enroll the credential, admit the signed ballot and verify the count. Refuse a signature for a different challenge. |
+| Three write-in modes | For each of `registered`, `counter` and `open`, verify the signed count and required publication. Refuse an inconsistent count or opening for each mode. |
+| Eight voting variations | For each of `rcv`, `borda`, `range`, `cumulative`, `majority`, `super-majority`, `proportional` and `other`, pin a counting rule and demonstrate an accepted result and a refused alteration. Where a rule is unspecified, record the missing decision under [RULE-01](../open-work.md#rule-01) and pause that case. |
+| Channel precedence | Check the priority order against the private channel inventory. Verify the signed decision’s effect on the public count and reject a tally inconsistent with that decision. |
+| Cure deadline | Verify a signed declaration and its displayed deadline. Refuse a changed deadline under the original definition pin. The office supplies evidence of when a cure arrived. |
+| Preset | Verify a signed election with the pinned preset and obtain `definition.preset` for a change to a fixed field. [RULE-08](../open-work.md#rule-08) covers jurisdictional endorsements. |
+
+A pending decision leaves its case open. Move to a different case until the decision is recorded. The reserved identifiers below remain outside this checklist. New registry choices get a separate work ID.
+
 ## Open ballots, mix groups and shuffle proofs
 
 **What a voter would see.** After voting ends, the guardians shuffle the ballots and publish the marks on each one. Choices in contests assigned to the same group can appear together. A distinctive combination of marks could identify a ballot to someone who knows those choices.
