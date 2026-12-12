@@ -5,6 +5,7 @@ lib="$PWD/build"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 suite=all
+if [ "${1:-}" = --wire-tallies ]; then suite=wire-tallies; shift; fi
 if [ "${1:-}" = --codec ]; then suite=codec; shift; fi
 if [ "${1:-}" = --opening ]; then suite=opening; shift; fi
 if [ "${1:-}" = --amended-receipt ]; then suite=amended-receipt; shift; fi
@@ -47,6 +48,42 @@ os.environ.pop("SAFEVOTE_TEST_TIMES", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_AGREEMENT", None)
 
 os.environ.pop("SAFEVOTE_TEST_LOG_ENTRY", None)
+# Use the same pinned full SVT1 packets in all five adapters. The manifest
+# fixes the expected result independently of the reply from this host.
+if suite in ("all", "wire-tallies"):
+    from hashlib import sha256
+    for family, count in (("tallies", 13), ("districts", 5)):
+        manifest = json.loads(Path(f"tests/fixtures/wire-{family}.json").read_bytes())
+        cases = manifest["cases"]
+        if len({entry["selector"] for entry in cases}) != count or len(cases) != count:
+            raise SystemExit(f"{family}: incomplete or repeated selectors")
+        for index, entry in enumerate(cases):
+            selector = entry["selector"]
+            directory = observer.parent / f"{family}-{index}"
+            evidence = directory / "evidence.bin"
+            if not directory.exists():
+                directory.mkdir()
+                data = subprocess.check_output(["node", f"tests/test_wire_{family}.ts", "--emit", selector])
+                evidence.write_bytes(data)
+                for key, name in (("definitionPin", "definition"), ("electionCode", "election")):
+                    (directory / f"{name}.bin").write_bytes(bytes.fromhex(manifest[key]))
+            digest = sha256(evidence.read_bytes()).hexdigest()
+            if digest != entry["sha256"]:
+                raise SystemExit(f"{family} {selector}: changed SVT1")
+            reply = subprocess.check_output(command, stdin=subprocess.DEVNULL,
+                                            env={**os.environ, "SAFEVOTE_TEST_TALLY": str(directory)})
+            if "refusal" in entry:
+                verdict = "refuse " + entry["refusal"]
+                matched = reply == verdict.encode("ascii")
+            else:
+                verdict = "accepted"
+                matched = json.dumps(json.loads(reply), sort_keys=True) == json.dumps(entry["report"], sort_keys=True)
+            if not matched:
+                raise SystemExit(f"{client} {family} {selector}: expected {verdict}, got {reply!r}")
+            print(f"{client} {family} {selector} {digest} {verdict}", flush=True)
+    if suite == "wire-tallies":
+        sys.exit(0)
+
 if suite in ("all", "witnessed-platform"):
     lines = Path("tests/fixtures/webauthn-witnessed.txt").read_bytes().splitlines()
     if len(lines) != 14:

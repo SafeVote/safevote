@@ -24,7 +24,14 @@ for (const [name, saved, record, expected] of [
   ["wrong-code", { ...latest, code: tally.pin }, tally.valid, "lock.code"],
   ["bad-revision", { ...latest, revision: 0 }, tally.valid, "invalid-wire"],
 ] as const) {
-  const { input } = receiptRequest(record, saved);
+  // The UI rejects revision zero before the verifier runs. Corrupt the
+  // four-byte revision only after encoding a valid selector so each binding
+  // still has to handle the same malformed wire input.
+  const { input } = receiptRequest(record, name === "bad-revision" ? latest : saved);
+  if (name === "bad-revision") {
+    assert.throws(() => receiptRequest(record, saved), { message: "invalid-receipt-selector" });
+    new DataView(input.buffer, input.byteOffset, input.byteLength).setUint32(32, saved.revision);
+  }
   const folder = join(directory, name);
   mkdirSync(folder);
   const evidence = join(folder, "evidence.bin");
