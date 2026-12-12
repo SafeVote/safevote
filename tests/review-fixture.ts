@@ -28,6 +28,50 @@ interface Sample {
   election: string;
   valid: Buffer;
 }
+interface SourceDelivery {
+  key: {
+    pk: Uint8Array;
+    sign(message: Uint8Array, context: Uint8Array): { sig: Uint8Array };
+  };
+  challenge: Uint8Array;
+  pin: string;
+  election: string;
+  amended: boolean;
+  issued: number;
+  packet: Uint8Array;
+}
+
+/** Sign one test-mode SVS1 delivery for the observer's supplied challenge and pins. */
+export function sourceDelivery({
+  key,
+  challenge,
+  pin,
+  election,
+  amended,
+  issued,
+  packet,
+}: SourceDelivery): {
+  request: Buffer;
+  reply: Buffer;
+} {
+  const when = word(issued);
+  const message = Buffer.concat([
+    Buffer.from("sv2/source/v1\0"),
+    Buffer.of(0, Number(amended)),
+    Buffer.from(pin, "hex"),
+    Buffer.from(election, "hex"),
+    digest(key.pk),
+    challenge,
+    when,
+    word(packet.length, 4),
+    digest(packet),
+  ]);
+  const { sig } = key.sign(message, Buffer.from("sv2/mldsa65-p384/source"));
+  return {
+    request: Buffer.concat([key.pk, challenge]),
+    reply: Buffer.concat([Buffer.from("SVS1"), when, sig, packet]),
+  };
+}
 export function signedReview(
   f: Sample,
   amended: boolean,
@@ -40,27 +84,16 @@ export function signedReview(
   left: Buffer;
   right: Buffer;
 } {
-  const receiving = (packet: Buffer) => {
-    const key = fixtureKey(),
-      challenge = randomBytes(32);
-    const when = word(issued);
-    const msg = Buffer.concat([
-      Buffer.from("sv2/source/v1\0"),
-      Buffer.of(0, Number(amended)),
-      Buffer.from(f.pin, "hex"),
-      Buffer.from(f.election, "hex"),
-      digest(key.pk),
-      challenge,
-      when,
-      word(packet.length, 4),
-      digest(packet),
-    ]);
-    const { sig } = key.sign(msg, Buffer.from("sv2/mldsa65-p384/source"));
-    return {
-      request: Buffer.concat([key.pk, challenge]),
-      reply: Buffer.concat([Buffer.from("SVS1"), when, sig, packet]),
-    };
-  };
+  const receiving = (packet: Buffer) =>
+    sourceDelivery({
+      key: fixtureKey(),
+      challenge: randomBytes(32),
+      pin: f.pin,
+      election: f.election,
+      amended,
+      issued,
+      packet,
+    });
   const a = receiving(f.valid),
     b = receiving(second);
   return {

@@ -102,6 +102,8 @@ Work in this order when goals compete.
 
 **Rules before voting.** The [ballot presentation](docs/spec/private-choices.md#ballot-presentation) now contains the complete ordered rules from the current signed definition. The hosted voter, offline practice and terminal display those rules in English and Spanish, check the election pins and block preparation for an unfamiliar rule. [RULE-03](docs/open-work.md#rule-03) records the acceptance evidence.
 
+**Record acquisition.** The [two-source rehearsal](docs/spec/review-policy.md#rehearse-a-lost-delivery) recovers from four process interruptions, checks rotation of each delivery key and separates missing replies from invalid signatures. [AMEND-05](docs/open-work.md#amend-05) still needs independent operator, witness and clock evidence.
+
 **Amendment boundaries.** Fourteen [signed replay cases](tests/test_amended_close.ts) cover the settled lock, voting close and canvass close rules. An election-ID change between closes yields `amend.field`; after canvass it yields `close.order`. [AMEND-04](docs/open-work.md#amend-04) still depends on the remaining jurisdiction-specific timing decisions.
 
 **Archive after a closing extension.** The [copy and recovery commands](docs/organizer.md#check-signed-retention-deadlines) use the signed successor dates to decide when the office may serve its final result. The custodian can still verify the archived result with the original election pins and separately kept summary. [Acceptance test](docs/open-work.md#core-14)

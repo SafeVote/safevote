@@ -88,3 +88,24 @@ Neither outcome establishes that clocks are honest, that operators are
 independent or that no newer history exists. See the [proof boundaries](../assurance.md#signed-times-on-matching-records)
 and [synthetic delivery tests](../../tests/test_review.ts). Run
 `make verify-agreement-report` for the offline comparison cases.
+
+## Rehearse a lost delivery
+
+Run `make verify-agreement-report`. The [acquisition test](../../tests/test_review_acquisition.ts) uses the two public SVT1 records from [the witness fixture](../../tests/witness-quorums-fixture.ts) at `4d6f5845`. Each [source process](../../tests/review-source.ts) owns a separate temporary SQLite database. The reviewer saves both public keys before requesting either record. Each request carries two new challenges, one for each source.
+
+A source consumes its challenge when the transaction recording it commits. That transaction also selects the active key. The process signs only after commit. The test interrupts each source on both sides of this boundary. Each interruption leaves the reviewer with an incomplete pair and no delivery from the interrupted process.
+
+| Interruption | Test probe after restart | Reviewer action |
+| --- | --- | --- |
+| Immediately before commit | The first probe can consume the challenge. A second is refused. | Discard both challenges and the other source’s delivery. Request a fresh pair. |
+| Immediately after commit | The first probe returns `challenge-consumed`. | Discard the same material. Request a fresh pair. |
+
+The probes inspect journal recovery in isolation. The reviewer never uses their replies. In all four trials the fresh pair passed Lean verification. Substituting the earlier peer reply returned `source.signature`. A missing database left the review incomplete. A returned packet with a damaged signature reached the verifier and failed with `source.signature`.
+
+### Rotation and time
+
+The [rotation cases](../../tests/review-rotation.ts) replace each delivery key in turn. The spent challenges stay spent. Both old-with-new and new-with-old key substitutions fail. A new request with the replacement pin succeeds. A reviewer can still replay archived evidence with its original keys and review time.
+
+The test fixes the review time at 1800000022, the maximum age at 10 seconds and future skew at one second. Moving the files’ modification times by a day has no effect. An early or late signed delivery fails the source time check. A current delivery with too few timely final witnesses fails the quorum check. In each case Lean identifies the affected side and reports `satisfied=false`.
+
+For [AMEND-05](../open-work.md#amend-05), independent operators still need to demonstrate their identities, key custody, distribution and rotation, and supply calibration records for the sources and witness quorum. This rehearsal runs on one machine with synthetic source keys, a fixed clock and the election’s original witness roster.

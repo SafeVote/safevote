@@ -127,6 +127,7 @@ test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli devic
 	node tests/test_agreement_report.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
+	node tests/test_review_acquisition.ts
 	python3 tests/test_reconcile.py
 	python3 tests/test_private_selection.py
 	"$(LAKE)" env lean --run tests/PrivateSelection.lean
@@ -919,6 +920,7 @@ verify-agreement-report: poll-cli
 	node tests/test_agreement_report.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_review.ts
+	node tests/test_review_acquisition.ts
 
 .PHONY: verify-amended-agreement
 verify-amended-agreement: poll-cli
