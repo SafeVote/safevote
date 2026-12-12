@@ -16,6 +16,7 @@ import {
 } from "../../ui/format2-voter/pending.ts";
 import type { ReceiptLookup } from "../../clients/typescript/receipt-lookup-response.ts";
 import { receiptEvidence } from "../../ui/receipt/request.ts";
+import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { withDraftSeed } from "./draft-seed.ts";
 import { approvalCheck, continuityCheck, observerCheck } from "./observer-check.ts";
 import type { ContinuityCheck } from "../../clients/typescript/observer-continuity.ts";
@@ -55,6 +56,36 @@ interface Reports {
   verifyTally: TallyReport;
 }
 export type ObserverRecency = "recent" | "outside-window";
+/** The voter sees the commitment before choosing whether to sign or discard it. */
+export interface DraftDecision {
+  signal: AbortSignal;
+  decide(tracker: Uint8Array): Promise<"sign" | "challenge">;
+}
+
+/** A terminal result on the non-signing path. No packet can accompany this result. */
+export class DraftChecked extends Error {
+  readonly matched: boolean;
+
+  constructor(matched: boolean) {
+    super(matched ? "draft-checked" : "draft-mismatch");
+    this.matched = matched;
+  }
+}
+
+async function choose(decision: DraftDecision, tracker: Uint8Array, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const stopped = Promise.withResolvers<never>();
+  const abort = () => stopped.reject(new DOMException("Cancelled", "AbortError"));
+  const timer = setTimeout(() => stopped.reject(Error("decision-timeout")), 120000);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    return await Promise.race([decision.decide(tracker.slice()), stopped.promise]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 export interface BallotClient {
   observerContinuity: ContinuityCheck;
   verifyObserverApproval(
@@ -71,6 +102,7 @@ export interface BallotClient {
     choice: "yes" | "no" | null,
     sign: (message: Uint8Array) => Promise<Uint8Array>,
     presentation?: Uint8Array,
+    decision?: DraftDecision,
   ): Promise<{ submission: Uint8Array; tracker: Uint8Array }>;
   checkReissue(
     input: BallotInput & { nextEvidence: Uint8Array; replacement: Uint8Array },
@@ -95,10 +127,9 @@ const mib = 1024 * 1024;
 export function prepareCity(
   draft: Uint8Array,
   draftThread: DraftSource,
-  signal?: AbortSignal,
+  lifetime?: AbortSignal,
 ): BallotClient["prepare"] {
-  const options = signal && { signal };
-  return async (input, choice, sign, presentation) => {
+  return async (input, choice, sign, presentation, decision) => {
     if (choice !== null && choice !== "yes" && choice !== "no") throw RangeError("invalid-choice");
     // Bind every step to one snapshot, even if the caller edits its inputs.
     // A signer borrows its statement until it settles and owns its signature.
@@ -113,7 +144,16 @@ export function prepareCity(
     function clear() {
       owned.forEach(discard);
     }
+    const foreground = new AbortController();
+    const signal = decision
+      ? AbortSignal.any([decision.signal, foreground.signal, ...(lifetime ? [lifetime] : [])])
+      : lifetime;
+    const options = signal && { signal };
     signal?.throwIfAborted();
+    const off =
+      decision && typeof document !== "undefined"
+        ? onBackground(() => foreground.abort())
+        : undefined;
     signal?.addEventListener("abort", clear, { once: true });
     try {
       const saved = {
@@ -132,8 +172,8 @@ export function prepareCity(
       } else {
         view = keep(snapshot(presentation, 16 * mib));
       }
-      const review = await withDraftSeed(signal, (seed) => {
-        const preparing = beginSelection(
+      function seal(seed: Uint8Array) {
+        return beginSelection(
           draft,
           draftThread,
           {
@@ -144,11 +184,20 @@ export function prepareCity(
           },
           options,
         );
-        // beginSelection snapshots synchronously. Finish needs only the pins
-        // and history, never the original seed, credential or presentation.
+      }
+      // Only the interactive path may need a second encryption. This private
+      // copy has the same lifetime as the choice, never the signing handoff.
+      let held: Uint8Array | undefined;
+      function release() {
+        if (held) discard(held);
         discard(saved.handle);
         discard(saved.credential);
         discard(view);
+      }
+      const review = await withDraftSeed(signal, (seed) => {
+        if (decision) held = keep(seed.slice());
+        const preparing = seal(seed);
+        if (!decision) release();
         return preparing;
       });
       if (!review.ok) throw Error(review.error);
@@ -157,6 +206,27 @@ export function prepareCity(
       try {
         try {
           signal?.throwIfAborted();
+          if (decision) {
+            if (!held || !signal) throw Error("missing-review");
+            const action = await choose(decision, review.tracker, signal);
+            signal.throwIfAborted();
+            if (action === "challenge") {
+              // Retire the signable token before replaying in a fresh worker.
+              await review.cancel();
+              signal.throwIfAborted();
+              const replay = seal(held);
+              release();
+              const second = await replay;
+              if (!second.ok) throw Error(second.error);
+              second.signingInput.fill(0);
+              second.tracker.fill(0);
+              const matched = await second.challenge(review.signingInput, review.tracker);
+              signal.throwIfAborted();
+              throw new DraftChecked(matched);
+            }
+            if (action !== "sign") throw Error("invalid-draft-decision");
+            release();
+          }
           signature = await sign(review.signingInput);
         } finally {
           if (review.signingInput.byteLength) review.signingInput.fill(0);
@@ -181,6 +251,7 @@ export function prepareCity(
       owned.delete(review.tracker);
       return { submission: completed.submission, tracker: review.tracker };
     } finally {
+      off?.();
       signal?.removeEventListener("abort", clear);
       clear();
     }

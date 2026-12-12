@@ -19,6 +19,8 @@ Suppose you choose **Yes**. Before you send it, you can read the question again 
 
 When you seal the ballot, your browser encrypts your answer. It also creates a proof that you followed the rules. For the library vote, the proof lets anyone check that you picked at most one answer while the choice itself stays encrypted.
 
+Want to check that the draft contains **Yes**? Choose **Check this draft**. Your browser repeats the encryption locally. If it matches, you’ll see **Yes** and the tracker of the draft you checked. That draft is discarded. [Seal a fresh ballot](../ui/format2-voter/README.md#check-a-draft) when you’re ready to vote.
+
 You sign the sealed ballot with your voting key. In the [full test poll](../ui/format2-voter/README.md#sign-with-the-local-poll-terminal), you compare the signing request’s fingerprint (SHA-256) on the voter page and the signing terminal. Approve only if they match. The signature lets anyone check that the ballot came from an enrolled key and arrived unchanged.
 
 <a id="3-save-evidence-that-the-poll-recorded-your-ballot"></a>

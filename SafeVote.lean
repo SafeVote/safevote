@@ -148,6 +148,7 @@ import SafeVote.Format2.AuthenticatedDraft
 import SafeVote.Format2.CompleteDraft
 import SafeVote.Format2.FinishComplete
 import SafeVote.Format2.DraftSession
+import SafeVote.Format2.DraftChallenge
 import SafeVote.Format2.ReviewRenewal
 import SafeVote.Format2.DraftChoices
 import SafeVote.Format2.PrivateDraft

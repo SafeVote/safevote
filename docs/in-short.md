@@ -24,7 +24,7 @@ The software can be checked too. The code that seals a ballot and the code that 
 
 **Who can read my ballot?** In a real election the key that opens ballots is split among independent guardians. Opening anything takes several of them together, and their task is to open only the totals. Your own phone sees your choices, so it has to be trustworthy. The demo uses public test keys, so anyone can read its sample ballots.
 
-**How do I know my phone sealed the answer I picked?** Today the voter page shows your answer for review before it seals the ballot. The design adds a check to run before casting: the phone opens a sealed draft, you compare it with your choice, and the draft is thrown away. An election can also declare a check on the ballot you cast, which shows you your choice and leaves you nothing you could show to anyone else. Both checks are in the draft specification and not built. [How a voter checks the sealed ballot](spec/11-cast-as-intended.md)
+**How do I check what my phone sealed?** On the voter website, choose **Check this draft** after sealing. Your browser repeats the encryption and shows the answer it verified. Look for the answer you picked. The checked draft is discarded. When you’re ready, seal a fresh ballot to sign. [Try the draft check](../ui/format2-voter/README.md#check-a-draft)
 
 **Can I prove to someone else how I voted?** No, and that is on purpose. If you could, someone could pay for your vote or demand it. Your receipt holds no choice.
 

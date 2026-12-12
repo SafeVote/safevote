@@ -85,6 +85,13 @@ def finish (token : DraftSession.Token) (definition election evidence signature 
   | .error e => return refusal e
   | .ok d => return submission d
 
+@[export safevote_lean_draft_challenge_v1]
+def challenge (token : DraftSession.Token) (statement tracker : Bytes) : BaseIO Bytes := do
+  match ← DraftSession.challenge token statement tracker with
+  | .error e => return refusal e
+  | .ok true => return "matched".toUTF8
+  | .ok false => return "draft-mismatch".toUTF8
+
 @[export safevote_lean_draft_cancel_v1]
 def cancel (token : DraftSession.Token) : BaseIO Bytes := do
   match ← DraftSession.cancel token with

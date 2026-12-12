@@ -32,7 +32,7 @@ export const en = {
   "acceptance-reviewed": "A ballot needs an explicit signed acceptance before it counts.",
   "cure-deadline": "There is no declared deadline for correcting a disputed ballot.",
   "cast-as-intended":
-    "The election declares a draft check. This voter tool shows the choices for review. It cannot open a challenged draft to check its encryption.",
+    "On the voter website, you can check a sealed draft before signing. Checking discards that draft. Seal a fresh ballot to vote.",
   check: "Second-device checks have a window of zero seconds and allow zero downloads.",
   "mismatch-threshold": "The office promises a review when {a} failed checks have been reported.",
   "write-in-modes": "Write-in votes are unavailable.",

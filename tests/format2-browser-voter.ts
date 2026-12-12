@@ -167,9 +167,42 @@ export async function voteWithReplacement(
       await field(original ? "yes" : "no").check();
       await field("review").click();
       await phase("review");
+      const reviewedAnswer = await field("draft-answer").innerText();
       await field("prepare").click();
+      await phase("sealed");
+      const draftTracker = field("draft-tracker");
+      const firstTracker = await draftTracker.innerText();
+      assert.match(firstTracker, /^[0-9a-f]{64}$/);
+      assert.equal(await field("request").count(), 0);
+      if (revision === 1) {
+        const beforeChallenge = networkRequests;
+        await page.context().setOffline(true);
+        try {
+          await field("challenge").click();
+          await phase("checked");
+          assert.equal(await draftTracker.innerText(), firstTracker);
+          assert.equal(await field("draft-answer").innerText(), reviewedAnswer);
+          for (const id of ["proceed", "request", "signature", "receipt"])
+            assert.equal(await field(id).count(), 0);
+          await field("review-again").click();
+          await phase("review");
+          assert.equal(
+            networkRequests,
+            beforeChallenge,
+            "opening the challenged ballot contacted the network",
+          );
+        } finally {
+          await page.context().setOffline(false);
+        }
+        await field("prepare").click();
+        await phase("sealed");
+        assert.notEqual(await draftTracker.innerText(), firstTracker);
+      }
+      const sealedTracker = await draftTracker.innerText();
+      await field("proceed").click();
       await phase("sign");
       const request = await download("request", "safevote-test-request.bin");
+      assert.equal(digest(request), sealedTracker);
       assert.equal(await field("request-digest").textContent(), digest(request));
       await upload("signature", Buffer.from(await sign(request)));
       await phase("retry");
@@ -221,6 +254,7 @@ export async function voteWithReplacement(
       assert.deepEqual(apiRequests.slice(start), [...signingHeads, "/api/cast", recoveryPath]);
       const tracker = await field("tracker").textContent();
       assert(tracker && /^[0-9a-f]{64}$/.test(tracker));
+      assert.equal(tracker, sealedTracker);
       assert.deepEqual(await voter.head(), committed);
       const { root, size } = committed;
       assert.equal(size, original ? 8 : 8 + revision);

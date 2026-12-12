@@ -32,6 +32,9 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   "phase.busy": "Procesando tu voto…",
   "phase.choose": "Marca tu respuesta",
   "phase.review": "Revisa tu respuesta",
+  "phase.sealed": "Tu voto está sellado",
+  "phase.checked": "Se verificó tu borrador",
+  "phase.draft-mismatch": "No se pudo verificar tu borrador",
   "phase.sign": "Firma y envía tu voto",
   "phase.retry": "No se ha confirmado el registro de tu voto",
   "phase.conflict": "Hay que revisar tu voto guardado",
@@ -56,7 +59,21 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   edit: "Cambiar respuesta",
   prepare: "Sellar el voto para firmarlo",
   before:
-    "Revisa la pregunta y tu respuesta. Al sellar el voto se prepara un archivo para el dispositivo de firma. Tu voto aún no se ha enviado.",
+    "Revisa la pregunta y tu respuesta. Después de sellar el voto, podrás comprobar el borrador o continuar para firmar.",
+  "draft.tracker": "Código de seguimiento de este borrador",
+  "draft.deadline":
+    "Elige una opción antes de que pasen dos minutos. Si el borrador caduca, vuelve a abrir tu asignación para empezar de nuevo.",
+  "draft.proceedHelp": "Mantén el voto sellado y obtén el archivo para tu dispositivo de firma.",
+  "draft.proceed": "Continuar para firmar",
+  "draft.checkHelp":
+    "Puedes abrir este borrador en tu dispositivo para comprobar qué respuesta contiene. Al abrirlo, se descarta. Para votar después, tendrás que sellar una papeleta nueva.",
+  "draft.check": "Comprobar este borrador",
+  "draft.checkedAnswer": "Respuesta verificada en este borrador",
+  "draft.checkedHelp":
+    "Tu dispositivo volvió a cifrar la respuesta y el resultado coincidió con el borrador. El borrador se ha descartado. Revisa tu respuesta para sellar una papeleta nueva y votar.",
+  "draft.reviewAgain": "Revisar para preparar otra papeleta",
+  "draft.mismatchHelp":
+    "Tu dispositivo no pudo reproducir el borrador sellado. El borrador se ha descartado. Guarda su código de seguimiento y contacta con quien organiza la elección antes de volver a intentarlo.",
   visible:
     "Mantén esta página visible mientras firmas. Si cambias de pestaña u ocultas la página, podrías perder el voto que estás preparando.",
   requestStep: "1. Firma en tu otro dispositivo",

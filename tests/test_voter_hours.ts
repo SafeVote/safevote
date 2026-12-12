@@ -82,6 +82,9 @@ try {
     await phase("review");
     current = amended;
     await control("prepare").click();
+    await phase("sealed");
+    assert.equal(await control("request").count(), 0);
+    await control("proceed").click();
     await control("amendments").waitFor();
     await phase("choose");
     const notices = control("amendments");
@@ -105,6 +108,7 @@ try {
     await control("no").check();
     await control("review").click();
     await control("prepare").click();
+    await control("proceed").click();
     await phase("sign");
     assert(await control("request").isVisible());
     assert.equal(downloads, 0);

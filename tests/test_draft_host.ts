@@ -236,6 +236,84 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
   assert.equal(host.stopped(), 1);
 }
 
+// Observe only copies of the seed supplied to this run. The challenge copy
+// must be gone before either the signing callback or the cancellation reply.
+for (const expired of [true, false]) {
+  const copies: Uint8Array[] = [];
+  const jobs: Job["kind"][] = [];
+  const choosing = Promise.withResolvers<void>();
+  const cancelling = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<"sign">();
+  const host = transport((job, deliver) => {
+    jobs.push(job.kind);
+    if (job.kind === "select") deliver({ kind: job.kind, reply: new Uint8Array(original.review) });
+    else if (job.kind === "finish")
+      deliver({ kind: job.kind, reply: new Uint8Array(original.submission) });
+    else if (job.kind === "cancel") cancelling.resolve();
+    else assert.fail(job.kind);
+  });
+  mock.method(crypto, "getRandomValues", (dest: Uint8Array) => {
+    dest.fill(expired ? 41 : 42);
+    const slice = dest.slice.bind(dest);
+    mock.method(dest, "slice", (start?: number, end?: number) => {
+      const copy = slice(start, end);
+      copies.push(copy);
+      return copy;
+    });
+    return dest;
+  });
+  try {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    let signatures = 0;
+    const pending = prepareCity(binary, host.source)(
+      input,
+      "yes",
+      async () => {
+        signatures++;
+        copies.forEach(cleared);
+        return input.signature;
+      },
+      input.presentation,
+      {
+        signal: new AbortController().signal,
+        decide(tracker) {
+          assert.deepEqual(tracker, input.review.slice(4, 36));
+          choosing.resolve();
+          return answer.promise;
+        },
+      },
+    );
+    await choosing.promise;
+    assert.equal(copies.length, 1);
+    assert(copies.every((copy) => copy.every((byte) => byte === (expired ? 41 : 42))));
+    mock.timers.tick(119_999);
+    await Promise.resolve();
+    assert.deepEqual(jobs, ["select"]);
+    if (expired) {
+      mock.timers.tick(1);
+      await cancelling.promise;
+      copies.forEach(cleared);
+      // Offer a late signature while cancellation is still awaiting its worker acknowledgment.
+      answer.resolve("sign");
+      host.reply({ kind: "cancel", reply: new TextEncoder().encode("cancelled") });
+      await assert.rejects(pending, { message: "decision-timeout" });
+      assert.equal(signatures, 0);
+      assert.deepEqual(jobs, ["select", "cancel"]);
+    } else {
+      answer.resolve("sign");
+      const finished = await pending;
+      assert.deepEqual(finished.submission, input.submission);
+      mock.timers.tick(1);
+      assert.equal(signatures, 1);
+      assert.deepEqual(jobs, ["select", "finish"]);
+    }
+    assert.equal(host.stopped(), 1);
+  } finally {
+    mock.timers.reset();
+    mock.reset();
+  }
+}
+
 // Fresh clients in the same host share the check. Even overlapping draws
 // and a cancelled review cannot pass the same seed on to another worker.
 {

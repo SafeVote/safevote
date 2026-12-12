@@ -6,12 +6,9 @@ declared and the format sets no default
 and `second-device`; others are reserved (§11.3).
 
 **Running test profile.** The [test definition](../../SafeVote/Format2/TestDefinition.lean)
-lists `draft-check`. The [voter workflow](../../ui/format2-voter/README.md)
-lets a voter review the plaintext selection and compare a signing-request
-digest. That comparison identifies a file. It cannot establish which marks
-the ciphertexts encrypt. Checking a saved [receipt](../../ui/receipt/README.md)
-establishes the tracker’s status in a supplied final record. Neither action
-performs the challenge and independent recomputation specified below.
+lists `draft-check`. The [hosted voter](../../ui/format2-voter/README.md#check-a-draft)
+offers this check after sealing and before releasing a signing request.
+The terminal voter and practice page still provide answer review only.
 
 ## 11.1 Draft check
 
@@ -24,9 +21,21 @@ finds. A challenged draft is discarded; casting uses a fresh encryption. The
 of the cast ballot and so cannot be used to prove a vote (VVSG 9.1.6-E item 2;
 CoE standard 23).
 
-The Lean verifier gains an operation that recomputes a ballot from seed and
-marks, with a theorem that a match means the logged ciphertexts encrypt exactly
-the displayed marks (`encryption_valid` and `lifted_number` are the base).
+The hosted browser displays the committed tracker before asking the voter
+to choose. Checking consumes the first review. A fresh worker receives the
+same authenticated presentation, history, seed and selections, and repeats
+Lean preparation. [Lean consumes the second review](../../SafeVote/Format2/DraftSession.lean)
+and compares its entire signing statement and tracker with the first pair.
+A match displays the checked choice. A mismatch stops the session and
+shows the original tracker. Neither path signs the draft or saves a retry.
+The [proofs and model](../assurance.md#checking-a-sealed-draft) distinguish
+the encryption claim from the lifecycle and trust assumptions.
+
+The voter has two minutes to choose. The host clears its private seed copy
+before asking for a signature or immediately after posting the replay.
+The signing route requires the request digest and completed ballot tracker
+to agree with the displayed tracker. Starting again draws new randomness.
+There is no interface for opening a cast ballot with its seed.
 
 ## 11.2 Second-device inclusion check
 

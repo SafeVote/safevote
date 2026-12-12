@@ -336,8 +336,8 @@ try {
       assert(
         item(shown.lines, 11).includes(
           locale === "en"
-            ? "cannot open a challenged draft"
-            : "No puede abrir un borrador impugnado",
+            ? "Checking discards that draft"
+            : "La comprobación descarta ese borrador",
         ),
       );
       if (tag(5, 1) === 2n) {

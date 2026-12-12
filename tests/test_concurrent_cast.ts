@@ -156,6 +156,7 @@ async function race(
         await checkPage(page, "Spanish ballot review");
       }
       await page.getByTestId("prepare").click();
+      await page.getByTestId("proceed").click();
       if (page === first) {
         const digest = page.getByTestId("request-digest");
         const before = await digest.textContent();

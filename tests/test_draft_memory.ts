@@ -44,6 +44,13 @@ function finish(): Extract<Job, { kind: "finish" }> {
   return { kind: "finish", fields: [copy(pin), copy(code), copy(evidence), copy(signature)] };
 }
 
+function challenge(): Extract<Job, { kind: "challenge" }> {
+  return {
+    kind: "challenge",
+    fields: [copy(sample.review.subarray(36)), copy(sample.review.subarray(4, 36))],
+  };
+}
+
 const zeroPage = Buffer.alloc(65536);
 function checkThread(value: unknown): asserts value is typeof DraftThread {
   assert(value && typeof value === "object");
@@ -209,6 +216,7 @@ async function budgetWorker(exhaust = false) {
   const other = last.fields.reduce((n, f) => n + f.length, 0);
   assert(sample.submission.equals(await w.run(last)));
   await w.spent();
+  await assert.rejects(w.run(challenge()), /wasm-order/);
   assert(sample.review.equals(review));
   w.report("signed begin/finish", Math.max(sum, other));
 }
@@ -220,7 +228,67 @@ async function budgetWorker(exhaust = false) {
   assert(!w.cleared());
   assert.equal(new TextDecoder().decode(await w.run({ kind: "cancel", fields: [] })), "cancelled");
   await w.spent();
+  await assert.rejects(w.run(challenge()), /wasm-order/);
 }
+// A challenge is terminal, including when it arrives before a review exists.
+{
+  const w = await worker();
+  await assert.rejects(w.run(challenge()), /wasm-order/);
+  await assert.rejects(w.run(begin()), /wasm-order/);
+}
+
+for (const changed of [undefined, 0, 1] as const) {
+  const w = await worker();
+  assert(sample.review.equals(await w.run(selection())));
+  const job = challenge();
+  if (changed !== undefined) job.fields[changed].fill(0xa5);
+  const answer = await w.run(job);
+  await w.spent();
+  assert.equal(
+    new TextDecoder().decode(answer),
+    changed === undefined ? "matched" : "draft-mismatch",
+  );
+  await assert.rejects(w.run(challenge()), /wasm-order/);
+  await assert.rejects(w.run(finish()), /wasm-order/);
+}
+
+function isWasmFunction(
+  value: WebAssembly.ExportValue | undefined,
+): value is (...args: number[]) => number {
+  return typeof value === "function";
+}
+
+// Check consumption in C before the worker disposes the instance on malformed
+// input. A direct cancel would succeed if the rejected challenge left its token.
+for (const [index, length] of [
+  [0, 0],
+  [0, mib + 1],
+  [1, 31],
+  [1, 33],
+] as const) {
+  let probed = false;
+  const w = await worker((_memory, api) => {
+    const challengeExport = api["draft_challenge"];
+    const cancelExport = api["draft_cancel"];
+    assert(isWasmFunction(challengeExport) && isWasmFunction(cancelExport));
+    return {
+      draft_challenge(...args: number[]) {
+        assert.equal(challengeExport(...args), 0);
+        assert.equal(cancelExport(), 0);
+        probed = true;
+        return 0;
+      },
+    };
+  });
+  assert(sample.review.equals(await w.run(begin())));
+  const job = challenge();
+  job.fields[index] = new Uint8Array(length).fill(0xa5);
+  await assert.rejects(w.run(job), /wasm-reply/);
+  assert(probed);
+  await w.spent();
+  await assert.rejects(w.run(challenge()), /wasm-order/);
+}
+
 {
   // The transport can retire a live review before the signer answers.
   // Inspect the actual reactor before any late job can trigger more cleanup.
@@ -276,7 +344,7 @@ for (const [fault, error] of [
 
 // A trap can leave the original buffer detached. Clear the current pages,
 // even if the trap or an invalid reply prevented a review reaching the host.
-for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel"]) {
+for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel", "challenge"]) {
   const w = await worker((memory) => ({
     draft_begin() {
       const pointer = memory.buffer.byteLength;
@@ -290,6 +358,11 @@ for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel"]
     draft_finish() {
       throw new WebAssembly.RuntimeError("finish trap");
     },
+    draft_challenge() {
+      memory.grow(1);
+      new Uint8Array(memory.buffer).fill(0xa5, -32);
+      throw new WebAssembly.RuntimeError("challenge trap");
+    },
     draft_cancel() {
       throw new WebAssembly.RuntimeError("cancel trap");
     },
@@ -301,6 +374,7 @@ for (const action of ["trap", "short", "dispose", "reenter", "finish", "cancel"]
     assert(sample.review.equals(await w.run(begin())));
     assert(!w.cleared());
     if (action === "finish") await assert.rejects(w.run(finish()), /finish trap/);
+    else if (action === "challenge") await assert.rejects(w.run(challenge()), /challenge trap/);
     else if (action === "cancel")
       await assert.rejects(w.run({ kind: "cancel", fields: [] }), /cancel trap/);
     else if (action === "dispose") w.dispose();

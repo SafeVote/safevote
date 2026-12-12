@@ -479,6 +479,7 @@ async function storageFailures(page: Page) {
           await field("yes").check();
           await field("review").click();
           await field("prepare").click();
+          await field("proceed").click();
           const downloaded = page.waitForEvent("download");
           await field("request").click();
           const request = readFileSync(await (await downloaded).path());

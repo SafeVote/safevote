@@ -19,6 +19,7 @@ extern lean_object *safevote_lean_draft_select_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_finish_v1(
     lean_object *, lean_object *, lean_object *, lean_object *, lean_object *);
+extern lean_object *safevote_lean_draft_challenge_v1(lean_object *, lean_object *, lean_object *);
 extern lean_object *safevote_lean_draft_cancel_v1(lean_object *);
 
 static int initialized;
@@ -165,6 +166,19 @@ const uint8_t *draft_finish(const uint8_t *pin, size_t np, const uint8_t *code, 
     }
     answer = safevote_lean_draft_finish_v1(
         current, copy(pin, np), copy(code, nc), copy(evidence, ne), copy(signature, ns));
+    return lean_sarray_cptr(answer);
+}
+
+/* The original review was cancelled before starting this recomputation.
+   Consume this token even if the supplied commitment is malformed. */
+const uint8_t *draft_challenge(const uint8_t *statement, size_t ns, const uint8_t *tracker, size_t nt) {
+    lean_object *current = take();
+    if (!current) return NULL;
+    if (!ns || ns > 1024 * 1024 || nt != 32 || !valid(statement, ns) || !valid(tracker, nt)) {
+        lean_dec(current);
+        return NULL;
+    }
+    answer = safevote_lean_draft_challenge_v1(current, copy(statement, ns), copy(tracker, nt));
     return lean_sarray_cptr(answer);
 }
 

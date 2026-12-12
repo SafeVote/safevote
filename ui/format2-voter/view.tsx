@@ -457,6 +457,18 @@ function AdmissionDownload(
   );
 }
 
+function DraftTracker(props: Localized & { tracker: string }): JSX.Element {
+  const t = translator(props);
+  return (
+    <div class="voter-answer">
+      <span>{t("draft.tracker")}</span>
+      <code dir="ltr" translate="no" data-testid="draft-tracker">
+        {props.tracker}
+      </code>
+    </div>
+  );
+}
+
 export function Voter(
   props: Localized & {
     selectLanguage: (locale: string) => void;
@@ -705,27 +717,69 @@ export function Voter(
                 {t("review")}
               </Button>
             </Match>
-            <Match when={phase() === "review"}>
+            <Match when={phase() === "review" || phase() === "sealed" || phase() === "checked"}>
               <h2>
                 <bdi translate="no">{props.state.question}</bdi>
               </h2>
               <div class="voter-answer">
-                <span>{t("answer")}</span>
-                <strong>
+                <span>{t(phase() === "checked" ? "draft.checkedAnswer" : "answer")}</span>
+                <strong data-testid="draft-answer">
                   <bdi translate={props.state.choice === null ? "yes" : "no"}>{answer()}</bdi>
                 </strong>
               </div>
-              <p>{t("before")}</p>
-              <Button
-                data-testid="prepare"
-                disabled={!answer()}
-                onClick={() => props.actions.prepare()}
-              >
-                {t("prepare")}
-              </Button>
-              <Button variant="outline" data-testid="edit" onClick={() => props.actions.edit()}>
-                {t("edit")}
-              </Button>
+              <Show when={phase() !== "review"}>
+                <DraftTracker messages={props.messages} tracker={props.state.tracker} />
+              </Show>
+              <Switch>
+                <Match when={phase() === "review"}>
+                  <p>{t("before")}</p>
+                  <Button
+                    data-testid="prepare"
+                    disabled={!answer()}
+                    onClick={() => props.actions.prepare()}
+                  >
+                    {t("prepare")}
+                  </Button>
+                  <Button variant="outline" data-testid="edit" onClick={() => props.actions.edit()}>
+                    {t("edit")}
+                  </Button>
+                </Match>
+                <Match when={phase() === "sealed"}>
+                  <p id="draft-deadline" class="voter-note">
+                    {t("draft.deadline")}
+                  </p>
+                  <p id="proceed-help">{t("draft.proceedHelp")}</p>
+                  <Button
+                    data-testid="proceed"
+                    aria-describedby="proceed-help draft-deadline"
+                    onClick={() => props.actions.proceed()}
+                  >
+                    {t("draft.proceed")}
+                  </Button>
+                  <p id="challenge-help">{t("draft.checkHelp")}</p>
+                  <Button
+                    data-testid="challenge"
+                    variant="outline"
+                    aria-describedby="challenge-help draft-deadline"
+                    onClick={() => props.actions.challenge()}
+                  >
+                    {t("draft.check")}
+                  </Button>
+                </Match>
+                <Match when={phase() === "checked"}>
+                  <p>{t("draft.checkedHelp")}</p>
+                  <Button data-testid="review-again" onClick={() => props.actions.review()}>
+                    {t("draft.reviewAgain")}
+                  </Button>
+                  <Button variant="outline" data-testid="edit" onClick={() => props.actions.edit()}>
+                    {t("edit")}
+                  </Button>
+                </Match>
+              </Switch>
+            </Match>
+            <Match when={phase() === "draft-mismatch"}>
+              <p class="voter-warning">{t("draft.mismatchHelp")}</p>
+              <DraftTracker messages={props.messages} tracker={props.state.tracker} />
             </Match>
             <Match when={phase() === "sign"}>
               <p class="voter-warning">{t("visible")}</p>
@@ -893,7 +947,13 @@ export function Voter(
           >
             <Button
               data-testid="reset"
-              variant={phase() === "error" || phase() === "mismatch" ? "outline" : "link"}
+              variant={
+                phase() === "draft-mismatch"
+                  ? "default"
+                  : phase() === "error" || phase() === "mismatch"
+                    ? "outline"
+                    : "link"
+              }
               onClick={() => props.actions.reset()}
             >
               {phase() === "recorded"

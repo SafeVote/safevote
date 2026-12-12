@@ -28,6 +28,9 @@ export const en = {
   "phase.busy": "Working on your ballot…",
   "phase.choose": "Mark your ballot",
   "phase.review": "Check your answer",
+  "phase.sealed": "Your ballot is sealed",
+  "phase.checked": "Your draft passed the check",
+  "phase.draft-mismatch": "Your draft failed the check",
   "phase.sign": "Sign and submit",
   "phase.retry": "Recording unconfirmed",
   "phase.conflict": "Your saved ballot needs review",
@@ -51,7 +54,21 @@ export const en = {
   edit: "Change answer",
   prepare: "Seal ballot for signing",
   before:
-    "Check the question and your answer. Sealing prepares a file for your signing device. Your ballot hasn’t been sent yet.",
+    "Check the question and your answer. Once your ballot is sealed, you can check the draft or continue to signing.",
+  "draft.tracker": "Tracker for this draft",
+  "draft.deadline":
+    "Choose within two minutes. If the draft expires, reopen your assignment to start again.",
+  "draft.proceedHelp": "Keep this ballot sealed and get the file for your signing device.",
+  "draft.proceed": "Continue to signing",
+  "draft.checkHelp":
+    "You can open this draft on your device to check which answer it contains. Opening it discards the draft. To vote afterward, you’ll seal a fresh ballot.",
+  "draft.check": "Check this draft",
+  "draft.checkedAnswer": "Answer verified in this draft",
+  "draft.checkedHelp":
+    "Your device rebuilt the encrypted ballot and matched it to this draft. The draft has been discarded. Review your answer to seal a fresh ballot for voting.",
+  "draft.reviewAgain": "Review for a fresh ballot",
+  "draft.mismatchHelp":
+    "Your device could not reproduce the sealed draft. It has been discarded. Keep its tracker and contact the election organizer before trying again.",
   visible:
     "Keep this page visible while you sign. Switching tabs or hiding the page can clear your ballot.",
   requestStep: "1. Sign on your other device",

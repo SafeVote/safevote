@@ -19,7 +19,14 @@ for (const [name, data] of Object.entries(reissuePractice())) {
 await buildOffline({
   page: "draft",
   module: "draft",
-  required: ["draft_present", "draft_refresh", "draft_reissue", "draft_select", "draft_cancel"],
+  required: [
+    "draft_present",
+    "draft_refresh",
+    "draft_reissue",
+    "draft_select",
+    "draft_challenge",
+    "draft_cancel",
+  ],
   title: "Practice ballot",
   fallback: "Enable JavaScript to practice reviewing a ballot offline.",
   constants,

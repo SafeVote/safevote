@@ -149,6 +149,8 @@ try {
         await page.keyboard.press("Space");
         await enter("review");
         await enter("prepare");
+        await phase("sealed");
+        await enter("proceed");
       }
       await review();
       await evidence(successor.digest, successor.handout, next.bundle);

@@ -113,7 +113,7 @@ The [draft specification](spec/README.md) covers the current poll and proposed f
 | **Hybrid signature** | A signature with components from different cryptographic schemes. All required components must verify. |
 | **Reporting unit** | A place, such as a precinct or county, for which the election reports results. |
 | **Tally path** | The implemented **sum** path combines encrypted selections and opens the totals. The proposed **open** path would shuffle ballots before opening them individually for tasks such as counting rankings. |
-| **Draft check** or **challenge** | A [proposed check](spec/11-cast-as-intended.md#111-draft-check) that opens a sealed draft for comparison with the marks, discards it and requires fresh encryption. The current voter page offers answer review before sealing. |
+| **Draft check** or **challenge** | A [local check](spec/11-cast-as-intended.md#111-draft-check) that repeats the encryption of a sealed draft and compares it with the original. The voter website discards the checked draft. Voting requires fresh encryption. |
 
 ## Record format
 

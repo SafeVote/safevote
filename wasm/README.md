@@ -59,11 +59,15 @@ The result has the same lifetime and review operations as `beginDraft`.
 `{signal, timeoutMs}`. Supply independent 32-byte pins, handle, credential,
 fresh 32-byte seed, [named choices](../docs/spec/private-choices.md) and a
 pre-close SVA1 packet. Each call owns a new single-threaded worker.
-The default 120-second deadline applies per worker operation. The user
-may take longer to decide. Always cancel or abort when leaving review.
+The default 120-second deadline applies per worker operation. The hosted
+voter also sets a separate two-minute deadline for the pre-sign decision. Always cancel or abort when leaving review.
 
-A successful review exposes `tracker`, `signingInput`, `finish` and
-`cancel`. Give the platform the exact signing input after review. Call
+A successful review exposes `tracker`, `signingInput`, `finish`, `challenge`
+and `cancel`. For a [draft check](../docs/spec/11-cast-as-intended.md),
+cancel the original review, recompute in a fresh worker and call
+`challenge(originalStatement, originalTracker)` on the second review.
+Lean consumes that review on a match or a mismatch. For signing, use a
+fresh, unchallenged ballot. Give the platform the exact signing input after review. Call
 `finish({pin, code, evidence, signature})` once, with the current prefix.
 A logical refusal returns `{ok:false,error}`. A worker or framing error
 rejects the promise and closes the worker. A successful result contains
@@ -100,14 +104,17 @@ longer cycles, predictable output or repeats across pages or processes.
 Direct callers of `beginDraft` and `beginSelection` supply their own seeds
 and remain responsible for freshness. Fixed test vectors still work.
 
-The shared [ballot helper](../scripts/dev/ballot.ts) clears its seed,
-credential, handle and presentation copies as soon as selection is posted.
+The shared [ballot helper](../scripts/dev/ballot.ts) clears the terminal’s
+seed, credential, handle and presentation copies when selection is posted.
+For the hosted voter, a private copy of these inputs stays in the client
+through the decision. It is cleared before signing, on posting to the second
+worker, or on cancellation, failure or timeout.
 It lends the signing input to the signer until the callback settles, then
 clears it. The signer owns its returned signature.
 
 The [worker](draft-thread.ts) clears the transferred private fields and
 Wasm argument buffers after each call. Only a well-framed `SVP1` review
-keeps the instance for finish or cancel. On retirement the worker overwrites
+keeps the instance for finish, challenge or cancel. On retirement the worker overwrites
 the entire current linear memory, including pages added during the call.
 
 **Cleanup is best effort.** An abort, timeout or page exit can terminate

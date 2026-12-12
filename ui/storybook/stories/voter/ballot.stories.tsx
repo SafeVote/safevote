@@ -17,6 +17,8 @@ function Sample(props: { state: State; locale?: string }): JSX.Element {
     review: intent("review"),
     edit: intent("edit"),
     prepare: intent("prepare"),
+    proceed: intent("proceed"),
+    challenge: intent("challenge"),
     request: intent("request"),
     sign: intent("sign"),
     receipt: intent("receipt"),
@@ -94,6 +96,12 @@ export const Selected: Story = { args: sample({ ...ballot, choice: "yes" }) };
 export const Blank: Story = { args: sample({ ...ballot, choice: null }) };
 export const Review: Story = { args: sample({ ...ballot, phase: "review", choice: "no" }) };
 export const ReviewBlank: Story = { args: sample({ ...ballot, phase: "review", choice: null }) };
+const draft = { ...ballot, tracker: "0123456789abcdef".repeat(4) };
+export const Sealed: Story = { args: sample({ ...draft, phase: "sealed", choice: "no" }) };
+export const Checked: Story = { args: sample({ ...draft, phase: "checked", choice: "no" }) };
+export const DraftMismatch: Story = {
+  args: sample({ ...initial, phase: "draft-mismatch", tracker: draft.tracker }),
+};
 export const Sign: Story = {
   args: sample({ ...initial, phase: "sign", requestDigest: "0123456789abcdef".repeat(4) }),
 };

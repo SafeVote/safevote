@@ -35,7 +35,7 @@ export const es = {
   "acceptance-reviewed": "Para contar una papeleta se requiere una aceptación firmada explícita.",
   "cure-deadline": "No se declara un plazo para corregir una papeleta impugnada.",
   "cast-as-intended":
-    "La elección declara una comprobación del borrador. Esta herramienta muestra las opciones para que usted las revise. No puede abrir un borrador impugnado para comprobar su cifrado.",
+    "En el sitio de votación puede comprobar un borrador sellado antes de firmar. La comprobación descarta ese borrador. Para votar, selle otra papeleta.",
   check:
     "La comprobación con un segundo dispositivo tiene un plazo de cero segundos y permite cero descargas.",
   "mismatch-threshold":

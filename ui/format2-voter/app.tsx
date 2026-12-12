@@ -48,6 +48,7 @@ function download(request: Uint8Array, name: string) {
 const { admission, disputedHistory, ...session } = voterSession(
   {
     client,
+    draftCheck: true,
     signingPolicy: () => (connected() ? connectedSigning(office.start(), client) : undefined),
     async present(input, nextEvidence) {
       const reply = nextEvidence

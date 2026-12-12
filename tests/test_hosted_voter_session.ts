@@ -11,7 +11,7 @@ import {
   type ApprovalRef,
   type SavedDecision,
 } from "../clients/typescript/observer-continuity.ts";
-import type { BallotClient } from "../scripts/dev/ballot.ts";
+import { DraftChecked, type BallotClient, type DraftDecision } from "../scripts/dev/ballot.ts";
 import {
   observerInput,
   observerLimit,
@@ -81,7 +81,8 @@ type Step =
   | "authenticate"
   | "remember"
   | "lookup"
-  | "labels";
+  | "labels"
+  | "recompute";
 type Failure =
   | Step
   | "missing-verdict"
@@ -102,7 +103,12 @@ function localMemory() {
   return { generation: 1, rows: new Map<string, string>() };
 }
 
-function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localMemory()) {
+function harness(
+  pause?: Step,
+  saved = new Map<File, Pending>(),
+  memory = localMemory(),
+  draftCheck = false,
+) {
   const events: string[] = [];
   const screens: State[] = [];
   const opened: [File, string][] = [];
@@ -110,6 +116,9 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
   const choices: State["choice"][] = [];
   const casts: unknown[] = [];
   const checks: Pending[] = [];
+  const decisions: DraftDecision[] = [];
+  const signers: Parameters<BallotClient["prepare"]>[2][] = [];
+  const settledDecisions: DraftDecision[] = [];
   const owned: Pick<Pending, "submission" | "tracker">[] = [];
   const borrowed: Uint8Array[] = [];
   const histories: File[] = [];
@@ -118,6 +127,8 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
   const gate = Promise.withResolvers<void>();
   const host: {
     failure?: Failure;
+    matched?: boolean;
+    changedAfterSeal?: "statement" | "tracker";
     policy?: ConnectedSigning;
     assessment?: "recent" | "outside-window";
     now?: number;
@@ -148,6 +159,7 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
   }
   const actions = voterSession(
     {
+      ...(draftCheck && { draftCheck: true as const }),
       signingPolicy: () => host.policy,
       async open(assignment, expected) {
         opened.push([assignment, expected]);
@@ -277,12 +289,36 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
           assert.equal(replacement, sample.credential);
           return presentation(host.assignedRevision ?? 2);
         },
-        async prepare(_, choice, sign) {
+        async prepare(_, choice, sign, _presentation, decision) {
           choices.push(choice);
+          // Give each scripted seal its own statement and matching public tracker.
+          const statement = decision
+            ? Buffer.concat([sample.review.subarray(36), Uint8Array.of(choices.length)])
+            : new Uint8Array(sample.review);
+          const id = decision ? Buffer.from(hash("sha256", statement), "hex") : tracker;
+          if (decision) {
+            decisions.push(decision);
+            signers.push(sign);
+          }
           await step("prepare");
-          await sign(new Uint8Array(sample.review));
+          if (decision) {
+            let response: "sign" | "challenge";
+            try {
+              response = await decision.decide(new Uint8Array(id));
+            } finally {
+              settledDecisions.push(decision);
+            }
+            if (response === "challenge") {
+              await step("recompute");
+              throw new DraftChecked(host.matched ?? true);
+            }
+          }
+          await sign(host.changedAfterSeal === "statement" ? Uint8Array.of(0) : statement);
           await step("finish");
-          const draft = structuredClone({ submission: sample.submission, tracker });
+          const draft = structuredClone({
+            submission: sample.submission,
+            tracker: host.changedAfterSeal === "tracker" ? Buffer.alloc(32) : id,
+          });
           owned.push(draft);
           return draft;
         },
@@ -383,6 +419,9 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
     opened,
     events,
     choices,
+    decisions,
+    signers,
+    settledDecisions,
     downloads,
     begin,
     submit,
@@ -400,6 +439,148 @@ function harness(pause?: Step, saved = new Map<File, Pending>(), memory = localM
     pairs,
     host,
   };
+}
+
+function challengeHarness(pause?: Step) {
+  return harness(pause, undefined, undefined, true);
+}
+
+function assertUnsigned(run: ReturnType<typeof harness>) {
+  for (const event of ["digest", "signature", "finish", "save", "cast"]) {
+    assert(!run.events.includes(event), event);
+  }
+  assert.equal(run.casts.length, 0);
+  assert.equal(run.saved.size, 0);
+  assert.equal(run.downloads.length, 0);
+  assert.equal(run.actions.admission(), undefined);
+}
+
+// Checking consumes one seal. Keeping or changing the answer both require a new seal.
+for (const next of ["review", "edit"] as const) {
+  const run = challengeHarness();
+  await run.begin(file, "yes");
+  assert.equal(run.current().phase, "sealed");
+  const first = run.current().tracker;
+  assert.match(first, /^[a-f0-9]{64}$/);
+  run.actions.request();
+  run.actions.sign(file);
+  run.actions.challenge();
+  run.actions.proceed();
+  run.actions.challenge();
+  await setImmediate();
+  assert.equal(run.current().phase, "checked");
+  assert.equal(run.current().tracker, first);
+  assert.equal(run.current().choice, "yes");
+  assert.equal(run.events.filter((e) => e === "recompute").length, 1);
+  run.actions.proceed();
+  await run.submit();
+  assertUnsigned(run);
+  run.actions[next]();
+  if (next === "edit") {
+    assert.equal(run.current().phase, "choose");
+    run.actions.select("no");
+    run.actions.review();
+  }
+  assert.equal(run.current().phase, "review");
+  run.actions.prepare();
+  await setImmediate();
+  assert.deepEqual(run.choices, ["yes", next === "edit" ? "no" : "yes"]);
+  assert.equal(run.current().phase, "sealed");
+  const second = run.current().tracker;
+  assert.notEqual(second, first);
+  const [oldSigner] = run.signers;
+  assert(oldSigner);
+  await assert.rejects(() => oldSigner(new Uint8Array(sample.review)));
+  assert.equal(run.current().phase, "sealed");
+  assertUnsigned(run);
+  run.actions.proceed();
+  run.actions.challenge();
+  run.actions.proceed();
+  await setImmediate();
+  assert.equal(run.current().phase, "sign");
+  assert.equal(run.current().requestDigest, second);
+  await run.submit();
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.current().tracker, second);
+  for (const event of ["recompute", "signature", "finish", "save", "cast"])
+    assert.equal(run.events.filter((e) => e === event).length, 1, event);
+}
+
+{
+  const run = challengeHarness();
+  run.host.matched = false;
+  await run.begin(file, "no");
+  const sealed = run.current().tracker;
+  run.actions.challenge();
+  await setImmediate();
+  assert.equal(run.current().phase, "draft-mismatch");
+  assert.equal(run.current().tracker, sealed);
+  assert.equal(run.current().choice, "unset");
+  run.actions.edit();
+  run.actions.review();
+  run.actions.prepare();
+  run.actions.challenge();
+  run.actions.proceed();
+  run.actions.request();
+  await run.submit();
+  assert.equal(run.current().phase, "draft-mismatch");
+  assert.equal(run.choices.length, 1);
+  assertUnsigned(run);
+  run.actions.reset();
+  assert.deepEqual(run.current(), run.screens[0]);
+}
+
+for (const changed of ["statement", "tracker"] as const) {
+  const run = challengeHarness();
+  run.host.changedAfterSeal = changed;
+  await run.begin(file, "yes");
+  const sealed = run.current().tracker;
+  run.actions.proceed();
+  await setImmediate();
+  if (changed === "tracker") {
+    assert.equal(run.current().phase, "sign");
+    assert.equal(run.current().requestDigest, sealed);
+    await run.submit();
+    assert.equal(run.events.filter((event) => event === "signature").length, 1);
+    assert.equal(run.owned.length, 1);
+    run.owned.forEach(released);
+  } else {
+    assert(!run.screens.some((screen) => screen.phase === "sign"));
+    assert(!run.events.includes("signature"));
+  }
+  assert.equal(run.current().phase, "error");
+  assert(!run.events.includes("save"));
+  assert.equal(run.casts.length, 0);
+  assert.equal(run.saved.size, 0);
+}
+
+// Reset while the decision is pending or while its recomputation is outstanding.
+// Neither a delayed match nor a delayed mismatch belongs to the second seal.
+for (const waiting of ["prepare", "decision", "match", "mismatch"] as const) {
+  const run = challengeHarness(waiting === "prepare" ? "prepare" : "recompute");
+  await run.begin(file, "yes");
+  assert.equal(run.current().phase, waiting === "prepare" ? "busy" : "sealed");
+  const [decision] = run.decisions;
+  assert(decision);
+  const recomputing = waiting === "match" || waiting === "mismatch";
+  if (recomputing) {
+    run.host.matched = waiting === "match";
+    run.actions.challenge();
+    await setImmediate();
+    assert.equal(run.events.at(-1), "recompute");
+  }
+  run.actions.reset();
+  assert.equal(decision.signal.aborted, true);
+  await run.begin(new File([], "next"), "no");
+  assert.equal(run.current().phase, "sealed");
+  const shown = run.screens.length;
+  run.gate.resolve();
+  await setImmediate();
+  assert.equal(run.screens.length, shown);
+  assert.deepEqual(run.settledDecisions, [decision]);
+  assert.equal(run.events.filter((e) => e === "recompute").length, recomputing ? 1 : 0);
+  assertUnsigned(run);
+  run.actions.reset();
 }
 
 // The connected choice is latched on open. Every export or returned
@@ -2376,5 +2557,5 @@ for (const length of [0, 16 * 1024 * 1024 + 1]) {
 }
 
 console.log(
-  "Hosted ballot session checked exact retries, public history recovery, local comparisons, background resets and receipt validation.",
+  "Hosted ballot session checked draft challenges, signing and tracker bindings, exact retries, public history recovery, local comparisons, background resets and receipt validation.",
 );

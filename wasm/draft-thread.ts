@@ -15,6 +15,7 @@ type Reactor = {
   draft_select(this: void, ...args: number[]): number;
   draft_begin(this: void, ...args: number[]): number;
   draft_finish(this: void, ...args: number[]): number;
+  draft_challenge(this: void, ...args: number[]): number;
   draft_cancel(this: void): number;
   draft_size(): number;
 };
@@ -30,6 +31,7 @@ function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports &
     "draft_select",
     "draft_begin",
     "draft_finish",
+    "draft_challenge",
     "draft_cancel",
     "draft_size",
   ];
@@ -57,6 +59,7 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
       begin: r.draft_begin,
       select: r.draft_select,
       finish: r.draft_finish,
+      challenge: r.draft_challenge,
       cancel: r.draft_cancel,
     }[job.kind];
     const address = operation(...args);
@@ -72,7 +75,7 @@ function call(r: Reactor, job: Job): Uint8Array<ArrayBuffer> {
   }
 }
 
-// Only an SVP1 review keeps Lean's token alive for finish or cancel.
+// Only an SVP1 review keeps Lean's token alive for finish, challenge or cancel.
 let active: "new" | "starting" | "spent" | Reactor = "new";
 
 function clearMemory(memory: WebAssembly.Memory) {

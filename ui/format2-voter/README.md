@@ -16,11 +16,19 @@ Ask the organizer for the voter site address and your [private assignment file](
 
 1. Paste all 64 characters into **Assignment code (SHA-256)**. Use digits 0–9 and lowercase letters a–f, without spaces or line breaks. Select **Open assignment file** and choose your file.
 2. Choose **Yes**, **No** or **Leave blank**. Select **Review answer**, then **Change answer** if you need to make a correction.
-3. Select **Seal ballot for signing**, then **Download signing request**. Keep the voter page visible while you sign. Hiding it can clear your draft.
+3. Select **Seal ballot for signing**. You have two minutes to [check the draft](#check-a-draft) or choose **Continue to signing**. To sign, select **Download signing request**. Keep the voter page visible while you sign. Hiding it can clear your draft.
 4. Compare the entire SHA-256 digest of the request with the one on the [signing terminal](#sign-with-the-local-poll-terminal). Sign only if they match.
 5. Select **Choose signature file and submit**. Picking the returned signature file sends your ballot immediately. Save your receipt and keep it private.
 
 If you see **We couldn’t verify this assignment**, select **Try again** and try the original code and file. If they still don’t match, contact the organizer. Never calculate the expected code from the file you received.
+
+## Check a draft
+
+When you see **Your ballot is sealed**, choose **Check this draft**. The browser can do this offline. It repeats the encryption on your device and compares the result with the draft identified by the tracker on your screen.
+
+If the check passes, compare the answer on the screen with the choice you made. The browser has discarded that draft. Choose **Review for a fresh ballot** to keep your answer or **Change answer** to edit it. Seal again and look for a new tracker. Choose **Continue to signing** when you’re ready.
+
+If the check fails or you see an unexpected answer, stop and contact the organizer. Keep the draft tracker private. A check applies only to the draft you chose to test. [Save the receipt](../receipt/README.md) for the ballot you eventually cast.
 
 ## Keep evidence for a dispute
 

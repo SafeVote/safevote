@@ -682,6 +682,7 @@ try {
     await voter.getByTestId(role === "primary" ? "yes" : "no").check();
     await voter.getByTestId("review").click();
     await voter.getByTestId("prepare").click();
+    await voter.getByTestId("proceed").click();
     const path = join(cwd, role + " request.bin");
     await (await download(voter, "request")).saveAs(path);
     const digest = createHash("sha256").update(readFileSync(path)).digest("hex");

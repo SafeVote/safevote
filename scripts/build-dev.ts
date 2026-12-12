@@ -47,6 +47,7 @@ export async function ballotBundle(entry: string): Promise<string> {
       "draft_present",
       "draft_refresh",
       "draft_select",
+      "draft_challenge",
       "draft_finish",
       "draft_reissue",
     ]),

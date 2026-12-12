@@ -18,6 +18,7 @@ export type Job =
       digestOffset: number;
     }
   | { kind: "finish"; fields: [Bytes, Bytes, Bytes, Bytes] }
+  | { kind: "challenge"; fields: [Bytes, Bytes] }
   | { kind: "cancel"; fields: [] };
 
 export interface PresentationInput {
@@ -51,6 +52,7 @@ export interface Review {
   tracker: Bytes;
   signingInput: Bytes;
   finish(refresh: Refresh): Promise<Refusal | { ok: true; submission: Bytes }>;
+  challenge(statement: Uint8Array, tracker: Uint8Array): Promise<boolean>;
   cancel(): Promise<void>;
 }
 const mib = 1024 * 1024;
@@ -287,6 +289,23 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
       stop();
     }
   }
+  async function challenge(statement: Uint8Array, tracker: Uint8Array) {
+    take();
+    let bytes: Bytes | undefined;
+    try {
+      bytes = await dispatch(({ copy, pin }) =>
+        send({ kind: "challenge", fields: [copy(statement, mib), pin(tracker)] }),
+      );
+      checkActive();
+      const result = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+      if (result === "matched") return true;
+      if (result === "draft-mismatch") return false;
+      throw Error("wasm-reply");
+    } finally {
+      clear(bytes);
+      stop();
+    }
+  }
   async function cancel() {
     take();
     let bytes: Bytes | undefined;
@@ -300,7 +319,7 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
       stop();
     }
   }
-  return { send, stop, finish, cancel, checkActive };
+  return { send, stop, finish, challenge, cancel, checkActive };
 }
 
 type Options = { signal?: AbortSignal; timeoutMs?: number };
@@ -545,6 +564,7 @@ async function openReview(
       signingInput: b.slice(36),
       finish: worker.finish,
       cancel: worker.cancel,
+      challenge: worker.challenge,
     };
   } catch (error) {
     worker.stop();

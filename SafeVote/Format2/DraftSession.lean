@@ -1,4 +1,5 @@
 import SafeVote.Format2.FinishComplete
+import SafeVote.Format2.DraftCommitment
 
 /-! # One-shot, process-local review of a synthetic ballot
 
@@ -90,6 +91,14 @@ def cancel (token : Token) : BaseIO (Check Unit) := do
   match ← token.take with
   | none => return .error "session.consumed"
   | some _ => return .ok ()
+
+/-- Consume the recomputed review before comparing it with the voter's
+    first commitment. No signature or submission is produced on either outcome. -/
+def challenge (token : Token) (statement tracker : Bytes) : BaseIO (Check Bool) := do
+  match ← token.take with
+  | none => return .error "session.consumed"
+  | some p =>
+    return .ok (DraftChallenge.agrees statement tracker p.signingInput (sha p.signingInput))
 
 /-- Rebuild the proof against the current snapshot without carrying the
     original report in the session. Preserve the checker's refusal. -/

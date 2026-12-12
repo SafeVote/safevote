@@ -229,6 +229,9 @@ export async function runHolderVote(options: Options): Promise<void> {
           if (first) terminal.savedDispute(await files.saveDispute(first));
           return;
         }
+        case "sealed":
+        case "checked":
+        case "draft-mismatch":
         case "notice":
         case "observer-file":
         case "busy":
