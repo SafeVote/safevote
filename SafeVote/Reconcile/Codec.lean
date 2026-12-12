@@ -38,11 +38,9 @@ def render : Decode Json → String
   | .error e => (Json.mkObj [("version", 1), ("ok", false), ("error", e)]).compress
 
 private def channel : Json → Decode Channel
-  | .str "remote" => .ok .remote
-  | .str "mail" => .ok .mail
-  | .str "in-person" => .ok .inPerson
-  | .str "backup" => .ok .backup
-  | .str "provisional" => .ok .provisional
+  | .str name => match Channel.parse name with
+    | some c => .ok c
+    | none => .error "unknown-channel"
   | _ => .error "unknown-channel"
 
 private def voter : Json → Decode Elector
@@ -102,24 +100,46 @@ private def report (b : Batch) : Json :=
     ("policy", toJson b.plan.policy), ("effective", toJson (selected.map Return.id)),
     ("decisions", toJson decisions)]
 
-/-- A custodian can calculate commitments without having a valid case. Checking
-    requires three separately trusted, ordered digests. Never infer trust from pins mode. -/
-def evaluate (args : List String) (bytes : ByteArray) : Decode Json := do
+/-- Apply the private wire limits to the entire supplied document before parsing. -/
+def readJson (bytes : ByteArray) : Decode Json := do
   lexicalCheck bytes
   let some input := String.fromUTF8? bytes | throw "invalid-wire"
-  let .arr #[.str "sv-reconcile-1",base,xs,rs] ← (Json.parse input).mapError (fun _ => "invalid-wire")
-    | throw "invalid-wire"
+  (Json.parse input).mapError (fun _ => "invalid-wire")
+
+private structure Request where
+  base : Json
+  inventory : Json
+  reviews : Json
+  planPin : String
+  inventoryPin : String
+  reviewPin : String
+
+private def request (input : Json) : Decode Request := do
+  let .arr #[.str "sv-reconcile-1",base,xs,rs] := input | throw "invalid-wire"
   let p := digest "plan" base
   let i := digest "inventory" (.arr #[toJson p,xs])
   let d := digest "adjudication" (.arr #[toJson i,rs])
+  return ⟨base, xs, rs, p, i, d⟩
+
+private def Request.checked (r : Request) (planPin inventoryPin reviewPin : String) :
+    Decode Batch := do
+  if planPin != r.planPin then throw "plan-mismatch"
+  if inventoryPin != r.inventoryPin then throw "inventory-mismatch"
+  if reviewPin != r.reviewPin then throw "adjudication-mismatch"
+  check (← plan r.base) (← items r.inventory 512 row) (← items r.reviews 1024 review)
+
+/-- Read the reconciliation request within a lexically checked private document. -/
+def readBatchValue (planPin inventoryPin reviewPin : String) (input : Json) : Decode Batch := do
+  (← request input).checked planPin inventoryPin reviewPin
+
+/-- A custodian can calculate commitments without having a valid case. Checking
+    requires three separately trusted, ordered digests. Never infer trust from pins mode. -/
+def evaluate (args : List String) (bytes : ByteArray) : Decode Json := do
+  let r ← request (← readJson bytes)
   match args with
-  | ["pins"] => return Json.mkObj [("plan",toJson p), ("inventory",toJson i), ("adjudication",toJson d)]
-  | ["check",expectedPlan,expectedRows,expectedReviews] =>
-    if expectedPlan != p then throw "plan-mismatch"
-    if expectedRows != i then throw "inventory-mismatch"
-    if expectedReviews != d then throw "adjudication-mismatch"
-    let b ← check (← plan base) (← items xs 512 row) (← items rs 1024 review)
-    return report b
+  | ["pins"] => return Json.mkObj [("plan",toJson r.planPin), ("inventory",toJson r.inventoryPin),
+      ("adjudication",toJson r.reviewPin)]
+  | ["check",p,i,d] => return report (← r.checked p i d)
   | _ => throw "expected-pins-or-check-with-three-digests"
 
 end SafeVote.Reconcile.Codec

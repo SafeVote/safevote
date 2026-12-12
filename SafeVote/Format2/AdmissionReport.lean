@@ -70,17 +70,20 @@ def receipt (b : AmendedScan.Receipt) : Json :=
     ("state",toJson b.header.state.toNat), ("revision",toJson b.header.revision.toNat),
     ("parts",toJson (b.retained.map fun p => p.1.val))]
 
+def report {mode pin code x closed} (v : Checked mode pin code x closed) : String :=
+  let checkpoint := v.timeline.checkpoint.checkpoint
+  (Json.mkObj [("root",toJson (Hash.Sha256.Hex.encode checkpoint.root)),
+    ("size",toJson checkpoint.size), ("state",toJson v.timeline.view.ids.length),
+    ("registrations",toJson v.index.roster.length), ("replacements",toJson v.changes.length),
+    ("ballots",toJson (v.receipts.map receipt))]).compress
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
   let x ← AdmissionWire.read input
   let v ← verify (if mode == 0 then .test else .live) pin code x
-  let checkpoint := v.timeline.checkpoint.checkpoint
-  return (Json.mkObj [("root",toJson (Hash.Sha256.Hex.encode checkpoint.root)),
-    ("size",toJson checkpoint.size), ("state",toJson v.timeline.view.ids.length),
-    ("registrations",toJson v.index.roster.length), ("replacements",toJson v.changes.length),
-    ("ballots",toJson (v.receipts.map receipt))]).compress
+  return report v
 
 @[export safevote_lean_admissions_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=

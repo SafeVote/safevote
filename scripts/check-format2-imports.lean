@@ -62,7 +62,7 @@ private def checkAll (native : List Name) : IO Unit := do
   let publicRoots ← headerRoots "wasm/BrowserFormat2.lean"
   let draftRoots ← headerRoots "wasm/BrowserDraft.lean"
   let driver ← headerRoots "tests/sig/SigDriver.lean" `SafeVote.Sig
-  let roots := (`SafeVote.Reconcile.WitnessedSelection :: `SafeVote.Reconcile.Selection ::
+  let roots := (`SafeVote.Reconcile.ChannelCommand :: `SafeVote.Reconcile.WitnessedSelection :: `SafeVote.Reconcile.Selection ::
     (native ++ poll ++ publicRoots ++ draftRoots ++ driver)).eraseDups
   let _ ← checkedImports "Format 2, selection or signature driver" roots
   let diagnostics ← checkedImports "diagnostics" (← headerRoots "DiagnosticsMain.lean")

@@ -1,3 +1,4 @@
+import SafeVote.Channels
 import SafeVote.Format2.PresetBinding
 import SafeVote.Format2.WebAuthnPolicy
 import SafeVote.Profile.Checked
@@ -32,13 +33,14 @@ def openPreviewCaps : Caps := { profileCaps with openBinary := true }
 inductive Mode where
   | test | live | testCheck
   | testPreset (preset : PolicyPreset.Template)
+  | testChannels (order : List Reconcile.Channel)
 
 def Mode.presetBody : Mode → Option Bytes
   | .testPreset p => some p.raw
   | _ => none
 
 def Mode.label : Mode → String
-  | .test | .testCheck | .testPreset _ => "test"
+  | .test | .testCheck | .testPreset _ | .testChannels _ => "test"
   | .live => "live"
 
 inductive Acceptance where
@@ -134,6 +136,20 @@ def hasPlatform (kinds : List Value) : Bool :=
 
 private def hybrid (k : Token) : Bool := ["voter-hybrid","voter-hybrid-prf"].contains k.val
 
+/-- Each signed version must reproduce the independently supplied order.
+    The ordinary profile retains its empty declaration. -/
+def channelOrder (order : List Reconcile.Channel) : Value :=
+  .array (order.map fun c => .text c.label)
+
+def checkOrder (mode : Mode) (declared : Value) : Check Unit :=
+  match mode with
+  | .testChannels order =>
+    require (Reconcile.completeOrder order &&
+      Cbor.encode declared == Cbor.encode (channelOrder order)) "definition.invalid"
+  | _ => match declared with
+    | .array [] => pure ()
+    | _ => throw "class.unsupported"
+
 private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
   match mode with
   | .testPreset t =>
@@ -147,11 +163,12 @@ private def readPreset (mode : Mode) (settings ref : Value) : Check Value := do
 def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false)
     (mode := Mode.test) : Check Policy :=
   match value with
-  | .array [.text replace, .array [], .text accept, cureDeadline, .array methods,
+  | .array [.text replace, precedence, .text accept, cureDeadline, .array methods,
       .array [.uint window, .uint fetches], .uint mismatch, .array [], .array kinds, .uint minimum,
       .array [.uint pub, .uint archive],
       .array [.uint contests, .uint opts, .uint cols, .uint roll, .uint text], ref] => do
     let preset ← readPreset mode value ref
+    checkOrder mode precedence
     let _ ← ((Codec.option Codec.uint64).dec cureDeadline).mapError (fun _ => "class.unsupported")
     let terms ← readCheckTerms mode methods window fetches
     let replacement ← match replace with
@@ -178,7 +195,7 @@ def policy (caps : Caps) (stop : UInt64) (value : Value) (allowPlatform := false
     return ⟨replacement, acceptance, minimum.toNat, allowed,
       ⟨contests.toNat, opts.toNat, cols.toNat, roll.toNat, text.toNat, caps.derivations, caps.openBinary⟩,
       [rule "credential-types" [.array kinds], rule "replacement" [.text replace],
-       rule "precedence" [.array []], rule "acceptance" [.text acceptance.label],
+       rule "precedence" [precedence], rule "acceptance" [.text acceptance.label],
        rule "cure-deadline" [cureDeadline], rule "cast-as-intended" [.array methods],
        rule "check" [.array [.uint window, .uint fetches]], rule "mismatch-threshold" [.uint mismatch],
        rule "write-in-modes" [.array []], rule "minimum-group-size" [.uint minimum],

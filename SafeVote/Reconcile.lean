@@ -1,4 +1,5 @@
 import SafeVote.Core
+import SafeVote.Channels
 
 /-!
 Private disposition of already authenticated returns. There are no selections,
@@ -9,12 +10,6 @@ namespace SafeVote.Reconcile
 
 abbrev Check := Except String
 def radix := 2^32
-
-inductive Channel where
-  | remote | mail | inPerson | backup | provisional
-  deriving DecidableEq, BEq, Repr
-
-def channels := [Channel.remote, .mail, .inPerson, .backup, .provisional]
 
 structure Elector where
   person : String
@@ -116,7 +111,7 @@ private def ensure (ok : Bool) (why : String) : Check Unit :=
 def validatePlan (p : Plan) : Check Unit := do
   ensure (validId p.election && validId p.policy && p.opens < p.closes && p.closes < radix)
     "invalid-policy"
-  ensure (p.precedence.length == channels.length && channels.all p.precedence.contains)
+  ensure (completeOrder p.precedence)
     "invalid-precedence"
   ensure (p.reviewers.length ≥ 2 && p.reviewers.all validId && decide p.reviewers.Nodup)
     "invalid-reviewers"

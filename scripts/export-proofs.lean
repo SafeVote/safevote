@@ -148,6 +148,10 @@ private def required : List Name := [
   `SafeVote.Reconcile.WitnessedSelection.Checked.coverage,
   `SafeVote.Reconcile.WitnessedSelection.Checked.aggregate,
   `SafeVote.Reconcile.ChannelInventory.Checked.coverage,
+  `SafeVote.Format2.Definition.Checked.channel_order,
+  `SafeVote.Reconcile.ChannelCommand.office_matched,
+  `SafeVote.Reconcile.ChannelBinding.check_complete,
+  `SafeVote.Reconcile.ChannelSelection.check_perm,
   `SafeVote.Reconcile.PrivateEvidence.Checked.authorized,
   `SafeVote.Format2.AmendedTally.Checked.atGroup,
   `SafeVote.Format2.AmendedTally.GroupEvidence.honest_total,
@@ -431,7 +435,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 420 && required.eraseDups == required do
+  unless required.length ≥ 424 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

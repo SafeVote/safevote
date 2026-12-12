@@ -1,7 +1,7 @@
 // Exclusive to generate-views --private-canvass. Both branches share the
 // signed election, the three real ballot trackers and the private inventory.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frameAdmissions, type AdmissionsView } from "./amended-fixture.ts";
@@ -19,6 +19,9 @@ function digest(value: unknown): Buffer {
   return Buffer.from(value);
 }
 const root = (entries: Buffer[]) => Buffer.from(treeHash(entries)).toString("hex");
+const verifier = ".lake/build/bin/safevote-channels";
+const precedence = ["provisional", "remote", "mail", "backup", "in-person"];
+const alternateOrder = ["remote", "provisional", "mail", "backup", "in-person"];
 const reviewers = ["office-private-north", "office-private-south"];
 const provisional = "office-paper-return-601";
 const paperGrant = "office-paper-credential-221";
@@ -32,7 +35,7 @@ interface Opening {
   salt: Buffer;
 }
 
-export function checkPrivateCanvass(
+export async function checkPrivateCanvass(
   pin: string,
   code: string,
   view: AdmissionsView,
@@ -48,11 +51,11 @@ export function checkPrivateCanvass(
     body: Buffer;
     tally: () => { good: Buffer; wrong: Buffer; entries: Buffer[] };
   },
-): void {
-  function inspect(command: string, packet: Buffer, reason?: string) {
+): Promise<void> {
+  function inspect(command: string, packet: Buffer, reason?: string, order = precedence) {
     const result = runPublicVerifier(
-      ".lake/build/bin/safevote",
-      [command, "test", pin, code],
+      verifier,
+      [command, "test", pin, code, order.join(",")],
       packet,
     );
     if (result.error) throw result.error;
@@ -64,7 +67,16 @@ export function checkPrivateCanvass(
     }
     return fieldsOf(parse(output));
   }
-  const admissions = inspect("verify-admissions", frameAdmissions(view));
+  const prefix = frameAdmissions(view);
+  const admissions = inspect("admissions", prefix);
+  inspect("admissions", prefix, "definition.invalid", alternateOrder);
+  for (const invalid of [
+    precedence.slice(0, -1),
+    precedence.with(0, "remote"),
+    precedence.with(0, "unknown"),
+  ]) {
+    inspect("admissions", prefix, "invalid-arguments", invalid);
+  }
   const receipts = itemsOf(admissions["ballots"]).map(fieldsOf);
   assert.equal(receipts.length, 3);
   assert.equal(admissions["replacements"], 1);
@@ -133,14 +145,14 @@ export function checkPrivateCanvass(
     r.revision,
     received,
   ];
-  // Example precedence and grant windows are private custodian inputs.
-  // The public log authenticates ordering and ownership, not those times.
+  // The private plan uses the order signed in the public definition.
+  // The office supplies grant times and adjudications separately.
   const plan = [
     code,
     "trial-policy",
     "100",
     "200",
-    ["provisional", "remote", "mail", "backup", "in-person"],
+    precedence,
     reviewers,
     roll.map((r) => [r.person, r.unit, r.style, "eligible"]),
     [
@@ -179,6 +191,53 @@ export function checkPrivateCanvass(
   const planPin = pinSource("plan", plan);
   const inventoryPin = pinSource("inventory", [planPin, inventory]);
   const reviewPin = (reviews: string[][]) => pinSource("adjudication", [inventoryPin, reviews]);
+  async function office(
+    record: Buffer,
+    reviews: string[][],
+    expected?: string,
+    changed: {
+      plan?: typeof plan;
+      inventory?: typeof inventory;
+      openings?: Opening[];
+    } = {},
+  ) {
+    const localPlan = changed.plan ?? plan;
+    const localRows = changed.inventory ?? inventory;
+    const planDigest = pinSource("plan", localPlan);
+    const rowsDigest = pinSource("inventory", [planDigest, localRows]);
+    const reviewsDigest = pinSource("adjudication", [rowsDigest, reviews]);
+    const json = Buffer.from(
+      JSON.stringify([
+        ["sv-reconcile-1", localPlan, localRows, reviews],
+        (changed.openings ?? openings).map((o) => [o.person, o.salt.toString("hex")]),
+      ]),
+    );
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(json.length);
+    const result = await new Promise<{ status: number; stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        const child = execFile(
+          verifier,
+          ["office", "test", pin, code, planDigest, rowsDigest, reviewsDigest],
+          { timeout: 60000, encoding: "utf8", maxBuffer: 4096 },
+          (err, stdout, stderr) => {
+            if (err && err.code !== 1) reject(err);
+            else resolve({ status: err ? 1 : 0, stdout, stderr });
+          },
+        );
+        assert(child.stdin);
+        child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+          if (err.code !== "EPIPE") reject(err);
+        });
+        child.stdin.end(Buffer.concat([length, json, record]));
+      },
+    );
+    assert.deepEqual(result, {
+      status: expected ? 1 : 0,
+      stdout: expected ? "refuse " + expected + "\n" : "matched\n",
+      stderr: "",
+    });
+  }
   function reconcile(reviews: string[][], retained: string, error?: string) {
     const checked = spawnSync(
       "lake",
@@ -244,7 +303,7 @@ export function checkPrivateCanvass(
       status,
       reason,
     ]);
-    const publicResult = inspect("verify-amended-canvass", signed.packet);
+    const publicResult = inspect("canvass", signed.packet);
     agreesWithOffice(publicResult);
     assert.deepEqual(
       publicResult["selected"],
@@ -253,7 +312,7 @@ export function checkPrivateCanvass(
     const tally = signed.tally();
     assert.equal(tally.entries.length, 17);
     assert.equal(publicResult["root"], root(tally.entries.slice(0, -1)));
-    const finalResult = inspect("verify-amended-tally", tally.good);
+    const finalResult = inspect("tally", tally.good);
     // East's signed ballot survives the canvass, but its city part was voided.
     // West's replacement supplies the sole city vote when the paper return loses.
     const group = { cells: [{ unit: "ward", category: "voter" }], ballots: 1, totals: [0, 1] };
@@ -266,7 +325,10 @@ export function checkPrivateCanvass(
       canvassUnknown: [],
       contests: [{ id: "city", unknown: [], groups: barred ? [] : [group] }],
     });
-    inspect("verify-amended-tally", tally.wrong, "tally.group");
+    inspect("tally", tally.wrong, "tally.group");
+    await office(tally.good, reviews);
+    await office(tally.wrong, reviews, "tally.group");
+    await office(tally.good, barred ? decline : approve, "selection-mismatch");
     const artifacts = [
       signed.packet,
       tally.good,
@@ -285,21 +347,44 @@ export function checkPrivateCanvass(
       for (const artifact of artifacts) assert(!artifact.includes(marker));
     }
     if (barred) {
+      inspect("canvass", signed.packet, "definition.invalid", alternateOrder);
+      inspect("tally", tally.good, "definition.invalid", alternateOrder);
+      await office(tally.good, reviews, "definition.invalid", {
+        plan: plan.with(4, alternateOrder),
+      });
+      await office(tally.good, reviews, "channel.inventory", { inventory: inventory.slice(1) });
+      const first = item(openings, 0);
+      const changedSalt = Buffer.from(first.salt);
+      changedSalt.writeUInt8(changedSalt.readUInt8(0) ^ 1, 0);
+      await office(tally.good, reviews, "channel.registration", {
+        openings: openings.with(0, { ...first, salt: changedSalt }),
+      });
       // Public signatures alone cannot establish that the office named the
       // right person. A genuine ruling for the OTHER handle is publicly
       // valid but gives the opposite selected tracker to the private review.
       const wrongTarget = close(east.handle, status, reason, false);
-      const other = inspect("verify-amended-canvass", wrongTarget.packet);
+      const other = inspect("canvass", wrongTarget.packet);
       assert.deepEqual(other["selected"], [subject.receipt]);
       assert.throws(() => agreesWithOffice(other), /private and public selections differ/);
-      inspect(
-        "verify-amended-canvass",
-        close(subject.handle, status, reason, true).packet,
-        "decision.signature",
-      );
+      const wrongTally = wrongTarget.tally().good;
+      const wrongReport = inspect("tally", wrongTally);
+      assert.equal(wrongReport["counted"], 1);
+      assert.deepEqual(wrongReport["contests"], [{ id: "city", unknown: [], groups: [group] }]);
+      await office(wrongTally, reviews, "selection-mismatch");
+      const wrongReason = close(subject.handle, status, "reason.ineligible", false);
+      const sameWinners = inspect("canvass", wrongReason.packet);
+      assert.deepEqual(sameWinners["selected"], publicResult["selected"]);
+      const alternate = wrongReason.tally();
+      assert.deepEqual(inspect("tally", alternate.good), {
+        ...finalResult,
+        root: root(alternate.entries),
+        canvassRoot: root(alternate.entries.slice(0, 15)),
+      });
+      await office(alternate.good, reviews, "channel.ruling");
+      inspect("canvass", close(subject.handle, status, reason, true).packet, "decision.signature");
     }
   }
   console.log(
-    "Both provisional rulings matched the signed canvass and final tally. Each contrary contribution was refused.",
+    "Both private reviews matched the signed election order and final tally. Changed private evidence, rulings and contributions were refused.",
   );
 }

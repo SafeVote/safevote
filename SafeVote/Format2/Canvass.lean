@@ -19,6 +19,7 @@ structure Ruling where
   handle : Bytes
   tracker : Option Bytes
   status : String
+  reason : String
   deriving DecidableEq
 
 /-- A direct specification in forward order, including the suffix that

@@ -58,3 +58,7 @@ globs = ["WireVectors.+"]
 name = "test-wire-vectors"
 srcDir = "tests"
 root = "WireMain"
+
+[[lean_exe]]
+name = "safevote-channels"
+root = "ChannelMain"

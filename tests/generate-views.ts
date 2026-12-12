@@ -363,6 +363,14 @@ if (presetCase !== undefined) {
   );
 }
 if (cureDeadline || cureAmendment) definition[11] = arrayAt(definition, 11).with(3, [30n]);
+if (privateCanvass)
+  definition[11] = arrayAt(definition, 11).with(1, [
+    "provisional",
+    "remote",
+    "mail",
+    "backup",
+    "in-person",
+  ]);
 const ballotRp = "vote.example.test";
 const ballotPolicy = () =>
   bytes(["sv2/ballot-rp", 1n, "webauthn-es256", ballotRp, "https://" + ballotRp]);
@@ -2568,7 +2576,7 @@ if (amendments) {
       if (privateCanvass) {
         const { view } = amendedFixture(fields.map((field) => Buffer.from(field)));
         const { checkPrivateCanvass } = await import("./private-canvass.ts");
-        checkPrivateCanvass(
+        await checkPrivateCanvass(
           hex(pin),
           hex(hk),
           view,

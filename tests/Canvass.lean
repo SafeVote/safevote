@@ -13,11 +13,11 @@ def main : IO Unit := do
   let pick := fun reviewed ds void =>
     select [a,key 17,b] (eligible reviewed ds (fun h => if h == a then void else none))
       [old,other,newer]
-  let reject : Ruling := ⟨a, some newer.tracker, "rejected"⟩
+  let reject : Ruling := ⟨a, some newer.tracker, "rejected", "reason.credential"⟩
   let cure := { reject with status := "cured" }
-  let bar : Ruling := ⟨a, none, "not-counted"⟩
+  let bar : Ruling := ⟨a, none, "not-counted", "reason.ineligible"⟩
   let restore := { bar with status := "accepted" }
-  let acceptOld : Ruling := ⟨a,some old.tracker,"accepted"⟩
+  let acceptOld : Ruling := ⟨a,some old.tracker,"accepted", "reason.eligible"⟩
   let tests : List (Bool × List Ruling × Option UInt64 × List Ballot) := [
     (false, [], none, [newer,other]), (true, [], none, []),
     (false, [reject], none, [old,other]), (false, [reject], some 9, [other]),

@@ -39,7 +39,7 @@ device-inclusion-test: build node_modules/.safevote-stamp
 	node tests/test_check_device.ts
 	node tests/test_device_service.ts
 
-test: proofs wire-vectors device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: proofs wire-vectors channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -885,8 +885,11 @@ verify-amended-tally: poll-cli
 	node tests/test_mixed_amended_tally.ts
 	node tests/test_amended_dispute.ts
 
-.PHONY: verify-amended-canvass
-verify-amended-canvass: poll-cli
+.PHONY: channel-cli verify-amended-canvass
+channel-cli:
+	"$(LAKE)" build safevote-channels
+
+verify-amended-canvass: poll-cli channel-cli
 	node tests/test_amended_close.ts
 	node tests/test_cure_amendment.ts
 	node tests/test_canvass_rules.ts

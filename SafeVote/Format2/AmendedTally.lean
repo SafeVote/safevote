@@ -117,15 +117,18 @@ def read (mode : Definition.Mode) (pin code : Digest) (input : Bytes) :
   let t ← verify v suffix
   return ⟨base,suffix,v,t⟩
 
+def report {mode pin code} (view : View mode pin code) : String :=
+  let v := view.closed
+  let t := view.tally
+  TallyReport.report t.anchored.log.checkpoint v.certified.canvass.body.root
+    v.selected.length v.certified.votingUnknown v.certified.canvassUnknown t.results
+
 def check (mode : UInt32) (definitionPin electionCode input : Bytes) : Check String := do
   require (mode ≤ 1) "invalid-arguments"
   let pin ← DefinitionReport.digest definitionPin
   let code ← DefinitionReport.digest electionCode
   let view ← read (if mode == 0 then .test else .live) pin code input
-  let v := view.closed
-  let t := view.tally
-  return TallyReport.report t.anchored.log.checkpoint v.certified.canvass.body.root
-    v.selected.length v.certified.votingUnknown v.certified.canvassUnknown t.results
+  return report view
 
 @[export safevote_lean_amended_tally_v1]
 def reply (mode : UInt32) (input : Bytes) : String :=

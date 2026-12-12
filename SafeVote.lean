@@ -19,6 +19,8 @@ import SafeVote.Profile.NativeScalarWords
 import SafeVote.Profile.ScalarSchedule
 import SafeVote.Reconcile
 import SafeVote.Reconcile.Codec
+import SafeVote.Reconcile.ChannelCommand
+import SafeVote.Format2.ChannelOrder
 import SafeVote.Reconcile.Selection
 import SafeVote.Reconcile.PrivateEvidence
 import SafeVote.Cbor

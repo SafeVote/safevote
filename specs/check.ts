@@ -796,7 +796,12 @@ const relations: Relation[] = [
     file: "channel-precedence",
     step: "step",
     holds: ["pinnedSelection", "frozenRuling", "exactPublicCount", "releaseAgreesWithOffice"],
-    reaches: ["provisionalWins", "remoteWins", "publiclyValidWrongTarget"],
+    reaches: [
+      "provisionalWins",
+      "remoteWins",
+      "publiclyValidWrongTarget",
+      "publiclyValidWrongReason",
+    ],
     simulate: ["channelPrecedence", 1000, 30],
     enumerate: ["channelPrecedence"],
   },

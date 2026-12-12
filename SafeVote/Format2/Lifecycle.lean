@@ -66,7 +66,8 @@ def schedule (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
         if voting.isNone then voting := some b else canvass := some b
       else
         let d ← Decision.verifyWith a valid 1 code entry body
-        let r : Ruling := ⟨d.body.handle.val, d.body.tracker.map Subtype.val, d.body.status.val⟩
+        let r : Ruling := ⟨d.body.handle.val, d.body.tracker.map Subtype.val, d.body.status.val,
+          d.body.reason.val⟩
         require (target handles seen r) "decision.target"
         rulings := r :: rulings
       chunks := body :: chunks

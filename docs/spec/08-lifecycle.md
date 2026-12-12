@@ -118,12 +118,14 @@ If the reviewers decline it, turnout is two and West’s replacement supplies
 the only city vote, for Yes. The verifier rejects a signed count that
 includes West when barred or drops West when eligible with `tally.group`.
 
-The [Quint model](../../specs/channel-precedence.qnt) checks four invariants
-across 52 states for this inventory and priority order. It includes a valid
-public tally following a ruling against the wrong handle. The private
-comparison prevents release in that case. The test supplies the channel
-order privately. [RULE-02](../open-work.md#rule-02) still requires a
-signed declaration checked against the private plan.
+The [office checker](../reconciliation.md#verify-the-office-records) also
+requires the effective reason for each displacement. A new signature with
+`reason.ineligible` in place of `reason.other-channel` produces the same
+turnout, trackers and totals. The public tally still verifies. The office
+refuses it with `channel.ruling`. The [Quint model](../../specs/channel-precedence.qnt)
+covers both intended outcomes, the wrong handle and the wrong reason for
+this inventory and priority order. Veil checked four invariants across
+73 states and reached all four outcomes.
 
 VVSG 10.2.1-C to -F require that a ballot with any indirect link to the voter is
 not counted until eligibility is settled, that the link is removed first, and
@@ -188,13 +190,17 @@ the door, "the first one counts" is `none`; a variant that logged later ballots
 and did not count them would leave ciphertexts that are tied to a handle and
 serve no purpose in the public record.
 
-`precedence` is an ordered list of channel tokens; where a voter returns in more
-than one channel, the earliest-listed channel's ballot counts (for example a
-state paper ballot ahead of the federal write-in ballot). The remote channel
-loses by a `not-counted` decision for the handle. The Lean reconciliation model
-already takes a policy order over channels; `sv2` exposes it and states the
-theorems for any declared order. No engine default is imposed; `precedence` is
-a required declared field.
+`precedence` lists channels in priority order. The first channel with
+an eligible return wins. If it displaces a remote ballot, the office
+records a signed `not-counted` decision for the handle with
+`reason.other-channel`.
+
+The ordinary rehearsal declares an empty list. The [offline channel
+profile](../reconciliation.md#check-a-signed-election) requires one occurrence
+each of `remote`, `mail`, `in-person`, `backup` and `provisional`.
+Every signed version of the definition must match the order supplied by
+the public reviewer or taken from the office’s independently pinned plan.
+Changing the order gives `definition.invalid`.
 
 ## 8.5 The reserved voter tag
 
