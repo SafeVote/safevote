@@ -49,6 +49,24 @@ def main (args : List String) : IO Unit := do
         part ⟨name, valid⟩ hash 1 (if i % 2 == 0 then [1,0] else [0,1])
       else throw (IO.userError "invalid synthetic contest id")
     return
+  if let "--joined" :: hashes := args then
+    unless hashes.length == 2 || hashes.length == 3 do
+      throw (IO.userError "expected two returns and an optional replacement")
+    for hash in hashes, i in [:hashes.length] do
+      part (.of "city") hash (i + 1).toUInt8 (if i % 2 == 0 then [1,0] else [0,1])
+    let some west := hashes.head? | throw (IO.userError "missing first ballot")
+    part (.of "library") west 4 [1]
+    return
+  if let "--capacity" :: columns :: allowed :: hashes := args then
+    let some width := columns.toNat? | throw (IO.userError "invalid width")
+    let some limit := allowed.toNat? | throw (IO.userError "invalid mark limit")
+    unless 1 ≤ width && width ≤ 1024 && 1 ≤ limit && limit < 2^64 &&
+        1 ≤ hashes.length && hashes.length ≤ 64 do
+      throw (IO.userError "capacity fixture out of range")
+    for hash in hashes, i in [:hashes.length] do
+      let marks := (List.range width).map fun j => if i % 2 == 0 && j < limit then 1 else 0
+      part (.of "city") hash (i + 1).toUInt8 marks (limit := limit)
+    return
   if let "--blank-column" :: hashes := args then
     unless hashes.length == 2 || hashes.length == 3 do
       throw (IO.userError "expected two returns and an optional replacement")

@@ -26,9 +26,11 @@
 // node tests/generate-views.ts --districts > build/districts.txt
 // --two-contest and --many-contest N receive four public keys on stdin.
 // --scheduled-districts signs the handoff fixture for the [100, 200) clock tests.
-// --populated-count N is used by the optional one-ballot count benchmark.
+// --populated-count N is used by the one-ballot count benchmark; --witnessed emits the final SVT1.
+// --rule-disjoint counts one West library vote and one East city vote in separate styles.
 // --rule-combination INDEX emits the signed lock, final SVT1 and both pins for one registry case.
 // Add --quorums W C [short-voting|short-canvass|short-count] for two three-member panels.
+// Add --guardians G K INDICES for a K-of-G ceremony and those one-based decryption shares.
 // --registered also signs a misattributed count over the identical counted ballot and shares.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
@@ -152,8 +154,66 @@ function readQuorumProfile(args: string[]) {
   }
   return { witnesses, canvass, refusal };
 }
-const matrixQuorum =
-  matrix && options[2] === "--quorums" ? readQuorumProfile(options.slice(3)) : undefined;
+const excludedGroup = matrix && options.length === 3 && options[2] === "--joined-review";
+if (excludedGroup) assert.equal(options[1], "143");
+const joined = excludedGroup || (matrix && options.length === 3 && options[2] === "--joined");
+const matrixQuorum = joined
+  ? readQuorumProfile(["2", excludedGroup ? "3" : "2"])
+  : matrix && options[2] === "--quorums"
+    ? readQuorumProfile(options.slice(3))
+    : undefined;
+function readGuardianProfile(args: string[]) {
+  const [g, k, selected] = args;
+  assert(
+    args.length === 3 &&
+      g &&
+      k &&
+      selected &&
+      /^(?:[2-9]|1[0-5])$/.test(g) &&
+      /^(?:[2-9]|1[0-5])$/.test(k),
+  );
+  const size = Number(g),
+    threshold = Number(k);
+  assert(threshold <= size);
+  const indices =
+    selected === "-"
+      ? []
+      : selected.split(",").map((word) => {
+          assert(/^[1-9][0-9]?$/.test(word) && Number(word) <= size);
+          return BigInt(word);
+        });
+  return { size, threshold, indices };
+}
+const matrixGuardians = joined
+  ? readGuardianProfile(["3", "2", "1,3"])
+  : matrix && options[2] === "--guardians"
+    ? readGuardianProfile(options.slice(3))
+    : undefined;
+// The capacity campaign fixes rule profile 0 and varies only the signed
+// capacities, actual registration count, contest width and selection limit.
+function readCapacity(args: string[]) {
+  const [widthArg, allowed, roll, mode] = args;
+  assert(args.length === 4 && widthArg && allowed && roll && mode);
+  assert([widthArg, allowed, roll].every((field) => /^[1-9][0-9]*$/.test(field)));
+  const width = Number(widthArg);
+  const limit = BigInt(allowed);
+  const voters = Number(roll);
+  assert(width <= 1024 && limit < 2n ** 64n && voters <= 64);
+  assert(["exact", "max", "short-options", "short-columns", "short-roll"].includes(mode));
+  const caps =
+    mode === "max"
+      ? [256n, 1024n, 2048n, 4294967295n, 0n]
+      : [
+          1n,
+          BigInt(width - Number(mode === "short-options")),
+          BigInt(width - Number(mode === "short-columns")),
+          BigInt(voters - Number(mode === "short-roll")),
+          0n,
+        ];
+  return { width, limit, voters, caps };
+}
+const capacity = matrix && options[2] === "--capacity" ? readCapacity(options.slice(3)) : undefined;
+if (capacity) assert.equal(options[1], "0");
 const affidavit = matrix && options[2] === "--affidavit";
 const registered = matrix && options[2] === "--registered";
 if (registered)
@@ -168,7 +228,9 @@ const blankColumn =
   ["--blank-column", "--short-limit-proof", "--changed-limit-proof"].includes(options[2] ?? "");
 if (matrix)
   assert(
-    (matrixQuorum !== undefined ||
+    (capacity !== undefined ||
+      matrixQuorum !== undefined ||
+      matrixGuardians !== undefined ||
       options.length === (twoMarks || blankColumn || affidavit || registered ? 3 : 2)) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
@@ -227,8 +289,9 @@ const keyRoster = options[0] === "--count-key-roster";
 const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
-const scale =
-  matrix || trialProfile
+const scale = capacity
+  ? capacity.voters
+  : matrix || trialProfile
     ? 2
     : presetTally || refusalSections || quorums || keyRoster || votingRoster
       ? 1
@@ -252,7 +315,12 @@ const handoffDistricts =
 const twoContest = handoffDistricts || (options.length === 1 && options[0] === "--two-contest");
 const populated = options[0] === "--populated-count";
 const manyCount = populated || options[0] === "--many-contest" ? Number(options[1]) : 0;
-if (populated) assert(options.length === 2 && (options[1] === "1" || options[1] === "8"));
+const witnessedPopulation = populated && options.length === 3 && options[2] === "--witnessed";
+if (populated)
+  assert(
+    (options.length === 2 || witnessedPopulation) && (options[1] === "1" || options[1] === "8"),
+  );
+const disjoint = options.length === 1 && options[0] === "--rule-disjoint";
 if (options[0] === "--many-contest")
   assert(
     options.length === 2 &&
@@ -269,6 +337,7 @@ if (openDistricts !== undefined)
 const groupMinimum = options[0] === "--group-minimum" ? BigInt(options[1] ?? -1) : undefined;
 if (groupMinimum !== undefined) assert(options.length === 2 && [1n, 2n, 3n].includes(groupMinimum));
 const districts =
+  disjoint ||
   openDistricts !== undefined ||
   groupMinimum !== undefined ||
   twoContest ||
@@ -320,7 +389,7 @@ assert(
     scale > 0,
   "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
-const limits = { depth: 16, size: 1 << 20 };
+const limits = { depth: 16, size: capacity ? 16 << 20 : 1 << 20 };
 const bytes = (value: Value) => {
   const encoded = encode(limits, value);
   assert(encoded.ok);
@@ -367,6 +436,30 @@ const openRoles = independentOpening
   : undefined;
 const openingKeys = (k: typeof issuer, holder?: { publicKey: Uint8Array }) =>
   holder ? [[rowType, holder.publicKey], named(k.record)] : keys(k);
+// Public test polynomials. Their constants always sum to the key used by the
+// independent ballot sealer. In the original two-guardian fixture they are 3 and 4.
+const guardianCount = matrixGuardians?.size ?? 2;
+const guardianThreshold = matrixGuardians?.threshold ?? 2;
+const guardians = Array.from({ length: guardianCount }, (_, index) => {
+  const name = ["east", "west", "north", "south"][index] ?? "group-" + (index + 1);
+  const i = BigInt(index + 1);
+  // In larger panels choose an even constant for each prior polynomial,
+  // so the final constant restoring the odd joint secret is always nonzero.
+  const prior = guardianCount === 2 ? 3n : guardianCount <= 4 ? 1n : 2n;
+  const constant =
+    index + 1 === guardianCount ? (Q + jointSecret - BigInt(index) * prior) % Q : prior;
+  const coeff = Array.from({ length: guardianThreshold }, (_coefficient, j) =>
+    j === 0 ? constant : i * BigInt(j),
+  );
+  const memberKeys = index === 0 ? east : index === 1 ? west : pair();
+  return { i, name, keys: memberKeys, coeff };
+});
+function guardianShareAt(x: bigint): bigint {
+  return (
+    guardians.reduce((sum, g) => sum + g.coeff.reduceRight((value, a) => value * x + a, 0n), 0n) % Q
+  );
+}
+assert.equal(guardianShareAt(0n), jointSecret);
 const origin = "log.example/lock",
   witnessName = "witness.example/review";
 
@@ -471,6 +564,14 @@ if (matrix) {
     .with(2, matrix.acceptance)
     .with(8, matrix.credentials);
   let contest = arrayAt(definition, 8, 0).with(4, matrix.variation);
+  if (capacity) {
+    const ids = Array.from({ length: capacity.width }, (_, j) => "choice-" + (j + 1));
+    const choices = ids.map((id) => [id, "choice", [], [], [["en", id]], []]);
+    contest = contest.with(5, capacity.limit).with(9, choices);
+    const style = arrayAt(definition, 9, 0);
+    definition[9] = [style.with(4, [["city", ids.toReversed()]])];
+    definition[11] = arrayAt(definition, 11).with(11, capacity.caps);
+  }
   if (options[2] === "--two-marks") contest = contest.with(5, 2n);
   if (matrix.kind === "candidate") {
     const candidates = arrayAt(contest, 9).map((option) => arrayAt(option));
@@ -502,7 +603,24 @@ if (matrix) {
     const policy = arrayAt(definition, 11);
     definition[11] = policy.with(11, arrayAt(policy, 11).with(1, 3n).with(2, 3n));
   }
-  definition[8] = [contest];
+  if (joined) {
+    // West's additional measure loses its sole participant under reviewed acceptance.
+    const original = arrayAt(definition, 8, 0);
+    const library = original
+      .with(0, "library")
+      .with(2, [["en", "Library levy"]])
+      .with(9, [arrayAt(original, 9, 0)]);
+    definition[8] = [contest, library];
+    definition[9] = ["west", "east"].map((id) => [
+      id,
+      ["ward"],
+      [],
+      ["en"],
+      [["city", ["yes", "no"]], ...(id === "west" ? [["library", ["yes"]]] : [])],
+      [],
+    ]);
+    definition[11] = arrayAt(definition, 11).with(11, [2n, 2n, 3n, 2n, 0n]);
+  } else definition[8] = [contest];
 }
 if (scanPolicy) {
   definition[5] = [...arrayAt(definition, 5), ["annex", "district", [["en", "Annex"]], [], []]];
@@ -540,10 +658,7 @@ if (districts) {
       ["ward"],
       [],
       ["en"],
-      [
-        ["library", ["yes", "no"]],
-        ["city", ["no", "yes"]],
-      ],
+      [["library", ["yes", "no"]], ...(disjoint ? [] : [["city", ["no", "yes"]]])],
       [],
     ],
     ["east", ["annex"], [], ["en"], [["city", ["yes", "no"]]], []],
@@ -603,11 +718,12 @@ definition[10] = [
     matrixQuorum ? BigInt(matrixQuorum.canvass) : keyRoster ? BigInt(item(options, 1)) : 1n,
   ],
   [
-    2n,
-    [
-      [1n, ...openingKeys(east, openRoles?.east), "east"],
-      [2n, ...openingKeys(west, openRoles?.west), "west"],
-    ],
+    BigInt(guardianThreshold),
+    guardians.map(({ i, name, keys: k }) => [
+      i,
+      ...openingKeys(k, i === 1n ? openRoles?.east : i === 2n ? openRoles?.west : undefined),
+      name,
+    ]),
   ],
 ];
 // The caller supplies only public keys for the roles it controls.
@@ -690,7 +806,11 @@ const extra = multi
   ? { quiet: additional(1235n, "west"), active: additional(1236n, openExport ? "west" : "east") }
   : undefined;
 const scaled = Array.from({ length: scale }, (_, i) =>
-  additional(1234n + BigInt(i), "west", matrix?.credentials[i % matrix.credentials.length]),
+  additional(
+    1234n + BigInt(i),
+    joined && i === 1 ? "east" : "west",
+    matrix?.credentials[i % matrix.credentials.length],
+  ),
 );
 const scanRoll = scanPolicy
   ? [
@@ -765,11 +885,6 @@ function row(
   return { body, id, entry: bytes([kind, version, 1n, id, sha256(body), projection]) };
 }
 
-// Public synthetic guardian coefficients. Transport bytes are placeholders.
-const guardians = [
-  { i: 1n, keys: east, coeff: [3n, 1n] },
-  { i: 2n, keys: west, coeff: [jointSecret - 3n, 2n] },
-];
 // The two public contexts go to the independent test holders. Only public
 // transport keys and wrapped packets come back to the signed-row generator.
 async function guardianPackets(): Promise<Buffer[]> {
@@ -805,19 +920,25 @@ const commits = await Promise.all(
     const transport = transportPackets
       ? item(transportPackets, Number(i) - 1)
       : Buffer.alloc(1665, 160 + Number(i));
-    const ws = [40n + i, 50n + i];
+    const ws = coeff.map((_, j) => 40n + 10n * BigInt(j) + i);
     const c = fromBigEndian(digest("guardian", hd, i, cs, transport, ws.map(point))) % Q;
     const responses = coeff.map((a, j) => scalar(item(ws, j) - a * c));
     return ceremonyRow("ceremony-commit", [i, cs, transport, [scalar(c), responses]], [i], k.row);
   }),
 );
 const shares = await Promise.all(
-  guardians.map(({ i, keys: k }) => {
-    const wrapped = transportPackets
-      ? item(transportPackets, Number(i) + 1)
-      : Uint8Array.of(Number(i));
-    return ceremonyRow("ceremony-share", [i, 3n - i, sha256(wrapped)], [i, 3n - i], k.row);
-  }),
+  guardians.flatMap(({ i, keys: k }) =>
+    guardians
+      .filter(({ i: j }) => i !== j)
+      .map(({ i: j }) => {
+        const wrapped = transportPackets
+          ? item(transportPackets, Number(i) + 1)
+          : matrixGuardians
+            ? Uint8Array.of(Number(i), Number(j))
+            : Uint8Array.of(Number(i));
+        return ceremonyRow("ceremony-share", [i, j, sha256(wrapped)], [i, j], k.row);
+      }),
+  ),
 );
 const ids = (rows: typeof commits) => rows.map((r) => r.id);
 const record = digest("guardian-record", hd, ids(commits), ids(shares));
@@ -835,19 +956,17 @@ if (transportPackets) {
   process.exit(0);
 }
 const finals = guardians.map(({ i, keys: k }) =>
-  row(
-    "ceremony-final",
-    [i, record, point(jointSecret + 3n * i), point(jointSecret)],
-    [i],
-    k.record,
-  ),
+  row("ceremony-final", [i, record, point(guardianShareAt(i)), point(jointSecret)], [i], k.record),
 );
 const ceremony = [...commits, ...shares, ...finals];
 const ch = digest("ceremony", hd, ids(commits), ids(shares), ids(finals));
-const hk = digest("keys", digest("roll", hd, sha256(head)), ch, point(jointSecret), [
-  point(jointSecret + 3n),
-  point(jointSecret + 6n),
-]);
+const hk = digest(
+  "keys",
+  digest("roll", hd, sha256(head)),
+  ch,
+  point(jointSecret),
+  guardians.map(({ i }) => point(guardianShareAt(i))),
+);
 const lock = row("lock", [pin, sha256(head), hk], [hk], [issuer.record, reviewer.record]);
 
 if (openingQuorum) {
@@ -1044,6 +1163,7 @@ if (extra) hashes.push(ballotHash(extra.active, extra.active.id, 1n));
 function sealParts(args: string[]) {
   return execFileSync("lake", ["env", "lean", "--run", "tests/ViewParts.lean", ...args], {
     encoding: "utf8",
+    maxBuffer: capacity ? 32 << 20 : 1 << 20,
   })
     .trim()
     .split("\n")
@@ -1061,6 +1181,7 @@ if (matrix && matrix.replacement !== "none") {
   });
 }
 function scalePartFlag() {
+  if (joined) return "--joined";
   if (blankColumn) return "--blank-column";
   if (twoMarks) return "--two-marks";
   return otherTallyKey ? "--scale-key" : "--scale";
@@ -1074,7 +1195,9 @@ const parts = deviceInclusion
       : sealParts(
           scale
             ? [
-                scalePartFlag(),
+                ...(capacity
+                  ? ["--capacity", String(capacity.width), String(capacity.limit)]
+                  : [scalePartFlag()]),
                 ...scaledCasts.map(({ account, revision }) =>
                   ballotHash(account, account.id, revision),
                 ),
@@ -1084,6 +1207,8 @@ const parts = deviceInclusion
                 ...hashes,
               ],
         );
+const libraryPart = joined ? parts.pop() : undefined;
+if (joined) assert(libraryPart);
 if (blankColumn) {
   const decodedPart = decode(limits, item(parts, 0));
   assert(decodedPart.ok);
@@ -1130,6 +1255,7 @@ const ballot = (
   state = 0n,
 ) => {
   const refs = [["city", sha256(part)]];
+  if (libraryPart && account === scaled[0]) refs.push(["library", sha256(libraryPart)]);
   if (districts && account === primary)
     refs.push(["library", sha256(item(parts, revision === 1n ? 3 : 4))]);
   return header(id, revision, refs, owner, account, state);
@@ -1217,7 +1343,7 @@ function products(
 }
 
 // §10.1 public test secrets only. Use the independent BigInt products
-// and the two guardian shares s_i = 7 + 3i from the ceremony above.
+// and the requested guardian shares from the ceremony above.
 function sharesFor(
   aggregate: Uint8Array[],
   root: Uint8Array,
@@ -1227,8 +1353,8 @@ function sharesFor(
 ) {
   assert(aggregate.length % 2 === 0);
   const width = aggregate.length / 2;
-  return [1n, 2n].map((i) => {
-    const share = jointSecret + 3n * i;
+  return (matrixGuardians?.indices ?? [1n, 2n]).map((i) => {
+    const share = guardianShareAt(i);
     const factors = Array.from({ length: width }, (_, j) => {
       const A = item(aggregate, 2 * j);
       const B = item(aggregate, 2 * j + 1);
@@ -1745,53 +1871,94 @@ if (scanPolicy) {
   process.exit(0);
 }
 
-if (populated) {
-  const measures = arrayAt(definition, 8).map((c) => {
+if (populated || disjoint) {
+  const measures = arrayAt(definition, 8).map((c, i) => {
     const id = item(arrayAt(c), 0);
     assert(typeof id === "string");
-    return id;
+    const part = item(parts, disjoint ? (id === "city" ? 2 : 3) : i);
+    const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
+    return { id, part, marks, unit: disjoint && id === "city" ? "annex" : "ward" };
   });
-  const refs = parts.map((part, i) => [item(measures, i), sha256(part)]);
-  const cast = header(oldId, 1n, refs, voter, primary, 0n);
-  const entries = [...ceremony, lock, cast].map((r) => r.entry);
-  const voting = close("voting", entries, []);
+  const westMeasures = disjoint ? measures.filter((c) => c.id === "library") : measures;
+  const refs = (cs: typeof measures) => cs.map((c) => [c.id, sha256(c.part)]);
+  const cast = header(oldId, 1n, refs(westMeasures), voter, primary, 0n);
+  const casts = [{ row: cast, key: oldKey, parts: westMeasures.map((c) => c.part) }];
+  const roll: [Uint8Array, Uint8Array][] = [[leaf, oldKey]];
+  if (disjoint) {
+    assert(extra);
+    const { quiet, active } = extra;
+    const eastMeasures = measures.filter((c) => c.id === "city");
+    casts.push({
+      row: header(active.id, 1n, refs(eastMeasures), active.owner, active, 0n),
+      key: active.credential,
+      parts: eastMeasures.map((c) => c.part),
+    });
+    roll.push([quiet.leaf, quiet.credential], [active.leaf, active.credential]);
+  }
+  const entries = [...ceremony, lock, ...casts.map((c) => c.row)].map((r) => r.entry);
+  const stream = [
+    ...ceremony.flatMap(pairBytes),
+    ...pairBytes(lock),
+    raw,
+    head,
+    ...roll.flat(),
+    ...casts.flatMap((c) => [...pairBytes(c.row), ...c.parts]),
+  ];
+  const prints = () => (witnessedPopulation || disjoint ? fingerprints(stream) : []);
+  const voting = close("voting", entries, prints());
   entries.push(voting.entry);
+  stream.push(...pairBytes(voting));
   const root = treeHash(entries);
-  const canvass = close("canvass", entries, []);
+  const canvass = close("canvass", entries, prints());
   entries.push(canvass.entry);
+  stream.push(...pairBytes(canvass));
   const signed = note(entries);
-  const closedPacket = frameTally({
+  const evidence = {
     definition: raw,
     canvass: signed,
     lock: lock.body,
     head,
-    checkpoint: signed,
     entries,
     ceremony: ceremony.map((r) => r.body),
-    roll: [[leaf, oldKey]],
+    roll,
     changes: [],
-    ballots: [[cast.body, oldKey, parts]],
+    ballots: casts.map((c): [Uint8Array, Uint8Array, Uint8Array[]] => [c.row.body, c.key, c.parts]),
     bodies: [voting.body, canvass.body],
-    counts: [],
-  });
+  };
   const answers: Value[] = [];
-  const counts = measures.map((id, i) => {
-    const marks = i % 2 === 0 ? [1n, 0n] : [0n, 1n];
-    const aggregate = columns(item(parts, i), marks, id).flatMap(({ alpha, beta }) => [
+  const counts = measures.map(({ id, part, marks, unit }, i) => {
+    const aggregate = columns(part, marks, id).flatMap(({ alpha, beta }) => [
       residue(alpha),
       residue(beta),
     ]);
     const openings = sharesFor(aggregate, root, BigInt(100 + i * 10), id);
     answers.push([id, [openings]]);
-    const groups = [[[["ward", "voter"]], 1n, marks, openings]];
-    return row("count-row", [id, "sum", groups, []], [id, "sum"], authority.record, hk);
+    const groups = [[[[unit, "voter"]], 1n, marks, openings]];
+    const count = row(
+      "count-row",
+      [id, "sum", groups, prints()],
+      [id, "sum"],
+      authority.record,
+      hk,
+    );
+    stream.push(...pairBytes(count));
+    return count;
   });
-  const countedCheckpoint = checkpoint([...entries, ...counts.map((r) => r.entry)]);
+  const finalEntries = [...entries, ...counts.map((r) => r.entry)];
+  if (disjoint || witnessedPopulation) {
+    const packet = frameTally({
+      ...evidence,
+      checkpoint: note(finalEntries),
+      counts: counts.map((r) => [r.entry, r.body]),
+    });
+    await emitFields([pin, hk, packet]);
+    process.exit(0);
+  }
   await emitFields([
     pin,
     hk,
-    closedPacket,
-    countedCheckpoint,
+    frameTally({ ...evidence, checkpoint: signed, counts: [] }),
+    checkpoint(finalEntries),
     bytes(answers),
     ...counts.flatMap(pairBytes),
   ]);
@@ -2869,27 +3036,29 @@ if (amendments) {
 // Profiling only. Each registered key signs one unique header. Use the same
 // shape and alternate the selected column at every scale, including odd N.
 if (scale) {
-  const aggregate = Array<bigint>(blankColumn ? 6 : 4).fill(1n);
+  const aggregate = Array<bigint>(capacity ? 2 * capacity.width : blankColumn ? 6 : 4).fill(1n);
   // The first voter receives no individual decision. The second voter receives
   // a decision on the last return when the election requires review.
   const winners = new Set(
-    matrix
+    matrix && !capacity
       ? [...(matrix.acceptance === "auto" ? [0] : []), scaledCasts.length - 1]
       : scaledCasts.keys(),
   );
   const votes = scaledCasts.map(({ account: x, revision }, i) => {
     const part = item(parts, i);
     const first = i % 2 === 0 ? 1n : 0n;
-    const marks = blankColumn
-      ? item(
-          [
-            [0n, 0n, 1n],
-            [0n, 0n, 0n],
-            [1n, 1n, 0n],
-          ],
-          i,
-        )
-      : [first, twoMarks ? first : 1n - first];
+    const marks = capacity
+      ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? first : 0n))
+      : blankColumn
+        ? item(
+            [
+              [0n, 0n, 1n],
+              [0n, 0n, 0n],
+              [1n, 1n, 0n],
+            ],
+            i,
+          )
+        : [first, twoMarks ? first : 1n - first];
     const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
     if (winners.has(i))
       coordinates.forEach((n, j) => {
@@ -2914,9 +3083,11 @@ if (scale) {
     ]);
     process.exit(0);
   }
-  const admission = votes.map((v) => ({
+  const ballotParts = (part: Uint8Array, index: number) =>
+    libraryPart && index === 0 ? [part, libraryPart] : [part];
+  const admission = votes.map((v, i) => ({
     entry: v.signed.entry,
-    blocks: [...pairBytes(v.signed), v.part],
+    blocks: [...pairBytes(v.signed), ...ballotParts(v.part, i)],
   }));
   const changes: [number, Uint8Array, Uint8Array][] = [];
   if (matrix?.replacement === "reissue") {
@@ -3052,10 +3223,10 @@ if (scale) {
     ceremony: ceremony.map((r) => r.body),
     roll: scaled.map((x): [Uint8Array, Uint8Array] => [x.leaf, x.credential]),
     changes,
-    ballots: votes.map((x): [Uint8Array, Uint8Array, Uint8Array[]] => [
+    ballots: votes.map((x, i): [Uint8Array, Uint8Array, Uint8Array[]] => [
       x.signed.body,
       x.credential,
-      [x.part],
+      ballotParts(x.part, i),
     ]),
     bodies: [voting.body, ...decisions.map((d) => d.body), canvass.body],
   };
@@ -3073,9 +3244,11 @@ if (scale) {
     process.exit(0);
   }
   const yes = [...winners].filter((i) => i % 2 === 0).length;
-  const totals = blankColumn
-    ? [Number(winners.has(2)), Number(winners.has(2)), Number(winners.has(0))]
-    : [yes, twoMarks ? yes : winners.size - yes];
+  const totals = capacity
+    ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? yes : 0))
+    : blankColumn
+      ? [Number(winners.has(2)), Number(winners.has(2)), Number(winners.has(0))]
+      : [yes, twoMarks ? yes : winners.size - yes];
   const openings = sharesFor(
     aggregate.map((n) => residue(n)),
     root,
@@ -3091,12 +3264,33 @@ if (scale) {
       hk,
     );
   };
-  const packetWith = (reported: Signed) =>
-    frameTally({
+  const packetWith = (reported: Signed, includeExcluded = false) => {
+    const rows = [reported];
+    if (libraryPart) {
+      const factors = columns(libraryPart, [1n], "library").flatMap(({ alpha, beta }) => [
+        residue(alpha),
+        residue(beta),
+      ]);
+      const groups =
+        winners.has(0) || includeExcluded
+          ? [[[["ward", "voter"]], 1n, [1n], sharesFor(factors, root, 200n, "library")]]
+          : [];
+      rows.push(
+        row(
+          "count-row",
+          ["library", "sum", groups, fingerprints([...stream, ...pairBytes(reported)])],
+          ["library", "sum"],
+          authority.record,
+          hk,
+        ),
+      );
+    }
+    return frameTally({
       ...evidence,
-      checkpoint: note([...entries, reported.entry]),
-      counts: [[reported.entry, reported.body]],
+      checkpoint: note([...entries, ...rows.map((r) => r.entry)]),
+      counts: rows.map((r) => [r.entry, r.body]),
     });
+  };
   const count = countWith(totals);
   const final = [...entries, count.entry];
   const packet = packetWith(count);
@@ -3118,6 +3312,7 @@ if (scale) {
       changes: [],
     });
     const fields = [opening, packet, pin, hk];
+    if (excludedGroup) fields.push(packetWith(count, true));
     if (registered) {
       const counted = item(votes, 1);
       fields.push(packetWith(countWith(totals.toReversed())), counted.signed.body, counted.part);

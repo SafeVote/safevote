@@ -80,6 +80,9 @@ test: proofs wire-vectors curve-parts-test shared-opening-test channel-cli devic
 	node tests/test_registered_tally.ts
 	node tests/test_rule_matrix.ts --blank-column 143 148
 	node tests/test_rule_quorums.ts
+	node tests/test_rule_guardians.ts 33 37
+	node tests/test_rule_joined.ts --review
+	node tests/test_rule_styles.ts disjoint identical-populated
 	node tests/test_disposition.ts
 	node tests/test_dispute_report.ts
 	python3 tests/test_dispute_terminal.py
@@ -617,7 +620,20 @@ format-check: node_modules/.safevote-stamp
 lint: node_modules/.safevote-stamp hosted-install browser-install screens-install
 	npm run lint
 
-check: format-check lint typecheck
+# Verify the retained summaries against the same expectations as fresh elections.
+.PHONY: rule-evidence
+rule-evidence: node_modules/.safevote-stamp
+	node tests/test_rule_matrix.ts --reconcile docs/measurements/rule-combinations-1530983e/results.jsonl
+	node tests/test_rule_matrix.ts --blank-column --reconcile docs/measurements/rule-blank-column/results.jsonl
+	node tests/test_rule_quorums.ts --reconcile docs/measurements/rule-quorums/results.jsonl
+	node tests/test_rule_guardians.ts --reconcile docs/measurements/rule-guardians/results.jsonl
+	node tests/test_rule_guardians.ts --ceiling --reconcile docs/measurements/rule-guardians/ceiling.jsonl
+	node tests/test_rule_styles.ts --reconcile docs/measurements/rule-styles/results.jsonl
+	node tests/test_rule_capacity.ts --reconcile docs/measurements/rule-capacity/results.jsonl
+	node tests/test_rule_joined.ts --reconcile docs/measurements/rule-joined/results.jsonl
+	node tests/test_rule_joined.ts --review --reconcile docs/measurements/rule-joined/review.jsonl
+
+check: format-check lint typecheck rule-evidence
 	python3 -IB deploy/container/test_image_contents.py
 	python3 -IB scripts/check-open-work.py
 	python3 -IB tests/test_open_work.py
@@ -973,6 +989,9 @@ verify-tally: poll-cli
 	node tests/test_registered_tally.ts
 	node tests/test_rule_matrix.ts --blank-column 143 148
 	node tests/test_rule_quorums.ts
+	node tests/test_rule_guardians.ts 33 37
+	node tests/test_rule_joined.ts --review
+	node tests/test_rule_styles.ts disjoint identical-populated
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
 	node tests/test_count_prefix.ts

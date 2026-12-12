@@ -108,6 +108,7 @@ export async function signedExportFixture(): Promise<SignedExportFixture> {
 // Recover log leaves directly from SVT1 framing and compare the independent Merkle root.
 export function tallyLog(svt: Buffer): {
   entries: Buffer[];
+  ballotHeaders: Buffer[];
   lifecycleBodies: Buffer[];
   countBodies: Buffer[];
   noteSigners: string[];
@@ -143,8 +144,9 @@ export function tallyLog(svt: Buffer): {
     readFrame();
     readFrame();
   }
+  const ballotHeaders: Buffer[] = [];
   for (let i = 0; i < ballots; i++) {
-    readFrame();
+    ballotHeaders.push(readFrame());
     readFrame();
     const parts = word();
     for (let j = 0; j < parts; j++) readFrame();
@@ -160,6 +162,7 @@ export function tallyLog(svt: Buffer): {
   assert.deepEqual(Buffer.from(build(entries).root), Buffer.from(checkpoint.root));
   return {
     entries,
+    ballotHeaders,
     lifecycleBodies,
     countBodies,
     noteSigners: signedNote.lines.map((line) => line.name),
