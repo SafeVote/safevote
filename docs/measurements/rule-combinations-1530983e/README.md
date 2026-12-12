@@ -40,6 +40,8 @@ Ranges include the first index and exclude the last. The runner emits one public
 
 ## What the denominator covers
 
+The [capacity and contest-width inventory](bounds.md) lists the signed limits, how each compares with actual use, and when a different proof is required. The [quorum inventory](quorums.md) separates witness, canvass and guardian thresholds, including which combinations fit within the record limits. Both trace the verifier at `1530983e`. The [blank-option matrix](../rule-blank-column/README.md) records the later run with three columns and a two-mark limit.
+
 For this fixture, the four rule-list axes give 3 × 2 × 3 × 4 combinations, each run for two contest kinds. [DefinitionRules.contest](../../../SafeVote/Format2/DefinitionRules.lean) checks candidate references and the relation between kind and seat count. It accepts the three variation identifiers and constructs the same sum shape when column count and mark limit match. Candidate and measure records therefore check different definition constraints while using the same recount operation.
 
 The [separate registry vectors](../../../tests/test_rule_registry.ts) exercise refusals. Open tally, shuffle and second-device checking are registered elsewhere in the draft and give `class.unsupported` here. Duplicate credential types and a candidate contest with zero seats give `definition.invalid`. An unknown suite gives `suite.unknown`. Those cases have no passing election in this profile.
