@@ -65,16 +65,18 @@ recorded ballot counted in that result.
 After a verified non-exact service result, the voter can
 [compare a second file locally](submission-wire.md#compare-two-histories-after-an-interrupted-submission).
 The [voter terminal](../organizer.md#recover-a-saved-terminal-ballot)
-offers the same comparison after a verified service check. It automatically
-saves the first history in the private folder on a fork. The voter must
-keep the second file. Both checks use the same pins and saved packet. Every successful comparison
+offers the same comparison after a verified service check. The voter can read
+a file or [fetch the signed observer bundle](../../scripts/dev/observer-delivery.ts)
+over a separate mutually authenticated loopback channel. An independent
+observer code identifies the expected signing key. On a fork the terminal
+saves both original inputs together, retaining the observer signature when present. Both checks use the same pins and saved packet. Every successful comparison
 keeps the packet and opens review without a receipt or retry, even if the
 second file shows the exact ballot.
 
 | Comparison | How to handle it |
 | --- | --- |
 | Equal entries, or one history extends the other | Keep both findings. Displacement in either excludes the saved entry from both and from valid extensions of the longer one. The longer copy might itself be stale. |
-| Fork at any position | Preserve both originals and the first differing position, even if both show an exact match before the fork. Open **Keep both records** and select **Save the first record** before closing the page. Neither length nor tracker agreement resolves a fork. |
+| Fork at any position | Preserve both originals and the first differing position, even if both show an exact match before the fork. In the browser, open **Keep both records** and select **Save the first record** before closing the page. Neither length nor tracker agreement resolves a fork. |
 | Second check fails | Keep the earlier finding. Obtain another copy. A failed comparison establishes no disagreement. |
 
 [Lean’s recovery proofs](../../SafeVote/Format2/PendingRecovery.lean) show why

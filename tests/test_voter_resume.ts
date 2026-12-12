@@ -590,6 +590,9 @@ async function exercise(
 for (const flags of [
   ["--checkpoint"],
   ["--recover", "--checkpoint"],
+  ["--resume", "--custodian"],
+  ["--paired", "--recover", "--custodian"],
+  ["--custodian"],
   ["--paired", "--resume"],
   ["--paired", "--recover"],
   ["--keep", "--checkpoint", "--checkpoint"],
@@ -602,7 +605,7 @@ for (const flags of [
   assert.equal(
     result.stderr,
     "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n" +
-      "       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n" +
+      "       node scripts/dev/voter-device.ts --recover [--custodian] PRIVATE_FOLDER\n" +
       "       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER\n",
   );
 }

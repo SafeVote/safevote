@@ -171,6 +171,8 @@ Use `make screens-test` to capture synthetic stories. Review each image before s
 
 ### Observer test prerequisites
 
+`make holder-test` and `make poll-test` also need the OpenSSL command for disposable client and authority certificates. The [custodian terminal check](../tests/test_custodian_terminal.ts) exercises both sides of one authenticated delivery and checks that recovery leaves the stored submission intact.
+
 Tests that [sign an observer’s copy](../tests/observer-fixture.ts) generate a disposable Ed25519 key. Install Python 3.9 or later and OpenSSH `ssh-keygen` with `-Y sign`, `-Y verify` and `-O print-pubkey` support on the test machine. These tools run before the offline browser checks.
 
 This applies to `make test`, `make format2-operator-test`, `make clients`, `make wasm-test`, `make retention-test`, `make holder-test`, `make hosted-voter-browser-test` and `make engines-test`, including targets that run them. To check the tools with one signed example, run `make poll-cli` followed by `node tests/test_observer_native.ts`.

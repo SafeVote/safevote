@@ -23,8 +23,9 @@ interface HolderTerminal {
   retryRead(): Promise<boolean>;
   conflict(state: State): Promise<ComparisonAction>;
   secondHistory(): Promise<string>;
-  observerFiles(): Promise<{ path: string; code: string }>;
-  savedDispute(path: string): void;
+  observerCode(): Promise<string>;
+  observerFile(): Promise<string>;
+  savedDispute(first: string, second: string, signed: boolean): void;
   receipt(path: string): void;
   refreshed(): void;
   declined(): void;
@@ -163,13 +164,17 @@ export function holderTerminal(
     async secondHistory() {
       return prompt("Second voting history file");
     },
-    async observerFiles() {
-      const code = await prompt("Observer code from a separate source");
-      const path = await prompt("Observer history bundle file");
-      return { path, code };
+    observerCode() {
+      return prompt("Observer code from a separate source");
     },
-    savedDispute(path) {
-      show("First voting history " + printable(path));
+    observerFile() {
+      return prompt("Observer history bundle file");
+    },
+    savedDispute(first, second, signed) {
+      show("First voting history " + printable(first));
+      show(
+        (signed ? "Authenticated observer bundle " : "Second voting history ") + printable(second),
+      );
     },
     receipt(path) {
       show("Receipt " + printable(path));

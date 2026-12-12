@@ -285,7 +285,7 @@ The terminal marks a signed bundle as recent if the observer collected it and en
 
 The terminal compares both records even if the bundle falls outside the window. A recent copy can still miss a later entry. Neither comparison sends your ballot, issues a receipt, clears your saved ballot or authorizes another vote.
 
-If the histories disagree, keep the second file and the first history saved as `disputed-<id>.sva` in your private folder. Note the first differing position. Contact the organizer before taking further action. Keep the assignment and retry database private.
+When the records disagree at the same position, the terminal saves both originals together in a new private `disputed-<id>` folder. The first is the service history. The second is the complete signed observer bundle or a second voting history. Keep this folder with your original submission. Note the first differing position. Contact the organizer before taking further action. Keep the assignment and retry database private.
 
 After closing the terminal, set `VOTER_DIR` to the original voter folder path. This command works with either starting option.
 
@@ -294,6 +294,13 @@ node scripts/dev/voter-device.ts --recover "$VOTER_DIR"
 ```
 
 Enter the original assignment file, its code and the voter site address. **Recovery never opens a signing key or asks for the unlock or checkpoint folder.** It can check the record or resend the exact saved ballot. It cannot make another ballot. A conflicting receipt file stops cleanup. Keep both files for investigation.
+
+**Get the observer copy directly from a custodian.** In the [local rehearsal](../tests/test_custodian_terminal.ts), run `make pair-identities` to create a fresh pair specifically for this transfer. Keep these identities separate from enrollment and the voting service. Supply the authority folder to the custodian and the voter folder to the voter. The custodian needs a [signed observer bundle](hosting.md#authenticate-an-observers-copy). Obtain the observer code independently.
+
+1. In the voter terminal run `node scripts/dev/voter-device.ts --recover --custodian "$VOTER_DIR"`. Open the original assignment, enter the voter site and choose `check`.
+2. If the saved ballot remains unconfirmed and the terminal offers `observer`, select it and enter the observer code.
+3. In a separate terminal the custodian runs `node scripts/dev/observer-custodian.ts "$AUTHORITY_FOLDER" "$BUNDLE"`, using the authority folder and the path of the signed `.svj` file. Enter the **voter** identity folder at the voter terminal and the port printed by the custodian. Each listener serves one transfer on the same computer.
+4. Check the comparison. If delivery or verification fails, keep the original submission and ask the custodian to check the bundle and pairing. Reopen the listener for a new transfer. A disagreement requires review before any new vote.
 
 **If recovery finds no saved ballot to resend**, check the original voter folder. An empty retry slot alone cannot tell you whether the ballot was recorded.
 

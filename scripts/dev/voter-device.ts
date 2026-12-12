@@ -88,15 +88,31 @@ async function bind(
   }
 }
 
-async function run(
-  folder: string,
-  prompt: Prompt,
-  mode: Mode,
-  checkpoint: boolean,
-  connected: boolean,
-  paired: boolean,
-  signal: AbortSignal,
-) {
+interface TerminalOptions {
+  mode: Mode;
+  checkpoint: boolean;
+  connected: boolean;
+  paired: boolean;
+  custodian: boolean;
+}
+
+async function observerCopy(prompt: Prompt, signal: AbortSignal) {
+  const path = await prompt("Custodian channel identity folder");
+  const input = await prompt("Custodian port");
+  if (!/^[1-9][0-9]{0,4}$/.test(input) || Number(input) > 65535) throw Error("invalid-port");
+  signal.throwIfAborted();
+  const { readHolderIdentity } = await import("./holder-identity.ts");
+  const { fetchObserver } = await import("./observer-delivery.ts");
+  const identity = await readHolderIdentity(path);
+  try {
+    return await fetchObserver(identity, Number(input), signal);
+  } finally {
+    identity.key.fill(0);
+  }
+}
+
+async function run(folder: string, prompt: Prompt, options: TerminalOptions, signal: AbortSignal) {
+  const { mode, checkpoint, connected, paired, custodian } = options;
   const initial = await privateFolder(folder);
   if (mode === "--recover" || mode === "--resume") {
     const pending = await lstat(join(folder, "retry.sqlite"));
@@ -216,6 +232,7 @@ async function run(
       signal,
       device,
       existingSlot: mode !== "temporary",
+      ...(custodian && { fetchObserver: () => observerCopy(prompt, signal) }),
       connected,
       file,
       expected,
@@ -233,13 +250,7 @@ class SaveInterrupted extends Error {}
 const quit = Error("quit");
 
 // A tty with no readline output or history keeps pasted values off the screen.
-async function terminal(
-  folder: string,
-  mode: Mode,
-  checkpoint: boolean,
-  connected: boolean,
-  paired: boolean,
-) {
+async function terminal(folder: string, options: TerminalOptions) {
   const input = createInterface({
     input: process.stdin,
     terminal: process.stdin.isTTY,
@@ -271,10 +282,7 @@ async function terminal(
         if (controller.signal.aborted || line.done || line.value === "quit") throw quit;
         return line.value;
       },
-      mode,
-      checkpoint,
-      connected,
-      paired,
+      options,
       controller.signal,
     );
   } finally {
@@ -292,7 +300,8 @@ const flag = args[0];
 const mode: Mode =
   flag === "--recover" || flag === "--resume" || flag === "--keep" ? flag : "temporary";
 const checkpoint = (mode === "--keep" || mode === "--resume") && args[1] === "--checkpoint";
-const folderIndex = mode === "temporary" ? 0 : checkpoint ? 2 : 1;
+const custodian = mode === "--recover" && args[1] === "--custodian";
+const folderIndex = mode === "temporary" ? 0 : checkpoint || custodian ? 2 : 1;
 const folder = args[folderIndex];
 if (
   args.length !== folderIndex + 1 ||
@@ -303,12 +312,12 @@ if (
   /[\p{C}\p{Zl}\p{Zp}]/u.test(resolve(folder))
 ) {
   console.error(
-    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER",
+    "Usage: node scripts/dev/voter-device.ts [--connected] [--keep [--checkpoint]|--resume [--checkpoint]] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts --recover [--custodian] PRIVATE_FOLDER\n       node scripts/dev/voter-device.ts [--connected] --paired [--keep [--checkpoint]] PRIVATE_FOLDER",
   );
   process.exitCode = 2;
 } else {
   try {
-    await terminal(resolve(folder), mode, checkpoint, connected, paired);
+    await terminal(resolve(folder), { mode, checkpoint, connected, paired, custodian });
   } catch (error) {
     if (error !== quit) {
       if (error instanceof SaveInterrupted)

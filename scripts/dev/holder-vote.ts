@@ -1,7 +1,7 @@
 // Wire the voter-owned terminal to the same voter session as the browser.
 // This host has no operation for signing a request chosen by a file or server.
 import { randomUUID } from "node:crypto";
-import { link, lstat, open, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { TestDevice } from "../../remote/format2/device.ts";
 import { connectedSigning } from "../../ui/format2-voter/signing-freshness.ts";
@@ -20,6 +20,7 @@ interface Options {
   // Retained keys already have a retry slot, including on first use.
   existingSlot?: boolean;
   connected?: boolean;
+  fetchObserver?: () => Promise<Uint8Array>;
   file: File;
   expected: string;
   folder: string;
@@ -28,15 +29,27 @@ interface Options {
   show(this: void, line: string): void;
 }
 
+async function syncDir(path: string) {
+  const directory = await open(path, "r");
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
+}
+
 // Publish only complete private evidence. A restart between saving a
 // receipt and clearing its retry packet must find exactly the same bytes.
 async function evidenceFiles(folder: string, signal: AbortSignal) {
   const initial = await privateFolder(folder);
   const receipt = join(folder, "receipt.json");
-  async function save(path: string, bytes: Uint8Array) {
+  async function checkFolder() {
     const current = await privateFolder(folder);
     signal.throwIfAborted();
     if (initial.dev !== current.dev || initial.ino !== current.ino) throw Error("folder-changed");
+  }
+  async function save(path: string, bytes: Uint8Array) {
+    await checkFolder();
     const pending = join(folder, ".receipt-" + randomUUID());
     await writeFile(pending, bytes, { mode: 0o600, flag: "wx", flush: true });
     try {
@@ -59,20 +72,32 @@ async function evidenceFiles(folder: string, signal: AbortSignal) {
     } finally {
       await unlink(pending);
     }
-    const directory = await open(folder, "r");
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
+    await syncDir(folder);
   }
   return {
     receipt,
     saveReceipt: (bytes: Uint8Array) => save(receipt, bytes),
-    async saveDispute(bytes: Uint8Array) {
-      const path = join(folder, "disputed-" + randomUUID() + ".sva");
-      await save(path, bytes);
-      return path;
+    async saveDispute(first: Uint8Array, second: Uint8Array, signed: boolean) {
+      await checkFolder();
+      const stem = "disputed-" + randomUUID();
+      const stage = join(folder, "." + stem);
+      const target = join(folder, stem);
+      const service = stem + ".sva";
+      const other = stem + (signed ? ".svj" : ".second.sva");
+      const create = { mode: 0o600, flag: "wx", flush: true };
+      await mkdir(stage, { mode: 0o700 });
+      try {
+        await writeFile(join(stage, service), first, create);
+        await writeFile(join(stage, other), second, create);
+        await syncDir(stage);
+        await checkFolder();
+        await rename(stage, target);
+      } catch (error) {
+        await rm(stage, { recursive: true, force: true });
+        throw error;
+      }
+      await syncDir(folder);
+      return { first: join(target, service), second: join(target, other), signed };
     },
   };
 }
@@ -168,19 +193,43 @@ export async function runHolderVote(options: Options): Promise<void> {
       wake = undefined;
     });
   }
+  let dispute: Awaited<ReturnType<typeof files.saveDispute>> | undefined;
   async function compare(action: "compare" | "observer") {
-    const observer = action === "observer" ? await terminal.observerFiles() : undefined;
-    const path = observer ? observer.path : await terminal.secondHistory();
+    const signed = action === "observer";
+    const code = signed ? await terminal.observerCode() : undefined;
+    const fetchObserver = signed ? options.fetchObserver : undefined;
+    const limit = signed ? observerLimit : 16 * 1024 * 1024;
     signal.throwIfAborted();
-    // Give the session an empty file on a failed read. Its normal refusal
-    // path keeps the first finding available for a corrected file.
-    const bytes = await readRequestFile(path, observer ? observerLimit : 16 * 1024 * 1024).catch(
-      () => new Uint8Array(),
+    // The session reports unavailable data and keeps the first finding available.
+    let bytes: Uint8Array;
+    if (fetchObserver) {
+      try {
+        bytes = await fetchObserver();
+      } catch {
+        bytes = new Uint8Array();
+      }
+    } else {
+      const path = signed ? await terminal.observerFile() : await terminal.secondHistory();
+      bytes = await readRequestFile(path, limit).catch(() => new Uint8Array());
+    }
+    signal.throwIfAborted();
+    const original = bytes.length <= limit ? Uint8Array.from(bytes) : new Uint8Array();
+    const copy = new File([original], signed ? "history.svj" : "history.sva");
+    const state = await next(() =>
+      code !== undefined ? session.compareObserver(copy, code) : session.compareHistory(copy),
     );
-    const copy = new File([Uint8Array.from(bytes)], observer ? "history.svj" : "history.sva");
-    return next(() =>
-      observer ? session.compareObserver(copy, observer.code) : session.compareHistory(copy),
-    );
+    if (
+      state.phase === "conflict" &&
+      state.comparison &&
+      state.comparison !== "unavailable" &&
+      state.comparison.relation === "fork"
+    ) {
+      const first = session.disputedHistory();
+      if (!first || (signed && state.observer !== "recent" && state.observer !== "outside-window"))
+        throw Error("missing-fork-evidence");
+      dispute = await files.saveDispute(first, original, signed);
+    }
+    return state;
   }
   function cancel() {
     session.reset();
@@ -225,8 +274,7 @@ export async function runHolderVote(options: Options): Promise<void> {
             state = await compare(action);
             break;
           }
-          const first = session.disputedHistory();
-          if (first) terminal.savedDispute(await files.saveDispute(first));
+          if (dispute) terminal.savedDispute(dispute.first, dispute.second, dispute.signed);
           return;
         }
         case "sealed":
