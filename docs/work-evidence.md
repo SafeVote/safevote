@@ -154,7 +154,7 @@ The [preview notes and release checklist](developer-preview.md) describe both wa
 The preview exists so that people outside the project read it. For a reader with an hour or a day, these are the places where a finding is worth the most:
 
 - **What each property rests on.** [Chapter 13](spec/13-trust.md) of the draft says, property by property, which assumption it needs and who has to be honest. A wrong line there matters more than any defect in code.
-- **Whether the theorems say the right thing.** Lean's kernel checks every proof. It cannot check that a statement means what the documents say it means. The [assurance notes](assurance.md) list the statements. `recount_sound` and `recount_forced` carry the count.
+- **Whether the theorems say the right thing.** Lean's kernel checks every proof. It cannot check that a statement means what the documents say it means. The [assurance notes](assurance.md) list the statements. For the [ordinary and amended recounts](../SafeVote/Format2/RecountSound.lean), follow `TallyReport.check_sound` and `AmendedTally.check_sound` through `SoundColumns` to the forced-challenge alternative.
 - **Arguments only their author has checked.** In the [proof of shuffle](assurance.md#verifiable-shuffle): the membership test of a whole list, the analysis of what a forger can do and the soundness estimate. In [long-term secrecy](#long-term-secrecy-of-the-ballot): the ballot type that shares a vote among the guardians. In [choices](#choices-an-election-authority-makes): the rules for which options may be combined.
 - **The draft's own list.** Its [pending clauses](spec/README.md#pending-clauses) and [open review points](spec/README.md#open-review-points), each with what would settle it.
 
