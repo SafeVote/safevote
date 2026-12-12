@@ -64,10 +64,16 @@ attribute [local irreducible] hash
 private def input (label : String) (fields : List Value) : Bytes :=
   ("sv2/" ++ label).toUTF8.push 0 ++ Cbor.encode (.array fields)
 
-def suite : Digest := hash (input "suite" [SuiteSpec.codec.enc SuiteSpec.int4096])
+/-- H_S and H_D precede group operations. The caller selects the registered descriptor. -/
+def suiteFor (s : SuiteSpec) : Digest := hash (input "suite" [SuiteSpec.codec.enc s])
+
+def suite : Digest := suiteFor SuiteSpec.int4096
+
+def definitionFor (s : SuiteSpec) (definitionDigest : Digest) : Digest :=
+  hash (input "definition" [.bytes (suiteFor s).val, .bytes definitionDigest.val])
 
 def definition (definitionDigest : Digest) : Digest :=
-  hash (input "definition" [.bytes suite.val, .bytes definitionDigest.val])
+  definitionFor SuiteSpec.int4096 definitionDigest
 
 def roll (hd rollHeadDigest : Digest) : Digest :=
   hash (input "roll" [.bytes hd.val, .bytes rollHeadDigest.val])

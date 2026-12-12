@@ -1,3 +1,4 @@
+import SafeVote.Format2.Nonce
 import SafeVote.Format2.LogRow
 import SafeVote.Format2.Authorities
 
@@ -105,10 +106,10 @@ abbrev algorithm := Sig.Composite.MLDSA65_ECDSA_P384_SHA512
 def context : Bytes := "sv2/mldsa65-p384/ceremony-share".toUTF8
 
 structure Checked (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
-    (expectedFrom expectedTo : UInt64) (e : Evidence) where
+    (expectedFrom expectedTo : UInt64) (e : Evidence) (suite := Nonce.Suite.int4096) where
   valid : Authorities.validate a = .ok ()
   body : Body
-  bound : bind version (ElectionContext.definition definitionDigest) e.entry e.body = .ok body
+  bound : bind version (ElectionContext.definitionFor suite.spec definitionDigest) e.entry e.body = .ok body
   ordered : body.sender = expectedFrom ∧ body.recipient = expectedTo
   distinct : expectedFrom ≠ expectedTo
   positive : 0 < expectedFrom ∧ 0 < expectedTo
@@ -118,13 +119,13 @@ structure Checked (version : UInt64) (definitionDigest : Digest) (a : Authoritie
   toRoster : a.guardians[expectedTo.toNat - 1]? = some recipient
   indices : sender.index = expectedFrom ∧ recipient.index = expectedTo
   signed : Sig.verify (.composite algorithm) sender.key.pub
-    (signingInput version (ElectionContext.definition definitionDigest) body) body.signature.val context = true
+    (signingInput version (ElectionContext.definitionFor suite.spec definitionDigest) body) body.signature.val context = true
 
 /-- Reuse the checked roster across the n(n−1) share rows. -/
-def verifyWith (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
+def verifyWithSuite (suite : Nonce.Suite) (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
     (valid : Authorities.validate a = .ok ()) (expectedFrom expectedTo : UInt64) (e : Evidence) :
-    Check (Checked version definitionDigest a expectedFrom expectedTo e) := do
-  let hd := ElectionContext.definition definitionDigest
+    Check (Checked version definitionDigest a expectedFrom expectedTo e suite) := do
+  let hd := ElectionContext.definitionFor suite.spec definitionDigest
   match bound : bind version hd e.entry e.body with
   | .error reason => throw reason
   | .ok b =>
@@ -143,6 +144,9 @@ def verifyWith (version : UInt64) (definitionDigest : Digest) (a : Authorities.B
       | _, _ => throw "ceremony.incomplete"
     else throw "ceremony.incomplete"
 
+/-- The complete integer ceremony uses its authenticated pinned definition. -/
+def verifyWith := verifyWithSuite .int4096
+
 def verify (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
     (expectedFrom expectedTo : UInt64) (e : Evidence) :
     Check (Checked version definitionDigest a expectedFrom expectedTo e) :=
@@ -152,9 +156,9 @@ def verify (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block
 
 /-- The row names exactly the requested direction. The commitment to the
     private share is authenticated by the sender's declared row key. -/
-theorem Checked.authenticated {version i j : UInt64} {d : Digest} {a : Authorities.Block}
-    {e : Evidence} (v : Checked version d a i j e) :
-    let msg := signingInput version (ElectionContext.definition d) v.body
+theorem Checked.authenticated {suite : Nonce.Suite} {version i j : UInt64} {d : Digest} {a : Authorities.Block}
+    {e : Evidence} (v : Checked version d a i j e suite) :
+    let msg := signingInput version (ElectionContext.definitionFor suite.spec d) v.body
     e.entry.publicFields = [.uint i, .uint j] ∧ e.entry.id.val = sha msg ∧
     Sig.Composite.VerifyFixed algorithm [] v.sender.key.pub msg v.body.signature.val context = true := by
   have bound := (bind_ok v.bound).2.2.2.2.2
