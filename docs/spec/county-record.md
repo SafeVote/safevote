@@ -60,6 +60,40 @@ hash the common statement and permutation once. Each row resumes the
 canonical index. Lean proves equality to hashing each whole transcript.
 This implementation still constructs the shared prefix in memory.
 
+## Proof file rehearsal
+
+Run `make shuffle-transport-test` for the [compiled fixtures](../../tests/ShuffleTransport.lean).
+They exercise the [candidate file reader](../../SafeVote/Format2/ShuffleTransport.lean)
+separately from the v1 verifier. One file carries the nine canonical CBOR
+fields of one integer proof. The caller supplies the expected row and
+column counts and an independently obtained root. A file adapter must
+limit each read to 1 MiB before allocating a buffer.
+
+The reader checks zero-based chunk indices in order. Every chunk fills
+1 MiB except a possible shorter last one. From the dimensions it calculates
+the exact file length and checks each CBOR header, including headers
+split over a boundary. The [streaming tree](../../SafeVote/Log/Stream.lean)
+commits to the raw chunks in file order, using one leaf per chunk. The
+reader requires the expected root and an immediate end of file. Lean
+proves the layout size, the checks on each accepted chunk and the final
+root and end-of-file conditions for a stateful source.
+
+| Rows × columns | Bytes | Chunks | Bytes in last chunk |
+| --- | ---: | ---: | ---: |
+| 48,898 × 1 | 53,690,188 | 52 | 212,812 |
+| 48,898 × 5 | 53,690,324 | 52 | 212,948 |
+| 50,000 × 1 | 54,900,184 | 53 | 374,232 |
+
+All three files matched roots calculated independently with Python
+`hashlib`. Smaller examples check changed headers on either side of a
+split, a dimension swap that preserves length, a changed payload or
+root, and reordered, missing, truncated or extra chunks.
+
+The fixtures use identity points and zero scalars to exercise the layout.
+The test generator holds its reference file in memory. This run says
+nothing about end-to-end peak memory, group membership, scalar ranges
+or the shuffle equations. The current signed row still embeds its proof.
+
 ## What will count as the full run
 
 1. Check one roll, one election code and one witnessed log through both

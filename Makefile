@@ -64,7 +64,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -171,7 +171,7 @@ test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-tes
 
 # The signed fixtures do substantial 4096-bit arithmetic. Compile their
 # drivers against the full test archives. Native clients only need a subset.
-.PHONY: signed-ballot-test verify-canvass test-archives
+.PHONY: signed-ballot-test verify-canvass shuffle-transport-test test-archives
 test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
@@ -179,14 +179,16 @@ signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedD
 signed-ballot-test: drivers += CurveCeremonyShare CurveDefinition OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
 signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript
 verify-canvass: drivers := Lifecycle
-signed-ballot-test verify-canvass: test-archives
+shuffle-transport-test: drivers := ShuffleTransport
+shuffle-transport-test: driver_args := --county
+signed-ballot-test verify-canvass shuffle-transport-test: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	for test in $(drivers); do \
 		echo "Checking $$test with compiled Lean"; \
 		"$(LAKE)" env lean -c "$$work/$$test.c" "tests/$$test.lean"; \
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
-		"$$work/$$test"; \
+		"$$work/$$test" $(driver_args); \
 	done
 
 .PHONY: indexed-roll-test

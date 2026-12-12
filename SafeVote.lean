@@ -215,3 +215,4 @@ import SafeVote.Format2.IntakeReply
 import SafeVote.Format2.IntakeDecision
 import SafeVote.Format2.ShuffleCapacity
 import SafeVote.Format2.OpenSizeBound
+import SafeVote.Format2.ShuffleTransport
