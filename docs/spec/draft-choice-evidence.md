@@ -4,11 +4,11 @@ The signed definition tells a voter which rules apply. The running profile suppo
 
 ## RULE-02 finish checklist
 
-The [scope at ced441bc](https://github.com/SafeVote/safevote/blob/ced441bc43757db9cd63d4103c92a8658ce0d6951f29fa756898633788dc6788/docs/spec/draft-choice-evidence.md) fixes the examples for this item. Keep the [78 definition cases](../../tests/test_rule_registry.ts), [open ballot example](file-exports.md#svu1-transport), [hosted challenge](../../tests/format2-browser-voter.ts) and [timed inclusion check](device-inclusion.md) passing. The table lists the remaining evidence. For each case, record the expected result and exact refusal before testing. Link the passing example and refusal in the same row. One signed election can cover several rows.
+The [scope at ced441bc](https://github.com/SafeVote/safevote/blob/ced441bc43757db9cd63d4103c92a8658ce0d6951f29fa756898633788dc6788/docs/spec/draft-choice-evidence.md) fixes the examples for this item. Keep the [78 definition cases](../../tests/test_rule_registry.ts), [open ballot example](file-exports.md#svu1-transport), [hosted challenge](../../tests/format2-browser-voter.ts) and [timed inclusion check](device-inclusion.md) passing. The table records what closes each case. For each case, record the expected result and exact refusal before testing. Link the passing example and refusal in the same row. One signed election can cover several rows.
 
-| Remaining case | Evidence that closes it |
+| Case | Evidence that closes it |
 | --- | --- |
-| Independent draft challenge | A separate checker reproduces the displayed selection from a disclosed draft and detects an altered commitment. Show that the challenged draft is discarded and only a freshly sealed ballot can proceed to signing. |
+| Independent draft challenge · Done | The [separate checker](../../tests/test_challenge_checker.ts) reports `matched` for the archived example. Changing the committed tracker or signing statement yields `draft-mismatch` internally and no selection on stdout. The [two-process test](../../tests/test_draft_challenge.ts) checks Yes, No and blank, observes zero signing calls for a challenged draft and signs a freshly sealed ballot. |
 | P-384 | Verify signed admission and the final tally under the agreed suite. Reject a substituted suite. |
 | Standalone WebAuthn | Enroll the credential, admit the signed ballot and verify the count. Refuse a signature for a different challenge. |
 | Three write-in modes | For each of `registered`, `counter` and `open`, verify the signed count and required publication. Refuse an inconsistent count or opening for each mode. |
@@ -37,7 +37,7 @@ The declared method is `second-device`. The separate `check` field specifies the
 
 The [receipt cases](../../tests/format2-receipt-cases.ts) establish inclusion and final disposition from a supplied signed record and exercise an absent tracker, a different election code and a changed count. The [definition vectors](../../tests/test_rule_registry.ts) exercise the second-device method alone and alongside the draft check in both orders, each with a 60-second window and two downloads. Each returns `class.unsupported`. The [voter session](../../ui/draft/test-session.ts) explains the declaration in English and Spanish and keeps sealing disabled. The [hosted draft check](../../tests/format2-browser-voter.ts) now recomputes and discards the draft on the same device.
 
-The [isolated inclusion service](device-inclusion.md) accepts all three method lists. A separate checker fetches the witnessed history and verifies the receipt independently. The [signed cases](../../tests/test_device_inclusion.ts) reject a different revision with `row.id` and a missing tracker with `row.missing`. The [store tests](../../tests/test_device_store.ts) cover expiry and exhaustion. The remaining challenge case requires a separate checker to recompute the disclosed draft and a demonstration that the challenged draft is discarded. [Cast-as-intended contract](11-cast-as-intended.md)
+The [isolated inclusion service](device-inclusion.md) accepts all three method lists. A separate checker fetches the witnessed history and verifies the receipt independently. The [signed cases](../../tests/test_device_inclusion.ts) reject a different revision with `row.id` and a missing tracker with `row.missing`. The [store tests](../../tests/test_device_store.ts) cover expiry and exhaustion. A [separate draft checker](independent-challenge.md) recomputes the disclosed draft after the original signing review has been discarded. [Cast-as-intended contract](11-cast-as-intended.md)
 
 ## Other declared alternatives
 

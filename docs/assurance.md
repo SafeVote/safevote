@@ -197,6 +197,8 @@ The [Quint model](../specs/draft-check.qnt) explores two distinct seed identitie
 
 The default browser check runs both workers on the same device. A faulty display or a shared implementation error can affect both runs. The argument concerns the draft the voter checked. The later ballot uses a different seed. [Worker cleanup](../wasm/README.md#private-draft-cleanup) describes the limits of memory clearing.
 
+The [independent checker](spec/independent-challenge.md) uses a second process and its own trusted Wasm copy. The [host test](../tests/test_draft_challenge.ts) verifies that both local reviews ended before the callback ran and that failed retirement suppressed the disclosure. A separate checker can verify a commitment. It relies on the voter retaining the original tracker and on the originating host actually retiring the draft. A recipient can keep the disclosed answer and seed even if delivery reports an error.
+
 ### Checking witnessed inclusion on another device
 
 [DeviceInclusion.check_authenticated](../SafeVote/Format2/DeviceInclusion.lean) ties a successful report to a verified admission history under both pins, a matching tracker and revision, an authenticated intake acknowledgement and the locked check limits. The reported checkpoint identifies the witnessed history. Later ballots may change which revision counts.

@@ -703,9 +703,14 @@ comparison-examples: build
 .PHONY: wasm-draft wasm-draft-test
 wasm-draft: build/wasm/draft.wasm node_modules/.safevote-stamp
 
-wasm-draft-test: wasm-draft browser-install
-	node tests/test_draft_host.ts
+.PHONY: independent-challenge-test
+independent-challenge-test: wasm-draft
+	node tests/test_challenge_packet.ts
+	node tests/test_challenge_checker.ts
 	node tests/test_draft_challenge.ts
+
+wasm-draft-test: independent-challenge-test browser-install
+	node tests/test_draft_host.ts
 	node tests/test_draft_memory.ts
 	SV_ENGINE=chromium node wasm/test-draft.ts
 	SV_ENGINE=webkit node wasm/test-draft.ts
@@ -1093,9 +1098,8 @@ wasm-hacl-pairs: wasm build browser-install
 
 wasm-dev: dev
 
-wasm-test: wasm build integrity-test browser-install
+wasm-test: wasm build integrity-test browser-install independent-challenge-test
 	node tests/test_draft_host.ts
-	node tests/test_draft_challenge.ts
 	node tests/test_draft_memory.ts
 	node tests/fuzz_format2.ts --cases 300
 	node ui/receipt/test-session.ts

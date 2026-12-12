@@ -18,6 +18,7 @@ import type { ReceiptLookup } from "../../clients/typescript/receipt-lookup-resp
 import { receiptEvidence } from "../../ui/receipt/request.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { withDraftSeed } from "./draft-seed.ts";
+import { encodeChallenge } from "./challenge-packet.ts";
 import { approvalCheck, continuityCheck, observerCheck } from "./observer-check.ts";
 import type { ContinuityCheck } from "../../clients/typescript/observer-continuity.ts";
 import type { VerifiedApproval } from "../../clients/typescript/observer-input.ts";
@@ -60,6 +61,9 @@ export type ObserverRecency = "recent" | "outside-window";
 export interface DraftDecision {
   signal: AbortSignal;
   decide(tracker: Uint8Array): Promise<"sign" | "challenge">;
+  /** Borrows the discarded draft until settlement or cancellation. A recipient
+   * that needs to retain or transfer it must take its own copy. */
+  disclose?(packet: Uint8Array, signal: AbortSignal): Promise<void>;
 }
 
 /** A terminal result on the non-signing path. No packet can accompany this result. */
@@ -72,7 +76,7 @@ export class DraftChecked extends Error {
   }
 }
 
-async function choose(decision: DraftDecision, tracker: Uint8Array, signal: AbortSignal) {
+async function waitForDecision<T>(signal: AbortSignal, action: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
   let stop: (reason: Error) => void;
   const stopped = new Promise<never>((_, reject) => {
@@ -82,7 +86,7 @@ async function choose(decision: DraftDecision, tracker: Uint8Array, signal: Abor
   const timer = setTimeout(() => stop(Error("decision-timeout")), 120000);
   signal.addEventListener("abort", abort, { once: true });
   try {
-    return await Promise.race([decision.decide(tracker.slice()), stopped]);
+    return await Promise.race([action(), stopped]);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
@@ -215,12 +219,28 @@ export function prepareCity(
           signal?.throwIfAborted();
           if (decision) {
             if (!held || !signal) throw Error("missing-review");
-            const action = await choose(decision, review.tracker, signal);
+            const action = await waitForDecision(signal, () =>
+              decision.decide(review.tracker.slice()),
+            );
             signal.throwIfAborted();
             if (action === "challenge") {
               // Retire the signable token before replaying in a fresh worker.
               await review.cancel();
               signal.throwIfAborted();
+              const disclose = decision.disclose?.bind(decision);
+              const packet =
+                disclose &&
+                keep(
+                  encodeChallenge({
+                    choice,
+                    seed: held,
+                    handle: saved.handle,
+                    credential: saved.credential,
+                    evidence: saved.evidence,
+                    presentation: view,
+                    statement: review.signingInput,
+                  }),
+                );
               const replay = seal(held);
               release();
               const second = await replay;
@@ -229,6 +249,17 @@ export function prepareCity(
               second.tracker.fill(0);
               const matched = await second.challenge(review.signingInput, review.tracker);
               signal.throwIfAborted();
+              if (packet && disclose) {
+                try {
+                  await waitForDecision(signal, () => disclose(packet, signal));
+                  signal.throwIfAborted();
+                } catch (error) {
+                  foreground.abort(error);
+                  throw error;
+                } finally {
+                  discard(packet);
+                }
+              }
               throw new DraftChecked(matched);
             }
             if (action !== "sign") throw Error("invalid-draft-decision");

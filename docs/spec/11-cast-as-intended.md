@@ -37,6 +37,14 @@ The signing route requires the request digest and completed ballot tracker
 to agree with the displayed tracker. Starting again draws new randomness.
 There is no interface for opening a cast ballot with its seed.
 
+A host can opt into the [independent draft check](independent-challenge.md).
+The voter retains the displayed tracker before choosing to challenge. After
+the original signing review has acknowledged cancellation and the local
+replay has consumed its review, the host can pass the discarded draft to a
+separate process. The checker uses its own election pins and Lean Wasm
+build. It displays the disclosed answer only when both the statement and
+the retained tracker match. The default voter page keeps this handoff off.
+
 ## 11.2 Second-device inclusion check
 
 A second device with an independent verifier fetches a ballot by tracker, checks
@@ -55,9 +63,10 @@ The allowance starts at the intake-signed receipt time and ends just before
 delivery fails. Run `make device-inclusion-test` to check the exact boundary,
 a restart and two processes requesting the last copy.
 
-This demonstration uses separate processes on one host. A separate device
-checking a disclosed challenge draft and the fault reporting procedure
-in §11.4 remain outside the demonstration.
+Both demonstrations use separate processes on one host. The inclusion
+service receives only a tracker and revision. The discarded draft travels
+privately to the checker in §11.1. Physical cross-device delivery and the
+fault reporting procedure in §11.4 remain outside these demonstrations.
 
 ## 11.3 Methods reserved
 
