@@ -9,6 +9,7 @@ import { amendedCountCases } from "./wire-amended-counts.ts";
 import { definitionCases } from "./wire-definitions.ts";
 import { exportCases } from "./wire-exports.ts";
 import { policyCases } from "./wire-policy.ts";
+import { chapterTwoCases } from "./test_chapter_two.ts";
 import { encodingCases } from "./wire-encoding.ts";
 import { ballotCases } from "./wire-ballots.ts";
 import { ceremonyCases } from "./wire-ceremony.ts";
@@ -60,6 +61,7 @@ const cases = [
   exportCases(),
   policyCases(),
   encodingCases(),
+  chapterTwoCases(),
   ballotCases(),
   ceremonyCases(),
   logCases(),

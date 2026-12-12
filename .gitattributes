@@ -12,3 +12,4 @@ tests/fixtures/wire-history.txt.gz binary
 tests/fixtures/open-report-faults.br binary
 tests/fixtures/webauthn-final.txt.gz binary
 tests/fixtures/open-repeat-mixer.br binary
+tests/fixtures/chapter-two-resigned.bin.gz binary

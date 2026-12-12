@@ -1086,6 +1086,69 @@
       "refusal": "row.oversize"
     },
     {
+      "id": "chapter-two-first-signature",
+      "args": [
+        "verify-tally",
+        "test",
+        "84b7b29bbf116df7ddc179c7eb04a9f90b3e5ba984b3c13230dae0bae7b5e579",
+        "8f10f9159a20c3680b916c835c15ade2f51e57079706c9f75ab1f5c4d31a8e0d"
+      ],
+      "bytes": 212951,
+      "sha256": "00286fc468d85b1128b5414de2a584ea1ace5c6e181e37f56aaf3f3ce7e9ae5f",
+      "replySha256": "58e33533b0eb948a0829d7b431073ad067438ebd7639cb3787c8985f21e4016e"
+    },
+    {
+      "id": "chapter-two-second-signature",
+      "args": [
+        "verify-tally",
+        "test",
+        "84b7b29bbf116df7ddc179c7eb04a9f90b3e5ba984b3c13230dae0bae7b5e579",
+        "8f10f9159a20c3680b916c835c15ade2f51e57079706c9f75ab1f5c4d31a8e0d"
+      ],
+      "bytes": 212951,
+      "sha256": "27e2044ba4096a68cade5e88c6661cec6d81e4f1a8b17c980d7114c0eaa15fa2",
+      "replySha256": "8e8d479423f494b6d638f50ff4a0bf6ff41111295faf511e5cecc301253a727a"
+    },
+    {
+      "id": "chapter-two-resigned-duplicate",
+      "args": [
+        "verify-tally",
+        "test",
+        "84b7b29bbf116df7ddc179c7eb04a9f90b3e5ba984b3c13230dae0bae7b5e579",
+        "8f10f9159a20c3680b916c835c15ade2f51e57079706c9f75ab1f5c4d31a8e0d"
+      ],
+      "bytes": 232707,
+      "sha256": "9e36a4937da4d0696b82a19be86b260f57da7b02af01cf6cdf297c2238e6f707",
+      "replySha256": "4b72070810c22a3cb140d997050006a6c147b543d89d6f6535f52dc091b00da6",
+      "refusal": "row.duplicate"
+    },
+    {
+      "id": "chapter-two-extra-body-field",
+      "args": [
+        "verify-tally",
+        "test",
+        "84b7b29bbf116df7ddc179c7eb04a9f90b3e5ba984b3c13230dae0bae7b5e579",
+        "8f10f9159a20c3680b916c835c15ade2f51e57079706c9f75ab1f5c4d31a8e0d"
+      ],
+      "bytes": 212952,
+      "sha256": "6f8c7211d3caf2ce92aad491e4d6624a4f8f10c1fc10af6af82a836e603f900c",
+      "replySha256": "cd17d3bdcfdad91ddf7d8664ab6fa430e73dc3d136dac6727587bea111bf9cb6",
+      "refusal": "encoding.shape"
+    },
+    {
+      "id": "chapter-two-foreign-row-id",
+      "args": [
+        "verify-tally",
+        "test",
+        "84b7b29bbf116df7ddc179c7eb04a9f90b3e5ba984b3c13230dae0bae7b5e579",
+        "8f10f9159a20c3680b916c835c15ade2f51e57079706c9f75ab1f5c4d31a8e0d"
+      ],
+      "bytes": 212951,
+      "sha256": "b3d77f62a18405ca336f393f589a22c970dededb1a88cc44c06d12f8c16a7d3d",
+      "replySha256": "ea90d99645736fecce8dd6c158613ec55dee9eab9cbafacb60aa80aa549c8d96",
+      "refusal": "row.id"
+    },
+    {
       "id": "ballot-candidate",
       "args": [
         "check-submission",

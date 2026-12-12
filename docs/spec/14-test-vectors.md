@@ -64,6 +64,31 @@ The [conformance plan](#conformance-plan) still requires fixed-seed
 generation, the complete county record, faulted records and the remaining
 examples in the table.
 
+### Signed and unsigned rows
+
+Run `node tests/test_chapter_two.ts` after `make build`. The
+[retained election](../../tests/fixtures/chapter-two-resigned.bin.gz)
+contains two valid signatures over the same count statement.
+The [test](../../tests/test_chapter_two.ts) checks that their statement
+IDs match, the signature bytes and body digests differ, and each witnessed
+root covers the supplied entries in order. The unsigned election definition
+has its own body digest. The first guardian commitment binds the definition
+hash under the selected suite.
+
+| Signed history | Observed `verify-tally` result |
+| --- | --- |
+| Each signature in its own history | Accepted in both cases |
+| Both signed entries in one history | `row.duplicate` |
+| A count body with an extra field | `encoding.shape` |
+| A count row carrying a different statement’s ID | `row.id` |
+
+Use `node tests/test_chapter_two.ts --capture build/resigned.bin.gz` with a
+new filename to sample another signed election. The [wire runner](../../tests/test_wire_replays.ts)
+uses the retained bytes. The [primitive cases](../../tests/cbor/synthetic.ts)
+include both optional forms. The [entry limits](../../tests/WireVectors/Encoding.lean),
+[row checks](../../tests/WireVectors/Rows.lean) and [open rows](../../tests/OpenRow.lean)
+exercise the remaining encoding and attachment checks.
+
 ### Replay one verification command
 
 The [command manifest](../../tests/fixtures/wire-replays.json) fixes the argument
