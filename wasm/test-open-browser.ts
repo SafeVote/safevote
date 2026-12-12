@@ -2,16 +2,10 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { build } from "esbuild";
-import { chosenEngine, launchBrowser } from "../tests/browser.ts";
+import { chosenEngine } from "../tests/browser.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "../tests/helpers.ts";
 import { openFaultCases } from "../tests/wire-open-faults.ts";
-import type * as WorkerClient from "./format2-worker.ts";
-import { testBinary } from "./test-binary.ts";
-
-declare global {
-  var OpenBrowserWorker: typeof WorkerClient;
-}
+import { withPublicWorker } from "./test-public-worker.ts";
 
 type Example = {
   name: string;
@@ -89,76 +83,34 @@ function readExamples(): Example[] {
   return examples;
 }
 
-async function bundle(file: string, globalName: string): Promise<string> {
-  const result = await build({
-    entryPoints: ["wasm/" + file + ".ts"],
-    bundle: true,
-    format: "iife",
-    globalName,
-    target: "es2022",
-    write: false,
-  });
-  return item(result.outputFiles, 0).text;
-}
-
-const examples = readExamples();
-const [source, thread] = await Promise.all([
-  bundle("format2-worker", "OpenBrowserWorker"),
-  bundle("format2-thread", "Format2Thread"),
-]);
-const browser = await launchBrowser(process.env["CHROMIUM"]);
-try {
-  const context = await browser.newContext({ offline: true });
-  const requests: string[] = [];
-  context.on("request", (request) => requests.push(request.url()));
-  const page = await context.newPage();
-  await page.addScriptTag({ content: source });
-  const worker = await page.evaluateHandle(
-    async ({ wasm, script }) =>
-      OpenBrowserWorker.createFormat2Worker(
-        Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0)),
-        script,
-        { timeoutMs: 120000 },
-      ),
-    { wasm: testBinary("format2", "installed").toString("base64"), script: thread },
-  );
-  try {
-    for (const example of examples) {
-      const answer = await worker.evaluate(
-        async (client, input) => {
-          const decode = (key: keyof typeof input) =>
-            Uint8Array.from(atob(input[key]), (c) => c.charCodeAt(0));
-          const pin = decode("pin"),
-            code = decode("code"),
-            packet = decode("packet");
-          const pending = client.verifyOpenTally("test", pin, code, packet);
-          // Callers can reuse their own buffers as soon as the worker has accepted the request.
-          pin.fill(0);
-          code.fill(0);
-          packet.fill(0);
-          const reply = await pending;
-          if (!(reply instanceof Uint8Array)) throw Error("expected UTF-8 reply bytes");
-          return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(reply);
-        },
-        {
-          pin: Buffer.from(example.pin, "hex").toString("base64"),
-          code: Buffer.from(example.code, "hex").toString("base64"),
-          packet: example.packet.toString("base64"),
-        },
-      );
-      if (example.refusal) assert.equal(answer, "refuse " + example.refusal, example.name);
-      else assert.deepEqual(parse(answer), example.report, example.name);
-      if (example.replyDigest)
-        assert.equal(hash("sha256", answer + "\n"), example.replyDigest, example.name);
-      console.log(chosenEngine(), "open-tally", example.name, example.refusal ?? "accepted");
-    }
-  } finally {
-    await worker.evaluate((client) => client.close());
+await withPublicWorker(async (worker) => {
+  for (const example of readExamples()) {
+    const answer = await worker.evaluate(
+      async (client, input) => {
+        const decode = (key: keyof typeof input) =>
+          Uint8Array.from(atob(input[key]), (c) => c.charCodeAt(0));
+        const pin = decode("pin"),
+          code = decode("code"),
+          packet = decode("packet");
+        const pending = client.verifyOpenTally("test", pin, code, packet);
+        // Callers can reuse their own buffers as soon as the worker has accepted the request.
+        pin.fill(0);
+        code.fill(0);
+        packet.fill(0);
+        const reply = await pending;
+        if (!(reply instanceof Uint8Array)) throw Error("expected UTF-8 reply bytes");
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(reply);
+      },
+      {
+        pin: Buffer.from(example.pin, "hex").toString("base64"),
+        code: Buffer.from(example.code, "hex").toString("base64"),
+        packet: example.packet.toString("base64"),
+      },
+    );
+    if (example.refusal) assert.equal(answer, "refuse " + example.refusal, example.name);
+    else assert.deepEqual(parse(answer), example.report, example.name);
+    if (example.replyDigest)
+      assert.equal(hash("sha256", answer + "\n"), example.replyDigest, example.name);
+    console.log(chosenEngine(), "open-tally", example.name, example.refusal ?? "accepted");
   }
-  assert.deepEqual(
-    requests.filter((url) => !url.startsWith("blob:null/")),
-    [],
-  );
-} finally {
-  await browser.close();
-}
+});

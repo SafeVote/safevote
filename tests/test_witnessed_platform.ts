@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createPublicKey, hash, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame, verifyHead, verifyAdmissionPrefix } from "../remote/format2/recording.ts";
 import { verifyAdmissionReceipt } from "../clients/typescript/safevote.ts";
@@ -334,26 +335,63 @@ async function test(fixture: WitnessedPlatformFixture) {
   );
   return head;
 }
+// Sample: node tests/test_witnessed_platform.ts --fresh --save-final FILE
+// Replay: node tests/test_witnessed_platform.ts --final
+// A sample uses fresh synthetic Chromium and election keys. Review both pins
+// and signed roots before updating the retained public evidence and its checks.
+const finalFixture = new URL("./fixtures/webauthn-final.txt.gz", import.meta.url);
+function readFinal(publicFields: string) {
+  const fields = parseDefinitionLines(publicFields);
+  assert.equal(fields.length, 15);
+  return { ...readFixture(fields.slice(0, 14)), record: item(fields, 14) };
+}
+export function witnessedPlatformFinal(): WitnessedPlatformFixture & { record: Buffer } {
+  const raw = gunzipSync(readFileSync(finalFixture), { maxOutputLength: 8 << 20 });
+  return readFinal(raw.toString("ascii"));
+}
+
+async function testFinal(fixture: ReturnType<typeof readFinal>) {
+  const admission = await test(fixture);
+  const { pin, code, tracker } = fixture;
+  const { checkPlatformTally } = await import("./platform-tally.ts");
+  const final = await checkPlatformTally(pin, code, tracker, fixture.record, admission);
+  return { pin: pin.toString("hex"), code: code.toString("hex"), admission: admission.root, final };
+}
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  assert(args.length === 0 || (args.length === 1 && args[0] === "--fresh"));
-  if (args.length) {
-    const fields = parseDefinitionLines(
-      execFileSync(process.execPath, ["tests/generate-webauthn-ballot.ts", "--witnessed"], {
-        encoding: "utf8",
-        maxBuffer: 8 * 1024 * 1024,
-      }),
-    );
-    assert.equal(fields.length, 15);
-    const fixture = readFixture(fields.slice(0, 14));
-    const admission = await test(fixture);
-    const { pin, code, tracker } = fixture;
-    const { checkPlatformTally } = await import("./platform-tally.ts");
-    await checkPlatformTally(pin, code, tracker, item(fields, 14), admission);
+  if (args.length === 0) {
+    await test(witnessedPlatformFixture());
+  } else if (args.length === 1 && args[0] === "--final") {
+    const checked = await testFinal(witnessedPlatformFinal());
+    assert.deepEqual(checked, {
+      pin: "95a6dafd2357ff4e19f7096fd83d7249d108f847054b0efbb958768cbe254446",
+      code: "aeea49882971016aa0c40ff349b8f2411a722c1d328dfb5f784d98973b4d5ebd",
+      admission: "6a7ba2f29a598c3162b11c9ab8a459a5ec3d5c7eed5ae9f88ed1719be986a54e",
+      final: "5fbe0dfe96cd6960785645160081053d16f57ce0958a857deaaad292213680b8",
+    });
     console.log(
-      "The signed final count extends the admitted history and counts the same WebAuthn ballot once. City totals are 1 Yes and 0 No.",
+      "Replayed the retained Chromium ballot from its witnessed admission through the signed final count.",
+      checked,
     );
   } else {
-    await test(witnessedPlatformFixture());
+    assert(
+      args[0] === "--fresh" &&
+        (args.length === 1 || (args.length === 3 && args[1] === "--save-final")),
+    );
+    const publicFields = execFileSync(
+      process.execPath,
+      ["tests/generate-webauthn-ballot.ts", "--witnessed"],
+      {
+        encoding: "utf8",
+        maxBuffer: 8 << 20,
+      },
+    );
+    const checked = await testFinal(readFinal(publicFields));
+    if (args.length === 3)
+      writeFileSync(item(args, 2), gzipSync(publicFields, { level: 9 }), { flag: "wx" });
+    console.log(
+      "The signed final count extends the admitted history and counts the same WebAuthn ballot once. City totals are 1 Yes and 0 No.",
+      checked,
+    );
   }
 }

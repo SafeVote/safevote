@@ -325,15 +325,32 @@ A successful recount tells the voter which contests from that receipt contribute
 
 ## Look up one saved receipt locally
 
-Use `verifyReceiptLookup` in Node or the browser for a closed SVT1 test election. Node also exposes `verifyAdmissionReceipt` for a witnessed SVA1 history. The corresponding local commands are `verify-receipt-lookup` and `verify-admission-receipt`. Each takes the mode, independently trusted definition pin and election code as arguments. Send the [selector and record](../ui/receipt/request.ts) on standard input. Keep the receipt on the voter’s device.
+A voter can check whether their ballot counted using their saved receipt, the signed final SVT1 record and the election’s independently trusted definition pin and election code. Run the check on the voter’s device. Lean verifies both closes and the full count before looking up the receipt.
+
+Build `packet` from the tracker’s 32 raw bytes, the revision from 1 to 256 as a four-byte unsigned big-endian integer, and the original SVT1 bytes. The record may occupy up to 16 MiB. The 36-byte selector and the two separate 32-byte pins have their own allowances. The [receipt packet builder](../ui/receipt/request.ts) accepts the hex tracker printed on the receipt.
+
+| Host | Look up an ordinary final receipt |
+| --- | --- |
+| Swift | `try SafeVote.verifyReceiptLookup(mode: .test, definitionPin: pin, electionCode: code, evidence: packet)` |
+| Kotlin | `SafeVote.verifyReceiptLookup(SafeVote.Mode.TEST, pin, code, packet)` |
+| Rust | `safevote::verify_receipt_lookup(Mode::Test, &pin, &code, &packet)` |
+| Python | `api.verify_receipt_lookup("test", pin, code, packet)` |
+| Node | `await verifyReceiptLookup(executable, "test", pin, code, packet)` |
+| Browser worker | `await verifier.verifyReceiptLookup("test", pin, code, packet)` |
+
+On success the UTF-8 JSON contains `status`, the signed checkpoint’s `root` and `size`, and any `unchecked` fingerprint names. Show those names with the result. A missing tracker yields `missing`. A tracker paired with the wrong revision yields `mismatch`. A failed record check returns `refuse <code>`. Live mode returns `refuse invalid-arguments`.
+
+The [C interface](../native/safevote.h) exposes `safevote_verify_receipt_lookup_v1`. A zero ABI status delivers owned response bytes, including a possible Lean refusal. Read the returned length and release the buffer with `safevote_free_v1`. The native bridge clears its owned request copy, and the Kotlin JNI bridge clears its own copy before freeing it. Applications manage their original packet. Node sends the packet to the local verifier on standard input. The equivalent CLI invocation is `safevote verify-receipt-lookup test PIN CODE`.
+
+The evidence a voter has determines which lookup to use.
 
 | Evidence | What Lean checks | Possible outcomes |
 | --- | --- | --- |
-| [SVA1](../SafeVote/Format2/AdmissionReceipt.lean) | The signed admissions at that checkpoint | `present`, `missing`, `mismatch` |
-| [SVT1](../SafeVote/Format2/Receipt.lean) | Both closes and the full count | `counted`, `excluded`, `missing`, `mismatch` |
-| [SVX1](../SafeVote/Format2/AmendedReceipt.lean) | The amended count and retained contest parts | `selected`, `selected-empty`, `excluded`, `missing`, `mismatch` |
+| [SVA1](../SafeVote/Format2/AdmissionReceipt.lean) | Witnessed admissions through the checkpoint. Node exposes `verifyAdmissionReceipt`, and the CLI offers `verify-admission-receipt`. | `present`, `missing`, `mismatch` |
+| [SVT1](../SafeVote/Format2/Receipt.lean) | Both closes and the full count. | `counted`, `excluded`, `missing`, `mismatch` |
+| [SVX1](../SafeVote/Format2/AmendedReceipt.lean) | The amended count and the contest parts retained from this ballot. | `selected`, `selected-empty`, `excluded`, `missing`, `mismatch` |
 
-All three use the same 32-byte tracker, four-byte big-endian revision from 1 to 256, then the original record. Each successful reply includes the signed checkpoint root and size. A missing tracker gives `missing`. A repeated tracker or wrong revision gives `mismatch`. A failed record check returns a refusal, so the caller has no verified receipt status. [Native cases](../tests/format2-receipt-cases.ts) · [Browser comparisons](../wasm/selector-cases.ts)
+After `make build native`, run `./scripts/check-clients.sh --witnessed-platform` to replay the mixed-credential election through the five host bindings. Its enrolled voter switches to a WebAuthn credential and casts one ballot. The fixture fixes the city totals at `[1, 0]` and the final checkpoint size at 12. The saved tracker and revision 1 give `counted`, an absent tracker gives `missing`, and revision 2 for the saved tracker gives `mismatch`. A different election code gives `refuse lock.code`. [Retained signed fixture](../tests/fixtures/webauthn-final.txt.gz) · [Cross-client replay](../scripts/check-clients.sh) · [Ordinary receipt cases](../tests/format2-receipt-cases.ts)
 
 ## Check final ballot status
 

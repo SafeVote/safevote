@@ -462,6 +462,50 @@ sys.stdout.buffer.write(api.verify_disposition(
         self.check_packet_arguments(call, 36 + 16 * 1024 * 1024)
         self.check_output_ownership(call, self.pin, self.code, bytes(36), b"refuse invalid-wire")
 
+    def test_receipt_lookup_arguments_and_ownership(self):
+        lib = self.api._lib
+        call = lib["safevote_verify_receipt_lookup_v1"]
+        call.argtypes = lib.safevote_verify_amended_receipt_v1.argtypes
+        call.restype = c.c_int
+        self.check_packet_arguments(call, maximum=36 + 16 * 1024 * 1024)
+
+        original, replacement = [
+            json.loads((REHEARSAL / f"receipt-{revision}.json").read_bytes())
+            for revision in (1, 2)
+        ]
+        disposition = json.loads(self.disposition)
+
+        def packet(tracker, revision):
+            return bytes.fromhex(tracker) + revision.to_bytes(4, "big") + self.record
+
+        def verify(data, pin=self.pin, code=self.code):
+            return self.api._call(call, 0, pin, len(pin), code, len(code), data, len(data))
+
+        for tracker, revision, outcome in (
+                (original["tracker"], 1, "excluded"),
+                (replacement["tracker"], 2, "counted"),
+                (replacement["tracker"], 1, "mismatch"),
+                ("00" * 32, 2, "missing")):
+            with self.subTest(outcome=outcome):
+                data = packet(tracker, revision)
+                reply = verify(data)
+                self.assertEqual(json.loads(reply), {
+                    "root": disposition["root"], "size": disposition["size"],
+                    "status": outcome, "unchecked": [],
+                })
+                if outcome == "counted":
+                    cli = subprocess.check_output(
+                        [CLI, "verify-receipt-lookup", "test", self.pin.hex(), self.code.hex()],
+                        input=data)
+                    self.assertEqual(cli, reply + b"\n")
+                    self.check_output_ownership(call, self.pin, self.code, data, reply)
+
+        counted = packet(replacement["tracker"], 2)
+        self.assertEqual(verify(counted, pin=self.code), b"refuse row.body-digest")
+        self.assertEqual(verify(counted, code=self.pin), b"refuse lock.code")
+        for revision in (0, 257):
+            self.assertEqual(verify(packet(replacement["tracker"], revision)), b"refuse invalid-wire")
+
     def check_packet_arguments(self, call, maximum=16 * 1024 * 1024):
         pin = bytes(32)
         # The pins do not consume any of the packet's allowance.

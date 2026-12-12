@@ -8,6 +8,7 @@ The five public clients share a verifier. This matrix checks whether each host p
 | Integer sum, 13 ordinary and five district SVT1 packets | Passed | Passed | Passed | Passed | Passed |
 | Amended integer sum, SVD1 definition and recording, SVA1 admissions, SVC1 canvass, SVX1 recount and receipt | Host | Host | Host | Host | Host + direct recount |
 | Mixed/platform credential, witnessed SVA1 admission under the test relying party | Recorded + host | Recorded + host | Recorded + host | Recorded + host | Recorded + host |
+| Mixed/platform credential, SVT1 count, disposition and receipt lookup | Passed | Passed | Passed | Passed | Passed |
 | Integer open, SVU1 combined recount and write-ins | Passed | Passed | Passed | Passed | Passed |
 | Curve contest preview, P-384 sealing and verification | Preview only | Preview only | Preview only | Preview only | Preview only |
 
@@ -86,8 +87,28 @@ of two replies. The [Lean framing theorem](../../SafeVote/Format2/DefinitionRepl
 shows that two 32-byte pins and any in-budget packet reach the designated check
 unchanged. The host tests cover the C interface and language bindings.
 
-## Remaining binding evidence
+## Mixed credential final replay
 
-For the mixed credential profile, all five hosts have evidence through admission. The final count and receipt observed in Chromium used a fresh election. Retain its count input and independent receipt selector before claiming the same final outcome on a host. Node also exposes the [admission receipt selector](../clients.md#look-up-one-saved-receipt-locally).
+Run `./scripts/check-clients.sh --witnessed-platform` to replay the
+[retained election](../../tests/fixtures/webauthn-final.txt.gz) on all five
+hosts. Chromium’s virtual authenticator signed the ballot for the test
+relying party. The [continuity check](../../tests/platform-tally.ts)
+compares the admitted history with the prefix of the final record.
+The original admission-only sample remains a separate election.
+
+| Input | Expected and observed on all five hosts |
+| --- | --- |
+| Signed admission and a second assertion for another tracker | Position 8, revision 1 at size 9. The second assertion gave `credential.webauthn`. |
+| Signed SVT1 and the same independent pins | The checkpoint grew to size 12. The ballot contributed once to the city count, 1 Yes and 0 No. |
+| [Local receipt lookup](../clients.md#look-up-one-saved-receipt-locally) | The saved receipt returned `counted`, the same tracker at revision 2 returned `mismatch`, and an absent tracker returned `missing`. Replacing the election code gave `lock.code`. |
+
+The [offline worker](../../wasm/test-platform-final.ts) matched the final
+count, disposition and four receipt results in Chromium and WebKit.
+The [page checks](wire-page-matrix.md) exercise the same election through
+the receipt form. The [native boundary tests](../../tests/test_core.py)
+also check `excluded` using an election in which a later ballot replaces
+the first.
+
+## Remaining binding evidence
 
 The curve profile remains limited to individual contest parts. The five file exports, held-close command and device-inclusion service have separate checks. The [complete record through all fifteen steps](14-test-vectors.md#conformance-plan) and the synthetic county case remain open.

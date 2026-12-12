@@ -188,7 +188,17 @@ The signed roll starts with one hybrid voter. Both officials authorize the devic
 | [C and Python](../../tests/test_core.py) and [all five public bindings](../../scripts/check-clients.sh) | Exact admission report with one ballot | Same refusal bytes as the CLI |
 | [WebAssembly in Chromium and WebKit](../../wasm/test-admissions.ts) | Direct and worker replies match native Lean | Same refusal bytes as the CLI |
 
-Run `node tests/test_witnessed_platform.ts` after `make build`. The [fresh Chromium case](webauthn-ballot-preview.md#witnessed-admission) also checks the signed final count and receipt for the same admission. It generates its own election each time. Run `scripts/check-clients.sh --witnessed-platform` after `make native` and the browser suite with `make wasm-test`. These are verifier and host adapter checks. [Mixed credential lists](../../tests/test_rule_registry.ts) still disable drafting in the voter interface. The [full conformance plan](#conformance-plan) also needs reproducible generation and other profiles.
+After `make build`, run `node tests/test_witnessed_platform.ts` to replay the 14-field admission fixture. Run `scripts/check-clients.sh --witnessed-platform` after `make native` for the public bindings, and `make wasm-test` for the browser suite.
+
+Run `node tests/test_witnessed_platform.ts --final` to replay a second election from admission through the count, offline. Its gzip file contains 15 base64 lines. The first 14 have the field order above and the last holds the signed SVT1 tally. The test pins the definition, election code, admission root and final root independently of the file. [Final fixture](../../tests/fixtures/webauthn-final.txt.gz) · [Replay test](../../tests/test_witnessed_platform.ts)
+
+| Check on the final fixture | Expected result |
+| --- | --- |
+| Witnessed admission compared with the first nine entries of the final log | Same Merkle root, including the signed ballot at position 8 |
+| Signed tally and ballot disposition | Twelve log entries. Revision 1 counts once. City totals are one Yes and zero No. |
+| Final receipt lookup | Recorded tracker and revision 1 give `counted`. Revision 2 gives `mismatch`. An absent tracker gives `missing`. |
+
+Each new sample uses a Chromium virtual authenticator and generates new keys and pins. The [sampling instructions](webauthn-ballot-preview.md#witnessed-admission) describe how to retain another public election. The ordinary voter interface keeps drafting disabled for [mixed credential lists](../../tests/test_rule_registry.ts). Deterministic generation remains part of the [conformance plan](#conformance-plan).
 
 ### File exports
 

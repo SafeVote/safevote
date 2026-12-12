@@ -47,6 +47,13 @@ public enum SafeVote {
         try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_disposition_v1)
     }
 
+    /// Check a receipt locally in a closed SVT1 test election. Prefix the
+    /// record with the saved 32-byte tracker and big-endian UInt32 revision.
+    public static func verifyReceiptLookup(mode: Mode, definitionPin: Data, electionCode: Data,
+                                           evidence: Data) throws -> Data {
+        try verifyPinned(mode, definitionPin, electionCode, evidence, safevote_verify_receipt_lookup_v1)
+    }
+
     /// Replay SVX1 for the supplied tracker and revision under the independent pins.
     public static func verifyAmendedReceipt(mode: Mode, definitionPin: Data, electionCode: Data,
                                             evidence: Data) throws -> Data {

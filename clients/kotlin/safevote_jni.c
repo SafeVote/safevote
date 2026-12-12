@@ -8,6 +8,11 @@ static jbyteArray fail(JNIEnv *env, const char *type, const char *message) {
     return NULL;
 }
 
+static void wipe(uint8_t *bytes, size_t length) {
+    volatile uint8_t *private_bytes = bytes;
+    for (size_t i = 0; i < length; ++i) private_bytes[i] = 0;
+}
+
 // Copy before entering Lean so the JVM can move or collect its arrays.
 // An empty array is a valid input, distinct from a failed copy.
 static int copy_input(JNIEnv *env, jbyteArray request, jsize limit, uint8_t **bytes, size_t *length) {
@@ -27,6 +32,7 @@ static int copy_input(JNIEnv *env, jbyteArray request, jsize limit, uint8_t **by
     }
     if (size) (*env)->GetByteArrayRegion(env, request, 0, size, (jbyte *)input);
     if ((*env)->ExceptionCheck(env)) {
+        wipe(input, (size_t)size);
         free(input);
         return 0;
     }
@@ -62,7 +68,7 @@ enum verification {
     VERIFY_RECORDED, VERIFY_EXTENSION, VERIFY_TALLY, VERIFY_OPEN_TALLY, VERIFY_AGREEMENT, VERIFY_AMENDED_AGREEMENT,
     VERIFY_AGREEMENT_REPORT, VERIFY_AMENDED_AGREEMENT_REPORT,
     VERIFY_DEFINITION, VERIFY_AMENDED_BALLOT, VERIFY_ADMISSIONS, VERIFY_OPENING, VERIFY_AMENDED_CANVASS,
-    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, VERIFY_AMENDED_RECEIPT, CHECK_PENDING, CHECK_PENDING_PAIR,
+    VERIFY_AMENDED_TALLY, VERIFY_DISPOSITION, VERIFY_AMENDED_RECEIPT, VERIFY_RECEIPT_LOOKUP, CHECK_PENDING, CHECK_PENDING_PAIR,
     VERIFY_OBSERVER_HISTORY, ASSESS_OBSERVER_HISTORY
 };
 
@@ -86,6 +92,7 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
     const jsize limit = operation == CHECK_PENDING_PAIR ? SAFEVOTE_MAX_PENDING_PAIR_BYTES_V1
         : operation == VERIFY_OPEN_TALLY ? SAFEVOTE_MAX_OPEN_TALLY_BYTES_V1
         : operation == VERIFY_AMENDED_RECEIPT ? SAFEVOTE_MAX_AMENDED_RECEIPT_BYTES_V1
+        : operation == VERIFY_RECEIPT_LOOKUP ? SAFEVOTE_MAX_RECEIPT_LOOKUP_BYTES_V1
         : operation == CHECK_PENDING ? SAFEVOTE_MAX_PENDING_BYTES_V1
         : operation == VERIFY_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_HISTORY_BYTES_V1
         : operation == ASSESS_OBSERVER_HISTORY ? SAFEVOTE_MAX_OBSERVER_RECENCY_BYTES_V1
@@ -127,16 +134,16 @@ static jbyteArray verify(JNIEnv *env, enum verification operation, jint mode,
             operation == VERIFY_DEFINITION ? safevote_verify_definition_v1 :
             operation == VERIFY_AMENDED_BALLOT ? safevote_verify_amended_ballot_v1 :
             operation == VERIFY_AMENDED_RECEIPT ? safevote_verify_amended_receipt_v1 :
+            operation == VERIFY_RECEIPT_LOOKUP ? safevote_verify_receipt_lookup_v1 :
             operation == VERIFY_DISPOSITION ? safevote_verify_disposition_v1 :
             operation == VERIFY_OPEN_TALLY ? safevote_verify_open_tally_v1 :
             operation == VERIFY_TALLY ? safevote_verify_tally_v1 : safevote_verify_recorded_v1;
         status = single((uint32_t)mode, pin, sizeof pin, code, sizeof code,
                         input, input_len, &output, &output_len);
     }
-    if (operation == CHECK_PENDING || operation == CHECK_PENDING_PAIR || operation == VERIFY_AMENDED_RECEIPT) {
-        volatile uint8_t *private_bytes = input;
-        for (size_t i = 0; i < input_len; ++i) private_bytes[i] = 0;
-    }
+    if (operation == CHECK_PENDING || operation == CHECK_PENDING_PAIR ||
+        operation == VERIFY_AMENDED_RECEIPT || operation == VERIFY_RECEIPT_LOOKUP)
+        wipe(input, input_len);
     free(input);
     return finish(env, status, output, output_len);
 }
@@ -216,6 +223,13 @@ JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyAmendedReceiptNati
         jbyteArray evidence) {
     (void)cls;
     return verify(env, VERIFY_AMENDED_RECEIPT, mode, definition, election, evidence, NULL);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyReceiptLookupNative(
+        JNIEnv *env, jclass cls, jint mode, jbyteArray definition, jbyteArray election,
+        jbyteArray evidence) {
+    (void)cls;
+    return verify(env, VERIFY_RECEIPT_LOOKUP, mode, definition, election, evidence, NULL);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_org_safevote_SafeVote_verifyDefinitionNative(

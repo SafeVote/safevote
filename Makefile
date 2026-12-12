@@ -246,6 +246,7 @@ research-test:
 engine-test: build node_modules/.safevote-stamp
 	node tests/test_platform_grant.ts
 	node tests/test_witnessed_platform.ts
+	node tests/test_witnessed_platform.ts --final
 	node tests/test_platform_claim.ts
 	node tests/test_platform_replacement.ts
 	node tests/test_shuffle.ts
@@ -1223,6 +1224,7 @@ wasm-test: wasm build integrity-test browser-install independent-challenge-test 
 	node tests/test_dev_server.ts
 	@set -e; for engine in chromium webkit; do \
 	  SV_ENGINE=$$engine node wasm/test-cross-abi.ts; \
+	  SV_ENGINE=$$engine node wasm/test-platform-final.ts; \
 	  SV_ENGINE=$$engine node wasm/test-open-browser.ts; \
 	  SV_ENGINE=$$engine node wasm/test-format2.ts; \
 	  SV_ENGINE=$$engine node wasm/test-observer.ts; \

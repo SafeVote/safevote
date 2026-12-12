@@ -38,6 +38,12 @@ object SafeVote {
                                         evidence: ByteArray): ByteArray =
         verifyAmendedReceiptNative(mode.code, definitionPin, electionCode, evidence)
 
+    /** Test mode only. Look up a private 32-byte tracker and 4-byte big-endian revision
+     * followed by the signed SVT1 tally. Keep this request on the voter's device. */
+    @JvmStatic fun verifyReceiptLookup(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
+                                       evidence: ByteArray): ByteArray =
+        verifyReceiptLookupNative(mode.code, definitionPin, electionCode, evidence)
+
     /** Verify the witnessed pre-close definition history with independent pins. */
     @JvmStatic fun verifyDefinition(mode: Mode, definitionPin: ByteArray, electionCode: ByteArray,
                                     evidence: ByteArray): ByteArray =
@@ -166,6 +172,9 @@ object SafeVote {
 
     @JvmStatic private external fun verifyAmendedReceiptNative(mode: Int, definitionPin: ByteArray,
                                                                electionCode: ByteArray, evidence: ByteArray): ByteArray
+
+    @JvmStatic private external fun verifyReceiptLookupNative(mode: Int, definitionPin: ByteArray,
+                                                              electionCode: ByteArray, evidence: ByteArray): ByteArray
 
     @JvmStatic private external fun verifyDefinitionNative(mode: Int, definitionPin: ByteArray,
                                                            electionCode: ByteArray, evidence: ByteArray): ByteArray

@@ -4,6 +4,7 @@ import { mkdtempSync, copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { witnessedPlatformFinal } from "../../tests/test_witnessed_platform.ts";
 import { launchBrowser, chosenEngine } from "../../tests/browser.ts";
 import { receiptCatalogues } from "../i18n/receipt.ts";
 import { checkPage } from "../../tests/accessibility.ts";
@@ -240,6 +241,48 @@ try {
   await check("invalidRecord");
   await page.getByText("tally.combine", { exact: true }).waitFor();
   assert.equal(await page.getByText("city", { exact: true }).count(), 0);
+  // The mixed election replaced the original credential with a Chromium
+  // passkey. The retained signed final record counts its revision-1 ballot.
+  const platform = witnessedPlatformFinal();
+  const saved = {
+    pin: platform.pin.toString("hex"),
+    code: platform.code.toString("hex"),
+    tracker: platform.tracker.toString("hex"),
+    revision: 1,
+  };
+  const finalRoot = "5fbe0dfe96cd6960785645160081053d16f57ce0958a857deaaad292213680b8";
+  const displayCodes = () => page.locator(".receipt-result code").allTextContents();
+  const mixedReceipt = (fields: Partial<typeof saved>) =>
+    change("receipt", Buffer.from(JSON.stringify({ ...saved, ...fields })));
+  await page.fill("#pin", saved.pin);
+  await page.fill("#code", saved.code);
+  await change("record", platform.record);
+  await mixedReceipt({});
+  await check("counted");
+  assert.deepEqual(await displayCodes(), [saved.tracker, finalRoot]);
+  assert.equal(await page.locator(".receipt-result strong").innerText(), "1");
+
+  const missing = "00".repeat(32);
+  assert.notEqual(saved.tracker, missing);
+  await mixedReceipt({ tracker: missing });
+  await check("missing");
+  assert.deepEqual(await displayCodes(), [missing, finalRoot]);
+
+  await mixedReceipt({ revision: 2 });
+  await check("mismatch");
+  assert.deepEqual(await displayCodes(), [finalRoot]);
+
+  const wrongPin = (saved.pin[0] === "0" ? "1" : "0") + saved.pin.slice(1);
+  await page.fill("#pin", wrongPin);
+  await mixedReceipt({});
+  await check("mismatch");
+  assert.deepEqual(await displayCodes(), []);
+  // Give the receipt the same substituted pin: only checking the record
+  // against the independently entered pin can detect the substitution now.
+  await mixedReceipt({ pin: wrongPin });
+  await check("invalidRecord");
+  assert.deepEqual(await displayCodes(), ["row.body-digest"]);
+
   assert.deepEqual(diagnostics, []);
   assert(
     await page.evaluate(() => !("SafeVoteBox" in globalThis) && !("SafeVoteCount" in globalThis)),

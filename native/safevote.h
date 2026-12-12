@@ -13,6 +13,7 @@ extern "C" {
 #define SAFEVOTE_MAX_TALLY_BYTES_V1 16777216
 #define SAFEVOTE_MAX_OPEN_TALLY_BYTES_V1 85983232
 #define SAFEVOTE_MAX_OPEN_TALLY_RESPONSE_BYTES_V1 16777216
+#define SAFEVOTE_MAX_RECEIPT_LOOKUP_BYTES_V1 (36 + SAFEVOTE_MAX_TALLY_BYTES_V1)
 #define SAFEVOTE_MAX_AMENDED_RECEIPT_BYTES_V1 (36 + SAFEVOTE_MAX_TALLY_BYTES_V1)
 #define SAFEVOTE_MAX_DEFINITION_BYTES_V1 16777216
 #define SAFEVOTE_MAX_PENDING_BYTES_V1 33554504
@@ -86,6 +87,16 @@ int safevote_verify_disposition_v1(uint32_t mode,
                                    const uint8_t *election_code, size_t election_code_len,
                                    const uint8_t *evidence, size_t evidence_len,
                                    uint8_t **response, size_t *response_len);
+
+/* Private receipt lookup for a test SVT1. Keep the selector local. Input:
+   32-byte tracker, u32be revision (1..256), then the SVT1 (up to 16 MiB).
+   Same status and ownership as safevote_verify_tally_v1. On success the
+   report covers only this receipt. Mode 1 returns a Lean refusal. */
+int safevote_verify_receipt_lookup_v1(uint32_t mode,
+                                      const uint8_t *definition_pin, size_t definition_pin_len,
+                                      const uint8_t *election_code, size_t election_code_len,
+                                      const uint8_t *evidence, size_t evidence_len,
+                                      uint8_t **response, size_t *response_len);
 
 /* Test mode. Input: 32-byte tracker, u32be revision (1..256), SVX1 (up to 16 MiB).
    Replay under both independent pins. Returns the exact receipt report or refusal. */

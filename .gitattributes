@@ -10,3 +10,4 @@ tests/fixtures/results-export.bin binary
 tests/fixtures/wire-proofs.bin binary
 tests/fixtures/wire-history.txt.gz binary
 tests/fixtures/open-report-faults.br binary
+tests/fixtures/webauthn-final.txt.gz binary

@@ -16,6 +16,7 @@ let operations: [(String, Verify)] = [
     ("SAFEVOTE_TEST_AMENDED_TALLY", SafeVote.verifyAmendedTally),
     ("SAFEVOTE_TEST_DISPOSITION", SafeVote.verifyDisposition),
     ("SAFEVOTE_TEST_AMENDED_RECEIPT", SafeVote.verifyAmendedReceipt),
+    ("SAFEVOTE_TEST_RECEIPT_LOOKUP", SafeVote.verifyReceiptLookup),
     ("SAFEVOTE_TEST_TALLY", SafeVote.verifyTally),
     ("SAFEVOTE_TEST_OPEN_TALLY", SafeVote.verifyOpenTally),
 ]
@@ -80,12 +81,15 @@ if let path = environment["SAFEVOTE_TEST_LOG_ENTRY"] {
     response = try verify(.test, pin, code, evidence)
     let openTally = variable == "SAFEVOTE_TEST_OPEN_TALLY"
     let amendedReceipt = variable == "SAFEVOTE_TEST_AMENDED_RECEIPT"
+    let receiptLookup = variable == "SAFEVOTE_TEST_RECEIPT_LOOKUP"
+    let receipt = amendedReceipt || receiptLookup
     let recency = variable == "SAFEVOTE_TEST_OBSERVER_RECENCY"
     let observer = recency || variable == "SAFEVOTE_TEST_OBSERVER"
     let pair = variable == "SAFEVOTE_TEST_PENDING_PAIR"
     let pending = pair || variable == "SAFEVOTE_TEST_PENDING"
     if !response.starts(with: "refuse ".utf8) &&
         (!openTally || environment["SAFEVOTE_TEST_OPEN_LIMITS"] == "1") &&
+        (!receiptLookup || environment["SAFEVOTE_TEST_RECEIPT_LIMITS"] == "1") &&
         (!(pending || amendedReceipt) || environment["SAFEVOTE_TEST_PENDING_LIMITS"] == "1") {
         for (a, b) in [(Data(count: 31), code), (pin, Data(count: 33))] {
             do {
@@ -94,12 +98,12 @@ if let path = environment["SAFEVOTE_TEST_LOG_ENTRY"] {
             } catch SafeVoteError.transport(1) {}
         }
         let live = try verify(.live, pin, code, evidence)
-        let testOnly = openTally || amendedReceipt || pending || observer || variable == "SAFEVOTE_TEST_DISPOSITION"
+        let testOnly = openTally || receipt || pending || observer || variable == "SAFEVOTE_TEST_DISPOSITION"
         let expected = testOnly ? "refuse invalid-arguments" : "refuse definition.invalid"
         precondition(live == Data(expected.utf8))
         let packetLimit = 16 * 1024 * 1024
         let limit = openTally ? 82 * 1024 * 1024 :
-            amendedReceipt ? packetLimit + 36 : observer ? packetLimit + 8232 + (recency ? 24 : 0) :
+            receipt ? packetLimit + 36 : observer ? packetLimit + 8232 + (recency ? 24 : 0) :
             pair ? 76 + 3 * packetLimit : pending ? 72 + 2 * packetLimit : packetLimit
         let malformed = try verify(.test, pin, code, Data(count: limit))
         precondition(malformed == Data("refuse invalid-wire".utf8))

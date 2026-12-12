@@ -30,6 +30,8 @@ suite, client, observer, command = sys.argv[1], sys.argv[2], Path(sys.argv[3]), 
 os.environ.pop("SAFEVOTE_TEST_RECORDING", None)
 os.environ.pop("SAFEVOTE_TEST_EXTENSION", None)
 os.environ.pop("SAFEVOTE_TEST_AMENDED_RECEIPT", None)
+os.environ.pop("SAFEVOTE_TEST_RECEIPT_LOOKUP", None)
+os.environ.pop("SAFEVOTE_TEST_RECEIPT_LIMITS", None)
 os.environ.pop("SAFEVOTE_TEST_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_OPEN_TALLY", None)
 os.environ.pop("SAFEVOTE_TEST_OPEN_LIMITS", None)
@@ -183,6 +185,62 @@ if suite in ("all", "witnessed-platform"):
                 **os.environ, "SAFEVOTE_TEST_ADMISSIONS": directory})
             if actual != expected:
                 raise SystemExit(f"{client} returned a different admission reply for {name}")
+
+    import gzip
+    from hashlib import sha256
+    with gzip.open("tests/fixtures/webauthn-final.txt.gz", "rb") as fixture:
+        raw = fixture.read((8 << 20) + 1)
+    if len(raw) > 8 << 20:
+        raise SystemExit("mixed credential fixture exceeds 8 MiB")
+    lines = raw.splitlines()
+    if len(lines) != 15:
+        raise SystemExit("expected 15 fields in the mixed credential final fixture")
+    pin, code, *_, tracker, admitted, wrong, final = [base64.b64decode(line, validate=True) for line in lines]
+    if len(pin) != 32 or len(code) != 32 or len(tracker) != 32 or tracker == bytes(32):
+        raise SystemExit("invalid mixed credential fixture pins or tracker")
+    if sha256(final).hexdigest() != "1766874ecd427caa9805e471fef670eb9c64eebfc0d072f3e6061246526bffd2":
+        raise SystemExit("changed mixed credential final tally packet")
+    admission_root = "6a7ba2f29a598c3162b11c9ab8a459a5ec3d5c7eed5ae9f88ed1719be986a54e"
+    final_root = "5fbe0dfe96cd6960785645160081053d16f57ce0958a857deaaad292213680b8"
+    canvass_root = "1c903891a38240b3494b45365f848c3ae551e14425b9a3409c1f85d1baa1db97"
+    admission = {
+        "ballots": [{"parts": ["city"], "position": 8, "revision": 1, "state": 0, "tracker": tracker.hex()}],
+        "registrations": 1, "replacements": 1, "root": admission_root, "size": 9, "state": 0,
+    }
+    tally = {"root": final_root, "size": 12, "counted": 1, "canvassRoot": canvass_root,
+             "votingUnknown": [], "canvassUnknown": [],
+             "contests": [{"id": "city", "unknown": [], "groups": [
+                 {"ballots": 1, "cells": [{"category": "voter", "unit": "ward"}], "totals": [1, 0]}]}]}
+    disposition = {**tally, "ballots": [{"position": 8, "revision": 1, "counted": True, "tracker": tracker.hex()}]}
+    with tempfile.TemporaryDirectory() as directory:
+        files = Path(directory)
+        (files / "definition.bin").write_bytes(pin)
+        def check_platform(label, operation, evidence, expected, election=code, limits=False):
+            (files / "election.bin").write_bytes(election)
+            (files / "evidence.bin").write_bytes(evidence)
+            actual = subprocess.check_output(command, stdin=subprocess.DEVNULL, env={
+                **os.environ, "SAFEVOTE_TEST_" + operation: directory,
+                "SAFEVOTE_TEST_RECEIPT_LIMITS": "1" if limits else "0"})
+            if isinstance(expected, str):
+                matched = actual == ("refuse " + expected).encode("ascii")
+            else:
+                matched = json.dumps(json.loads(actual), sort_keys=True) == json.dumps(expected, sort_keys=True)
+            if not matched:
+                raise SystemExit(f"{client} mixed credential {label}: expected {expected}, got {actual!r}")
+            print(f"{client} mixed credential {label}", flush=True)
+
+        check_platform("admitted", "ADMISSIONS", admitted, admission)
+        check_platform("wrong assertion", "ADMISSIONS", wrong, "credential.webauthn")
+        check_platform("final dispositions", "DISPOSITION", final, disposition)
+        check_platform("final totals", "TALLY", final, tally)
+        for status, selected, revision in (("counted", tracker, 1), ("missing", bytes(32), 1),
+                                           ("mismatch", tracker, 2)):
+            evidence = selected + struct.pack(">I", revision) + final
+            check_platform(status, "RECEIPT_LOOKUP", evidence,
+                           {"root": final_root, "size": 12, "status": status, "unchecked": []},
+                           limits=status == "counted")
+        check_platform("wrong election", "RECEIPT_LOOKUP", tracker + struct.pack(">I", 1) + final,
+                       "lock.code", election=pin)
     if suite == "witnessed-platform":
         sys.exit(0)
 
@@ -653,7 +711,7 @@ if agreement:
     sys.exit(0)
 for op in ("definition", "amended_ballot", "admissions", "observer", "observer_recency",
            "pending", "pending_pair", "opening",
-           "amended_canvass", "amended_tally", "amended_receipt",
+           "amended_canvass", "amended_tally", "amended_receipt", "receipt_lookup",
            "tally", "open_tally", "disposition"):
     folder = os.getenv("SAFEVOTE_TEST_" + op.upper())
     if folder:
@@ -663,11 +721,12 @@ for op in ("definition", "amended_ballot", "admissions", "observer", "observer_r
                      getattr(api, ("check_" if op.startswith("pending") else "verify_") + op))
         pin, code, packet = [(root / (name + ".bin")).read_bytes()
                              for name in ("definition", "election", "evidence")]
-        if os.getenv("SAFEVOTE_TEST_PENDING_LIMITS") == "1" or os.getenv("SAFEVOTE_TEST_OPEN_LIMITS") == "1":
+        if any(os.getenv(flag) == "1" for flag in ("SAFEVOTE_TEST_PENDING_LIMITS",
+                                                    "SAFEVOTE_TEST_OPEN_LIMITS", "SAFEVOTE_TEST_RECEIPT_LIMITS")):
             limit = {"observer_recency": 24 + 32 + 8 + 8192 + 16777216,
                      "observer": 32 + 8 + 8192 + 16777216, "pending_pair": 76 + 3 * 16777216,
                      "pending": 72 + 2 * 16777216, "amended_receipt": 36 + 16777216,
-                     "open_tally": 82 * 1024 * 1024}[op]
+                     "open_tally": 82 * 1024 * 1024, "receipt_lookup": 36 + 16777216}[op]
             assert operation("live", pin, code, packet) == b"refuse invalid-arguments"
             assert operation("test", pin, code, bytes(limit)) == b"refuse invalid-wire"
             for a, b, data, status in ((pin[1:], code, packet, 1), (pin, code[1:], packet, 1),
