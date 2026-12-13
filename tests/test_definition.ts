@@ -6,7 +6,7 @@ import { describeRules } from "../ui/i18n/rules.ts";
 import { amendmentExample } from "./rule-review-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definitionResponse } from "../clients/typescript/definition-response.ts";
@@ -19,6 +19,8 @@ import {
   type DefinitionView as View,
 } from "./definition-fixture.ts";
 import { sha256, treeHash } from "./reference/log.ts";
+import type { Value } from "./reference/cbor.ts";
+import { cbor } from "./results-export-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 
 const {
@@ -308,52 +310,128 @@ const restore: View = {
 };
 for (const rules of [shrink, restore]) run(frame(rules), "limits.exceeded", trustedHistory);
 
-// Generate a separate full SVT1 election and verify its lock under the same
-// two pins with zero or one published draft. The generator also checks the
-// independently expected tally and both signed roots against verify-tally.
+// Independently enumerate the §4.13 rules of this two-voter election. The
+// second draft corrects the measure title; the third changes retention.
+function expectedRules(version: number): Value[] {
+  return [
+    ["suite", "sv2-int4096-sha256"],
+    ["mode", "test"],
+    ["voting", 10n, 20n],
+    ["guardians", 2n, 2n],
+    ["witnesses", 1n, 1n],
+    ["canvass", 1n, 1n],
+    ["credential-types", ["voter-hybrid"]],
+    ["replacement", "reissue"],
+    ["precedence", []],
+    ["acceptance", "auto"],
+    ["cure-deadline", []],
+    ["cast-as-intended", ["draft-check"]],
+    ["check", [0n, 0n]],
+    ["mismatch-threshold", 1n],
+    ["write-in-modes", []],
+    ["minimum-group-size", 1n],
+    ["retention", version === 3 ? [31n, 41n] : [30n, 40n]],
+    ["limits", [1n, 2n, 2n, 2n, 0n]],
+    ["preset", []],
+    [
+      "contest",
+      "city",
+      "plurality",
+      1n,
+      0n,
+      0n,
+      1n,
+      "dl",
+      "sum",
+      [],
+      [],
+      [],
+      ["plurality", []],
+      [],
+    ],
+  ];
+}
+
+function displayRule(value: Value): unknown {
+  if (typeof value === "bigint") return value.toString();
+  return Array.isArray(value) ? value.map(displayRule) : value;
+}
+
+// The same locked election can be served with any contiguous suffix of its
+// pre-lock drafts. The generator independently replays the completed tally.
 const parent = mkdtempSync(join(tmpdir(), "safevote-definition-"));
 try {
-  const folder = join(parent, "sample");
-  execFileSync(process.execPath, ["tests/generate-views.ts", "--scale-v2", "2", folder], {
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  const read = (name: string) => readFileSync(join(folder, name));
-  const locked = read("locked.bin"),
-    previous = read("previous.bin");
-  const rows = definitionLines(join(folder, "prefix.txt"));
-  assert.equal(rows.length, 16);
-  const trusted = ["test", hex(read("definition.bin")), hex(read("election.bin"))];
-  const later: View = {
-    locked,
-    head: item(rows, 0),
-    lock: item(rows, 1),
-    note: item(rows, 2),
-    prior: [],
-    entries: rows.slice(3, 10),
-    ceremony: rows.slice(10),
-    changes: [],
-  };
-  const expected = {
-    version: 2,
-    lockedVersion: 2,
-    oldest: 2,
-    state: 0,
-    stateDigest: hex(read("election.bin")),
-    definition: hex(sha256(locked)),
-    root: hex(treeHash(later.entries)),
-    size: 7,
-    amendments: [],
-  };
-  const history = (prior: Buffer[], reason?: string) =>
-    run(frame({ ...later, prior }), reason, trusted);
-  const published = fieldsOf(parse(history([])));
-  const unchanged = { ...expected, rules: published["rules"], ruleChanges: [] };
-  assert.equal(itemsOf(published["rules"]).length, 20);
-  assert.deepEqual(published, unchanged);
-  assert.deepEqual(parse(history([previous])), { ...unchanged, oldest: 1 });
-  history([locked], "row.body-digest");
-  history([previous, previous], "definition.history");
-  console.log("Verified a version-two lock and tally, with and without the optional first draft.");
+  for (const version of [2, 3]) {
+    const folder = join(parent, "sample-" + version);
+    execFileSync(
+      process.execPath,
+      ["tests/generate-views.ts", "--scale-v" + version, "2", folder],
+      {
+        stdio: ["ignore", "ignore", "inherit"],
+      },
+    );
+    const read = (name: string) => readFileSync(join(folder, name));
+    const locked = read("locked.bin");
+    const previous = read("previous.bin");
+    const prior = version === 3 ? [previous, read("original.bin")] : [previous];
+    const rows = definitionLines(join(folder, "prefix.txt"));
+    assert.equal(rows.length, 16);
+    const trusted = ["test", hex(read("definition.bin")), hex(read("election.bin"))];
+    assert.equal(trusted[1], hex(sha256(locked)));
+    const later: View = {
+      locked,
+      head: item(rows, 0),
+      lock: item(rows, 1),
+      note: item(rows, 2),
+      prior: [],
+      entries: rows.slice(3, 10),
+      ceremony: rows.slice(10),
+      changes: [],
+    };
+    const rules = expectedRules(version);
+    const expected = {
+      version,
+      lockedVersion: version,
+      state: 0,
+      stateDigest: trusted[2],
+      definition: trusted[1],
+      root: hex(treeHash(later.entries)),
+      size: 7,
+      amendments: [],
+      rules: rules.map(displayRule),
+      ruleChanges: [],
+    };
+    const history = (bodies: Buffer[], reason?: string) =>
+      run(frame({ ...later, prior: bodies }), reason, trusted);
+    for (let count = 0; count <= prior.length; count++) {
+      assert.deepEqual(parse(history(prior.slice(0, count))), {
+        ...expected,
+        oldest: version - count,
+      });
+    }
+    history([locked], "row.body-digest");
+    history([...prior, item(prior, -1)], "definition.history");
+    if (version === 3) {
+      history(prior.toReversed(), "row.body-digest");
+      history([previous, previous], "row.body-digest");
+      const drafts = [...prior.toReversed(), locked];
+      const source = join(folder, "rule-input");
+      const output = join(folder, "rule-output");
+      writeFileSync(source, cbor(drafts.map((d) => [sha256(d), d])));
+      execFileSync(process.env["LAKE"] ?? "lake", [
+        "env",
+        "lean",
+        "--run",
+        "tests/RuleRegistry.lean",
+        source,
+        output,
+      ]);
+      assert.deepEqual(readFileSync(output), cbor(drafts.map((_, i) => expectedRules(i + 1))));
+    }
+  }
+  console.log(
+    "Verified version-two and version-three locks with every optional history length and the exact rules of all three drafts.",
+  );
 } finally {
   rmSync(parent, { recursive: true, force: true });
 }

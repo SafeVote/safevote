@@ -50,7 +50,7 @@
 // --index-trial last-counts|extended|reissue OUTDIR takes the same keys for signed
 // 254/255-row history templates, a checkpoint fork, the final ballot and its successor.
 // node tests/generate-views.ts --scale 16  # optional last argument is a new output directory
-// node tests/generate-views.ts --scale-v2 2  # same workload, lock the second version
+// --scale-v2 and --scale-v3 use the same workload with one or two published predecessors.
 // node tests/generate-views.ts --definition-amend > build/definition-amend.txt
 // node tests/generate-views.ts --practice-reissue > build/practice-reissue.txt
 // node tests/generate-views.ts --fresh-recording  # in-memory rehearsal, no fixture written
@@ -251,7 +251,8 @@ if (matrix)
   );
 const otherTallyKey = options[0] === "--scale-key";
 const jointSecret = otherTallyKey ? 8n : 7n;
-const laterLock = options[0] === "--scale-v2";
+const thirdLock = options[0] === "--scale-v3";
+const laterLock = options[0] === "--scale-v2" || thirdLock;
 const disputes =
   options.length === 2 && options[0] === "--restored-amended-tally" && options[1] === "--disputes";
 const restored = disputes || (options.length === 1 && options[0] === "--restored-amended-tally");
@@ -443,7 +444,7 @@ assert(
     multi ||
     amendments ||
     scale > 0,
-  "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --wire-history, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2 N [NEW_DIRECTORY], --opening-quorum or no flag",
+  "expected --preset-definition good|fixed|unbound, --preset-tally good|omitted|misordered|fixed, --guardian-transport, --privacy-worlds, --pending-branches, --dispute-branches, --revision-rivals, --guarded-revision-rivals, --displacement-cases, --witnessed-opening, --independent-opening, --opening-signatures, --wire-history, --intake-replies, --device-inclusion METHODS WINDOW FETCHES [RECEIVED], --multi, --closed, --private-canvass, --tally, --districts, --two-contest, --handoff-districts, --scheduled-districts, --many-contest N, --populated-count N, --definition-amend, --amendment-boundaries [--cure-deadline], --practice-reissue [--cure-deadline], --fresh-recording, --fresh-empty, --recording-stages, --amended-audit, --amended-close, --amended-tally, --mixed-amended-tally, --restored-amended-tally, --witness-quorums, --refusal-sections, --count-key-roster 1|2, --voting-key-roster 1|2, --guarded-scale N, --scan-policy none|last-counts|reissue, --scale, --scale-key, --scale-v2, --scale-v3 N [NEW_DIRECTORY], --opening-quorum or no flag",
 );
 const limits = { depth: 16, size: capacity ? 16 << 20 : 1 << 20 };
 const bytes = (value: Value) => {
@@ -845,8 +846,8 @@ if (openingQuorum) {
   roles[4] = [[[named(authority.row), [recordType, publicKeys.subarray(6195)]]], 1n];
   definition[10] = roles;
 }
-// A pre-lock change binds the new ceremony and all later signatures to v2.
-// Keep v1 outside the SVT1 packet, as optional history (§4.8).
+// The ceremony and all later signatures bind the last pre-lock version.
+// Predecessor definitions travel outside the SVT1 as optional history (§4.8).
 if (enrollmentPolicy) definition[12] = options.slice(1).map((marker) => ["other", marker]);
 if (enrollmentTransition && options[1] !== "-") definition[12] = [["other", item(options, 1)]];
 const previousDefinition = bytes(definition);
@@ -855,6 +856,11 @@ if (laterLock || amendmentBoundaries) {
   definition[3] = [2n, [sha256(previousDefinition)]];
   if (amendmentBoundaries) definition[4] = arrayAt(definition, 4).with(0, "locked-town");
   else definition[8] = [corrected];
+}
+const secondDefinition = thirdLock ? bytes(definition) : undefined;
+if (secondDefinition) {
+  definition[3] = [3n, [sha256(secondDefinition)]];
+  definition[11] = arrayAt(definition, 11).with(10, [31n, 41n]);
 }
 const raw = laterLock || amendmentBoundaries ? bytes(definition) : previousDefinition;
 const pin = sha256(raw);
@@ -3865,7 +3871,8 @@ if (scale) {
   const directory = options[2] ?? mkdtempSync(join(tmpdir(), "safevote-scale-"));
   if (options[2] !== undefined) mkdirSync(directory, { mode: 0o700 });
   if (laterLock) {
-    writeFileSync(join(directory, "previous.bin"), previousDefinition);
+    writeFileSync(join(directory, "previous.bin"), secondDefinition ?? previousDefinition);
+    if (secondDefinition) writeFileSync(join(directory, "original.bin"), previousDefinition);
     writeFileSync(join(directory, "locked.bin"), raw);
     // The same election stopped at the lock, with its own witnessed root.
     const prefix = [...ceremony, lock].map((r) => r.entry);
