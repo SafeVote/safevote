@@ -1,6 +1,8 @@
 // Extend a real witnessed tally and replay its export in both the direct and
 // intervening-entry cases. Merkle proofs are constructed by the independent log.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { frame } from "../remote/format2/recording.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { item } from "./helpers.ts";
 import { printNote, readNote } from "./reference/log.ts";
@@ -15,8 +17,15 @@ import {
   witnessedPacket,
 } from "./results-export-fixture.ts";
 import { fixtureKey } from "./sig/composite.ts";
+import { fixedVectors } from "./sig/fixed-vectors.ts";
 
-const { pins, svt, row, witness } = await signedExportFixture();
+const flags = process.argv.slice(2);
+if (flags.length) assert.deepEqual(flags, ["--fixed-vectors"]);
+const fixed = flags.length === 1;
+const { pins, svt, row, witness } = await signedExportFixture(fixed);
+// Hash each complete request with its four-byte big-endian length. This
+// includes the tally, signed row, witnessed checkpoint and both Merkle paths.
+const packets = fixed ? createHash("sha256") : undefined;
 const file = runExport(pins, svt);
 const good = row(sha(file));
 const detached = good.attached(good.fields);
@@ -24,6 +33,7 @@ const args = ["verify-witnessed-results-export", "test", pins.definition, pins.e
 
 const { entries, checkpoint } = tallyLog(svt);
 function check(packet: Buffer, reason?: string) {
+  packets?.update(frame(packet));
   const reply = runPublicVerifier(".lake/build/bin/safevote", args, packet, file.length + 1);
   assert.equal(reply.status, reason ? 1 : 0, reply.stdout.toString() + reply.stderr.toString());
   assert.deepEqual(reply.stdout, reason ? Buffer.from(`refuse ${reason}\n`) : file);
@@ -61,8 +71,15 @@ check(
   }),
   "log.signature",
 );
-const wrongRow = row(sha(file), fixtureKey(true));
+const outsider = fixed ? fixedVectors(["--witnessed-export-outsider"]).key(true) : fixtureKey(true);
+const wrongRow = row(sha(file), outsider);
 const otherReceipt = await proofs(entries, [wrongRow.entry], 0);
 check(attach(otherReceipt), "log.inclusion");
 check(attach(otherReceipt, wrongRow.attached(wrongRow.fields)), "export.signature");
+if (packets)
+  assert.equal(
+    packets.digest("hex"),
+    "871cf02bef0e4970fac3bc1607f7abcc290e754d37b42e8ce32a090e1a367f99",
+    "fixed witnessed export packets",
+  );
 console.log("Verified direct and later witnessed results exports against their tally checkpoint.");

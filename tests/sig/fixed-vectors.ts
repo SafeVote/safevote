@@ -29,6 +29,13 @@ const cases = [
   // Separate generators, externally supplied keys and file outputs.
   ["--chapter-two"],
   ["--results-export"],
+  ["--record-export-outsider"],
+  ["--witnessed-export-outsider"],
+  ["--open-export"],
+  ["--county-files", "65"],
+  ["--county-files", "48898"],
+  ["--open-unit-report-faults"],
+  ["--open-unit-repeat-mixer"],
   ["--many-contest", "1"],
   ["--opening-quorum"],
   ["--check-report"],
@@ -56,7 +63,7 @@ interface FixedVectors {
 export function fixedVectors(options: readonly string[]): FixedVectors {
   // A scale fixture writes its files into a fresh directory. Its location
   // must not affect the signed bytes.
-  const scale = options[0] === "--scale-v3";
+  const scale = options[0] === "--scale-v3" || options[0] === "--county-files";
   if (scale) assert(options.length === 3 && options[2], "expected scale output directory");
   const name = JSON.stringify(scale ? options.slice(0, 2) : options);
   assert(

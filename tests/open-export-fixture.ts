@@ -2,6 +2,7 @@
 // The generator keeps its ephemeral authority keys until it receives both file digests.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -149,11 +150,20 @@ export interface OpenExports extends OpenElection {
 
 export async function openExportFixture(
   render: (kind: Kind, pins: Pins, tally: Buffer) => Buffer | Promise<Buffer>,
+  fixed = false,
 ): Promise<OpenExports> {
-  const child = spawn(process.execPath, [driver, "--open-export"], {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
+  const child = spawn(
+    process.execPath,
+    [driver, ...(fixed ? ["--fixed-vectors"] : []), "--open-export"],
+    {
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
   const completed = once(child, "close");
+  // Pin the entire generator reply, including both pins, the tally, all
+  // signed alternative rows and the witnesses' placement proofs.
+  const transcript = fixed ? createHash("sha256") : undefined;
+  if (transcript) child.stdout.on("data", (chunk: Buffer) => transcript.update(chunk));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   async function field() {
     const next = await lines.next();
@@ -203,6 +213,11 @@ export async function openExportFixture(
       print = await evidence("print");
     assert((await lines.next()).done);
     assert.equal((await completed)[0], 0);
+    if (transcript)
+      assert.equal(
+        transcript.digest("hex"),
+        "71342e84b60a77caeb83bfe2d196b3b15dc1d1770a33b75fe4c182df66371582",
+      );
     return { pins, tally, cvr, print };
   } finally {
     child.stdin.destroy();

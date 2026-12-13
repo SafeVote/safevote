@@ -1,17 +1,10 @@
 // Compare the signed rehearsal's attachments with the Lean replay's ordered mix input.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  closeSync,
-  fstatSync,
-  mkdtempSync,
-  openSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withReader } from "./county-reader.ts";
 import { fieldsOf, item, parse } from "./helpers.ts";
 import { decode, type Value } from "./reference/cbor.ts";
 import { readCheckpoint, readNote, treeHash } from "./reference/log.ts";
@@ -20,54 +13,6 @@ import { arrayHeader } from "./shuffle-transcript-vector.ts";
 
 const mib = 1024 * 1024;
 const rowSize = 1 + 5 * (1 + 2 * (3 + 512));
-
-class Reader {
-  size: number;
-  position = 0;
-  fd: number;
-  constructor(path: string, maximum: number) {
-    this.fd = openSync(path, "r");
-    try {
-      const stat = fstatSync(this.fd);
-      assert(stat.isFile() && stat.size <= maximum, "oversized file");
-      this.size = stat.size;
-    } catch (error) {
-      closeSync(this.fd);
-      throw error;
-    }
-  }
-
-  read(n: number): Buffer {
-    assert(n <= this.size - this.position, "short file");
-    const result = Buffer.allocUnsafe(n);
-    let got = 0;
-    while (got < n) {
-      const count = readSync(this.fd, result, got, n - got, this.position + got);
-      assert(count > 0, "unexpected EOF");
-      got += count;
-    }
-    this.position += n;
-    return result;
-  }
-
-  word(): number {
-    return this.read(4).readUInt32BE();
-  }
-  frame(maximum: number): Buffer {
-    const n = this.word();
-    assert(n > 0 && n <= maximum, "invalid frame size");
-    return this.read(n);
-  }
-}
-
-function withReader<T>(path: string, maximum: number, use: (reader: Reader) => T): T {
-  const reader = new Reader(path, maximum);
-  try {
-    return use(reader);
-  } finally {
-    closeSync(reader.fd);
-  }
-}
 
 function file(path: string, maximum: number): Buffer {
   return withReader(path, maximum, (r) => r.read(r.size));

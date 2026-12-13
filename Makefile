@@ -1447,8 +1447,8 @@ build/fixture-openssl: tests/sig/fixture-openssl.c
 	$(CC) -O2 -Wall -Wextra -Werror $(if $(OPENSSL_PREFIX),-I"$(OPENSSL_PREFIX)/include" -L"$(OPENSSL_PREFIX)/lib") $< -lcrypto -o $@
 
 .PHONY: seeded-vectors
-seeded-vectors: build build/fixture-openssl
-	"$(LAKE)" build test-wire-vectors
+seeded-vectors: build build/fixture-openssl county-history-drivers
+	"$(LAKE)" build test-wire-vectors test-county-files
 	node tests/chapter-five.ts --fixed-vectors
 	node tests/test_seeded_vectors.ts
 	node tests/test_seeded_tally.ts
@@ -1461,3 +1461,9 @@ seeded-vectors: build build/fixture-openssl
 	$(MAKE) signed-ballot-test drivers=CheckReport driver_args=--fixed-vectors
 	node tests/test_device_inclusion.ts --fixed-vectors
 	node tests/test_timed_protocol.ts --fixed-vectors
+	node tests/test_held_close.ts --fixed-vectors
+	node tests/test_seeded_open_faults.ts
+	node tests/test_witnessed_results_export.ts --fixed-vectors
+	node tests/test_record_exports.ts --fixed-vectors
+	node tests/test_open_exports.ts --fixed-vectors
+	node tests/test_seeded_county.ts

@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withReader } from "./county-reader.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 import { cbor, sha } from "./results-export-fixture.ts";
 import { decode, type Value } from "./reference/cbor.ts";
@@ -70,6 +71,23 @@ function domainDigest(domain: string, ...fields: Value[]): Buffer {
   return sha(Buffer.concat([Buffer.from("sv2/" + domain + "\0"), cbor(fields)]));
 }
 
+// Keep these expected positions independent of the reader's report.
+const [source = "", mode, count] = process.argv.slice(2);
+const reportOnly = mode === "--report-only";
+assert(
+  source &&
+    (process.argv.length === 3 ||
+      (reportOnly && process.argv.length === 5 && (count === "65" || count === "48898"))),
+  "expected DIR for the 65-voter controls or DIR --report-only 65|48898",
+);
+const { voters, ranges, exportSize } =
+  count === "48898"
+    ? { voters: 48_898, ranges: 24, exportSize: 48_938 }
+    : { voters: 65, ranges: 5, exportSize: 86 };
+const historySize = voters + 9; // six ceremony rows, lock, ballots and two closes
+const tallyRows = ranges + 6; // sum, two shuffles, two openings, reports and open count
+const tallySize = exportSize - 1;
+assert.equal(historySize + tallyRows, tallySize);
 const rules: Value[] = [
   ["suite", "sv2-int4096-sha256"],
   ["mode", "test"],
@@ -88,7 +106,7 @@ const rules: Value[] = [
   ["write-in-modes", ["open"]],
   ["minimum-group-size", 1n],
   ["retention", [30n, 40n]],
-  ["limits", [1n, 3n, 4n, 65n, 2n]],
+  ["limits", [1n, 3n, 4n, BigInt(voters), 2n]],
   ["preset", []],
   [
     "contest",
@@ -147,45 +165,44 @@ function verify(dir: string): Promise<{ status: number; stdout: string; stderr: 
   });
 }
 
-const source = process.argv[2] ?? "";
-assert(source && process.argv.length === 3, "expected the aligned 65-voter fixture directory");
 const good = await verify(source);
 assert.equal(good.status, 0, good.stderr);
 const lines = good.stdout.trimEnd().split(/\r?\n/u);
 assert.equal(lines.length, 2, good.stdout);
-assert.equal(lines[1], "Verified 65 ballots in 5 ranges. Kim 64, A 1. Export checkpoint 86.");
+assert.equal(
+  lines[1],
+  `Verified ${voters} ballots in ${ranges} ranges. Kim ${voters - 1}, A 1. Export checkpoint ${exportSize}.`,
+);
 const report = fieldsOf(parse(item(lines, 0)));
 
 const rows = await readFile(join(source, "rows.bin"));
-const outputs = await readFile(join(source, "stage-0.outputs"));
-const frameBytes = 4 + outputs.readUInt32BE();
-assert.equal(4 + outputs.readUInt32BE(frameBytes), frameBytes);
-const first = outputs.subarray(0, frameBytes);
-const second = outputs.subarray(frameBytes, 2 * frameBytes);
-assert(!first.equals(second), "expected distinct, equal-size signed output chunks");
-const oversized = Buffer.alloc(4);
-oversized.writeUInt32BE(16 * 1024 * 1024 + 1);
-const proof = await readFile(join(source, "stage-0.proof"));
-const factors = await readFile(join(source, "guardian-1.factors"));
-const finalRange = finalFrameStart(factors);
 const events = await readFile(join(source, "events.json"), "utf8");
-const [pin, code, history, exportFile] = await Promise.all([
+const [pin, code, exportFile] = await Promise.all([
   readFile(join(source, "pin.hex"), "utf8"),
   readFile(join(source, "code.hex"), "utf8"),
-  readFile(join(source, "history.svt")),
   readFile(join(source, "export.bin")),
 ]);
-const historyFrame = frameReader(history, 32);
-assert.equal(sha(historyFrame()).toString("hex"), pin.trim());
-historyFrame(); // Witnessed history note.
-const lock = historyFrame();
-const head = historyFrame();
-historyFrame(); // Repeated checkpoint.
-assert.equal(history.readUInt32BE(4), 74);
-const entries = Array.from({ length: 74 }, () => historyFrame());
+const mib = 1024 * 1024;
+const { lock, head, entries } = withReader(join(source, "history.svt"), 800 * mib, (history) => {
+  assert.equal(history.read(4).toString(), "SVT1");
+  assert.deepEqual(
+    Array.from({ length: 7 }, () => history.word()),
+    [historySize, 6, voters, 0, voters, 2, 0],
+  );
+  assert.equal(sha(history.frame(16 * mib)).toString("hex"), pin.trim());
+  const note = history.frame(mib);
+  const lockBody = history.frame(mib);
+  const rollHead = history.frame(16 * mib);
+  assert(history.frame(mib).equals(note));
+  return {
+    lock: lockBody,
+    head: rollHead,
+    entries: Array.from({ length: historySize }, () => history.frame(65_535)),
+  };
+});
 const suffixFrame = frameReader(rows);
 suffixFrame(); // Witness note.
-for (let i = 0; i < 11; i++) {
+for (let i = 0; i < tallyRows; i++) {
   entries.push(suffixFrame());
   suffixFrame(); // Corresponding signed body.
 }
@@ -215,10 +232,14 @@ const suite = Buffer.from(
 );
 const definitionHash = domainDigest("definition", suite, Buffer.from(pin.trim(), "hex"));
 const ids = entries.slice(0, 6).map((entry) => digestField(entry, 3));
-assert.deepEqual(at(1), { historyEntries: 74, tallyEntries: 11 });
+assert.deepEqual(at(1), { historyEntries: historySize, tallyEntries: tallyRows });
 assert.deepEqual(at(2), { suite: "sv2-int4096-sha256", elementBytes: 512, scalarBytes: 32 });
 assert.deepEqual(at(3), { contests: 1, styles: 1, units: 1 });
-assert.deepEqual(at(4), { registered: 65, ranges: 1, root: digestField(head, 1).toString("hex") });
+assert.deepEqual(at(4), {
+  registered: voters,
+  ranges: 1,
+  root: digestField(head, 1).toString("hex"),
+});
 assert.deepEqual(at(5), {
   rows: 6,
   guardians: 2,
@@ -238,24 +259,24 @@ assert.deepEqual(at(6), {
   rollHash: domainDigest("roll", definitionHash, sha(head)).toString("hex"),
   electionCode: code.trim(),
 });
-assert.deepEqual(at(7), { size: 85, root: rootAt(85), cosigners: 1 });
+assert.deepEqual(at(7), { size: tallySize, root: rootAt(tallySize), cosigners: 1 });
 assert.deepEqual(at(8), {
-  votingPosition: 72,
-  canvassPosition: 73,
-  votingRoot: rootAt(72),
-  canvassRoot: rootAt(73),
+  votingPosition: historySize - 2,
+  canvassPosition: historySize - 1,
+  votingRoot: rootAt(historySize - 2),
+  canvassRoot: rootAt(historySize - 1),
   uncheckedVotingFingerprints: [],
   uncheckedCanvassFingerprints: [],
 });
 assert.deepEqual(at(9), { definitionAmendments: 0, rollAmendments: 0, decisions: 0 });
-assert.deepEqual(at(10), { cast: 65, parts: 65 });
-assert.deepEqual(at(11), { counted: 65 });
-const totals = [64, 0, 0, 1];
-assert.deepEqual(at(12)["results"], [{ contest: "city", groups: [{ ballots: 65, totals }] }]);
+assert.deepEqual(at(10), { cast: voters, parts: voters });
+assert.deepEqual(at(11), { counted: voters });
+const totals = [voters - 1, 0, 0, 1];
+assert.deepEqual(at(12)["results"], [{ contest: "city", groups: [{ ballots: voters, totals }] }]);
 assert.deepEqual(at(13), {
   stages: 2,
   guardians: 2,
-  ranges: 5,
+  ranges,
   unit: domainDigest(
     "mix-unit",
     Buffer.from(code.trim(), "hex"),
@@ -263,14 +284,34 @@ assert.deepEqual(at(13), {
     ["city"],
     0n,
   ).toString("hex"),
-  finalStage: digestField(item(entries, 76), 3).toString("hex"),
+  finalStage: digestField(item(entries, historySize + 2), 3).toString("hex"),
   results: [{ contest: "city", totals, writeIns: [{ name: "A", votes: 1 }] }],
 });
 assert.deepEqual(at(14), { contests: 1, columns: 4 });
-assert.equal(at(15)["index"], 85);
-assert.equal(at(15)["size"], 86);
-assert.equal(at(15)["root"], rootAt(86));
+assert.equal(at(15)["index"], tallySize);
+assert.equal(at(15)["size"], exportSize);
+assert.equal(at(15)["root"], rootAt(exportSize));
 assert.equal(at(15)["eventsSha256"], sha(Buffer.from(events)).toString("hex"));
+if (reportOnly) {
+  // Publish the original two-line report only after checking all fifteen findings.
+  await new Promise<void>((resolve, reject) => {
+    process.stdout.write(good.stdout, (error) => (error ? reject(error) : resolve()));
+  });
+  process.exit(0);
+}
+
+// These mutations exercise the smaller fixture, including its single-row last range.
+const outputs = await readFile(join(source, "stage-0.outputs"));
+const frameBytes = 4 + outputs.readUInt32BE();
+assert.equal(4 + outputs.readUInt32BE(frameBytes), frameBytes);
+const first = outputs.subarray(0, frameBytes);
+const second = outputs.subarray(frameBytes, 2 * frameBytes);
+assert(!first.equals(second), "expected distinct, equal-size signed output chunks");
+const oversized = Buffer.alloc(4);
+oversized.writeUInt32BE(16 * 1024 * 1024 + 1);
+const proof = await readFile(join(source, "stage-0.proof"));
+const factors = await readFile(join(source, "guardian-1.factors"));
+const finalRange = finalFrameStart(factors);
 const changedEvents = events.replace('"position":84', '"position":83');
 assert.notEqual(changedEvents, events, "expected the final count event in the signed export");
 

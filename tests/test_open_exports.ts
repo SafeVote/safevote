@@ -1,5 +1,5 @@
-// A fixed public tally pins exact file bytes. A fresh election exercises
-// signature and placement checks with independent, short-lived signers.
+// Replay the historical public files, then verify signed exports from a
+// fresh election or from the dedicated --fixed-vectors election.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
@@ -15,6 +15,19 @@ import { generated, sha } from "./results-export-fixture.ts";
 type Kind = "cvr" | "print";
 type Mode = "render" | "detached" | "witnessed";
 const kinds: Kind[] = ["cvr", "print"];
+const flags = process.argv.slice(2);
+if (flags.length) assert.deepEqual(flags, ["--fixed-vectors"]);
+const fixed = flags.length === 1;
+const signedInputs = {
+  cvr: [
+    "f22fcf61e61d59302e672d7235bd9b8a78aec521a9d5cb58a25eacee2c8999a1",
+    "035be58c88696421047b91885a8e472405094b07de6f7c8fc5d3d962824cdbe2",
+  ],
+  print: [
+    "d4fb31fd386e535c82f1b429828615c194fb5abacbfd2ad966a01f5ae18c3b4e",
+    "1b44826caf134542e3a5e4b9f37f37a59d03a8b248c766f7d29e0b573a3063e9",
+  ],
+};
 function run(
   kind: Kind,
   pins: Pins,
@@ -100,13 +113,19 @@ run("cvr", pins, record, "render", "invalid-arguments", "2026-02-30T12:00:00Z");
 run("print", pins, Buffer.concat([record, Buffer.of(0)]), "render", "invalid-wire");
 console.log("Reproduced both files with the two signed audit IDs and reversed display order.");
 
-const fresh = await openExportFixture((kind, idsForElection, tally) =>
-  run(kind, idsForElection, tally),
+const election = await openExportFixture(
+  (kind, idsForElection, tally) => run(kind, idsForElection, tally),
+  fixed,
 );
 for (const kind of kinds) {
-  const f = fresh[kind];
+  const f = election[kind];
+  if (fixed)
+    assert.deepEqual(
+      [f.detached, f.witnessed].map((packet) => sha(packet).toString("hex")),
+      signedInputs[kind],
+    );
   const check = (payload: Buffer, mode: Mode, reason?: string) => {
-    const file = run(kind, fresh.pins, payload, mode, reason);
+    const file = run(kind, election.pins, payload, mode, reason);
     if (!reason) assert.deepEqual(file, f.file);
   };
   check(f.detached, "detached");
@@ -117,11 +136,12 @@ for (const kind of kinds) {
   check(f.changed, "detached", "export.mismatch");
   check(f.wrongPosition, "witnessed", "log.inclusion");
   check(f.wrongPrefix, "witnessed", "log.consistency");
-  check(fresh[kind === "cvr" ? "print" : "cvr"].detached, "detached", "encoding.shape");
+  check(election[kind === "cvr" ? "print" : "cvr"].detached, "detached", "encoding.shape");
   console.log(
     kind + " signed file, witnessed placement, changed bytes, signer, kind and prefix checked.",
   );
 }
+if (fixed) process.exit(0);
 const ambiguous = await ambiguousOpenTally();
 run("cvr", ambiguous.pins, ambiguous.tally);
 run("print", ambiguous.pins, ambiguous.tally, "render", "class.unsupported");

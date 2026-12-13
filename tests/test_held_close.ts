@@ -1,9 +1,11 @@
-// Replay authenticated close statements. --emit PAIR writes its exact input to stdout.
+// Replay the historical held-close manifest, or regenerate the signed elections with
+// --fixed-vectors. --emit PAIR always writes the historical input to stdout.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { definitionLines } from "./definition-fixture.ts";
+import { parseDefinitionLines } from "./definition-fixture.ts";
 import { districtsFixture } from "./districts-fixture.ts";
 import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 import { decode } from "./reference/cbor.ts";
@@ -11,9 +13,35 @@ import { frameReview } from "./review-fixture.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-const district = districtsFixture();
-const tally = tallyFixture();
-const retained = definitionLines("tests/fixtures/districts.txt");
+const args = process.argv.slice(2);
+const emit = args.length === 2 && args[0] === "--emit";
+const seeded = args.length === 1 && args[0] === "--fixed-vectors";
+assert(
+  args.length === 0 || emit || seeded,
+  "Expected --fixed-vectors, --emit PAIR or no arguments",
+);
+
+function source(family: "tally" | "districts", digest: string): string {
+  if (!seeded) return readFileSync("tests/fixtures/" + family + ".txt", "utf8");
+  const bytes = execFileSync(
+    process.execPath,
+    ["tests/generate-views.ts", "--fixed-vectors", "--" + family],
+    { maxBuffer: 2 << 20 },
+  );
+  assert.equal(sha(bytes), digest, family);
+  return bytes.toString("utf8");
+}
+const districtText = source(
+  "districts",
+  "74a824985786681e8293d6727a9dac1b8b2e11078be0e3c8079d2d8352098186",
+);
+const tallyText = source(
+  "tally",
+  "df8d897afda0e7e8f92537c18eff3674d9e68288a8c3f724ff8b2c98cd2cc074",
+);
+const district = districtsFixture(districtText);
+const tally = tallyFixture(tallyText);
+const retained = parseDefinitionLines(districtText);
 function votingStatement(i: number) {
   const decoded = decode({ depth: 16, size: 65535 }, item(retained, i));
   assert(decoded.ok);
@@ -32,7 +60,7 @@ assert.equal(alternate.prints.length, 0);
 
 // Preserve the witnessed history, dropping just the framed canvass attachment.
 // SVT1 has a separate u32 count of lifecycle attachments at byte offset 24.
-const canvass = item(definitionLines("tests/fixtures/tally.txt"), 97);
+const canvass = item(parseDefinitionLines(tallyText), 97);
 const start = tally.valid.indexOf(canvass);
 assert(start >= 4 && tally.valid.indexOf(canvass, start + 1) === -1);
 assert.equal(tally.valid.readUInt32BE(start - 4), canvass.length);
@@ -68,32 +96,29 @@ const records = new Map<string, [keyof typeof fixtures, Buffer]>([
   ["absent", ["tally", Buffer.alloc(0)]],
 ]);
 const manifest = fieldsOf(parse(readFileSync("tests/fixtures/held-close.json", "utf8")));
-assert.deepEqual(manifest["pins"], fixtures);
 const frozen = fieldsOf(manifest["records"]);
 assert.deepEqual(Object.keys(frozen).toSorted(), [...records.keys()].toSorted());
-for (const [name, [family, packet]] of records) {
-  assert.deepEqual(frozen[name], { family, bytes: packet.length, sha256: sha(packet) }, name);
+if (!seeded) {
+  assert.deepEqual(manifest["pins"], fixtures);
+  for (const [name, [family, packet]] of records) {
+    assert.deepEqual(frozen[name], { family, bytes: packet.length, sha256: sha(packet) }, name);
+  }
 }
-const args = process.argv.slice(2);
-assert(
-  args.length === 0 || (args.length === 2 && args[0] === "--emit"),
-  "Expected --emit PAIR or no arguments",
-);
 const pairs = itemsOf(manifest["pairs"]).map(fieldsOf);
 const ids = pairs.map((pair) => textOf(pair["id"]));
 assert.equal(new Set(ids).size, ids.length);
-if (args.length) assert(ids.includes(item(args, 1)), "Unknown held-close pair");
+if (emit) assert(ids.includes(item(args, 1)), "Unknown held-close pair");
 let checked = 0;
 for (const pair of pairs) {
   const id = textOf(pair["id"]);
-  if (args.length && id !== args[1]) continue;
+  if (emit && id !== args[1]) continue;
   const left = records.get(textOf(pair["left"]));
   const right = records.get(textOf(pair["right"]));
   assert(left && right && left[0] === right[0]);
   const pins = fixtures[left[0]];
   const input = frameReview(left[1], right[1]);
-  assert.equal(pair["sha256"], sha(input), id);
-  if (args.length) {
+  if (!seeded) assert.equal(pair["sha256"], sha(input), id);
+  if (emit) {
     process.stdout.write(input);
     continue;
   }
@@ -122,10 +147,10 @@ for (const pair of pairs) {
     checked++;
   }
 }
-if (!args.length) {
+if (!emit) {
   assert.equal(pairs.length, 16);
   assert.equal(checked, 27);
   console.log(
-    `Verified ${checked} held-close outcomes across ${pairs.length} pinned packet pairs.`,
+    `Verified ${checked} held-close outcomes across ${pairs.length} ${seeded ? "fixed-seed" : "pinned"} packet pairs.`,
   );
 }

@@ -23,12 +23,12 @@ function shortenedChain(good: Buffer): Buffer {
   return packet;
 }
 
-function readCapture(name: string, count: number): { args: string[]; packets: Buffer[] } {
-  const limit = 4 << 20;
-  const capture = brotliDecompressSync(readFileSync("tests/fixtures/" + name), {
-    maxOutputLength: limit,
-  });
-  const fields = decode({ size: limit, depth: 1 }, capture);
+function archived(name: string): Buffer {
+  return brotliDecompressSync(readFileSync("tests/fixtures/" + name), { maxOutputLength: 4 << 20 });
+}
+
+function readCapture(capture: Buffer, count: number): { args: string[]; packets: Buffer[] } {
+  const fields = decode({ size: 4 << 20, depth: 1 }, capture);
   assert(fields.ok && typeof fields.value === "object" && !(fields.value instanceof Uint8Array));
   assert.equal(fields.value.length, 2 + count);
   const parts = fields.value.map((field) => {
@@ -46,10 +46,13 @@ function readCapture(name: string, count: number): { args: string[]; packets: Bu
   return { args, packets: parts.slice(2) };
 }
 
-export function openFaultCases(): WireCase[] {
-  const { args, packets } = readCapture("open-report-faults.br", 3);
+export function openFaultCases(
+  reports: Buffer = archived("open-report-faults.br"),
+  repeated: Buffer = archived("open-repeat-mixer.br"),
+): WireCase[] {
+  const { args, packets } = readCapture(reports, 3);
   const good = item(packets, 0);
-  const mixers = readCapture("open-repeat-mixer.br", 2);
+  const mixers = readCapture(repeated, 2);
   return [
     { id: "open-fault-signed", args, input: good },
     { id: "open-fault-short-mix", args, input: shortenedChain(good), refusal: "tally.mixers" },
