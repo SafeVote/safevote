@@ -18,6 +18,7 @@ import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
 import kit_actions
+import kit_browsers
 import kit_mirror
 import kit_npm
 import kit_source
@@ -40,7 +41,7 @@ def create(target: Path) -> str:
         commit = kit_source.acquire(ROOT, stage)
         # Take pins from the exact archived tree even if the checkout moves.
         source = kit_source.prepare(ROOT, stage, Path(temp))
-        for component in (kit_actions, kit_archive_tools, kit_npm, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets, kit_toolchain, kit_wasm, kit_android, kit_android_host):
+        for component in (kit_actions, kit_archive_tools, kit_npm, kit_browsers, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets, kit_toolchain, kit_wasm, kit_android, kit_android_host):
             print("Collecting " + component.__name__, file=sys.stderr)
             component.acquire(source, stage)
             component.verify(source, stage)

@@ -51,7 +51,7 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(cli.kit_source, "acquire", return_value=COMMIT))
         archived = self.root / "archived"
         enter(patch.object(cli.kit_source, "prepare", return_value=archived))
-        for component in (cli.kit_actions, cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
+        for component in (cli.kit_actions, cli.kit_toolchain, cli.kit_npm, cli.kit_browsers, cli.kit_wasm, cli.kit_veil,
                           cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "acquire"))
             enter(patch.object(component, "verify"))
@@ -63,6 +63,8 @@ class KitCliTests(unittest.TestCase):
         def toolchain(source, stage):
             cli.kit_actions.acquire.assert_called_once_with(archived, stage)
             cli.kit_actions.verify.assert_called_once_with(archived, stage)
+            cli.kit_browsers.acquire.assert_called_once_with(archived, stage)
+            cli.kit_browsers.verify.assert_called_once_with(archived, stage)
             for package in (cli.kit_veil, cli.kit_veil_downloads, cli.kit_widgets):
                 package.verify.assert_called_once_with(source, stage)
                 package.acquire.assert_called_once_with(source, stage)
@@ -280,6 +282,21 @@ class KitCliTests(unittest.TestCase):
         archive.assert_not_called()
         compiler.assert_not_called()
 
+    def test_browser_verification_follows_npm_before_bootstrap(self):
+        enter = self.stack.enter_context
+        source = self.root / "archived"
+        enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
+        enter(patch.object(cli.kit_source, "prepare", return_value=source))
+        for component in (cli.kit_actions, cli.kit_archive_tools, cli.kit_toolchain, cli.kit_wasm, cli.kit_npm):
+            enter(patch.object(component, "verify"))
+        def reject(root, kit):
+            cli.kit_npm.verify.assert_called_once_with(root, kit)
+            raise ValueError("wrong browser pair")
+        verify = enter(patch.object(cli.kit_browsers, "verify", side_effect=reject))
+        with self.assertRaisesRegex(ValueError, "wrong browser pair"):
+            worker.check(self.kit, self.pin, self.root)
+        verify.assert_called_once_with(source, self.kit)
+
     def test_unknown_worker_mode_cannot_skip_checks(self):
         argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "model", "0"]
         with patch.object(sys, "argv", argv), patch.object(worker, "build") as build:
@@ -400,7 +417,7 @@ class KitCliTests(unittest.TestCase):
             return archive_prepare(source, kit, folder)
 
         enter(patch.object(worker.kit_archive_tools, "prepare", side_effect=bootstrap))
-        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
+        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_browsers, cli.kit_wasm, cli.kit_veil,
                           cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={"FIRST_BUILD_ONLY": "set"}))

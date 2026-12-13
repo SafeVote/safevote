@@ -20,6 +20,7 @@ import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
 import kit_actions
+import kit_browsers
 from kit_inventory import isolated_linux
 import kit_manifest
 import kit_npm
@@ -37,7 +38,7 @@ def check(kit: Path, digest: str, work: Path):
     if kit_source.verify(work, kit) != commit:
         raise ValueError("source and inventory name different commits")
     source = kit_source.prepare(work, kit, work)
-    for component in (kit_actions, kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_android, kit_android_host, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
+    for component in (kit_actions, kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_browsers, kit_android, kit_android_host, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
         component.verify(source, kit)
     return source, commit
 

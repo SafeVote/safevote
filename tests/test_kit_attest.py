@@ -100,6 +100,15 @@ class AttestationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.compare()
 
+    def test_browser_check_precedes_signing(self):
+        with patch.object(attest.kit_browsers, "verify", side_effect=ValueError("wrong engines")) as verify, \
+                patch.object(attest, "_ssh") as sign:
+            with self.assertRaisesRegex(ValueError, "wrong engines"):
+                self.sign(self.first)
+            verify.assert_called_once()
+            self.assertEqual(verify.call_args.args[1], self.kit)
+            sign.assert_not_called()
+
     def test_changed_action_index_refused_before_signing(self):
         (self.kit / "ci-actions/index.json").write_text("{}")
         (self.kit / "inventory.json").unlink()
