@@ -45,6 +45,30 @@ produce a new set of signing keys each time.
 | History SHA-256 | `264d798688396887fa88b442acf120ab23ecdd44cffe3cebde9d45a09251b19a` |
 | Tracker file SHA-256 | `4a70ace56ec55fe9226b77c8dcb10dda20879ac445e7024953eca502710a333d` |
 
-Native replay and independent matrix comparison still require results.
+## Replay result
+
+Lean recovered all **48,898 counted ballots** from 48,907 entries. The
+voting and canvass closes occupied positions 48,905 and 48,906. Every
+tracker matched in order. The [independent reader](../../../tests/check-county-history.ts)
+matched all 244,490 ciphertext pairs against the signed parts, checked
+the roots and reproduced the commitment to the first shuffle input.
+The input and output digests still matched after comparison.
+
+| Phase | Wall seconds | Parent peak bytes | Sampled group peak bytes |
+| --- | ---: | ---: | ---: |
+| Native replay | 3,340.750 | 1,507,590,144 | 1,507,590,144 |
+| Independent matrix comparison | 3.240 | 431,849,472 | 431,095,808 |
+
+The [native report](replay.json) records 3,200.806 seconds verifying the
+closed history, 126.044 seconds deriving the matrix and checking trackers,
+and 12.712 seconds writing and hashing the 252,118,091-byte matrix.
+The matrix comparison checks extraction separately from signature and
+proof verification. Neither process reached a resource limit.
+
+| Output | SHA-256 |
+| --- | --- |
+| Native report | `4e5aa4b9b7db6d59e276170125dd067706b9102dbfff0e9d52acef15d320230c` |
+| Matrix | `525f2fd154ff860313829ff25a6c287e475e4c00911eed4e7a978c1264239530` |
+
 Keep the full signed count open until both shuffle stages, the opening
 proofs, both counts and the signed export verify for one county election.

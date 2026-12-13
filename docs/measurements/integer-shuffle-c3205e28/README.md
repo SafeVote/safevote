@@ -65,22 +65,30 @@ matched the proof root supplied to Lean.
 
 ## Native verification
 
-The one-worker run passed all six checks on 12 December 2026. The
-original proof verified in **1,241.394 seconds** including derivation,
-file checks and the equations. All controls together with the original
-proof took 2,079.754 seconds and peaked at 362,201,088 resident bytes.
-Both measurements stayed within the declared limits. Other tests ran
-on the same host. The eight-worker comparison is outstanding.
+Both runs passed all six checks on 12 December 2026. Eight workers took
+**647.801 seconds** to verify the original proof, including generator
+derivation, file checks and equations. One worker took 1,241.394 seconds.
+Both stayed within the declared limits.
 
-| Phase | One worker, seconds | Observed result |
-| --- | ---: | --- |
-| Derive bases | 642.134 | 50,001 bases |
-| Compare bases and reject a substitution | 0.007 | Match in order, then `proof.shuffle` |
-| Check truncation and wrong root | 5.013 | `invalid-wire`, then `row.body-digest` |
-| Read and check the original file | 126.118 | Accepted |
-| Check the original equations | 473.142 | Accepted |
-| Read and check the changed file | 164.964 | Canonical fields and recomputed root accepted |
-| Check the changed equations | 664.984 | `proof.shuffle` |
+| Phase | One worker, seconds | Eight workers, seconds | Result in both runs |
+| --- | ---: | ---: | --- |
+| Derive bases | 642.134 | 150.978 | 50,001 bases |
+| Compare bases and reject a substitution | 0.007 | 0.010 | Match in order, then `proof.shuffle` |
+| Check truncation and wrong root | 5.013 | 8.417 | `invalid-wire`, then `row.body-digest` |
+| Read and check the original file | 126.118 | 44.503 | Accepted |
+| Check the original equations | 473.142 | 452.320 | Accepted |
+| Read and check the changed file | 164.964 | 31.228 | Canonical fields and recomputed root accepted |
+| Check the changed equations | 664.984 | 334.735 | `proof.shuffle` |
+| Whole process including all controls | 2,079.754 | 1,025.524 | Exit 0 |
+
+Peak resident bytes were 362,201,088 with one worker and 364,937,216
+with eight. Use eight workers for the large native diagnostic on this
+host. Deriving the bases accounted for 491.156 of the 593.593 seconds
+saved on the original proof. Keep independent derivation and the pinned
+root. The test deliberately supplies the wrong last base and both
+runs catch it. The one-worker path remains the reference for the next
+generator comparison. This pair does not establish an optimal worker
+count for other machines.
 
 ## Reproduction
 
