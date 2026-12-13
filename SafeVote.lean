@@ -33,6 +33,15 @@ import SafeVote.Reconcile.HiddenRelation
 import SafeVote.Reconcile.HiddenCodec
 import SafeVote.Reconcile.HiddenVerify
 import SafeVote.Reconcile.HiddenProver
+import SafeVote.Reconcile.ChannelTypes
+import SafeVote.Reconcile.ChannelCodec
+import SafeVote.Reconcile.ChannelSources
+import SafeVote.Reconcile.ChannelRule
+import SafeVote.Reconcile.ChannelVectors
+import SafeVote.Reconcile.ChannelSeal
+import SafeVote.Reconcile.ChannelStatement
+import SafeVote.Reconcile.ChannelProver
+import SafeVote.Reconcile.ChannelVerify
 import SafeVote.Reconcile.PrivateEvidence
 import SafeVote.Cbor
 import SafeVote.Cbor.Theorems
