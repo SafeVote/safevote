@@ -136,4 +136,55 @@ theorem finishMany_prepareMany (leading suffix : ByteArray) :
     hash_split (whole ++ tail) m (tail.size / 64), whole_blocks whole tail m Fast.H0 0 (by omega), saved,
     show 0 + m*64 = whole.size + 0 by omega, later_blocks]
 
+/-- Absorb another chunk, retaining the compressed blocks and at most 63 tail bytes. -/
+def Blocks.feed (saved : Blocks) (chunk : ByteArray) : Blocks :=
+  let pending := saved.tailBytes ++ chunk
+  let blocks := pending.size / 64
+  ⟨Fast.hashFrom pending saved.state blocks 0, pending.extract (blocks * 64) pending.size,
+   saved.length + chunk.size⟩
+
+/-- Splitting at an arbitrary byte offset yields the same state as a single feed. -/
+theorem feed_prepareMany (leading chunk : ByteArray) :
+    (prepareMany leading).feed chunk = prepareMany (leading ++ chunk) := by
+  let m := leading.size / 64
+  let whole := leading.extract 0 (m * 64)
+  let rest := leading.extract (m * 64) leading.size
+  let pending := rest ++ chunk
+  let n := pending.size / 64
+  have bound : m * 64 ≤ leading.size := by dsimp [m]; omega
+  have splitAt : whole ++ rest = leading := by
+    simp [whole, rest, Nat.max_eq_right bound]
+  have length : whole.size = m * 64 := by simp [whole, Nat.min_eq_left bound]
+  have joined : leading ++ chunk = whole ++ pending := by
+    rw [← splitAt, ByteArray.append_assoc]
+  have total : (leading ++ chunk).size = whole.size + pending.size := by
+    rw [joined, ByteArray.size_append]
+  have blocks : (leading ++ chunk).size / 64 = m + n := by
+    rw [total, length]; dsimp [n]; omega
+  have saved : Fast.hashFrom leading Fast.H0 m 0 = Fast.hashFrom whole Fast.H0 m 0 := by
+    rw [← splitAt, whole_blocks _ _ _ _ _ (by omega)]
+  change Blocks.mk (Fast.hashFrom pending (Fast.hashFrom leading Fast.H0 m 0) n 0)
+    (pending.extract (n*64) pending.size) (leading.size + chunk.size) =
+    Blocks.mk (Fast.hashFrom (leading ++ chunk) Fast.H0 _ 0)
+      ((leading ++ chunk).extract _ _) (leading ++ chunk).size
+  rw [blocks, joined, hash_split (whole ++ pending) m n,
+    whole_blocks whole pending m Fast.H0 0 (by omega), saved,
+    show 0 + m*64 = whole.size + 0 by omega, later_blocks,
+    show (m+n)*64 = whole.size + n*64 by omega, ByteArray.size_append (a := whole) (b := pending),
+    ByteArray.extract_append_size_add]
+  rw [← total, ByteArray.size_append (a := leading) (b := chunk)]
+
+/-- Any chunking, including empty chunks, gives the digest of the same ordered bytes. -/
+theorem finishMany_feed_fold (leading : ByteArray) (chunks : List ByteArray) (suffix : ByteArray) :
+    finishMany (chunks.foldl Blocks.feed (prepareMany leading)) suffix =
+      (sha256 (chunks.foldl (· ++ ·) leading ++ suffix)).bytes := by
+  induction chunks generalizing leading with
+  | nil => exact finishMany_prepareMany leading suffix
+  | cons chunk rest ih => simp only [List.foldl_cons, feed_prepareMany, ih]
+
+theorem feed_tail_lt_block (s : Blocks) (chunk : ByteArray) :
+    (s.feed chunk).tailBytes.size < 64 := by
+  simp only [Blocks.feed, ByteArray.size_extract, Nat.min_self]
+  omega
+
 end SafeVote.Sig.Sha256Prefix

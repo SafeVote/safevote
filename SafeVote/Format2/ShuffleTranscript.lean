@@ -22,17 +22,24 @@ structure Context where
 def Context.fields (c : Context) : List Value :=
   [.bytes c.code.val,.bytes c.root.val,.bytes c.unit.val,.uint c.stage,.uint c.mixer]
 
-def generatorsFor (c : Context) (n : Nat) : Check (List Bytes) := do
-  require (n ≤ 64) "limits.exceeded"
+/-- Derive generators in transcript order. The ordered set checks exact encoded
+points for duplicates in logarithmic time per insertion. -/
+def generatorsWithin (limit : Nat) (c : Context) (n : Nat) : Check (List Bytes) := do
+  require (n ≤ limit) "limits.exceeded"
+  let mut seen : Std.TreeSet Bytes := {}
   let mut out := #[]
   for i in [:n+1] do
     let seed := ContestProof.digest ("sv2/mix-generator\x00".toUTF8 ++
       Cbor.encode (.array (c.fields ++ [.uint i.toUInt64])))
     let h ← ReadyBase.hashToGroup seed
     let b := point h
-    require (h != g && !out.contains b) "proof.shuffle"
+    let (duplicate, newer) := seen.containsThenInsert b
+    require (h != g && !duplicate) "proof.shuffle"
+    seen := newer
     out := out.push b
   return out.toList
+
+def generatorsFor (c : Context) (n : Nat) := generatorsWithin 64 c n
 
 private def vector (xs : List Bytes) := Value.array (xs.map Value.bytes)
 private def matrix (rows : Rows) := Value.array (rows.map fun row =>

@@ -1,4 +1,5 @@
 import SafeVote.Format2.ShuffleProof
+import SafeVote.Format2.ShuffleMultiExp
 import SafeVote.Profile.PublicProof
 
 /-! Verifier commitment reconstruction for the integer Terelius–Wikström
@@ -19,6 +20,21 @@ def foldProduct (xs : List Nat) := xs.foldl mul 1
 /-- Each use follows equality of the two list lengths in reconstruct. -/
 def weightedProduct (xs exponents : List Nat) : Nat :=
   (xs.zip exponents).foldl (fun acc (x,e) => mul acc (power x e)) 1
+
+/-- Native public products amortize bucket setup at 32 pairs. This cutoff
+    has been measured on the native verifier; Wasm keeps its current path. -/
+def selectedWeightedProduct (xs exponents : List Nat) : Nat :=
+  if !System.Platform.target.startsWith "wasm" &&
+      !(xs.drop 31).isEmpty && !(exponents.drop 31).isEmpty then
+    ShuffleMultiExp.product xs exponents
+  else weightedProduct xs exponents
+
+@[csimp] theorem weightedProduct_eq_selected : weightedProduct = selectedWeightedProduct := by
+  funext xs exponents
+  unfold selectedWeightedProduct
+  split
+  · exact (ShuffleMultiExp.product_eq xs exponents).symm
+  · rfl
 
 /-- Advance both coordinate products for one weighted row. -/
 def addRow (acc : List (Nat × Nat)) (weighted : Row × Nat) : List (Nat × Nat) :=

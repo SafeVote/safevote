@@ -1,4 +1,5 @@
 import SafeVote.Format2.ShuffleChain
+import SafeVote.Format2.ShuffleHash
 
 /-! Replay the independent 3-row, 2-column integer shuffle and compare each
 Fiat–Shamir intermediate. Each mutation changes just one authenticated input
@@ -92,6 +93,11 @@ def main : IO Unit := do
   unless verified.generators == bases do throw (IO.userError "shuffle generator derivation differs")
   unless verified.batch == batch.map num do throw (IO.userError "shuffle batch scalars differ")
   unless verified.challenge == num wanted do throw (IO.userError "shuffle challenge differs")
+
+  unless ShuffleHash.batchFor ctx bases before after verified.proof == batch.map num do
+    throw (IO.userError "streamed shuffle batch scalars differ from the independent vector")
+  unless ShuffleHash.challengeFor ctx bases before after verified.proof verified.commitments == num wanted do
+    throw (IO.userError "streamed shuffle challenge differs from the independent vector")
 
   let checkCtx := fun label (c : ShuffleTranscript.Context) =>
     refused label (ShuffleTranscript.verify c before after proof)

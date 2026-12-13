@@ -216,3 +216,6 @@ import SafeVote.Format2.IntakeDecision
 import SafeVote.Format2.ShuffleCapacity
 import SafeVote.Format2.OpenSizeBound
 import SafeVote.Format2.ShuffleTransport
+import SafeVote.Format2.ShuffleMultiExp
+import SafeVote.Format2.ShuffleHash
+import SafeVote.Format2.ShuffleLarge

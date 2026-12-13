@@ -58,7 +58,19 @@ The [batch challenges](../../SafeVote/Format2/ShuffleTranscript.lean)
 hash the common statement and permutation once. Each row resumes the
 [saved SHA-256 state](../../SafeVote/Sig/Sha256Prefix.lean) with its
 canonical index. Lean proves equality to hashing each whole transcript.
-This implementation still constructs the shared prefix in memory.
+The [large proof verifier](../../SafeVote/Format2/ShuffleLarge.lean)
+feeds the [canonical transcript](../../SafeVote/Format2/ShuffleHash.lean)
+to SHA-256 one row at a time. The incremental hash state retains at most
+63 uncompressed bytes after each update. Lean proves both the batch and
+final challenges equal the original equations. The decoded matrices still
+occupy memory.
+
+For 32 or more public terms, the native verifier groups the bases by
+five-bit digits of their exponents. [Lean proves](../../SafeVote/Format2/ShuffleMultiExp.lean)
+equality to multiplying the individual powers. The [selector](../../SafeVote/Format2/ShuffleCommitments.lean)
+keeps the previous path for WebAssembly and small inputs. Bucket indices
+depend on public proof values. Keep this optimization confined to public
+verification.
 
 ## Proof file rehearsal
 

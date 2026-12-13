@@ -181,6 +181,7 @@ SafeVote.Format2.ScheduleSource
 SafeVote.Format2.SetupCommand
 SafeVote.Format2.ShuffleChain
 SafeVote.Format2.ShuffleCommitments
+SafeVote.Format2.ShuffleMultiExp
 SafeVote.Format2.ShuffleProof
 SafeVote.Format2.ShuffleTranscript
 SafeVote.Format2.SignedBallot
