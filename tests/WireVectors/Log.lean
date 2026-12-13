@@ -24,8 +24,8 @@ private def broken : List Bytes → IO (List Bytes)
   | h :: t => pure (flip h :: t)
   | [] => throw (IO.userError "expected a nonempty Merkle proof")
 
-def run : IO Unit := do
-  let lines ← IO.FS.lines "tests/fixtures/witness-quorums.txt"
+private def runFile (file : System.FilePath) (pathsOnly : Bool) : IO Unit := do
+  let lines ← IO.FS.lines file
   let f ← lines.mapM (fun line => unpack (SafeVote.Log.readBase64 line.toUTF8))
   unless f.size == 36 do throw (IO.userError "unexpected witness fixture")
   let pin ← digest f[0]!
@@ -79,6 +79,11 @@ def run : IO Unit := do
   let _ ← WireVectors.accept "consistency.good" (consistent path)
   WireVectors.refuse "consistency.changed-sibling" "log.consistency" (consistent (← broken path))
 
+  if pathsOnly then
+    let hex := fun (siblings : List Bytes) => String.join (siblings.map Hash.Sha256.Hex.encode)
+    IO.println s!"paths\t{hex inclusion}\t{hex path}"
+    return
+
   let snap := base.snapshot
   let audit := verified.admitted
   let cfg := definition.config (Audit.inputs snap code audit.result) audit.seed
@@ -106,5 +111,10 @@ def run : IO Unit := do
   let prints := fun value => Lifecycle.checkPrints verified.record.canvass [(.of "shake256-48",value)]
   let _ ← WireVectors.accept "fingerprint.good" (prints expected)
   WireVectors.refuse "fingerprint.changed-digest" "log.fingerprint" (prints (flip expected))
+
+/-- Replay both Merkle proofs against the supplied witnessed election. -/
+def runPaths (file : System.FilePath) : IO Unit := runFile file true
+
+def run : IO Unit := runFile "tests/fixtures/witness-quorums.txt" false
 
 end WireVectors.Log

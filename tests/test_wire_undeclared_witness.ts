@@ -132,6 +132,43 @@ function signFixed(message: Uint8Array): Buffer {
   }
 }
 
+// The paths below were independently calculated from the 11 entries with
+// tests/reference/log.ts. Pin the sibling bytes in their original order.
+function checkWitnessPaths(generated: Buffer): void {
+  const dir = mkdtempSync(join(tmpdir(), "safevote-paths-"));
+  try {
+    const path = join(dir, "witness-quorums.txt");
+    writeFileSync(path, generated, { flag: "wx" });
+    const output = execFileSync(".lake/build/bin/test-wire-vectors", ["--chapter-seven", path], {
+      encoding: "utf8",
+    });
+    const lines = output.trimEnd().split("\n");
+    for (const event of [
+      "wire\tinclusion.good\tok",
+      "wire\tinclusion.changed-sibling\tlog.inclusion",
+      "wire\tconsistency.good\tok",
+      "wire\tconsistency.changed-sibling\tlog.consistency",
+    ]) {
+      assert(lines.includes(event), event);
+    }
+    const paths = lines.filter((line) => line.startsWith("paths\t"));
+    assert.equal(paths.length, 1);
+    const [, inclusion, consistency] = item(paths, 0).split("\t");
+    assert(inclusion && /^[0-9a-f]{128}$/.test(inclusion));
+    assert(consistency && /^[0-9a-f]{192}$/.test(consistency));
+    assert.equal(
+      hash("sha256", Buffer.from(inclusion, "hex")),
+      "89e3d17bf9348825b149c602198896b69b765f9bf549a7a6f2107dc835ed77d7",
+    );
+    assert.equal(
+      hash("sha256", Buffer.from(consistency, "hex")),
+      "5b6ff5559b0ca4c3c7da6f1d637affa9147af355fc563a7d81beadd2066bf0a3",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function fixedCases(): WireCase[] {
   const generated = execFileSync(
     process.execPath,
@@ -146,6 +183,7 @@ function fixedCases(): WireCase[] {
     "5ff3698beef9f235ff382fd9718192d8f5dc636ed4476c0bcf019243798daa07",
     "complete fixed-seed witness election",
   );
+  checkWitnessPaths(generated);
   // Hash all three length-framed inputs in order, including the independent
   // outsider cosignature in both the positive and the under-quorum packets.
   assert.equal(

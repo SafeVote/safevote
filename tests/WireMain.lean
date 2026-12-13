@@ -16,8 +16,10 @@ import WireVectors.Tally
 def main (args : List String) : IO Unit := do
   if let ["--chapter-five", path] := args then
     return ← WireVectors.Roll.runFile path
+  if let ["--chapter-seven", path] := args then
+    return ← WireVectors.Log.runPaths path
   unless args.isEmpty do
-    throw (IO.userError "expected no arguments or --chapter-five PATH")
+    throw (IO.userError "expected no arguments, --chapter-five PATH or --chapter-seven PATH")
   for code in SafeVote.Format2.IntakeReply.refusalCodes do
     IO.println s!"registry\t{code}"
   IO.println "suite\tBallot"

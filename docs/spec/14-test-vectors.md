@@ -682,7 +682,7 @@ The following tests check complete generated inputs by digest and verify the res
   [client comparison](wire-client-matrix.md) retains its historical election.
 - The [registered](../../tests/test_registered_tally.ts) and [open write-in](../../tests/test_seeded_write_in.ts) tests check a swapped tally column and a changed name.
 - The [district](../../tests/test_seeded_districts.ts) and [mixed-unit](../../tests/test_seeded_mixed_units.ts) tests check grouped sums and the open count across distinct and merged units.
-- The [witness test](../../tests/test_wire_undeclared_witness.ts) checks three complete histories. The extra signature uses the public [C2SP witness seed](../../tests/log/c2sp/oracle_test.go).
+- The [witness test](../../tests/test_wire_undeclared_witness.ts) checks three complete histories. The extra signature uses the public [C2SP witness seed](../../tests/log/c2sp/oracle_test.go). On the regenerated election, [Lean](../../tests/WireVectors/Log.lean) also verifies the receipt and checkpoint extension. The test pins both paths and checks the [exact refusals](wire-cases/07.md) for an altered sibling.
 - The [full report test](../../tests/CheckReport.lean) checks all 23 fields, including the wrong signer and context.
 - The [second-device test](../../tests/test_device_inclusion.ts) checks inclusion and an altered receipt. The [timed test](../../tests/test_timed_protocol.ts) reproduces both signed refusals and the intervening admission.
 
