@@ -8,12 +8,14 @@ make independent-kernel
 
 The [exporter](../scripts/export-proofs.lean) discovers public theorems in the `SafeVote` namespace of the built library. It includes compiler-generated public equations. Private and internal names enter the export when another theorem depends on them. With the [signature proofs](spec/signature-proof-coverage.md#from-the-signed-bytes-to-the-verdict), a Lean 4.36.0 run on Apple silicon checked all 4,779 public roots and 32,124 declarations including dependencies.
 
-The gate also requires 683 named results to remain in the export. The [county record analysis](spec/county-record.md) uses named theorems for the original ballot and shuffle sizes, indexed selection, the shared SHA-256 prefix and [proof file framing](../SafeVote/Format2/ShuffleTransport.lean). The [curve definition](../SafeVote/Format2/CurveDefinitionFacts.lean) and [SLH-DSA traversal](../SafeVote/Sig/SlhAddressTraversal.lean) checks also have required names.
+The gate also requires 697 named results to remain in the export. The [county record analysis](spec/county-record.md) uses named theorems for the original ballot and shuffle sizes, indexed selection, the shared SHA-256 prefix and [proof file framing](../SafeVote/Format2/ShuffleTransport.lean). The [curve definition](../SafeVote/Format2/CurveDefinitionFacts.lean) and [SLH-DSA traversal](../SafeVote/Sig/SlhAddressTraversal.lean) checks also have required names.
 
 The signature checks include [SHA-256](../SafeVote/Sig/Sha256Spec.lean),
 [SHA-384 and SHA-512](../SafeVote/Sig/Sha512Spec.lean). The gate also retains
 the [prime-root checks](../SafeVote/Sig/Sha256Constants.lean), word and block
-order, the schedule recurrence and round computation. The separate
+order, the schedule recurrence and round computation. The [SHAKE checks](../SafeVote/Sig/KeccakSpec.lean)
+cover the permutation, padding, input and output streams and the
+[three-byte ML-DSA draw](../SafeVote/Sig/MlShake.lean). The separate
 [curve package](../proofs/p384/README.md) uses the digest theorems in its
 signature proofs. Run `make curve-proof` to replay those with Lean.
 

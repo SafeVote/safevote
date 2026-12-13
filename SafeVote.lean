@@ -50,6 +50,7 @@ import SafeVote.Sig.Sha512Spec
 import SafeVote.Sig.NamedEcdsa
 import SafeVote.Sig.EdCurveDecode
 import SafeVote.Sig.MlDispatch
+import SafeVote.Sig.MlShake
 import SafeVote.Sig.SlhAddress
 import SafeVote.Sig.SlhIndex
 import SafeVote.Sig.SlhDispatch

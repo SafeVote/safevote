@@ -3,7 +3,8 @@
 
 FIPS 202 (August 2015) for byte strings: the KECCAK-p[1600, 24] permutation, the sponge
 construction, the four SHA-3 hash functions and the two extendable-output functions with
-incremental output. This is tested code, not a theorem.
+incremental output. KeccakSpec.lean proves the SHAKE128 and SHAKE256 byte streams.
+The incremental input interface and four SHA-3 digests have separate test coverage.
 -/
 
 namespace SafeVote.Sig.Keccak

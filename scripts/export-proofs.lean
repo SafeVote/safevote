@@ -535,6 +535,20 @@ private def required : List Name := [
   `SafeVote.Sig.Ecdsa.inverse_complete,
   `SafeVote.Sig.Ecdsa.inverse_iff,
   `SafeVote.Sig.Ecdsa.verify_equation_iff,
+  `SafeVote.Sig.KeccakSpec.roundK_eq,
+  `SafeVote.Sig.KeccakSpec.permute_eq,
+  `SafeVote.Sig.KeccakSpec.pad_eq,
+  `SafeVote.Sig.KeccakSpec.padding_aligned,
+  `SafeVote.Sig.KeccakSpec.lane_eq,
+  `SafeVote.Sig.KeccakSpec.digit_eq,
+  `SafeVote.Sig.KeccakSpec.absorb_view,
+  `SafeVote.Sig.KeccakSpec.squeeze_view,
+  `SafeVote.Sig.KeccakSpec.shake128_eq,
+  `SafeVote.Sig.KeccakSpec.shake256_eq,
+  `SafeVote.Sig.MlShake.H_eq,
+  `SafeVote.Sig.MlShake.H_absorb,
+  `SafeVote.Sig.MlShake.G_absorb,
+  `SafeVote.Sig.MlShake.coefficientDraw_eq,
   `SafeVote.Sig.Sha256Spec.sha256_eq,
   `SafeVote.Sig.Sha256Spec.roundK_prime_bits,
   `SafeVote.Sig.Sha256Spec.initial_prime_bits,
@@ -694,7 +708,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 683 && required.eraseDups == required do
+  unless required.length ≥ 697 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
