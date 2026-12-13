@@ -91,6 +91,12 @@ At `8de368b2`, Chromium and WebKit each passed both of these tests on macOS arm6
 
 Run `make run-open-election` to repeat the interactive walkthrough. At `4998c904` each browser also passed the [persistent intake check](wire-service-matrix.md#restart-the-open-election-recorder). The terminal voter still prepares the ballot.
 
+### Prepare an open ballot in the browser
+
+Use the default private Lean WebAssembly worker in Chromium and WebKit. Give each browser a fresh manual open election with the witnessed seven-entry history, original pins and enrolled hybrid voter. Present the approved measure. Choose Yes by its identifier, verify the review tracker, sign using the enrolled device, finish once and post the signed ballot to the SQLite voter service. Verify the returned history under the same pins and count the same tracker at checkpoint 17 with totals of one Yes and zero No. A different election code, a changed presentation and a bad signature must each fail. Cancellation and an attempt to reuse a finished review must produce no second submission. No seed or plaintext selection goes to the service.
+
+This case exercises the browser worker and transport. The full voter page has its own interaction checks.
+
 ## Confirm an open count
 
 At `85e71d8e`, the [dashboard test](../../tests/test_open_count_page.ts) ran in Chromium and WebKit on macOS arm64 with Node 24.24.0. Each organizer registered a passkey, reviewed the three identifiers, cancelled and returned to review. A reassignment before confirmation prevented signing. When the supervisor restored the original assignment, the organizer reloaded and confirmed. One new canvass signature and one witnessed checkpoint produced a signed file that native Lean independently verified. Repeating the same request returned the identical report without another signature. [Service responses](wire-service-matrix.md#finalizing-an-open-election)
