@@ -588,6 +588,7 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_wire_intake.ts
 	node tests/test_wire_service.ts
 	node tests/test_platform_service.ts
+	node tests/test_platform_lifecycle.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
 	./deploy/test-postgres.sh deploy/postgres/test-window.ts
 	./deploy/test-postgres.sh deploy/postgres/test-displacement-window.ts
@@ -1240,9 +1241,10 @@ run-election-with-voter: poll-assets
 
 .PHONY: holder-test
 .PHONY: holder-platform-test
-holder-platform-test: poll-cli dev-cores node_modules/.safevote-stamp browser-install
+holder-platform-test: poll-cli dev-cores receipt node_modules/.safevote-stamp browser-install
 	node tests/test_platform_device.ts
 	node tests/test_witnessed_platform.ts --fresh
+	node tests/test_platform_election.ts
 	"$(LAKE)" exe test-webauthn-enrollment
 	node tests/generate-webauthn-ballot.ts --enrollment | node tests/test_platform_grant.ts --fresh
 

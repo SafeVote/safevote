@@ -10,6 +10,7 @@
 // --pending-branches emits the exact submissions and signed histories before closing.
 // --dispute-branches emits witnessed admissions and ordinary completed tallies for the same roll.
 // --platform-ballot exchanges two public challenges and three assertions with a browser fixture.
+// --platform-service also serves one session of operator signature requests on stdin.
 // --scan-policy POLICY emits the two pins and an SVA1 packet for tests/IndexedRoll.lean.
 // node tests/generate-views.ts --multi > build/multi.txt
 // node tests/generate-views.ts --closed > build/closed.txt
@@ -74,7 +75,14 @@ import { createInterface } from "node:readline";
 import type { Operators } from "../remote/format2/operator.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
-import { printCheckpoint, printNote, readNote, sha256, treeHash } from "./reference/log.ts";
+import {
+  printCheckpoint,
+  printNote,
+  readCheckpoint,
+  readNote,
+  sha256,
+  treeHash,
+} from "./reference/log.ts";
 import {
   prepareVotingClose,
   prepareCanvassClose,
@@ -121,7 +129,9 @@ const revisionRivals =
   guardedRivals ||
   (options.length === 1 && options[0] === "--revision-rivals");
 // The caller supplies test policy references before the ceremony and lock are signed.
-const platformBallot = options.length === 1 && options[0] === "--platform-ballot";
+const platformService = options.length === 1 && options[0] === "--platform-service";
+const platformBallot =
+  platformService || (options.length === 1 && options[0] === "--platform-ballot");
 const presetTally = options[0] === "--preset-tally";
 const presetCase =
   presetTally || options[0] === "--preset-definition" ? item(options, 1) : undefined;
@@ -1416,12 +1426,15 @@ function checkpoint(entries: Uint8Array[]) {
 function note(entries: Uint8Array[]) {
   const text = checkpoint(entries);
   if (guardedRivals) return text;
+  return cosignCheckpoint(text, entries.length);
+}
+function cosignCheckpoint(text: Uint8Array<ArrayBuffer>, treeSize: number) {
   const noteWitnesses = matrixQuorum
     ? quorumIndices(matrixQuorum.witnesses).map((i) => item(panel, i))
     : panel.slice(0, 2);
   const time = timedIntake
-    ? item([98, 99, 150, 200, 201], entries.length - ceremony.length)
-    : (deviceReceived ?? 1800000000 + entries.length);
+    ? item([98, 99, 150, 200, 201], treeSize - ceremony.length)
+    : (deviceReceived ?? 1800000000 + treeSize);
   return printNote({
     text,
     lines: [
@@ -1441,6 +1454,26 @@ function note(entries: Uint8Array[]) {
       ),
     ],
   });
+}
+function decodeStatement(statement: Buffer) {
+  const result = decode(limits, statement);
+  assert(result.ok && isArray(result.value));
+  assert(statement.equals(bytes(result.value)));
+  return [...result.value];
+}
+function signClose(kind: "voting" | "canvass", statement: Buffer) {
+  const fields = decodeStatement(statement);
+  assert.equal(fields[0], kind);
+  return row(
+    "close-row",
+    fields,
+    fields.slice(0, 3),
+    kind === "voting" ? witness.record : authority.record,
+    hk,
+  );
+}
+function signCountFields(fields: Value[]) {
+  return row("count-row", fields, fields.slice(0, 2), authority.record, hk);
 }
 function arrayAt(root: Value, ...path: number[]) {
   let value = root;
@@ -1579,9 +1612,12 @@ const reissue = (previous = oldId, target = handle, next = newId, effect = "void
     hk,
   );
 
+function asBase64(b: Uint8Array): string {
+  return Buffer.from(b).toString("base64");
+}
 async function emitFields(fields: Uint8Array[]) {
   // A CLI test reads this election from a pipe. Drain it before exiting.
-  const text = fields.map((field) => Buffer.from(field).toString("base64")).join("\n") + "\n";
+  const text = fields.map(asBase64).join("\n") + "\n";
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(text, (err) => (err ? reject(err) : resolve()));
   });
@@ -1673,13 +1709,16 @@ if (platformBallot) {
     approved = sha256(policy),
     nonce = randomBytes(32);
   const opening = [...ceremony, lock].map((r) => Buffer.from(r.entry));
-  const change = row(
-    "roll-amend",
-    [handle, oldId, platformId, "keep-earlier", "device-change"],
-    [handle, platformId, "keep-earlier"],
-    [issuer.row, reviewer.row],
-    hk,
-  );
+  const changeFields = [handle, oldId, platformId, "keep-earlier", "device-change"];
+  const changeInput = preimage("id", [hk, "roll-amend", 1n, changeFields]);
+  const signChange = () =>
+    row(
+      "roll-amend",
+      changeFields,
+      [handle, platformId, "keep-earlier"],
+      [issuer.row, reviewer.row],
+      hk,
+    );
   const part = item(sealParts(["--scale", ballotHash(primary, platformId, 1n)]), 0);
   // The tracker covers the header statement including the sealed part, independently of the assertion.
   const statement = [primary.tag, platformId, 0n, 1n, primary.style, [["city", sha256(part)]]];
@@ -1697,10 +1736,10 @@ if (platformBallot) {
     platformId,
     nonce,
   );
-  const snapshot = (reissued: boolean, cast?: Signed) => {
+  const snapshot = (change?: Signed, cast?: Signed) => {
     const entries = [
       ...opening,
-      ...(reissued ? [Buffer.from(change.entry)] : []),
+      ...(change ? [Buffer.from(change.entry)] : []),
       ...(cast ? [Buffer.from(cast.entry)] : []),
     ];
     return frameAdmissions({
@@ -1715,11 +1754,11 @@ if (platformBallot) {
         changes: [],
       },
       leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
-      replacements: reissued ? [[opening.length, Buffer.from(change.body), credential]] : [],
+      replacements: change ? [[opening.length, Buffer.from(change.body), credential]] : [],
       ballots: cast ? [[Buffer.from(cast.body), credential, [part]]] : [],
     });
   };
-  const history = snapshot(false);
+  const history = snapshot();
   const handshake = {
     pin,
     code: hk,
@@ -1732,22 +1771,73 @@ if (platformBallot) {
     challenge,
     tracker,
   };
-  console.log(
-    JSON.stringify(
-      Object.fromEntries(
-        Object.entries(handshake).map(([k, b]) => [k, Buffer.from(b).toString("base64")]),
-      ),
-    ),
-  );
-  const answer = fieldsOf(parse(await line()));
-  input.close();
-  const assertion = (field: string) => Buffer.from(textOf(answer[field]), "base64");
+  const hello = Object.fromEntries(Object.entries(handshake).map(([k, b]) => [k, asBase64(b)]));
+  if (platformService) {
+    Object.assign(hello, {
+      oldId: asBase64(oldId),
+      newId: asBase64(platformId),
+      statement: asBase64(changeInput),
+      title: textOf(item(arrayAt(definition, 4, 1, 0), 1)),
+      question: textOf(item(arrayAt(definition, 8, 0, 2, 0), 1)),
+    });
+  }
+  console.log(JSON.stringify(hello));
   const cast = (a: Buffer) => row("ballot-header", statement, [handle, platformId, 0n, 1n], a, hk);
-  const good = cast(assertion("ballot")),
-    bad = cast(assertion("wrong"));
-  assert.deepEqual(good.id, tracker);
-  assert.deepEqual(bad.id, tracker);
-  assert.notDeepEqual(bad.entry, good.entry);
+  const ballots = (answer: Record<string, unknown>) => {
+    const assertion = (field: string) => Buffer.from(textOf(answer[field]), "base64");
+    const good = cast(assertion("ballot")),
+      bad = cast(assertion("wrong"));
+    assert.deepEqual(good.id, tracker);
+    assert.deepEqual(bad.id, tracker);
+    assert.notDeepEqual(bad.entry, good.entry);
+    return { good, bad, assertion };
+  };
+  if (platformService) {
+    const { frame } = await import("../remote/format2/recording.ts");
+    const submission = (r: Signed) =>
+      asBase64(
+        Buffer.concat([
+          Buffer.from("SVB1"),
+          frame(r.entry),
+          frame(r.body),
+          frame(credential),
+          Buffer.of(0, 0, 0, 1),
+          frame(part),
+        ]),
+      );
+    let approvedChange: Signed | undefined;
+    for await (const requestLine of lines) {
+      const request = fieldsOf(parse(requestLine));
+      const op = textOf(request["op"]);
+      if (op === "ballots") {
+        assert(approvedChange, "device change required before signing ballots");
+        const { good, bad } = ballots(request);
+        console.log(JSON.stringify({ good: submission(good), bad: submission(bad) }));
+        continue;
+      }
+      const data = Buffer.from(textOf(request["input"]), "base64");
+      if (op === "amend") {
+        assert(data.equals(changeInput), "unreviewed amendment statement");
+        approvedChange ??= signChange();
+        console.log(JSON.stringify({ body: asBase64(approvedChange.body) }));
+      } else if (op === "witness") {
+        const cp = readCheckpoint(data);
+        assert.equal(cp.origin, origin);
+        assert.deepEqual(cp.extensions, []);
+        console.log(JSON.stringify({ note: asBase64(cosignCheckpoint(data, cp.size)) }));
+      } else {
+        assert(op === "voting" || op === "canvass" || op === "count");
+        const signed =
+          op === "count" ? signCountFields(decodeStatement(data)) : signClose(op, data);
+        console.log(JSON.stringify({ entry: asBase64(signed.entry), body: asBase64(signed.body) }));
+      }
+    }
+    input.close();
+    process.exit(0);
+  }
+  const { good, bad, assertion } = ballots(fieldsOf(parse(await line())));
+  input.close();
+  const change = signChange();
   const entries = [...opening, change.entry, good.entry];
   const stream = [
     ...ceremony.flatMap(pairBytes),
@@ -1806,10 +1896,10 @@ if (platformBallot) {
     credential,
     assertion("enrollment"),
     change.body,
-    snapshot(true),
+    snapshot(change),
     tracker,
-    snapshot(true, good),
-    snapshot(true, bad),
+    snapshot(change, good),
+    snapshot(change, bad),
     finalPacket,
   ]);
   process.exit(0);
@@ -2403,29 +2493,10 @@ if (practiceReissue || freshLog) {
   if (freshLog) {
     const pins = { definition: hex(pin), election: hex(hk) };
     const evidence = await packet();
-    const decodeStatement = (statement: Buffer) => {
-      const result = decode(limits, statement);
-      assert(result.ok && isArray(result.value));
-      assert(statement.equals(bytes(result.value)));
-      return [...result.value];
-    };
-    const signClose = (kind: "voting" | "canvass", statement: Buffer) => {
-      const fields = decodeStatement(statement);
-      assert.equal(fields[0], kind);
-      return row(
-        "close-row",
-        fields,
-        fields.slice(0, 3),
-        kind === "voting" ? witness.record : authority.record,
-        hk,
-      );
-    };
-    const signCount = (fields: Value[]) =>
-      row("count-row", fields, fields.slice(0, 2), authority.record, hk);
     const branchOperators: Operators = {
       voting: (message) => signClose("voting", message),
       canvass: (message) => signClose("canvass", message),
-      count: (message) => signCount(decodeStatement(message)),
+      count: (message) => signCountFields(decodeStatement(message)),
       witness: freshLog.witness,
     };
     if (privacyWorlds) {
@@ -2523,7 +2594,7 @@ if (practiceReissue || freshLog) {
       const groups = arrayAt(fields, 2);
       // Send just the guardian responses back through the public path.
       checkShares(bytes([[item(fields, 0), groups.map((g) => arrayAt(g, 3))]]));
-      const count = signCount(fields);
+      const count = signCountFields(fields);
       const countText = await proposeCount(pins, closedPacket, [count]);
       const countNote = await freshLog.witness(countText);
       const finalPacket = await checkCount(pins, closedPacket, countNote, [count]);
@@ -2647,7 +2718,7 @@ if (practiceReissue || freshLog) {
         // another feasible pair even if both counted ballots were blank.
         const altered =
           totals[0] === totals[1] ? [totals[0] === 0n ? 1n : 2n, 0n] : totals.toReversed();
-        const wrong = signCount(fields.with(2, groups.with(0, group.with(2, altered))));
+        const wrong = signCountFields(fields.with(2, groups.with(0, group.with(2, altered))));
         await assert.rejects(proposeCount(pins, closedPacket, [wrong]), /tally\.combine/);
         const wrongNote = await freshLog.witness(
           Buffer.from(checkpoint([...entries, wrong.entry])),
