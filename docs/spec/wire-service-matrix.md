@@ -38,13 +38,40 @@ For a supervised poll, the organizer's GET operations are `/manage/session`, `/m
 
 | Profile or attachment | Applicable operation and expected outcome | Observed evidence or boundary |
 | --- | --- | --- |
-| Amended integer sum (SVX1) | For the supported scheduled poll, the store installs one co-signed closing extension at the expected head. Separate authorization activates it. A voter can read the updated head and cast under the new schedule. A fresh reservation at the new close is refused. The operator can freeze and produce SVC1 and SVX1. | The documented case admitted at 225, refused early freeze at 225 with `still-open`, stopped fresh reservations at 250 and reproduced both final packets after restart. Both 256-row store trials also report exact retry and `limits.exceeded` for the next eligible submission. A complete HTTP transcript through final delivery is pending. Other verifier-supported definition amendments have no general-purpose installation route. [Hosted extension and restart](schedule-amendments.md#what-the-hosted-poll-does-today) · [SQLite observation](../measurements/index-history-fd039707/sqlite-extended.json) · [PostgreSQL observation](../measurements/index-history-fd039707/postgres-extended.json) |
+| Amended integer sum (SVX1) | For the supported scheduled poll, the store installs one co-signed closing extension at the expected head. Separate authorization activates it. A voter can read the updated head and cast under the new schedule. A fresh reservation at the new close is refused. The operator can freeze and produce SVC1 and SVX1. | The [HTTP replay and archive checks](#voting-after-a-closing-extension) recovered the cast at 225 and distinguished a receipt retry from a new reservation at 250. Both stores reproduced the same SVC1 and SVX1 after restart. The separate 256-row trials cover retry and `limits.exceeded` on the next eligible submission. Other verifier-supported definition amendments have no general-purpose installation route. [Hosted extension and restart](schedule-amendments.md#what-the-hosted-poll-does-today) · [SQLite observation](../measurements/index-history-fd039707/sqlite-extended.json) · [PostgreSQL observation](../measurements/index-history-fd039707/postgres-extended.json) |
 | Mixed hybrid/platform credentials (test relying party) | Approve the specific device change, refuse an assertion for a different tracker and accept the signed ballot at the expected head. | The [SQLite service replay](#platform-ballot-admission) checked the registrar capability and both public voter routes. The [adapter tests](14-test-vectors.md#witnessed-platform-ballot) also refuse a damaged witness signature with `log.signature`. Organizer approval through the management route and delivery of a newly signed final count remain open. |
 | Integer open (SVU1) | Building the final record needs signed shuffle stages, guardian openings, opened ballots and open counts. The reusable service exposes a sum finalizer and has no operation to perform these SVU1 stages or serve a completed open count. | The offline checker accepts the retained valid SVU1 and refuses displaced inputs. The service has no SVU1 finalization verdict to compare. [Count operator](../../remote/format2/operator.ts) · [Open count vectors](14-test-vectors.md#ordinary-and-open-counts) |
 | P-384 contest preview | A correctly repinned P-384 definition presented for end-to-end verification gives `class.unsupported`. No P-384 poll is provisioned for head, cast, replacement or finish. | The applicable check is at definition verification. Contest-proof measurements exercise individual parts. [Definition gate](../../SafeVote/Format2/Definition.lean) · [Definition suite controls](../../tests/DefinitionSuites.lean) |
 | Independently pinned policy preset | Verifying the adoption or final count consumes the separate preset evidence. The hosted poll has no provision or tally endpoint for a bound preset. | The signed standalone examples verify their adopted terms. The ordinary hosted flow requires a definition without the preset. [Preset procedure and scope](04-definition-policy.md#check-a-signed-election-against-a-preset) |
 | Second-device inclusion | The separate loopback `POST /api/check-inclusion` takes a 36-byte tracker/revision query. An available entry returns its signed packet. Missing entry, wrong revision, exhausted allowance or expired window gives the same empty 404. The offline client checks the returned signatures under the original pins. | The [HTTP replay](../../tests/test_wire_inclusion.ts) checked all three signed method lists with two downloads in 60 seconds. Lean verified nine signed packets, including the second fetch across SQLite restart and a separate fetch at second 74. All twelve refusals returned empty 404s, including expiry at second 75 with one download left. [Expected and observed responses](../../tests/fixtures/wire-inclusion.json) · [Method lists and service test](14-test-vectors.md#timed-inclusion) · [Service implementation](../../remote/format2/device-server.ts) · [Checker](../../tests/test_device_service.ts) |
 | Results, participation, events, CVR and print | These are local file operations. The first three consume an SVT1. CVR and print consume an eligible SVU1. The service's finish response carries the tally. | The five reference file digests are available for offline comparison. No HTTP export dispatcher appears in the service route table. [Export file profiles](file-exports.md) · [Service routes](../../remote/format2/routes.ts) |
+
+## Voting after a closing extension
+
+The [scheduled election](../../tests/test_schedule_install.ts) moved the
+close from second 200 to 250. SQLite and PostgreSQL both ran the same
+[HTTP requests](../../tests/schedule-http.ts) on 12 December 2026.
+The trial used an injected clock. The first cast deliberately loses
+the custodian's acknowledgement after the winner has been retained.
+
+| Second | Voter request | Observed response |
+| ---: | --- | --- |
+| 225 | Read the amended head | 200 with the signed nine-entry history |
+| 225 | Cast during the extension | 500 `service-failed` after loss of the acknowledgement |
+| 225 | Retry the exact ballot after recovery, then read the head | Both returned 200 with the same ten-entry history |
+| 250 | Request the receipt again | 200 with that same history |
+| 250 | Request a reservation for a different signed ballot without a stored receipt | 409 `outside-window`. Reading the head still returned the ten-entry history |
+
+The operator's early freeze at 225 returned `still-open`. The supervised
+close produced SVC1 and SVX1. Lean counted one ballot on each side of
+the extension, for city totals of `[2, 0]` at checkpoint 13. Restarting
+with the signing keys unavailable returned identical packets.
+
+The [archive command](../../tests/amended-retention.ts) delivered the
+verified tally at 250 and 300, withheld it at 249 and 301, and recovered
+the archived bytes at 401 after removal of the office copy. This trial
+uses the operator interface for closing and the command line for final
+delivery. It establishes HTTP results for the voter routes only.
 
 ## Platform ballot admission
 

@@ -39,6 +39,7 @@ import { parseDefinitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { checkAmendedRetention } from "./amended-retention.ts";
 import { checkScheduleClock } from "./schedule-clock-recovery.ts";
+import { withScheduleVoter } from "./schedule-http.ts";
 
 const fields = parseDefinitionLines(
   execFileSync(
@@ -54,6 +55,20 @@ const { pin, election, prefixes, view } = amendedFixture(fields.slice(0, 64));
 const pins = { definition: pin, election };
 const before = item(prefixes, 0);
 const after = item(prefixes, 1);
+function submission(index: number, position: number) {
+  const [header, credential, parts] = item(view.ballots, index);
+  const partCount = Buffer.alloc(4);
+  partCount.writeUInt32BE(parts.length);
+  return Buffer.concat([
+    Buffer.from("SVB1"),
+    frame(item(view.rules.entries, position)),
+    frame(header),
+    frame(credential),
+    partCount,
+    ...parts.map((p) => frame(p)),
+  ]);
+}
+const ballot = submission(1, 9);
 const head = await verifiedWindowHead(pins, before);
 const body = item(fields, 39),
   def = item(fields, 40),
@@ -305,22 +320,21 @@ try {
     currentNote = readNote(item(fields, 45));
     const installed = await poll.store.head();
     assert.deepEqual(installed.history, after);
-    const [header, credential, parts] = item(view.ballots, 1),
-      n = Buffer.alloc(4);
-    n.writeUInt32BE(parts.length);
-    const ballot = Buffer.concat([
-      Buffer.from("SVB1"),
-      frame(item(view.rules.entries, 9)),
-      frame(header),
-      frame(credential),
-      n,
-      ...parts.map((p) => frame(p)),
-    ]);
     await setTime(225);
     loseWinner = true;
-    await assert.rejects(poll.store.record(installed, ballot, poll.sign), {
-      message: "winner-reply-lost",
+    // Observe the same recording promise the HTTP route awaits. The custodian
+    // keeps the winner even when the caller loses its acknowledgment.
+    let attempt: ReturnType<RecordingStore["record"]> | undefined;
+    const recording: RecordingStore = {
+      ...poll.store,
+      record: (...args) => (attempt = poll.store.record(...args)),
+    };
+    await withScheduleVoter(pins, recording, poll.sign, async (voter) => {
+      await voter.head(installed, after);
+      await voter.cast(installed, ballot, 500, "service-failed");
     });
+    assert(attempt);
+    await assert.rejects(attempt, { message: "winner-reply-lost" });
     const prior = poll.authority.snapshot();
     assert.equal(prior.signer?.revision, 5);
     assert(prior.winner);
@@ -337,6 +351,12 @@ try {
     const binding = { authority: poll.authority, writer };
     await recover(binding, poll.prefix, prior);
     await recover(binding, poll.prefix, prior);
+    await withScheduleVoter(pins, poll.store, poll.sign, async (voter) => {
+      await voter.cast(installed, ballot, 200, item(prefixes, 2));
+      const acknowledged = await poll.store.head();
+      assert.equal(acknowledged.size, installed.size + 1);
+      await voter.head(acknowledged, item(prefixes, 2));
+    });
     assert.deepEqual(
       (await poll.store.record(installed, ballot, poll.sign)).history,
       item(prefixes, 2),
@@ -370,6 +390,13 @@ try {
     assert.equal(poll.authority.snapshot().freeze, "open");
     assert.equal((await poll.prefix.state()).frozen, false);
     await setTime(250);
+    await withScheduleVoter(pins, poll.store, poll.sign, async (voter) => {
+      // A retained receipt is still available at close. The original opening
+      // ballot, carried in the initial history, has no receipt in this recorder.
+      await voter.cast(latest, ballot, 200, item(prefixes, 2));
+      await voter.cast(latest, submission(0, 7), 409, "outside-window");
+      await voter.head(latest, item(prefixes, 2));
+    });
     await assert.rejects(poll.store.record(latest, Buffer.of(1), poll.sign), {
       message: "outside-window",
     });
@@ -529,7 +556,7 @@ try {
     "Verified amended public delivery and separately retained archive at both signed cutoffs.",
   );
   console.log(
-    "Activated the retained 200-to-250 extension, admitted the signed ballot at 225, and reproduced the signed amended canvass and tally after restarting the frozen poll.",
+    "Recovered the HTTP cast at 225 with its exact signed history, refused a cast at 250, and reproduced the signed amended canvass and tally after restarting the frozen poll.",
   );
 } finally {
   await finish();
