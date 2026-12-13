@@ -397,6 +397,23 @@ The `canvass-only` pair matches for voting and conflicts for canvass. Refreshed 
 
 Run `make device-inclusion-test`. The [fixture](../../tests/device-inclusion-fixture.ts) creates a signed acknowledgement and an eight-entry witnessed history. All three supported method lists must admit revision 1 under the opt-in reader. The [checker](../../tests/test_device_service.ts) must confirm the expected root twice across a restart and refuse the third download. The [store test](../../tests/test_device_store.ts) requires exactly one success when two processes compete for one remaining download. See [§11.2](device-inclusion.md) for the packet layout.
 
+### Refusing a seed check after casting
+
+The chapter 11 case uses an election that offers both `draft-check` and
+`second-device`. The [service regression](../../tests/test_device_service.ts)
+appends 32 synthetic seed bytes to the 36-byte inclusion request for an
+admitted tracker and revision. The local service returned HTTP 400 with
+an empty body and `Cache-Control: no-store`. The original request then
+returned the expected witnessed root twice across a restart. The third
+read was refused. The malformed request consumed neither allowed read.
+
+The [voter session regression](../../tests/test_hosted_voter_session.ts)
+uses scripted device operations. It challenges an uncast draft, returns to
+review or edits the selection, then casts a fresh draft. Invoking the
+challenge action again after recording kept the identical session state
+and tracker. The event list stayed unchanged in both paths. Run
+`make voter-session-test device-inclusion-test` to check both boundaries.
+
 ### Witnessed platform ballot
 
 The [public fixture](../../tests/fixtures/webauthn-witnessed.txt) captured at `bfb434e9` contains 14 base64 lines. In order these are the definition pin, election code, original SVA1 history, policy, approved digest, handle, nonce, credential, enrollment assertion, signed amendment, amended history, tracker, accepted history and wrong-tracker history. Reuse these exact bytes to compare hosts. Fresh Chromium recordings use new keys and new election pins.

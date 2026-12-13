@@ -502,6 +502,12 @@ for (const next of ["review", "edit"] as const) {
   await run.submit();
   assert.equal(run.current().phase, "recorded");
   assert.equal(run.current().tracker, second);
+  const recorded = run.current();
+  const eventsAfterCast = [...run.events];
+  run.actions.challenge();
+  await setImmediate();
+  assert.equal(run.current(), recorded);
+  assert.deepEqual(run.events, eventsAfterCast);
   for (const event of ["recompute", "signature", "finish", "save", "cast"])
     assert.equal(run.events.filter((e) => e === event).length, 1, event);
 }

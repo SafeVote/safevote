@@ -93,6 +93,8 @@ try {
       [url, { ...request, headers: { ...headers, Cookie: "session=test" } }, 403],
       [url, { ...request, headers: { ...headers, "Content-Type": "text/plain" } }, 400],
       [url, { ...request, body: query.subarray(0, 35) }, 400],
+      // A seed appended to the recorded tracker's inclusion query cannot open the ballot.
+      [url, { ...request, body: Buffer.concat([query, Buffer.alloc(32, 0x53)]) }, 400],
     ] as const) {
       const response = await fetch(path, { ...options, signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, status);
