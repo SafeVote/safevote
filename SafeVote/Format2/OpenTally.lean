@@ -67,7 +67,7 @@ inductive Units (v : Lifecycle.Checked d code base) :
   | cons {p u ps us es} (opened : Opened v p u) (tail : Units v ps us es) :
       Units v (p::ps) (u::us) (opened.evidence::es)
 
-private def openAll (v : Lifecycle.Checked d code base)
+def openAll (v : Lifecycle.Checked d code base)
     (plan : List MixInput.Prepared) (supplied : List UnitInput) :
     Check { es // Units v plan supplied es } :=
   match plan, supplied with
@@ -134,8 +134,8 @@ def compareAll {v : Lifecycle.Checked d code base} (units : List (Evidence v))
       · exact ⟨ok⟩
       · exact rest.down x mem⟩
 
-structure Checked (v : Lifecycle.Checked d code base) (x : Input) where
-  anchored : TallyLog.Anchored v x.log
+/-- Evidence shared by the checkpoint proposal and its witnessed replay. -/
+structure SignedRows (v : Lifecycle.Checked d code base) (x : Input) where
   sums : Tally.OrderedPrefix v x.sums
   full : x.sums.length = (Tally.declared d).length
   plan : List MixInput.Prepared
@@ -144,24 +144,40 @@ structure Checked (v : Lifecycle.Checked d code base) (x : Input) where
   opened : Units v plan x.units evidence
   reports : List (SignedCount d.election.authorities code)
   signedCounts : Counts d.election.authorities code (x.beforeCounts (TallyLog.start v)) x.counts reports
-  covered : TallyLog.Coverage (declared d) (reports.map (·.signed.body.contestId))
-  agreed : ∀ b ∈ reports.map (·.signed.body), Nonempty (Agreement (v := v) evidence sums.results b)
 
-def verify (v : Lifecycle.Checked d code base) (x : Input) : Check (Checked v x) := do
+structure Prefix (v : Lifecycle.Checked d code base) (x : Input) extends SignedRows v x where
+  agreed : ∀ b ∈ reports.map (·.signed.body), Nonempty (Agreement (v := v) evidence sums.results b)
+  projected : ∃ changes, RollPrefix.project (x.log.fullRows base) = .ok changes
+
+structure Checked (v : Lifecycle.Checked d code base) (x : Input) extends Prefix v x where
+  anchored : TallyLog.Anchored v x.log
+  covered : TallyLog.Coverage (declared d) (reports.map (·.signed.body.contestId))
+
+private def preflight (d : Definition.Checked caps mode pin raw) (x : Input) : Check Unit := do
   require x.fits "limits.exceeded"
   require (!(declared d).isEmpty) "class.unsupported"
-  let anchored ← TallyLog.anchor v x.log
+
+private def checkRows (v : Lifecycle.Checked d code base) (x : Input) : Check (SignedRows v x) := do
   if full : x.sums.length = (Tally.declared d).length then
     let sums ← Tally.orderedPrefix v x.sums
     let ⟨plan,derived⟩ ← OpenRow.witness (MixInput.derive v)
     let units ← openAll v plan x.units
     let reports ← checkCounts d.election.authorities v.valid code
       (x.beforeCounts (TallyLog.start v)) x.counts
-    let covered ← TallyLog.coverage (declared d) (reports.val.map (·.signed.body.contestId))
-    let agreed ← compareAll (v := v) units.val sums.results (reports.val.map (·.signed.body))
-    return ⟨anchored,sums,full,plan,derived,units.val,units.property,reports.val,
-      reports.property,covered.down,agreed.down⟩
+    return ⟨sums,full,plan,derived,units.val,units.property,reports.val,reports.property⟩
   throw "tally.rows"
+
+private def SignedRows.agreement {v : Lifecycle.Checked d code base} {x : Input}
+    (rows : SignedRows v x) :=
+  compareAll (v := v) rows.evidence rows.sums.results (rows.reports.map (·.signed.body))
+
+def verify (v : Lifecycle.Checked d code base) (x : Input) : Check (Checked v x) := do
+  preflight d x
+  let anchored ← TallyLog.anchor v x.log
+  let rows ← checkRows v x
+  let covered ← TallyLog.coverage (declared d) (rows.reports.map (·.signed.body.contestId))
+  let agreed ← rows.agreement
+  return ⟨⟨rows, agreed.down, anchored.projected⟩, anchored, covered.down⟩
 
 /-- Each reported column is the sum of the corresponding authenticated
     group totals, in the same contest. This includes contests with no groups. -/
@@ -183,5 +199,35 @@ def checkClosed (pin code : Digest) (history : Bytes) (x : Input) :
     Check (View pin code x) := do
   let closed ← TallyWire.readClosed Definition.openPreviewCaps pin code history
   return ⟨closed,← verify closed.verified x⟩
+
+/-- Check the supplied count rows and their evidence while the canvass is
+    collecting the remaining count signatures. -/
+def checkPrefix (v : Lifecycle.Checked d code base) (x : Input) : Check (Prefix v x) := do
+  preflight d x
+  require (TallyLog.fits x.log) "limits.exceeded"
+  let ⟨changes,projected⟩ ← RollPrefix.projectChecked (x.log.fullRows base)
+  let rows ← checkRows v x
+  return ⟨rows,(← rows.agreement).down,⟨changes,projected⟩⟩
+
+structure PrefixView (pin code : Digest) (x : Input) where
+  closed : TallyWire.Closed Definition.openPreviewCaps pin code
+  «prefix» : Prefix closed.verified x
+  emptyNote : x.note = .empty
+
+def preparePrefix (pin code : Digest) (history : Bytes) (x : Input) : Check (PrefixView pin code x) := do
+  if emptyNote : x.note = .empty then
+    let closed ← TallyWire.readClosed Definition.openPreviewCaps pin code history
+    return ⟨closed,← checkPrefix closed.verified x,emptyNote⟩
+  throw "tally.suffix"
+
+/-- A checkpoint can be signed once every declared open contest has an
+    authenticated count agreeing with both its opened ballots and its sum. -/
+def proposalText {pin code : Digest} {x : Input} (v : PrefixView pin code x) : Check Bytes := do
+  let _ ← TallyLog.coverage (declared v.closed.definition) (v.prefix.reports.map (·.signed.body.contestId))
+  let entries := x.log.entries v.closed.base
+  let origin := v.closed.definition.election.authorities.trust.origin
+  let some text := Log.printCheckpoint ⟨origin, entries.length, Log.mth entries, []⟩
+    | throw "log.checkpoint"
+  return text
 
 end SafeVote.Format2.OpenTally

@@ -5,7 +5,7 @@ import SafeVote.Format2.SignedBallot
 import SafeVote.Format2.RollAmendment
 import SafeVote.Format2.Decision
 import SafeVote.Format2.DefinitionAmendment
-import SafeVote.Format2.CountRow
+import SafeVote.Format2.CountPath
 import SafeVote.Format2.DefinitionWire
 
 /-! # Synthetic signing requests for version-one log rows
@@ -41,7 +41,7 @@ private def row (role : String) : Option Row :=
   | "lock" => some ⟨"record",ElectionLock.context,shape ElectionLock.codec pair⟩
   | "definition-amend" => some ⟨"record",DefinitionAmendment.context,shape DefinitionAmendment.codec pair⟩
   | "close-row" => some ⟨"record",Close.context,shape Close.codec quorum⟩
-  | "count-row" => some ⟨"record",CountRow.context,shape CountRow.codec quorum⟩
+  | "count-row" => some ⟨"record",CountRow.context,shape CountPath.codec quorum⟩
   | _ => none
 
 def context (kind role : String) : Option ByteArray := do

@@ -108,6 +108,7 @@ import SafeVote.Format2.BallotsRow
 import SafeVote.Format2.OpenCountRow
 import SafeVote.Format2.OpenTally
 import SafeVote.Format2.OpenTallySound
+import SafeVote.Format2.OpenCountDraftSound
 import SafeVote.Format2.OpenSumSound
 import SafeVote.Format2.OpenBeforeCompare
 import SafeVote.Format2.OpenAgreement

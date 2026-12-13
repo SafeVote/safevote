@@ -42,7 +42,9 @@ structure Bound (code : Digest) (wire raw : Bytes) where
   id : entry.id.val = sha (message code body)
   projection : entry.publicFields = [.text body.contestId.val,.text "open"]
 
-private def bind (code : Digest) (wire raw : Bytes) : Check (Bound code wire raw) := do
+/-- Bind the signed body's statement to its entry. Authorization additionally
+    requires checking the signatures against the pinned canvass roster. -/
+def bind (code : Digest) (wire raw : Bytes) : Check (Bound code wire raw) := do
   match readEntry : LogEntry.decode ⟨16,Log.maxEntryBytes⟩ wire with
   | .error e => throw e
   | .ok entry =>

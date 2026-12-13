@@ -55,13 +55,18 @@ private def parse : Reader (Bytes × OpenTally.Input) := do
   unless s.pos == s.input.size do throw "invalid-wire"
   return (history,⟨sums,units.reverse,counts,note⟩)
 
+/-- Parse only the bounded transport. A producer receives an empty note and
+    a prefix of the count rows. Verification requires the complete suffix. -/
+def unpack (input : Bytes) : Check (Bytes × OpenTally.Input) := do
+  require (input.size ≤ maxBytes) "limits.exceeded"
+  return (← parse.run {input, remaining := CountRow.maxBytes}).1
+
 /-- Decode the transport, then authenticate the close and complete mixed tally
     against both external pins. In particular, readClosed refuses a nested
     SVT1 which already contains count rows or substitutes its final checkpoint. -/
 def read (pin code : Digest) (input : Bytes) :
     Check ((x : OpenTally.Input) × OpenTally.View pin code x) := do
-  require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((history,x),_) ← parse.run {input, remaining := CountRow.maxBytes}
+  let (history,x) ← unpack input
   return ⟨x,← OpenTally.checkClosed pin code history x⟩
 
 end SafeVote.Format2.OpenTallyWire

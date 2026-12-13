@@ -130,7 +130,9 @@ SafeVote.Format2.ObserverHistoryCommand
 SafeVote.Format2.ObserverNotice
 SafeVote.Format2.ObserverSignature
 SafeVote.Format2.ObserverTime
+SafeVote.Format2.OpenCountDraft
 SafeVote.Format2.OpenCountRow
+SafeVote.Format2.OpenCountStatement
 SafeVote.Format2.OpenCrossCheck
 SafeVote.Format2.OpenPlaintext
 SafeVote.Format2.OpenRanges

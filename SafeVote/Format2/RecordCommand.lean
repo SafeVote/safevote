@@ -1,4 +1,4 @@
-import SafeVote.Format2.CountRow
+import SafeVote.Format2.OpenCountRow
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyWire
 import Lean.Data.Json
@@ -47,7 +47,12 @@ private def matched (code : Digest) (raw entry body : Bytes) : Check Unit := do
   let e ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ entry
   let statement ← match e.rowType.val with
     | "close-row" => do pure (Close.statement (← Close.bind 1 code e body))
-    | "count-row" => do pure (CountRow.statement (← CountRow.bind 1 code e body))
+    | "count-row" =>
+      match e.publicFields with
+      | [.text _,.text "open"] => do
+        let bound ← OpenCountRow.bind code entry body
+        pure (CountPath.statement (.opened bound.body))
+      | _ => do pure (CountRow.statement (← CountRow.bind 1 code e body))
     | _ => throw "class.unsupported"
   require (Cbor.encode (.array statement) == raw) "row.mismatch"
 
@@ -74,6 +79,9 @@ def check (op : Op) (mode : UInt32) (election input : Bytes) : Check String := d
     | [.text _,.text "sum",.array _,.array []] => do
       let .ok b := CountRow.codec.dec packed | throw "invalid-wire"
       pure ("count",Token.of "count-row",CountRow.signingInput 1 code b,CountRow.publicFields b)
+    | [.text _,.text "open",.array _,.array _,.array [],.array _] => do
+      let .ok (.opened b) := CountPath.codec.dec packed | throw "invalid-wire"
+      pure ("count",Token.of "count-row",OpenCountRow.message code b,CountPath.publicFields (.opened b))
     | _ => throw "class.unsupported"
   if let .prepare := op then
     return (Json.mkObj [("role",toJson role),("message",← encoded message)]).compress

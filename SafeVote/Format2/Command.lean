@@ -33,6 +33,7 @@ import SafeVote.Format2.OpeningReport
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.TallyReport
 import SafeVote.Format2.OpenTallyReport
+import SafeVote.Format2.OpenCountDraft
 import SafeVote.Format2.SumCommand
 import SafeVote.Format2.CloseCommand
 import SafeVote.Format2.CountStream
@@ -93,7 +94,24 @@ private def locateRecording (mode : UInt32) (definition election input : ByteArr
   return (Lean.Json.mkObj [("check", Lean.toJson "located"), ("position", Lean.toJson row.position),
     ("tracker", Lean.toJson (Hash.Sha256.Hex.encode row.tracker.val))]).compress
 
+/-- A prefix is an SVU1 with an empty note and zero or more completed count
+    rows. The final note still has to be witnessed and the whole file verified. -/
+private def openCountStep (mode : UInt32) (definition election input : ByteArray) :
+    Except String String := do
+  Profile.require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  let (history, suffix) ← OpenTallyWire.unpack input
+  let (field, raw) ← match ← OpenCountDraft.next pin code history suffix with
+    | .statement raw => do
+      Profile.require (raw.size ≤ TallyWire.maxBytes) "limits.exceeded"
+      pure ("statement", raw)
+    | .checkpoint text => pure ("checkpoint", text)
+  let some b64 := String.fromUTF8? (Log.base64 raw) | throw "invalid-wire"
+  return (Lean.Json.mkObj [(field, Lean.toJson b64)]).compress
+
 private inductive Evidence where
+  | openCount
   | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
@@ -125,7 +143,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
-    | .openTally => OpenTallyWire.maxBytes
+    | .openTally | .openCount => OpenTallyWire.maxBytes
     | .platformGrant => WebAuthnGrant.maxBytes
     | .platformChallenge => PlatformChallenge.maxBytes
     | .platformAttachment => PlatformAttachment.maxBytes
@@ -214,6 +232,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .retention => Retention.check mode definitionPin electionCode evidence
     | .operation => Disposition.operation mode definitionPin electionCode evidence
     | .disposition => Disposition.check mode definitionPin electionCode evidence
+    | .openCount => openCountStep mode definitionPin electionCode evidence
     | .openTally => OpenTallyReport.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
     | .agreement => TallyReport.agreement mode definitionPin electionCode evidence
@@ -444,6 +463,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-retention" :: rest := args then return ← verify input rest .retention
   if let "verify-operation" :: rest := args then return ← verify input rest .operation
   if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
+  if let "prepare-open-count" :: rest := args then return ← verify input rest .openCount
   if let "verify-open-tally" :: rest := args then return ← verify input rest .openTally
   if let "verify-tally" :: rest := args then return ← verify input rest .tally
   IO.println "refuse invalid-arguments"

@@ -1,8 +1,8 @@
 import SafeVote.Format2.CountRow
 
-/-! Structural codec of both v1 count-row layouts (§10). The tally and its
-signers continue to use their sum-only verifier. Reading an open count body
-does not validate its signatures, opened ballots, certificate or totals. -/
+/-! Structural codec of both v1 count-row layouts (§10). The open count producer
+and signature verifier share the unsigned field encoding. The open tally
+reader authenticates the signatures and compares totals to the opened ballots. -/
 namespace SafeVote.Format2.CountPath
 open Cbor Profile CountRow
 
@@ -58,10 +58,15 @@ def publicFields : Body → List Value
   | .sum b => CountRow.publicFields b
   | .opened b => [.text b.contestId.val, .text "open"]
 
+/-- The open count fields approved by the canvass signers (§10.2). -/
+def openFields (id : Token) (totals : Items UInt64 1) (writeIns : Items (Text maxBytes × UInt64) 0)
+    (certificate : Option Field) (prints : Items (Token × Field) 0) : List Value :=
+  [.text id.val, .text "open"] ++ [.array (totals.val.map Value.uint), writes.enc writeIns,
+    (Codec.option field).enc certificate, fingerprintsCodec.enc prints]
+
 def statement : Body → List Value
   | .sum b => CountRow.statement b
-  | .opened b => publicFields (.opened b) ++ [.array (b.totals.val.map Value.uint), writes.enc b.writeIns,
-    (Codec.option field).enc b.certificate, fingerprintsCodec.enc b.prints]
+  | .opened b => openFields b.contestId b.totals b.writeIns b.certificate b.prints
 
 def signingInput (version : UInt64) (code : Digest) (body : Body) : Bytes :=
   CountRow.statementInput version code (statement body)
