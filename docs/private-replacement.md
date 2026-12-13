@@ -1,6 +1,6 @@
 # Private replacements and competing returns
 
-**Design target for a future protocol.** The [private decision procedure](reconciliation.md) is an executable specification for the next experiment. It is currently unsafe to filter public ciphertexts using a private list of winners. A public observer must be able to check the connection between the admitted records, the private decision rule and the encrypted aggregate.
+**Which returns count when someone votes twice?** The [private decision procedure](reconciliation.md) answers that question using the authorized records. In a [two-voter experiment](#public-verification-of-a-private-selection), a public observer can now check the resulting encrypted tally without receiving the private list of winners.
 
 ## The privacy conflict
 
@@ -97,7 +97,7 @@ The [private channel checker](../SafeVote/Reconcile/ChannelInventory.lean) reads
 
 Lean joins the five books in fixed channel order and runs the [selection rule](../SafeVote/Reconcile/Selection.lean) once. The highest-priority eligible channel wins for each person. Within that channel the newer grant wins, followed by the higher serial. A provisional return needs the agreement of both reviewers to count. An [independent fixture generator](../tests/generate-channel-inventories.ts) signs four books and predicts the winner for each of seven cases. Every channel wins once. Two further cases use empty books or rejected provisional ballots. The [compiled tests](../tests/WitnessedSelection.lean) change or omit losing returns, add or duplicate rows, mix signing keys and change the priority order or review verdicts. Run `make signed-ballot-test drivers=WitnessedSelection`.
 
-These books and their digests stay private. A custodian’s signature attests to the submitted inventory. Completeness at the point of collection depends on the independent custodian keeping an accurate final book. Nonremote fixtures supply synthetic ciphertexts. A real paper channel would need independently verified conversion and custody before its ballots could enter this relation. [PRIV-04](open-work.md#priv-04) covers public verification without exposing the links that this private checker sees. The public Format 2 tally continues to use its own signed remote record.
+These books and their digests stay private. A custodian’s signature attests to the submitted inventory. Completeness at the point of collection depends on the independent custodian keeping an accurate final book. Nonremote fixtures supply synthetic ciphertexts. A real paper channel would need independently verified conversion and custody before its ballots could enter this relation. The [public proof experiment](#public-verification-of-a-private-selection) covers remote ballots in a two-voter election. Extending it to the five channels is [PRIV-05](open-work.md#priv-05). The public Format 2 tally continues to use its own signed remote record.
 
 ### Who confirms which voter and grant each return belongs to?
 
@@ -107,8 +107,66 @@ The private checker receives three independently retained final digests and publ
 
 The [independent fixture generator](../tests/generate-private-evidence.ts) signs private records for the five-channel rehearsal. The [compiled test](../tests/WitnessedSelection.lean) exchanges two remote credentials’ grant intervals and receipt times. Both ballot signatures remain valid and the earlier ciphertext becomes the winner when those private inputs are taken on trust. The pinned grants reject that substitution. Even when the test supplies an authentic alternate grant book, the original receipt times still reject it. The test also substitutes the same voter identity throughout the private records and changes a receipt time within its valid interval.
 
-The experiment uses synthetic voter handles and separately supplied source keys and final digests. Its assurance depends on the custodians’ enrollment records, clocks and closing procedures. Choosing the actual authorities and securing their keys belong to a deployment. The private books contain voter-to-ballot links and stay with the private checker. [PRIV-04](open-work.md#priv-04) tracks how to prove the selection publicly.
+The experiment uses synthetic voter handles and separately supplied source keys and final digests. Its assurance depends on the custodians’ enrollment records, clocks and closing procedures. Choosing the actual authorities and securing their keys belong to a deployment. The private books contain voter-to-ballot links and stay with the private checker. The [worked public proof](#public-verification-of-a-private-selection) uses a fixed roll and grant schedule.
 
 Next compare candidate proof systems on proof size, verifier memory, trusted setup, proving time, threshold operation and the information revealed to each participant. No proof system or corruption threshold for private selection has been chosen. A single prover seeing all person-to-return links is a privacy risk even with a zero-knowledge public transcript. Evaluate distributed proving and the effects of retained enrollment logs, traffic timing, rare ballot styles and small groups.
 
 Repeat the [two-history test](#what-the-current-public-record-reveals) for each proposed public transcript. Reject a proposal if an earlier receipt and public data alone reveal a replacement. Distinguish hiding a public revision link from coercion resistance. The Format 2 rehearsal uses public test coefficients and offers no ballot secrecy. A ledger commitment cannot repair that trust boundary.
+
+## Public verification of a private selection
+
+Two people return three encrypted ballots. One person replaced an earlier ballot. The public checker can verify that both votes contribute to the encrypted count without receiving a list of which rows counted. Try the [saved example](../tests/fixtures/private-selection/) with just Lean and the three public files.
+
+```sh
+lake build test-hidden-selection
+d=tests/fixtures/private-selection
+cat "$d/pins.bin" "$d/signatures.bin" "$d/packet.bin" | .lake/build/bin/test-hidden-selection --verify
+```
+
+The expected answer is `ok`. Run `make hidden-selection-test` to check the saved example, generate another election with fresh randomness and repeat the refusal tests on both. The [test harness](../tests/test_hidden_selection.ts) runs the public checker in a separate process. To save public evidence for another run, pass a new directory to `node tests/test_hidden_selection.ts --evidence build/example-close` after building the driver.
+
+### What the witnesses sign
+
+The [fixed election](../SafeVote/Reconcile/HiddenSchedule.lean) has one district, one style, one two-column contest and automatic acceptance. Each voter has two successive remote grants. The old grant lasts from 100 to just before 140. Its return arrives at 139 with serial 4,294,967,295. The new grant runs from 140 to just before 200. Its return arrives at 140 with serial 1. The newer grant wins even though its serial is smaller.
+
+The private assignment associates each encrypted row with one of four grants. The three rows use distinct grants. Witness order is independent of receipt time. There are 24 possible assignments in lexicographic order over A-old, A-new, B-old and B-new. The registrar encrypts the zero-based assignment index under a separate registry key. The tally uses a different key.
+
+Before producing a tally, the rehearsal makes a complete inventory. It pins the SHA-256 of the UTF-8 string `SafeVote/PRIV-04/v1/two-voter-remote-close` followed by the exact [inventory bytes](../SafeVote/Reconcile/HiddenTypes.lean). This domain fixes the rules and enumeration above. The registrar attests to the assignment and the witness attests to the ordered inventory. Each signs a distinct [role prefix](../SafeVote/Reconcile/HiddenVerify.lean) followed by the same digest. The saved digest is `597d3ba658cde81db3aca1b04289f9959939c3bea0e82504410acbb262a6f382`.
+
+| File | Bytes | Public contents in order |
+| --- | ---: | --- |
+| [pins.bin](../tests/fixtures/private-selection/pins.bin) | 1,152 | Election identifier, registry and tally keys, registrar and witness Ed25519 public keys, inventory digest |
+| [signatures.bin](../tests/fixtures/private-selection/signatures.bin) | 128 | Registrar and witness signatures |
+| [packet.bin](../tests/fixtures/private-selection/packet.bin) | 13,348 | Inventory (8,228), two encrypted totals (2,048), proof (3,072) |
+
+The inventory contains the election identifier, both encryption keys, the encrypted assignment, the row count and the three ordered encrypted rows. The [codec](../SafeVote/Reconcile/HiddenCodec.lean) uses 32-byte identifiers and scalars, 512-byte group elements, two group elements per ciphertext and one four-byte row count. Integers are big-endian. Every proof has 24 branches with one challenge and three responses each. The public layout has no field for a grant, identity, tracker, private receipt time, winning row, individual disposition or selected branch.
+
+### What the verifier checks
+
+1. Check exact framing, the separately obtained election and key pins, the complete inventory digest, distinct signing keys and both signatures. The verifier checks the inventory before it reads any tally proof as evidence.
+2. Check the two-column shape, group membership and nonce reuse controls. Run the existing [Lean selection rule](../SafeVote/Reconcile/Selection.lean) for each possible assignment. Multiply the two winning rows column by column.
+3. For each possible assignment, [derive three equations](../SafeVote/Reconcile/HiddenStatement.lean). The first checks the encrypted index against that assignment. The others check that each published column divided by its candidate product encrypts zero. Fresh randomness on each column prevents a direct comparison against the three possible pairs of rows.
+4. Verify one [disjunction proof](../SafeVote/Reconcile/HiddenOr.lean). For each equation with public values `(a,b)`, key `K`, challenge `c` and response `v`, reconstruct `(g^v a^c, K^v b^c)`. All three equations in a branch share the challenge. The sum of the branch challenges modulo the group order must match the domain-separated hash of the context, every ordered statement and the reconstructed commitments. This ties the assignment and both tally columns to the same branch.
+
+The construction uses [Cramer, Damgård and Schoenmakers’ proof of partial knowledge](https://people.csail.mit.edu/rivest/voting/papers/CramerDamgardSchoenmakers-ProofsOfPartialKnowledge.pdf) and disjunctive Chaum–Pedersen equations of the kind used in [ElectionGuard](https://eprint.iacr.org/2024/955.pdf). The assignment relation, transcript and packet here are specific to this experiment.
+
+### What passed
+
+At `0f8e0483`, both the retained and fresh elections produced these results.
+
+| Case | Expected and observed | Deciding check |
+| --- | --- | --- |
+| Complete signed inventory and encrypted tally | `ok` | Both signatures and all proof equations |
+| Omit each of the three rows separately, correcting the length and keeping the tally and proof identical | `private.inventory` in all three runs | The signed digest includes even the superseded row |
+| Add one mark to the first encrypted sum, preserving the second sum, both signatures and the proof | `private.proof` | The altered column changes the statement |
+| Change either signature | `private.signature` | The corresponding role signature |
+| Change a proof response or use a noncanonical challenge | `private.proof` | Transcript or scalar range |
+| Truncate or append a byte | `private.encoding` | Exact frame size |
+
+The [schedule tests](../tests/HiddenSchedules.lean) check all 24 assignments and reject all 40 three-slot sequences with a repeated grant. Every row wins in 16 assignments and loses in eight. The [proof tests](../tests/HiddenOr.lean) check a separately calculated transcript digest, wrong witnesses, altered branch ordering and reused blinders. [Lean’s acceptance theorem](../SafeVote/Reconcile/HiddenVerify.lean) shows which checks a successful run completed. [The algebraic theorem](../SafeVote/Reconcile/HiddenRelation.lean) assumes witnesses to the three equations and derives the encrypted index and both rerandomized products.
+
+### Privacy and trust boundaries
+
+The public sizes reveal that exactly one person replaced a ballot. The proof aims to hide which person and which two rows belong together. This depends on the decisional Diffie–Hellman assumption, fresh independent randomness, secret key custody, authentic signatures, the digest binding its inputs and Fiat–Shamir soundness in the random-oracle model. The Lean theorems do not establish witness extraction, computational privacy or side-channel resistance. The test uses one machine to simulate both authorities. A real observer would need independently retained pins and separate custody.
+
+The example starts with prevalidated encrypted ballots. The registrar is responsible for associating actual admissions with grants and the witness for completeness at collection. The public verifier checks the encrypted aggregate against that signed commitment. The experiment stops before decryption. Enumerating assignments is practical only at this size. The production Format 2 record still exposes the links described [above](#the-privacy-conflict). [Receipt privacy](open-work.md#priv-01) remains open.

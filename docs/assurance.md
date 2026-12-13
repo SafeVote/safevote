@@ -2229,6 +2229,8 @@ The [office checker](reconciliation.md#verify-the-office-records) connects priva
 
 The office supplies trusted pins, identity records, grant times, complete off-channel inventories and valid reviews. Two identifiers for one person can still defeat a person-level guarantee. The checker sees registration openings. Private selection and the count of paper returns remain separate from this remote tally. See the [privacy design](private-replacement.md).
 
+The [two-voter public replay](private-replacement.md#public-verification-of-a-private-selection) checks a signed commitment to all three admissions and their encrypted assignment. [`Hidden.verify_ok`](../SafeVote/Reconcile/HiddenVerify.lean) shows that acceptance entails the pinned inventory, both role signatures and the disjunction check on the derived alternatives. [`Hidden.alternative_relation`](../SafeVote/Reconcile/HiddenRelation.lean) relates actual witnesses for one alternative to the schedule and both encrypted totals computed by the selection rule. Proof extraction, privacy against auxiliary information and the completeness of the books at collection remain assumptions. This research target runs separately from the Format 2 tally.
+
 ## What the hosted service tests establish
 
 The following checks run outside Lean. They add no formal claim about WebAuthn, identity proofing, cryptographic secrecy, database durability or managed infrastructure.
