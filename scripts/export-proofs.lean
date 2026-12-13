@@ -576,6 +576,24 @@ private def required : List Name := [
   `SafeVote.Sig.Ecdsa.Named.p521_sha512,
   `SafeVote.Sig.Ed25519.decode_onCurve,
   `SafeVote.Sig.Ed25519.decode_curve_fields,
+  `SafeVote.Sig.MlSpec.bits_eq,
+  `SafeVote.Sig.MlSpec.bitsToInteger_eq,
+  `SafeVote.Sig.MlSpec.pkDecode_eq,
+  `SafeVote.Sig.MlSpec.sigDecode_eq,
+  `SafeVote.Sig.MlSpec.coefficient_eq,
+  `SafeVote.Sig.MlSpec.draw_eq,
+  `SafeVote.Sig.MlSpec.sample_eq,
+  `SafeVote.Sig.MlSpec.expand_eq,
+  `SafeVote.Sig.MlSpec.candidate_spec,
+  `SafeVote.Sig.MlSpec.ball_eq,
+  `SafeVote.Sig.MlSpec.zeta_eq,
+  `SafeVote.Sig.MlSpec.zeta_order,
+  `SafeVote.Sig.MlSpec.decompose_eq,
+  `SafeVote.Sig.MlSpec.decompose_parts,
+  `SafeVote.Sig.MlSpec.useHint_eq,
+  `SafeVote.Sig.MlSpec.norm_eq,
+  `SafeVote.Sig.MlSpec.verify_iff,
+  `SafeVote.Sig.MlSpec.refuse_iff,
   `SafeVote.Sig.MlDispatch.parameter_table,
   `SafeVote.Sig.MlDispatch.decode_key_eq,
   `SafeVote.Sig.MlDispatch.decode_signature_eq,
@@ -708,7 +726,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 697 && required.eraseDups == required do
+  unless required.length ≥ 715 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with
