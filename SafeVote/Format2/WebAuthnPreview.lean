@@ -128,4 +128,17 @@ theorem assertion_canonical {b : Bytes} {a : Assertion}
     (ok : assertionCodec.decode ⟨4,4213⟩ b = .ok a) : b = assertionCodec.encode a :=
   assertionCodec.encode_of_decode ok
 
+/-- Every verified assertion fits the draft transport and has a nonempty
+    canonical encoding, including variable-length client data and DER. -/
+theorem verify_size {trustedRp credentialId tracker credential assertion}
+    (ok : verify trustedRp credentialId tracker credential assertion = .ok ()) :
+    assertion.size ≠ 0 ∧ assertion.size ≤ 4213 := by
+  constructor
+  · obtain ⟨_, _, _, _, _, decoded, _⟩ := verify_ok ok
+    rw [assertion_canonical decoded]
+    exact Nat.ne_of_gt (size_encode_pos _)
+  · unfold verify at ok
+    obtain ⟨_, bound, _⟩ := Checked.bind_ok.mp ok
+    simpa using Checked.require_ok.mp bound
+
 end SafeVote.Format2.WebAuthnPreview

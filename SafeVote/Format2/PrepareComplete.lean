@@ -183,11 +183,12 @@ theorem attach_preserves_checks (d : Reviewed s budget)
   obtain ⟨v, _, checks⟩ := Profile.Checked.bind_ok.mp rest
   exact Profile.Checked.bind_ok.mpr ⟨u, allowed, Profile.Checked.bind_ok.mpr ⟨(), by simp [require, fits], checks⟩⟩
 
-/-- A caller holding a prepared draft does not need a second hypothesis
-    on header length to attach a fixed-width composite signature. -/
-theorem prepared_attachment {d : Reviewed s budget} (cap : budget.maxColumns.toNat ≤ 2048)
+/-- Preparation already establishes the column bound. A nonempty hybrid
+    signature or platform assertion within the header budget can be attached
+    without changing the reviewed statement or the checked contest parts. -/
+theorem prepared_attachment_bounded {d : Reviewed s budget} (cap : budget.maxColumns.toNat ≤ 2048)
     (prepared : prepare s budget seed marks = .ok d)
-    {signature : Bytes} (width : signature.size = 3405) :
+    {signature : Bytes} (nonempty : signature.size ≠ 0) (size : signature.size ≤ 65536) :
     ∃ header, withSignature d signature = .ok header ∧
       header.signature.val = signature ∧
       BallotHeader.signingInput s.version s.election header = signingInput d ∧
@@ -202,6 +203,17 @@ theorem prepared_attachment {d : Reviewed s budget} (cap : budget.maxColumns.toN
   obtain ⟨d', same, _, _, count⟩ := prepare_from_seals cap ready arity made
   rw [prepared] at same
   cases same
-  exact attach_preserves_checks d count (by omega) (by omega)
+  exact attach_preserves_checks d count nonempty size
+
+/-- A caller holding a prepared draft does not need a second hypothesis
+    on header length to attach a fixed-width composite signature. -/
+theorem prepared_attachment {d : Reviewed s budget} (cap : budget.maxColumns.toNat ≤ 2048)
+    (prepared : prepare s budget seed marks = .ok d)
+    {signature : Bytes} (width : signature.size = 3405) :
+    ∃ header, withSignature d signature = .ok header ∧
+      header.signature.val = signature ∧
+      BallotHeader.signingInput s.version s.election header = signingInput d ∧
+      checkParts s budget header d.val.parts = .ok () := by
+  exact prepared_attachment_bounded cap prepared (by omega) (by omega)
 
 end SafeVote.Format2.DraftBallot
