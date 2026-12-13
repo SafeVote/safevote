@@ -106,6 +106,39 @@ The test generator holds its reference file in memory. This run says
 nothing about end-to-end peak memory, group membership, scalar ranges
 or the shuffle equations. The current signed row still embeds its proof.
 
+## First proof above the inline limit
+
+`make shuffle-955-test` generates 955 different encrypted one-column rows,
+mixes them, proves the shuffle independently and checks the binary files
+with compiled Lean. The [test prover](../../tests/large-shuffle-vector.ts)
+pins the proof digest. The [native test](../../tests/LargeShuffleVector.lean)
+pins the two-leaf Merkle root independently. The proof spans one full MiB
+and another 198 bytes. The [decoder](../../SafeVote/Format2/ShuffleFile.lean)
+reassembles a field when a chunk ends partway through it. It checks the
+file root, exact EOF, both vector lengths, all point memberships and
+all scalar ranges before passing the decoded body to the equations.
+
+On 12 December 2026 on Apple silicon with Node 24.24.0 and Lean 4.36.0,
+one deterministic test run took 105.91 seconds to generate the files
+(224,903,168 bytes peak RSS). This included 60.245 seconds for generator
+derivation and checks, 0.949 for mixing, 30.501 for proving and 6.671 for
+the independent reconstruction. Each process had a 600 second and 3 GiB
+ceiling. Both native builds used the same files. The table retains one
+wall time per case and build. These are diagnostics, with no statistical
+speed claim.
+
+| Native case | Expected and observed | Individual powers | Bucket product | Bucket build peak RSS |
+| --- | --- | ---: | ---: | ---: |
+| Original | accepted | 26.272 s | 25.223 s | 12,845,056 B |
+| Last response changed with a fresh matching root | `proof.shuffle` | 26.700 s | 25.153 s | 12,910,592 B |
+| Unrelated root | `row.body-digest` | 0.210 s | 0.211 s | 8,699,904 B |
+| Final byte missing | `invalid-wire` | 0.211 s | 0.207 s | 8,683,520 B |
+
+For the original proof the bucket build spent 2.009 seconds reading and
+validating the proof and 23.068 seconds checking the equations, including
+generator derivation. This run covers a standalone proof. The 50,000-row
+comparison and a complete signed election have separate acceptance cases.
+
 ## What will count as the full run
 
 1. Check one roll, one election code and one witnessed log through both

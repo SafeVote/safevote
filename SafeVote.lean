@@ -219,3 +219,4 @@ import SafeVote.Format2.ShuffleTransport
 import SafeVote.Format2.ShuffleMultiExp
 import SafeVote.Format2.ShuffleHash
 import SafeVote.Format2.ShuffleLarge
+import SafeVote.Format2.ShuffleFile

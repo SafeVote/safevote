@@ -177,7 +177,7 @@ test-archives:
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 signed-ballot-test: drivers += CurveCeremonyShare CurveDefinition OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
-signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleLarge
+signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleLarge ShuffleFile
 verify-canvass: drivers := Lifecycle
 shuffle-transport-test: drivers := ShuffleTransport
 shuffle-transport-test: driver_args := --county
@@ -189,6 +189,19 @@ signed-ballot-test verify-canvass shuffle-transport-test: test-archives
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
 		"$$work/$$test" $(driver_args); \
+	done
+
+# Rebuild the first one-column integer proof larger than the inline byte cap.
+# Keep this slower independent prover outside the everyday signed-ballot suite.
+.PHONY: shuffle-955-test
+shuffle-955-test: test-archives
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	node tests/large-shuffle-vector.ts "$$work"; \
+	"$(LAKE)" env lean -c "$$work/check.c" tests/LargeShuffleVector.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/check" "$$work/check.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	for trial in honest changed wrong-root truncated; do \
+		"$$work/check" "$$work" "$$trial"; \
 	done
 
 .PHONY: indexed-roll-test

@@ -1,6 +1,7 @@
 // Deterministic, public witnesses for one 3-by-2 integer-suite shuffle.
 // Running this file writes the independent CBOR transcript for Lean's verifier.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   commitmentsOf,
   pedersenOver,
@@ -17,7 +18,7 @@ import { sha256 } from "./reference/log.ts";
 import { bigEndian, fromBigEndian } from "./sig/harness.ts";
 
 function enc(value: Value): Uint8Array {
-  const encoded = encode({ depth: 16, size: 1 << 20 }, value);
+  const encoded = encode({ depth: 16, size: 8 << 20 }, value);
   assert(encoded.ok);
   return encoded.bytes;
 }
@@ -80,6 +81,7 @@ export async function shuffleVector(
   key: bigint,
   inputs: readonly Row<bigint>[],
   maskScope: readonly Value[],
+  completed?: (phase: "generators" | "mix" | "prove" | "oracle-check") => void,
 ): Promise<{
   outputs: Row<bigint>[];
   proofBytes: Uint8Array;
@@ -96,9 +98,11 @@ export async function shuffleVector(
   const bases = Array.from({ length: order.length + 1 }, (_, i) =>
     h2g(hash("mix-generator", ...context, BigInt(i))),
   );
+  completed?.("generators");
   const randomness = order.map((_, i) => cols.map((j) => coin("reencrypt", i, j)));
   const group = { ...integers, challengeBits: 256 };
   const outputs = shuffleWith(group, key, inputs, { permutation: order, randomness });
+  completed?.("mix");
   const statement = [
     ...context,
     input,
@@ -113,7 +117,21 @@ export async function shuffleVector(
     multiply(pow(G, item(r, j)), item(bases, 1 + order.indexOf(j))),
   );
   const permutationPoints = permutation.map(point);
-  const batch = order.map((_, j) => h2s("mix-batch", statement, permutationPoints, BigInt(j)));
+  // Canonical CBOR array of three: S, permutation commitments, row index.
+  const prefix = createHash("sha256")
+    .update("sv2/mix-batch\0")
+    .update(Uint8Array.of(0x83))
+    .update(enc(statement))
+    .update(enc(permutationPoints));
+  const batch = order.map(
+    (_, j) =>
+      fromBigEndian(
+        prefix
+          .copy()
+          .update(enc(BigInt(j)))
+          .digest(),
+      ) % Q,
+  );
   const permuted = order.map((j) => item(batch, j));
   const links = order.map((_, i) => coin("chain", i));
   const chain: bigint[] = [];
@@ -183,8 +201,6 @@ export async function shuffleVector(
   };
   // Independently rebuild each commitment from the public proof and responses
   // using the research verifier's equations, without its older hash transcript.
-  const mix = { group, key, context: code, commitment: await pedersenOver(group, code, bases) };
-  assert.deepEqual(commitmentsOf(mix, inputs, outputs, proof, batch), commitments);
   const proofBytes = enc([
     permutationPoints,
     chain.map(point),
@@ -196,6 +212,10 @@ export async function shuffleVector(
     proof.links.map(scalar),
     proof.permuted.map(scalar),
   ]);
+  completed?.("prove");
+  const mix = { group, key, context: code, commitment: await pedersenOver(group, code, bases) };
+  assert.deepEqual(commitmentsOf(mix, inputs, outputs, proof, batch), commitments);
+  completed?.("oracle-check");
   return { outputs, proofBytes, bases, batch, challenge };
 }
 

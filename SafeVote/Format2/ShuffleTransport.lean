@@ -44,10 +44,9 @@ theorem layout_size (n w : Nat) : layoutBytes n w = ShuffleCapacity.proofBytes n
   rw [a,b,c]
   omega
 
-/-- Check only field headers intersecting this chunk. A header split across
-    chunks is compared in both pieces; a chunk can start inside any payload. -/
-private def headersMatch (runs : List Run) (start : Nat) (bytes : Bytes) : Bool := Id.run do
-  let stop := start + bytes.size
+/-- Visit the fields intersecting this interval without expanding the layout. -/
+private def visitFields [Monad m] (runs : List Run) (start stop : Nat)
+    (visit : Nat → Run → m Unit) : m Unit := do
   let mut base := 0
   for r in runs do
     let stride := r.stride
@@ -56,13 +55,31 @@ private def headersMatch (runs : List Run) (start : Nat) (bytes : Bytes) : Bool 
       let first := (start - base) / stride
       let past := min r.count ((stop - base + stride - 1) / stride)
       for i in [first:past] do
-        let field := base + i * stride
-        let lo := max field start
-        let hi := min (field + r.header.size) stop
-        if lo < hi && bytes.extract (lo-start) (hi-start) != r.header.extract (lo-field) (hi-field) then
-          return false
+        visit (base + i * stride) r
     base := endPos
-  return true
+
+/-- Check only field headers intersecting this chunk. A header split across
+    chunks is compared in both pieces; a chunk can start inside any payload. -/
+private def headersMatch (runs : List Run) (start : Nat) (bytes : Bytes) : Bool :=
+  let stop := start + bytes.size
+  (visitFields (m := Option) runs start stop fun field r => do
+    let lo := max field start
+    let hi := min (field + r.header.size) stop
+    guard (hi ≤ lo || bytes.extract (lo-start) (hi-start) == r.header.extract (lo-field) (hi-field))
+  ).isSome
+
+/-- Visit nonempty payload slices in canonical proof order. The last flag
+    marks the end of that field; headers are checked separately by digestAt. -/
+def foldPayloads {α : Type} (n w index : Nat) (bytes : Bytes) (initial : α)
+    (push : α → Bytes → Bool → α) : α :=
+  let start := index * chunkBytes
+  let stop := start + bytes.size
+  (visitFields (m := StateM α) (layout n w) start stop fun field r => do
+    let lo := max (field + r.header.size) start
+    let hi := min (field + r.stride) stop
+    if lo < hi then
+      modify fun state => push state (bytes.extract (lo-start) (hi-start)) (hi == field + r.stride)
+  ).run initial |>.2
 
 private def checkChunk (runs : List Run) (total index : Nat) (chunk : Chunk) : Check Bytes := do
   let offset := index * chunkBytes
