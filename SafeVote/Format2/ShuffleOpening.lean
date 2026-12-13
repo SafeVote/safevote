@@ -1,3 +1,4 @@
+import SafeVote.Format2.ShuffleCell
 import SafeVote.Format2.ReviewedGuardians
 
 /-! # Opening complete rows after a verifiable shuffle
@@ -9,13 +10,6 @@ it uses the registered guardian keys, threshold equations and an opening below
 the group order to recover each originally encrypted number. -/
 namespace SafeVote.Format2.ShuffleOpening
 open Profile
-
-abbrev Cell := Bytes × Bytes
-abbrev Rows := List (List Cell)
-
-def decode (cell : Cell) : Cipher := ⟨num cell.1, num cell.2⟩
-
-def encode (ct : Cipher) : Cell := (point ct.a, point ct.b)
 
 theorem decode_encode {ct : Cipher} (h : int4096.InGroup ct) :
     decode (encode ct) = ct := by

@@ -187,6 +187,7 @@ SafeVote.Format2.ScheduleDraft
 SafeVote.Format2.ScheduleReview
 SafeVote.Format2.ScheduleSource
 SafeVote.Format2.SetupCommand
+SafeVote.Format2.ShuffleCell
 SafeVote.Format2.ShuffleChain
 SafeVote.Format2.ShuffleCommitments
 SafeVote.Format2.ShuffleMultiExp
@@ -216,11 +217,17 @@ SafeVote.Format2.TallyEncode
 SafeVote.Format2.TallyLog
 SafeVote.Format2.TallyReport
 SafeVote.Format2.TallyWire
+SafeVote.Format2.TestBallotsRow
 SafeVote.Format2.TestCheckpoint
 SafeVote.Format2.TestDefinition
 SafeVote.Format2.TestEnrollment
 SafeVote.Format2.TestGuardian
+SafeVote.Format2.TestMixStage
+SafeVote.Format2.TestOpenFactors
+SafeVote.Format2.TestOpenUnit
+SafeVote.Format2.TestOpenUnitWire
 SafeVote.Format2.TestSetup
+SafeVote.Format2.TestShuffle
 SafeVote.Format2.TimelineAppend
 SafeVote.Format2.VerifiedWindow
 SafeVote.Format2.WebAuthnEnrollment

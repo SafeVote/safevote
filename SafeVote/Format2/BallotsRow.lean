@@ -61,7 +61,7 @@ structure Attachment where
   entry : Bytes
   body : Bytes
 
-private def context := "sv2/mldsa65-p384/ballots-row".toUTF8
+def context := "sv2/mldsa65-p384/ballots-row".toUTF8
 
 private def ensure (p : Prop) [Decidable p] (why : String) : Check (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error why

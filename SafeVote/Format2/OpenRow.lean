@@ -42,7 +42,7 @@ structure Attachment where
   body : Bytes
   chunks : Array Bytes
 
-private def context := "sv2/mldsa65-p384/open-row".toUTF8
+def context := "sv2/mldsa65-p384/open-row".toUTF8
 
 private def publicOK (b : Body) : List Value → Bool
   | [.bytes u,.uint i] => u == b.unit.val && i == b.guardian

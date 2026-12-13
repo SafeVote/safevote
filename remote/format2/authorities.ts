@@ -47,24 +47,27 @@ function registrar(allowScheduleExtension: boolean): Pair {
   });
 }
 
-function guardian(): Pair {
+function guardian(allowOpenTally: boolean): Pair {
   return Object.freeze({
-    row: scoped("row", "ceremony-commit", "ceremony-share"),
+    row: allowOpenTally
+      ? scoped("row", "ceremony-commit", "ceremony-share", "mix-row", "open-row")
+      : scoped("row", "ceremony-commit", "ceremony-share"),
     record: scoped("record", "ceremony-final"),
   });
 }
 
 export function createTestAuthorities(
-  options: { allowScheduleExtension?: true } = {},
+  options: { allowScheduleExtension?: true; allowOpenTally?: true } = {},
 ): TestAuthorities {
+  const allowOpenTally =
+    Object.hasOwn(options, "allowOpenTally") && options.allowOpenTally === true;
   return Object.freeze({
     issuer: registrar(options.allowScheduleExtension === true),
     reviewer: registrar(options.allowScheduleExtension === true),
-    east: guardian(),
-    west: guardian(),
+    east: guardian(allowOpenTally),
+    west: guardian(allowOpenTally),
     authority: Object.freeze({
-      // This slot is required by the synthetic definition but never signs.
-      row: scoped("row"),
+      row: allowOpenTally ? scoped("row", "ballots-row") : scoped("row"),
       record: scoped("record", "close-row", "count-row"),
     }),
     intake: createCheckpointSigner(),

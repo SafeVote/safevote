@@ -11,7 +11,7 @@ guardian secrets and must never be used for a real election. -/
 namespace SafeVote.Format2.TestGuardian
 open Profile
 
-private def exponent (i : UInt64) := 7 + 3 * i.toNat
+def exponent (i : UInt64) := 7 + 3 * i.toNat
 
 private def key (i : UInt64) := point (power g (exponent i))
 

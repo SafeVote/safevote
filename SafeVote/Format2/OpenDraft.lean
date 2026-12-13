@@ -1,5 +1,4 @@
 import SafeVote.Format2.OpenAdmission
-import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.CompleteDraft
 
 /-! Local drafting for a manual open-count test election. The authority to
@@ -10,19 +9,9 @@ open Profile
 
 variable {pin code handle : Digest} {x : AdmissionWire.Input} {credential : Bytes}
 
-private def supported (v : OpenAdmission.Checked pin code x) : Check Unit := do
-  let e := v.definition.election
-  let [c] := e.contests | throw "class.unsupported"
-  require ((← ClockCommand.manualValue v.definition.value) && e.policy.acceptance == .auto &&
-    e.policy.allowed.map Subtype.val == ["voter-hybrid"] &&
-    c.mixGroup?.isSome && c.kind == "measure" && c.variation == "plurality" &&
-    c.shape.columns == 2 && c.shape.votesAllowed == 1 && c.shape.bound == 1 && c.shape.textCiphertexts == 0 &&
-    c.canonical.map Subtype.val == ["yes","no"] && c.labels.all (·.kind == "choice"))
-    "class.unsupported"
-
 structure Authorized (v : OpenAdmission.Checked pin code x) (handle : Digest)
     (credential : Bytes) where
-  profile : supported v = .ok ()
+  profile : OpenAdmission.binaryTest v.definition = .ok ()
   old : AuthenticatedDraft.AccountAt v.verified.scan.final
   found : v.verified.scan.final[handle.val]? = some old
   named : old.registration.leaf.handle = handle
@@ -36,7 +25,7 @@ structure Authorized (v : OpenAdmission.Checked pin code x) (handle : Digest)
 
 def authorize (v : OpenAdmission.Checked pin code x) (handle : Digest) (credential : Bytes) :
     Check (Authorized v handle credential) := do
-  match profile : supported v with
+  match profile : OpenAdmission.binaryTest v.definition with
   | .error e => throw e
   | .ok () =>
     match found : v.verified.scan.final[handle.val]? with

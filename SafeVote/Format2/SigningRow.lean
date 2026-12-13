@@ -6,6 +6,8 @@ import SafeVote.Format2.RollAmendment
 import SafeVote.Format2.Decision
 import SafeVote.Format2.DefinitionAmendment
 import SafeVote.Format2.CountPath
+import SafeVote.Format2.MixRow
+import SafeVote.Format2.BallotsRow
 import SafeVote.Format2.DefinitionWire
 
 /-! # Synthetic signing requests for version-one log rows
@@ -37,6 +39,9 @@ private def row (role : String) : Option Row :=
   | "ballot-header" => some ⟨"row",SignedBallot.context,shape BallotHeader.codec sig⟩
   | "roll-amend" => some ⟨"row",RollAmendment.context,shape RollAmendment.codec pair⟩
   | "decision" => some ⟨"row",Decision.context,shape Decision.codec member⟩
+  | "mix-row" => some ⟨"row",MixRow.context,shape MixRow.codec sig⟩
+  | "open-row" => some ⟨"row",OpenRow.context,shape OpenRow.codec sig⟩
+  | "ballots-row" => some ⟨"row",BallotsRow.context,shape BallotsRow.codec member⟩
   | "ceremony-final" => some ⟨"record",CeremonyFinal.context,shape CeremonyFinal.codec sig⟩
   | "lock" => some ⟨"record",ElectionLock.context,shape ElectionLock.codec pair⟩
   | "definition-amend" => some ⟨"record",DefinitionAmendment.context,shape DefinitionAmendment.codec pair⟩

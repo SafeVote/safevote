@@ -304,6 +304,25 @@ export async function prepareOpenCountStep(
   return { checkpoint: operatorBytes(reply["checkpoint"], 318) };
 }
 
+type OpenUnitStep =
+  | { role: "mix-row" | "open-row" | "ballots-row"; signer: 0 | 1 | 2; statement: Buffer }
+  | { unit: Buffer };
+
+/** The test unit producer returns one scoped signature request or a complete SVU1 unit. */
+export async function prepareOpenUnitStep(pins: Pins, input: Buffer): Promise<OpenUnitStep> {
+  const reply = await run(pins, "rehearse-open-unit", input);
+  const keys = Object.keys(reply).length;
+  if (keys === 1 && "unit" in reply) return { unit: operatorBytes(reply["unit"], limit) };
+  const { role, signer } = reply;
+  if (
+    keys !== 3 ||
+    (role !== "mix-row" && role !== "open-row" && role !== "ballots-row") ||
+    (signer !== 0 && signer !== 1 && signer !== 2)
+  )
+    throw Error("verifier-failure");
+  return { role, signer, statement: operatorBytes(reply["statement"], limit) };
+}
+
 /** Private to the test-mode operator adapters. Keep this command set closed:
  * none of the routes accepts a mode or executable from a caller. */
 export async function operatorField(

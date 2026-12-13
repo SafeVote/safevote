@@ -64,11 +64,11 @@ private def signedSums {caps pin code} (e : TallyWire.Closed caps pin code)
 
 /-- A mixer receives all the authenticated sums for this open election.
     No partial set can be handed off as the cross-check for the opened ballots. -/
-private def openSumPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog.Row) :
-    Check (String × Bytes) := do
+def checkedOpenSums (pin code : Digest) (closed : Bytes) (rs : List TallyLog.Row) :
+    Check (TallyWire.Closed Definition.openPreviewCaps pin code × (String × Bytes)) := do
   let e ← SumProducer.readOpen pin code closed
   require (rs.length == (Tally.declared e.definition).length) "tally.rows"
-  signedSums e rs
+  return (e, ← signedSums e rs)
 
 /-- Authenticate an ordered prefix against the exact close. Return only the
     framed unsigned statements so the caller can match its original request.
@@ -223,7 +223,7 @@ private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) 
   if let .enrolledCanvass := op then return ← enrolled pin code (.canvass <$> pair)
   let input ← field TallyWire.maxBytes
   match op with
-  | .openSumPrefix => liftM (openSumPrefix pin code input (← rows))
+  | .openSumPrefix => liftM (Prod.snd <$> checkedOpenSums pin code input (← rows))
   | .countPrefix => liftM (countPrefix pin code input (← rows))
   | .proposeCount => liftM (count pin code input none (← rows))
   | .confirmCount =>

@@ -1,4 +1,5 @@
 import SafeVote.Format2.AdmissionWire
+import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.MixInput
 
@@ -8,6 +9,17 @@ import SafeVote.Format2.MixInput
 namespace SafeVote.Format2.OpenAdmission
 open Profile
 open Lean (Json toJson)
+
+/-- Rehearsal shared by preparation on the device and the two signed shuffle stages. -/
+def binaryTest {pin raw} (d : Definition.Checked Definition.openPreviewCaps .test pin raw) : Check Unit := do
+  let e := d.election
+  let [c] := e.contests | throw "class.unsupported"
+  require ((← ClockCommand.manualValue d.value) && e.policy.acceptance == .auto &&
+    e.policy.allowed.map Subtype.val == ["voter-hybrid"] &&
+    c.mixGroup?.isSome && c.kind == "measure" && c.variation == "plurality" &&
+    c.shape.columns == 2 && c.shape.votesAllowed == 1 && c.shape.bound == 1 && c.shape.textCiphertexts == 0 &&
+    c.canonical.map Subtype.val == ["yes","no"] && c.labels.all (·.kind == "choice"))
+    "class.unsupported"
 
 def snapshot (x : AdmissionWire.Input) : Audit.Input :=
   ⟨x.rows,x.rules.ceremony,x.rules.note,x.rules.lock,x.rules.head,x.roll,x.ballots⟩

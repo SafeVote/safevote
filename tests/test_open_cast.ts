@@ -1,5 +1,5 @@
 // Use one fresh, reviewed open election throughout: voter draft, witnessed
-// recording, automatic close and the independent guardian sum over the close.
+// recording, automatic close, signed open count and final private receipt lookup.
 import assert from "node:assert/strict";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { freshTestProposal, prepareTestRoll } from "../remote/format2/enrollment.ts";
@@ -12,12 +12,13 @@ import {
 import { provisionTestElection } from "../remote/format2/setup.ts";
 import { rehearseOpenSum } from "../remote/format2/sum.ts";
 import { item } from "./helpers.ts";
+import { checkOpenCastCount } from "./open-cast-count.ts";
 import { openRowFields } from "./open-close-history.ts";
 import { openVoter } from "./open-voter.ts";
 import { readCheckpoint, readNote } from "./reference/log.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
-const authorities = createTestAuthorities();
+const authorities = createTestAuthorities({ allowOpenTally: true });
 const pending = await prepareTestRoll({ ...freshTestProposal(), tally: "open" }, authorities);
 const roll = await pending.enroll(pending.scope, (scope) => {
   assert.deepEqual(scope, pending.scope);
@@ -75,6 +76,14 @@ try {
     [accepted.position, accepted.revision, accepted.tracker, accepted.root],
     [7, 1, yes.tracker, recordedRoot],
   );
+  const receiptFile = Buffer.from(
+    JSON.stringify({
+      pin: pins.definition,
+      code: pins.election,
+      tracker: accepted.tracker,
+      revision: accepted.revision,
+    }),
+  );
   const signedHistory = Buffer.from(accepted.history);
   const head = await verifyOpenHead(pins, signedHistory);
   assert.deepEqual(head, { size: 8, root: recordedRoot });
@@ -97,9 +106,10 @@ try {
   const group: unknown = groups[0];
   assert(Array.isArray(group));
   assert.deepEqual(group.slice(1, 3), [1n, [1n, 0n]]);
+  await checkOpenCastCount(pins, closed, tally, authorities, operators, receiptFile);
 } finally {
   await roll.close();
 }
 console.log(
-  "A fresh open election recorded the enrolled voter’s Yes at checkpoint 8 and counted one Yes. The wrong signer, altered part, mismatched witness note and stale ballot were refused.",
+  "A fresh open election recorded Yes at checkpoint 8, counted one Yes in its signed SVU1 and verified the saved receipt at checkpoint 17.",
 );

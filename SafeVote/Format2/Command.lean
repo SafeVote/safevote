@@ -44,6 +44,7 @@ import SafeVote.Format2.Retention
 import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.OpenRecording
+import SafeVote.Format2.TestOpenUnit
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.WebAuthnGrant
@@ -112,7 +113,7 @@ private def openCountStep (mode : UInt32) (definition election input : ByteArray
   return (Lean.Json.mkObj [(field, Lean.toJson b64)]).compress
 
 private inductive Evidence where
-  | openCount
+  | openCount | openUnit
   | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | openAdmissions | openProposal | openAppend
@@ -147,6 +148,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     return (mode, ← digest d, ← digest e) : Option (UInt32 × ByteArray × ByteArray))
     | IO.println "refuse invalid-arguments"; return 1
   let limit := match kind with
+    | .openUnit => TestOpenUnit.maxBytes
     | .openTally | .openCount => OpenTallyWire.maxBytes
     | .platformGrant => WebAuthnGrant.maxBytes
     | .platformChallenge => PlatformChallenge.maxBytes
@@ -242,6 +244,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .retention => Retention.check mode definitionPin electionCode evidence
     | .operation => Disposition.operation mode definitionPin electionCode evidence
     | .disposition => Disposition.check mode definitionPin electionCode evidence
+    | .openUnit => TestOpenUnit.check mode definitionPin electionCode evidence
     | .openCount => openCountStep mode definitionPin electionCode evidence
     | .openTally => OpenTallyReport.check mode definitionPin electionCode evidence
     | .tally => TallyReport.check mode definitionPin electionCode evidence
@@ -491,6 +494,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "verify-retention" :: rest := args then return ← verify input rest .retention
   if let "verify-operation" :: rest := args then return ← verify input rest .operation
   if let "verify-disposition" :: rest := args then return ← verify input rest .disposition
+  if let "rehearse-open-unit" :: rest := args then return ← verify input rest .openUnit
   if let "prepare-open-count" :: rest := args then return ← verify input rest .openCount
   if let "verify-open-tally" :: rest := args then return ← verify input rest .openTally
   if let "verify-tally" :: rest := args then return ← verify input rest .tally

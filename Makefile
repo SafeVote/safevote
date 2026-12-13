@@ -1038,6 +1038,7 @@ format2-operator-test: poll-cli
 	node tests/recording-window.ts
 	node tests/test_setup.ts
 	node tests/test_open_setup.ts
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/TestShuffle.lean
 	node tests/test_open_cast.ts
 
 .PHONY: format2-recording-test format2-recording-run
