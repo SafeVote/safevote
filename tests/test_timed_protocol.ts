@@ -11,6 +11,7 @@ import { createInterface } from "node:readline";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
+import { checkSeededRetry } from "./test_seeded_log.ts";
 import { checkProgression, checkpointOf, subjectOf } from "./timed-prefixes.ts";
 
 const archive = "tests/fixtures/wire-intake-protocol";
@@ -220,6 +221,7 @@ async function capture(fixed: boolean, path?: string) {
     if (fixed) {
       assert.deepEqual(result.pins, fixedPins);
       assert.deepEqual(result.files, fixedFiles);
+      await checkSeededRetry(pins, bytes("locked"), bytes("accepted"), bytes("admitted"));
     }
     if (path !== undefined) {
       mkdirSync(path);

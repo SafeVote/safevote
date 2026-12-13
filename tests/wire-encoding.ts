@@ -2,8 +2,9 @@
 // amendment at position 8 as in WireVectors/Encoding. The prefix scan decodes
 // these bytes before it compares the witnessed root to the submitted entries.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { frame } from "../remote/format2/recording.ts";
-import { definitionLines } from "./definition-fixture.ts";
+import { definitionLines, parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { tallyFixture } from "./tally-fixture.ts";
@@ -21,9 +22,11 @@ function fields(bytes: Buffer): readonly Value[] {
   return decoded.value;
 }
 
-export function encodingCases(): WireCase[] {
-  const tally = tallyFixture();
-  const original = item(definitionLines("tests/fixtures/tally.txt"), 17);
+export function encodingCases(
+  tallySource: string = readFileSync("tests/fixtures/tally.txt", "utf8"),
+): WireCase[] {
+  const tally = tallyFixture(tallySource);
+  const original = item(parseDefinitionLines(tallySource), 17);
   const values = fields(original);
   assert.equal(values[0], "roll-amend");
   assert.equal(values[1], 1n);

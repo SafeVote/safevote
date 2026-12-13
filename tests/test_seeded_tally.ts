@@ -5,6 +5,7 @@ import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { fieldsOf, itemsOf, parse, textOf } from "./helpers.ts";
+import { checkSeededEarly } from "./test_seeded_early.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
 const source = execFileSync(
@@ -72,3 +73,5 @@ for (const c of cases) {
 console.log(
   "Fixed-seed ordinary tally reproduced both counts and all eleven signed refusal cases.",
 );
+
+checkSeededEarly(source.toString("utf8"));
