@@ -236,9 +236,15 @@ county-packet-test: county-history-drivers
 	"$(LAKE)" env lean -DwarningAsError=true -c "$$work/check.c" tests/CountyPacket.lean; \
 	"$(LAKE)" env leanc -O3 -o "$$work/check" "$$work/check.c" \
 		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
-	for n in 2 65; do \
-		d="$$work/$$n"; node tests/generate-views.ts --county-packet "$$n" "$$d"; \
-		"$$work/check" "$$d" "$$n"; \
+	for caseName in 2 65 aligned; do \
+		d="$$work/$$caseName"; \
+		if [ "$$caseName" = aligned ]; then \
+			node tests/generate-views.ts --county-aligned 65 "$$d"; \
+			"$$work/check" "$$d" 65 --aligned; \
+		else \
+			node tests/generate-views.ts --county-packet "$$caseName" "$$d"; \
+			"$$work/check" "$$d" "$$caseName"; \
+		fi; \
 		.lake/build/bin/safevote-mix-test --county "$$(cat "$$d/pin.hex")" "$$(cat "$$d/code.hex")" \
 			< "$$d/record.svu2" > "$$work/verified"; \
 		cmp "$$d/events.json" "$$work/verified"; \

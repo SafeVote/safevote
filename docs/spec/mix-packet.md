@@ -41,9 +41,9 @@ cmp "$dir/events.json" "$dir/verified-events.json"
 
 ## A complete 65-voter count
 
-`make county-packet-test` builds a fresh election twice, once for two
-voters and once for 65. Each voter has a separate credential and casts
-once. There is one contest with three named candidates and one write-in
+`make county-packet-test` builds three fresh elections. They cover two
+voters, 65 voters split into two groups, and 65 voters split into five
+groups. Each voter has a separate credential and casts once. There is one contest with three named candidates and one write-in
 slot. The final voter writes in A. The other voters select Kim.
 
 The [county producer](../../tests/county-packet.ts) carries the same
@@ -55,10 +55,18 @@ same checks to both workloads. The Lean theorem
 `MixPacket.Checked.countySource` ties the shuffle input to the counted
 ballots in the signed history.
 
-| Voters | Totals from each path | Write-in | Entries through close | Through count | Including export |
-| ---: | --- | --- | ---: | ---: | ---: |
-| 2 | 1, 0, 0, 1 | A received 1 | 11 | 19 | 20 |
-| 65 | 64, 0, 0, 1 | A received 1 | 74 | 82 | 83 |
+| Rows per group | Totals from each path | Write-in | Entries through close | Through count | Including export |
+| --- | --- | --- | ---: | ---: | ---: |
+| 1, 1 | 1, 0, 0, 1 | A received 1 | 11 | 19 | 20 |
+| 1, 64 | 64, 0, 0, 1 | A received 1 | 74 | 82 | 83 |
+| 16, 16, 16, 16, 1 | 64, 0, 0, 1 | A received 1 | 74 | 85 | 86 |
+
+The five-group case tests a final chunk with a single ballot. Both
+mixers, both guardians and the five signed ballot reports use the same
+boundaries. The three extra reports move the export checkpoint from
+83 to 86. Each shuffle still has a single proof over all 65 rows.
+Swapping two output chunks must fail with `row.body-digest`. Presenting
+the first signed report in the second position must fail with `tally.input`.
 
 The [native test](../../tests/CountyPacket.lean) checks all registered,
 cast, counted and reported ballots. It requires an exact match to the
@@ -76,6 +84,8 @@ node tests/generate-views.ts --county-packet 65 "$dir"
   < "$dir/record.svu2" > "$dir/verified-events.json"
 cmp "$dir/events.json" "$dir/verified-events.json"
 ```
+
+Use `--county-aligned 65` in place of `--county-packet 65` for five groups.
 
 The county reader keeps all SVU2 envelope limits described above, including
 the 16 MiB nested history and 64 MiB attachment budgets. The standalone

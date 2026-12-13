@@ -1,4 +1,5 @@
 import SafeVote.Format2.MixPacket
+import SafeVote.Format2.CountyRanges
 
 open SafeVote SafeVote.Profile SafeVote.Format2
 
@@ -29,9 +30,18 @@ private def alterProof (file : Bytes) (p : MixPacket.Packet) : IO Bytes := do
   return file.set! last (file[last]! ^^^ 1)
 
 def main (args : List String) : IO Unit := do
-  let [directory, count] := args | throw (IO.userError "expected a county packet directory and voter count")
+  let (directory, count, aligned) ← match args with
+    | [dir, count] => pure (dir, count, false)
+    | [dir, "65", "--aligned"] => pure (dir, "65", true)
+    | _ => throw (IO.userError "expected DIR 2, DIR 65 or DIR 65 --aligned")
   let some n := count.toNat? | throw (IO.userError "invalid voter count")
   unless n == 2 || n == 65 do throw (IO.userError "expected 2 or 65 voters")
+  let ranges ← if aligned then do
+      let plan ← IO.ofExcept (CountyRanges.plan n 16)
+      unless plan.map (fun r => (r.start, r.length)) == [(0,16),(16,16),(32,16),(48,16),(64,1)] do
+        throw (IO.userError "unexpected county ranges")
+      pure (plan.map CountyRanges.Range.length)
+    else pure [1, n-1]
   let dir := System.FilePath.mk directory
   let pin ← readPin (dir / "pin.hex")
   let code ← readPin (dir / "code.hex")
@@ -44,8 +54,11 @@ def main (args : List String) : IO Unit := do
   let opened := tally.unit.opened
   unless closed.admitted.roster.head.size.toNat == n && closed.record.ballots.length == n &&
       closed.counted.length == n && tally.unit.unit.trackers.length == n &&
-      opened.tables.length == 2 && opened.bodies.size == 2 &&
-      (opened.bodies.toList.map (fun b => b.ballots.val.length)).sum == n do
+      opened.tables.length == 2 && ranges.sum == n &&
+      tally.unit.final.chunks.toList.map Array.size == ranges &&
+      opened.tables.all (fun t => t.chunks.toList.map Array.size == ranges) &&
+      opened.bodies.toList.map (fun b => b.ballots.val.length) == ranges &&
+      opened.bodies.toList.map (fun b => b.chunk.toNat) == List.range ranges.length do
     throw (IO.userError "turnout, selected ballots, guardian openings or reported ballots differ")
   let [sum] := tally.sums.results | throw (IO.userError "expected one sum count")
   let [(group, totals)] := sum.groups | throw (IO.userError "expected one sum group")
@@ -56,10 +69,13 @@ def main (args : List String) : IO Unit := do
       totals == expected && body.totals.val.map UInt64.toNat == expected &&
       body.writeIns.val.map (fun (name,votes) => (name.val,votes)) == [("A",1)] do
     throw (IO.userError "signed sum, open totals or write-in votes differ")
+  let input := checked.packet.tally
+  let placement := n + 15 + ranges.length
   unless closed.admitted.view.witnessed.log.checkpoint.size == n+9 &&
-      checked.packet.tally.stages.length == 2 && tally.anchored.log.checkpoint.size == n+17 &&
-      checked.exported.located.evidence.index.toNat == n+17 &&
-      checked.exported.located.verified.checkpoint.size == n+18 &&
+      input.stages.length == 2 && input.stages.all (fun s => s.outputs.size == ranges.length) &&
+      tally.anchored.log.checkpoint.size == placement &&
+      checked.exported.located.evidence.index.toNat == placement &&
+      checked.exported.located.verified.checkpoint.size == placement+1 &&
       checked.packet.events == events do
     throw (IO.userError "events file or its witnessed placement differs")
   refuse "invalid-wire" (run (file.extract 0 (file.size - 1)))
@@ -67,4 +83,12 @@ def main (args : List String) : IO Unit := do
   refuse "lock.code" (MixPacket.readCounty pin pin file)
   refuse "row.body-digest" (run (← alterProof file checked.packet))
   if n == 65 then refuse "limits.exceeded" (MixPacket.read pin code file)
+  if aligned then
+    let first :: later := input.stages | throw (IO.userError "missing first mix stage")
+    let a :: b :: rest := first.outputs.toList | throw (IO.userError "missing output ranges")
+    let swapped := { first with outputs := (b :: a :: rest).toArray }
+    refuse "row.body-digest" (MixReports.verify checked.view.closed {input with stages := swapped :: later})
+    let some firstReport := input.ballots[0]? | throw (IO.userError "missing first ballot report")
+    refuse "tally.input" (BallotsRow.verifyChunk checked.view.closed.definition.election.authorities
+      code tally.unit.final 1 firstReport)
   IO.println s!"Verified {n} county ballots, both counts, the write-in and the witnessed events export."

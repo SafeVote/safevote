@@ -25,6 +25,7 @@ interface CountyStageInput {
   unit: Bytes;
   rows: Row<bigint>[];
   trackers: Bytes[];
+  chunkRows?: number;
   signers: ReturnType<typeof fixtureKey>[];
   polynomial: (i: bigint) => bigint;
   signBallots: (fields: Value[], projection: Value[]) => Signed;
@@ -32,7 +33,7 @@ interface CountyStageInput {
 interface CountyStages {
   mixes: [Attachment & { proof: Bytes }, Attachment & { proof: Bytes }];
   openings: [Attachment, Attachment];
-  reports: [Signed, Signed];
+  reports: Signed[];
 }
 
 const kim = [1n, 0n, 0n, 0n];
@@ -56,7 +57,18 @@ function opened(row: Row<bigint>, secret: bigint) {
 
 export async function countyStages(x: CountyStageInput): Promise<CountyStages> {
   const n = x.rows.length;
-  assert(n === 2 || n === 65);
+  const { chunkRows } = x;
+  if (chunkRows === undefined) assert(n === 2 || n === 65);
+  else {
+    assert(Number.isSafeInteger(chunkRows) && chunkRows > 0);
+    assert(n >= 2 && n <= 48_898);
+    // Five fixed-width ciphertext pairs occupy 5,156 bytes per encoded row.
+    // The outer array needs at most three bytes for this county's row count.
+    assert(3 + 5156 * Math.min(n, chunkRows) <= 16 * 1024 * 1024);
+  }
+  const ranges = chunkRows === undefined ? 2 : Math.ceil(n / chunkRows);
+  assert(ranges <= 64, "too many county ballot report chunks");
+  const layout = chunkRows === undefined ? {} : { chunkRows };
   assert.equal(x.trackers.length, n);
   const secret = x.polynomial(0n);
   x.rows.forEach((row, i) => assert.equal(opened(row, secret).written, i === n - 1));
@@ -64,38 +76,55 @@ export async function countyStages(x: CountyStageInput): Promise<CountyStages> {
     unit: x.unit,
     trackers: x.trackers,
     rows: x.rows,
+    ...layout,
   });
   assert.equal(chain.finalRows.length, n);
-  const encoded = encodeRows(chain.finalRows);
-  let names = 0;
-  const claims = chain.finalRows.map((row, i): Value[] => {
-    const { marks, written } = opened(row, secret);
-    if (written) names++;
-    const id = sha(
-      Buffer.concat([Buffer.from("sv2/audit-id\0"), cbor([x.code, x.unit, item(encoded, i)])]),
-    );
-    return [id, [marks], written ? [[0n, 0n, ["A"]]] : []];
-  });
-  assert.equal(names, 1, "expected one A and all remaining votes for Kim");
+  for (const file of chain.files) assert.equal(file.chunks.length, ranges);
 
   const fields = openRowVectors(x.code, x.signers, x.polynomial, {
     canvassRoot: x.canvassRoot,
     finalStageId: chain.finalId,
     unit: x.unit,
     finalRows: chain.finalRows,
+    ...layout,
   });
-  // Each guardian attaches one chunk for the first row and one for the rest.
-  assert.equal(fields.length, 8);
+  const stride = 2 + ranges;
+  assert.equal(fields.length, 2 * stride);
   const opening = (start: number): Attachment => ({
     entry: item(fields, start),
     body: item(fields, start + 1),
-    chunks: fields.slice(start + 2, start + 4),
+    chunks: fields.slice(start + 2, start + stride),
   });
-  const report = (index: bigint, rows: Value[]) =>
-    x.signBallots([x.unit, index, rows], [x.unit, index]);
+  const reports: Signed[] = [];
+  let names = 0;
+  let start = 0;
+  for (let i = 0; i < ranges; i++) {
+    const remaining = n - start;
+    const size =
+      chunkRows === undefined ? (i === 0 ? 1 : remaining) : Math.min(chunkRows, remaining);
+    const claims: Value[] = [];
+    for (const row of chain.finalRows.slice(start, start + size)) {
+      const { marks, written } = opened(row, secret);
+      if (written) names++;
+      const id = sha(
+        Buffer.concat([
+          Buffer.from("sv2/audit-id\0"),
+          cbor([x.code, x.unit, item(encodeRows([row]), 0)]),
+        ]),
+      );
+      claims.push([id, [marks], written ? [[0n, 0n, ["A"]]] : []]);
+    }
+    const index = BigInt(i);
+    const signed = x.signBallots([x.unit, index, claims], [x.unit, index]);
+    assert(signed.entry.length <= 65535 && signed.body.length <= 16 * 1024 * 1024);
+    reports.push(signed);
+    start += size;
+  }
+  assert.equal(start, n);
+  assert.equal(names, 1, "expected one A and all remaining votes for Kim");
   return {
     mixes: chain.files,
-    openings: [opening(0), opening(4)],
-    reports: [report(0n, claims.slice(0, 1)), report(1n, claims.slice(1))],
+    openings: [opening(0), opening(stride)],
+    reports,
   };
 }

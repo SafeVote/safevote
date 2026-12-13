@@ -287,6 +287,13 @@ the test signers available for the remaining rows in that same election.
 
 ### File layout for the full count
 
+The [Lean range planner](../../SafeVote/Format2/CountyRanges.lean)
+splits an authenticated row count into consecutive ranges. Lean proves
+that every row appears once, in order, and that every range has between
+one row and the chosen maximum. The [five-group test](mix-packet.md#a-complete-65-voter-count)
+compares the planned lengths with the signed election's final ciphertexts,
+both guardians' factors and the reported ballots.
+
 Use 24 row ranges for each stage, each guardian and the ballot reports.
 The first 23 ranges have 2,048 rows each. The last has 1,794. A full
 output chunk needs 10,559,491 bytes and a full guardian chunk needs

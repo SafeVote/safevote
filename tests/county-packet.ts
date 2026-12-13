@@ -4,6 +4,7 @@ import type { Hash } from "node:crypto";
 import type { Row } from "../engine/shuffle.ts";
 import { finishCountyPacket } from "./county-envelope.ts";
 import { countyStages } from "./county-stages.ts";
+import { proofChunks } from "./mix-file-fixture.ts";
 import type { Value } from "./reference/cbor.ts";
 import type { fixtureKey } from "./sig/composite.ts";
 
@@ -19,6 +20,7 @@ export interface CountyPacketInput {
   canvassRoot: Uint8Array;
   entries: Uint8Array[];
   rows: Row<bigint>[];
+  chunkRows?: number;
   trackers: Uint8Array[];
   fingerprint: Hash;
   signers: ReturnType<typeof fixtureKey>[];
@@ -31,7 +33,9 @@ export interface CountyPacketInput {
 
 export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<void> {
   const n = x.trackers.length;
-  assert((n === 2 || n === 65) && x.rows.length === n && x.entries.length === n + 9);
+  assert(n === 2 || n === 65);
+  assert(x.chunkRows === undefined || (n === 65 && x.chunkRows === 16));
+  assert(x.rows.length === n && x.entries.length === n + 9);
   const fingerprint = x.fingerprint.copy({ outputLength: 48 });
   const prints = (): Value => [["shake256-48", fingerprint.copy({ outputLength: 48 }).digest()]];
   const sum = x.signRow(
@@ -49,7 +53,7 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
     entry,
     body,
     chunks,
-    proofs: [proof],
+    proofs: proofChunks(proof),
   }));
   for (const stage of stages) {
     fingerprint.update(stage.entry).update(stage.body);

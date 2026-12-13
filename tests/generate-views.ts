@@ -41,6 +41,7 @@
 // --county-history 2 emits the pins and closed SVT1 for two single-cast, five-column ballots.
 // --county-history N DIR uses the compiled packet sealer and writes the binary history and anchors.
 // --county-packet 2|65 DIR carries that same election through a signed events export.
+// --county-aligned 65 DIR aligns both mixers, both guardians and five ballot reports at 16 rows.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
@@ -294,10 +295,16 @@ const trialProfile = options[0] === "--index-trial" ? item(options, 1) : undefin
 if (trialProfile)
   assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
-const countyPacket = options[0] === "--county-packet";
+const countyAligned = options[0] === "--county-aligned";
+const countyPacket = countyAligned || options[0] === "--county-packet";
 const countyHistory = countyPacket || options[0] === "--county-history";
 const countyDirectory = countyHistory ? options[2] : undefined;
-if (countyPacket)
+if (countyAligned)
+  assert(
+    options.length === 3 && countyDirectory && options[1] === "65",
+    "expected --county-aligned 65 DIR",
+  );
+else if (countyPacket)
   assert(
     options.length === 3 && countyDirectory && ["2", "65"].includes(item(options, 1)),
     "expected --county-packet 2|65 DIR",
@@ -3400,6 +3407,7 @@ if (countyDirectory) {
           const { countySum } = await import("./county-sum.ts");
           await writeCountyPacket(dir, {
             ...evidence,
+            ...(countyAligned ? { chunkRows: 16 } : {}),
             pin,
             code: hk,
             unit: digest("mix-unit", hk, "city-mix", ["city"], 0n),
