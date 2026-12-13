@@ -33,10 +33,19 @@ example (key message sig : ByteArray) :
       (CurveProof.Composite.LockAccepted key message sig) :=
   CurveProof.Composite.lock_verdict key message sig
 
+example : addOrderOf CurveProof.Ed.base = SafeVote.Sig.Ed25519.L :=
+  CurveProof.Ed.base_order
+
+example (key message sig ctx : ByteArray) :
+    Verdict (SafeVote.Sig.verify .ed25519 key message sig ctx)
+      (CurveProof.Ed.Accepts key message sig ctx) :=
+  CurveProof.Ed.verdict key message sig ctx
+
 open Lean in
 run_cmd do
   let allowed := [``propext, ``Classical.choice, ``Quot.sound]
   for root in [``CurveProof.P384.laws, ``CurveProof.P384.equiv,
+      ``CurveProof.Ed.base_order, ``CurveProof.Ed.verdict,
       ``CurveProof.p256_sha256, ``CurveProof.p384_sha384, ``CurveProof.p521_sha512,
       ``CurveProof.Composite.verdict, ``CurveProof.Composite.lock_verdict] do
     let used ← collectAxioms root
