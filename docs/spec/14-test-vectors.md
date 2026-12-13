@@ -601,6 +601,13 @@ and [witnessed platform ballot](#witnessed-platform-ballot) preserve the evidenc
 
 ## Regenerate signed examples
 
+For each [frozen chapter case](#conformance-plan) that requires a signed
+example, identify the retained input and the command that generates it.
+One example may cover several cases. Regeneration is complete when every
+such example reproduces its uncompressed bytes from the recorded seed.
+A missing case stays open. Later additions and separate runs with fresh
+browser credentials do not extend this list.
+
 Run `make seeded-vectors` from the repository root with a C compiler and
 OpenSSL 3.5 headers and library. On macOS the Makefile looks for Homebrew’s
 `openssl@3`. For another installation set `OPENSSL_PREFIX` to its prefix.
