@@ -1647,6 +1647,22 @@ keeps one partial block and the sponge state. Finishing a prefix leaves it
 available for the next update. The [stream proof](spec/signature-proof-coverage.md#shake) covers
 reading output in chunks. Tests cover splitting the input across updates.
 
+For the unamended integer SVU1 preview, Lean prepares one open count at a time
+for the canvass signers. At `65eaefd6`, `OpenCountDraft.next_statement` proves
+that a successful request uses the next contest in definition order. Its bytes
+encode the totals and write-ins recomputed from the verified ballot reports.
+Each numeric column agrees with the corresponding signed homomorphic sum.
+The SHAKE256 fingerprint covers the exact preceding stream, including the
+mix and opening chunks and all earlier signed counts. [Signing-request proofs](../SafeVote/Format2/OpenCountDraftSound.lean) · [SVU1 tally profile](spec/10-tally.md#combined-integer-preview)
+
+`OpenCountDraft.next_checkpoint` proves that a successful checkpoint request
+covers every declared open contest exactly once. Its text names the election’s
+pinned log origin and gives the size and Merkle root of the closed history
+plus the signed suffix. The final verifier authenticates the resulting signed
+checkpoint. The CLI regression compares both request types byte for byte with
+retained signed records. Interpreting the opened ballots still depends on the
+shuffle and guardian assumptions. [Checkpoint verification](../SafeVote/Format2/TallyLog.lean) · [CLI regression](../tests/test_open_count_draft.ts) · [Shuffle and opening assumptions](#verifiable-shuffle)
+
 ### Signed integer tallies
 
 [Ordinary and amended recount soundness](../SafeVote/Format2/RecountSound.lean) starts with a successful executable check of the packet bytes. Each reported column has a unique signed count body and a distinct threshold quorum. Either its total counts the ones in the admitted encryptions, or a checked selection or guardian proof hits its forced challenge. The [contest-cap proof](../SafeVote/Format2/RecountCap.lean) covers marks across columns, including amended rows. The results identify the challenge alternatives without estimating their probability.

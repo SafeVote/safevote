@@ -27,6 +27,18 @@ Run `make review-open-count` to inspect the [signed exchange example](../example
 
 The launcher accepts a code from a sign-in within the past 15 minutes. For another completed test count, run `node scripts/dev/review-open-count.ts PIN CODE FILE` with the independently obtained definition pin, election code and path to the SVU1 file. [What the organizer can check](spec/wire-page-matrix.md#review-a-completed-open-count)
 
+## Finalize an open count
+
+Run `make finalize-open-count` to approve a write-in count on your computer. This walkthrough uses the [fixed test election and signing keys](../tests/open-count-rehearsal.ts). It requires the [OpenSSL 3.5 development files](spec/14-test-vectors.md#regenerate-signed-examples) for the test signer.
+
+1. Open the registration address and create a passkey. Paste **My code** into the terminal and open the dashboard in the same browser.
+2. Choose **Review count file**. Compare the election code, definition pin and count input SHA-256 with the three values in the terminal.
+3. If all three match, choose **Confirm and request signatures**. The local authorities sign the count and witness the completed election record.
+4. Check the two counted ballots. The city columns show 1, 0 and 1. The write-in table shows one vote for A. Download `record.svu` and compare its SHA-256 with the final digest on the page. This digest includes the new signatures.
+5. Type `quit` to close the site. Keep the downloaded file if you want to [review the completed count](#review-a-completed-open-count) later.
+
+The [rehearsal](spec/wire-service-matrix.md#finalizing-an-open-election) starts with a signed close, guardian responses and shuffle evidence. The terminal prepares the encrypted sum before your review. Your confirmation authorizes the open count and its final checkpoint.
+
 ## Create a Format 2 test election
 
 Run `make review-election` to practice setup. If you want to cast ballots, [start the full poll](#run-a-complete-format-2-test-election) and follow these approval steps with the registrar’s account.

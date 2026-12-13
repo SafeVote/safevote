@@ -40,9 +40,11 @@ The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presen
 
 ### Completed open counts
 
-The [local launcher](../scripts/dev/review-open-count.ts) binds a completed count to a recently signed-in organizer. The [archive adapter](../scripts/dev/open-count.ts) snapshots the file, verifies it through native Lean and computes its SHA-256. Each request resolves the current issuer and account assignment. `GET /manage/open-count` returns the assigned report or a null report. `GET /manage/open-count/<digest>.svu` returns the same verified bytes only while that digest is assigned.
+The [local launcher](../scripts/dev/open-count-review.ts) assigns a completed archive or a pending count to one recently signed-in organizer. The [server](../remote/organizer/server.ts) resolves the current issuer and account on every request. `GET /manage/open-count` returns a report, a null report for an unassigned account, or a pending definition pin, election code and SHA-256 of the count input. `GET /manage/open-count/<digest>.svu` serves the verified file while that digest remains assigned.
 
-The [browser host](../remote/organizer/open-count-host.tsx) discards a hidden dashboard’s result and ignores replies from older loads. The [view](../remote/organizer/open-count-view.tsx) renders the ordered columns, reported write-ins, pins and download. The [shared response validator](../clients/typescript/open-tally-response.ts) checks transport bounds. The view needs no key access, ballot input or authority to finish an election.
+The [session](../remote/organizer/logic/open-count.ts) holds the reviewed values and checks account continuity around each operation. Only explicit confirmation sends those three values to `POST /manage/open-count/finish`. The [browser host](../remote/organizer/open-count-host.tsx) supplies the requests and suspends the session when hidden. The [view](../remote/organizer/open-count-view.tsx) displays the approval steps and the final column totals, write-ins and download. After an uncertain reply, a refresh reads the current state.
+
+The [supervisor](../scripts/dev/open-count.ts) asks native Lean to check the input before displaying it. An approved request starts one [signing operation](../remote/format2/open-operator.ts) for that input. Concurrent requests share the same outcome. The service checks the account and assignment again before returning the result. The job and its outcome live in memory for the rehearsal. Production recovery needs a durable signing history across restarts.
 
 ## Voter and offline tools
 
