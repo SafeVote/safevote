@@ -60,6 +60,11 @@ srcDir = "tests"
 root = "WireMain"
 
 [[lean_exe]]
+name = "test-hidden-selection"
+srcDir = "tests"
+root = "HiddenSelection"
+
+[[lean_exe]]
 name = "safevote-channels"
 root = "ChannelMain"
 

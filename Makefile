@@ -73,6 +73,14 @@ wire-vectors:
 	"$(LAKE)" build test-wire-vectors
 	python3 -IB scripts/check-wire-vectors.py
 
+.PHONY: hidden-selection-test
+hidden-selection-test:
+	"$(LAKE)" build test-hidden-selection
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/HiddenSchedules.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/HiddenOr.lean
+	node tests/test_hidden_selection.ts --replay
+	node tests/test_hidden_selection.ts
+
 .PHONY: device-inclusion-test
 device-inclusion-test: build node_modules/.safevote-stamp
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/FetchBudget.lean
@@ -88,7 +96,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors hidden-selection-test curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
