@@ -56,7 +56,7 @@ The [suite descriptors](../../tests/Format2Suite.lean),
 in [CURVE-05](../open-work.md#curve-05).
 
 The signed fixtures replay the same bytes each time. Some are captures from
-fresh keys. The [export generator](../../tests/generate-wire-export.ts)
+fresh keys. With `--fixed-vectors`, the [export generator](../../tests/generate-wire-export.ts)
 writes two 32-byte public pins and a checked detached results packet to
 standard output. [The retained packet](../../tests/fixtures/results-export.bin)
 lets the test change just the generation time or the canvass signature.
@@ -191,8 +191,8 @@ steps. The fifteen-step county record remains a separate case.
 
 ### Signed test fixtures
 
-Each generator creates a fresh test election. The manifest pins the retained
-public data. Use a separate output path for a new run. Replaying the retained
+The [seeded generators](#regenerate-signed-examples) reproduce signed test inputs.
+The manifest pins the public data for replay. Use a separate output path for a new run. Replaying the retained
 files needs only the native verifier and the test dependencies.
 
 | Inputs and regeneration instructions | What the cases isolate |
@@ -437,7 +437,7 @@ Run `make build` and `node tests/test_wire_districts.ts`. The [manifest](../../t
 | `stale second fingerprint` | `log.fingerprint` |
 | `duplicate city omits library` | `tally.rows` |
 
-To export a complete input, run `node tests/test_wire_districts.ts --emit 'copied group proof' > case.svt1`. Use the manifest's pins with `safevote verify-tally test PINHEX CODEHEX < case.svt1`. This inventory covers five retained district records. The [county election and deterministic generation](#conformance-plan) remain separate cases.
+To export a complete input, run `node tests/test_wire_districts.ts --emit 'copied group proof' > case.svt1`. Use the manifest's pins with `safevote verify-tally test PINHEX CODEHEX < case.svt1`. This inventory covers five retained district records. The [seeded district test](../../tests/test_seeded_districts.ts) checks both groups and four refusal cases. The [county election](county-record.md) has its own acceptance criteria.
 
 ### Held close evidence
 
@@ -609,26 +609,28 @@ A missing case stays open. Later additions and separate runs with fresh
 browser credentials do not extend this list.
 
 Run `make seeded-vectors` from the repository root with a C compiler and
-OpenSSL 3.5 headers and library. On macOS the Makefile looks for Homebrew’s
+the OpenSSL 3.5 command, headers and library. On macOS the Makefile looks for Homebrew’s
 `openssl@3`. For another installation set `OPENSSL_PREFIX` to its prefix.
 The normal `make test` replays the retained public inputs without building
 this extra signer.
 
 The [regeneration test](../../tests/test_seeded_vectors.ts) compares all
-uncompressed bytes of twelve retained files. The following table maps
+uncompressed bytes of sixteen retained files. The following table maps
 them to the chapter checks. The [generator list](../../tests/sig/fixed-vectors.ts)
 pairs each ordinary output with its exact command arguments.
 
 | Chapter | Retained signed examples | What the verifier checks |
 | --- | --- | --- |
-| [4](wire-cases/04.md) | `definition-amend.txt`, `chapter-four-amendments.txt.gz`, `amended-drop-option.txt.gz`, `chapter-four-preset.txt.gz` | Amendment history, three invalid amendments, removal of an option and a signed preset |
+| [2](wire-cases/02.md) | `chapter-two-resigned.bin.gz` | Each signature verifies alone. Logging the same statement twice gives `row.duplicate`. |
+| [4](wire-cases/04.md) | `definition-amend.txt`, `chapter-four-amendments.txt.gz`, `amended-drop-option.txt.gz`, `chapter-four-preset.txt.gz`, `wire-preset-fixed.txt` | Amendment history, three invalid amendments, removal of an option, an adopted preset and a change to a fixed rule |
 | [5](wire-cases/05.md) and [9](wire-cases/09.md) | `wire-history.txt.gz` | Replacement policy, guardian readiness and the zero report before voting |
-| [6](wire-cases/06.md) | `wire-unknown-handle.txt.gz`, `vote-for-two.txt.gz`, `wire-approval-proofs.bin` | Unknown handle, a vote for two and an extra proof under approval voting |
+| [6](wire-cases/06.md) | `wire-unknown-handle.txt.gz`, `wire-proofs.bin`, `vote-for-two.txt.gz`, `wire-approval-proofs.bin` | Unknown handle, both vote-for-one choices and five refusals, a vote for two and an extra proof under approval voting |
 | [8](wire-cases/08.md) | `closed.txt` | Both signed closes, decisions, fingerprints and the selected ballot |
 | [9](wire-cases/09.md) | `ceremony-five.txt` | Three of five guardians, wrong commitment signer, missing final row and short proof |
 | [7](wire-cases/07.md) and [11](wire-cases/11.md) | `intake-replies.txt`, `check-report.txt` | Signed receipt, refusal and draft mismatch report |
+| [10](wire-cases/10.md) | `results-export.bin` | Detached results export, changed timestamp and damaged canvass signature |
 
-Three further checks pin complete generated inputs by digest.
+The following tests check complete generated inputs by digest and verify the result with Lean.
 
 - The [third lock test](../../tests/test_definition.ts) compares two runs
   in different directories and checks the digests of the packets and rule lists.
@@ -638,6 +640,11 @@ Three further checks pin complete generated inputs by digest.
 - The [ordinary tally test](../../tests/test_seeded_tally.ts) checks the
   generated source, two signed counts and eleven exact refusals. The original
   [client comparison](wire-client-matrix.md) retains its historical election.
+- The [registered](../../tests/test_registered_tally.ts) and [open write-in](../../tests/test_seeded_write_in.ts) tests check a swapped tally column and a changed name.
+- The [district](../../tests/test_seeded_districts.ts) and [mixed-unit](../../tests/test_seeded_mixed_units.ts) tests check grouped sums and the open count across distinct and merged units.
+- The [witness test](../../tests/test_wire_undeclared_witness.ts) checks three complete histories. The extra signature uses the public [C2SP witness seed](../../tests/log/c2sp/oracle_test.go).
+- The [full report test](../../tests/CheckReport.lean) checks all 23 fields, including the wrong signer and context.
+- The [second-device test](../../tests/test_device_inclusion.ts) checks inclusion and an altered receipt. The [timed test](../../tests/test_timed_protocol.ts) reproduces both signed refusals and the intervening admission.
 
 The public seed is separated by case, draw number and length. The
 [test signer](../../tests/sig/fixture-openssl.c) uses OpenSSL’s
@@ -645,10 +652,17 @@ deterministic signature options for the three components. The ballots use
 the Lean test sealer. Anyone can reconstruct these signing keys. Running
 the ordinary election generators without `--fixed-vectors` produces fresh keys.
 
-The [two signatures on one count](#signed-and-unsigned-rows), the
-[vote-for-one submissions](../../tests/wire-proofs.ts) and the
-[detached export](../../tests/generate-wire-export.ts) still use captured
-inputs. Their fixed-seed generation remains open.
+At `90b2a824` four new fixtures and the existing signed preset supplied
+reproducible inputs for 17 of the 150 command cases. All 107 refusals matched the previous replies
+byte for byte. Six accepted replies changed only in their digests. At `b0fe9a91`
+the eight additional tests above passed with their pinned inputs.
+
+**Remaining signed inputs.** Check the [held-close pairs](../../tests/test_held_close.ts)
+using the seeded district and ordinary records. Reproduce the [open count faults](../../tests/wire-open-faults.ts)
+and the remaining [signed exports](wire-cases/10.md). The [county run](county-record.md)
+also needs reproducible signed inputs. Use the frozen chapter table to check
+coverage before closing this criterion. Keep the original client captures for
+comparisons with the published results.
 
 ## Chapter results
 
