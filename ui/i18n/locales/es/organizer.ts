@@ -252,4 +252,17 @@ export const es: {
   "operation.no": "No",
   "operation.download.replace": "Descargar el registro actualizado de la elección",
   "operation.download.finish": "Descargar el registro final de la elección",
+
+  "openCount.title": "Recuento electoral verificado",
+  "openCount.order":
+    "La definición firmada de la elección indica el orden de las columnas de cada contienda. Consúltala para saber a qué opción o espacio para escribir un nombre corresponde cada total.",
+  "openCount.contest": "Contienda",
+  "openCount.column": "Columna {number}",
+  "openCount.writeIns": "Votos por nombres escritos",
+  "openCount.name": "Nombre",
+  "openCount.votes": "Votos",
+  "openCount.noWriteIns": "No se registraron votos por nombres escritos.",
+  "openCount.empty": "El registro no contiene ninguna contienda.",
+  "openCount.digest": "SHA-256 del registro",
+  "openCount.download": "Descargar el registro firmado de la elección",
 };

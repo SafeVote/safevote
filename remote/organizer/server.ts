@@ -13,6 +13,7 @@ import {
   type ResolveProposal,
   type ResolveReview,
 } from "./review-port.ts";
+import type { ResolveOpenCount } from "./open-count-port.ts";
 import { manageFormat2, readOperation, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
 import type { GoogleConfig, Identity, Principal } from "./identity.ts";
@@ -200,6 +201,8 @@ export interface OrganizerOptions {
   onReference?: (reference: string, authenticatedAt: number) => void;
   /** Opt in to the authenticated registrar and operator routes for a pinned election. */
   format2?: ManageFormat2;
+  /** Read-only access to an already verified SVU1 under the current assignment. */
+  openCount?: ResolveOpenCount;
   /** Public review and consent only, assigned to an authenticated organizer. */
   review?: ResolveReview;
   propose?: ResolveProposal;
@@ -220,6 +223,7 @@ export async function startOrganizer(
     rateLimits,
     onReference,
     format2,
+    openCount,
     review,
     propose,
   }: OrganizerOptions = {},
@@ -310,12 +314,16 @@ export async function startOrganizer(
           : req.url === "/manage/api/finish"
             ? "finish"
             : undefined;
+      const archive = /^\/manage\/open-count\/([0-9a-f]{64})\.svu$/.exec(req.url ?? "");
+      const result = req.url === "/manage/open-count";
       const accountCode = req.url === "/manage/account-code";
       const read =
         req.method === "GET" &&
         (path === "/manage/session" ||
           path === "/manage/reference" ||
           accountCode ||
+          result ||
+          archive !== null ||
           req.url === "/manage/operation" ||
           req.url === "/manage/review");
       const write =
@@ -330,6 +338,21 @@ export async function startOrganizer(
       }
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
+      if (req.method === "GET" && (result || archive)) {
+        const assigned = openCount?.(actor.issuer, reference(actor));
+        const report = assigned?.report;
+        if (result) return send(200, { report: report ?? null });
+        if (!assigned || !report || archive?.[1] !== report.digest) problem("not-found", 404);
+        const bytes = assigned.file();
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": bytes.length,
+          "Content-Disposition": 'attachment; filename="record.svu"',
+          "Cross-Origin-Resource-Policy": "same-origin",
+        });
+        res.end(bytes);
+        return;
+      }
       if (req.method === "GET" && req.url === "/manage/operation") {
         const operation = format2 ? await readOperation(format2, actor, reference(actor)) : null;
         return send(200, { operation });

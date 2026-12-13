@@ -36,6 +36,16 @@ const browserFiles = new Set([
   "remote/organizer/setup-host.ts",
   "remote/organizer/utc.ts",
   "remote/organizer/setup-view.tsx",
+  "remote/organizer/open-count-host.tsx",
+  "remote/organizer/open-count-view.tsx",
+  "remote/organizer/open-count-port.ts",
+  "clients/typescript/open-tally-response.ts",
+  "clients/typescript/tally-response.ts",
+  "clients/typescript/canvass-response.ts",
+  "clients/typescript/admission-response.ts",
+  "clients/typescript/definition-response.ts",
+  "clients/typescript/definition-review.ts",
+  "clients/typescript/text.ts",
   "remote/organizer/operation-host.tsx",
   "remote/organizer/operation.tsx",
   "remote/organizer/operation-port.ts",
@@ -77,7 +87,9 @@ writeFileSync(
     "\n" +
     readFileSync("remote/organizer/organizer.css", "utf8") +
     "\n" +
-    readFileSync("remote/organizer/operation.css", "utf8"),
+    readFileSync("remote/organizer/operation.css", "utf8") +
+    "\n" +
+    readFileSync("remote/organizer/open-count.css", "utf8"),
 );
 copyFileSync("ui/web/fonts/source-sans-3.woff2", join(out, "sans.woff2"));
 copyFileSync("ui/web/fonts/stix-two-text.woff2", join(out, "serif.woff2"));

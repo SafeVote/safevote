@@ -8,9 +8,8 @@ import type { ManageFormat2 } from "../remote/organizer/format2.ts";
 import type { Outcome } from "../remote/format2/operator.ts";
 import type { Pins, Head } from "../remote/format2/recording.ts";
 import type { ElectionService } from "../remote/format2/service.ts";
-import { en } from "../ui/i18n/locales/en/organizer.ts";
 import { chosenEngine, launchBrowser } from "./browser.ts";
-import { installRegistrationJSON, virtualPasskey } from "./virtual-passkey.ts";
+import { registerOrganizer } from "./organizer-registration.ts";
 import { decode } from "./reference/cbor.ts";
 import { itemsOf, item, textOf } from "./helpers.ts";
 
@@ -39,24 +38,7 @@ export async function finishScheduleOnPage(trial: Trial): Promise<Outcome> {
     const browser = await launchBrowser(process.env["CHROMIUM"]);
     try {
       const page = await browser.newPage({ locale: "en-US" });
-      if (chosenEngine() === "webkit") await page.context().credentials.install();
-      else await virtualPasskey(page);
-      await page.goto(app.origin + "/register");
-      if (
-        chosenEngine() === "webkit" &&
-        !(await page.evaluate(
-          () =>
-            typeof PublicKeyCredential !== "undefined" &&
-            !!PublicKeyCredential.parseCreationOptionsFromJSON &&
-            !!PublicKeyCredential.parseRequestOptionsFromJSON &&
-            !!PublicKeyCredential.prototype.toJSON,
-        ))
-      )
-        await installRegistrationJSON(page);
-      await page.getByRole("button", { name: en["welcome.createAccount"], exact: true }).click();
-      await page.getByRole("heading", { name: en["code.title"], exact: true }).waitFor();
-      const operator = await page.locator("code").innerText();
-      assert.match(operator, /^[A-Za-z0-9_-]{43}$/);
+      const operator = await registerOrganizer(page, app.origin);
 
       // Read the English labels from the same definition the supervisor installed.
       const def = decode({ depth: 16, size: 1 << 20 }, trial.definition);

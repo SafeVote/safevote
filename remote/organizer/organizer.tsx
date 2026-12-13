@@ -22,6 +22,7 @@ import type { AccountState } from "./logic/account.ts";
 import { timeFields } from "./logic/proposal-form.ts";
 import { createSetupHost } from "./setup-host.ts";
 import { SetupView } from "./setup-view.tsx";
+import { OpenCountHost } from "./open-count-host.tsx";
 import { OperationHost } from "./operation-host.tsx";
 
 const { t, lookup } = i18n;
@@ -628,13 +629,15 @@ function AccountCode(props: { reference: string }) {
 function AssignedDashboard() {
   const owner = session();
   const [assigned, setAssigned] = createSignal(false);
+  const [archive, setArchive] = createSignal(false);
   return (
     <>
       <h1>{t("list.title")}</h1>
       <Show when={session() === owner}>
+        <OpenCountHost assigned={setArchive} />
         <OperationHost reference={accountReference} assigned={setAssigned} />
       </Show>
-      <AssignedReview hideUnassigned={assigned()} />
+      <AssignedReview hideUnassigned={assigned() || archive()} />
     </>
   );
 }

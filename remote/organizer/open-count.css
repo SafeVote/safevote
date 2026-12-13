@@ -1,0 +1,52 @@
+@layer components {
+  .open-count {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .open-count > p {
+    margin-block: 1rem;
+    max-width: 68ch;
+  }
+  .open-count-contest {
+    border-block-end: 1px solid var(--color-border);
+    padding-block-end: 1rem;
+  }
+  .open-count-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 0.75rem;
+    margin-block: 0.75rem;
+  }
+  .open-count-columns dt,
+  .open-count-names thead th {
+    color: var(--color-muted-foreground);
+    font-size: var(--text-sm);
+  }
+  .open-count dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .open-count-columns dd {
+    font-weight: var(--font-weight-semibold);
+  }
+  .open-count-names {
+    margin-block-start: 1rem;
+    width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+  }
+  .open-count-names caption {
+    text-align: start;
+    font-weight: var(--font-weight-semibold);
+  }
+  .open-count-names :is(th, td) {
+    padding-block: 0.35rem;
+    border-block-end: 1px solid var(--color-border);
+    text-align: start;
+  }
+  .open-count-names :is(th, td):last-child {
+    width: 5rem;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+}

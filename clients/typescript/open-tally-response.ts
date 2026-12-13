@@ -57,6 +57,19 @@ function contest(value: unknown, counted: number): boolean {
   );
 }
 
+export interface OpenTallyReport {
+  counted: number;
+  contests: { id: string; totals: number[]; writeIns: { name: string; votes: number }[] }[];
+}
+
+/** Shared transport checks for both worker replies and an assigned results page. */
+export function isOpenTallyReport(value: unknown): value is OpenTallyReport {
+  if (!object(value, 2)) return false;
+  const counted = value["counted"], list = value["contests"];
+  return bounded(counted, 256) && Array.isArray(list) && list.length > 0 &&
+    list.length <= 256 && list.every((c) => contest(c, counted));
+}
+
 interface OpenTallyShape {
   readonly contests: number;
   readonly ballots: number;
@@ -95,17 +108,8 @@ export function openTallyResponse(
     return bytes;
   if (mode === "test" && (status === undefined || status === 0) && shape) {
     const report: unknown = JSON.parse(text);
-    if (object(report, 2)) {
-      const counted = report["counted"],
-        list = report["contests"];
-      if (
-        bounded(counted, shape.ballots) &&
-        Array.isArray(list) &&
-        list.length === shape.contests &&
-        list.every((c) => contest(c, counted))
-      )
-        return bytes;
-    }
+    if (isOpenTallyReport(report) && report.counted <= shape.ballots &&
+      report.contests.length === shape.contests) return bytes;
   }
   throw Error("invalid-open-tally-response");
 }

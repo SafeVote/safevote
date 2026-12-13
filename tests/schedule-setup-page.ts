@@ -8,30 +8,8 @@ import { openApprovalStore } from "../remote/organizer/approval-store.ts";
 import { bindProposal, type ProposalBinding } from "../remote/organizer/proposal.ts";
 import { startOrganizer } from "../remote/organizer/server.ts";
 import { en } from "../ui/i18n/locales/en/organizer.ts";
-import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
-import { installRegistrationJSON, virtualPasskey } from "./virtual-passkey.ts";
-
-async function register(page: Page, origin: string): Promise<string> {
-  if (chosenEngine() === "webkit") await page.context().credentials.install();
-  else await virtualPasskey(page);
-  await page.goto(origin + "/register");
-  if (
-    chosenEngine() === "webkit" &&
-    !(await page.evaluate(
-      () =>
-        typeof PublicKeyCredential !== "undefined" &&
-        !!PublicKeyCredential.parseCreationOptionsFromJSON &&
-        !!PublicKeyCredential.parseRequestOptionsFromJSON &&
-        !!PublicKeyCredential.prototype.toJSON,
-    ))
-  )
-    await installRegistrationJSON(page);
-  await page.getByRole("button", { name: en["welcome.createAccount"], exact: true }).click();
-  await page.getByRole("heading", { name: en["code.title"], exact: true }).waitFor();
-  const reference = await page.locator("code").innerText();
-  assert.match(reference, /^[A-Za-z0-9_-]{43}$/);
-  return reference;
-}
+import { launchBrowser } from "./browser.ts";
+import { registerOrganizer } from "./organizer-registration.ts";
 
 export async function approveScheduledRoll(
   folder: string,
@@ -52,7 +30,7 @@ export async function approveScheduledRoll(
       let reference: string;
       try {
         const page = await browser.newPage({ locale: "en-US" });
-        reference = await register(page, app.origin);
+        reference = await registerOrganizer(page, app.origin);
         slot = createProposalSlot(app.origin, reference, authorities);
         binding = bindProposal(slot, approvals, "scheduled", app.origin, reference);
         await page.goto(app.origin);

@@ -182,6 +182,7 @@ const otherTexts = [
   "content-type",
   "no-referrer",
   "no-store",
+  "same-origin",
   "session-secret",
   "set-cookie",
   "sv-organizer",

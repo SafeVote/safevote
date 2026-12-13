@@ -245,4 +245,17 @@ export const en = {
   "operation.no": "No",
   "operation.download.replace": "Download updated election record",
   "operation.download.finish": "Download final election record",
+
+  "openCount.title": "Verified election count",
+  "openCount.order":
+    "The signed election definition gives the column order for each contest. Use it to match each total to a ballot option or a write-in space.",
+  "openCount.contest": "Contest",
+  "openCount.column": "Column {number}",
+  "openCount.writeIns": "Write-in votes",
+  "openCount.name": "Name",
+  "openCount.votes": "Votes",
+  "openCount.noWriteIns": "No write-in votes were reported.",
+  "openCount.empty": "The record lists no contests.",
+  "openCount.digest": "Record SHA-256",
+  "openCount.download": "Download signed election record",
 } as const;

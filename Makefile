@@ -701,6 +701,7 @@ hosted-browser-test: poll-test
 	node tests/test_organizer_account.ts
 	node tests/test_schedule_install.ts --operator-page
 	node tests/test_schedule_setup.ts
+	node tests/test_open_count_page.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -715,7 +716,7 @@ browser-engines: browser-install
 # Exercise the voter journeys and organizer approval with a virtual passkey.
 engines-test: poll-cli web review-web hosted-install browser-install
 	for engine in $(ENGINES); do \
-	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup; do \
+	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	  SV_ENGINE=$$engine node tests/test_schedule_install.ts --operator-page || exit 1; \
@@ -926,6 +927,7 @@ help:
 	  'make run-postgres-election  Run the two-site test poll with a provisioned PostgreSQL writer' \
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
+	  'make review-open-count  Review the signed open count with an organizer passkey' \
 	  'make poll-image       Build the standalone Format 2 PostgreSQL image' \
 	  'make poll-image-test  Run the packaged election end to end in Docker on Linux' \
 	  'make stack      Run a disposable Format 2 poll in Compose' \
@@ -1216,6 +1218,7 @@ verify-exchange: poll-cli
 	node tests/test_record_exports.ts
 	node tests/test_open_exports.ts
 	node tests/test_open_tally.ts
+	node tests/test_open_count_archive.ts
 	node tests/test_wire_open_counts.ts
 	node tests/test_open_signed_rows.ts
 
@@ -1331,7 +1334,10 @@ poll-test: poll-assets browser-install holder-test
 	node tests/test_poll.ts --external-second
 	node tests/test_poll.ts --paired-second
 
-.PHONY: review-election review-web
+.PHONY: review-election review-web review-open-count
+review-open-count: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
+	node scripts/dev/review-open-count.ts $$(cat examples/sv2/exchange/open-pins.txt) examples/sv2/exchange/open.svu
+
 review-web: node_modules/.safevote-stamp
 	node scripts/build-organizer-review.ts
 
