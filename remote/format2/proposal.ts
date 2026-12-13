@@ -3,6 +3,7 @@
 // for separate review, approval and eventual enrollment.
 import { randomBytes } from "node:crypto";
 import {
+  permitsOpenTally,
   proposalInput,
   sameSchedule,
   type ProposalInput,
@@ -30,6 +31,7 @@ function same(a: ProposalInput, b: ProposalInput) {
     a.question === b.question &&
     sameSchedule(a.schedule, b.schedule) &&
     a.ballotProfile === b.ballotProfile &&
+    a.tally === b.tally &&
     a.styles.every((style, i) => style === b.styles[i])
   );
 }
@@ -65,6 +67,7 @@ function prepare(
       question: input.question,
       ...(input.schedule && { schedule: input.schedule }),
       ...(input.ballotProfile && { ballotProfile: input.ballotProfile }),
+      ...(input.tally && { tally: input.tally }),
       ...roster,
     },
     authorities,
@@ -78,7 +81,7 @@ export function createProposalSlot(
   authorities: TestAuthorities,
   externalSecond?: ExternalEnrollment,
   roster?: ApprovedRoster,
-  options?: { readonly allowMixedTest?: true },
+  options?: Pick<ProposalPort, "allowMixedTest" | "allowOpenTally">,
 ): ProposalSlot {
   const source = URL.parse(issuer);
   if (
@@ -97,18 +100,21 @@ export function createProposalSlot(
 
   const allowMixedTest =
     !!options && Object.hasOwn(options, "allowMixedTest") && options.allowMixedTest === true;
+  const allowOpenTally = permitsOpenTally(options);
   const rows = roster === undefined ? undefined : rosterRows(roster);
   let attempt: { input: ProposalInput; ready: Promise<PendingRoll> } | undefined;
   let pending: PendingRoll | undefined;
   let closing: Promise<void> | undefined;
   const port: ProposalPort = Object.freeze({
     ...(allowMixedTest && { allowMixedTest: true as const }),
+    ...(allowOpenTally && { allowOpenTally: true as const }),
     async propose(value: ProposalInput) {
       if (closing) return false;
       const input = proposalInput(value);
       if (
         !input ||
         (input.ballotProfile && !allowMixedTest) ||
+        (input.tally && !allowOpenTally) ||
         rows?.some(({ style }, i) => style !== input.styles[i])
       )
         return false;

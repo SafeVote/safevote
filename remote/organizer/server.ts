@@ -8,6 +8,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, createReadStream } 
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
 import {
+  permitsOpenTally,
   proposalInput,
   reviewScope,
   type ResolveProposal,
@@ -404,6 +405,7 @@ export async function startOrganizer(
               review: null,
               canPropose: true,
               ...(creator.allowMixedTest === true && { allowMixedTest: true }),
+              ...(permitsOpenTally(creator) && { allowOpenTally: true }),
             });
         }
         return send(200, { review: assigned?.read() ?? null });
@@ -458,6 +460,7 @@ export async function startOrganizer(
           if (!creator) problem("review-forbidden", 403);
           const proposal = proposalInput(data);
           if (!proposal) problem("invalid-request");
+          if (proposal.tally && !permitsOpenTally(creator)) problem("review-forbidden", 403);
           if (!(await creator.propose(proposal))) problem("stale-review", 409);
           const created = review(actor.issuer, ref);
           if (!created) problem("stale-review", 409);

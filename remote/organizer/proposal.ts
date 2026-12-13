@@ -2,7 +2,7 @@
 // portal sees two narrow operations and cannot obtain the pending devices.
 import type { ProposalSlot } from "../format2/proposal.ts";
 import type { ApprovalStore } from "./approval-store.ts";
-import type { ResolveProposal, ResolveReview } from "./review-port.ts";
+import { permitsOpenTally, type ResolveProposal, type ResolveReview } from "./review-port.ts";
 import { stageReview, type StagedReview } from "./review.ts";
 
 export interface ProposalBinding {
@@ -35,6 +35,7 @@ export function bindProposal(
       if (origin !== issuer || account !== reference) return undefined;
       return {
         ...(grant.allowMixedTest && { allowMixedTest: grant.allowMixedTest }),
+        ...(permitsOpenTally(grant) && { allowOpenTally: true }),
         async propose(input) {
           if (!(await grant.propose(input))) return false;
           staged ??= stage();

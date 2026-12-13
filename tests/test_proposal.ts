@@ -47,6 +47,18 @@ for (const ballotProfile of [undefined, null, false, "mixed", { rp: "vote.exampl
   assert.equal(reviewScope({ ...pins, ballotProfile }), undefined);
 }
 const mixed = { ...input, ballotProfile: "mixed-test" } as const;
+const openProposal = { ...input, tally: "open" } as const;
+for (const extra of [
+  { tally: undefined },
+  { tally: "other" },
+  { tally: "open", schedule },
+  { tally: "open", ballotProfile: "mixed-test" },
+  { allowOpenTally: true },
+]) {
+  assert.equal(proposalInput({ ...input, ...extra }), undefined);
+  assert.equal(reviewScope({ ...pins, ...extra }), undefined);
+}
+assert.equal(proposalInput(Object.assign(Object.create({ tally: "open" }), input)), undefined);
 for (const unsupported of [
   { rp: "vote.example.test" },
   { policy: "11".repeat(32) },
@@ -120,6 +132,7 @@ try {
     assert.equal(await portal.propose({ ...input, styles }), false);
   }
   assert.equal(await portal.propose(mixed), false);
+  assert.equal(await portal.propose(openProposal), false);
   assert.equal(opens, 0);
   const mutable = { ...input, styles: [...input.styles] };
   const proposed = portal.propose(mutable);
@@ -354,6 +367,37 @@ try {
   rmSync(folder, { recursive: true, force: true });
 }
 assert.equal(calls, 0);
+const openFolder = mkdtempSync(join(tmpdir(), "safevote-open-review-"));
+const openStore = openApprovalStore(join(openFolder, "approvals.sqlite"));
+const openSlot = createProposalSlot(issuer, owner, ports, undefined, undefined, {
+  allowOpenTally: true,
+});
+try {
+  const binding = bindProposal(openSlot, openStore, "open", issuer, owner);
+  const proposer = binding.propose(issuer, owner);
+  assert(proposer?.allowOpenTally);
+  assert.equal(proposer.allowMixedTest, undefined);
+  assert.equal(await proposer.propose(openProposal), true);
+  assert.equal(await proposer.propose(input), false);
+  assert.equal(await proposer.propose(openProposal), true);
+  const pending = openSlot.pending();
+  const review = binding.review(issuer, owner);
+  assert(pending && review);
+  assert.equal(pending.proposal.tally, "open");
+  assert.equal(review.read().tally, "open");
+  assert.equal(review.approve(pending.scope), undefined);
+  assert.throws(() => binding.approvedScope(), /approval-required/);
+  const consent = review.approve({ ...pending.scope, tally: "open" });
+  assert.equal(consent?.approved, true);
+  assert.equal(consent?.tally, "open");
+  assert.equal(review.approve(pending.scope), undefined);
+  assert.deepEqual(binding.approvedScope(), pending.scope);
+  assert.equal(calls, 0);
+} finally {
+  await openSlot.close();
+  openStore.close();
+  rmSync(openFolder, { recursive: true, force: true });
+}
 console.log(
   "Proposal slot: exact organizer and roster, Lean ordering, duplicate convergence and safe cancellation",
 );

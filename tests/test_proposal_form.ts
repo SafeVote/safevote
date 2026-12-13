@@ -48,6 +48,40 @@ assert.deepEqual(validateProposal({ ...mixed, schedule: times }, utcSeconds, tru
   ok: true,
   value: { ...timed.value, ballotProfile: "mixed-test" },
 });
+const openDraft = { ...valid, tally: "open" } as const;
+for (const allowMixed of [false, true]) {
+  assert.deepEqual(validateProposal(openDraft, utcSeconds, allowMixed, false), {
+    ok: false,
+    errors: ["tally"],
+  });
+  assert.deepEqual(validateProposal(openDraft, utcSeconds, allowMixed, true), {
+    ok: true,
+    value: openDraft,
+  });
+}
+for (const incompatible of [{ ballotProfile: "mixed-test" }, { schedule: times }]) {
+  assert.deepEqual(validateProposal({ ...openDraft, ...incompatible }, utcSeconds, true, true), {
+    ok: false,
+    errors: ["tally"],
+  });
+}
+for (const tally of [undefined, null, false, "sum", "OPEN", {}]) {
+  assert.deepEqual(validateProposal({ ...valid, tally }, utcSeconds, true, true), {
+    ok: false,
+    errors: ["tally"],
+  });
+}
+// Deselecting the open count restores the ordinary proposal and enables mixed credentials.
+const editing = initialProposal();
+Object.assign(editing, valid);
+editing.tally = "open";
+const openSubmission = validateProposal(editing, utcSeconds, true, true);
+delete editing.tally;
+assert.deepEqual(validateProposal(editing, utcSeconds, true, true), { ok: true, value: valid });
+editing.ballotProfile = "mixed-test";
+assert.deepEqual(validateProposal(editing, utcSeconds, true, true), { ok: true, value: mixed });
+assert.deepEqual(openSubmission, { ok: true, value: openDraft });
+
 for (const ballotProfile of [undefined, null, "", "mixed", "MIXED-TEST", {}]) {
   assert.deepEqual(validateProposal({ ...valid, ballotProfile }, utcSeconds, true), {
     ok: false,

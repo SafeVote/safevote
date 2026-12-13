@@ -703,6 +703,7 @@ hosted-browser-test: poll-test build/fixture-openssl
 	node tests/test_schedule_install.ts --operator-page
 	node tests/test_schedule_setup.ts
 	node tests/test_open_count_page.ts
+	node tests/test_open_setup_page.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -717,7 +718,7 @@ browser-engines: browser-install
 # Exercise the voter journeys and organizer approval with a virtual passkey.
 engines-test: poll-cli web review-web hosted-install browser-install build/fixture-openssl
 	for engine in $(ENGINES); do \
-	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page; do \
+	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page test_open_setup_page; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	  SV_ENGINE=$$engine node tests/test_schedule_install.ts --operator-page || exit 1; \
@@ -1341,7 +1342,7 @@ poll-test: poll-assets browser-install holder-test
 	node tests/test_poll.ts --external-second
 	node tests/test_poll.ts --paired-second
 
-.PHONY: review-election review-web review-open-count finalize-open-count
+.PHONY: review-election review-open-election review-web review-open-count finalize-open-count
 finalize-open-count: poll-cli review-web remote/organizer/node_modules/.safevote-stamp build/fixture-openssl
 	node tests/run-open-count.ts
 
@@ -1353,6 +1354,9 @@ review-web: node_modules/.safevote-stamp
 
 review-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
+
+review-open-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
+	node scripts/dev/organizer-review.ts --allow-open-tally
 
 .PHONY: stack stack-test
 

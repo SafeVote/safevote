@@ -20,6 +20,7 @@ import { mixedTestRp } from "../format2/ballot-profile.ts";
 import { accountReference, createAccountHost, request } from "./account-host.ts";
 import type { AccountState } from "./logic/account.ts";
 import { timeFields } from "./logic/proposal-form.ts";
+import { isProposalState, proposalModes } from "./logic/setup.ts";
 import { createSetupHost } from "./setup-host.ts";
 import { SetupView } from "./setup-view.tsx";
 import { OpenCountHost } from "./open-count-host.tsx";
@@ -656,12 +657,18 @@ function AssignedReview(props: { hideUnassigned: boolean }) {
         });
     },
   });
+  const state = () => {
+    const next = host.data();
+    return isProposalState(next) ? proposalModes(next) : next;
+  };
   return (
     <Show when={current()}>
       <SetupView
-        state={host.data()}
+        state={state()}
         hideUnassigned={props.hideUnassigned}
-        form={(allowMixed) => <ProposalForm host={host} allowMixed={allowMixed} />}
+        form={(allowMixed, allowOpen) => (
+          <ProposalForm host={host} allowMixed={allowMixed} allowOpen={allowOpen} />
+        )}
         reload={() => account.home()}
         signIn={() => account.signIn(false)}
         approve={host.submit}
@@ -677,11 +684,20 @@ function AssignedReview(props: { hideUnassigned: boolean }) {
   );
 }
 
-function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMixed: boolean }) {
+function ProposalForm(props: {
+  host: ReturnType<typeof createSetupHost>;
+  allowMixed: boolean;
+  allowOpen: boolean;
+}) {
   const { draft, validate, submit: propose } = props.host;
   const title = control<HTMLInputElement>();
   const wording = control<HTMLInputElement>();
   const mixed = control<HTMLInputElement>();
+  const tallyField = control<HTMLInputElement>();
+  const [mixedSelected, setMixedSelected] = createSignal(
+    props.allowMixed && draft.ballotProfile === "mixed-test",
+  );
+  const [openSelected, setOpenSelected] = createSignal(props.allowOpen && draft.tally === "open");
   const styles = draft.styles.map(() => control<HTMLSelectElement>());
   const [schedule, setSchedule] = createSignal(draft.schedule);
   const times = {
@@ -696,6 +712,7 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMi
       question: wording.el.value,
       styles: styles.map((field) => field.el.value),
       ...(props.allowMixed && mixed.el.checked && { ballotProfile: "mixed-test" }),
+      ...(props.allowOpen && tallyField.el.checked && { tally: "open" }),
       ...(schedule() && {
         schedule: Object.fromEntries(timeFields.map((key) => [key, times[key].el.value])),
       }),
@@ -705,6 +722,7 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMi
       if (field === "title") return [title, t("proposal.invalidTitle")];
       if (field === "question") return [wording, t("proposal.invalidQuestion")];
       if (field === "ballotProfile") return [mixed, t("proposal.invalidBallotProfile")];
+      if (field === "tally") return [tallyField, t("proposal.invalidTally")];
       if (typeof field === "string") return [times[field], t("proposal.invalidTime")];
       const styleControl = styles[field];
       if (!styleControl) throw Error("invalid-proposal");
@@ -770,6 +788,32 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMi
           </For>
         </div>
       </fieldset>
+      <Show when={props.allowOpen}>
+        <fieldset>
+          <legend>{t("proposal.countMethod")}</legend>
+          <label for={tallyField.id} class="flex min-h-11 cursor-pointer items-center gap-3">
+            <input
+              {...wire(tallyField)}
+              type="checkbox"
+              data-testid="field.proposal.openTally"
+              disabled={busy() || !!schedule() || mixedSelected()}
+              checked={openSelected()}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                if (checked) draft.tally = "open";
+                else delete draft.tally;
+                setOpenSelected(checked);
+                mend(tallyField);
+              }}
+            />
+            {t("proposal.openTally")}
+          </label>
+          <p class="muted" id={tallyField.id + "-help"}>
+            {t("proposal.openHelp")}
+          </p>
+          <Errors for={tallyField} />
+        </fieldset>
+      </Show>
       <Show when={props.allowMixed}>
         <fieldset>
           <legend>{t("proposal.votingKeys")}</legend>
@@ -778,11 +822,13 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMi
               {...wire(mixed)}
               type="checkbox"
               data-testid="field.proposal.mixed"
-              disabled={busy()}
-              checked={draft.ballotProfile === "mixed-test"}
+              disabled={busy() || openSelected()}
+              checked={mixedSelected()}
               onChange={(event) => {
-                if (event.currentTarget.checked) draft.ballotProfile = "mixed-test";
+                const checked = event.currentTarget.checked;
+                if (checked) draft.ballotProfile = "mixed-test";
                 else delete draft.ballotProfile;
+                setMixedSelected(checked);
                 mend(mixed);
               }}
             />
@@ -800,7 +846,7 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMi
           <input
             type="checkbox"
             data-testid="field.proposal.scheduled"
-            disabled={busy()}
+            disabled={busy() || openSelected()}
             checked={!!schedule()}
             onChange={(event) => {
               if (event.currentTarget.checked) {

@@ -18,7 +18,20 @@ type Problem =
   | "signin"
   | "unconfirmed"
   | "proposalFailed";
-export type SetupState = ElectionReview | "propose" | "proposeMixed" | Problem | null;
+const modes = {
+  propose: { mixed: false, open: false },
+  proposeMixed: { mixed: true, open: false },
+  proposeOpen: { mixed: false, open: true },
+  proposeMixedOrOpen: { mixed: true, open: true },
+} as const;
+type ProposalState = keyof typeof modes;
+export type SetupState = ElectionReview | ProposalState | Problem | null;
+export function isProposalState(state: SetupState): state is ProposalState {
+  return typeof state === "string" && Object.hasOwn(modes, state);
+}
+export function proposalModes(state: ProposalState): { mixed: boolean; open: boolean } {
+  return { ...modes[state] };
+}
 export type SetupFocus = "approved" | "review" | "problem";
 export interface SetupPorts {
   current(): boolean;
@@ -53,8 +66,13 @@ function problem(error: unknown, fallback: Problem): Problem {
 function snapshot(value: unknown) {
   if (!isReviewReply(value)) throw Error("invalid-response");
   if (value.review === null)
-    return { review: null, canPropose: value.canPropose, allowMixedTest: value.allowMixedTest };
-  const { title, question, definition, roll, code, ballotProfile, approved, registrations } =
+    return {
+      review: null,
+      canPropose: value.canPropose,
+      allowMixedTest: value.allowMixedTest,
+      allowOpenTally: value.allowOpenTally,
+    };
+  const { title, question, definition, roll, code, ballotProfile, tally, approved, registrations } =
     value.review;
   const schedule = proposalSchedule(value.review.schedule);
   // UTC dates outside the browser's Date range cannot be reviewed exactly.
@@ -73,19 +91,28 @@ function snapshot(value: unknown) {
       code,
       approved,
       ...(ballotProfile && { ballotProfile }),
+      ...(tally && { tally }),
       ...(schedule && { schedule }),
       registrations: Object.freeze(rows),
     }),
   };
 }
 
-function scopeOf({ definition, roll, code, schedule, ballotProfile }: ElectionReview): ReviewScope {
+function scopeOf({
+  definition,
+  roll,
+  code,
+  schedule,
+  ballotProfile,
+  tally,
+}: ElectionReview): ReviewScope {
   return {
     definition,
     roll,
     code,
     ...(schedule && { schedule }),
     ...(ballotProfile && { ballotProfile }),
+    ...(tally && { tally }),
   };
 }
 
@@ -103,13 +130,14 @@ export function setupSession(
 
   function display(next: SetupState, focus?: SetupFocus) {
     if (next && typeof next === "object") {
-      // A saved review binds its times and ballot profile across reloads.
+      // A saved review binds its times, ballot credentials and count method across reloads.
       if (
         previous &&
         previous.definition === next.definition &&
         previous.roll === next.roll &&
         previous.code === next.code &&
         (previous.ballotProfile !== next.ballotProfile ||
+          previous.tally !== next.tally ||
           !sameSchedule(previous.schedule, next.schedule))
       )
         throw Error("stale-review");
@@ -131,12 +159,15 @@ export function setupSession(
     try {
       const before = await reference();
       if (!current(mine)) return;
-      const { review, canPropose, allowMixedTest } = snapshot(await ports.read());
+      const { review, canPropose, allowMixedTest, allowOpenTally } = snapshot(await ports.read());
       if (!current(mine)) return;
       if ((await reference()) !== before) throw Error("review-forbidden");
       if (!current(mine)) return;
       account = before;
-      display(review ?? (allowMixedTest ? "proposeMixed" : canPropose ? "propose" : "unassigned"));
+      if (review) display(review);
+      else if (!canPropose) display("unassigned");
+      else if (allowOpenTally) display(allowMixedTest ? "proposeMixedOrOpen" : "proposeOpen");
+      else display(allowMixedTest ? "proposeMixed" : "propose");
     } catch (error) {
       if (current(mine) && !(error instanceof Error && error.message === "not-found"))
         display(problem(error, "unavailable"));
@@ -145,15 +176,18 @@ export function setupSession(
   async function submit(shown: ElectionReview | ProposalInput) {
     if (writing || !current(generation)) return;
     const approval = "registrations" in shown;
-    if (
-      approval ? shown.approved || state !== shown : state !== "propose" && state !== "proposeMixed"
-    )
-      return;
+    if (approval ? shown.approved || state !== shown : !isProposalState(state)) return;
     const mine = ++generation;
     writing = true;
     try {
       const input = approval ? shown : proposalInput(shown);
-      if (!input || (!approval && input.ballotProfile && state !== "proposeMixed"))
+      if (
+        !input ||
+        (!approval &&
+          (!isProposalState(state) ||
+            (input.ballotProfile && !modes[state].mixed) ||
+            (input.tally && !modes[state].open)))
+      )
         throw Error("invalid-proposal");
       await reference();
       if (!current(mine)) return;

@@ -133,6 +133,12 @@ export const es: {
   "proposal.west": "Oeste · «No» primero",
   "proposal.east": "Este · «Yes» primero",
   "proposal.timing": "Calendario de la elección",
+  "proposal.countMethod": "Método de recuento",
+  "proposal.openTally": "Mezclar y abrir las papeletas para el recuento",
+  "proposal.openHelp":
+    "Las autoridades mezclan las papeletas cifradas y después abren cada una para contar los votos. Esta prueba utiliza horarios manuales y claves de votación híbridas.",
+  "proposal.invalidTally":
+    "Elige un método de recuento disponible. El recuento abierto utiliza horarios manuales y claves de votación híbridas.",
   "proposal.votingKeys": "Claves de votación",
   "proposal.allowMixed": "Permitir una clave de acceso para votar en esta elección de prueba",
   "proposal.mixedHelp":
@@ -170,6 +176,11 @@ export const es: {
   "review.closes": "Cierre de la votación",
   "review.publicUntil": "Conservar los registros públicos hasta",
   "review.archiveUntil": "Conservar el archivo hasta",
+  "review.openTally": "Recuento abierto",
+  "review.openHelp":
+    "Las reglas de esta elección exigen que las autoridades mezclen las papeletas cifradas antes de abrir cada una para contar los votos.",
+  "review.approveOpen": "Aprobar el recuento abierto y la lista de votantes",
+  "review.openApproved": "Recuento abierto y lista de votantes aprobados",
   "review.approveSchedule": "Aprobar la elección, los plazos y la lista de votantes",
   "review.scheduleApproved": "Elección, plazos y lista de votantes aprobados",
   "review.voters": "Lista de votantes",

@@ -2,7 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
 import { mixedTestRp } from "../format2/ballot-profile.ts";
-import type { SetupState } from "./logic/setup.ts";
+import type { proposalModes, SetupState } from "./logic/setup.ts";
 import type { ElectionReview as Review } from "./review-port.ts";
 
 const { t } = i18n;
@@ -15,9 +15,11 @@ const inUTC = new Intl.DateTimeFormat(i18n.formatLocale, {
 });
 
 export function SetupView(props: {
-  state: SetupState;
+  state:
+    | Exclude<SetupState, Parameters<typeof proposalModes>[0]>
+    | ReturnType<typeof proposalModes>;
   hideUnassigned: boolean;
-  form: (allowMixed: boolean) => JSX.Element;
+  form: (allowMixed: boolean, allowOpen: boolean) => JSX.Element;
   reload: () => Promise<void>;
   signIn: () => Promise<void>;
   approve: (shown: Review) => Promise<void>;
@@ -32,8 +34,8 @@ export function SetupView(props: {
     <Show when={!(props.hideUnassigned && props.state === "unassigned") && props.state} keyed>
       {(value) => (
         <Panel class="panel assigned-review" data-testid="review.panel">
-          {value === "propose" || value === "proposeMixed" ? (
-            props.form(value === "proposeMixed")
+          {typeof value === "object" && "mixed" in value ? (
+            props.form(value.mixed, value.open)
           ) : typeof value === "string" ? (
             <>
               <h2 id="review-problem">
@@ -53,7 +55,11 @@ export function SetupView(props: {
               button={() =>
                 props.action(
                   "review.approve",
-                  value.schedule ? t("review.approveSchedule") : t("review.approve"),
+                  value.tally === "open"
+                    ? t("review.approveOpen")
+                    : value.schedule
+                      ? t("review.approveSchedule")
+                      : t("review.approve"),
                   () => props.approve(value),
                   t("review.approving"),
                 )
@@ -77,6 +83,12 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
       <p class="review-question">
         <bdi>{review.question}</bdi>
       </p>
+      <Show when={review.tally === "open"}>
+        <div data-testid="review.openTally">
+          <h3>{t("review.openTally")}</h3>
+          <p>{t("review.openHelp")}</p>
+        </div>
+      </Show>
       <Show when={review.ballotProfile === "mixed-test"}>
         <div data-testid="review.ballotProfile">
           <h3>{t("review.mixedVoting")}</h3>
@@ -156,7 +168,11 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
         when={!review.approved}
         fallback={
           <p class="done" data-testid="review.approved" id="review-approved">
-            {review.schedule ? t("review.scheduleApproved") : t("review.approved")}
+            {review.tally === "open"
+              ? t("review.openApproved")
+              : review.schedule
+                ? t("review.scheduleApproved")
+                : t("review.approved")}
           </p>
         }
       >

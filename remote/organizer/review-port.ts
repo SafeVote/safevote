@@ -1,6 +1,10 @@
 // The portal receives public display fields and a single consent operation.
 // The separate proposal port cannot approve, enroll or sign.
-import { ballotProfileFields, type TestBallotProfile } from "../format2/ballot-profile.ts";
+import {
+  ballotProfileFields,
+  tallyFields,
+  type TestBallotProfile,
+} from "../format2/ballot-profile.ts";
 import {
   copySchedule as proposalSchedule,
   type TestSchedule as ProposalSchedule,
@@ -9,6 +13,7 @@ export { proposalSchedule, type ProposalSchedule };
 
 export interface ReviewScope {
   readonly ballotProfile?: TestBallotProfile;
+  readonly tally?: "open";
   readonly schedule?: ProposalSchedule;
   readonly definition: string;
   readonly roll: string;
@@ -28,6 +33,7 @@ export type ResolveReview = (issuer: string, reference: string) => ReviewPort | 
 
 export interface ProposalInput {
   readonly ballotProfile?: TestBallotProfile;
+  readonly tally?: "open";
   readonly schedule?: ProposalSchedule;
   readonly title: string;
   readonly question: string;
@@ -35,9 +41,14 @@ export interface ProposalInput {
 }
 export interface ProposalPort {
   readonly allowMixedTest?: true;
+  readonly allowOpenTally?: true;
   propose(input: ProposalInput): Promise<boolean>;
 }
 export type ResolveProposal = (issuer: string, reference: string) => ProposalPort | undefined;
+
+export function permitsOpenTally(options: { readonly allowOpenTally?: true } | undefined): boolean {
+  return !!options && Object.hasOwn(options, "allowOpenTally") && options.allowOpenTally === true;
+}
 
 // One input contract for the editor, HTTP boundary and coordinator. Trim
 // user edits before submission, but never silently alter received strings.
@@ -65,16 +76,19 @@ export function sameSchedule(
 function fields(
   value: object,
   required: readonly string[],
-): Pick<ProposalInput, "schedule" | "ballotProfile"> | undefined {
+): Pick<ProposalInput, "schedule" | "ballotProfile" | "tally"> | undefined {
   if (
     Array.isArray(value) ||
     Reflect.ownKeys(value).length !==
-      required.length + Number("schedule" in value) + Number("ballotProfile" in value) ||
+      required.length +
+        Number("schedule" in value) +
+        Number("ballotProfile" in value) +
+        Number("tally" in value) ||
     !required.every((key) => Object.hasOwn(value, key))
   )
     return undefined;
   try {
-    const profile = ballotProfileFields(value);
+    const profile = { ...tallyFields(value), ...ballotProfileFields(value) };
     if (!("schedule" in value)) return profile;
     const schedule = proposalSchedule(value.schedule);
     return schedule && Object.hasOwn(value, "schedule") ? { ...profile, schedule } : undefined;

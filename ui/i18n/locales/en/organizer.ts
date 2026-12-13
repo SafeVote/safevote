@@ -127,6 +127,12 @@ export const en = {
   "proposal.west": "West · No first",
   "proposal.east": "East · Yes first",
   "proposal.timing": "Election timing",
+  "proposal.countMethod": "Counting method",
+  "proposal.openTally": "Shuffle and open ballots for counting",
+  "proposal.openHelp":
+    "The authorities shuffle the encrypted ballots, then open each one to count the votes. This test uses manual timing and hybrid voting keys.",
+  "proposal.invalidTally":
+    "Choose an available counting method. An open count uses manual timing and hybrid voting keys.",
   "proposal.votingKeys": "Voting keys",
   "proposal.allowMixed": "Allow a voting passkey in this test election",
   "proposal.mixedHelp":
@@ -163,6 +169,11 @@ export const en = {
   "review.closes": "Voting closes",
   "review.publicUntil": "Keep public records until",
   "review.archiveUntil": "Keep the archive until",
+  "review.openTally": "Open count",
+  "review.openHelp":
+    "This election requires the authorities to shuffle the encrypted ballots before opening each ballot to count the votes.",
+  "review.approveOpen": "Approve the open count and voter list",
+  "review.openApproved": "Open count and voter list approved",
   "review.approveSchedule": "Approve election, schedule and voter list",
   "review.scheduleApproved": "Election, schedule and voter list approved",
   "review.voters": "Voter list",

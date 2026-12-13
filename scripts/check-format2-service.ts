@@ -173,7 +173,6 @@ const allowed = new Map<string, readonly string[]>([
     [
       "node:crypto",
       "remote/format2/setup.ts",
-      schedule,
       "remote/format2/device.ts",
       "remote/format2/enrollment-proof.ts",
     ],
@@ -252,7 +251,10 @@ const allowed = new Map<string, readonly string[]>([
   [ballotProfile, []],
   ["remote/organizer/review-port.ts", [schedule, ballotProfile]],
   ["remote/organizer/review.ts", ["remote/organizer/review-port.ts", ballotProfile]],
-  ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
+  [
+    "remote/organizer/proposal.ts",
+    ["remote/organizer/review.ts", "remote/organizer/review-port.ts"],
+  ],
   [
     "deploy/postgres/format2.ts",
     [

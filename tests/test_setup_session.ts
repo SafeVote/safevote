@@ -28,6 +28,9 @@ const review: ElectionReview = {
 const approved = { ...review, approved: true };
 const editor = { review: null, canPropose: true };
 const mixedEditor = { ...editor, allowMixedTest: true };
+const openEditor = { ...editor, allowOpenTally: true };
+const bothEditor = { ...mixedEditor, allowOpenTally: true };
+const openCount = { tally: "open" } as const;
 const profile = { ballotProfile: "mixed-test" } as const;
 type Request = "propose" | "approve" | "read";
 type Call = Request | "reference";
@@ -89,6 +92,15 @@ function harness(request: Request = "read") {
 for (const [response, expected] of [
   [editor, "propose"],
   [mixedEditor, "proposeMixed"],
+  [openEditor, "proposeOpen"],
+  [bothEditor, "proposeMixedOrOpen"],
+  [{ review: null, allowOpenTally: true }, "unavailable"],
+  [{ ...openEditor, canPropose: false }, "unavailable"],
+  [{ ...openEditor, allowOpenTally: false }, "unavailable"],
+  [{ ...openEditor, allowOpenTally: "true" }, "unavailable"],
+  [{ ...openEditor, review }, "unavailable"],
+  [{ review: { ...review, tally: "sum" } }, "unavailable"],
+  [{ review: { ...review, ...openCount, ...profile } }, "unavailable"],
   [{ review: null, allowMixedTest: true }, "unavailable"],
   [{ review: null, canPropose: false, allowMixedTest: true }, "unavailable"],
   [{ ...editor, allowMixedTest: "true" }, "unavailable"],
@@ -192,13 +204,47 @@ const confirmed = { ...scheduled, approved: true };
   h.expect("proposalFailed", "problem");
   assert.deepEqual(h.writes, []);
 }
-for (const extras of [{}, profile, { schedule, ...profile }]) {
+for (const [capabilities, invalid] of [
+  [editor, openCount],
+  [mixedEditor, openCount],
+  [openEditor, profile],
+  [bothEditor, { ...openCount, ...profile }],
+  [bothEditor, { ...openCount, schedule }],
+] as const) {
   const h = harness("propose");
+  h.replies.read = capabilities;
+  await h.session.load();
+  await h.session.submit({ ...proposal, ...invalid });
+  h.expect("proposalFailed", "problem");
+  assert.deepEqual(h.writes, []);
+}
+{
+  const h = harness("propose");
+  h.replies.read = bothEditor;
+  await h.session.load();
+  h.expect("proposeMixedOrOpen");
   h.replies.read = mixedEditor;
+  await h.session.load();
+  h.expect("proposeMixed");
+  await h.session.submit({ ...proposal, ...openCount });
+  h.expect("proposalFailed", "problem");
+  assert.deepEqual(h.writes, []);
+}
+for (const [capabilities, state, extras] of [
+  [mixedEditor, "proposeMixed", {}],
+  [mixedEditor, "proposeMixed", profile],
+  [mixedEditor, "proposeMixed", { schedule, ...profile }],
+  [openEditor, "proposeOpen", openCount],
+  [bothEditor, "proposeMixedOrOpen", {}],
+  [bothEditor, "proposeMixedOrOpen", openCount],
+  [bothEditor, "proposeMixedOrOpen", profile],
+] as const) {
+  const h = harness("propose");
+  h.replies.read = capabilities;
   h.replies.propose = { review: { ...review, ...extras } };
   h.replies.approve = { review: { ...approved, ...extras } };
   await h.session.load();
-  h.expect("proposeMixed");
+  h.expect(state);
   await h.session.submit({ ...proposal, ...extras });
   h.expect({ ...review, ...extras }, "review");
   await h.session.submit(h.displayed());
@@ -211,9 +257,13 @@ for (const extras of [{}, profile, { schedule, ...profile }]) {
 for (const [requested, received] of [
   [profile, {}],
   [{}, profile],
+  [openCount, {}],
+  [{}, openCount],
+  [openCount, profile],
+  [profile, openCount],
 ] as const) {
   const h = harness("propose");
-  h.replies.read = mixedEditor;
+  h.replies.read = bothEditor;
   h.replies.propose = { review: { ...review, ...received } };
   await h.session.load();
   await h.session.submit({ ...proposal, ...requested });
@@ -298,6 +348,12 @@ for (const [before, after] of [
   [review, confirmed],
   [{ ...review, ...profile }, approved],
   [review, { ...approved, ...profile }],
+  [{ ...review, ...openCount }, approved],
+  [review, { ...approved, ...openCount }],
+  [
+    { ...review, ...openCount },
+    { ...approved, ...profile },
+  ],
 ] as const) {
   const h = harness();
   h.replies.read = { review: before };

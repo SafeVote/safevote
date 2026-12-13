@@ -1,6 +1,6 @@
 // Only server-confirmed review data can become an approval. Retain the
 // order the reviewer saw, including the ballot style for every handle.
-import { ballotProfileFields } from "../../format2/ballot-profile.ts";
+import { ballotProfileFields, tallyFields } from "../../format2/ballot-profile.ts";
 import {
   proposalLabel,
   proposalSchedule,
@@ -34,9 +34,12 @@ function registration(value: unknown): value is Registration {
     (value.style === "east" || value.style === "west")
   );
 }
-export function isReviewReply(
-  value: unknown,
-): value is { review: Review | null; canPropose?: boolean; allowMixedTest?: true } {
+export function isReviewReply(value: unknown): value is {
+  review: Review | null;
+  canPropose?: boolean;
+  allowMixedTest?: true;
+  allowOpenTally?: true;
+} {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("review" in value))
     return false;
   if (!Object.hasOwn(value, "review")) return false;
@@ -45,24 +48,30 @@ export function isReviewReply(
     (!Object.hasOwn(value, "canPropose") || typeof value.canPropose !== "boolean")
   )
     return false;
-  if (
-    "allowMixedTest" in value &&
-    (!Object.hasOwn(value, "allowMixedTest") ||
-      value.allowMixedTest !== true ||
-      value.review !== null ||
-      !("canPropose" in value) ||
-      value.canPropose !== true)
-  )
-    return false;
+  for (const capability of ["allowMixedTest", "allowOpenTally"] as const) {
+    if (
+      capability in value &&
+      (!Object.hasOwn(value, capability) ||
+        Reflect.get(value, capability) !== true ||
+        value.review !== null ||
+        !("canPropose" in value) ||
+        value.canPropose !== true)
+    )
+      return false;
+  }
   if (
     Reflect.ownKeys(value).length !==
-    1 + Number("canPropose" in value) + Number("allowMixedTest" in value)
+    1 +
+      Number("canPropose" in value) +
+      Number("allowMixedTest" in value) +
+      Number("allowOpenTally" in value)
   )
     return false;
   const { review } = value;
   if (review && typeof review === "object") {
     try {
       ballotProfileFields(review);
+      tallyFields(review);
     } catch {
       return false;
     }
@@ -72,7 +81,10 @@ export function isReviewReply(
     (typeof review === "object" &&
       !Array.isArray(review) &&
       Reflect.ownKeys(review).length ===
-        7 + Number("schedule" in review) + Number("ballotProfile" in review) &&
+        7 +
+          Number("schedule" in review) +
+          Number("ballotProfile" in review) +
+          Number("tally" in review) &&
       (!("schedule" in review) || !!proposalSchedule(review.schedule)) &&
       "title" in review &&
       label(review.title) &&
@@ -100,6 +112,7 @@ export function confirmsReview(before: Review, after: Review | null): after is R
     before.roll === after.roll &&
     before.code === after.code &&
     before.ballotProfile === after.ballotProfile &&
+    before.tally === after.tally &&
     sameSchedule(before.schedule, after.schedule) &&
     before.title === after.title &&
     before.question === after.question &&
@@ -116,6 +129,7 @@ export function matchesProposal(before: ProposalInput, after: Review | null): af
     after !== null &&
     !after.approved &&
     before.ballotProfile === after.ballotProfile &&
+    before.tally === after.tally &&
     sameSchedule(before.schedule, after.schedule) &&
     before.title === after.title &&
     before.question === after.question &&

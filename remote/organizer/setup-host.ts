@@ -1,7 +1,7 @@
 import { createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 import type { TestBallotProfile } from "../format2/ballot-profile.ts";
 import { initialProposal, validateProposal, type ScheduleDraft } from "./logic/proposal-form.ts";
-import { setupSession, type SetupState } from "./logic/setup.ts";
+import { setupSession, isProposalState, proposalModes, type SetupState } from "./logic/setup.ts";
 import type { ElectionReview, ProposalInput } from "./review-port.ts";
 import { utcSeconds } from "./utc.ts";
 
@@ -23,6 +23,7 @@ export function createSetupHost(options: {
     styles: string[];
     schedule?: ScheduleDraft;
     ballotProfile?: TestBallotProfile;
+    tally?: "open";
   };
   validate: (input: Parameters<typeof validateProposal>[0]) => ReturnType<typeof validateProposal>;
   data: Accessor<SetupState>;
@@ -62,7 +63,11 @@ export function createSetupHost(options: {
   });
   return {
     draft: initialProposal(),
-    validate: (input) => validateProposal(input, utcSeconds, data() === "proposeMixed"),
+    validate(input) {
+      const state = data();
+      const modes = isProposalState(state) ? proposalModes(state) : undefined;
+      return validateProposal(input, utcSeconds, modes?.mixed, modes?.open);
+    },
     data,
     submit: (shown) => session.submit(shown),
   };
