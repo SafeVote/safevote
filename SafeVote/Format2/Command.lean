@@ -100,6 +100,7 @@ private inductive Evidence where
   | sum (op : SafeVote.Format2.SumCommand.Operation)
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
+  | reservedReissue
   | review (policy : ByteArray)
   | heldClose (canvass : Bool)
   | platformGrant
@@ -126,6 +127,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
     | .countKey => CountKey.maxBytes
+    | .reservedReissue => Reissue.maxReservedBytes
     | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
     | .sum op => SumCommand.limit op
@@ -161,6 +163,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .record op => RecordCommand.check op mode electionCode evidence
     | .close op => CloseCommand.check op mode definitionPin electionCode evidence
     | .sum op => SumCommand.check op mode definitionPin electionCode evidence
+    | .reservedReissue => Reissue.checkReserved mode definitionPin electionCode evidence
     | .reissue propose => Reissue.check mode definitionPin electionCode evidence propose
     | .observerApproval => ObserverApproval.check mode definitionPin electionCode evidence
     | .observerHistory => ObserverHistory.check mode definitionPin electionCode evidence
@@ -378,6 +381,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "prepare-sum" :: rest := args then return ← verify input rest (.sum .prepare)
   if let "finish-sum" :: rest := args then return ← verify input rest (.sum .finish)
   if let "rehearse-sum" :: rest := args then return ← verify input rest (.sum .rehearse)
+  if let "check-reserved-reissue" :: rest := args then return ← verify input rest .reservedReissue
   if let "propose-reissue" :: rest := args then return ← verify input rest (.reissue true)
   if let "check-reissue" :: rest := args then return ← verify input rest (.reissue false)
   if let "check-pending" :: rest := args then return ← verify input rest .pending

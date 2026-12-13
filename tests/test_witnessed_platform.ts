@@ -181,10 +181,10 @@ async function test(fixture: WitnessedPlatformFixture) {
     good,
     bad,
   } = fixture;
-  function run(command: string, input: Buffer, refusal?: string) {
+  function run(command: string, input: Buffer, refusal?: string, mode: "test" | "live" = "test") {
     const result = runPublicVerifier(
       ".lake/build/bin/safevote",
-      [command, "test", pin.toString("hex"), code.toString("hex")],
+      [command, mode, pin.toString("hex"), code.toString("hex")],
       input,
       1024 * 1024,
     );
@@ -220,6 +220,21 @@ async function test(fixture: WitnessedPlatformFixture) {
     wire([code, "roll-amend", 1n, amending.slice(0, 5)]),
   ]);
   assert.equal(statement.toString("hex"), grant.statement);
+  // The registrar releases this same frozen body and credential only after
+  // Lean verifies both signatures and matches their full signing input.
+  const reserved = (reservation: Buffer, prior: Buffer, body: Buffer) =>
+    Buffer.concat([reservation, prior, body, credential].map((v) => frame(v)));
+  const exact = reserved(statement, history, amend);
+  assert.deepEqual(run("check-reserved-reissue", exact), { check: "matched" });
+  const changedReservation = Buffer.from(statement);
+  changedReservation[0] = changedReservation.readUInt8(0) ^ 1;
+  run("check-reserved-reissue", reserved(changedReservation, history, amend), "row.mismatch");
+  const changedSignature = Buffer.from(amend);
+  changedSignature[amend.length - 1] = amend.readUInt8(amend.length - 1) ^ 1;
+  run("check-reserved-reissue", reserved(statement, history, changedSignature), "amend.signature");
+  run("check-reserved-reissue", reserved(statement, updated, amend), "amend.credential");
+  run("check-reserved-reissue", Buffer.concat([exact, Buffer.alloc(1)]), "invalid-wire");
+  run("check-reserved-reissue", exact, "invalid-arguments", "live");
   const enrollmentChallenge = sha(
     Buffer.concat([
       Buffer.from("sv2/webauthn-enrollment\0"),

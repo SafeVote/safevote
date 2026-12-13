@@ -193,4 +193,38 @@ def check (mode : UInt32) (definition election input : Bytes) (propose : Bool) :
     ("newCredential", toJson (hex b.newId.val)), ("effect", toJson (RollAmendment.effectName b.effect)),
     (if propose then "checkpoint" else "history", toJson encoded)])).compress
 
+/-- The proposal returned by the test registrar is capped at 1,024 bytes. -/
+def reservedLimit : Nat := 1024
+
+def maxReservedBytes : Nat := 4 + reservedLimit + maxBytes true
+
+open PacketReader in
+private def reservation : Reader (Bytes × Bytes × Bytes × Bytes) := do
+  let reserved ← frame reservedLimit
+  let (prior, body, key, _) ← parse true
+  return (reserved, prior, body, key)
+
+/-- Check the actual issuer and reviewer signatures against the authenticated
+prefix, then compare their complete signing input with the reserved bytes. -/
+def matchReserved (prior : Submission.Prior pin code) (raw key reserved : Bytes) : Check Unit := do
+  let c ← validate prior.checked raw key
+  require (RollAmendment.signingInput 1 code c.signed.body == reserved) "row.mismatch"
+
+theorem matchReserved_ok {prior : Submission.Prior pin code} {raw key reserved : Bytes}
+    (ok : matchReserved prior raw key reserved = .ok ()) :
+    ∃ c : Candidate prior.checked raw key, validate prior.checked raw key = .ok c ∧
+      RollAmendment.signingInput 1 code c.signed.body = reserved := by
+  obtain ⟨candidate, checked, eq⟩ := Checked.bind_ok.mp ok
+  exact ⟨candidate, checked, eq_of_beq (Checked.require_ok.mp eq)⟩
+
+def checkReserved (mode : UInt32) (definition election input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  require (input.size ≤ maxReservedBytes) "limits.exceeded"
+  let ((reserved, history, body, key), _) ← reservation.run {input, remaining := maxReservedBytes}
+  let prior ← Submission.checkPrior pin code history
+  matchReserved prior body key reserved
+  return (Json.mkObj [("check", toJson "matched")]).compress
+
 end SafeVote.Format2.Reissue

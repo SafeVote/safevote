@@ -822,6 +822,23 @@ export function checkReserved(
     : checkRecording(pins, prior, payload, note, forRetention, active);
 }
 
+/** Authenticate the signed device change and check that both signers signed
+ * the exact statement reserved by the registrar for this witnessed history. */
+export async function matchReservedReissue(
+  pins: Pins,
+  history: Buffer,
+  body: Buffer,
+  credential: Buffer,
+  reserved: Uint8Array,
+): Promise<void> {
+  const input = Buffer.concat([
+    ...framed(reserved, 1024),
+    ...reissueInput(history, body, credential),
+  ]);
+  const line = await runLine(pins, "check-reserved-reissue", input);
+  if (line !== '{"check":"matched"}\n') throw Error("verifier-failure");
+}
+
 export async function proposeReissue(
   pins: Pins,
   history: Buffer,

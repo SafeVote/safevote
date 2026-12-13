@@ -293,6 +293,21 @@ The reply limit is 640 UTF-8 bytes excluding the CLI newline. If either check fa
 
 [Reissue.confirm_eq_full](../../SafeVote/Format2/Reissue.lean) proves that confirmation returns exactly the full verifier result. The verifier checks the earlier history, both officials’ signatures and the proposed account change. It then checks the signed extension and applies that one change to the verified table. [The projection proof](../../SafeVote/Format2/TimelineAppend.lean) binds the new entry, amendment body and credential to the exact next position. [The scan proof](../../SafeVote/Format2/AmendedScan.lean) keeps every earlier receipt in order.
 
+### Match a signed amendment to its reservation
+
+After the issuer and reviewer sign, the registrar runs `safevote check-reserved-reissue test PIN CODE` with the same witnessed history used for the reservation. Send four frames on standard input. Each starts with a four-byte unsigned big-endian length. The fourth frame ends at EOF.
+
+| Frame | Contents | Maximum |
+| --- | --- | --- |
+| 1 | Reserved signing input, including the `sv2/id` domain and its zero byte. Decode the registrar’s hex `statement` field to raw bytes. | 1,024 bytes |
+| 2 | Witnessed SVA1 immediately preceding the proposed amendment | 16 MiB |
+| 3 | Canonical roll amendment body carrying the issuer and reviewer signatures | 1 MiB |
+| 4 | New credential bytes whose SHA-256 digest appears in the amendment | 1 MiB |
+
+Lean verifies the history under both pins and checks the signatures, the credential and the account transition. It returns `{"check":"matched"}` and a newline when both officials signed the exact reserved bytes. The registrar can then submit those same amendment and credential bytes for witnessed recording. The reservation itself stays in the registrar’s journal. [Matching proof](../../SafeVote/Format2/Reissue.lean) · [Reservation procedure](webauthn-enrollment-preview.md#reserve-an-unsigned-replacement)
+
+The Chromium fixture exercises five refusals. Changing a byte in the reservation returns `row.mismatch`. Damaging a signature returns `amend.signature`. Using the history after this replacement has already been applied returns `amend.credential`. A trailing byte returns `invalid-wire`, and live mode returns `invalid-arguments`. Replay the fixture with `node tests/test_witnessed_platform.ts --final`. [Signed fixture tests](../../tests/test_witnessed_platform.ts)
+
 ### Reuse a confirmation report
 
 Both `check-recording` and `check-reissue` include `windowHead` in the local JSON reply. [Witnessed.readHead_eq](../../SafeVote/Format2/Recording.lean) proves that a fresh `verify-window` with the same pins on the returned history computes the same result. A supported history yields the size, root and window described below. A manual poll has `window: null`. An unsupported schedule yields `windowHead: null` and the hosted coordinator refuses it.
