@@ -139,7 +139,7 @@ def Curve.toAffine (c : Curve) (P : Projective) : Point :=
   | none => .infinity
   | some inverted => .affine (P.X * inverted % c.p).toNat (P.Y * inverted % c.p).toNat
 
-@[inline] private def doubledCoordinates (p : Int) (P : Projective) (w s square cube : Int) :
+@[inline] def doubledCoordinates (p : Int) (P : Projective) (w s square cube : Int) :
     Projective :=
   let B := P.X * P.Y % p * s % p
   let h := (w ^ 2 - 8 * B) % p
@@ -203,7 +203,7 @@ def Curve.G (c : Curve) : Point := .affine c.Gx c.Gy
 /-- `[u]G + [v]Q`. The bits of `u` and `v` are read together from the most significant one
     down. At each bit the sum so far is doubled, and `G`, `Q` or `G + Q` is added to it when
     the bit is set in `u`, in `v` or in both. -/
-@[specialize] private def Curve.combinationWith (c : Curve) (twice : Projective → Projective)
+@[specialize] def Curve.combinationWith (c : Curve) (twice : Projective → Projective)
     (u v : Nat) (Q : Point) : Point := Id.run do
   let G := c.G.toProjective
   let Q := Q.toProjective

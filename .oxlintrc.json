@@ -82,7 +82,7 @@
     "references/**",
     "examples/**",
     "build/**",
-    ".lake/**",
+    "**/.lake/**",
     ".claude/**",
     "ui/kotlin/**",
     "ui/swift/**",

@@ -1,0 +1,27 @@
+name: P-384 proof replay
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  curve:
+    name: Check the P-384 proof package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          cmp lean-toolchain proofs/p384/lean-toolchain
+          ./scripts/install-lean.sh
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch the proof package dependencies
+        run: make curve-proof-cache
+      - name: Replay the P-384 proofs
+        run: make curve-proof

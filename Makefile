@@ -12,6 +12,20 @@ native:
 verifier-inventory: build
 	python3 -IB scripts/kit_verifier.py . | diff -u scripts/kit_verifier_modules.txt -
 
+# Separate proof package. Application builds never resolve Mathlib.
+.PHONY: curve-proof-cache curve-proof
+curve-proof-cache:
+	cmp lean-toolchain proofs/p384/lean-toolchain
+	cd proofs/p384 && "$(LAKE)" exe cache get \
+		Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point Mathlib.Algebra.Field.ZMod \
+		Mathlib.FieldTheory.Finite.Basic Mathlib.Tactic.FieldSimp Mathlib.Tactic.Ring
+
+curve-proof:
+	cmp lean-toolchain proofs/p384/lean-toolchain
+	cd proofs/p384 && "$(LAKE)" build CurveProof
+	cd proofs/p384 && "$(LAKE)" env lean -DwarningAsError=true Check.lean
+	cd proofs/p384 && "$(LAKE)" env leanchecker --fresh CurveProof
+
 proofs: build
 	"$(LAKE)" build SafeVote
 	"$(LAKE)" env lean --run scripts/check-format2-imports.lean

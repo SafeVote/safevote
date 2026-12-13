@@ -3,6 +3,7 @@
 .git
 .github
 .lake
+proofs/p384
 build
 **/node_modules
 **/__pycache__

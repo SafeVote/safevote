@@ -40,3 +40,4 @@ guardians/[0-9]*.json
 witnesses/[0-9]*.json
 writer-token
 *.token
+/proofs/p384/.lake/

@@ -23,7 +23,7 @@ let actions = 0;
 for (const name of workflows) {
   const path = ".github/workflows/" + name;
   const text = read(path);
-  if (name === "ci.yml" || name === "wasm.yml" || name === "reproduce.yml") {
+  if (["ci.yml", "wasm.yml", "reproduce.yml", "curve.yml"].includes(name)) {
     assert.match(text, /^ +\.\/scripts\/install-lean\.sh$/m, path + " uses the pinned installer");
     assert.doesNotMatch(text, /elan-init\.sh|elan toolchain install/);
   }
@@ -61,6 +61,34 @@ for (const name of workflows) {
     path + " takes Node from .node-version wherever it installs Node",
   );
 }
+
+// The curve proof imports the application. The application's Lake graph stays independent.
+const curveRoot = "proofs/p384/";
+assert.equal(read(curveRoot + "lean-toolchain"), read("lean-toolchain"));
+const proofManifest: unknown = JSON.parse(read(curveRoot + "lake-manifest.json"));
+assert(proofManifest && typeof proofManifest === "object" && "packages" in proofManifest);
+const packages: unknown = proofManifest.packages;
+assert(Array.isArray(packages));
+const deps = new Set<string>();
+const proofDependencies: unknown[] = packages;
+for (const dep of proofDependencies) {
+  assert(dep && typeof dep === "object" && "name" in dep && typeof dep.name === "string");
+  assert(!deps.has(dep.name));
+  deps.add(dep.name);
+  assert("type" in dep);
+  if (dep.name === "safevote") {
+    assert(dep.type === "path" && "dir" in dep && dep.dir === "../..");
+    continue;
+  }
+  assert(dep.type === "git" && "rev" in dep && typeof dep.rev === "string");
+  assert.match(dep.rev, /^[0-9a-f]{40}$/);
+  if (dep.name === "mathlib") {
+    assert("inputRev" in dep && dep.inputRev === dep.rev);
+    assert(read(curveRoot + "lakefile.toml").includes(`rev = "${dep.rev}"`));
+  }
+}
+assert(deps.has("safevote") && deps.has("mathlib"));
+assert.doesNotMatch(read("lake-manifest.json"), /mathlib|safevote_curve_proof/i);
 
 // Both browser workers use the same HACL* source and target sysroot.
 // Keep the published archive pins aligned with the build and offline kit.
