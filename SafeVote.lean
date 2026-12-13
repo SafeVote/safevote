@@ -164,6 +164,8 @@ import SafeVote.Format2.DefinitionWireExact
 import SafeVote.Format2.RecordedResponse
 import SafeVote.Format2.ReviewContinuity
 import SafeVote.Format2.RecordingPrefix
+import SafeVote.Format2.OpenRecordingSound
+import SafeVote.Format2.OpenDraft
 import SafeVote.Format2.FinalResponse
 import SafeVote.Format2.ReviewedTotal
 import SafeVote.Format2.AmendedSavedPart

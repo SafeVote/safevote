@@ -997,7 +997,7 @@ wasm-draft-test: independent-challenge-test browser-install
 # sequence since their compiler scratch directory is shared.
 .PHONY: format2-operator-test
 format2-operator-test: poll-cli
-	"$(LAKE)" build safevote-sig
+	"$(LAKE)" build safevote-sig test-open-draft
 	"$(LAKE)" env lean --run tests/ObserverTime.lean
 	"$(LAKE)" env lean --run tests/ObserverContinuity.lean
 	node tests/test_observer_native.ts
@@ -1038,6 +1038,7 @@ format2-operator-test: poll-cli
 	node tests/recording-window.ts
 	node tests/test_setup.ts
 	node tests/test_open_setup.ts
+	node tests/test_open_cast.ts
 
 .PHONY: format2-recording-test format2-recording-run
 format2-recording-test: build wasm browser-install

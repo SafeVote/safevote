@@ -26,6 +26,11 @@ name = "safevote-diagnostics"
 root = "DiagnosticsMain"
 
 [[lean_exe]]
+name = "test-open-draft"
+srcDir = "tests"
+root = "OpenDraft"
+
+[[lean_exe]]
 name = "test-report-readback"
 srcDir = "tests"
 root = "ReportReadback"

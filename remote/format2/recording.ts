@@ -531,10 +531,25 @@ export async function retentionReport(
   return { phase, publicUntil, archiveUntil };
 }
 
-export async function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
+async function proposeRecording(
+  command: "propose-recording" | "propose-open-recording",
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+): Promise<Proposal> {
   if (ballot.length > limit) throw Error("limits.exceeded");
-  const r = await run(pins, "propose-recording", Buffer.concat([...framed(history), ballot]));
+  const r = await run(pins, command, Buffer.concat([...framed(history), ballot]));
   return readProposal(r);
+}
+export function propose(pins: Pins, history: Buffer, ballot: Buffer): Promise<Proposal> {
+  return proposeRecording("propose-recording", pins, history, ballot);
+}
+export function proposeOpenRecording(
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+): Promise<Proposal> {
+  return proposeRecording("propose-open-recording", pins, history, ballot);
 }
 function readProposal(r: Fields): Proposal {
   return { ...slot(r, "candidate"), checkpoint: operatorBytes(r["checkpoint"], 1024 * 1024) };
@@ -687,7 +702,7 @@ export function takeRecordingLink(
   return { size: link.position + 1, root: link.root };
 }
 
-export async function checkRecording(
+export function checkRecording(
   pins: Pins,
   history: Buffer,
   ballot: Buffer,
@@ -695,10 +710,29 @@ export async function checkRecording(
   forRetention = false,
   active?: ActiveSchedule,
 ): Promise<Recording> {
+  return confirmRecording("check-recording", pins, history, ballot, note, forRetention, active);
+}
+export function checkOpenRecording(
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+  note: Buffer,
+): Promise<Recording> {
+  return confirmRecording("check-open-recording", pins, history, ballot, note, false);
+}
+async function confirmRecording(
+  command: "check-recording" | "check-open-recording",
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+  note: Buffer,
+  forRetention: boolean,
+  active?: ActiveSchedule,
+): Promise<Recording> {
   if (note.length > 1024 * 1024) throw Error("limits.exceeded");
   const trusted = { definition: pins.definition, election: pins.election };
   const input = Buffer.concat([...framed(history), ...framed(ballot), note]);
-  const r = await run(trusted, "check-recording", input);
+  const r = await run(trusted, command, input);
   return readRecording(r, trusted, input, forRetention, active);
 }
 async function readRecording(

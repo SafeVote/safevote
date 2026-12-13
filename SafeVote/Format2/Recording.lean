@@ -67,7 +67,7 @@ local instance : DecidableEq DefinitionWire.Input := by
   simp only [DefinitionWire.Input.mk.injEq]
   infer_instance
 
-local instance : DecidableEq AdmissionWire.Input := by
+local instance inputDecEq : DecidableEq AdmissionWire.Input := by
   intro x y
   cases x; cases y
   simp only [AdmissionWire.Input.mk.injEq]

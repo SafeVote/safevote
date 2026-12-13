@@ -43,7 +43,7 @@ import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Retention
 import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
-import SafeVote.Format2.OpenAdmission
+import SafeVote.Format2.OpenRecording
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.WebAuthnGrant
@@ -115,7 +115,7 @@ private inductive Evidence where
   | openCount
   | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
-  | openAdmissions
+  | openAdmissions | openProposal | openAppend
   | openSetup (op : SafeVote.Format2.SetupCommand.Op)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
@@ -169,13 +169,13 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .observerRecency => ObserverHistory.maxAssessmentBytes
     | .pending => Pending.maxBytes
     | .pendingPair => Pending.maxPairBytes
-    | .appendBallot => Recording.maxBytes
+    | .appendBallot | .openAppend => Recording.maxBytes
     | .receiptLookup => Receipt.maxBytes
     | .openReceipt => OpenReceipt.maxBytes
     | .admissionReceipt => AdmissionReceipt.maxBytes
     | .observerContinuity => ObserverContinuity.maxBytes
     | .amendedReceipt => AmendedReceipt.maxBytes
-    | .locateRecording | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
+    | .locateRecording | .submission | .proposal | .openProposal => 4 + 2 * DefinitionWire.maxBytes
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
@@ -207,6 +207,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .observerRecency => ObserverHistory.assess mode definitionPin electionCode evidence
     | .pending => Pending.check mode definitionPin electionCode evidence
     | .pendingPair => Pending.checkPair mode definitionPin electionCode evidence
+    | .openProposal => OpenRecording.propose mode definitionPin electionCode evidence
+    | .openAppend => OpenRecording.check mode definitionPin electionCode evidence
     | .appendBallot => Recording.check mode definitionPin electionCode evidence
     | .locateRecording => locateRecording mode definitionPin electionCode evidence
     | .proposal => Submission.check mode definitionPin electionCode evidence true
@@ -447,6 +449,8 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "check-reissue" :: rest := args then return ← verify input rest (.reissue false)
   if let "check-pending" :: rest := args then return ← verify input rest .pending
   if let "check-pending-pair" :: rest := args then return ← verify input rest .pendingPair
+  if let "propose-open-recording" :: rest := args then return ← verify input rest .openProposal
+  if let "check-open-recording" :: rest := args then return ← verify input rest .openAppend
   if let "check-recording" :: rest := args then return ← verify input rest .appendBallot
   if let "locate-recording" :: rest := args then return ← verify input rest .locateRecording
   if let "propose-recording" :: rest := args then return ← verify input rest .proposal
