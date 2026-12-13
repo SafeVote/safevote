@@ -305,6 +305,21 @@ The reply limit is 640 UTF-8 bytes excluding the CLI newline. If either check fa
 
 [Reissue.confirm_eq_full](../../SafeVote/Format2/Reissue.lean) proves that confirmation returns exactly the full verifier result. The verifier checks the earlier history, both officials’ signatures and the proposed account change. It then checks the signed extension and applies that one change to the verified table. [The projection proof](../../SafeVote/Format2/TimelineAppend.lean) binds the new entry, amendment body and credential to the exact next position. [The scan proof](../../SafeVote/Format2/AmendedScan.lean) keeps every earlier receipt in order.
 
+### Replace a voting credential with a test passkey
+
+Use the independently obtained definition pin and election code with both commands. Each input below is a separate frame with a four-byte unsigned big-endian length. The final frame ends at EOF.
+
+| Native command | Input frames in order |
+| --- | --- |
+| `challenge-platform-replacement test PIN CODE` | Witnessed SVA1 (up to 16 MiB), voter handle (32 bytes), fresh registrar nonce (32 bytes), new uncompressed P-256 public point (65 bytes) |
+| `attach-platform-replacement test PIN CODE` | Same SVA1, voter handle (32 bytes), canonical new credential (up to 256 bytes), reserved signing statement (up to 1,024 bytes), issuer row signature (3,405 bytes), reviewer row signature (3,405 bytes) |
+
+The challenge command authenticates the account and checkpoint, checks the signed policy for `vote.example.test` and requires the current definition to allow `webauthn-es256`. Its JSON reply uses a number for `size` and lowercase hex for `root`, `handle`, `oldId`, `newId`, `nonce`, `approved` (policy digest), `policy` (policy bytes), `credential`, `challenge` and `statement`. The registrar compares the account and checkpoint to its approved target. The authenticator signs the decoded 32-byte challenge, which binds the election, policy, checkpoint, handle, both credential IDs and nonce. The browser keeps its WebAuthn credential selector (`rawId`) locally. [Challenge reader and proof](../../SafeVote/Format2/PlatformChallenge.lean)
+
+Submit the resulting possession assertion to `prepare-platform-replacement` and reserve the approved statement. The issuer and reviewer sign the same decoded statement bytes. The attachment command verifies both signatures, the account transition and the exact reserved bytes. Its single JSON field `body` contains the base64 canonical `keep-earlier`, `device-change` amendment. Recording takes the decoded body and new credential through the witnessed reissue flow above. The registrar's private journal controls consent, nonce use and freshness. [Possession check and reservation](webauthn-enrollment-preview.md#reserve-an-unsigned-replacement) · [Attachment reader and proof](../../SafeVote/Format2/PlatformAttachment.lean)
+
+Run `node tests/test_platform_commands.ts` to compare the challenge with a captured authenticator assertion and reproduce the original dual-signed amendment byte for byte. The test also changes the nonce and key, swaps the signers, substitutes the reserved statement, and checks refusal codes for incorrect pins, policy and framing. [Signed command fixtures](../../tests/test_platform_commands.ts)
+
 ### Match a signed amendment to its reservation
 
 After the issuer and reviewer sign, the registrar runs `safevote check-reserved-reissue test PIN CODE` with the same witnessed history used for the reservation. Send four frames on standard input. Each starts with a four-byte unsigned big-endian length. The fourth frame ends at EOF.

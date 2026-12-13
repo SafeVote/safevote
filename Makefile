@@ -397,6 +397,7 @@ research-test:
 .PHONY: engine-test
 engine-test: build node_modules/.safevote-stamp
 	node tests/test_platform_grant.ts
+	node tests/test_platform_commands.ts
 	node tests/test_witnessed_platform.ts
 	node tests/test_witnessed_platform.ts --final
 	node tests/test_platform_claim.ts

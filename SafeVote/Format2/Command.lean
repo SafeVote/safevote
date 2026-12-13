@@ -44,6 +44,8 @@ import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.WebAuthnGrant
+import SafeVote.Format2.PlatformChallenge
+import SafeVote.Format2.PlatformAttachment
 
 namespace SafeVote.Format2.Command
 
@@ -104,6 +106,8 @@ private inductive Evidence where
   | review (policy : ByteArray)
   | heldClose (canvass : Bool)
   | platformGrant
+  | platformChallenge
+  | platformAttachment
   | receiptLookup | openReceipt
   | admissionReceipt
   | observerContinuity
@@ -121,6 +125,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let limit := match kind with
     | .openTally => OpenTallyWire.maxBytes
     | .platformGrant => WebAuthnGrant.maxBytes
+    | .platformChallenge => PlatformChallenge.maxBytes
+    | .platformAttachment => PlatformAttachment.maxBytes
     | .affidavit => Affidavit.maxBytes
     | .file k op _ => FileExport.limit k op
     | .setup _ => SetupCommand.maxBytes
@@ -155,6 +161,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
   let evidence ← readRequest input limit
   let result := match kind with
     | .platformGrant => WebAuthnGrant.check mode definitionPin electionCode evidence
+    | .platformChallenge => PlatformChallenge.check mode definitionPin electionCode evidence
+    | .platformAttachment => PlatformAttachment.check mode definitionPin electionCode evidence
     | .file k op generated => FileExport.run k op generated mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
@@ -218,6 +226,8 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
         return ← verify input [mode,pin,code] (.file kind action generated)
       return ← verify input rest (.file kind action "")
     if op == "prepare-platform-replacement" then return ← verify input rest .platformGrant
+    if op == "challenge-platform-replacement" then return ← verify input rest .platformChallenge
+    if op == "attach-platform-replacement" then return ← verify input rest .platformAttachment
     if op == "verify-device-inclusion" then
       let some (pin, code) := (do
         let ["test", d, e] := rest | none

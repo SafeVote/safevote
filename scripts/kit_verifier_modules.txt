@@ -147,6 +147,8 @@ SafeVote.Format2.OpeningReport
 SafeVote.Format2.PacketReader
 SafeVote.Format2.PartSource
 SafeVote.Format2.Pending
+SafeVote.Format2.PlatformAttachment
+SafeVote.Format2.PlatformChallenge
 SafeVote.Format2.PolicyPreset
 SafeVote.Format2.PresetBinding
 SafeVote.Format2.PresetReport

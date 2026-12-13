@@ -1,6 +1,7 @@
 // Host framing for synthetic elections. Lean constructs the signing input,
 // authenticates both histories and returns the exact next SVA1 bytes.
 import { execFile } from "node:child_process";
+import { hash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { recordingPipe } from "./recording-attempt.ts";
 import { isFields, type Fields } from "../fields.ts";
@@ -108,6 +109,105 @@ function fields(line: string): Fields {
 /** The private enrollment proof stays on stdin. Only election pins go on argv. */
 export function preparePlatformReplacement(pins: Pins, input: Buffer): Promise<Fields> {
   return run(pins, "prepare-platform-replacement", input);
+}
+
+export interface PlatformChallenge {
+  readonly handle: string;
+  readonly oldId: string;
+  readonly newId: string;
+  readonly nonce: string;
+  readonly root: string;
+  readonly size: number;
+  readonly statement: Buffer;
+  readonly challenge: Buffer;
+  readonly credential: Buffer;
+  readonly approved: string;
+  readonly policy: Buffer;
+}
+
+function exactFrame(value: Uint8Array, size: number): [Buffer, Uint8Array] {
+  if (!(value instanceof Uint8Array) || value.length !== size) throw Error("invalid-wire");
+  return framed(value, size);
+}
+
+function hexReply(value: unknown, max: number): Buffer {
+  if (typeof value !== "string" || value.length > max * 2 || !/^(?:[0-9a-f]{2})+$/.test(value))
+    throw Error("verifier-failure");
+  return Buffer.from(value, "hex");
+}
+
+/** Lean derives the proposed credential and possession challenge from the
+ * supplied point, pinned policy and current witnessed account. */
+export async function challengePlatformReplacement(
+  pins: Pins,
+  history: Uint8Array,
+  handle: Uint8Array,
+  nonce: Uint8Array,
+  point: Uint8Array,
+): Promise<PlatformChallenge> {
+  const input = Buffer.concat([
+    ...framed(history),
+    ...exactFrame(handle, 32),
+    ...exactFrame(nonce, 32),
+    ...exactFrame(point, 65),
+  ]);
+  const expectedHandle = Buffer.from(handle).toString("hex");
+  const expectedNonce = Buffer.from(nonce).toString("hex");
+  const result = await run(pins, "challenge-platform-replacement", input);
+  const { oldId, newId, root, size, approved } = result;
+  if (
+    Object.keys(result).length !== 11 ||
+    result["handle"] !== expectedHandle ||
+    result["nonce"] !== expectedNonce ||
+    !digest(oldId) ||
+    !digest(newId) ||
+    oldId === newId ||
+    !digest(root) ||
+    !count(size) ||
+    !digest(approved) ||
+    !digest(result["challenge"])
+  )
+    throw Error("verifier-failure");
+  const credential = hexReply(result["credential"], 256);
+  const policy = hexReply(result["policy"], 1024);
+  if (hash("sha256", credential) !== newId || hash("sha256", policy) !== approved)
+    throw Error("verifier-failure");
+  return {
+    handle: expectedHandle,
+    oldId,
+    newId,
+    nonce: expectedNonce,
+    root,
+    size,
+    statement: hexReply(result["statement"], 1024),
+    challenge: Buffer.from(result["challenge"], "hex"),
+    credential,
+    approved,
+    policy,
+  };
+}
+
+/** Ask Lean to attach the two authority signatures to the exact reservation. */
+export async function attachPlatformReplacement(
+  pins: Pins,
+  history: Uint8Array,
+  handle: Uint8Array,
+  credential: Uint8Array,
+  reserved: Uint8Array,
+  issuer: Uint8Array,
+  reviewer: Uint8Array,
+): Promise<Buffer> {
+  const input = Buffer.concat([
+    ...framed(history),
+    ...exactFrame(handle, 32),
+    ...framed(credential, 256),
+    ...framed(reserved, 1024),
+    ...exactFrame(issuer, 3405),
+    ...exactFrame(reviewer, 3405),
+  ]);
+  const result = await run(pins, "attach-platform-replacement", input);
+  if (Object.keys(result).length !== 1) throw Error("verifier-failure");
+  return operatorBytes(result["body"], 1048576);
 }
 
 /** Lean checks the private assignment against the witnessed history and this device's key. */
