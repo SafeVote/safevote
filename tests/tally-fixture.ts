@@ -100,18 +100,19 @@ export function frameElection(
   });
 }
 
-export function tallyFixture(): {
+export function tallyFixture(source: string = readFileSync("tests/fixtures/tally.txt", "utf8")): {
   pin: string;
   election: string;
   valid: Buffer;
   empty: Buffer;
+  missingCount: Buffer;
   wrongTotal: Buffer;
   wrongRoot: Buffer;
   repeated: Buffer;
   cases: [number, Buffer][];
   refusals: [string, Buffer, string][];
 } {
-  const fields = readFileSync("tests/fixtures/tally.txt", "utf8").trim().split(/\r?\n/);
+  const fields = source.trim().split(/\r?\n/);
   assert.equal(fields.length, 143);
   const raw = (index: number) => Buffer.from(item(fields, index), "base64");
   const packet = (checkpoint: number) => {
@@ -151,6 +152,13 @@ export function tallyFixture(): {
     valid,
     cases,
     empty: get(140),
+    missingCount: frameElection(raw, {
+      canvass: 95,
+      checkpoint: 95,
+      end: [38, 96],
+      bodies: [43, 97],
+      counts: [],
+    }),
     wrongTotal: get(105),
     wrongRoot: get(111),
     repeated: get(123),

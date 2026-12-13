@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
-import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
-import { frameElection, tallyFixture } from "./tally-fixture.ts";
+import { fieldsOf, itemsOf, parse, textOf } from "./helpers.ts";
+import { tallyFixture } from "./tally-fixture.ts";
 
 const manifest = fieldsOf(parse(readFileSync("tests/fixtures/wire-tallies.json", "utf8")));
 const source = "tests/fixtures/tally.txt";
@@ -19,18 +19,8 @@ export function replayTallies(args: string[] = []): ReadonlyMap<number, string> 
   assert.equal(manifest["definitionPin"], fixture.pin);
   assert.equal(manifest["electionCode"], fixture.election);
   assert.deepEqual(manifest["command"], ["verify-tally", "test"]);
-  const fields = bytes.toString("utf8").trim().split(/\r?\n/);
   const packets = new Map(fixture.cases);
-  packets.set(
-    95,
-    frameElection((i) => Buffer.from(item(fields, i), "base64"), {
-      canvass: 95,
-      checkpoint: 95,
-      end: [38, 96],
-      bodies: [43, 97],
-      counts: [],
-    }),
-  );
+  packets.set(95, fixture.missingCount);
   const cases = itemsOf(manifest["cases"]).map(fieldsOf);
   const selectors = cases.map((c) => textOf(c["selector"]));
   assert.equal(new Set(selectors).size, selectors.length);

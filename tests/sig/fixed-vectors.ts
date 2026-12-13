@@ -11,6 +11,7 @@ import { fromBigEndian } from "./harness.ts";
 // Keep the mode explicit and bounded. In particular it cannot be inherited
 // through the environment by a demo, enrollment or a load rehearsal.
 const cases = [
+  ["--tally"],
   ["--definition-amend", "--chapter-four-refusals"],
   ["--amended-drop-option"],
   ["--scale-v3", "2"],
