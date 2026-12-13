@@ -47,6 +47,11 @@ def main (args : List String) : IO Unit := do
   -- Locate the first detached proof using its original frames. Changing a
   -- payload byte preserves framing and the signed stage header.
   let p := checked.packet
+  let _ ← IO.ofExcept (MixExport.verifyNext checked.view.closed checked.view.tally.anchored
+    p.events p.entry p.body p.placement)
+  let e ← IO.ofExcept (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ p.entry)
+  let earlier := LogEntry.codec.encode {e with critical := !e.critical}
+  refuse "row.duplicate" (MixExport.checkFresh [earlier] p.entry)
   let [sum] := p.tally.sums | throw (IO.userError "unexpected sum shape")
   let first :: _ := p.tally.stages | throw (IO.userError "missing first stage")
   let #[proof] := first.proof | throw (IO.userError "expected one proof chunk")

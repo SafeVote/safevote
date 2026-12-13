@@ -3,6 +3,7 @@ import SafeVote.Format2.CountyRanges
 import SafeVote.Format2.MixReplay
 import SafeVote.Format2.WitnessedReports
 import SafeVote.Format2.TallyWire
+import SafeVote.Format2.Tally
 
 /-! Replay the two county shuffles from the signed canvass and witnessed log.
 The stage files supply ciphertexts and proofs. The other suffix entries are
@@ -29,6 +30,8 @@ private def openingHeader (row : TallyLog.Row) (unit : Digest) : Check Unit := d
 
 /-- Stage entries at positions one and two in the suffix, counted from zero. -/
 def stageHeaders (log : TallyLog.Input) := (log.rows.drop 1).take 2
+
+def sumRows (log : TallyLog.Input) := log.rows.take 1
 
 /-- Check the exact suffix shape, including a consecutive ballot-report index
     per planned range and distinct sum/open count roles for the same contest. -/
@@ -59,6 +62,8 @@ structure Checked (closed : TallyWire.Closed Definition.openPreviewCaps pin code
   ranges : List CountyRanges.Range
   planned : CountyRanges.plan closed.verified.counted.length chunkRows = .ok ranges
   layout : checkLayout unit ranges.length log = .ok ()
+  sums : Tally.OrderedPrefix closed.verified (sumRows log)
+  full : (sumRows log).length = (Tally.declared closed.definition).length
   final : OpenRow.SuppliedStage
   shuffled : MixReplay.Accepted closed.definition.election.authorities
     (WitnessedReports.scope closed.verified unit.id) unit.trackers unit.initial (stageHeaders log) final
@@ -85,12 +90,16 @@ def verifyFrom [Monad m] (closed : TallyWire.Closed Definition.openPreviewCaps p
     let anchored ← ofExcept (TallyLog.anchor closed.verified log)
     let ⟨unit,derived⟩ ← ofExcept (OpenRow.witness (CountyMixInput.derive closed.verified))
     let ⟨(),layout⟩ ← ofExcept (OpenRow.witness (checkLayout unit ranges.length log))
-    let ⟨final,shuffled⟩ ← MixReplay.verifyFrom closed.definition.election.authorities
-      (WitnessedReports.scope closed.verified unit.id) unit.trackers unit.initial (stageHeaders log) files
-    if lengths : final.chunks.toList.map Array.size = ranges.map CountyRanges.Range.length then
-      return ⟨county,anchored,unit,CountyMixInput.derive_source derived,ranges,planned,layout,final,
-        shuffled,lengths⟩
-    throw "tally.input"
+    -- Check the signed sum before pulling any open-tally evidence (§12.2).
+    if full : (sumRows log).length = (Tally.declared closed.definition).length then
+      let sums ← ofExcept (Tally.orderedPrefix closed.verified (sumRows log))
+      let ⟨final,shuffled⟩ ← MixReplay.verifyFrom closed.definition.election.authorities
+        (WitnessedReports.scope closed.verified unit.id) unit.trackers unit.initial (stageHeaders log) files
+      if lengths : final.chunks.toList.map Array.size = ranges.map CountyRanges.Range.length then
+        return ⟨county,anchored,unit,CountyMixInput.derive_source derived,ranges,planned,layout,
+          sums,full,final,shuffled,lengths⟩
+      throw "tally.input"
+    throw "tally.rows"
   throw "class.unsupported"
 
 end SafeVote.Format2.CountyStages

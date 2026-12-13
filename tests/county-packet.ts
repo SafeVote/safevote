@@ -32,6 +32,18 @@ export interface CountyPacketInput {
   signRow(kind: "count-row" | "ballots-row", statement: Value[], projection: Value[]): SignedRow;
 }
 
+const isArray = (v: Value | undefined): v is readonly Value[] => Array.isArray(v);
+
+function wrongKimTotal(groups: Value): Value {
+  assert(isArray(groups) && groups.length === 1);
+  const group = groups[0];
+  assert(isArray(group) && group[1] === 65n);
+  const totals = group[2];
+  assert(isArray(totals));
+  assert.deepEqual(totals, [64n, 0n, 0n, 1n]);
+  return [group.with(2, totals.with(0, 63n))];
+}
+
 export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<string[]> {
   const n = x.trackers.length;
   if (x.filesOnly) {
@@ -50,11 +62,11 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
   assert(x.rows.length === n && x.entries.length === n + 9);
   const fingerprint = x.fingerprint.copy({ outputLength: 48 });
   const prints = (): Value => [["shake256-48", fingerprint.copy({ outputLength: 48 }).digest()]];
-  const sum = x.signRow(
-    "count-row",
-    ["city", "sum", x.groups(x.rows, x.canvassRoot), prints()],
-    ["city", "sum"],
-  );
+  const groups = x.groups(x.rows, x.canvassRoot);
+  const sumPrints = prints();
+  const signSum = (groupValues: Value) =>
+    x.signRow("count-row", ["city", "sum", groupValues, sumPrints], ["city", "sum"]);
+  const sum = signSum(groups);
   fingerprint.update(sum.entry).update(sum.body);
   progress("sum");
   const { mixes, openings, reports } = await countyStages({
@@ -90,6 +102,7 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
     x,
     { sum, stages, openings, ballots: reports, count },
     x.filesOnly ? "files" : x.chunkRows === undefined ? "packet" : "packet-and-files",
+    !x.filesOnly && x.chunkRows === 16 ? signSum(wrongKimTotal(groups)) : undefined,
   );
   progress("export");
   return files;

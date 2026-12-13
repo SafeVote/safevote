@@ -21,6 +21,10 @@ private def json (typed : Bool) : Nat → Value → Check Json
       else pure (toJson (Hash.Sha256.Hex.encode b))
   | k + 1, .array xs => return .arr (← xs.mapM (json typed k)).toArray
 
+/-- Project the ordered rule list with the same decimal and hexadecimal
+    encodings in both the definition review and the county report. -/
+def ruleRows (rules : Value) : Check Json := json false 8 rules
+
 -- Index each decoded tree once. Repeated path lookups then avoid linear
 -- rescans of long option lists. CBOR has no null; it denotes a missing slot.
 private inductive Indexed where
@@ -83,8 +87,8 @@ private def changes (trace : List Change) (votingClose : Option Nat) : Check Jso
     rows. Per-amendment effects remain visible even if a later edit restores
     every locked rule. The amendment verifier has already checked each effect. -/
 def fields {mode} (r : Result mode) (votingClose : Option Nat := none) : Check (List (String × Json)) := do
-  let .arr locked ← json false 8 r.start.checked.election.rules | throw "encoding.shape"
-  let .arr current ← json false 8 r.view.current.checked.election.rules | throw "encoding.shape"
+  let .arr locked ← ruleRows r.start.checked.election.rules | throw "encoding.shape"
+  let .arr current ← ruleRows r.view.current.checked.election.rules | throw "encoding.shape"
   let mut diffs := #[]
   for i in [:max locked.size current.size] do
     if locked[i]? != current[i]? then

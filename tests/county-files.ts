@@ -11,11 +11,16 @@ function writeFrame(fd: number, data: Uint8Array): void {
   writeFileSync(fd, data);
 }
 
+export function countyRows(suffix: MixSuffix): MixSuffix["sum"][] {
+  return [suffix.sum, ...suffix.stages, ...suffix.openings, ...suffix.ballots, suffix.count];
+}
+
 export function writeCountyFiles(
   dir: string,
   note: Uint8Array,
   suffix: MixSuffix,
   exchange: readonly [entry: Uint8Array, body: Uint8Array, placement: Uint8Array],
+  wrongSum?: { note: Uint8Array; sum: MixSuffix["sum"] },
 ): string[] {
   assert.equal(suffix.stages.length, 2, "expected both county shuffle stages");
   assert.equal(suffix.openings.length, 2, "expected both county guardian openings");
@@ -48,21 +53,18 @@ export function writeCountyFiles(
     create("export.bin", (fd) => {
       for (const field of exchange) writeFrame(fd, field);
     });
-    create("rows.bin", (fd) => {
-      writeFrame(fd, note);
-      for (const rows of [
-        [suffix.sum],
-        suffix.stages,
-        suffix.openings,
-        suffix.ballots,
-        [suffix.count],
-      ]) {
+    function writeRows(name: string, checkpoint: Uint8Array, rows: MixSuffix["sum"][]): void {
+      create(name, (fd) => {
+        writeFrame(fd, checkpoint);
         for (const row of rows) {
           writeFrame(fd, row.entry);
           writeFrame(fd, row.body);
         }
-      }
-    });
+      });
+    }
+    const rows = countyRows(suffix);
+    writeRows("rows.bin", note, rows);
+    if (wrongSum) writeRows("wrong-sum.bin", wrongSum.note, rows.with(0, wrongSum.sum));
   } catch (error) {
     for (const name of created) unlinkSync(join(dir, name));
     throw error;

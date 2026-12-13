@@ -27,7 +27,7 @@ structure Checked (closed : TallyWire.Closed Definition.openPreviewCaps pin code
   opened : CountyCount.Opened stages
   fingerprint : Sig.Keccak.Shake256
   count : CountyCount.Checked stages opened fingerprint
-  exported : MixExport.VerifiedAnchored closed stages.anchored
+  exported : MixExport.CheckedNext closed stages.anchored
     record.events record.entry record.body record.placement
 
 /-- Verify both counts against the same signed history. The opening pass
@@ -43,7 +43,7 @@ def verifyFrom [Monad m] (closed : TallyWire.Closed Definition.openPreviewCaps p
     sources.factors
   let hash ← CountyFingerprint.finish stages prior opened.headers sources.reread
   let count ← ofExcept (CountyCount.verify stages opened hash)
-  let exported ← ofExcept (MixExport.verifyAnchored closed stages.anchored
+  let exported ← ofExcept (MixExport.verifyNext closed stages.anchored
     record.events record.entry record.body record.placement)
   return ⟨stages,opened,hash,count,exported⟩
 

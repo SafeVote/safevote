@@ -1,3 +1,4 @@
+import CountyReport
 import SafeVote.Format2.CountyElection
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.StreamIO
@@ -128,7 +129,7 @@ def main (args : List String) : IO Unit := do
     CountyStreams.withFactors dir fun factors =>
       CountyStreams.withFactors dir fun reread => do
         IO.ofExcept (← (CountyElection.verifyFrom closed log width record ⟨stages,factors,reread⟩).run)
-  let [sum] := checked.count.sums.results | throw (IO.userError "expected one sum count")
+  let [sum] := checked.stages.sums.results | throw (IO.userError "expected one sum count")
   let [(group,totals)] := sum.groups | throw (IO.userError "expected one sum group")
   let [report] := checked.count.counts | throw (IO.userError "expected one open count")
   let body := report.signed.body
@@ -142,4 +143,6 @@ def main (args : List String) : IO Unit := do
   unless checked.stages.anchored.log.checkpoint.size == n+15+plan.length &&
       checked.exported.located.evidence.index.toNat == n+15+plan.length &&
       checkpoint == n+16+plan.length do throw (IO.userError "export position differs")
+  let evidence ← IO.ofExcept (CountyReport.render checked)
+  IO.println evidence.compress
   IO.println s!"Verified {n} ballots in {plan.length} ranges. Kim {kim}, A {votes}. Export checkpoint {checkpoint}."

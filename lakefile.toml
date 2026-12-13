@@ -73,6 +73,10 @@ name = "safevote-mix-test"
 srcDir = "scripts/dev"
 root = "CheckMix"
 
+[[lean_lib]]
+name = "CountyReport"
+srcDir = "scripts/dev"
+
 [[lean_exe]]
 name = "test-county-files"
 srcDir = "scripts/dev"

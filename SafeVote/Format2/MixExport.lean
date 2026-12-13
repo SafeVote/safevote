@@ -42,6 +42,62 @@ def verifyAnchored (closed : TallyWire.Closed Definition.openPreviewCaps pin cod
         return ⟨equal ▸ rendered,signed,located⟩
     else throw "export.mismatch"
 
+/-- The decoded export ID differs from each decoded ID in the witnessed
+    prefix. The entries being compared need not have the same type or body. -/
+def Fresh (prior : List Bytes) (entry : Bytes) : Prop :=
+  ∃ exportEntry, LogEntry.decode ⟨16,Log.maxEntryBytes⟩ entry = .ok exportEntry ∧
+    ∀ raw ∈ prior, ∀ earlier, LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw = .ok earlier →
+      earlier.id ≠ exportEntry.id
+
+private def scanId (id : Digest) : List Bytes → Check Unit
+  | [] => .ok ()
+  | raw :: rest => do
+    let earlier ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw
+    require (earlier.id != id) "row.duplicate"
+    scanId id rest
+
+private theorem scanId_ok {id prior} (ok : scanId id prior = .ok ()) :
+    ∀ raw ∈ prior, ∀ earlier, LogEntry.decode ⟨16,Log.maxEntryBytes⟩ raw = .ok earlier →
+      earlier.id ≠ id := by
+  induction prior with
+  | nil => simp
+  | cons head rest ih =>
+    obtain ⟨e,read,ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_,distinct,tail⟩ := Profile.Checked.bind_ok.mp ok
+    intro raw mem earlier decoded
+    rcases List.mem_cons.mp mem with same | later
+    · subst raw
+      have eq := Except.ok.inj (read.symm.trans decoded)
+      subst earlier
+      simpa using Profile.Checked.require_ok.mp distinct
+    · exact ih tail _ later _ decoded
+
+/-- The anchor has already checked duplicate IDs within the prefix. Scan
+    once for the one additional ID without constructing another index. -/
+def checkFresh (prior : List Bytes) (entry : Bytes) : Check (PLift (Fresh prior entry)) := do
+  let ⟨e,decoded⟩ ← OpenRow.witness (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ entry)
+  let ⟨(),ok⟩ ← OpenRow.witness (scanId e.id prior)
+  return ⟨⟨e,decoded,scanId_ok ok⟩⟩
+
+structure CheckedNext (closed : TallyWire.Closed Definition.openPreviewCaps pin code)
+    (anchored : TallyLog.Anchored closed.verified log) (file entry body placement : Bytes)
+    extends VerifiedAnchored closed anchored file entry body placement where
+  nextIndex : located.evidence.index.toNat = anchored.log.checkpoint.size
+  finalSize : located.verified.checkpoint.size = anchored.log.checkpoint.size + 1
+  fresh : Fresh (log.entries closed.base) entry
+
+/-- Verify an export that completes the record immediately after the tally.
+    The placement proof, checkpoint and prefix ID scan cover the same entry. -/
+def verifyNext (closed : TallyWire.Closed Definition.openPreviewCaps pin code)
+    (anchored : TallyLog.Anchored closed.verified log) (file entry body placement : Bytes) :
+    Check (CheckedNext closed anchored file entry body placement) := do
+  let checked ← verifyAnchored closed anchored file entry body placement
+  if position : checked.located.evidence.index.toNat = anchored.log.checkpoint.size ∧
+      checked.located.verified.checkpoint.size = anchored.log.checkpoint.size + 1 then
+    let ⟨fresh⟩ ← checkFresh (log.entries closed.base) entry
+    return ⟨checked,position.1,position.2,fresh⟩
+  throw "log.consistency"
+
 /-- Exactly the public events through the witnessed open count. -/
 def render (v : MixReports.View pin code x) : Check Bytes :=
   renderAnchored v.closed v.tally.anchored

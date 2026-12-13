@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeCountyFiles } from "./county-files.ts";
+import { countyRows, writeCountyFiles } from "./county-files.ts";
 import { witnessedEvents } from "./mix-file-export.ts";
 import { frameMixPacket, type MixSuffix } from "./mix-packet.ts";
 import type { fixtureKey } from "./sig/composite.ts";
@@ -46,6 +46,7 @@ export function finishCountyPacket(
   x: ElectionPrefix,
   suffix: MixSuffix,
   output: Output,
+  wrongSum?: MixSuffix["sum"],
 ): string[] {
   const n = x.entries.length - 9;
   const filesOnly = output === "files";
@@ -65,15 +66,16 @@ export function finishCountyPacket(
   assert.equal(history.readUInt32BE(12), n);
   assert.equal(history.readUInt32BE(16), 0);
   assert.equal(history.readUInt32BE(20), n);
-  const entries = x.entries.concat(
-    [suffix.sum, ...suffix.stages, ...suffix.openings, ...suffix.ballots, suffix.count].map(
-      (r) => r.entry,
-    ),
-  );
+  const entries = x.entries.concat(countyRows(suffix).map((r) => r.entry));
   const note = x.note(entries);
   const exchange = witnessedEvents(x.pin, x.code, entries, x.note, x.canvass);
   const [events, ...exportFields] = exchange;
-  const files = output === "packet" ? [] : writeCountyFiles(dir, note, suffix, exportFields);
+  const negative = wrongSum && {
+    note: x.note(entries.with(x.entries.length, wrongSum.entry)),
+    sum: wrongSum,
+  };
+  const files =
+    output === "packet" ? [] : writeCountyFiles(dir, note, suffix, exportFields, negative);
   if (!filesOnly) {
     writeFileSync(join(dir, "record.svu2"), frameMixPacket(history, note, suffix, exchange));
     files.push("record.svu2");

@@ -271,6 +271,11 @@ the test signers available for the remaining rows in that same election.
 
 ## Complete county trial
 
+The [first trial at `85ffacdc`](../measurements/county-files-85ffacdc/README.md)
+uses frozen executables. Keep the [15-step report](mix-files.md#reading-the-county-report)
+and the stricter export checks from the subsequent revision separate
+when recording the results.
+
 Use the [detached files](mix-files.md#county-shuffle-files) for the full
 case. The generator signs every stage before releasing the election's
 remaining test signers. It releases voter signing callbacks as soon as

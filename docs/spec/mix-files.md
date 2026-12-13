@@ -110,8 +110,9 @@ node tests/test_county_files.ts "$dir"
 | `events.json`, `export.bin` | Exact events file, plus the framed export entry, signed body and checkpoint evidence |
 
 [Lean](../../SafeVote/Format2/CountyStages.lean) authenticates the checkpoint,
-row order, body digests and two signed shuffle headers. Both stages then
-use the same verifier as the packet. The [file adapter](../../scripts/dev/CountyStreams.lean)
+row order and body digests. It checks the signed sum before reading the
+first shuffle proof. Both signed shuffle stages use the same verifier
+as the packet. The [file adapter](../../scripts/dev/CountyStreams.lean)
 checks lengths before allocation. A partial length, an oversized frame,
 swapped outputs or a changed proof must fail. The theorem
 `CountyStages.Checked.rows` ties the final row count to the counted
@@ -137,12 +138,37 @@ checks the signed fingerprint, recomputes the marks and write-ins, and
 compares each column to its signed group sum. Lean proves the column
 equalities. The [export check](../../SafeVote/Format2/MixExport.lean)
 reproduces every byte of the events file, checks the signature and
-verifies inclusion and consistency at the later checkpoint.
+verifies inclusion and consistency at the later checkpoint. The detached
+reader also requires the export to occupy the next index, advance the
+checkpoint by exactly one and use an ID absent from the entire prefix.
+The [ID regression](../../tests/MixPacket.lean) checks two different
+entry encodings with the same ID.
+
+### Reading the county report
+
+On success, the first output line is a [JSON report](../../scripts/dev/CountyReport.lean).
+Its `steps` array gives a claim, verdict and supporting evidence for each
+of the [15 verification steps](12-verification.md#122-verification-steps-and-the-claim-each-establishes).
+Compare the definition pin and election code with the expected values.
+The ordered rules appear as readable `rules` and canonical hex `rulesCbor`.
+Steps 12 and 13 show the sum and open counts. Step 14 gives the number
+of columns compared. Step 15 includes the export index, checkpoint root
+and events digest. The second line summarizes the count.
+
+On refusal the command exits unsuccessfully and leaves standard output
+empty. The reported order on success describes the checks. The tests
+establish precedence for a bad sum and a bad shuffle together. A single
+fault in each step cannot establish which error wins for other combinations.
 
 The [file test](../../tests/test_county_files.ts) verified 64 votes for
 Kim and one write-in for A, with the export at checkpoint 86. It also
 refused a changed count body, partial and oversized frame lengths,
 swapped outputs, an altered proof, a damaged final factor, a missing
-or repeated final range and a changed event position. The same checks
+or repeated final range and a changed event position. In the tenth
+case, `wrong-sum.bin` carries a freshly signed and witnessed claim of
+63 votes for Kim against shares for 64. The test also damages the first
+shuffle proof. Lean returns `tally.combine` before reading that proof.
+The fixture writer produces this extra file only for `--county-aligned 65`.
+The same checks
 at [48,898 voters](county-record.md#file-layout-for-the-full-count)
 remain outstanding.
