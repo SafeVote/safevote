@@ -181,6 +181,18 @@ The opt-in commands `propose-open-recording test PIN CODE` and `check-open-recor
 
 Run `make run-open-election` for the local walkthrough. Approve the roster and election in the organizer dashboard, then review and sign a ballot in the terminal. Lean authenticates the new witnessed history under the original pins. After the close, review the count on the organizer dashboard and download the signed SVU1. The walkthrough saves `receipt.json`, `recorded.sva` and `final.svu` under `build/reviews/<id>/`. This path uses a local test voter and public test decryption shares. [Walkthrough](../../scripts/dev/open-election.ts) · [Voter](../../tests/OpenDraft.lean) · [Recording verifier](../../SafeVote/Format2/OpenRecording.lean)
 
+#### Recover a witnessed open ballot
+
+The [open store](../../SafeVote/Format2/OpenStore.lean) accepts manual, automatically accepted test elections. Each command takes `test PIN CODE` and authenticates the witnessed histories under both pins.
+
+| Command | Input and result |
+| --- | --- |
+| `verify-open-store-head` | Read an SVA1. Return its witnessed size and root after checking the intake policy. |
+| `locate-open-recording` | Read a framed SVA1 then a submission. Return the matching position and tracker or `missing`. Before releasing a receipt, the recorder validates the complete submission at the original predecessor and checks the first signed receipt. |
+| `verify-open-admission-prefix` | Read a framed earlier SVA1 then the later SVA1. Require the exact earlier entries at the start of the later log. Return both signed heads and both replacement counts. |
+
+The [SQLite and PostgreSQL tests](wire-service-matrix.md#restart-the-open-election-recorder) resume a reserved ballot before freezing and reopening the history. The voter endpoint exposes head and cast. Only the supervisor can resume pending work directly.
+
 #### Produce a signed mix unit
 
 After the voting and canvass closes, the signed guardian sums provide an independent total for each contest. The producer accepts one mix unit in an unamended, manually closed, automatically accepted hybrid test election. It supports one binary plurality measure with Yes and No columns, at most one mark and no write-in text. Each shuffle accepts one to three ballots. With zero turnout, the open count uses an empty unit list. The producer requires both enrolled guardians and the public rehearsal decryption keys. [Profile check](../../SafeVote/Format2/OpenAdmission.lean) · [Shuffle limits](../../SafeVote/Format2/TestShuffle.lean) · [Opening factors](../../SafeVote/Format2/TestOpenFactors.lean) · [Zero-turnout test](../../tests/test_open_setup.ts)

@@ -77,7 +77,7 @@ Run `make run-open-election`. You’ll use the dashboard as the organizer and th
 
 1. Follow the [open-count setup steps](#set-up-an-election-with-an-open-count). Save the definition pin and election code at approval. You’ll use them again after downloading the result.
 2. When the terminal shows your question, enter `Yes`, `No` or `Blank`. Review your selection and ballot tracker. Type `sign` to cast the ballot. The terminal prints the path to your witnessed `receipt.json`.
-3. The rehearsal closes voting and prepares the count. Reload the dashboard in the same account and choose **Review count file**. Compare the definition pin, election code and count input SHA-256 with the three values in the terminal. Choose **Confirm and request signatures**.
+3. The rehearsal reopens `open-intake.sqlite` in the review folder, checks the witnessed ballot, then closes voting and prepares the count. Reload the dashboard in the same account and choose **Review count file**. Compare the definition pin, election code and count input SHA-256 with the three values in the terminal. Choose **Confirm and request signatures**.
 4. Check the counted ballot and column totals. Choose **Download signed election record** to save `record.svu`. Press Enter in the terminal after the download. It saves a matching copy as `build/reviews/<id>/final.svu`.
 5. Open `build/web/remote/offline.html` in Chromium or WebKit. Enter the two codes you saved at approval, choose the downloaded `record.svu` and your `receipt.json`, and select **Check my receipt**. The result should say **Your ballot counted**. You can do this with the organizer site closed and the browser offline. [Receipt checker guide](../ui/receipt/README.md#check-your-receipt)
 

@@ -89,7 +89,7 @@ At `8de368b2`, Chromium and WebKit each passed both of these tests on macOS arm6
 | [Fresh setup and offline receipt](../../tests/test_open_setup_page.ts) | The first election counted zero ballots. A second election counted one Yes. In a separate offline browser context, Lean WebAssembly verified the downloaded record and showed the original tracker and revision as counted. |
 | [Interactive launcher](../../tests/test_run_open_election.ts) | At 375 CSS pixels, a voter chose No in the terminal and confirmed the tracker. Pressing Enter early left the count pending. After organizer confirmation, the download matched `final.svu` byte for byte. Native Lean checked the original pins, totals of zero Yes and one No, and the counted receipt. |
 
-Run `make run-open-election` to repeat the interactive walkthrough. Voting directly on the browser page and persisting admissions across a host restart remain separate cases.
+Run `make run-open-election` to repeat the interactive walkthrough. At `4998c904` each browser also passed the [persistent intake check](wire-service-matrix.md#restart-the-open-election-recorder). The terminal voter still prepares the ballot.
 
 ## Confirm an open count
 
