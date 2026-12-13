@@ -25,7 +25,7 @@ The default run also exercised the second voter through the browser to the displ
 | Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium and WebKit displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). A single amended election from organizer setup to displayed final result remains pending. |
 | Integer records with platform voter credentials, test RP | The organizer opts into a mixed policy. A voter reviews, signs and casts using the current key, then checks the receipt after counting. | Both browser engines passed the [setup and hybrid cast tests](#mixed-credential-assignment) in separate elections. The offline page also showed the counted tracker, revision and signed checkpoint for the [retained platform vote](wire-client-matrix.md#mixed-credential-final-replay). It distinguished a missing tracker from a wrong revision and refused a substituted pin. The [replacement passkey rehearsal](#vote-with-a-replacement-passkey) ran in Chromium. The [full poll](#one-election-from-roster-approval-to-the-count) also passed in Chromium. |
 | Integer open count, SVU1 | Check the first and replacement receipts locally. Report a wrong revision or missing tracker. Withhold a result if the signed tally fails. | Chromium and WebKit showed `excluded`, `counted`, `mismatch` and `missing` on the [exchange example](../../ui/receipt/README.md#try-an-open-count). The [browser replay](../../ui/receipt/test-browser.ts) showed `tally.totals` for a changed write-in and recovered when only the record was replaced. The [worker](wire-client-matrix.md#open-count-replay) also verifies aggregate totals and write-ins. Organizer setup and display for the open count remain pending. |
-| P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | This profile has a contest review terminal. A hosted organizer election, voter cast and final count page are outside that preview. |
+| P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | The [three terminal ballots](#p-384-terminal-review) passed their local checks. A hosted organizer election, voter cast and final count page are outside that preview. |
 | Preset, second-device inclusion and signed exports | The corresponding commands check a pinned policy, return a witnessed inclusion result, or produce the signed export evidence. | The [preset](04-definition-policy.md#check-a-signed-election-against-a-preset), [second-device](device-inclusion.md) and [export](file-exports.md) routes have separate inputs. None of these command results establishes a displayed organizer or voter verdict. |
 | Independent comparison of ordinary or amended records | A reviewer supplies pins, two files and optionally a witness window and signed deliveries. The offline page displays agreement, conflict or an incomplete check. | [Browser assertions](../../ui/compare/test-browser.ts) cover both record families, including a bad delivery on an otherwise matching pair. Chromium and WebKit passed these cases under `make wasm-compare-test`. |
 
@@ -80,6 +80,37 @@ The election code and definition pin stayed the same throughout.
 Playwright supplied the enrollment assertion and local file pairing using
 a virtual authenticator at the pinned test origin. This run covers the
 software handoff. Physical authenticators require separate observations.
+
+## P-384 terminal review
+
+At `0491e20c` on macOS arm64 with Node 24.24.0, the [native review driver](../../ui/curve-review/native.ts)
+checked all three layouts. The replay supplied `1` for each contest, then
+sent `check` at the review screen. Each run displayed every contest in
+order and finished with “Your practice ballot passed all checks.”
+
+| Layout | Last progress message | Process status |
+| --- | --- | --- |
+| `demo` | 2 of 2 contests checked | 0 |
+| `typical` | 28 of 28 contests checked | 0 |
+| `longest` | 100 of 100 contests checked | 0 |
+
+Repeat with the pinned Lean and Node toolchains. The [terminal regression](../../tests/test_curve_terminal.ts)
+also covers cancellation, retry and editing the last contest.
+
+```sh
+lake build test-curve-review
+node tests/test_curve_terminal.ts
+for layout in demo typical longest
+do
+  case "$layout" in
+    demo) count=2 ;;
+    typical) count=28 ;;
+    longest) count=100 ;;
+  esac
+  awk -v n="$count" 'BEGIN { for (i=0; i<n; i++) print 1; print "check" }' |
+    node ui/curve-review/app.ts "$layout" || exit 1
+done
+```
 
 ## Interrupted votes
 

@@ -293,9 +293,23 @@ and recovers the generator raised to the checked mark. `ofMark_eq` takes
 the factors in authenticated guardian order. `product_eq` combines these
 equations for a list of checked cells, including a nonempty column.
 
-The remaining proof must connect those cells to the contest selection and
-show that the checked shuffle and the two sets of opening factors preserve
-the same product from the input column to the output column.
+At `5714dfbd`, [`locate`](../../SafeVote/Format2/OpenColumnPosition.lean)
+connects the mark read by the recount to its actual final-stage row,
+contest offset and guardian factors. This covers complete opening tables
+and detached factor files. [`range_at`](../../SafeVote/Format2/OpenRangePosition.lean)
+recovers the absolute row offset used to verify each detached range.
+
+At `45733900`, [`column_of_count`](../../SafeVote/Format2/OpenColumnProduct.lean)
+constructs the ordered cells for each requested column from a successful
+recount. A unit that omits the contest contributes the identity. The proof
+pairs lists by position, so identical ballots keep their multiplicity.
+`column_product` identifies the product of the unmasked cells with the
+group encoding of the recounted total. `accepted_iff_preserved` then gives
+the exact remaining obligation. For each column, show that moving from
+the grouped input ciphertexts to the shuffled rows and applying the two
+sets of guardian factors preserves that product. The theorem establishes
+the equivalence without assuming the comparison succeeded. Proving
+preservation for all accepted records remains open.
 
 #### Suite parameter boundary
 
@@ -674,11 +688,32 @@ At `b0949cd2` the seeded suite also passed the following checks.
 | [Results](../../tests/test_witnessed_results_export.ts), [participation and events](../../tests/test_record_exports.ts), [cast vote records and print](../../tests/test_open_exports.ts) | All five exports reproduced the expected signed inputs. The tests verify file contents and witnessed placement. |
 | [Detached county example](../../tests/test_seeded_county.ts) | Two generations matched all 13 file digests. The [report check](../../tests/test_county_files.ts) verified all 15 findings, including 64 votes for Kim, one write-in for A and checkpoint 86. |
 
+At `0491e20c` the following checks also passed on macOS arm64 with Node
+24.24.0 and the native Lean verifier. Run them with `make seeded-vectors`.
+The deterministic passkey case uses an OpenSSL test key. The separate
+[Chromium trial](wire-page-matrix.md#one-election-from-roster-approval-to-the-count)
+checks the browser path with a virtual authenticator.
+
+| Chapter | Regenerated evidence | Observed result |
+| --- | --- | --- |
+| [2](wire-cases/02.md) and [3](wire-cases/03.md) | [Signed row and encoding checks](../../tests/test_seeded_early.ts) | Two valid signatures yielded the same tracker. All three changed rows and 17 tally and intake cases returned their expected verdicts. |
+| [5](wire-cases/05.md) | [ES256 replacement and ballot](../../tests/test_seeded_platform.ts) | The new key signed the counted ballot. Its valid assertion for a different tracker gave `credential.webauthn`. |
+| [6](wire-cases/06.md) | [Two district styles](../../tests/test_seeded_ballots.ts) and [retired credential](../../tests/chapter-five.ts) | Both original ballots passed. The wrong contest list gave `ballot.style`, a damaged signature gave `ballot.signature`, a changed part gave `ballot.part` and the former key gave `ballot.credential`. |
+| [7](wire-cases/07.md) and [11](wire-cases/11.md) | [SQLite receipt retry](../../tests/test_seeded_log.ts) | The first submission requested one witness signature. The same submission after restart returned the original receipt and left the head at eight. |
+| [8](wire-cases/08.md) | [Signed replacement decisions](../../tests/test_seeded_lifecycle.ts) and [skipped revision](../../tests/chapter-five.ts) | Rejecting revision 2 restored revision 1. A second ballot under `none` gave `ballot.replacement`. Jumping from 1 to 3 gave `ballot.revision`. |
+| [10](wire-cases/10.md) | [Two-contest exchange](../../tests/ChapterTen.lean) | The intact shuffle passed. Swapping one contest between rows preserved all four totals and gave `proof.shuffle`. The altered unit, tracker order, proof, export quorum and file each gave the expected refusal. |
+
+At `df6dce07`, the [witness test](wire-cases/07.md) also checked seven
+lock and quorum faults on the same regenerated election. The original
+and outsider-signed counts agreed. All eight refusals matched exactly.
+
 **Remaining signed inputs.** The [full county run](county-record.md#complete-county-trial)
 requires 48,898 ballots. The 65-ballot regression exercises the same file layout.
-It cannot establish the larger result. Compare the chapter evidence with the
-[frozen list](#conformance-plan) before closing this criterion. Keep the original
-client captures for comparisons with published results.
+The [chapter 12 report](wire-cases/12.md) tracks the county result and
+the unresolved count comparison. The [cumulative definition](wire-cases/04.md)
+and [mixed shuffle types](wire-cases/04-refusals.md) remain open under
+the frozen list. Keep the original client captures for comparisons with
+published results.
 
 ## Chapter results
 
