@@ -1,7 +1,8 @@
 import SafeVote.Format2.Credential
 
 /-! Synthetic keys test the canonical reader and authority separation only.
-    The ML-DSA bytes are placeholders. No signature is made or claimed. -/
+    The fixed PRF credential is independently derived by chapter-five.ts.
+    The remaining structural controls use placeholder ML-DSA bytes. -/
 
 open SafeVote SafeVote.Format2 SafeVote.Profile SafeVote.Cbor
 
@@ -29,7 +30,19 @@ private def reject (raw : Bytes) (code : String) (allowed := permitted)
   | .ok _ => throw (IO.userError s!"accepted credential expecting {code}")
   | .error reason => unless reason == code do throw (IO.userError s!"expected {code}, got {reason}")
 
+private def fixedPrf : IO Unit := do
+  let lines ← IO.FS.lines "tests/fixtures/credential-registry.txt"
+  let [packed, _, _] := lines.toList | throw (IO.userError "incomplete Chapter 5 fixture")
+  let some raw := Log.readBase64 packed.toUTF8 | throw (IO.userError "invalid PRF credential base64")
+  let id := pinned raw
+  unless Hash.Sha256.Hex.encode id.val == "b0b71be91d56da130c808558766f508e32cd07dbfa2698180b8dfa0f6ca45f35" do
+    throw (IO.userError "fixed PRF credential ID differs")
+  let .ok c := Credential.read [prf] [] id raw | throw (IO.userError "fixed PRF credential refused")
+  unless c.ctype == prf && Credential.codec.encode c == raw do
+    throw (IO.userError "fixed PRF credential round trip differs")
+
 def main : IO Unit := do
+  fixedPrf
   for kind in permitted do
     -- Independent literal headers for array(3), text, bstr(2049), array(0).
     let raw := (⟨#[0x83, (0x60 + kind.val.utf8ByteSize).toUInt8]⟩ : Bytes) ++ kind.val.toUTF8 ++

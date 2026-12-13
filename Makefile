@@ -157,6 +157,8 @@ test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test cu
 	node tests/test_wire_replays.ts
 	node tests/test_witness_quorums.ts
 	node tests/test_wire_undeclared_witness.ts
+	node tests/test_chapter_seven_tiles.ts
+	node tests/chapter-five.ts
 	node tests/test_timed_protocol.ts
 	node tests/test_review.ts
 	node tests/test_review_acquisition.ts
@@ -201,6 +203,7 @@ test-archives:
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
+signed-ballot-test: drivers += ChapterSix ChapterTen
 signed-ballot-test: drivers += CountyAccounts CountyHistory CountySumInput CountyMixInput
 signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleMembership ShuffleParallel ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness MixReports
 verify-canvass: drivers := Lifecycle
