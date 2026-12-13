@@ -93,8 +93,8 @@ reduced modulo the order must equal the first signature scalar.
 | All five two-part combinations, both encodings | [`Composite.verdict`](CurveProof/Composite.lean) |
 | Three-part election lock | [`Composite.lock_verdict`](CurveProof/Composite.lean) |
 
-Each result covers acceptance and refusal. The hashes are SafeVote’s
-executable hashes. The composite results retain the ML-DSA and SLH-DSA
+Each result covers acceptance and refusal. The [SHA-2 specifications](../../docs/spec/signature-proof-coverage.md#sha-2)
+supply both the prehash and the ECDSA digest. The composite results retain the ML-DSA and SLH-DSA
 checks described in the [SIG-04 checklist](../../docs/spec/signature-proof-coverage.md).
 Correspondence of those operations to their standards remains open.
 
@@ -116,7 +116,7 @@ Correspondence of those operations to their standards remains open.
    extended coordinates to this group.
 4. [EdVerdict](CurveProof/EdVerdict.lean) proves the exact order of the base
    point and both directions of the [SafeVote verdict](../../docs/spec/signature-proof-coverage.md#ed25519-group-calculation).
-   It retains the executable SHA-512 and applies the two small-order checks
+   It uses the [SHA-512 specification](../../SafeVote/Sig/Sha512Spec.lean) and applies the two small-order checks
    to arbitrary curve points.
 
 ## Scope

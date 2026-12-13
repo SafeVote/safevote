@@ -1639,8 +1639,8 @@ every declared identifier occurs once and every other identifier zero times.
 The workload limit is 256 added rows and 64 MiB of added entries and bodies,
 plus the bounded signed note. [Incremental SHAKE256](../tests/ShakeInput.lean)
 keeps one partial block and the sponge state. Finishing a prefix leaves it
-available for the next update. This is tested code, with no SHAKE correctness
-theorem.
+available for the next update. The [stream proof](spec/signature-proof-coverage.md#shake) covers
+reading output in chunks. Tests cover splitting the input across updates.
 
 ### Signed integer tallies
 
@@ -2175,7 +2175,7 @@ The [research checker](../SafeVote/Shared/Check.lean) operates on typed response
 
 [Canonical DER](spec/signature-proof-coverage.md#canonical-der) now has a byte-level proof. Lean proves the decoder accepts exactly a complete sequence of two minimally encoded nonnegative integers. Two accepted encodings of the same pair have identical bytes. The [dispatch proofs](../SafeVote/Sig/DerDispatch.lean) connect that grammar to standalone and composite ECDSA. Zero is a valid DER integer. The subsequent ECDSA check requires both scalars to be positive and below the group order.
 
-The [signature proof checklist](spec/signature-proof-coverage.md#encoding-and-verification-equations) separates the verified steps from the operations they call. Lean proves the ECDSA inverse loop returns exactly the reduced inverse for inputs in range that have one. It connects fixed-width and DER inputs to the ECDSA checks, proves each decoded Ed25519 point satisfies the curve equation and identifies its unique encoding. The [election lock proofs](spec/signature-proof-coverage.md#from-the-signed-bytes-to-the-verdict) specify when the three component checks accept or refuse the same signed message. The [Mathlib proofs](../proofs/p384/README.md#ecdsa-verdicts) connect the actual ECDSA calculation on all three curves to the affine group equation, including the P-384 signature in the election lock. The [Ed25519 proof](spec/signature-proof-coverage.md#ed25519-group-calculation) connects acceptance and refusal to canonical encodings, the scalar bound, both small-order checks and the affine equation. Hashes and post-quantum verifiers still need full comparisons with their reference procedures.
+The [signature proof checklist](spec/signature-proof-coverage.md#encoding-and-verification-equations) separates the verified steps from the operations they call. Lean proves the ECDSA inverse loop returns exactly the reduced inverse for inputs in range that have one. It connects fixed-width and DER inputs to the ECDSA checks, proves each decoded Ed25519 point satisfies the curve equation and identifies its unique encoding. The [election lock proofs](spec/signature-proof-coverage.md#from-the-signed-bytes-to-the-verdict) specify when the three component checks accept or refuse the same signed message. The [Mathlib proofs](../proofs/p384/README.md#ecdsa-verdicts) connect the actual ECDSA calculation on all three curves to the affine group equation, including the P-384 signature in the election lock. The [Ed25519 proof](spec/signature-proof-coverage.md#ed25519-group-calculation) connects acceptance and refusal to canonical encodings, the scalar bound, both small-order checks and the affine equation. The [digest proofs](spec/signature-proof-coverage.md#digest-and-stream-equivalence) cover SHA-256, SHA-384, SHA-512 and both SHAKE streams. The post-quantum procedures and their composition still need full comparisons.
 
 [`make sig-test`](../tests/test_sig.ts) checks published cases, multipart signatures and agreement with Node on generated signatures and seeded edits. These tests and proofs concern verifier behavior. A security argument for unforgeability is a separate task.
 

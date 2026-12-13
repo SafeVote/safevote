@@ -25,9 +25,9 @@ These results use the same kernel axioms as the DER proofs. Each row identifies 
 | [Modular inverse](../../SafeVote/Sig/InverseProof.lean) | `inverse_some` gives the reduced inverse equation. `inverse_complete` proves the loop budget suffices for all coprime inputs in range. [`inverse_iff`](../../SafeVote/Sig/VerifyEquation.lean) characterizes the exact returned value. | None. The proof works for composite moduli too. |
 | [ECDSA equation](../../SafeVote/Sig/VerifyEquation.lean) | `verify_equation_iff` covers the coordinate and scalar bounds, curve equation, leftmost digest bits, inverse, finite result and final x-coordinate test. | [equation_iff](../../proofs/p384/CurveProof/Equation.lean) discharges the group calculation for the [three named domains](../../proofs/p384/CurveProof/Domains.lean). Digest bytes are inputs. |
 | [Ed25519 bytes](../../SafeVote/Sig/EdEncoding.lean) | `toInt_eq_littleEndian`, `toInt_lt` and `toInt_injective_of_size` establish the integer value, its bound and fixed-width uniqueness. [`decode_fields` and `decode_bytes_unique`](../../SafeVote/Sig/EdDispatch.lean) recover the y coordinate and x parity and prove that they identify one accepted encoding. | None. [Both decoder directions](../../proofs/p384/CurveProof/EdDecode.lean) hold for the affine group. |
-| [Ed25519 verification](../../SafeVote/Sig/EdDispatch.lean) | `dispatch_iff` covers the empty context, exact key and signature widths, both small-order checks, scalar bound, challenge input and uncofactored equation. | SHA-512. The [group proof](#ed25519-group-calculation) covers both points. |
-| [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | Component verifiers and correctness of the prehash |
-| [Message construction](../../SafeVote/Sig/Representative.lean) | `wire_eq`, `length_exact` and `checked_eq` fix the prefix, label, one-byte length, context and choice of prehash for the five instances below. `election_lock_iff` applies the three-part rule to the actual signed record context. | Digest and component verifiers |
+| [Ed25519 verification](../../SafeVote/Sig/EdDispatch.lean) | `dispatch_iff` covers the empty context, exact key and signature widths, both small-order checks, scalar bound, challenge input and uncofactored equation. | None for the specified verdict. The [group proof](#ed25519-group-calculation) covers both points and the [SHA-512 challenge](#digest-and-stream-equivalence). |
+| [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | ML-DSA and, for the three-part scheme, SLH-DSA |
+| [Message construction](../../SafeVote/Sig/Representative.lean) | `wire_eq`, `length_exact` and `checked_eq` fix the prefix, label, one-byte length, context and choice of prehash for the five instances below. `election_lock_iff` applies the three-part rule to the actual signed record context. | ML-DSA and SLH-DSA component procedures |
 
 ## ECDSA group calculation
 
@@ -52,7 +52,8 @@ The second half encodes S in little-endian order. Acceptance requires
 S < L and `[S]B = R + [k]A`. The challenge k is the little-endian value
 of SHA-512 over the original R bytes, key and message, reduced modulo L.
 The [base point has order L](../../proofs/p384/CurveProof/EdVerdict.lean).
-The hash still uses the executable definition. The [proof guide](../../proofs/p384/README.md#ed25519-verdict)
+The challenge uses the [SHA-512 reference](#digest-and-stream-equivalence).
+The [proof guide](../../proofs/p384/README.md#ed25519-verdict)
 links the arithmetic lemmas. The same kernel gate checks the verdict and
 base order with the three standard axioms.
 
@@ -69,16 +70,74 @@ These proofs use the [standard kernel axioms](../independent-kernel.md).
 The last column lists executable operations or mathematical steps that still
 need independent specifications and proofs. The composite and lock results
 inherit the dependencies of their components. [Composite.lock_verdict](../../proofs/p384/CurveProof/Composite.lean)
-uses the mathematical P-384 equation for the middle component.
+uses the SHA-512 prehash for the representative and the SHA-384 digest
+for the P-384 equation in the middle component.
 
 | Procedure | Proved in Lean | Remaining dependency |
 | --- | --- | --- |
-| [Named ECDSA](../../proofs/p384/CurveProof/Named.lean) | `p256_sha256`, `p384_sha384` and `p521_sha512` relate acceptance and refusal in both encodings to the decoded key, scalars, digest and verification equation. | Correspondence of the executable SHA-256, SHA-384 and SHA-512 digests to SHA-2 |
-| [ML-DSA](../../SafeVote/Sig/MlDispatch.lean) | `verify_iff` and `refuse_iff` cover 44, 65 and 87. They identify the context, key and signature slices, successful decoding and sampling, strict bound on every response coefficient and equality of the reconstructed challenge. | Bit unpacking, hint validity, sampling limits, polynomial arithmetic, challenge reconstruction and SHAKE in [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) |
+| [Named ECDSA](../../proofs/p384/CurveProof/Named.lean) | `p256_sha256`, `p384_sha384` and `p521_sha512` relate acceptance and refusal in both encodings to the decoded key, scalars, digest and verification equation. | None for the specified verdicts. All three use the [reference digests](#digest-and-stream-equivalence). |
+| [ML-DSA](../../SafeVote/Sig/MlDispatch.lean) | `verify_iff` and `refuse_iff` cover 44, 65 and 87. They identify the context, key and signature slices, successful decoding and sampling, strict bound on every response coefficient and equality of the reconstructed challenge. | Bit unpacking, hint validity, sampling limits, polynomial arithmetic and challenge reconstruction in [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) |
 | [SLH-DSA](../../SafeVote/Sig/SlhDispatch.lean) | `dispatch_iff` and `refuse_iff` cover SHA2-128s, 192s and 256s. `layout_exact`, `challenge_eq`, `challenge_size` and the [index proofs](../../SafeVote/Sig/SlhIndex.lean) give the signature regions, single mask block and big-endian tree and leaf indices. The [address proofs](../../SafeVote/Sig/SlhAddress.lean) establish all ten field operations in [FIPS 205, Table 3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=55) on 32-byte addresses. Compression yields 22 bytes. Expansion recovers each address whose unused high bytes are zero. The [address bounds](../../SafeVote/Sig/SlhAddressBounds.lean) hold at initialization, after each setter within its input range, at the starting FORS address and for each hypertree layer update. WOTS+ and XMSS give the same result for any two leaf functions that agree on addresses in range. The [traversal proof](../../SafeVote/Sig/SlhAddressTraversal.lean) lifts agreement of the leaf function F on those addresses through FORS and the complete hypertree to the root verdict for all three variants. It holds H and T fixed. | Verify hashes, FORS and hypertree operations in [FIPS 205, algorithms 20 and 24](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
-| [Two-part composites](../../SafeVote/Sig/CompositeVerdict.lean) | `accepts_iff` and `refuses_iff` cover both encodings for all five instances. They connect the bytes to ML-DSA and ECDSA conditions, including the ML-DSA label and common representative. [Composite.verdict](../../proofs/p384/CurveProof/Composite.lean) gives the ECDSA group equation in each case. | Prehash, ECDSA digest and ML-DSA procedure |
-| [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | The [affine verdict](../../proofs/p384/CurveProof/EdVerdict.lean) retains the executable SHA-512. |
-| [SHA-384 and SHA-512](../../SafeVote/Sig/Sha512Padding.lean) | For a message shorter than 2¹²⁸ bits, `pad_fips` proves the marker, shortest zero padding and 128-bit big-endian length in [FIPS 180-4 §5.1.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf). Block alignment and the two digest sizes hold for every input. | Initialization, message schedule, compression rounds and digest values |
+| [Two-part composites](../../SafeVote/Sig/CompositeVerdict.lean) | `accepts_iff` and `refuses_iff` cover both encodings for all five instances. They connect the bytes to ML-DSA and ECDSA conditions, including the ML-DSA label and common representative. [Composite.verdict](../../proofs/p384/CurveProof/Composite.lean) gives the ECDSA group equation in each case. | ML-DSA procedure |
+| [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | None for the specified verdict. [Ed.verdict](../../proofs/p384/CurveProof/EdVerdict.lean) uses the reference SHA-512. |
+| [SHA-384 and SHA-512](../../SafeVote/Sig/Sha512Padding.lean) | For a message shorter than 2¹²⁸ bits, `pad_fips` proves the marker, shortest zero padding and 128-bit big-endian length in [FIPS 180-4 §5.1.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf). Block alignment and the two digest sizes hold for every input. | None for byte-aligned inputs in the standard’s domain. See [digest equivalence](#digest-and-stream-equivalence). |
+
+## Digest and stream equivalence
+
+The proofs compare the shipped Lean functions with mathematical specifications
+for every byte array. Reading the specifications against the published standards
+is a human review step. The statements concern functional equality. They give
+no bound on collision probability, running time or information leakage.
+
+### SHA-2
+
+[SHA-256](../../SafeVote/Sig/Sha256Spec.lean) uses the vendored
+[`Hash.Sha256.sha256_spec`](../../third_party/lean4-hash/Hash/Sha256/Api.lean)
+to reach the [bit-string definition](../../third_party/lean4-hash/Hash/Sha256/Spec.lean).
+For [SHA-384 and SHA-512](../../SafeVote/Sig/Sha512Spec.lean),
+`sha384_eq` and `sha512_eq` cover the whole message. The [padding](../../SafeVote/Sig/Sha512PadSpec.lean)
+rounds up to a complete block. Eight input bytes form a [big-endian word](../../SafeVote/Sig/Sha512Word.lean).
+The [schedule](../../SafeVote/Sig/Sha512Schedule.lean) uses prior words by
+index. Each [round](../../SafeVote/Sig/Sha512Round.lean) updates eight
+64-bit vectors. The [output](../../SafeVote/Sig/Sha512Output.lean) emits
+six words for SHA-384 and eight for SHA-512, starting from their distinct
+[initial states](../../SafeVote/Sig/Sha512Initial.lean).
+
+[Integer bounds](../../SafeVote/Sig/Sha512Constants.lean) check the fractional
+bits of the prime cube roots for the round constants and the square roots
+for initialization. The [SHA-256 constants](../../SafeVote/Sig/Sha256Constants.lean)
+match the high halves of the corresponding SHA-512 words. [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)
+specifies messages shorter than 2⁶⁴ bits for SHA-256 and 2¹²⁸ bits for
+SHA-384 and SHA-512. Beyond those limits the equality describes the two
+Lean functions only.
+
+The [named verdicts](../../proofs/p384/CurveProof/Named.lean) use these
+digests for both signature encodings. The [composite proof](../../proofs/p384/CurveProof/Composite.lean)
+selects the prehash and ECDSA digest separately. For example, ML-DSA-65
+with P-256 uses SHA-512 on the message and SHA-256 on the representative.
+
+### SHAKE
+
+[`shake128_eq` and `shake256_eq`](../../SafeVote/Sig/KeccakSpec.lean)
+cover every input and requested byte count under [FIPS 202 §6.2](https://csrc.nist.gov/pubs/fips/202/final).
+The reference arranges the state as 25 lanes. It [absorbs](../../SafeVote/Sig/KeccakInput.lean)
+168 or 136 bytes per block, including the [one-byte padding case](../../SafeVote/Sig/KeccakPadding.lean).
+[`permute_eq`](../../SafeVote/Sig/KeccakRound.lean) checks all 24 rounds.
+For byte n, [`squeeze_view`](../../SafeVote/Sig/KeccakOutput.lean) identifies the
+block by division and the position by remainder. It proves that the next
+read starts exactly where this one ended, even at a block boundary.
+
+[`MlShake.coefficientDraw_eq`](../../SafeVote/Sig/MlShake.lean) shows that a
+draw at n passes bytes n, n+1 and n+2 to `CoeffFromThreeBytes` and resumes
+at n+3 whether that candidate is accepted or discarded. The mapping to a
+coefficient and the sampling limits still need independent comparisons.
+The incremental **input** API for tally fingerprints has separate tests.
+
+Run `make proofs independent-kernel` for the digest and stream results.
+Run `make curve-proof` for the signature verdicts. The latter includes
+Mathlib in the proof package only. Both gates check the three standard
+axioms. See the [independent replay guide](../independent-kernel.md) for
+the scope of the Rust checker.
 
 ## Compiler substitutions in signature verification
 
@@ -90,7 +149,7 @@ Lean uses the following function equalities, registered with `@[csimp]`, to comp
 | SLH-DSA public seed | `finish_prepare` proves that hashing any suffix with a prepared prefix gives the SHA-256 bytes of their concatenation, including the final padding. The implementation compresses a 64-byte prefix once. `withF_eq_withPreparedF` lifts this equality to every call of the SLH-DSA leaf and chain function `F`, for every seed, address and payload. [SHA-256 prefix](../../SafeVote/Sig/Sha256Prefix.lean) · [SLH-DSA](../../SafeVote/Sig/SlhDsa.lean) |
 | ML-DSA matrix expansion and multiplication | `coefficientDraw_eq` proves that reading three bytes directly from any SHAKE sponge returns the same optional coefficient and next sponge state as squeezing a three-byte buffer, including when a draw crosses a permutation boundary. `addProductNTT_eq` proves that one coefficient pass gives the same 256-entry array as multiplying and then adding in the number-theoretic transform domain. [ML-DSA](../../SafeVote/Sig/MlDsa.lean) |
 
-SIG-04 still needs the SLH-DSA and ML-DSA procedure proofs and the hash equivalences. The remaining obligations for each instance appear below.
+SIG-04 still needs the SLH-DSA and ML-DSA procedure proofs and their composition into the final verdicts. The remaining obligations for each instance appear below.
 
 ## Primitive procedures
 
@@ -122,4 +181,4 @@ The **three-part record scheme** uses fixed ML-DSA-65/P-384 followed by SLH-DSA-
 
 - For each row, link a named Lean theorem that equates the shipping verifier's result with a separately specified reference procedure. A parameterized theorem can cover several rows when its instantiations identify their actual constants, hashes and encodings. Require both acceptance and refusal. A reference that calls back into the operation under review cannot establish correspondence.
 - Record the kernel axioms, imported proof versions and any hash or arithmetic premises per theorem. Identify the proofs connecting executable SHA-256/384/512 and SHAKE128/256 to the reference operations, or explicitly mark the resulting equivalence as conditional. Keep a conditional row open while a premise assumes the implementation correspondence that row is meant to establish. A functional-equivalence theorem concerns verification decisions. Unforgeability and implementation side channels have separate evidence requirements. [SHA-2](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) · [SHAKE](https://csrc.nist.gov/pubs/fips/202/final) · [Reusable proof survey](../crypto-reuse.md#signature-checks)
-- Replay the named results in the project's clean kernel gate. At the pinned revision, size and dispatch theorems and the composite implications to individual components already exist. Published vectors and differential checks exercise every listed family. Full verifier equivalences remain open. [Existing theorem and test inventory](../assurance.md#format-2-signature-verification) · [Vector sources](../../tests/sig/vectors/manifest.json)
+- Replay the named results in the project's clean kernel gate. At the pinned revision, size and dispatch theorems and the composite implications to individual components already exist. Published vectors and differential checks exercise every listed family. The post-quantum and composite verifier equivalences remain open. [Existing theorem and test inventory](../assurance.md#format-2-signature-verification) · [Vector sources](../../tests/sig/vectors/manifest.json)
