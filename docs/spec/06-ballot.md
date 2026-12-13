@@ -219,7 +219,7 @@ bytes to `maxBytes`, rounded up to an even number, and cut into chunks of two
 bytes; chunk t of a slot, read as a big-endian integer x, is encrypted as a
 column is, `[g^r, K^r · g^x]`, with r = `nonce(contestId, j, "text:<t>")` for
 the slot's column j ([§3.5](03-context-hashing.md#35-nonce-derivation)). The
-embedding of a curve suite is part of PENDING(curve-suite).
+[P-384 word experiment](../measurements/curve-write-in/README.md) maps those same two-byte words to multiples of the curve generator. Its adoption remains part of PENDING(curve-suite).
 
 A text ciphertext carries no proof. After opening, a slot's chunks are decoded
 with the table of `g^x` for x from 0 to 65535 and joined; the text is the bytes

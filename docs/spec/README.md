@@ -165,10 +165,12 @@ in any group; or the text placed in the x-coordinate of a point with a
 counter byte, about 46 bytes per ciphertext, where the number of tries
 depends on the text.
 
-**What settles it.** Two implementations of the hash-to-group that agree with
-each other under the tag and with the vectors of RFC 9380, Appendix J.2.1,
-under the tag of that appendix; and an implementation of the embedding with
-its tries and its timing measured.
+**Evidence for the decision.** The Lean and independent test implementations
+match [all eight vectors](../../tests/fixtures/p384-hash.json) under the
+proposed tag and the RFC 9380 Appendix J.2.1 test tag. The
+[fixed-word trial](../measurements/curve-write-in/README.md) reports the
+timing and retry count at a 48-byte limit. [CURVE-05](../open-work.md#curve-05)
+tracks the decision on the tag, seed convention and encoding.
 
 ### `voter-credential`
 
