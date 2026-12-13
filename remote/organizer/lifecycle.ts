@@ -4,6 +4,7 @@ import {
   matchReservedReissue,
   operationReport,
   proposeReissue,
+  verifyAdmissionPrefix,
   type Head,
   type Pins,
   type Reissued,
@@ -14,7 +15,9 @@ import { assignedManagement } from "./assignments.ts";
 import type { ManageFormat2 } from "./format2.ts";
 import type { openPlatformClaims } from "./platform-claim.ts";
 import {
+  platformPermitCurrent,
   reservePlatformReplacement,
+  verifyReservedPlatformReplacement,
   type PlatformEvidence,
   type PlatformPermit,
 } from "./platform-replacement.ts";
@@ -45,6 +48,12 @@ interface PlatformApproval {
   statement: Uint8Array;
   /** A retry of a released authorization must return the original signed body. */
   sign: (statement: Buffer) => Promise<Buffer>;
+}
+
+interface RecoveredPlatform {
+  before: Head & { history: Buffer };
+  body: Buffer;
+  result: Reissued;
 }
 
 function same(a: Head, b: Head): boolean {
@@ -148,6 +157,7 @@ export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
 export async function bindPlatformLifecycle(
   config: PlatformConfig,
   approval: PlatformApproval,
+  recovered?: RecoveredPlatform,
 ): Promise<ManageFormat2> {
   const pins = Object.freeze({ ...config.pins });
   const { head } = config;
@@ -163,9 +173,55 @@ export async function bindPlatformLifecycle(
   };
   if (permit.definition !== pins.definition || permit.election !== pins.election)
     throw Error("invalid-replacement");
-  const original = await head();
-  if (!same(original, permit.head) || !evidence.history.equals(original.history))
+  const before = recovered && {
+    ...recovered.before,
+    history: Buffer.from(recovered.before.history),
+  };
+  const saved = recovered && {
+    body: Buffer.from(recovered.body),
+    result: { ...recovered.result, history: Buffer.from(recovered.result.history) },
+  };
+  const original = before ?? (await head());
+  const stale = !same(original, permit.head);
+  if ((before && stale) || (!stale && !evidence.history.equals(original.history)))
     throw Error("stale-head");
+  async function checkPrefix(first: Buffer, later: Head & { history: Buffer }): Promise<Head> {
+    const checked = await verifyAdmissionPrefix(pins, first, later.history);
+    if (!same(later, checked)) throw Error("stale-head");
+    return checked.prior;
+  }
+  if (stale && !same(await checkPrefix(evidence.history, original), permit.head))
+    throw Error("stale-head");
+  function authorized(statement: Uint8Array) {
+    return reviewed.equals(statement);
+  }
+  function matches(result: Reissued) {
+    return (
+      result.position === permit.head.size &&
+      result.handle === permit.handle &&
+      result.oldCredential === permit.oldId &&
+      result.newCredential === permit.newId &&
+      result.effect === "keep-earlier"
+    );
+  }
+  async function checkRecorded(result: Reissued) {
+    const exact = await checkPrefix(result.history, await head());
+    if (exact.size !== result.position + 1 || exact.root !== result.root)
+      throw Error("invalid-replacement");
+    return exact;
+  }
+  if (saved) {
+    if (!matches(saved.result)) throw Error("invalid-replacement");
+    await verifyReservedPlatformReplacement(claims, permit, evidence, reviewed);
+    await matchReservedReissue(pins, evidence.history, saved.body, evidence.credential, reviewed);
+    const proposal = await proposeReissue(pins, evidence.history, saved.body, evidence.credential);
+    const exact = await checkRecorded(saved.result);
+    // Lean produced this extension checkpoint from the exact signed body.
+    // Its final two lines must describe the independently replayed checkpoint.
+    const suffix = `\n${exact.size}\n${Buffer.from(exact.root, "hex").toString("base64")}\n`;
+    if (!proposal.checkpoint.subarray(-suffix.length).equals(Buffer.from(suffix)))
+      throw Error("invalid-replacement");
+  }
   let signed: Promise<Buffer> | undefined;
   async function checkedBody(reserved: Uint8Array) {
     const body = Buffer.from(await sign(Buffer.from(reserved)));
@@ -173,10 +229,13 @@ export async function bindPlatformLifecycle(
     return body;
   }
   async function reviewHead() {
-    if (!signed && !same(await head(), permit.head)) throw Error("stale-head");
+    if (saved) {
+      if (!platformPermitCurrent(permit)) throw Error("platform-replacement.unavailable");
+      await checkRecorded(saved.result);
+    } else if (stale || (!signed && !same(await head(), permit.head))) throw Error("stale-head");
     return { ...permit.head };
   }
-  return manage(
+  const resolve = manage(
     config,
     pins,
     {
@@ -187,9 +246,12 @@ export async function bindPlatformLifecycle(
     },
     async (expected) => {
       if (!same(expected, await reviewHead())) throw Error("stale-head");
-      const reserved = await reservePlatformReplacement(claims, permit, evidence, (statement) =>
-        reviewed.equals(statement),
-      );
+      if (saved) {
+        await verifyReservedPlatformReplacement(claims, permit, evidence, reviewed);
+        if (!platformPermitCurrent(permit)) throw Error("platform-replacement.unavailable");
+        return { ...saved.result, history: Buffer.from(saved.result.history) };
+      }
+      const reserved = await reservePlatformReplacement(claims, permit, evidence, authorized);
       signed ??= checkedBody(reserved).catch((error: unknown) => {
         signed = undefined;
         throw error;
@@ -200,15 +262,12 @@ export async function bindPlatformLifecycle(
         Buffer.from(body),
         Buffer.from(evidence.credential),
       );
-      if (
-        result.position !== permit.head.size ||
-        result.handle !== permit.handle ||
-        result.oldCredential !== permit.oldId ||
-        result.newCredential !== permit.newId ||
-        result.effect !== "keep-earlier"
-      )
-        throw Error("invalid-replacement");
+      if (!matches(result)) throw Error("invalid-replacement");
       return result;
     },
   );
+  return (actor, action, reference) =>
+    action === "replace" && (stale || (saved && !platformPermitCurrent(permit)))
+      ? Promise.resolve(undefined)
+      : resolve(actor, action, reference);
 }

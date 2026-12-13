@@ -45,14 +45,15 @@ export function issuePlatformPermit(target: Replacement): PlatformPermit {
   });
 }
 
-/** Approval covers the exact keep-earlier/device-change statement on every
- * attempt. A signer must wait for a successful, committed reservation. */
-export async function reservePlatformReplacement(
-  store: ReturnType<typeof openPlatformClaims>,
-  permit: PlatformPermit,
-  evidence: PlatformEvidence,
-  approve: (statement: Uint8Array) => boolean,
-): Promise<Uint8Array> {
+/** A closed authorization window still permits an audit of an existing claim. */
+export function platformPermitCurrent(
+  permit: Pick<PlatformPermit, "issuedAt" | "expiresAt">,
+): boolean {
+  const now = Date.now();
+  return now >= permit.issuedAt && now < permit.expiresAt;
+}
+
+async function checkedClaim(permit: PlatformPermit, evidence: PlatformEvidence) {
   const { definition, election, approved, handle, oldId, newId, nonce, issuedAt, expiresAt } =
     permit;
   const { size, root } = permit.head;
@@ -62,14 +63,10 @@ export async function reservePlatformReplacement(
     size < 0 ||
     !Number.isSafeInteger(issuedAt) ||
     !Number.isSafeInteger(expiresAt) ||
+    expiresAt <= issuedAt ||
     expiresAt - issuedAt > lifetime
   )
     refuse();
-  function fresh() {
-    const now = Date.now();
-    if (now < issuedAt || now >= expiresAt) refuse();
-  }
-  fresh();
   const input = Buffer.concat([
     frame(evidence.history),
     frame(evidence.policy, 1024),
@@ -93,23 +90,56 @@ export async function reservePlatformReplacement(
   )
     refuse();
   const statement = Buffer.from(result["statement"], "hex");
-  fresh();
-  const consent: unknown = approve(Buffer.from(statement));
-  if (consent !== true) refuse();
 
   // Recognize retries without retaining the private proof or full voter list.
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([definition, election, issuedAt, expiresAt]))
     .update(input)
     .digest();
+  return {
+    statement,
+    request: { election, handle, oldId, nonce, head: { size, root }, input: fingerprint },
+  };
+}
+
+/** Authenticate an exact existing reservation, including its original permit times.
+ * The miss callback aborts the transaction. Recovery cannot authorize a new row. */
+export async function verifyReservedPlatformReplacement(
+  store: ReturnType<typeof openPlatformClaims>,
+  permit: PlatformPermit,
+  evidence: PlatformEvidence,
+  reviewed: Buffer,
+): Promise<void> {
+  const { statement, request } = await checkedClaim(permit, evidence);
+  if (!reviewed.equals(statement)) refuse();
+  const saved = store.reserve(request, () => {
+    throw Error("missing-reservation");
+  });
+  if (!statement.equals(saved)) refuse();
+}
+
+/** Approval covers the exact keep-earlier/device-change statement on every
+ * attempt. A signer must wait for a successful, committed reservation. */
+export async function reservePlatformReplacement(
+  store: ReturnType<typeof openPlatformClaims>,
+  permit: PlatformPermit,
+  evidence: PlatformEvidence,
+  approve: (statement: Uint8Array) => boolean,
+): Promise<Uint8Array> {
+  const window = { issuedAt: permit.issuedAt, expiresAt: permit.expiresAt };
+  function fresh() {
+    if (!platformPermitCurrent(window)) refuse();
+  }
   fresh();
-  const decision = store.reserve(
-    { election, handle, oldId, nonce, head: { size, root }, input: fingerprint },
-    () => {
-      fresh();
-      return statement;
-    },
-  );
+  const { statement, request } = await checkedClaim(permit, evidence);
+  fresh();
+  const consent: unknown = approve(Buffer.from(statement));
+  if (consent !== true) refuse();
+  fresh();
+  const decision = store.reserve(request, () => {
+    fresh();
+    return statement;
+  });
   fresh();
   if (!statement.equals(decision)) refuse();
   return statement;

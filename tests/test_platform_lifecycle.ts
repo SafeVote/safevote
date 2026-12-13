@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verifyHead } from "../remote/format2/recording.ts";
+import { mock } from "node:test";
+import { verifyHead, type Reissued } from "../remote/format2/recording.ts";
 import { bindLifecycle, bindPlatformLifecycle } from "../remote/organizer/lifecycle.ts";
 import { openPlatformClaims } from "../remote/organizer/platform-claim.ts";
+import { amendedFixture } from "./amended-fixture.ts";
+import { item } from "./helpers.ts";
 import { cbor } from "./results-export-fixture.ts";
 import { witnessedPlatformFinal } from "./test_witnessed_platform.ts";
 
@@ -63,7 +66,8 @@ const statement = Buffer.concat([
   ]),
 ]);
 const dir = mkdtempSync(join(tmpdir(), "sv-platform-lifecycle-"));
-const db = openPlatformClaims(join(dir, "claims.sqlite"), true);
+const path = join(dir, "claims.sqlite");
+let db = openPlatformClaims(path, true);
 try {
   db.advanceHead(pins.election, null, head);
   let reservations = 0,
@@ -121,8 +125,148 @@ try {
 
   await assert.rejects(grant.port.replace(head), /amend.signature/);
   assert.deepEqual([reservations, signs, releases], [1, 1, 0]);
+
+  // Restart with the original private authorization and the observed result.
+  // A later honest cast advances the live head beyond the amendment itself.
+  const changed = await verifyHead(pins, f.updated);
+  const latest = await verifyHead(pins, f.good);
+  const result: Reissued = {
+    position: head.size,
+    root: changed.root,
+    handle: permit.handle,
+    oldCredential: permit.oldId,
+    newCredential: permit.newId,
+    effect: "keep-earlier",
+    history: f.updated,
+  };
+  const saved = { before: { ...head, history: f.history }, body: f.amend, result };
+  db.close();
+  db = openPlatformClaims(path);
+  let current = { ...latest, history: f.good };
+  let closes = 0;
+  const outcome = { closed: Buffer.from("closed"), tally: f.record };
+  const running = {
+    ...config,
+    head: async () => current,
+    operator: {
+      ...config.operator,
+      async finish(expected: typeof head) {
+        assert.deepEqual(expected, latest);
+        closes++;
+        return outcome;
+      },
+    },
+  };
+  const cold = openPlatformClaims(join(dir, "empty.sqlite"), true);
+  try {
+    cold.advanceHead(pins.election, null, head);
+    await assert.rejects(
+      bindPlatformLifecycle(running, { ...approval, claims: cold }, saved),
+      /missing-reservation/,
+    );
+  } finally {
+    cold.close();
+  }
+  const restarted = await bindPlatformLifecycle(running, approval, saved);
+  const retry = await restarted(actor, "replace", account);
+  assert(retry?.role === "registrar" && retry.review);
+  assert.deepEqual(await retry.review.head(), head);
+  await assert.rejects(retry.port.replace(latest), /stale-head/);
+  const replayed = await retry.port.replace(head);
+  assert.deepEqual(replayed, result);
+  replayed.history.fill(0);
+  assert.deepEqual(await retry.port.replace(head), result);
+  assert.deepEqual([signs, releases], [1, 0]);
+  for (const supervisor of [restarted, await bindPlatformLifecycle(running, approval)]) {
+    const finish = await supervisor(actor, "finish", running.operator.reference);
+    assert(finish?.role === "operator" && finish.review);
+    assert.deepEqual(await finish.review.head(), latest);
+    assert.deepEqual(await finish.port.finish(latest), outcome);
+  }
+  assert.equal(closes, 2);
+  const advanced = await bindPlatformLifecycle(running, approval);
+  assert.equal(await advanced(actor, "replace", account), undefined);
+  await assert.rejects(
+    bindPlatformLifecycle(running, approval, { ...saved, body: badBody }),
+    /amend.signature/,
+  );
+  await assert.rejects(
+    bindPlatformLifecycle(running, approval, {
+      ...saved,
+      result: { ...result, newCredential: permit.oldId },
+    }),
+    /invalid-replacement/,
+  );
+  await assert.rejects(
+    bindPlatformLifecycle(running, approval, {
+      ...saved,
+      result: { ...result, history: f.good, root: latest.root },
+    }),
+    /invalid-replacement/,
+  );
+  await assert.rejects(
+    bindPlatformLifecycle(running, { ...approval, statement: Buffer.from("other") }, saved),
+    /platform-replacement.unavailable/,
+  );
+  await assert.rejects(
+    bindPlatformLifecycle(
+      running,
+      { ...approval, permit: { ...permit, issuedAt: now - 1 } },
+      saved,
+    ),
+    /platform-claim.unavailable/,
+  );
+  const later = mock.method(Date, "now", () => permit.expiresAt + 60_000);
+  try {
+    const expired = await bindPlatformLifecycle(running, approval, saved);
+    assert.equal(await expired(actor, "replace", account), undefined);
+    await assert.rejects(retry.port.replace(head), /platform-replacement.unavailable/);
+    const finish = await expired(actor, "finish", running.operator.reference);
+    assert(finish?.role === "operator");
+    assert.deepEqual(await finish.port.finish(latest), outcome);
+    assert.equal(closes, 3);
+  } finally {
+    later.mock.restore();
+  }
+  current = { ...head, history: f.history };
+  await assert.rejects(retry.port.replace(head), /log.consistency/);
+  assert.deepEqual([signs, releases], [1, 0]);
+
+  // In this separate election a ballot, rather than a replacement, took
+  // the next position. The operator needs no enrollment or signing authority.
+  const election = amendedFixture();
+  const otherPins = { definition: election.pin, election: election.election };
+  const prior = item(election.prefixes, 1);
+  const history = item(election.prefixes, 2);
+  const reservedAt = await verifyHead(otherPins, prior);
+  const live = await verifyHead(otherPins, history);
+  const onlyClose = await bindPlatformLifecycle(
+    {
+      ...config,
+      pins: otherPins,
+      head: async () => ({ ...live, history }),
+      operator: {
+        ...config.operator,
+        async finish(expected: typeof live) {
+          assert.deepEqual(expected, live);
+          throw Error("finish-reached");
+        },
+      },
+    },
+    {
+      ...approval,
+      evidence: { ...f, history: prior },
+      permit: { ...permit, ...otherPins, head: reservedAt },
+    },
+  );
+  assert.equal(await onlyClose(actor, "replace", account), undefined);
+  const finish = await onlyClose(actor, "finish", config.operator.reference);
+  assert(finish?.role === "operator" && finish.review);
+  assert.deepEqual(await finish.review.head(), live);
+  await assert.rejects(finish.port.finish(live), /finish-reached/);
+  assert.deepEqual([signs, releases], [1, 0]);
   console.log(
-    "Organizer review spent no claim. Stale and changed approvals stopped before signing; Lean refused a damaged signed amendment before release.",
+    "Organizer recovery replayed the witnessed replacement without signing. Expiry closed registrar access and left the operator able to finish.",
   );
 } finally {
   db.close();
