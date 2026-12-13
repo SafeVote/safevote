@@ -24,8 +24,8 @@ These results use the same kernel axioms as the DER proofs. Each row identifies 
 | [Fixed ECDSA](../../SafeVote/Sig/FixedDispatch.lean) | `decodePoint_iff` and `decodeFixed_iff` require the uncompressed key prefix, padded coordinates and padded scalar pair. `ecdsaFixed_iff` connects those bytes and the empty context to the curve check. | See the group equation below. |
 | [Modular inverse](../../SafeVote/Sig/InverseProof.lean) | `inverse_some` gives the reduced inverse equation. `inverse_complete` proves the loop budget suffices for all coprime inputs in range. [`inverse_iff`](../../SafeVote/Sig/VerifyEquation.lean) characterizes the exact returned value. | None. The proof works for composite moduli too. |
 | [ECDSA equation](../../SafeVote/Sig/VerifyEquation.lean) | `verify_equation_iff` covers the coordinate and scalar bounds, curve equation, leftmost digest bits, inverse, finite result and final x-coordinate test. | [equation_iff](../../proofs/p384/CurveProof/Equation.lean) discharges the group calculation for the [three named domains](../../proofs/p384/CurveProof/Domains.lean). Digest bytes are inputs. |
-| [Ed25519 bytes](../../SafeVote/Sig/EdEncoding.lean) | `toInt_eq_littleEndian`, `toInt_lt` and `toInt_injective_of_size` establish the integer value, its bound and fixed-width uniqueness. [`decode_fields` and `decode_bytes_unique`](../../SafeVote/Sig/EdDispatch.lean) recover the y coordinate and x parity and prove that they identify one accepted encoding. | Completeness of point recovery and correspondence of the field operations |
-| [Ed25519 verification](../../SafeVote/Sig/EdDispatch.lean) | `dispatch_iff` covers the empty context, exact key and signature widths, both small-order checks, scalar bound, challenge input and uncofactored equation. | SHA-512, point decoding, small-order test and group operations |
+| [Ed25519 bytes](../../SafeVote/Sig/EdEncoding.lean) | `toInt_eq_littleEndian`, `toInt_lt` and `toInt_injective_of_size` establish the integer value, its bound and fixed-width uniqueness. [`decode_fields` and `decode_bytes_unique`](../../SafeVote/Sig/EdDispatch.lean) recover the y coordinate and x parity and prove that they identify one accepted encoding. | None. [Both decoder directions](../../proofs/p384/CurveProof/EdDecode.lean) hold for the affine group. |
+| [Ed25519 verification](../../SafeVote/Sig/EdDispatch.lean) | `dispatch_iff` covers the empty context, exact key and signature widths, both small-order checks, scalar bound, challenge input and uncofactored equation. | SHA-512. The [group proof](#ed25519-group-calculation) covers both points. |
 | [Fixed composites](../../SafeVote/Sig/FixedComposite.lean) | `verify_composite_iff` and `verify_compositeSlhDsa_iff` specify the two- and three-part splits, field widths, contexts and required component verdicts. | Component verifiers and correctness of the prehash |
 | [Message construction](../../SafeVote/Sig/Representative.lean) | `wire_eq`, `length_exact` and `checked_eq` fix the prefix, label, one-byte length, context and choice of prehash for the five instances below. `election_lock_iff` applies the three-part rule to the actual signed record context. | Digest and component verifiers |
 
@@ -38,6 +38,23 @@ field and checks the x coordinate of a finite sum. Both halves of the
 nonzero scalar range are included. The [kernel gate](../../proofs/p384/Check.lean)
 pins each verdict to the executable entry point and permits only the three
 standard kernel axioms. Run `make curve-proof-cache` once, then `make curve-proof`.
+
+## Ed25519 group calculation
+
+[`CurveProof.Ed.verdict`](../../proofs/p384/CurveProof/EdVerdict.lean) characterizes
+both answers of `Sig.verify .ed25519` for arbitrary input bytes. The context
+must be empty. The 32-byte key and the first half of the 64-byte signature
+must encode affine points A and R. SafeVote rejects either point if eight
+times that point is the identity. This permits mixed-order points. The
+proof works over the full group.
+
+The second half encodes S in little-endian order. Acceptance requires
+S < L and `[S]B = R + [k]A`. The challenge k is the little-endian value
+of SHA-512 over the original R bytes, key and message, reduced modulo L.
+The [base point has order L](../../proofs/p384/CurveProof/EdVerdict.lean).
+The hash still uses the executable definition. The [proof guide](../../proofs/p384/README.md#ed25519-verdict)
+links the arithmetic lemmas. The same kernel gate checks the verdict and
+base order with the three standard axioms.
 
 ## From the signed bytes to the verdict
 
@@ -60,7 +77,7 @@ uses the mathematical P-384 equation for the middle component.
 | [ML-DSA](../../SafeVote/Sig/MlDispatch.lean) | `verify_iff` and `refuse_iff` cover 44, 65 and 87. They identify the context, key and signature slices, successful decoding and sampling, strict bound on every response coefficient and equality of the reconstructed challenge. | Bit unpacking, hint validity, sampling limits, polynomial arithmetic, challenge reconstruction and SHAKE in [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) |
 | [SLH-DSA](../../SafeVote/Sig/SlhDispatch.lean) | `dispatch_iff` and `refuse_iff` cover SHA2-128s, 192s and 256s. `layout_exact`, `challenge_eq`, `challenge_size` and the [index proofs](../../SafeVote/Sig/SlhIndex.lean) give the signature regions, single mask block and big-endian tree and leaf indices. The [address proofs](../../SafeVote/Sig/SlhAddress.lean) establish all ten field operations in [FIPS 205, Table 3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=55) on 32-byte addresses. Compression yields 22 bytes. Expansion recovers each address whose unused high bytes are zero. The [address bounds](../../SafeVote/Sig/SlhAddressBounds.lean) hold at initialization, after each setter within its input range, at the starting FORS address and for each hypertree layer update. WOTS+ and XMSS give the same result for any two leaf functions that agree on addresses in range. The [traversal proof](../../SafeVote/Sig/SlhAddressTraversal.lean) lifts agreement of the leaf function F on those addresses through FORS and the complete hypertree to the root verdict for all three variants. It holds H and T fixed. | Verify hashes, FORS and hypertree operations in [FIPS 205, algorithms 20 and 24](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
 | [Two-part composites](../../SafeVote/Sig/CompositeVerdict.lean) | `accepts_iff` and `refuses_iff` cover both encodings for all five instances. They connect the bytes to ML-DSA and ECDSA conditions, including the ML-DSA label and common representative. [Composite.verdict](../../proofs/p384/CurveProof/Composite.lean) gives the ECDSA group equation in each case. | Prehash, ECDSA digest and ML-DSA procedure |
-| [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | Decoder completeness, small-order tests, group operations and SHA-512 |
+| [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | The [affine verdict](../../proofs/p384/CurveProof/EdVerdict.lean) retains the executable SHA-512. |
 | [SHA-384 and SHA-512](../../SafeVote/Sig/Sha512Padding.lean) | For a message shorter than 2¹²⁸ bits, `pad_fips` proves the marker, shortest zero padding and 128-bit big-endian length in [FIPS 180-4 §5.1.2](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf). Block alignment and the two digest sizes hold for every input. | Initialization, message schedule, compression rounds and digest values |
 
 ## Compiler substitutions in signature verification
@@ -73,7 +90,7 @@ Lean uses the following function equalities, registered with `@[csimp]`, to comp
 | SLH-DSA public seed | `finish_prepare` proves that hashing any suffix with a prepared prefix gives the SHA-256 bytes of their concatenation, including the final padding. The implementation compresses a 64-byte prefix once. `withF_eq_withPreparedF` lifts this equality to every call of the SLH-DSA leaf and chain function `F`, for every seed, address and payload. [SHA-256 prefix](../../SafeVote/Sig/Sha256Prefix.lean) · [SLH-DSA](../../SafeVote/Sig/SlhDsa.lean) |
 | ML-DSA matrix expansion and multiplication | `coefficientDraw_eq` proves that reading three bytes directly from any SHAKE sponge returns the same optional coefficient and next sponge state as squeezing a three-byte buffer, including when a draw crosses a permutation boundary. `addProductNTT_eq` proves that one coefficient pass gives the same 256-entry array as multiplying and then adding in the number-theoretic transform domain. [ML-DSA](../../SafeVote/Sig/MlDsa.lean) |
 
-SIG-04 still needs the Ed25519 group and decoding proofs, the SLH-DSA and ML-DSA procedure proofs and the hash equivalences. The remaining obligations for each instance appear below.
+SIG-04 still needs the SLH-DSA and ML-DSA procedure proofs and the hash equivalences. The remaining obligations for each instance appear below.
 
 ## Primitive procedures
 

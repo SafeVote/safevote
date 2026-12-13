@@ -1,4 +1,4 @@
-# P-384 group laws and ECDSA verification
+# P-384 group laws, ECDSA and Ed25519 verification
 
 [CurveProof.P384.laws](CurveProof.lean) proves
 `SafeVote.Profile.P384.suite.Laws` with no parameters. The theorem refers to
@@ -6,8 +6,9 @@ the [runtime suite](../../SafeVote/Profile/P384.lean) used by the ballot
 and count verifiers. It lets a proof that takes `Suite.Laws` use the
 concrete P-384 operations.
 
-The [signature proofs](#ecdsa-verdicts) use the same coordinate proofs on
-P-256, P-384 and P-521. They relate the signature verifier's decisions to
+The [ECDSA proofs](#ecdsa-verdicts) share coordinate proofs across
+P-256, P-384 and P-521. The [Ed25519 proofs](#ed25519-verdict) use
+the twisted Edwards curve. They relate the signature verifier's decisions to
 the mathematical group equation for any key, signature, message and context.
 
 ## Replay from the repository root
@@ -29,7 +30,7 @@ to `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. The [manifest](lake-manifest.json
 pins its transitive dependencies. The files combining Mathlib with the
 older SafeVote import style can produce Lake module migration warnings.
 
-[Check.lean](Check.lean) pins the suite and five signature statements. It rejects
+[Check.lean](Check.lean) pins the suite, Ed25519 base order and six signature statements. It rejects
 axioms beyond `propext`, `Classical.choice` and `Quot.sound` for the group
 laws, point equivalence and each signature theorem. Cached dependency
 artifacts speed up elaboration. The fresh replay also checks the declarations
@@ -96,6 +97,27 @@ Each result covers acceptance and refusal. The hashes are SafeVote’s
 executable hashes. The composite results retain the ML-DSA and SLH-DSA
 checks described in the [SIG-04 checklist](../../docs/spec/signature-proof-coverage.md).
 Correspondence of those operations to their standards remains open.
+
+## Ed25519 verdict
+
+1. [EdPrimes](CurveProof/EdPrimes.lean) checks primality of the field modulus
+   and base-point order from the verifier. Regenerate the two certificate
+   lists with `python3 proofs/p384/primes.py ed25519-field` and
+   `python3 proofs/p384/primes.py ed25519-order`.
+2. [EdDecode](CurveProof/EdDecode.lean) proves that the decoder accepts
+   exactly the canonical encodings. [EdRoot](CurveProof/EdRoot.lean)
+   proves that recovery reaches a square-root branch. The sign bit
+   [selects a unique x](CurveProof/EdUnique.lean).
+3. [EdGroup](CurveProof/EdGroup.lean) builds an affine commutative group
+   using [nonzero denominators](CurveProof/EdComplete.lean),
+   [closure](CurveProof/EdClosure.lean) and [associativity](CurveProof/EdAssoc.lean).
+   [Addition](CurveProof/EdExtended.lean), [equality](CurveProof/EdEquality.lean)
+   and [scalar multiplication](CurveProof/EdScalar.lean) relate the executable
+   extended coordinates to this group.
+4. [EdVerdict](CurveProof/EdVerdict.lean) proves the exact order of the base
+   point and both directions of the [SafeVote verdict](../../docs/spec/signature-proof-coverage.md#ed25519-group-calculation).
+   It retains the executable SHA-512 and applies the two small-order checks
+   to arbitrary curve points.
 
 ## Scope
 
