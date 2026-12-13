@@ -76,7 +76,7 @@ for the P-384 equation in the middle component.
 | Procedure | Proved in Lean | Remaining dependency |
 | --- | --- | --- |
 | [Named ECDSA](../../proofs/p384/CurveProof/Named.lean) | `p256_sha256`, `p384_sha384` and `p521_sha512` relate acceptance and refusal in both encodings to the decoded key, scalars, digest and verification equation. | None for the specified verdicts. All three use the [reference digests](#digest-and-stream-equivalence). |
-| [ML-DSA](../../SafeVote/Sig/MlDispatch.lean) | `verify_iff` and `refuse_iff` cover 44, 65 and 87. They identify the context, key and signature slices, successful decoding and sampling, strict bound on every response coefficient and equality of the reconstructed challenge. | Bit unpacking, hint validity, sampling limits, polynomial arithmetic and challenge reconstruction in [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) |
+| [ML-DSA](../../SafeVote/Sig/MlVerdict.lean) | `MlSpec.verify_iff` and `refuse_iff` cover the three parameter sets, key and response fields, both bounded samplers, strict response bound, hint application and the SHAKE challenge bytes. | [Hint decoding, polynomial operations and high-bit packing](#ml-dsa-verification) |
 | [SLH-DSA](../../SafeVote/Sig/SlhDispatch.lean) | `dispatch_iff` and `refuse_iff` cover SHA2-128s, 192s and 256s. `layout_exact`, `challenge_eq`, `challenge_size` and the [index proofs](../../SafeVote/Sig/SlhIndex.lean) give the signature regions, single mask block and big-endian tree and leaf indices. The [address proofs](../../SafeVote/Sig/SlhAddress.lean) establish all ten field operations in [FIPS 205, Table 3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf#page=55) on 32-byte addresses. Compression yields 22 bytes. Expansion recovers each address whose unused high bytes are zero. The [address bounds](../../SafeVote/Sig/SlhAddressBounds.lean) hold at initialization, after each setter within its input range, at the starting FORS address and for each hypertree layer update. WOTS+ and XMSS give the same result for any two leaf functions that agree on addresses in range. The [traversal proof](../../SafeVote/Sig/SlhAddressTraversal.lean) lifts agreement of the leaf function F on those addresses through FORS and the complete hypertree to the root verdict for all three variants. It holds H and T fixed. | Verify hashes, FORS and hypertree operations in [FIPS 205, algorithms 20 and 24](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf) |
 | [Two-part composites](../../SafeVote/Sig/CompositeVerdict.lean) | `accepts_iff` and `refuses_iff` cover both encodings for all five instances. They connect the bytes to ML-DSA and ECDSA conditions, including the ML-DSA label and common representative. [Composite.verdict](../../proofs/p384/CurveProof/Composite.lean) gives the ECDSA group equation in each case. | ML-DSA procedure |
 | [Ed25519](../../SafeVote/Sig/EdCurveDecode.lean) | `decode_onCurve` and `decode_curve_fields` establish both extended-coordinate equations and nonzero Z for every decoded point together with the coordinate bounds and encoded sign. | None for the specified verdict. [Ed.verdict](../../proofs/p384/CurveProof/EdVerdict.lean) uses the reference SHA-512. |
@@ -129,8 +129,8 @@ read starts exactly where this one ended, even at a block boundary.
 
 [`MlShake.coefficientDraw_eq`](../../SafeVote/Sig/MlShake.lean) shows that a
 draw at n passes bytes n, n+1 and n+2 to `CoeffFromThreeBytes` and resumes
-at n+3 whether that candidate is accepted or discarded. The mapping to a
-coefficient and the sampling limits still need independent comparisons.
+at n+3 whether that candidate is accepted or discarded. The [sampler proof](#ml-dsa-verification) follows those
+bytes through coefficient rejection and the draw limit.
 The incremental **input** API for tally fingerprints has separate tests.
 
 Run `make proofs independent-kernel` for the digest and stream results.
@@ -138,6 +138,39 @@ Run `make curve-proof` for the signature verdicts. The latter includes
 Mathlib in the proof package only. Both gates check the three standard
 axioms. See the [independent replay guide](../independent-kernel.md) for
 the scope of the Rust checker.
+
+## ML-DSA verification
+
+At `8ec61a55`, [`MlSpec.verify_iff` and `MlSpec.refuse_iff`](../../SafeVote/Sig/MlVerdict.lean)
+connect both answers of the dispatcher to `MlSpec.Accepts` for every input
+and all [three parameter sets](../../SafeVote/Sig/MlDispatch.lean). These
+are the steps of [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+with separate specifications so far.
+
+| Step | Checked result |
+| --- | --- |
+| Read the key and response | [`pkDecode_eq` and `sigDecode_eq`](../../SafeVote/Sig/MlUnpack.lean) recover each coefficient from a contiguous field. [`bits_eq`](../../SafeVote/Sig/MlBytes.lean) numbers each byte’s bits from the least significant. [`bitsToInteger_eq`](../../SafeVote/Sig/MlBitValue.lean) gives the sum with powers of two as weights. |
+| Sample a matrix entry | [`coefficient_eq`](../../SafeVote/Sig/MlCoefficient.lean) takes the low 23 bits of three little-endian bytes and rejects values at least 8,380,417. [`sample_eq`](../../SafeVote/Sig/MlPoly.lean) selects the first 256 accepted coefficients from 298 draws or returns failure. [`expand_eq`](../../SafeVote/Sig/MlMatrix.lean) appends column then row to the seed and propagates any failed entry. |
+| Sample the challenge polynomial | [`candidate_spec` and `ball_eq`](../../SafeVote/Sig/MlBall.lean) use the first eight SHAKE256 bytes for signs. For each position i, take the first byte at most i in the next 122 bytes. This allows the initial draw and 121 retries. If they all fail, the signature is refused. Success resumes immediately after the chosen byte. |
+| Bound the response | [`norm_eq`](../../SafeVote/Sig/MlVerdict.lean) gives the distance from zero modulo q. The comparison with γ₁ − β is strict for every coefficient. |
+| Recover the high bits | [`decompose_eq` and `useHint_eq`](../../SafeVote/Sig/MlDecompose.lean) match rounding to the nearest bin, including midpoint ties and the wrap at q. The hint can move the high part by one bin in either direction. |
+| Check transform constants | [`zeta_eq` and `zeta_order`](../../SafeVote/Sig/MlZetas.lean) give all 255 used entries as powers of 1753 with bit-reversed indices. The root has exact order 512. |
+
+**Three steps still use executable operations in the reference verdict.**
+Close each by replacing that call with its mathematical specification and
+proving equality for the inputs reaching it.
+
+1. `HintBitUnpack` must recover the sparse matrix and reject out-of-order
+   endpoints, row indices that fail to increase, excess entries and nonzero
+   trailing bytes.
+2. The forward and inverse number-theoretic transforms, modular conversions,
+   scaling, products and subtraction must compute the polynomial expression
+   in Algorithm 8. Checking the table alone covers only its constants.
+3. `w1Encode` must pack the recovered high bits in order, using six bits
+   per coefficient for ML-DSA-44 and four for ML-DSA-65 and ML-DSA-87.
+
+Then use the resulting verdict for the ML-DSA components of both composite
+encodings and the election lock. The SLH-DSA component has its own proof obligations.
 
 ## Compiler substitutions in signature verification
 
