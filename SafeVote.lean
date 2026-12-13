@@ -246,3 +246,5 @@ import SafeVote.Format2.CurveKeys
 import SafeVote.Format2.CurveCeremony
 import SafeVote.Format2.CurveShares
 import SafeVote.Format2.CurveSum
+import SafeVote.Format2.CurveShuffleExact
+import SafeVote.Format2.CurveShuffleCapacity

@@ -22,10 +22,12 @@ structure Context where
 def Context.fields (c : Context) : List Value :=
   [.bytes c.code.val,.bytes c.root.val,.bytes c.unit.val,.uint c.stage,.uint c.mixer]
 
-/-- Derive one subgroup element from its fixed position in the shuffle transcript. -/
+/-- Both suites use the same domain and canonical statement fields. -/
+def generatorInput (c : Context) (i : Nat) : Bytes :=
+  "sv2/mix-generator\x00".toUTF8 ++ Cbor.encode (.array (c.fields ++ [.uint i.toUInt64]))
+
 def generatorAt (c : Context) (i : Nat) : Check Nat :=
-  ReadyBase.hashToGroup (ContestProof.digest ("sv2/mix-generator\x00".toUTF8 ++
-    Cbor.encode (.array (c.fields ++ [.uint i.toUInt64]))))
+  ReadyBase.hashToGroup (ContestProof.digest (generatorInput c i))
 
 /-- Derive generators in transcript order. The ordered set checks exact encoded
 points for duplicates in logarithmic time per insertion. -/
@@ -44,7 +46,7 @@ def generatorsWithin (limit : Nat) (c : Context) (n : Nat) : Check (List Bytes) 
 
 def generatorsFor (c : Context) (n : Nat) := generatorsWithin 64 c n
 
-private def vector (xs : List Bytes) := Value.array (xs.map Value.bytes)
+def vector (xs : List Bytes) := Value.array (xs.map Value.bytes)
 private def matrix (rows : Rows) := Value.array (rows.map fun row =>
   .array (row.map fun (a,b) => .array [.bytes a,.bytes b]))
 
@@ -83,7 +85,7 @@ def challengeFor (s : Value) (proof : ShuffleProof.Body) (t : Value) : Nat :=
 
 private def validPoint (b : Bytes) := b.size == 512 && PublicProof.publicMember (num b)
 
-private def bounded (prior next : Rows) : Check (Nat × Nat) := do
+def bounded (prior next : Rows) : Check (Nat × Nat) := do
   let row :: _ := prior | throw "proof.shuffle"
   let n := (prior.take 65).length
   let w := (row.take 257).length

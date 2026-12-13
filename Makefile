@@ -88,7 +88,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test curve-shuffle-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -281,6 +281,22 @@ county-packet-test: county-history-drivers
 			< "$$d/record.svu2" > "$$work/verified"; \
 		cmp "$$d/events.json" "$$work/verified"; \
 	done
+
+.PHONY: curve-shuffle-driver curve-shuffle-test
+curve-shuffle-driver: test-archives
+	mkdir -p build/shuffle
+	"$(LAKE)" env lean -DwarningAsError=true -c build/shuffle/CurveShuffle.c tests/CurveShuffle.lean
+	"$(LAKE)" env leanc -O3 -o build/shuffle/CurveShuffle build/shuffle/CurveShuffle.c \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a
+
+curve-shuffle-test: node_modules/.safevote-stamp curve-shuffle-driver
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/P384Hash.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveShuffleProof.lean
+	node tests/p384-shuffle-group.ts
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+		node tests/curve-shuffle-vector.ts "$$work"; \
+		cmp docs/measurements/curve-shuffle/manifest.json "$$work/manifest.json"; \
+		build/shuffle/CurveShuffle "$$work" 858f422fe79d813d06beca25a2d3188e97ac91399db84f202f40fe0e4ba96b45
 
 .PHONY: shuffle-scale-driver
 shuffle-scale-driver: test-archives

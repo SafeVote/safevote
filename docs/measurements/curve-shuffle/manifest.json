@@ -1,0 +1,19 @@
+{
+  "rows": 2,
+  "width": 1,
+  "proofBytes": 660,
+  "hashes": {
+    "code.bin": "72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793",
+    "root.bin": "75877bb41d393b5fb8455ce60ecd8dda001d06316496b14dfa7f895656eeca4a",
+    "unit.bin": "648aa5c579fb30f38af744d97d6ec840c7a91277a499a0d780f3e7314eca090b",
+    "input.bin": "9f4fb68f3e1dac82202f9aa581ce0bbf1f765df0e9ac3c8c57e20f685abab8ed",
+    "key.bin": "62b8018db32759271e89a861d36bf64249eddc744f2890f0a4f3b9265202ff02",
+    "before.cbor": "2086f1175a8b707c1e16919f7e41ca497d0b746dd9229938a57e467c8dfaf61b",
+    "after.cbor": "9d47df3d8a66d540b35927dfedd40b21959432bdfbd1c51f78587ee7ea33d548",
+    "bases.cbor": "4de004deff7e13544dfd9dc9f45e16a016d15cd42c29932af228928bcc0a1b74",
+    "proof.cbor": "b4f9a0d28a23915fded10e7cc2ba89354273cf7f431e626644f7b1c3c0e24359",
+    "proof-root.bin": "14a90fb69205a549869dd018da2d7c8d80d7a325181aef2ef7e348aabfa882eb",
+    "changed.cbor": "9b06ff366b94804dc3a281fae7fca9c5d30fcd0e5e191b20b2630397b172abe7",
+    "changed-root.bin": "fed3a5c272f6317bba8552dd5f40f992b4b414db6544aae86c456893f6c57a61"
+  }
+}

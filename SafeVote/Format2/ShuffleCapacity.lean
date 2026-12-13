@@ -15,7 +15,7 @@ def arrayHeadBytes (n : Nat) := (head 4 n).size
 def proofBytes (n w : Nat) :=
   1098*n + 34*w + 137 + 4*arrayHeadBytes n + arrayHeadBytes w
 
-private theorem items_size (xs : List Bytes) (k : Nat) (sizes : ∀ x ∈ xs, x.size = k) :
+theorem items_size (xs : List Bytes) (k : Nat) (sizes : ∀ x ∈ xs, x.size = k) :
     (encodeAll (xs.map Value.bytes)).size = xs.length * ((head 2 k).size + k) := by
   induction xs with
   | nil => simp [encodeAll_nil]
@@ -25,13 +25,13 @@ private theorem items_size (xs : List Bytes) (k : Nat) (sizes : ∀ x ∈ xs, x.
       List.length_cons, Nat.succ_mul]
     omega
 
-private theorem vector_size (xs : List Bytes) (k : Nat) (sizes : ∀ x ∈ xs, x.size = k) :
+theorem vector_size (xs : List Bytes) (k : Nat) (sizes : ∀ x ∈ xs, x.size = k) :
     (Cbor.encode (.array (xs.map Value.bytes))).size =
       arrayHeadBytes xs.length + xs.length * ((head 2 k).size + k) := by
   rw [encode_array, ByteArray.size_append, items_size xs k sizes, List.length_map]
   rfl
 
-private theorem byte_size (x : Bytes) (k : Nat) (size : x.size = k) :
+theorem byte_size (x : Bytes) (k : Nat) (size : x.size = k) :
     (Cbor.encode (.bytes x)).size = (head 2 k).size + k := by
   rw [encode_bytes, ByteArray.size_append, size]
 
