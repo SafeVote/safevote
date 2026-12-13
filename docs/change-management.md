@@ -288,18 +288,24 @@ Suppose the clipping appears during voting and prevents voters from comparing th
 
 ### Local repair rehearsal
 
-[CHANGE-05](open-work.md#change-05) needs a working election that can accept a second, distinct ballot after a repair. Use the [scheduled district election](../tests/recording-window.ts) for the local exercise. Its signed window opens at second 100 and closes at 200. It supplies two eligible submissions and separate intake and witness signers. Run the same exercise for a compatible rollback and a forward repair.
+Run `make release-repair-test` for [CHANGE-05](open-work.md#change-05). At `1f645c2d`, the [HTTP rehearsal](../tests/test_release_repair.ts) ran two [scheduled district elections](../tests/repair-poll.ts) on macOS arm64 with Node 24.24.0. Each election opened at second 100 and closed at 200. After the first voter cast a ballot, the supervisor suspended voting and switched installations. The second voter could vote after reconciliation. Lean checked the final count and both receipts.
 
-| Stage | Action and observable result |
+The [installation selector](../scripts/dev/repair-installation.ts) checks the native executable, recorder schema source and election configuration by digest. The baseline allowed eight simultaneous HTTP requests. The [rollback](measurements/repair-1f645c2d/rollback.json) restored a limit of four. The [forward repair](measurements/repair-1f645c2d/forward.json) raised it to twelve. Both kept the verifier and storage schema identical. The [host](../scripts/dev/repair-supervisor.ts) ran the selected executable on the signed admission history at startup and again on reopening.
+
+| Check | Observed result |
 | --- | --- |
-| Before voting | Record the approved [installation report](../scripts/kit_change.py) and lock routine promotion. An attempted update leaves that report in effect. The first ballot at second 150 advances the witnessed head. |
-| Suspension | Stop new intake and signing. Resolve any pending reservation against its exact bytes. Keep the supervisor and signers available. Preserve the accepted ballot, each witnessed checkpoint, the [role journal](hosting.md#supervised-role-handover) and the poll’s freeze decision independently. |
-| Repair | Check the replacement installation under fresh authorization. Restore the election under its original pins. Bind the old and new report digests, repair direction and suspension to the comparison. |
-| Disagreement | In separate trials change an accepted ballot, a witnessed checkpoint at the same size, a revocation or a freeze decision. Each must leave intake suspended without a new signature or append. |
-| Resumption | Reconcile the original evidence and retain the authority and reviewer signatures on that exact comparison and decision. A later restore requires a fresh comparison. On an open poll the second ballot at 151 must get a distinct tracker and a new witnessed checkpoint. |
-| Closed control | Try the same intake after close. The history stays fixed. Recheck the tally and the first receipt. |
+| Release lock | At second 99 the [supervisor](../remote/format2/repair.ts) locked the baseline and refused a routine promotion. The first ballot at 150 advanced the witnessed head. |
+| Suspension | The [old ports](../remote/format2/repair-ports.ts) stopped admitting calls and drained work in flight. The original voter endpoint returned HTTP 503 throughout suspension and after resumption. |
+| Installation | A test authority and reviewer signed the installation decision separately. Reopening the supervisor journal with its retained head left voting suspended. |
+| Disagreements | Changing the accepted submission, changing its witness note at the same position, restoring the role journals from before a revocation and changing one freeze decision each stopped reconciliation. No further checkpoint was signed. |
+| Resumption | Restoring the same bytes invalidated the first comparison. Two new signatures bound the fresh comparison, both installation digests, the election and the journal head. The supervisor rechecked the evidence before releasing fresh ports. At 151 a different voter received a distinct tracker and advanced the head once. |
+| Close | At 200 the count included both ballots. A further cast was refused and the history stayed fixed. A third trial closed **during** repair. The signed decision could no longer reopen intake, even after restarting with a clock reading 151. |
 
-The [snapshot comparison](../remote/format2/recovery-snapshot.ts) reports the history, clock, reservations and freeze status of two stopped copies. Both copies can agree that the poll is closed. A supervisor must also check each [retained checkpoint](../remote/format2/prefix.ts), the role journal and the election window before authorizing new work. The recorder’s existing `resume` operation completes a pending reservation. The second ballot tests a fresh admission.
+The [journal](../remote/format2/repair-journal.ts) retains the exact signed statements. Its owner must preserve the latest acknowledged digest separately from the databases under repair. The [stopped comparison](../remote/format2/repair-evidence.ts) replays each slot and checkpoint against the retained copy and compares the clock and freeze decision. The [role check](../scripts/dev/repair-roles.ts) reopens the approval and withdrawal journals. An unresolved reservation or a started close blocks repair. Resolve pending reservations with the recorder’s ordinary recovery procedure before proceeding.
+
+The two linked JSON files contain synthetic public keys, the exact resumption statement, detached signatures and the witnessed heads before and after the second cast. Only the statement is signed by the repair approvers. Set `REPAIR_REPORT` to an empty output directory to retain a fresh pair. The [signature check](../remote/format2/repair-approval.ts) binds each signature to its role.
+
+This exercise assumes one local supervisor with exclusive control of installation and service ports, ordinary SQLite custody and test signing identities. It refuses guarded stores and separately activated schedules. [CHANGE-03](open-work.md#change-03) covers enforcement at deployment, [CHANGE-04](open-work.md#change-04) covers the complete release record and [CHANGE-06](open-work.md#change-06) requires independent reconstruction.
 
 ## Test the procedure
 

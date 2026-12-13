@@ -1,0 +1,18 @@
+{
+  "direction": "forward",
+  "authority": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEADHuwdtBbxaqnOyD3iW6yhkRSFLDLDpG2BdVcGMKKG5w=\n-----END PUBLIC KEY-----\n",
+  "reviewer": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEALxVGJ09jkjxcqYBwutPm90hZIoPq1C/Zd8t5x86Ke9w=\n-----END PUBLIC KEY-----\n",
+  "decision": "{\"format\":\"safevote-release-decision-1\",\"purpose\":\"resume\",\"policy\":\"{\\\"format\\\":\\\"safevote-release-policy-1\\\",\\\"definition\\\":\\\"e024d02cb76737b2ed63cf233e53207c6afd57f844b3c9b1b9b37ecbdea6f8ed\\\",\\\"election\\\":\\\"0fc148ff89032d483e300cd2e6fe8ef64e81acdb9a60deb7ceee19dac254edb7\\\",\\\"authority\\\":\\\"78e9bf1f8e57238fab12af2e351c1b796348d0185de2f272a9f26f26c3220928\\\",\\\"reviewer\\\":\\\"d2d5c295dc64acf590b65e9dcf61d3547e6fd2fe96907a32d3a16c6d279fe74d\\\"}\",\"head\":\"432e1b9c4f9ba8ad97056bb388d731986afbf99b45c4f7db25e65919bf8e11cc\",\"source\":\"cca2760d52a7364b189d5be7dcd1070d3afbfda8d7e00fa9826a159d889f9192\",\"target\":\"feab785df8f3c79b5b371174287df10e701047cbfa7298b214126f0315f827a5\",\"direction\":\"forward\",\"evidence\":{\"history\":\"65d5a923dc5f7e172f9d45ece87edf9e506057cd6dfb148621e42af2f13f95b2\",\"checkpoints\":\"9c01c30bf36a1e0251be672c586fc7d86d61e8fcc963d0e8888c5773bc66c9a4\",\"ballots\":\"b5cd4915c5229563c7b5cabd536741de221536449e35f83ff265659774e4a00d\",\"size\":8,\"root\":\"9b528292276dcd7cc85c790836dedcd5f0b1cdcd0c9966a82c55436b2725f086\",\"frozen\":false,\"high\":150,\"opens\":100,\"closes\":200,\"roles\":\"f53035cca2bde67c593aff93842e1ba2388dc78aabeb3ebe80706c2a4f973111\"}}",
+  "signatures": {
+    "authority": "ace29e6c051053b02da97e41c93efbbf285a0a67d796482876e790328da5830124f309976b201d1bf4422e697b373823f7fda197342fb627f13d5d7fd3f4110a",
+    "reviewer": "53bb4fa638fe67c9e88167bbd973effc8163fcbba767f19adbca44e70f55e5420279d76a8e0e3c711d02b6908fa68a3535a58bcb1cd9837fc9d54cc9abe33204"
+  },
+  "before": {
+    "size": 8,
+    "root": "9b528292276dcd7cc85c790836dedcd5f0b1cdcd0c9966a82c55436b2725f086"
+  },
+  "after": {
+    "size": 9,
+    "root": "f2576037dddaf212bdd74d29ac04e98cb8740fce2156f089dc6d59ba7630435f"
+  }
+}
