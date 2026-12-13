@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print an offline NIST-curve Pratt certificate. 'field' and 'order' select P-384."""
+"""Print an offline elliptic-curve Pratt certificate. 'field' and 'order' select P-384."""
 import argparse
 from pathlib import Path
 from runpy import run_path
@@ -12,6 +12,9 @@ P521_ORDER = 2**521 - 0x5AE79787C40D069948033FEB708F65A2FC44A36477663B851449048E
 # P-384 order hints came from FactorDB. The P-521 order hints appear in
 # HOL Light's EC/nistp521.ml (PRIME_N521). Lean checks all factors and witnesses.
 CERTIFICATES = {
+    "ed25519-field": (2**255 - 19, [1923133, 72106336199, 31757755568855353]),
+    "ed25519-order": (2**252 + 27742317777372353535851937790883648493,
+                      [58964693, 213441916511, 198211423230930754013084525763697]),
     "p256-field": (2**256 - 2**224 + 2**192 + 2**96 - 1,
                    [6700417, 34282281433, 11290956913871]),
     "p256-order": (0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551,

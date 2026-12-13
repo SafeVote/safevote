@@ -2,6 +2,11 @@ import CurveProof.Add
 import CurveProof.Combination
 import CurveProof.Composite
 import CurveProof.Domains
+import CurveProof.EdBase
+import CurveProof.EdDecode
+import CurveProof.EdEquality
+import CurveProof.EdGroup
+import CurveProof.EdScalar
 import CurveProof.Encoding
 import CurveProof.Generator
 import CurveProof.Scalars
