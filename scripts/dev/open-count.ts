@@ -1,28 +1,50 @@
 // The supervisor prepares this public archive once, using independently supplied election pins.
 import { hash } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import { openTallyLimit } from "../../clients/typescript/open-tally-response.ts";
-import { verifyOpenTally } from "../../clients/typescript/safevote.ts";
-import { isFields } from "../../remote/fields.ts";
-import { finishOpenCount } from "../../remote/format2/open-operator.ts";
+import {
+  openTallyLimit,
+  type OpenTallyReport,
+} from "../../clients/typescript/open-tally-response.ts";
+import { prepareOpenCountRun, readOpenCount } from "../../remote/format2/open-operator.ts";
 import type { Operators } from "../../remote/format2/operator.ts";
 import type { Pins } from "../../remote/format2/recording.ts";
 import {
   isOpenCountReport,
   type OpenCountArchive,
+  type OpenCountJob,
 } from "../../remote/organizer/open-count-port.ts";
 
-const executable = fileURLToPath(new URL("../../.lake/build/bin/safevote", import.meta.url));
 const pin = /^[0-9a-f]{64}$/;
+
+export async function createOpenCountJob(
+  pins: Pins,
+  prefix: Uint8Array,
+  ops: Pick<Operators, "count" | "witness">,
+): Promise<OpenCountJob> {
+  const trusted = { definition: pins.definition, election: pins.election };
+  const run = await prepareOpenCountRun(trusted, prefix, ops);
+  const scope = Object.freeze({ ...trusted, prefix: run.digest });
+  let archive: OpenCountArchive | undefined;
+  let finished: Promise<OpenCountArchive> | undefined;
+  return Object.freeze({
+    scope,
+    get archive() {
+      return archive;
+    },
+    finish() {
+      return (finished ??= run.finish().then(({ bytes, report }) => {
+        archive = verifiedArchive(trusted, bytes, report);
+        return archive;
+      }));
+    },
+  });
+}
 
 export async function finalizeOpenCount(
   pins: Pins,
   prefix: Uint8Array,
   ops: Pick<Operators, "count" | "witness">,
 ): Promise<OpenCountArchive> {
-  const trusted = { definition: pins.definition, election: pins.election };
-  const record = await finishOpenCount(trusted, prefix, ops);
-  return prepareOpenCount(trusted, record);
+  return (await createOpenCountJob(pins, prefix, ops)).finish();
 }
 
 export function prepareOpenCount(pins: Pins, record: Uint8Array): OpenCountArchive {
@@ -38,23 +60,17 @@ export function prepareOpenCount(pins: Pins, record: Uint8Array): OpenCountArchi
     throw Error("invalid-pin");
 
   const bytes = Buffer.from(record);
-  const reply = verifyOpenTally(
-    executable,
-    "test",
-    Buffer.from(definition, "hex"),
-    Buffer.from(election, "hex"),
-    bytes,
-  );
-  const text = new TextDecoder().decode(reply);
-  if (text.startsWith("refuse ")) throw Error(text.slice("refuse ".length));
-  const tally: unknown = JSON.parse(text);
-  if (!isFields(tally)) throw Error("invalid-open-tally-response");
+  const trusted = { definition, election };
+  return verifiedArchive(trusted, bytes, readOpenCount(trusted, bytes));
+}
+
+function verifiedArchive(pins: Pins, bytes: Buffer, tally: OpenTallyReport): OpenCountArchive {
   const report = {
-    definition,
-    election,
+    definition: pins.definition,
+    election: pins.election,
     digest: hash("sha256", bytes),
-    counted: tally["counted"],
-    contests: tally["contests"],
+    counted: tally.counted,
+    contests: tally.contests,
   };
   if (!isOpenCountReport(report)) throw Error("invalid-open-tally-response");
   return Object.freeze({

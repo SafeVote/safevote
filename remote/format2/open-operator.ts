@@ -1,8 +1,13 @@
 // Local test-mode finalization of a public SVU1 prefix. Lean checks the signed
 // shuffle, openings, ballot reports and sum cross-check before asking for a count.
+import { hash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { verifyOpenTally } from "../../clients/typescript/safevote.ts";
-import { openTallyLimit } from "../../clients/typescript/open-tally-response.ts";
+import {
+  openTallyLimit,
+  isOpenTallyReport,
+  type OpenTallyReport,
+} from "../../clients/typescript/open-tally-response.ts";
 import type { SignedRow } from "./close.ts";
 import { signOperatorRow, type Operators } from "./operator.ts";
 import { frame, prepareOpenCountStep, type Pins } from "./recording.ts";
@@ -51,11 +56,38 @@ export function openCountPacket(
   return Buffer.concat(parts);
 }
 
-export async function finishOpenCount(
+interface VerifiedOpenRecord {
+  readonly bytes: Buffer;
+  readonly report: OpenTallyReport;
+}
+
+interface OpenCountRun {
+  readonly digest: string;
+  finish(): Promise<VerifiedOpenRecord>;
+}
+
+export function readOpenCount(pins: Pins, record: Uint8Array): OpenTallyReport {
+  const verdict = verifyOpenTally(
+    executable,
+    "test",
+    Buffer.from(pins.definition, "hex"),
+    Buffer.from(pins.election, "hex"),
+    record,
+  );
+  const text = new TextDecoder().decode(verdict);
+  if (text.startsWith("refuse ")) throw Error(text.slice(7));
+  const report: unknown = JSON.parse(text);
+  if (!isOpenTallyReport(report)) throw Error("invalid-open-tally-response");
+  return report;
+}
+
+/** Authenticate the prefix and retain its exact first signing request.
+ * The supervisor can display the input digest before dispatching anything. */
+export async function prepareOpenCountRun(
   pins: Pins,
   prefix: Uint8Array,
   ops: Pick<Operators, "count" | "witness">,
-): Promise<Buffer> {
+): Promise<OpenCountRun> {
   const trusted = { ...pins };
   const { count, witness } = ops;
   if (!(prefix instanceof Uint8Array) || prefix.byteLength > openTallyLimit)
@@ -69,39 +101,54 @@ export async function finishOpenCount(
   if (noteOffset + 4 > packet.length || packet.readUInt32BE(noteOffset) !== 0)
     throw Error("invalid-wire");
 
-  for (let rows = 0; ; rows++) {
-    const next = await prepareOpenCountStep(trusted, packet);
-    if ("checkpoint" in next) {
-      const note = frame(
-        await witness(detached(next.checkpoint)),
-        Math.min(noteLimit, openTallyLimit - packet.length),
+  const first = await prepareOpenCountStep(trusted, packet);
+  if (!("statement" in first)) throw Error("invalid-wire");
+  const digest = hash("sha256", packet);
+  let run: Promise<VerifiedOpenRecord> | undefined;
+  // Cache the operation before any signer can reenter. A lost reply or
+  // failed handoff must never start another signing pass for this job.
+  return Object.freeze({
+    digest,
+    finish() {
+      return (run ??= Promise.resolve().then(() => collect(first)));
+    },
+  });
+
+  async function collect(initial: { statement: Buffer }): Promise<VerifiedOpenRecord> {
+    for (let rows = 0; ; rows++) {
+      const next = rows === 0 ? initial : await prepareOpenCountStep(trusted, packet);
+      if ("checkpoint" in next) {
+        const note = frame(
+          await witness(detached(next.checkpoint)),
+          Math.min(noteLimit, openTallyLimit - packet.length),
+        );
+        const final = Buffer.concat([
+          packet.subarray(0, noteOffset),
+          note,
+          packet.subarray(noteOffset + 4),
+        ]);
+        return { bytes: final, report: readOpenCount(trusted, final) };
+      }
+      const remaining = openTallyLimit - packet.length;
+      if (rows >= 256 || remaining < 10) throw Error("limits.exceeded");
+      const row = await signOperatorRow(
+        trusted,
+        detached(next.statement),
+        count,
+        remaining,
+        signerLimit,
       );
-      const final = Buffer.concat([
-        packet.subarray(0, noteOffset),
-        note,
-        packet.subarray(noteOffset + 4),
-      ]);
-      const verdict = verifyOpenTally(
-        executable,
-        "test",
-        Buffer.from(trusted.definition, "hex"),
-        Buffer.from(trusted.election, "hex"),
-        final,
-      );
-      const text = new TextDecoder().decode(verdict);
-      if (text.startsWith("refuse ")) throw Error(text.slice(7));
-      return final;
+      packet = Buffer.concat([packet, frame(row.entry, 65535), frame(row.body, signerLimit)]);
+      packet.writeUInt32BE(rows + 1, 12);
     }
-    const remaining = openTallyLimit - packet.length;
-    if (rows >= 256 || remaining < 10) throw Error("limits.exceeded");
-    const row = await signOperatorRow(
-      trusted,
-      detached(next.statement),
-      count,
-      remaining,
-      signerLimit,
-    );
-    packet = Buffer.concat([packet, frame(row.entry, 65535), frame(row.body, signerLimit)]);
-    packet.writeUInt32BE(rows + 1, 12);
   }
+}
+
+export async function finishOpenCount(
+  pins: Pins,
+  prefix: Uint8Array,
+  ops: Pick<Operators, "count" | "witness">,
+): Promise<Buffer> {
+  const run = await prepareOpenCountRun(pins, prefix, ops);
+  return (await run.finish()).bytes;
 }

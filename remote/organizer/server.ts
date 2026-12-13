@@ -13,10 +13,17 @@ import {
   type ResolveProposal,
   type ResolveReview,
 } from "./review-port.ts";
-import type { ResolveOpenCount } from "./open-count-port.ts";
+import {
+  isOpenCountReport,
+  isOpenCountScope,
+  type OpenCountJob,
+  type OpenCountScope,
+  type ResolveOpenCount,
+  type ResolveOpenCountJob,
+} from "./open-count-port.ts";
 import { manageFormat2, readOperation, type ManageFormat2 } from "./format2.ts";
 import { identity, peerHeader } from "./identity.ts";
-import type { GoogleConfig, Identity, Principal } from "./identity.ts";
+import type { GoogleConfig, Identity, OrganizerSession, Principal } from "./identity.ts";
 
 const html = "text/html; charset=utf-8",
   script = "text/javascript",
@@ -41,6 +48,27 @@ class Problem extends Error {
 }
 function problem(code: string, status = 400): never {
   throw new Problem(code, status);
+}
+function requireFresh(authenticatedAt: number): void {
+  const age = now() - authenticatedAt;
+  if (!Number.isSafeInteger(age) || age < 0 || age > 900) problem("fresh-sign-in-required", 403);
+}
+function sameScope(a: OpenCountScope, b: OpenCountScope): boolean {
+  return a.definition === b.definition && a.election === b.election && a.prefix === b.prefix;
+}
+function assignedArchive(job: OpenCountJob) {
+  if (!isOpenCountScope(job.scope)) problem("request-failed", 500);
+  const archive = job.archive;
+  if (archive) {
+    const report = archive.report;
+    if (
+      !isOpenCountReport(report) ||
+      report.definition !== job.scope.definition ||
+      report.election !== job.scope.election
+    )
+      problem("request-failed", 500);
+  }
+  return archive;
 }
 async function input(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
   if (req.headers["content-type"] !== "application/json") problem("invalid-request", 415);
@@ -203,6 +231,8 @@ export interface OrganizerOptions {
   format2?: ManageFormat2;
   /** Read-only access to an already verified SVU1 under the current assignment. */
   openCount?: ResolveOpenCount;
+  /** Opt in to finishing one operator-assigned prefix. Exclusive with openCount. */
+  openCountJob?: ResolveOpenCountJob;
   /** Public review and consent only, assigned to an authenticated organizer. */
   review?: ResolveReview;
   propose?: ResolveProposal;
@@ -224,10 +254,12 @@ export async function startOrganizer(
     onReference,
     format2,
     openCount,
+    openCountJob,
     review,
     propose,
   }: OrganizerOptions = {},
 ): Promise<Organizer> {
+  if (openCount && openCountJob) throw Error("Choose one open count resolver.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (tls && !secret) throw Error("missing-auth-secret");
   if (!Number.isSafeInteger(trustedProxies) || trustedProxies < 0 || trustedProxies > 16)
@@ -316,6 +348,7 @@ export async function startOrganizer(
             : undefined;
       const archive = /^\/manage\/open-count\/([0-9a-f]{64})\.svu$/.exec(req.url ?? "");
       const result = req.url === "/manage/open-count";
+      const finishOpen = req.url === "/manage/open-count/finish" && openCountJob !== undefined;
       const accountCode = req.url === "/manage/account-code";
       const read =
         req.method === "GET" &&
@@ -330,6 +363,7 @@ export async function startOrganizer(
         req.method === "POST" &&
         (req.url === "/manage/approve" ||
           req.url === "/manage/propose" ||
+          finishOpen ||
           (action !== undefined && format2 !== undefined));
       if (!read && !write) problem("not-found", 404);
       const session = await auth.resolve(req);
@@ -339,8 +373,11 @@ export async function startOrganizer(
       if (!session) problem("sign-in-required", 401);
       const { actor } = session;
       if (req.method === "GET" && (result || archive)) {
-        const assigned = openCount?.(actor.issuer, reference(actor));
+        const ref = reference(actor);
+        const job = openCountJob?.(actor.issuer, ref);
+        const assigned = job ? assignedArchive(job) : openCount?.(actor.issuer, ref);
         const report = assigned?.report;
+        if (result && job && !assigned) return send(200, { pending: job.scope });
         if (result) return send(200, { report: report ?? null });
         if (!assigned || !report || archive?.[1] !== report.digest) problem("not-found", 404);
         const bytes = assigned.file();
@@ -379,13 +416,42 @@ export async function startOrganizer(
       // Sign-up is open, so an address is limited across all of its accounts too.
       manageLimit("address " + address);
       manageLimit("account " + actor.subject);
+      if (finishOpen && openCountJob) {
+        const ref = reference(actor);
+        const job = openCountJob(actor.issuer, ref);
+        if (!job) problem("review-forbidden", 403);
+        if (!isOpenCountScope(job.scope)) problem("request-failed", 500);
+        const scope = { ...job.scope };
+        const data = await input(req, 512);
+        if (!isOpenCountScope(data)) problem("invalid-request");
+        const requireAssignment = (current: OrganizerSession | null) => {
+          if (!current) problem("sign-in-required", 401);
+          if (current.actor.issuer !== actor.issuer || current.actor.subject !== actor.subject)
+            problem("review-forbidden", 403);
+          requireFresh(current.authenticatedAt);
+          const assigned = openCountJob(actor.issuer, ref);
+          if (!assigned) problem("review-forbidden", 403);
+          if (
+            assigned !== job ||
+            !isOpenCountScope(assigned.scope) ||
+            !sameScope(data, scope) ||
+            !sameScope(assigned.scope, scope)
+          )
+            problem("stale-review", 409);
+        };
+        requireAssignment(await auth.resolve(req));
+        const finished = await job.finish();
+        requireAssignment(await auth.resolve(req));
+        const retained = assignedArchive(job);
+        if (!retained || finished.report.digest !== retained.report.digest)
+          problem("stale-review", 409);
+        return send(200, { report: retained.report });
+      }
       if (path === "/manage/approve" || path === "/manage/propose") {
         if (!review) problem("not-found", 404);
         const creating = path === "/manage/propose";
         const data = await input(req, creating ? 4096 : 512);
-        const age = now() - session.authenticatedAt;
-        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
-          problem("fresh-sign-in-required", 403);
+        requireFresh(session.authenticatedAt);
         const ref = reference(actor);
         if (creating) {
           const creator = propose?.(actor.issuer, ref);
@@ -406,9 +472,7 @@ export async function startOrganizer(
         return send(200, { review: approved });
       }
       if (action && format2) {
-        const age = now() - session.authenticatedAt;
-        if (!Number.isSafeInteger(age) || age < 0 || age > 900)
-          problem("fresh-sign-in-required", 403);
+        requireFresh(session.authenticatedAt);
         return await manageFormat2(req, res, format2, actor, action, reference(actor));
       }
       problem("not-found", 404);

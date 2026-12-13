@@ -246,6 +246,19 @@ export const en = {
   "operation.download.replace": "Download updated election record",
   "operation.download.finish": "Download final election record",
 
+  "openCount.pendingTitle": "Finalize the election count",
+  "openCount.pendingIntro":
+    "Review the election and its count file before you ask the election authorities to sign.",
+  "openCount.review": "Review count file",
+  "openCount.compare":
+    "Compare these codes with your own copy. If they match, ask the election authorities to sign the count and witness the final record.",
+  "openCount.inputDigest": "Count input file (SHA-256)",
+  "openCount.confirm": "Confirm and request signatures",
+  "openCount.waiting": "Waiting for the signed record…",
+  "openCount.stale": "The count assignment has changed. Reload to see the current assignment.",
+  "openCount.uncertain":
+    "The signing request could not be confirmed. Reload to check whether a signed record is available.",
+  "openCount.refresh": "Reload count status",
   "openCount.title": "Verified election count",
   "openCount.order":
     "The signed election definition gives the column order for each contest. Use it to match each total to a ballot option or a write-in space.",

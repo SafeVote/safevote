@@ -4,10 +4,17 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { OpenCountScope } from "../remote/organizer/open-count-port.ts";
 import { startOrganizer } from "../remote/organizer/server.ts";
-import { finalizeOpenCount, prepareOpenCount } from "../scripts/dev/open-count.ts";
+import {
+  createOpenCountJob,
+  finalizeOpenCount,
+  prepareOpenCount,
+} from "../scripts/dev/open-count.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, parse, textOf } from "./helpers.ts";
+import { fixedOpenCountAuthorities, signOpenCountRow } from "./open-count-authorities.ts";
 import { registerOrganizer } from "./organizer-registration.ts";
 import { openCountPrefix } from "./open-count-prefix.ts";
 
@@ -91,6 +98,149 @@ async function checkArchive(page: Page, origin: string, fixture: Awaited<ReturnT
   assert.deepEqual(await readFile(path), fixture.record);
 }
 
+function postScope(page: Page, origin: string, scope: OpenCountScope) {
+  return page.request.post(origin + "/manage/open-count/finish", {
+    headers: { origin },
+    data: scope,
+  });
+}
+
+async function refused(response: ReturnType<typeof postScope>, status: number, error: string) {
+  const reply = await response;
+  assert.equal(reply.status(), status);
+  assert.deepEqual(parse(await reply.text()), { error });
+}
+
+async function confirm(page: Page, origin: string, scope: OpenCountScope) {
+  const sent = page.waitForResponse(
+    (res) =>
+      res.url() === origin + "/manage/open-count/finish" && res.request().method() === "POST",
+  );
+  await page.getByTestId("open-count.confirm").click();
+  const reply = await sent;
+  assert.deepEqual(parse(textOf(reply.request().postData())), scope);
+  return reply;
+}
+
+async function finishThroughDashboard(
+  directory: string,
+  owner: Page,
+  other: Page,
+  replacement: Awaited<ReturnType<typeof load>>,
+) {
+  const { pins, original, canvass, witness } = fixedOpenCountAuthorities();
+  const example = openCountPrefix(original);
+  let signed = 0;
+  let witnessed = 0;
+  const job = await createOpenCountJob(pins, example.prefix, {
+    count(statement) {
+      signed++;
+      return signOpenCountRow(pins, statement, canvass);
+    },
+    witness(checkpoint) {
+      witnessed++;
+      return witness(checkpoint);
+    },
+  });
+  const alternate = openCountPrefix(replacement.record);
+  const otherJob = await createOpenCountJob(
+    replacement.pins,
+    alternate.prefix,
+    alternate.operators,
+  );
+  const scope = { ...pins, prefix: createHash("sha256").update(example.prefix).digest("hex") };
+  assert.deepEqual(job.scope, scope);
+  assert.notDeepEqual(otherJob.scope, scope);
+  let assigned: string | undefined;
+  let current = job;
+  const app = await startOrganizer(directory, {
+    port: 0,
+    openCountJob: (issuer, ref) =>
+      issuer === app.origin && ref === assigned ? current : undefined,
+  });
+  const { origin } = app;
+  try {
+    await refused(postScope(other, origin, scope), 401, "sign-in-required");
+    const first = await registerOrganizer(other, origin);
+    await refused(postScope(other, origin, scope), 403, "review-forbidden");
+    assigned = first;
+    // Age this real sign-in while it is the only session in this isolated account store.
+    const accounts = new DatabaseSync(join(directory, "identity.sqlite"));
+    try {
+      const aged = accounts
+        .prepare("UPDATE session SET createdAt = ?")
+        .run(new Date(Date.now() - 1000_000).toISOString());
+      assert.equal(aged.changes, 1);
+    } finally {
+      accounts.close();
+    }
+    await refused(postScope(other, origin, scope), 403, "fresh-sign-in-required");
+    assigned = await registerOrganizer(owner, origin);
+    assert.notEqual(assigned, first);
+    const endpoint = origin + "/manage/open-count";
+    assert.deepEqual(parse(await (await owner.request.get(endpoint)).text()), { pending: scope });
+    await owner.goto(origin + "/");
+    const review = owner.getByTestId("open-count.review");
+    await review.click();
+    assert.equal(
+      await owner
+        .getByTestId("open-count.pending")
+        .getByRole("heading")
+        .evaluate((el) => el === document.activeElement),
+      true,
+    );
+    assert.equal(
+      await owner.getByTestId("open-count.pending-definition").innerText(),
+      scope.definition,
+    );
+    assert.equal(
+      await owner.getByTestId("open-count.pending-election").innerText(),
+      scope.election,
+    );
+    assert.equal(await owner.getByTestId("open-count.pending-digest").innerText(), scope.prefix);
+    await owner.getByTestId("open-count.cancel").click();
+    await review.click();
+    current = otherJob;
+    const stale = await confirm(owner, origin, scope);
+    assert.equal(stale.status(), 409);
+    assert.deepEqual(parse(await stale.text()), { error: "stale-review" });
+    await owner.getByTestId("open-count.stale").waitFor();
+    assert.equal(signed, 0);
+    assert.equal(witnessed, 0);
+    assert.equal(otherJob.archive, undefined);
+
+    current = job;
+    await owner.getByTestId("open-count.refresh").click();
+    await review.click();
+    const finished = await confirm(owner, origin, scope);
+    assert.equal(finished.status(), 200);
+    const result = await finished.text();
+    await owner.getByTestId("open-count.panel").waitFor();
+    const digest = textOf(fieldsOf(fieldsOf(parse(result))["report"])["digest"]);
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    const file = endpoint + "/" + digest + ".svu";
+    const response = await owner.request.get(file);
+    assert.equal(response.status(), 200);
+    const record = Buffer.from(await response.body());
+    assert.notDeepEqual(record, original);
+    const archive = prepareOpenCount(pins, record);
+    assert.deepEqual(parse(result), { report: archive.report });
+    const report = {
+      counted: 2,
+      contests: [{ id: "city", totals: [1, 0, 1], writeIns: [{ name: "A", votes: 1 }] }],
+    };
+    await checkArchive(owner, origin, { pins, record, digest, archive, report });
+    const retry = await postScope(owner, origin, scope);
+    assert.equal(retry.status(), 200);
+    assert.equal(await retry.text(), result);
+    assert.equal(signed, 1);
+    assert.equal(witnessed, 1);
+    assert.equal((await other.request.get(file)).status(), 404);
+  } finally {
+    await app.server[Symbol.asyncDispose]();
+  }
+}
+
 const replacement = await load("replacement");
 const writeIn = await load("write-in");
 const directory = await mkdtemp(join(tmpdir(), "sv-open-count-page-"));
@@ -152,9 +302,15 @@ try {
       assert.deepEqual(available.file(), writeIn.record);
       await checkArchive(owner, app.origin, writeIn);
       assert.equal((await unassigned.request.get(currentFile)).status(), 404);
+      await finishThroughDashboard(
+        join(directory, "operator"),
+        await browser.newPage(),
+        await browser.newPage(),
+        replacement,
+      );
       console.log(
         chosenEngine() +
-          " verified both open counts, finalized the write-in count from its witnessed inputs and downloaded the exact signed record.",
+          " verified both open counts, signed the reviewed write-in tally from the organizer dashboard and downloaded its verified record.",
       );
     } finally {
       await browser.close();

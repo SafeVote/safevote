@@ -634,7 +634,7 @@ function AssignedDashboard() {
     <>
       <h1>{t("list.title")}</h1>
       <Show when={session() === owner}>
-        <OpenCountHost assigned={setArchive} />
+        <OpenCountHost reference={accountReference} assigned={setArchive} />
         <OperationHost reference={accountReference} assigned={setAssigned} />
       </Show>
       <AssignedReview hideUnassigned={assigned() || archive()} />

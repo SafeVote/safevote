@@ -1,4 +1,4 @@
-// A read-only election result assigned to an organizer. No signing capabilities.
+// Public review data and the host's account-bound operation on one signed prefix.
 import {
   isOpenTallyReport,
   type OpenTallyReport,
@@ -18,8 +18,31 @@ export interface OpenCountArchive {
 
 export type ResolveOpenCount = (issuer: string, reference: string) => OpenCountArchive | undefined;
 
+export interface OpenCountScope {
+  readonly definition: string;
+  readonly election: string;
+  readonly prefix: string;
+}
+
+export interface OpenCountJob {
+  readonly scope: OpenCountScope;
+  readonly archive: OpenCountArchive | undefined;
+  finish(): Promise<OpenCountArchive>;
+}
+
+export type ResolveOpenCountJob = (issuer: string, reference: string) => OpenCountJob | undefined;
+
 function digest(value: unknown): boolean {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+export function isOpenCountScope(value: unknown): value is OpenCountScope {
+  return (
+    isFields(value) &&
+    Object.keys(value).length === 3 &&
+    digest(value["definition"]) &&
+    digest(value["election"]) &&
+    digest(value["prefix"])
+  );
 }
 export function isOpenCountReport(value: unknown): value is OpenCountReport {
   if (!isFields(value) || Object.keys(value).length !== 5) return false;

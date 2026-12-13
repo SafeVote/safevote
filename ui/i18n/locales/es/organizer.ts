@@ -253,6 +253,20 @@ export const es: {
   "operation.download.replace": "Descargar el registro actualizado de la elección",
   "operation.download.finish": "Descargar el registro final de la elección",
 
+  "openCount.pendingTitle": "Finalizar el recuento electoral",
+  "openCount.pendingIntro":
+    "Revisa la elección y el archivo del recuento antes de pedir las firmas de las autoridades electorales.",
+  "openCount.review": "Revisar el archivo del recuento",
+  "openCount.compare":
+    "Compara estos códigos con los de tu copia. Si coinciden, pide a las autoridades electorales que firmen el recuento y den fe del registro final.",
+  "openCount.inputDigest": "Archivo de entrada del recuento (SHA-256)",
+  "openCount.confirm": "Confirmar y solicitar las firmas",
+  "openCount.waiting": "Esperando el registro firmado…",
+  "openCount.stale":
+    "La asignación del recuento ha cambiado. Vuelve a cargar la página para ver la asignación actual.",
+  "openCount.uncertain":
+    "No se pudo confirmar la solicitud de firmas. Vuelve a cargar la página para ver si el registro firmado está disponible.",
+  "openCount.refresh": "Actualizar el estado del recuento",
   "openCount.title": "Recuento electoral verificado",
   "openCount.order":
     "La definición firmada de la elección indica el orden de las columnas de cada contienda. Consúltala para saber a qué opción o espacio para escribir un nombre corresponde cada total.",

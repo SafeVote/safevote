@@ -671,6 +671,7 @@ organizer-session-test:
 	node tests/test_account_events.ts
 	node tests/test_account_session.ts
 	node tests/test_operation_session.ts
+	node tests/test_open_count_session.ts
 	node tests/test_setup_session.ts
 	node tests/test_proposal_form.ts
 
@@ -696,7 +697,7 @@ hosted-test: build review-web hosted-install hosted-format2-test
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
 
-hosted-browser-test: poll-test
+hosted-browser-test: poll-test build/fixture-openssl
 	node tests/test_organizer_review.ts
 	node tests/test_organizer_account.ts
 	node tests/test_schedule_install.ts --operator-page
@@ -714,7 +715,7 @@ browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
 # Exercise the voter journeys and organizer approval with a virtual passkey.
-engines-test: poll-cli web review-web hosted-install browser-install
+engines-test: poll-cli web review-web hosted-install browser-install build/fixture-openssl
 	for engine in $(ENGINES); do \
 	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
@@ -928,6 +929,7 @@ help:
 	  'make postgres-poll-test  Rehearse the poll on a disposable PostgreSQL cluster' \
 	  'make review-election  Create and approve a Format 2 test election with a passkey' \
 	  'make review-open-count  Review the signed open count with an organizer passkey' \
+	  'make finalize-open-count  Confirm and sign the local write-in count' \
 	  'make poll-image       Build the standalone Format 2 PostgreSQL image' \
 	  'make poll-image-test  Run the packaged election end to end in Docker on Linux' \
 	  'make stack      Run a disposable Format 2 poll in Compose' \
@@ -1222,6 +1224,7 @@ verify-exchange: poll-cli
 	node tests/test_open_sum.ts
 	node tests/test_open_operator.ts
 	node tests/test_open_count_archive.ts
+	node tests/test_open_count_job.ts
 	node tests/test_wire_open_counts.ts
 	node tests/test_open_signed_rows.ts
 
@@ -1337,7 +1340,10 @@ poll-test: poll-assets browser-install holder-test
 	node tests/test_poll.ts --external-second
 	node tests/test_poll.ts --paired-second
 
-.PHONY: review-election review-web review-open-count
+.PHONY: review-election review-web review-open-count finalize-open-count
+finalize-open-count: poll-cli review-web remote/organizer/node_modules/.safevote-stamp build/fixture-openssl
+	node tests/run-open-count.ts
+
 review-open-count: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/review-open-count.ts $$(cat examples/sv2/exchange/open-pins.txt) examples/sv2/exchange/open.svu
 

@@ -23,6 +23,8 @@ const entries = [
   "remote/format2/setup.ts",
   "remote/format2/proposal.ts",
   "remote/format2/voter-server.ts",
+  "remote/format2/open-operator.ts",
+  "remote/format2/open-sum.ts",
   "remote/organizer/server.ts",
   "remote/organizer/approval-store.ts",
   "remote/organizer/access-checkpoint.ts",
@@ -64,6 +66,7 @@ const finalize = "remote/format2/finalize.ts";
 const countStream = "remote/format2/count-stream.ts";
 const close = "remote/format2/close.ts";
 const sum = "remote/format2/sum.ts";
+const operator = "remote/format2/operator.ts";
 const fields = "remote/fields.ts";
 const accountPackages = [
   "better-auth",
@@ -190,10 +193,12 @@ const allowed = new Map<string, readonly string[]>([
       "node:path",
       "node:crypto",
       "remote/organizer/review-port.ts",
+      "remote/organizer/open-count-port.ts",
       "remote/organizer/format2.ts",
       "remote/organizer/identity.ts",
     ],
   ],
+  ["remote/organizer/open-count-port.ts", [fields, "clients/typescript/open-tally-response.ts"]],
   [
     "remote/organizer/identity.ts",
     ["node:sqlite", "node:crypto", "node:stream/consumers", ...accountPackages],
@@ -514,6 +519,19 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/format2/close-custody.ts", ["remote/format2/reservation-custody.ts"]],
   ["remote/format2/count-signer-client.ts", []],
   [finalize, [close, countStream, recording, sum]],
+  [operator, [close, recording, sum]],
+  [
+    "remote/format2/open-operator.ts",
+    [
+      "node:crypto",
+      "node:url",
+      "clients/typescript/safevote.ts",
+      "clients/typescript/open-tally-response.ts",
+      operator,
+      recording,
+    ],
+  ],
+  ["remote/format2/open-sum.ts", [close, operator, recording, sum]],
   [countStream, ["node:child_process", "node:url", recording]],
   [close, [recording]],
   [sum, [fields, recording]],

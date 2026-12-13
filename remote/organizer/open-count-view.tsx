@@ -1,8 +1,18 @@
-import { For, Index, Show, type JSX } from "solid-js";
-import { buttonVariants } from "../../ui/components/button.tsx";
+import {
+  For,
+  Index,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createUniqueId,
+  on,
+  type JSX,
+} from "solid-js";
+import { Button, buttonVariants } from "../../ui/components/button.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
-import type { OpenCountReport } from "./open-count-port.ts";
+import type { OpenCountReport, OpenCountScope } from "./open-count-port.ts";
 
 const { t } = i18n;
 
@@ -100,6 +110,98 @@ export function OpenCountView(props: { report: OpenCountReport }): JSX.Element {
           {t("openCount.download")}
         </a>
       </div>
+    </Panel>
+  );
+}
+
+interface PendingProps {
+  scope: OpenCountScope;
+  phase: "review" | "confirm" | "working" | "stale" | "uncertain";
+  review: () => void;
+  cancel: () => void;
+  confirm: () => void;
+  refresh: () => void;
+}
+
+export function OpenCountPendingView(props: PendingProps): JSX.Element {
+  const headingId = createUniqueId();
+  let heading: HTMLHeadingElement | undefined;
+  createEffect(
+    on(
+      () => props.phase,
+      () => heading?.focus(),
+      { defer: true },
+    ),
+  );
+  return (
+    <Panel class="panel open-count" data-testid="open-count.pending" data-phase={props.phase}>
+      <section aria-labelledby={headingId}>
+        <h2
+          id={headingId}
+          tabIndex={-1}
+          ref={(el) => {
+            heading = el;
+          }}
+        >
+          {t("openCount.pendingTitle")}
+        </h2>
+        <Switch>
+          <Match when={props.phase === "review"}>
+            <p>{t("openCount.pendingIntro")}</p>
+            <Button onClick={props.review} data-testid="open-count.review">
+              {t("openCount.review")}
+            </Button>
+          </Match>
+          <Match when={props.phase === "confirm"}>
+            <p>{t("openCount.compare")}</p>
+            <dl class="operation-details">
+              <div>
+                <dt>{t("review.code")}</dt>
+                <dd>
+                  <code dir="ltr" data-testid="open-count.pending-election">
+                    {props.scope.election}
+                  </code>
+                </dd>
+              </div>
+              <div>
+                <dt>{t("review.definition")}</dt>
+                <dd>
+                  <code dir="ltr" data-testid="open-count.pending-definition">
+                    {props.scope.definition}
+                  </code>
+                </dd>
+              </div>
+              <div>
+                <dt>{t("openCount.inputDigest")}</dt>
+                <dd>
+                  <code dir="ltr" data-testid="open-count.pending-digest">
+                    {props.scope.prefix}
+                  </code>
+                </dd>
+              </div>
+            </dl>
+            <div class="operation-actions">
+              <Button variant="outline" onClick={props.cancel} data-testid="open-count.cancel">
+                {t("operation.cancel")}
+              </Button>
+              <Button onClick={props.confirm} data-testid="open-count.confirm">
+                {t("openCount.confirm")}
+              </Button>
+            </div>
+          </Match>
+          <Match when={props.phase === "working"}>
+            <output data-testid="open-count.submitting">{t("openCount.waiting")}</output>
+          </Match>
+          <Match when={props.phase === "stale" || props.phase === "uncertain"}>
+            <output data-testid={`open-count.${props.phase}`}>
+              {props.phase === "stale" ? t("openCount.stale") : t("openCount.uncertain")}
+            </output>
+            <Button variant="outline" onClick={props.refresh} data-testid="open-count.refresh">
+              {t("openCount.refresh")}
+            </Button>
+          </Match>
+        </Switch>
+      </section>
     </Panel>
   );
 }
