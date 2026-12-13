@@ -116,3 +116,12 @@ globs = ["CurveRows.+"]
 name = "test-curve-rows"
 srcDir = "tests"
 root = "CurveRowsMain"
+
+[[lean_lib]]
+name = "ReceiptWorlds"
+srcDir = "tests"
+
+[[lean_exe]]
+name = "test-private-receipt"
+srcDir = "tests"
+root = "PrivateReceiptMain"

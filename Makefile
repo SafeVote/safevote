@@ -73,6 +73,12 @@ wire-vectors:
 	"$(LAKE)" build test-wire-vectors
 	python3 -IB scripts/check-wire-vectors.py
 
+.PHONY: private-receipt-test
+private-receipt-test: build
+	"$(LAKE)" build test-private-receipt
+	node tests/test_receipt_privacy.ts
+	node tests/test_private_receipt.ts
+
 .PHONY: channel-proof-test
 channel-proof-test:
 	"$(LAKE)" build test-channel-proof test-channel-positions
@@ -108,7 +114,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors hidden-selection-test channel-proof-test curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors hidden-selection-test channel-proof-test private-receipt-test curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -147,7 +153,6 @@ test: verifier-inventory proofs wire-vectors hidden-selection-test channel-proof
 	node tests/test_dispute_sources.ts
 	python3 tests/test_dispute_sources_terminal.py
 	node tests/format2-receipt-cases.ts
-	node tests/test_receipt_privacy.ts
 	node tests/test_operation_report.ts
 	node tests/test_sum_producer.ts
 	node tests/test_close_operator.ts
