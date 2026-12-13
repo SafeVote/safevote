@@ -1,6 +1,6 @@
 # Private replacements and competing returns
 
-**Which returns count when someone votes twice?** The [private decision procedure](reconciliation.md) answers that question using the authorized records. In a [two-voter experiment](#public-verification-of-a-private-selection), a public observer can now check the resulting encrypted tally without receiving the private list of winners.
+**Which returns count when someone votes twice?** The [private decision procedure](reconciliation.md) answers that question using the authorized records. In a [two-voter experiment](#public-verification-of-a-private-selection), a public observer can now check the resulting encrypted tally without receiving the private list of winners. In a [separate receipt experiment](#a-receipt-that-hides-later-activity), the first receipt confirms inclusion while keeping the returning voter private under stated assumptions.
 
 ## The privacy conflict
 
@@ -33,7 +33,7 @@ The [controlled Format 2 test](../tests/test_receipt_privacy.ts) gives two synth
 | Public final and A’s first receipt | A’s tracker selects position 7. Its handle also appears at position 9 when A votes again. That first return is excluded in this history and counted when B votes again. The handle link works even if the observer ignores the count-status field. |
 | Public final and the registrar’s private assignment of handles to A and B | Using the independently supplied registration mapping, a reader can attach the person’s label to the same public history without any receipt. |
 
-Yes and No are the fixture’s known inputs. The public tally establishes the combined result. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
+Repeating the comparison with [two signed withdrawals](#a-receipt-that-hides-later-activity) excludes every ballot. The repeated handle and credential still identify the returning voter’s first position. Yes and No are the fixture’s known inputs. The public tally establishes the combined result. If both alternative finals turned up for the same election, the agreement check would report a voting-history conflict.
 
 #### What can someone watching my screen see?
 
@@ -169,7 +169,7 @@ The [schedule tests](../tests/HiddenSchedules.lean) check all 24 assignments and
 
 The public sizes reveal that exactly one person replaced a ballot. The proof aims to hide which person and which two rows belong together. This depends on the decisional Diffie–Hellman assumption, fresh independent randomness, secret key custody, authentic signatures, the digest binding its inputs and Fiat–Shamir soundness in the random-oracle model. The Lean theorems do not establish witness extraction, computational privacy or side-channel resistance. The test uses one machine to simulate both authorities. A real observer would need independently retained pins and separate custody.
 
-The example starts with prevalidated encrypted ballots. The registrar is responsible for associating actual admissions with grants and the witness for completeness at collection. The public verifier checks the encrypted aggregate against that signed commitment. The experiment stops before decryption. Enumerating assignments is practical only at this size. The production Format 2 record still exposes the links described [above](#the-privacy-conflict). [Receipt privacy](open-work.md#priv-01) remains open.
+The example starts with prevalidated encrypted ballots. The registrar is responsible for associating actual admissions with grants and the witness for completeness at collection. The public verifier checks the encrypted aggregate against that signed commitment. The experiment stops before decryption. Enumerating assignments is practical only at this size. The production Format 2 record still exposes the links described [above](#the-privacy-conflict). The [receipt experiment](#a-receipt-that-hides-later-activity) uses a different public record.
 
 ## Public verification across five channels
 
@@ -215,6 +215,49 @@ In the remote-first case, signing the altered grant commitments again and retain
 
 The packet contains seven encrypted positions, including padding for empty books. A private cyclic shift hides where the sequence starts. The [position test](../tests/ChannelPositions.lean) checks all 105 combinations. At each priority, each position wins in three alternatives, loses in sixteen and holds padding in two. The packet carries no voter identifier, tracker, grant handle, ruling or per-position verdict.
 
-The example represents one voter. Knowing that fact links all actual returns to one person. The public priority can determine which channel wins. A cyclic shift preserves relative order, so identifying one position by other means could locate the others. These results leave [privacy for receipt holders](open-work.md#priv-01) open.
+The example represents one voter. Knowing that fact links all actual returns to one person. The public priority can determine which channel wins. A cyclic shift preserves relative order, so identifying one position by other means could locate the others. The [paired receipt result](#a-receipt-that-hides-later-activity) applies only to its own two-voter profile.
 
 The public check relies on custodians compiling the signed private inputs faithfully and protecting the outer key. One test process simulates the custodians. The [cryptographic assumptions above](#privacy-and-trust-boundaries) also apply here. The nonremote ciphertexts are synthetic. The experiment ends at the encrypted aggregate, before decryption or any conversion of paper ballots. It runs separately from the Format 2 tally.
+
+## A receipt that hides later activity
+
+Imagine showing someone a receipt for your first ballot. They can check that the election recorded it. Can they also tell whether you went back and changed your vote?
+
+In the [ordinary record](#can-the-same-receipt-reveal-who-voted-again) they can. In this two-voter experiment, every observation they could make from the public evidence has exactly the same probability whichever voter returned. That remains true when they also have A’s first receipt. The [Lean theorem](../SafeVote/Reconcile/ReceiptEquality.lean) covers the bytes of the new record. The public pages and existing Format 2 receipts still use the ordinary record.
+
+### Reproduce the comparison
+
+Run `make private-receipt-test` to repeat the [eight public checks](../tests/test_private_receipt.ts) at `6f008c90`. The [fixture](../tests/privacy-worlds.ts) admits Yes at positions 7 and 8 and No at position 9. The first two submissions stay byte-for-byte identical. A uses the original credential to vote again in one history. B does the same in the other. In a second canvass the office signs a withdrawal for each voter. Each pair of ordinary finals shares checkpoint sizes and times. The count and withdrawal cases close at sizes 13 and 15 respectively. The [private reader](../tests/ReceiptWorlds.lean) verifies each signed Format 2 final, including the dispositions and contest result, before preparing the new public evidence.
+
+| Returning voter | Which positions counted privately | Public verifier | With A’s first receipt |
+| --- | --- | --- | --- |
+| A | 8 and 9 | 2 ballots, 1 Yes, 1 No | Same result, receipt included |
+| B | 7 and 9 | 2 ballots, 1 Yes, 1 No | Same result, receipt included |
+| A | None | 0 ballots, 0 Yes, 0 No | Same result, receipt included |
+| B | None | 0 ballots, 0 Yes, 0 No | Same result, receipt included |
+
+The [ordinary control](../tests/test_receipt_privacy.ts) checks the reused handle and credential, trackers, positions, revisions, counted status and signed times. Those records remain private inputs in the experiment. Publishing an ordinary final next to its experimental record would disclose the answer. The registrar’s mapping from a handle to a person stays separate.
+
+### What reaches the observer
+
+The [public verifier](../SafeVote/Reconcile/ReceiptPacket.lean) receives the definition and election pins, two trusted Ed25519 public keys, a 4,292-byte packet and ten checkpoint signatures. An earlier receipt adds one 32-byte tracker. Anyone can recompute it from the pins, position 7 and the first pair of commitments. Knowing that A holds it identifies the initial position. It supplies no later tracker or count status.
+
+Each admission contributes two commitments, one to a digest of the signed submission and one to the Yes mark. Two more commit to the digest of the private final and to which credential returned. A public flag identifies the canvass result. The packet ends with a 192-byte proof. Its two alternatives cover A returning and B returning. Each alternative checks the return bit and the sum of the marks on the surviving rows together. When both voters are excluded, the checker uses the empty product.
+
+At each [checkpoint](../SafeVote/Reconcile/ReceiptCheckpoints.lean) the intake service and witness sign the public prefix, election pins, checkpoint number, role and time. The first three checkpoints cover one, two and three admissions. The next covers the entire inventory and ruling. The last includes the proof. For checkpoint number `s` in 8, 9, 10, 12 and 13 the experimental intake time is `1800000000 + s` and the witness time is one second later. The first two checkpoints and A’s tracker are identical across all four runs. The later bytes vary with fresh randomness.
+
+### Why the distributions agree
+
+The [commitments](../SafeVote/Reconcile/ReceiptMask.lean) use the form `g^r h^m`, following [Pedersen](https://www.cs.cornell.edu/courses/cs754/2001fa/129.PDF). Assume the [second base](../SafeVote/Reconcile/ReceiptBase.lean) is a power of the generator, say `h = g^k`. For any two messages, adding `k × (old − new)` to the mask modulo the group order preserves the commitment. Subtracting the same quantity reverses the change. This is a mathematical correspondence. The software never computes that logarithm.
+
+The correspondence fixes the first two admissions. It changes the masks for the final submission digest, private record digest and returning credential. The other five masks stay put. For the resulting identical public commitments, the [two-branch proof](../SafeVote/Reconcile/ReceiptSchnorr.lean) admits a reversible change of its five random scalars that leaves the entire proof identical. The construction uses [proofs of partial knowledge](https://eprint.iacr.org/2020/753.pdf).
+
+[`equal_views`](../SafeVote/Reconcile/ReceiptEquality.lean) combines the two correspondences for every tuple of thirteen scalars, every fixed signing function and both observer views. Assume independent uniform draws from the whole field, including zero and repeats. Every tuple has the same probability and exactly one partner. Summing over the tuples producing any observed bytes gives equal probabilities in the two worlds. This includes observing all five signed prefixes and conditioning on a particular earlier receipt. It requires no bound on the observer’s computation.
+
+### Which changes did the test catch?
+
+At `6f008c90`, substituting either ordinary count for its withdrawal record stopped private preparation with `private.disposition`. All four public records rejected a changed earlier tracker with `private.receipt`. Corrupting each of the ten signatures separately, swapping the first two genuine signatures or changing either election pin gave `private.signature`. Changing the proof response or switching the canvass flag in either direction gave `private.proof` even after signing the changed packet again. A truncated record or missing tracker in receipt mode gave `private.encoding`.
+
+### What the proof assumes about the election
+
+The same two people participate, at the same public times, in a single binary contest with the same totals in each comparison. The source checker and signers must faithfully associate the committed marks and return bit with the authenticated private ballots. The experiment uses the known fixture choices. The public proof alone cannot establish that private association. Binding also depends on the difficulty of finding the second base’s logarithm. Privacy of the packet does not cover disclosure of private openings, screen observation, traffic timing or malicious signers.
