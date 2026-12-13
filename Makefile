@@ -64,7 +64,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -227,6 +227,21 @@ county-history-test: county-history-drivers
 		node tests/generate-views.ts --county-history "$$n" "$$work/$$n"; \
 		build/county/CountyReplay "$$work/$$n" "$$n"; \
 		node tests/check-county-history.ts "$$work/$$n" "$$n"; \
+	done
+
+.PHONY: county-packet-test
+county-packet-test: county-history-drivers
+	"$(LAKE)" build safevote-mix-test
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	"$(LAKE)" env lean -DwarningAsError=true -c "$$work/check.c" tests/CountyPacket.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/check" "$$work/check.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	for n in 2 65; do \
+		d="$$work/$$n"; node tests/generate-views.ts --county-packet "$$n" "$$d"; \
+		"$$work/check" "$$d" "$$n"; \
+		.lake/build/bin/safevote-mix-test --county "$$(cat "$$d/pin.hex")" "$$(cat "$$d/code.hex")" \
+			< "$$d/record.svu2" > "$$work/verified"; \
+		cmp "$$d/events.json" "$$work/verified"; \
 	done
 
 .PHONY: shuffle-scale-driver

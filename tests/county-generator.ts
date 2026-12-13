@@ -14,7 +14,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { Row as CipherRow } from "../engine/shuffle.ts";
 import { frame } from "../remote/format2/recording.ts";
+import type { CountyPacketInput } from "./county-packet.ts";
 import { item } from "./helpers.ts";
 import { decode, type Value } from "./reference/cbor.ts";
 import { G, P, pow } from "./reference/group.ts";
@@ -47,7 +49,7 @@ const array = (v: Value): readonly Value[] => {
   return v;
 };
 const writtenA = pow(G, 0x4100n);
-function checkChoices(part: Buffer, last: boolean) {
+function checkedRow(part: Buffer, last: boolean): CipherRow<bigint> {
   const reader = decode({ depth: 16, size: part.length }, part);
   assert(reader.ok);
   const fields = array(reader.value);
@@ -59,7 +61,7 @@ function checkChoices(part: Buffer, last: boolean) {
   const textSlot = array(item(slots, 0));
   assert.equal(textSlot.length, 1);
   // K=g^7 for this synthetic election. Check all five ciphertexts, including the empty texts.
-  for (const [j, ciphertext] of marks.concat(textSlot).entries()) {
+  return marks.concat(textSlot).map((ciphertext, j) => {
     const [pad, value] = array(ciphertext);
     assert(
       pad instanceof Uint8Array &&
@@ -68,8 +70,11 @@ function checkChoices(part: Buffer, last: boolean) {
         value.length === 512,
     );
     const expected = j === 4 ? (last ? writtenA : 1n) : j === (last ? 3 : 0) ? G : 1n;
-    assert.equal(fromBigEndian(value), (pow(fromBigEndian(pad), 7n) * expected) % P);
-  }
+    const alpha = fromBigEndian(pad),
+      beta = fromBigEndian(value);
+    assert.equal(beta, (pow(alpha, 7n) * expected) % P);
+    return [alpha, beta];
+  });
 }
 
 function withFile<T>(path: string, flag: string, fn: (fd: number) => T): T {
@@ -91,7 +96,15 @@ function readExactly(fd: number, n: number): Buffer {
   return b;
 }
 
-export async function generateCountyHistory(dir: string, x: Build): Promise<void> {
+type PacketEvidence = Pick<
+  CountyPacketInput,
+  "entries" | "canvassRoot" | "rows" | "trackers" | "fingerprint"
+>;
+export async function generateCountyHistory(
+  dir: string,
+  x: Build,
+  complete?: (dir: string, evidence: PacketEvidence) => Promise<void>,
+): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const work = mkdtempSync(join(dir, ".county-"));
   const n = x.roll.length;
@@ -120,6 +133,7 @@ export async function generateCountyHistory(dir: string, x: Build): Promise<void
     fingerprint.update(x.definition).update(x.head);
     for (const voter of x.roll) fingerprint.update(voter.leaf).update(voter.credential);
     const trackers = Buffer.alloc(n * 32);
+    const rows: CipherRow<bigint>[] = [];
     const onePart = Buffer.from([0, 0, 0, 1]);
     withFile(partsFile, "r", (input) =>
       withFile(ballotsFile, "wx", (output) => {
@@ -127,7 +141,8 @@ export async function generateCountyHistory(dir: string, x: Build): Promise<void
           const length = readExactly(input, 4).readUInt32BE();
           assert(length > 0 && length <= 16 << 20, "unexpected county ballot part length");
           const part = readExactly(input, length);
-          checkChoices(part, i === n - 1);
+          const cells = checkedRow(part, i === n - 1);
+          if (complete) rows.push(cells);
           const row = x.sign(i, part);
           const signed = decode({ depth: 16, size: row.body.length }, row.body);
           assert(signed.ok);
@@ -178,8 +193,18 @@ export async function generateCountyHistory(dir: string, x: Build): Promise<void
     writeFileSync(join(work, "pin.hex"), Buffer.from(x.pin).toString("hex") + "\n");
     writeFileSync(join(work, "code.hex"), Buffer.from(x.code).toString("hex") + "\n");
     writeFileSync(join(work, "trackers.bin"), trackers);
-    for (const name of ["pin.hex", "code.hex", "trackers.bin", "history.svt"])
-      renameSync(join(work, name), join(dir, name));
+    const outputs = ["pin.hex", "code.hex", "trackers.bin", "history.svt"];
+    if (complete) {
+      const signed = decode({ depth: 16, size: canvass.body.length }, canvass.body);
+      assert(signed.ok);
+      const canvassRoot = item(array(signed.value), 2);
+      assert(canvassRoot instanceof Uint8Array && canvassRoot.length === 32);
+      fingerprint.update(canvass.entry).update(canvass.body);
+      const ordered = rows.map((_, i) => trackers.subarray(32 * i, 32 * (i + 1)));
+      await complete(work, { rows, entries, canvassRoot, trackers: ordered, fingerprint });
+      outputs.push("record.svu2", "events.json");
+    }
+    for (const name of outputs) renameSync(join(work, name), join(dir, name));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

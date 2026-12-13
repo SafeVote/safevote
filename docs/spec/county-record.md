@@ -271,10 +271,9 @@ the test signers available for the remaining rows in that same election.
    before supplying the matrix to either mixer. The component tests above
    establish the individual bounds. The full signed run remains open.
 2. Scale the [signed file rehearsal](mix-files.md) to the whole unit.
-   The two-voter fixture binds the dimensions, length and root to each
-   stage, verifies both shuffles and checks both guardian openings.
-   The [single-unit packet](mix-packet.md) also verifies the signed
-   reports and events export for these two ballots.
+   The [65-voter packet](mix-packet.md#a-complete-65-voter-count)
+   verifies the two signed shuffles, guardian openings, signed reports
+   and events export on the five-column contest.
    Extend the [single-unit reader](../../SafeVote/Format2/MixPacket.lean)
    to consume the evidence in bounded passes. The present v1 signed row
    embeds the proof. Enlarging a file reader alone cannot make it fit.
@@ -283,6 +282,25 @@ the test signers available for the remaining rows in that same election.
    quorum and placement. The [current ballot projection](../../SafeVote/Format2/OpenedBallots.lean)
    excludes open text. Keep this case open until an applicable export
    verifies against this election.
+
+### File layout for the full count
+
+Use 24 row ranges for each stage, each guardian and the ballot reports.
+The first 23 ranges have 2,048 rows each. The last has 1,794. A full
+output chunk needs 10,559,491 bytes and a full guardian chunk needs
+5,992,451 bytes for this contest. Both fit the 16 MiB per-chunk limit.
+Each stage retains one global challenge and 52 separate proof chunks.
+Preserve a single ordered commitment and verify every chunk against the
+signed headers. Check the last column of the last row, swapped chunks,
+missing and extra rows, and an incorrect ballot report index.
+
+The [ballot reader](../../SafeVote/Format2/BallotsRow.lean) currently
+permits 65,536 ciphertext cells across reports. This election has 244,490.
+The [guardian tables](../../SafeVote/Format2/OpenRow.lean) also share
+a 64 MiB budget. Bound the work by the authenticated dimensions and
+process the two signed tables in matching ranges. All 488,980 guardian
+factor proofs must pass. Verify the ordered fingerprint and exact events
+file through the final checkpoint before closing this case.
 
 The separate [SHUFFLE-04 comparison](../open-work.md#shuffle-04) uses
 50,000 single-column rows. Its performance results cannot stand in for

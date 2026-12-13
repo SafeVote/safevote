@@ -1,0 +1,71 @@
+// Continue the signed county rehearsal from its witnessed canvass close through its events export.
+import assert from "node:assert/strict";
+import type { Hash } from "node:crypto";
+import type { Row } from "../engine/shuffle.ts";
+import { finishCountyPacket } from "./county-envelope.ts";
+import { countyStages } from "./county-stages.ts";
+import type { Value } from "./reference/cbor.ts";
+import type { fixtureKey } from "./sig/composite.ts";
+
+interface SignedRow {
+  entry: Uint8Array;
+  body: Uint8Array;
+}
+
+export interface CountyPacketInput {
+  pin: Uint8Array;
+  code: Uint8Array;
+  unit: Uint8Array;
+  canvassRoot: Uint8Array;
+  entries: Uint8Array[];
+  rows: Row<bigint>[];
+  trackers: Uint8Array[];
+  fingerprint: Hash;
+  signers: ReturnType<typeof fixtureKey>[];
+  polynomial(i: bigint): bigint;
+  canvass: ReturnType<typeof fixtureKey>;
+  note(entries: Uint8Array[]): Uint8Array;
+  groups(rows: Row<bigint>[], root: Uint8Array): Value;
+  signRow(kind: "count-row" | "ballots-row", statement: Value[], projection: Value[]): SignedRow;
+}
+
+export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<void> {
+  const n = x.trackers.length;
+  assert((n === 2 || n === 65) && x.rows.length === n && x.entries.length === n + 9);
+  const fingerprint = x.fingerprint.copy({ outputLength: 48 });
+  const prints = (): Value => [["shake256-48", fingerprint.copy({ outputLength: 48 }).digest()]];
+  const sum = x.signRow(
+    "count-row",
+    ["city", "sum", x.groups(x.rows, x.canvassRoot), prints()],
+    ["city", "sum"],
+  );
+  fingerprint.update(sum.entry).update(sum.body);
+  const { mixes, openings, reports } = await countyStages({
+    ...x,
+    signBallots: (statement: Value[], projection: Value[]) =>
+      x.signRow("ballots-row", statement, projection),
+  });
+  const stages = mixes.map(({ entry, body, chunks, proof }) => ({
+    entry,
+    body,
+    chunks,
+    proofs: [proof],
+  }));
+  for (const stage of stages) {
+    fingerprint.update(stage.entry).update(stage.body);
+    for (const chunk of stage.chunks) fingerprint.update(chunk);
+    for (const proof of stage.proofs) fingerprint.update(proof);
+  }
+  for (const opening of openings) {
+    fingerprint.update(opening.entry).update(opening.body);
+    for (const chunk of opening.chunks) fingerprint.update(chunk);
+  }
+  for (const report of reports) fingerprint.update(report.entry).update(report.body);
+  const totals = [BigInt(n - 1), 0n, 0n, 1n];
+  const count = x.signRow(
+    "count-row",
+    ["city", "open", totals, [["A", 1n]], [], prints()],
+    ["city", "open"],
+  );
+  finishCountyPacket(dir, x, { sum, stages, openings, ballots: reports, count });
+}

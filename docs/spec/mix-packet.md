@@ -38,3 +38,46 @@ node tests/mix-packet.ts "$dir"
   < "$dir/record.svu2" > "$dir/verified-events.json"
 cmp "$dir/events.json" "$dir/verified-events.json"
 ```
+
+## A complete 65-voter count
+
+`make county-packet-test` builds a fresh election twice, once for two
+voters and once for 65. Each voter has a separate credential and casts
+once. There is one contest with three named candidates and one write-in
+slot. The final voter writes in A. The other voters select Kim.
+
+The [county producer](../../tests/county-packet.ts) carries the same
+election through both closes, the sum, two independent signed shuffles,
+two guardians' openings, the ballot reports, the open count and the events
+export. The [verifier](../../SafeVote/Format2/MixReports.lean) selects
+the counted inputs under the caller's workload and then applies the
+same checks to both workloads. The Lean theorem
+`MixPacket.Checked.countySource` ties the shuffle input to the counted
+ballots in the signed history.
+
+| Voters | Totals from each path | Write-in | Entries through close | Through count | Including export |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 2 | 1, 0, 0, 1 | A received 1 | 11 | 19 | 20 |
+| 65 | 64, 0, 0, 1 | A received 1 | 74 | 82 | 83 |
+
+The [native test](../../tests/CountyPacket.lean) checks all registered,
+cast, counted and reported ballots. It requires an exact match to the
+independently generated events file. Truncation, a different election
+code and a changed proof must return `invalid-wire`, `lock.code` and
+`row.body-digest`, respectively. The ordinary reader refuses the 65-voter
+case with `limits.exceeded`. To retain and replay one election, run
+
+```sh
+make county-history-drivers
+lake build safevote-mix-test
+dir=$(mktemp -d)
+node tests/generate-views.ts --county-packet 65 "$dir"
+.lake/build/bin/safevote-mix-test --county "$(cat "$dir/pin.hex")" "$(cat "$dir/code.hex")" \
+  < "$dir/record.svu2" > "$dir/verified-events.json"
+cmp "$dir/events.json" "$dir/verified-events.json"
+```
+
+The county reader keeps all SVU2 envelope limits described above, including
+the 16 MiB nested history and 64 MiB attachment budgets. The standalone
+[closed-history test](county-record.md#signed-history-replay) has a larger
+budget. A full 48,898-voter count needs a stream of authenticated files.

@@ -40,6 +40,7 @@
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --county-history 2 emits the pins and closed SVT1 for two single-cast, five-column ballots.
 // --county-history N DIR uses the compiled packet sealer and writes the binary history and anchors.
+// --county-packet 2|65 DIR carries that same election through a signed events export.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
@@ -293,9 +294,15 @@ const trialProfile = options[0] === "--index-trial" ? item(options, 1) : undefin
 if (trialProfile)
   assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
-const countyHistory = options[0] === "--county-history";
+const countyPacket = options[0] === "--county-packet";
+const countyHistory = countyPacket || options[0] === "--county-history";
 const countyDirectory = countyHistory ? options[2] : undefined;
-if (countyHistory)
+if (countyPacket)
+  assert(
+    options.length === 3 && countyDirectory && ["2", "65"].includes(item(options, 1)),
+    "expected --county-packet 2|65 DIR",
+  );
+else if (countyHistory)
   assert(
     (options.length === 2 && options[1] === "2") ||
       (options.length === 3 && countyDirectory && ["2", "65", "48898"].includes(item(options, 1))),
@@ -3366,25 +3373,53 @@ if (amendments) {
 // shape and alternate the selected column at every scale, including odd N.
 if (countyDirectory) {
   const { generateCountyHistory } = await import("./county-generator.ts");
-  await generateCountyHistory(countyDirectory, {
-    definition: raw,
-    pin,
-    code: hk,
-    head,
-    lock,
-    ceremony,
-    roll: scaled,
-    note,
-    close,
-    binding: (i) => {
-      const v = item(scaled, i);
-      return Buffer.from(ballotHash(v, v.id, 1n), "hex");
+  await generateCountyHistory(
+    countyDirectory,
+    {
+      definition: raw,
+      pin,
+      code: hk,
+      head,
+      lock,
+      ceremony,
+      roll: scaled,
+      note,
+      close,
+      binding: (i) => {
+        const v = item(scaled, i);
+        return Buffer.from(ballotHash(v, v.id, 1n), "hex");
+      },
+      sign: (i, part) => {
+        const v = item(scaled, i);
+        return ballot(v.id, 1n, part, v.owner, v);
+      },
     },
-    sign: (i, part) => {
-      const v = item(scaled, i);
-      return ballot(v.id, 1n, part, v.owner, v);
-    },
-  });
+    countyPacket
+      ? async (dir, evidence) => {
+          const { writeCountyPacket } = await import("./county-packet.ts");
+          const { countySum } = await import("./county-sum.ts");
+          await writeCountyPacket(dir, {
+            ...evidence,
+            pin,
+            code: hk,
+            unit: digest("mix-unit", hk, "city-mix", ["city"], 0n),
+            signers: guardians.map((guardian) => guardian.keys.row),
+            polynomial: guardianShareAt,
+            canvass: authority.record,
+            note,
+            signRow: (kind, fields, projection) =>
+              row(
+                kind,
+                fields,
+                projection,
+                kind === "count-row" ? authority.record : authority.row,
+                hk,
+              ),
+            groups: (rows, root) => countySum(rows, root, sharesFor),
+          });
+        }
+      : undefined,
+  );
   process.exit(0);
 }
 if (scale) {

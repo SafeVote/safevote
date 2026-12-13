@@ -88,30 +88,68 @@ function pinsFromHistory(history: Buffer) {
   return { pin, code };
 }
 
-export function mixPacket(fields: readonly Uint8Array[]): Buffer {
-  assert.equal(fields.length, 46);
-  const frames = (...indices: number[]) => indices.map((i) => frame(item(fields, i)));
-  const stage = (i: number) => [
-    ...frames(i, i + 1),
-    word(2),
-    ...frames(i + 2, i + 3),
-    word(1),
-    ...frames(i + 4),
-  ];
-  const opening = (i: number) => [...frames(i, i + 1), word(2), ...frames(i + 2, i + 3)];
+interface SignedRow {
+  entry: Uint8Array;
+  body: Uint8Array;
+}
+
+export interface MixSuffix {
+  sum: SignedRow;
+  stages: (SignedRow & { chunks: Uint8Array[]; proofs: Uint8Array[] })[];
+  openings: (SignedRow & { chunks: Uint8Array[] })[];
+  ballots: SignedRow[];
+  count: SignedRow;
+}
+
+const rowFrames = (r: SignedRow) => [frame(r.entry), frame(r.body)];
+const chunkFrames = (xs: Uint8Array[]) => [word(xs.length), ...xs.map((x) => frame(x))];
+
+export function frameMixPacket(
+  history: Uint8Array,
+  note: Uint8Array,
+  suffix: MixSuffix,
+  exchange: readonly [Uint8Array, Uint8Array, Uint8Array, Uint8Array],
+): Buffer {
   return Buffer.concat([
     Buffer.from("SVU2"),
-    ...[1, 2, 2, 2, 1].map(word),
-    ...frames(2, 3),
-    ...frames(23, 24),
-    ...stage(5),
-    ...stage(10),
-    ...opening(15),
-    ...opening(19),
-    ...frames(25, 26, 27, 28),
-    ...frames(29, 30),
-    ...frames(37, 38, 39, 40),
+    ...[1, suffix.stages.length, suffix.openings.length, suffix.ballots.length, 1].map(word),
+    frame(history),
+    frame(note),
+    ...rowFrames(suffix.sum),
+    ...suffix.stages.flatMap((r) => [
+      ...rowFrames(r),
+      ...chunkFrames(r.chunks),
+      ...chunkFrames(r.proofs),
+    ]),
+    ...suffix.openings.flatMap((r) => [...rowFrames(r), ...chunkFrames(r.chunks)]),
+    ...suffix.ballots.flatMap(rowFrames),
+    ...rowFrames(suffix.count),
+    ...exchange.map((x) => frame(x)),
   ]);
+}
+
+export function mixPacket(fields: readonly Uint8Array[]): Buffer {
+  assert.equal(fields.length, 46);
+  const at = (i: number) => item(fields, i);
+  const row = (i: number) => ({ entry: at(i), body: at(i + 1) });
+  const chunked = (i: number) => ({ ...row(i), chunks: [at(i + 2), at(i + 3)] });
+  return frameMixPacket(
+    at(2),
+    at(3),
+    {
+      sum: row(23),
+      stages: [5, 10].map((i) => ({
+        entry: at(i),
+        body: at(i + 1),
+        chunks: [at(i + 2), at(i + 3)],
+        proofs: [at(i + 4)],
+      })),
+      openings: [15, 19].map(chunked),
+      ballots: [25, 27].map(row),
+      count: row(29),
+    },
+    [at(37), at(38), at(39), at(40)],
+  );
 }
 
 if (import.meta.main) {

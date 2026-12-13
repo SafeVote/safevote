@@ -1,5 +1,6 @@
 import SafeVote.Format2.MixReplay
 import SafeVote.Format2.OpenTally
+import SafeVote.Format2.CountyMixInput
 
 /-! A complete single-unit count with detached shuffle proofs. The log covers
 the sum, file-backed stages, guardian openings, individual ballot reports and
@@ -32,15 +33,36 @@ def Input.beforeCounts (x : Input) (initial : Sig.Keccak.Shake256) : Sig.Keccak.
 
 variable {pin code : Digest} {closed : TallyWire.Closed Definition.openPreviewCaps pin code}
 
+/-- Use the single-contest county derivation only for a history admitted
+    under the county workload. Both paths derive the unit from the witnessed
+    ballots and return it in the same representation. -/
+def deriveUnits (closed : TallyWire.Closed Definition.openPreviewCaps pin code) :
+    Check (List MixInput.Prepared) :=
+  match closed.verified.workload with
+  | .preview => MixInput.derive closed.verified
+  | .county => List.singleton <$> CountyMixInput.derive closed.verified
+
 structure UnitChecked (closed : TallyWire.Closed Definition.openPreviewCaps pin code) (x : Input) where
   unit : MixInput.Prepared
-  derived : MixInput.derive closed.verified = .ok [unit]
+  derived : deriveUnits closed = .ok [unit]
   final : OpenRow.SuppliedStage
   shuffled : MixReplay.verify closed.definition.election.authorities
     (scope closed.verified unit.id) unit.trackers unit.initial x.stages = .ok final
   opened : OpenPlaintext.Verified closed.definition.election.authorities code
     closed.verified.canvass.body.root closed.verified.admitted.result.keys
     final (OpenTally.layout unit) x.openings x.ballots
+
+theorem UnitChecked.countySource {x : Input} (u : UnitChecked closed x)
+    (county : closed.verified.workload = .county) : CountyMixInput.Source closed.verified u.unit := by
+  have derived := u.derived
+  unfold deriveUnits at derived
+  rw [county] at derived
+  cases h : CountyMixInput.derive closed.verified with
+  | error => rw [h] at derived; cases derived
+  | ok unit =>
+    rw [h] at derived
+    cases derived
+    exact CountyMixInput.derive_source h
 
 def UnitChecked.evidence {x : Input} (u : UnitChecked closed x) : OpenTally.Evidence closed.verified :=
   .unit (u.unit.shapes.map ContestShape.id) u.opened
@@ -76,7 +98,7 @@ theorem Checked.shuffles {x : Input} (ok : Checked closed x) :
 
 private def verifyUnit (closed : TallyWire.Closed Definition.openPreviewCaps pin code)
     (x : Input) : Check (UnitChecked closed x) := do
-  match derived : MixInput.derive closed.verified with
+  match derived : deriveUnits closed with
   | .error why => throw why
   | .ok [unit] =>
     let ⟨final, shuffled⟩ ← OpenRow.witness (MixReplay.verify closed.definition.election.authorities
@@ -109,8 +131,46 @@ structure View (pin code : Digest) (x : Input) where
   closed : TallyWire.Closed Definition.openPreviewCaps pin code
   tally : Checked closed x
 
-def checkClosed (pin code : Digest) (history : Bytes) (x : Input) : Check (View pin code x) := do
-  let closed ← TallyWire.readClosed Definition.openPreviewCaps pin code history
+def checkClosedWith (workload : Audit.Workload) (pin code : Digest) (history : Bytes)
+    (x : Input) : Check (View pin code x) := do
+  let reader := match workload with
+    | .preview => TallyWire.readClosed
+    | .county => TallyWire.readClosedCounty
+  let closed ← reader Definition.openPreviewCaps pin code history
   return ⟨closed, ← verify closed x⟩
+
+def checkClosed := checkClosedWith .preview
+
+private theorem verifiedWorkload {caps mode pin raw code x workload}
+    {d : Definition.Checked caps mode pin raw} {v : Lifecycle.Checked d code x}
+    (ok : Lifecycle.verify d code x workload = .ok v) : v.workload = workload := by
+  unfold Lifecycle.verify at ok
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp rest
+  dsimp only at rest
+  split at rest
+  · cases rest
+  · split at rest
+    · cases rest
+    · obtain ⟨_,_,done⟩ := Profile.Checked.bind_ok.mp rest
+      cases done
+      rfl
+
+/-- The county path propagates its own verifier workload through the signed
+    closed history. No caller-supplied profile assertion is needed. -/
+theorem checkClosed_countyWorkload {pin code history x v}
+    (ok : checkClosedWith .county pin code history x = .ok v) :
+    v.closed.verified.workload = .county := by
+  unfold checkClosedWith at ok
+  obtain ⟨closed,hist,rest⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_,_,done⟩ := Profile.Checked.bind_ok.mp rest
+  cases done
+  change TallyWire.readClosedCounty Definition.openPreviewCaps pin code history = .ok closed at hist
+  obtain ⟨⟨_,_,_⟩,_,rest⟩ := Profile.Checked.bind_ok.mp hist
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp rest
+  obtain ⟨_,_,rest⟩ := Profile.Checked.bind_ok.mp rest
+  obtain ⟨_,verified,done⟩ := Profile.Checked.bind_ok.mp rest
+  cases done
+  exact verifiedWorkload verified
 
 end SafeVote.Format2.MixReports

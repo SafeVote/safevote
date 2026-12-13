@@ -22,8 +22,8 @@ def maxBytes : Nat := TallyWire.maxBytes + Log.maxNoteBytes + CountRow.maxBytes 
 private def row (bodyLimit : Nat) : Reader TallyLog.Row := do
   return ⟨← frame Log.maxEntryBytes, ← frame bodyLimit⟩
 
-/-- Every eligible open unit has at most 64 counted ballots and each output
-or guardian chunk contains at least one row. -/
+/-- Each stage or guardian attachment carries at most 64 output chunks.
+A chunk may contain multiple ballot rows. -/
 private def chunks : Reader (Array Bytes) := do
   return (← many (← count 64) (frame BallotPart.maxBytes)).toArray
 
@@ -69,28 +69,48 @@ def parse (input : Bytes) : Check Packet := do
   require (input.size ≤ maxBytes) "limits.exceeded"
   return (← fields.run {input, remaining := CountRow.maxBytes}).1
 
-structure Checked (pin code : Digest) where
+structure Checked (pin code : Digest) (workload : Audit.Workload := .preview) where
   packet : Packet
   view : MixReports.View pin code packet.tally
-  counted : MixReports.checkClosed pin code packet.history packet.tally = .ok view
+  counted : MixReports.checkClosedWith workload pin code packet.history packet.tally = .ok view
   exported : MixExport.Verified view packet.events packet.entry packet.body packet.placement
   authenticated : MixExport.verify view packet.events packet.entry packet.body packet.placement = .ok exported
 
-def read (pin code : Digest) (input : Bytes) : Check (Checked pin code) := do
+/-- Each county packet carries the provenance of all its counted input rows,
+    established by the history and mix verifiers that accepted that packet. -/
+theorem Checked.countySource {pin code} (checked : Checked pin code .county) :
+    CountyMixInput.Source checked.view.closed.verified checked.view.tally.unit.unit :=
+  checked.view.tally.unit.countySource (MixReports.checkClosed_countyWorkload checked.counted)
+
+private def readWith (workload : Audit.Workload) (pin code : Digest) (input : Bytes) :
+    Check (Checked pin code workload) := do
   let packet ← parse input
-  let ⟨view, counted⟩ ← OpenRow.witness (MixReports.checkClosed pin code packet.history packet.tally)
+  let ⟨view, counted⟩ ← OpenRow.witness (MixReports.checkClosedWith workload pin code packet.history packet.tally)
   let ⟨exported, authenticated⟩ ← OpenRow.witness
     (MixExport.verify view packet.events packet.entry packet.body packet.placement)
   return ⟨packet, view, counted, exported, authenticated⟩
 
-/-- All evidence in the successful result came from this bounded packet. -/
-theorem read_parsed {pin code input checked} (ok : read pin code input = .ok checked) :
+def read := readWith .preview
+
+/-- The county history verifier feeds the same bounded SVU2 packet, tally
+    and authenticated export checks used for the preview. -/
+def readCounty := readWith .county
+
+private theorem readWith_parsed {workload pin code input checked}
+    (ok : readWith workload pin code input = .ok checked) :
     parse input = .ok checked.packet := by
-  unfold read at ok
+  unfold readWith at ok
   obtain ⟨packet, parsed, rest⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨⟨view, counted⟩, _, rest⟩ := Profile.Checked.bind_ok.mp rest
   obtain ⟨⟨exported, verified⟩, _, eq⟩ := Profile.Checked.bind_ok.mp rest
   cases eq
   exact parsed
+
+/-- All evidence in the successful result came from this bounded packet. -/
+theorem read_parsed {pin code input checked} (ok : read pin code input = .ok checked) :
+    parse input = .ok checked.packet := readWith_parsed ok
+
+theorem readCounty_parsed {pin code input checked} (ok : readCounty pin code input = .ok checked) :
+    parse input = .ok checked.packet := readWith_parsed ok
 
 end SafeVote.Format2.MixPacket
