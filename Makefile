@@ -136,6 +136,9 @@ test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test cu
 	node tests/test_count_session.ts
 	node tests/benchmark_count_scale.ts --smoke
 	node tests/test_definition.ts
+	node tests/test_chapter_four_amendments.ts
+	node tests/test_unknown_handle.ts
+	node tests/test_vote_for_two.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/RegisteredDefinition.lean
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
@@ -1144,6 +1147,9 @@ verify-admissions: poll-cli
 .PHONY: verify-definition
 verify-definition: poll-cli
 	node tests/test_definition.ts
+	node tests/test_chapter_four_amendments.ts
+	node tests/test_unknown_handle.ts
+	node tests/test_vote_for_two.ts
 	LAKE="$(LAKE)" node tests/test_rule_registry.ts
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/RegisteredDefinition.lean
 	LAKE="$(LAKE)" node tests/test_policy_preset.ts
@@ -1429,3 +1435,14 @@ wasm-profile-receipt: poll-cli node_modules/.safevote-stamp
 .PHONY: wasm-profile
 wasm-profile: build node_modules/.safevote-stamp
 	python3 wasm/build.py --fetch --profile-tally
+
+# Only needed when regenerating the fixed signed test records.
+OPENSSL_PREFIX ?= $(firstword $(wildcard /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3))
+build/fixture-openssl: tests/sig/fixture-openssl.c
+	mkdir -p build
+	$(CC) -O2 -Wall -Wextra -Werror $(if $(OPENSSL_PREFIX),-I"$(OPENSSL_PREFIX)/include" -L"$(OPENSSL_PREFIX)/lib") $< -lcrypto -o $@
+
+.PHONY: seeded-vectors
+seeded-vectors: build build/fixture-openssl
+	node tests/test_seeded_vectors.ts
+	node tests/test_definition.ts --fixed-vectors

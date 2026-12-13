@@ -13,11 +13,11 @@ The cases below use the [chapter 14 inventory](../14-test-vectors.md#conformance
 | Predecessor two version numbers below its successor | Version 2 accepted its version 1 predecessor. Version 3 naming the same version 1 body returned `definition.history`. | [History check](../../../tests/WireVectors/Definition.lean) |
 | Change to a fixed preset field | A witnessed election that changed the fixed ballot-replacement rule returned `definition.preset`; extending the open retention dates passed. | [Signed preset replay](../../../tests/test_preset_definition.ts) |
 | Amendment names the wrong previous version | The witnessed SVD1 with a validly signed first amendment naming the version 2 digest as its predecessor returned `amend.chain`. | [Signed definition replay](../../../tests/test_definition.ts) · [Retained inputs](../../../tests/fixtures/definition-amend.txt) |
-| Amendment replaces a witness key | The original title amendment passed. Changing one witness public key in the successor body returned `amend.field` in the amendment effect checker. | [Witness-key check](../../../tests/WireVectors/Definition.lean) |
-| Amendment keeps old votes after adding an option | Both definition bodies passed parsing. Adding No to the existing Yes column with effect `void` passed. Changing that instruction to `count` returned `amend.contests`. | [Option effect check](../../../tests/WireVectors/Definition.lean) |
-| State-zero ballot after the first amendment | The timeline accepted the original signed state-zero header before the first signed amendment. Reversing their order returned `ballot.state`. | [Ordered scan](../../../tests/WireVectors/Definition.lean) · [Retained entries](../../../tests/fixtures/definition-amend.txt) |
+| Amendment replaces a witness key | The title correction passed. The issuer and reviewer signed the same correction with a different witness public key in the successor. The witnessed definition replay returned `amend.field`. | [Signed definition checks](../../../tests/test_chapter_four_amendments.ts) |
+| Amendment keeps old votes after adding an option | The new contest kept Yes and No and added Undecided. The witnessed definition replay accepted `void` and reported the added option. Signing `count` for the same successor returned `amend.contests`. | [Signed option checks](../../../tests/test_chapter_four_amendments.ts) |
+| State-zero ballot after the first amendment | Admission replay verified the state-zero ballot cast before the title correction and kept its city selection. Putting the same signed ballot immediately after the correction returned `ballot.state`. Both branches supplied the original roll, credential, encrypted part and signed header. | [Signed admission checks](../../../tests/test_chapter_four_amendments.ts) |
 
-The witness-key, new-option and first-amendment ordering cases above exercise the production effect checker and timeline. Their inputs do not include separate witnessed checkpoints for those exact failures. The [witnessed amendment suite](../../../tests/test_definition.ts) also exercises a swapped authority, reordered options and a stale ballot after two amendments.
+The [public fixture](../../../tests/fixtures/chapter-four-amendments.txt.gz) retains one ceremony and six independently cosigned checkpoints. The tests reconstruct four complete SVD1 definition records and two SVA1 admission records. Using an accepted branch’s checkpoint on its refused partner returns `log.root` in all three pairs. The [witnessed amendment suite](../../../tests/test_definition.ts) also exercises a swapped authority, reordered options and a stale ballot after two amendments.
 
 Run from the repository root with the pinned toolchain and built verifier.
 
@@ -25,5 +25,14 @@ Run from the repository root with the pinned toolchain and built verifier.
 make wire-vectors
 lake env lean --run tests/Authorities.lean
 node tests/test_definition.ts
+node tests/test_chapter_four_amendments.ts
 node tests/test_preset_definition.ts
+```
+
+Reproduce the six amendment branches with the public test seed. Two independent runs produced 577,456 bytes before compression, with SHA-256 `a38bc9052ea1c89d6926e443faff7df2e1aafcb48517fb4ad79e43b5acfd5cd2`.
+
+```sh
+make build/fixture-openssl
+node tests/generate-views.ts --fixed-vectors --definition-amend --chapter-four-refusals > build/chapter-four-amendments.txt
+gzip -dc tests/fixtures/chapter-four-amendments.txt.gz | cmp - build/chapter-four-amendments.txt
 ```

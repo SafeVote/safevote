@@ -26,6 +26,13 @@ import type { Value } from "./reference/cbor.ts";
 import { cbor } from "./results-export-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 
+const hex = (data: Uint8Array) => Buffer.from(data).toString("hex");
+if (process.argv.length > 2) {
+  assert.deepEqual(process.argv.slice(2), ["--fixed-vectors"]);
+  checkFixedPrelock();
+  process.exit(0);
+}
+
 const {
   pin,
   election,
@@ -40,7 +47,6 @@ const {
   root,
   ballotFrame,
 } = definitionFixture();
-const hex = (data: Uint8Array) => Buffer.from(data).toString("hex");
 const pins = ["test", pin, election];
 const prefix = view.entries.slice(0, 7);
 function run(input: Buffer, refusal?: string, args = pins, command = "verify-definition"): string {
@@ -326,7 +332,7 @@ function displayRule(value: Value): unknown {
   return Array.isArray(value) ? value.map(displayRule) : value;
 }
 
-function checkRuleBytes(folder: string, drafts: Buffer[], rules: (readonly Value[])[]): void {
+function checkRuleBytes(folder: string, drafts: Buffer[], rules: (readonly Value[])[]): Buffer {
   const source = join(folder, "rule-input");
   const output = join(folder, "rule-output");
   writeFileSync(source, cbor(drafts.map((draft) => [sha256(draft), draft])));
@@ -338,84 +344,124 @@ function checkRuleBytes(folder: string, drafts: Buffer[], rules: (readonly Value
     source,
     output,
   ]);
-  assert.deepEqual(readFileSync(output), cbor(rules));
+  const bytes = readFileSync(output);
+  assert.deepEqual(bytes, cbor(rules));
+  return bytes;
 }
 
 // The same locked election can be served with any contiguous suffix of its
 // pre-lock drafts. The generator independently replays the completed tally.
-const parent = mkdtempSync(join(tmpdir(), "safevote-definition-"));
-try {
-  for (const version of [2, 3]) {
-    const folder = join(parent, "sample-" + version);
-    execFileSync(
-      process.execPath,
-      ["tests/generate-views.ts", "--scale-v" + version, "2", folder],
-      {
-        stdio: ["ignore", "ignore", "inherit"],
-      },
-    );
-    const read = (name: string) => readFileSync(join(folder, name));
-    const locked = read("locked.bin");
-    const previous = read("previous.bin");
-    const prior = version === 3 ? [previous, read("original.bin")] : [previous];
-    const rows = definitionLines(join(folder, "prefix.txt"));
-    assert.equal(rows.length, 16);
-    const trusted = ["test", hex(read("definition.bin")), hex(read("election.bin"))];
-    assert.equal(trusted[1], hex(sha256(locked)));
-    const later: View = {
-      locked,
-      head: item(rows, 0),
-      lock: item(rows, 1),
-      note: item(rows, 2),
-      prior: [],
-      entries: rows.slice(3, 10),
-      ceremony: rows.slice(10),
-      changes: [],
-    };
-    const rules = expectedRules(version);
-    const expected = {
-      version,
-      lockedVersion: version,
-      state: 0,
-      stateDigest: trusted[2],
-      definition: trusted[1],
-      root: hex(treeHash(later.entries)),
-      size: 7,
-      amendments: [],
-      rules: rules.map(displayRule),
-      ruleChanges: [],
-    };
-    const history = (bodies: Buffer[], reason?: string) =>
-      run(frame({ ...later, prior: bodies }), reason, trusted);
-    for (let count = 0; count <= prior.length; count++) {
-      assert.deepEqual(parse(history(prior.slice(0, count))), {
-        ...expected,
-        oldest: version - count,
-      });
-    }
-    history([locked], "row.body-digest");
-    history([...prior, item(prior, -1)], "definition.history");
-    if (version === 3) {
-      history(prior.toReversed(), "row.body-digest");
-      history([previous, previous], "row.body-digest");
-      const drafts = [...prior.toReversed(), locked];
+function checkPrelock(folder: string, version: number, fixed: boolean): Buffer[] {
+  execFileSync(
+    process.execPath,
+    [
+      "tests/generate-views.ts",
+      ...(fixed ? ["--fixed-vectors"] : []),
+      "--scale-v" + version,
+      "2",
+      folder,
+    ],
+    {
+      stdio: ["ignore", "ignore", "inherit"],
+    },
+  );
+  const read = (name: string) => readFileSync(join(folder, name));
+  const locked = read("locked.bin");
+  const previous = read("previous.bin");
+  const prior = version === 3 ? [previous, read("original.bin")] : [previous];
+  const rows = definitionLines(join(folder, "prefix.txt"));
+  assert.equal(rows.length, 16);
+  const trusted = ["test", hex(read("definition.bin")), hex(read("election.bin"))];
+  assert.equal(trusted[1], hex(sha256(locked)));
+  const later: View = {
+    locked,
+    head: item(rows, 0),
+    lock: item(rows, 1),
+    note: item(rows, 2),
+    prior: [],
+    entries: rows.slice(3, 10),
+    ceremony: rows.slice(10),
+    changes: [],
+  };
+  const rules = expectedRules(version);
+  const expected = {
+    version,
+    lockedVersion: version,
+    state: 0,
+    stateDigest: trusted[2],
+    definition: trusted[1],
+    root: hex(treeHash(later.entries)),
+    size: 7,
+    amendments: [],
+    rules: rules.map(displayRule),
+    ruleChanges: [],
+  };
+  const history = (bodies: Buffer[], reason?: string) =>
+    run(frame({ ...later, prior: bodies }), reason, trusted);
+  const packets: Buffer[] = [];
+  for (let count = 0; count <= prior.length; count++) {
+    const input = frame({ ...later, prior: prior.slice(0, count) });
+    packets.push(input);
+    assert.deepEqual(parse(run(input, undefined, trusted)), {
+      ...expected,
+      oldest: version - count,
+    });
+  }
+  history([locked], "row.body-digest");
+  history([...prior, item(prior, -1)], "definition.history");
+  if (version === 3) {
+    history(prior.toReversed(), "row.body-digest");
+    history([previous, previous], "row.body-digest");
+    const drafts = [...prior.toReversed(), locked];
+    packets.push(
       checkRuleBytes(
         folder,
         drafts,
         drafts.map((_, i) => expectedRules(i + 1)),
-      );
-    }
+      ),
+    );
   }
+  return packets;
+}
+
+function checkFixedPrelock() {
+  const folder = mkdtempSync(join(tmpdir(), "safevote-fixed-prelock-"));
+  try {
+    const first = checkPrelock(join(folder, "first"), 3, true);
+    const second = checkPrelock(join(folder, "second"), 3, true);
+    assert.deepEqual(first, second, "the output directory changed the fixed vectors");
+    // Signed SVD1 with zero, one and two predecessors, then the canonical
+    // rule lists for versions 1, 2 and 3 in chronological order.
+    assert.deepEqual(
+      first.map((bytes) => hex(sha256(bytes))),
+      [
+        "506d4899a307fd92de8570cdcc2f2f441bd61d6f513964f703a8ccf37e651a44",
+        "015623f7c52215b35f48a6a37faa40d4399f55b13effee3eb8aa42ef8304ab06",
+        "22c598bfb97800eb1670807b262ecd13ce4d93cd4d2ea4399dbd10e84b4f8c99",
+        "1554d306b54e32d07acbf79034fcbd3bdf057aad668eae0e0a65e7602bb6d51b",
+      ],
+    );
+    console.log(
+      "Reproduced the signed version-three lock, both predecessors and all three rule lists.",
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const parent = mkdtempSync(join(tmpdir(), "safevote-definition-"));
+try {
+  for (const version of [2, 3]) checkPrelock(join(parent, "sample-" + version), version, false);
   // A title correction keeps earlier marks. Dropping the No option then
   // voids the earlier city parts. The new one-column ballot is admitted under state two.
   const fields = parseDefinitionLines(
     gunzipSync(readFileSync("tests/fixtures/amended-drop-option.txt.gz")).toString(),
   );
   const dropped = amendedFixture(fields);
-  assert.equal(dropped.pin, "a6f97efcf67ee374549b843b1008dbfa8b44c679a0458cbe91fb7f3d6348bb85");
+  assert.equal(dropped.pin, "7c5ece4549998c56cfd60fff9dbdc69aa4b1777e71a321c4bd0499c1965a114d");
   assert.equal(
     dropped.election,
-    "ea07ed2f0d41fcbeba320895e340126e894bead6ed7e96be022fab046fc36b32",
+    "6be880f6317041b4707687bef31a8c6727f72234016a46cade2ca27254202b84",
   );
   const trusted = ["test", dropped.pin, dropped.election];
   const rulesView = dropped.view.rules;

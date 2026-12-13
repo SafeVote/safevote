@@ -250,6 +250,9 @@ jobs:
       - name: Kernel replay and core tests
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make test
+      - name: Regenerate the signed election vectors
+        if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' && github.event_name != 'push' && !inputs.cache_arm }}
+        run: make seeded-vectors
       - name: Replay selected proof terms with the Rust kernel
         if: ${{ !cancelled() && matrix.suite == 'core' && steps.build.outcome == 'success' }}
         run: make independent-kernel

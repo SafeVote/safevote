@@ -65,7 +65,8 @@
 // Every run creates a new test election. No signing key is serialized.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes as freshBytes } from "node:crypto";
+import { fixedVectors } from "./sig/fixed-vectors.ts";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,6 +103,10 @@ import { fixtureKey } from "./sig/composite.ts";
 import { frameElection, frameTally } from "./tally-fixture.ts";
 
 const options = process.argv.slice(2);
+const fixed = options[0] === "--fixed-vectors" ? fixedVectors(options.slice(1)) : undefined;
+if (fixed) options.shift();
+const randomBytes = fixed?.bytes ?? freshBytes;
+const makeKey = fixed?.key ?? fixtureKey;
 const guardianApproval = options.length === 3 && options[0] === "--guardian-approval";
 const guardianTransport =
   guardianApproval || (options.length === 1 && options[0] === "--guardian-transport");
@@ -130,7 +135,9 @@ if (presetCase !== undefined)
   );
 const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.length === 3;
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
-const wireHistory = options.length === 1 && options[0] === "--wire-history";
+const unknownHandle =
+  options.length === 2 && options[0] === "--wire-history" && options[1] === "--unknown-handle";
+const wireHistory = unknownHandle || (options.length === 1 && options[0] === "--wire-history");
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
 const deviceInclusion = options[0] === "--device-inclusion";
 const deviceReceived = deviceInclusion ? Number(options[4] ?? 15) : undefined;
@@ -224,8 +231,13 @@ function readCapacity(args: string[]) {
         ];
   return { width, limit, voters, caps };
 }
-const capacity = matrix && options[2] === "--capacity" ? readCapacity(options.slice(3)) : undefined;
-if (capacity) assert.equal(options[1], "0");
+const voteForTwo = matrix && options.length === 3 && options[2] === "--vote-for-two";
+const capacity = voteForTwo
+  ? readCapacity(["3", "2", "1", "exact"])
+  : matrix && options[2] === "--capacity"
+    ? readCapacity(options.slice(3))
+    : undefined;
+if (capacity) assert.equal(options[1], voteForTwo ? "4" : "0");
 const affidavit = matrix && options[2] === "--affidavit";
 const registered = matrix && options[2] === "--registered";
 if (registered)
@@ -290,7 +302,12 @@ const cureAmendment =
   options[1] === "--cure-deadline";
 const amendmentBoundaries =
   cureAmendment || (options.length === 1 && options[0] === "--amendment-boundaries");
+const chapterFourRefusals =
+  options.length === 2 &&
+  options[0] === "--definition-amend" &&
+  options[1] === "--chapter-four-refusals";
 const amendments =
+  chapterFourRefusals ||
   amendmentBoundaries ||
   mixed ||
   amendedAudit ||
@@ -462,7 +479,7 @@ const residue = (n: bigint) => bigEndian(n, 512);
 const point = (n: bigint) => residue(pow(G, n));
 const rowType = "mldsa65-p384";
 const recordType = "mldsa65-p384-slh192s";
-const key = (record = false) => ({ ...fixtureKey(record), kind: record ? recordType : rowType });
+const key = (record = false) => ({ ...makeKey(record), kind: record ? recordType : rowType });
 const pair = () => ({ row: key(), record: key(true) });
 const issuer = pair(),
   reviewer = pair(),
@@ -1312,9 +1329,11 @@ const parts =
         : sealParts(
             scale
               ? [
-                  ...(capacity
-                    ? ["--capacity", String(capacity.width), String(capacity.limit)]
-                    : [scalePartFlag()]),
+                  ...(voteForTwo
+                    ? ["--vote-for-two"]
+                    : capacity
+                      ? ["--capacity", String(capacity.width), String(capacity.limit)]
+                      : [scalePartFlag()]),
                   ...scaledCasts.map(({ account, revision }) =>
                     ballotHash(account, account.id, revision),
                   ),
@@ -1576,6 +1595,34 @@ if (wireHistory) {
   const part = item(parts, 0);
   const vote = ballot(oldId, 1n, part, voter);
   const afterVote = [...locked, vote.entry];
+  if (unknownHandle) {
+    // Keep the enrolled key, style, revision and marks. Reseal for the absent
+    // handle so the header and contest proof both cover its actual binding.
+    const outsider = registration(1235n, primary.style, oldId);
+    const outsiderPart = item(sealParts(["--scale", ballotHash(outsider, oldId, 1n)]), 0);
+    const other = ballot(oldId, 1n, outsiderPart, voter, outsider);
+    await emitFields([
+      pin,
+      hk,
+      raw,
+      head,
+      leaf,
+      oldKey,
+      lock.body,
+      ...locked,
+      ...ceremony.map((r) => r.body),
+      note(locked),
+      vote.entry,
+      vote.body,
+      part,
+      note(afterVote),
+      other.entry,
+      other.body,
+      outsiderPart,
+      note([...locked, other.entry]),
+    ]);
+    process.exit(0);
+  }
   const ready = (secret: bigint) => {
     const [entry, body] = readinessRow(hk, 1n, secret, 31n, east.row);
     return { entry, body };
@@ -2966,6 +3013,63 @@ if (amendments) {
   const optionsChanged = amend(2n, sha256(v2), v3, "void", []);
   const state1 = digest("state", hk, title.id);
   const state2 = digest("state", state1, optionsChanged.id);
+  if (chapterFourRefusals) {
+    // Each alternate has a real amendment and its own cosigned log root. Share
+    // the lock, ceremony, successor and ballot bytes between the six replays.
+    const roles = arrayAt(second, 10);
+    const witnessQuorum = arrayAt(roles, 3);
+    const witnessRows = arrayAt(witnessQuorum, 0);
+    const withNewKey = witnessRows.with(0, arrayAt(witnessRows, 0).with(1, named(key())));
+    const swappedWitness = bytes(second.with(10, roles.with(3, witnessQuorum.with(0, withNewKey))));
+    const keyChange = amend(1n, pin, swappedWitness, "count", correction);
+
+    const thirdChoice = ["unsure", "choice", [], [], [["en", "Undecided"]], []];
+    const expanded = arrayAt(definition, 8, 0).with(9, [...optionsBefore, thirdChoice]);
+    const policy = arrayAt(linked, 11);
+    const larger = arrayAt(policy, 11).with(1, 3n).with(2, 3n);
+    const styles = arrayAt(linked, 9).map((style) =>
+      arrayAt(style).with(4, [["city", ["no", "yes", "unsure"]]]),
+    );
+    const added = bytes(
+      linked.with(8, [expanded]).with(9, styles).with(11, policy.with(11, larger)),
+    );
+    const dropEarlier = amend(1n, pin, added, "void", []);
+    const keepEarlier = amend(1n, pin, added, "count", []);
+
+    const part = item(sealParts(["--scale", ballotHash(primary, oldId, 1n)]), 0);
+    const original = ballot(oldId, 1n, part, voter);
+    const opening = [...ceremony, lock].map((r) => r.entry);
+    const heads = [
+      [title.entry],
+      [keyChange.entry],
+      [dropEarlier.entry],
+      [keepEarlier.entry],
+      [original.entry, title.entry],
+      [title.entry, original.entry],
+    ].map((tail) => note([...opening, ...tail]));
+    await emitFields([
+      pin,
+      hk,
+      raw,
+      head,
+      lock.body,
+      ...opening,
+      ...ceremony.map((r) => r.body), // 0–17
+      ...pairBytes(title),
+      v2,
+      ...pairBytes(keyChange),
+      swappedWitness, // 18–23
+      ...pairBytes(dropEarlier),
+      ...pairBytes(keepEarlier),
+      added, // 24–28
+      ...pairBytes(original),
+      part,
+      leaf,
+      oldKey, // 29–33
+      ...heads, // 34–39
+    ]);
+    process.exit(0);
+  }
   if (recordingStages) {
     // Fork one signed test election before any ballot. Each branch changes
     // only the indicated rule or credential. Sign even the refused history
@@ -3493,18 +3597,20 @@ if (scale) {
     };
     if (countyHistory) return vote;
     const first = i % 2 === 0 ? 1n : 0n;
-    const marks = capacity
-      ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? first : 0n))
-      : blankColumn
-        ? item(
-            [
-              [0n, 0n, 1n],
-              [0n, 0n, 0n],
-              [1n, 1n, 0n],
-            ],
-            i,
-          )
-        : [first, twoMarks ? first : 1n - first];
+    const marks = voteForTwo
+      ? [1n, 0n, 1n]
+      : capacity
+        ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? first : 0n))
+        : blankColumn
+          ? item(
+              [
+                [0n, 0n, 1n],
+                [0n, 0n, 0n],
+                [1n, 1n, 0n],
+              ],
+              i,
+            )
+          : [first, twoMarks ? first : 1n - first];
     const coordinates = columns(part, marks).flatMap((c) => [c.alpha, c.beta]);
     if (winners.has(i))
       coordinates.forEach((n, j) => {
@@ -3734,11 +3840,13 @@ if (scale) {
     process.exit(0);
   }
   const yes = [...winners].filter((i) => i % 2 === 0).length;
-  const totals = capacity
-    ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? yes : 0))
-    : blankColumn
-      ? [Number(winners.has(2)), Number(winners.has(2)), Number(winners.has(0))]
-      : [yes, twoMarks ? yes : winners.size - yes];
+  const totals = voteForTwo
+    ? [1, 0, 1]
+    : capacity
+      ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? yes : 0))
+      : blankColumn
+        ? [Number(winners.has(2)), Number(winners.has(2)), Number(winners.has(0))]
+        : [yes, twoMarks ? yes : winners.size - yes];
   const openings = sharesFor(
     aggregate.map((n) => residue(n)),
     root,
@@ -3803,6 +3911,10 @@ if (scale) {
     });
     const fields = [opening, packet, pin, hk];
     if (excludedGroup) fields.push(packetWith(count, true));
+    if (voteForTwo) {
+      const selected = item(votes, 0);
+      fields.push(packetWith(countWith([1, 1, 0])), selected.signed.body, selected.part);
+    }
     if (registered) {
       const counted = item(votes, 1);
       fields.push(packetWith(countWith(totals.toReversed())), counted.signed.body, counted.part);

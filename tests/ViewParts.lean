@@ -72,6 +72,9 @@ def main (args : List String) : IO Unit := do
     let some west := hashes.head? | throw (IO.userError "missing first ballot")
     part (.of "library") west 4 [1]
     return
+  if let ["--vote-for-two", ballot] := args then
+    part (.of "city") ballot 1 [1,0,1] (limit := 2)
+    return
   if let "--capacity" :: columns :: allowed :: hashes := args then
     let some width := columns.toNat? | throw (IO.userError "invalid width")
     let some limit := allowed.toNat? | throw (IO.userError "invalid mark limit")

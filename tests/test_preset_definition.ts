@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { gunzipSync } from "node:zlib";
+import { parseDefinitionLines } from "./definition-fixture.ts";
 import { join } from "node:path";
 import { cbor, sha } from "./results-export-fixture.ts";
 import { baselineRules } from "./definition-rule-answers.ts";
@@ -31,7 +33,7 @@ const note = readNote(rawNote);
 const checkpoint = readCheckpoint(note.text);
 assert.equal(checkpoint.size, 7);
 
-assert.deepEqual(run(good.args, good.packet), {
+const expectedReport = {
   ...plain,
   root: Buffer.from(checkpoint.root).toString("hex"),
   size: 7,
@@ -44,28 +46,66 @@ assert.deepEqual(run(good.args, good.packet), {
     jurisdiction: "Example town",
     openFields: ["retention"],
   },
-});
+};
+assert.deepEqual(run(good.args, good.packet), expectedReport);
+
+// Regenerate via tests/generate-views.ts --fixed-vectors --preset-definition good.
+const retained = gunzipSync(readFileSync("tests/fixtures/chapter-four-preset.txt.gz"));
+assert.equal(
+  sha(retained).toString("hex"),
+  "c9f42bce272fdb32ff77f80546581059ff7a9704e2df788b708c989fd153189c",
+);
+const stored = parseDefinitionLines(retained.toString());
+assert.equal(stored.length, 4);
+const storedPin = item(stored, 0);
+const storedCode = item(stored, 1);
+const storedPreset = item(stored, 2);
+const storedHistory = item(stored, 3);
+assert.deepEqual(storedPreset, good.preset);
+assert.deepEqual(
+  run(
+    [
+      "verify-preset-definition",
+      "test",
+      storedPin.toString("hex"),
+      storedCode.toString("hex"),
+      good.digest,
+    ],
+    Buffer.concat([frame(storedPreset), storedHistory]),
+  ),
+  {
+    ...expectedReport,
+    definition: storedPin.toString("hex"),
+    stateDigest: storedCode.toString("hex"),
+    root: "252478a8851c6572143cded6166de9af4867a17a190feb8c45036b80c433dbd9",
+  },
+);
 const dir = mkdtempSync(join(tmpdir(), "safevote-preset-rule-bytes-"));
 try {
   const input = join(dir, "input");
   const output = join(dir, "rules");
   const digest = Buffer.from(good.digest, "hex");
-  writeFileSync(input, cbor([Buffer.from(good.pin, "hex"), digest, good.preset, good.record]));
-  execFileSync(process.env["LAKE"] ?? "lake", [
-    "env",
-    "lean",
-    "--run",
-    "tests/PresetRuleBytes.lean",
-    input,
-    output,
-  ]);
   const expected = baselineRules.with(16, ["retention", [50n, 60n]]).with(18, ["preset", [digest]]);
-  const observed = readFileSync(output);
-  assert.deepEqual(observed, cbor(expected));
-  assert.equal(
-    sha(observed).toString("hex"),
-    "5c77afd12cc43fd7d6419d776048e2e37fc4a4f924abec76653b09e061698354",
-  );
+  for (const [pin, preset, history] of [
+    [Buffer.from(good.pin, "hex"), good.preset, good.record],
+    [storedPin, storedPreset, storedHistory],
+  ] as const) {
+    writeFileSync(input, cbor([pin, digest, preset, history]));
+    execFileSync(process.env["LAKE"] ?? "lake", [
+      "env",
+      "lean",
+      "--run",
+      "tests/PresetRuleBytes.lean",
+      input,
+      output,
+    ]);
+    const observed = readFileSync(output);
+    assert.deepEqual(observed, cbor(expected));
+    assert.equal(
+      sha(observed).toString("hex"),
+      "5c77afd12cc43fd7d6419d776048e2e37fc4a4f924abec76653b09e061698354",
+    );
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

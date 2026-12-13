@@ -150,9 +150,9 @@ the exact [§4.13 list](04-definition-policy.md#413-the-rules-of-an-election)
 for all three drafts. The test constructs the 20 expected rows independently.
 The first two lists match. The third changes only the retention row.
 
-Run `node tests/test_definition.ts` after `make build`. The [generator](../../tests/generate-views.ts)
-creates new synthetic signing keys on each run, so the test checks the pins
-and root against that run's bytes.
+Run `node tests/test_definition.ts` after `make build` for an election with
+fresh keys. The [fixed-seed run](#regenerate-signed-examples) also checks
+the digests of the three complete signed packets and their rule lists.
 
 ### Replay one verification command
 
@@ -598,6 +598,31 @@ The [component checks](refusal-vectors.md) cover all 90 codes. The [command case
 [ordinary and open records](#ordinary-and-open-counts), [district records](#complete-district-records),
 [held-close pairs](#held-close-evidence), [intake observations](#intake-observations)
 and [witnessed platform ballot](#witnessed-platform-ballot) preserve the evidence collected so far.
+
+## Regenerate signed examples
+
+Run `make seeded-vectors` from the repository root with a C compiler and
+OpenSSL 3.5 headers and library. On macOS the Makefile looks for Homebrew’s
+`openssl@3`. For another installation set `OPENSSL_PREFIX` to its prefix.
+The normal `make test` replays the retained public inputs without building
+this extra signer.
+
+The [regeneration test](../../tests/test_seeded_vectors.ts) compares every
+uncompressed byte of five signed examples with the archived fields. These
+cover three amendment refusals and their controls, a removed option, a
+preset, a missing voter handle and a vote-for-two count. The
+[third lock test](../../tests/test_definition.ts) separately generates
+the election in two directories, compares the results and checks the four
+pinned digests. A container’s compression settings and a directory name
+cannot change the expected election bytes.
+
+The [test generator](../../tests/sig/fixed-vectors.ts) accepts an explicit
+`--fixed-vectors` flag only for those six cases. It separates the public
+seed by case, draw number and length. The [test signer](../../tests/sig/fixture-openssl.c)
+uses OpenSSL’s deterministic signature options for the three components.
+The ballots use the existing Lean test sealer. The signing keys can be
+reconstructed by anyone. Ordinary tests still generate fresh keys unless
+the command explicitly requests a fixed case.
 
 ## Chapter results
 
