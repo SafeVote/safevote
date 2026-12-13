@@ -591,6 +591,29 @@ The [component checks](refusal-vectors.md) cover all 90 codes. The [command case
 [held-close pairs](#held-close-evidence), [intake observations](#intake-observations)
 and [witnessed platform ballot](#witnessed-platform-ballot) preserve the evidence collected so far.
 
+## Chapter results
+
+The table links the [frozen cases](#conformance-plan) to inputs, expected
+answers and replay commands. An accepted contest part establishes the result
+for that part. Only a complete signed election can establish the result for
+the whole record. Replaying retained signed bytes is reproducible. Generators
+that still choose fresh keys need fixed seeds to meet the regeneration rule.
+
+| Chapter | What the tests check |
+| --- | --- |
+| [1. Suites](wire-cases/01.md) | Both groups, scalar and point encodings, and the pending curve domain tag |
+| [2. Encoding](wire-cases/02.md) | Canonical bytes, optional fields, row identities and exact refusals |
+| [3. Identifiers](wire-cases/03.md) | The bytes and digests of 24 statements and 24 single-field changes |
+| [4. Definitions](wire-cases/04.md) · [Refusals](wire-cases/04-refusals.md) | Exact rule bytes, a removed option, and the blocked case requiring two registered shuffles |
+| [5. Credentials](wire-cases/05.md) | Key derivation, signatures over the same amendment and credential succession |
+| [6. Ballots](wire-cases/06.md) | Which choices have signed election evidence and which have contest-part checks |
+| [7. Log](wire-cases/07.md) | Tiles, checkpoint signatures, inclusion, consistency and receipt retries |
+| [8. Lifecycle](wire-cases/08.md) | Voting and canvass closes, decisions, fallback and replacement |
+| [9. Guardians](wire-cases/09.md) | Three-of-five ceremony, share transport, readiness and zero reports |
+| [10. Tally](wire-cases/10.md) | Sum and open counts, whole-contest exchange, export quorum and file bytes |
+| [11. Voter checks](wire-cases/11.md) | Draft comparison, inclusion, signed reports and timed refusals |
+| [12. Verification](wire-cases/12.md) | County election, complete refusal inputs and the outstanding nonempty count comparison |
+
 ## Conformance plan
 
 The [WIRE-04 baseline](https://github.com/SafeVote/safevote/tree/83b482e3) fixes
