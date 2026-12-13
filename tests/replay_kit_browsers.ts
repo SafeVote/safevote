@@ -61,7 +61,8 @@ async function replay(engine: BrowserType, name: string): Promise<void> {
     await page.fill("#code", code);
     await page.setInputFiles("#record", join(fixture, "record.svt"));
     await page.setInputFiles("#receipt", join(fixture, "receipt-2.json"));
-    await page.click("#check");
+    // A headless host can suspend animation frames used for pointer hit testing.
+    await page.locator("#check").press("Enter");
     await page.locator('[data-status="counted"]').waitFor({ timeout: 60_000 });
     assert.equal(await page.locator(".receipt-result code").first().innerText(), tracker);
 
@@ -73,7 +74,7 @@ async function replay(engine: BrowserType, name: string): Promise<void> {
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ ...receipt, pin: wrongPin })),
     });
-    await page.click("#check");
+    await page.locator("#check").press("Enter");
     await page.locator('[data-status="invalidRecord"]').waitFor({ timeout: 60_000 });
     assert.deepEqual(await page.locator(".receipt-result code").allTextContents(), [
       "row.body-digest",
