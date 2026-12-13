@@ -305,7 +305,9 @@ inductive TallyPath where
 
 private def tallyPath (caps : Caps) : String → Value → Value → Check TallyPath
   | "sum", .array [], .array [] => pure .sum
-  | "open", .array [group], .array [.text "tw-rows"] => do
+  | "open", .array [group], .array [.text algorithm] => do
+    -- A reserved or unknown algorithm is invalid even on a sum-only reader.
+    require (algorithm == "tw-rows") "definition.registry"
     require caps.openBinary "class.unsupported"
     return .openRows (← token group)
   | _, _, _ => throw "class.unsupported"
@@ -427,10 +429,12 @@ private theorem tallyPath_open {caps : Caps} {declared : String} {mix shuffle : 
   unfold tallyPath at ok
   split at ok
   · cases ok
-  · obtain ⟨_,enabled,ok⟩ := Profile.Checked.bind_ok.mp ok
+  · obtain ⟨_,registered,ok⟩ := Profile.Checked.bind_ok.mp ok
+    obtain ⟨_,enabled,ok⟩ := Profile.Checked.bind_ok.mp ok
     obtain ⟨value,read,ok⟩ := Profile.Checked.bind_ok.mp ok
     cases Profile.Checked.pure_ok.mp ok
-    exact ⟨Profile.Checked.require_ok.mp enabled,rfl,by rw [token_value read],rfl⟩
+    exact ⟨Profile.Checked.require_ok.mp enabled,rfl,by rw [token_value read],
+      by rw [eq_of_beq (Profile.Checked.require_ok.mp registered)]⟩
   · cases ok
 
 /-- The route a consumer obtains with mixGroup? identifies the exact three

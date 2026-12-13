@@ -110,9 +110,14 @@ private def openBinaryTests : IO Unit := do
   unless Definition.sumOnly plain.election.contests do throw (IO.userError "lost sum routing")
   failWith (Definition.read preview .test pin sum) "row.body-digest"
   for bad in [definition "sum" group shuffle, definition "open" (.array []) shuffle,
-      definition "open" group (.array []), definition "open" group (.array [.text "hash-only"]),
+      definition "open" group (.array []),
       definition "open" (.text "city-mix") shuffle, definition "other" group shuffle] do
     failWith (Definition.read preview .test (ContestProof.digest bad) bad) "class.unsupported"
+  -- The shuffle registry applies even when this profile cannot count open contests.
+  for algorithm in ["hash-only", "unknown-shuffle"] do
+    let bad := definition "open" group (.array [.text algorithm])
+    for caps in [Definition.profileCaps, preview] do
+      failWith (Definition.read caps .test (ContestProof.digest bad) bad) "definition.registry"
   let invalid := definition "open" (.array [.text ""]) shuffle
   if (Definition.read preview .test (ContestProof.digest invalid) invalid).isOk then
     throw (IO.userError "accepted an empty group token")
