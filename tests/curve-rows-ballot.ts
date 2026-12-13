@@ -19,7 +19,7 @@ export function voterEvidence(): { handle: Buffer; credential: Buffer } {
   return { handle, credential };
 }
 
-export function ballot(c: Context): void {
+export function ballot(c: Context): Buffer {
   const { handle, credential } = voterEvidence();
   const style = "west";
   const voterTag = ["public", handle];
@@ -57,4 +57,5 @@ export function ballot(c: Context): void {
     Buffer.from("sv2/mldsa65-p384/affidavit-commit"),
   ).sig;
   c.row("affidavit-commit", false, oath, [handle, tracker], [...oath, proof]);
+  return part;
 }

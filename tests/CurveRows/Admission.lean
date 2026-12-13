@@ -1,11 +1,12 @@
+import CurveRows.FinalCount
 import CurveRows.Witness
 import CurveRows.Ballot
 import CurveRows.Lock
 import SafeVote.Format2.CurveCeremony
 
 /-! The same two guardians, authorities and voter take part in two signed
-    histories. Only the suite changes in the definition. Each history ends
-    after the first ballot and its linked affidavit. -/
+    histories. Only the suite changes in the definition. Both counts extend
+    the history witnessed after the first ballot and its linked affidavit. -/
 namespace CurveRows
 open SafeVote SafeVote.Format2 SafeVote.Profile
 
@@ -46,10 +47,11 @@ private def connected (c other : Context) : IO Unit := do
   lock c
   ballot c
   witness c rows
+  finalCount c other r rows
 
 def admission : IO Unit := do
   let [a,b] ← contexts "tests/fixtures/curve-admission.txt"
-    "cf63ed9ab15be01256de3dd00369c549d89eabd25c8b9cace342ce997ddd02ad"
+    "00ffe8d9a65a6172c471176a75359a03416c55e9e0d86e5a1126efe4d93e0080"
     | throw (IO.userError "expected both suites")
   let raw :: _ ← a.get "context" | throw (IO.userError "missing integer definition")
   let curve :: _ ← b.get "context" | throw (IO.userError "missing curve definition")
@@ -59,6 +61,6 @@ def admission : IO Unit := do
     throw (IO.userError "definitions differ outside their suite field")
   connected a b
   connected b a
-  IO.println "Replayed both signed ceremonies, election locks and first ballots and refused cross-suite evidence."
+  IO.println "Both witnessed elections counted one ballot as [1,0]. Rejected wrong counts, proofs, quorums and suite substitutions."
 
 end CurveRows

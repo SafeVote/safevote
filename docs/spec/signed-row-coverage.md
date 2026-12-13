@@ -120,12 +120,19 @@ replay both histories against the pinned bytes.
    seven. Changing the roll leaf, moving the ballot, cutting off the
    affidavit or substituting the witness key fails verification.
 
+4. The [two closes](../../tests/CurveRows/Closes.lean) fix the voting and
+   canvass prefixes. Under automatic acceptance, the registered voter's
+   single ballot counts. Lean reconstructs the two ciphertext columns from
+   the verified part, checks both guardians’ proofs and checks each total
+   against the combined factors. The [final checkpoint](../../tests/CurveRows/FinalCount.lean)
+   covers all twelve entries and extends the admission checkpoint.
+
 The [generator](../../tests/generate-curve-rows.ts) takes `--admission` to
 emit fresh examples. Signature randomness changes the bytes. The share
 deliveries commit to synthetic packets. This test covers the public
 transcript. Private delivery needs its own evidence. The
-[RULE-02 checklist](draft-choice-evidence.md#rule-02-finish-checklist)
-requires a final tally under the agreed suite. The ordinary election reader
+[paired counts](draft-choice-evidence.md#paired-sum-counts) include the
+expected refusals for each independently signed control. The ordinary election reader
 still refuses P-384 with `class.unsupported`.
 
 ### Definition and version boundaries

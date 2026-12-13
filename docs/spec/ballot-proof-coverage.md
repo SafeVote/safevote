@@ -28,6 +28,6 @@ The same equations apply to unranked marks on the sum and open paths. Candidate 
 
 ## What remains
 
-The ordinary [signed definition reader](../../tests/test_rule_registry.ts) still returns `class.unsupported` for P-384. [RULE-02](../open-work.md#rule-02) covers signed admission and a complete count. The [paired recount](../measurements/curve-recount.md) starts with admitted ciphertexts.
+The ordinary [signed definition reader](../../tests/test_rule_registry.ts) still returns `class.unsupported` for P-384. The [P-384 test profile](draft-choice-evidence.md#paired-sum-counts) now verifies signed admission and a complete binary sum count. The [paired recount](../measurements/curve-recount.md) starts with admitted ciphertexts.
 
 The separate [WIRE-02](../open-work.md#wire-02) layout test uses the integer suite. Its [signed election](../../tests/test_open_tally.ts) verifies the name from a counted ballot and refuses an omitted text column, displaced text and a different signed name.

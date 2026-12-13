@@ -9,7 +9,7 @@ The [scope at ced441bc](https://github.com/SafeVote/safevote/blob/ced441bc43757d
 | Case | Evidence that closes it |
 | --- | --- |
 | Independent draft challenge · Done | The [separate checker](../../tests/test_challenge_checker.ts) reports `matched` for the archived example. Changing the committed tracker or signing statement yields `draft-mismatch` internally and no selection on stdout. The [two-process test](../../tests/test_draft_challenge.ts) checks Yes, No and blank, observes zero signing calls for a challenged draft and signs a freshly sealed ballot. |
-| P-384 | Verify signed admission and the final tally under the agreed suite. Reject a substituted suite. |
+| P-384 · Done | The [paired counts](#paired-sum-counts) verify admission, selection and a signed final tally under both suites. Exchanging their counts gives `row.id`. Rebinding the ID gives `row.signature`. |
 | Standalone WebAuthn ballot signature · Done | The [fresh Chromium run](../../tests/test_witnessed_platform.ts) enrolls a replacement key, admits its ballot and refuses a genuine assertion for a different tracker with `credential.webauthn`. The [final tally check](../../tests/platform-tally.ts) matches the admission checkpoint and finds the same tracker counted once. |
 | Three write-in modes | The [open election](../../tests/test_open_tally.ts) checks the published shuffle, guardian openings, signed reports and count. It refuses a signed change of name. The [registered election](../../tests/test_registered_tally.ts) counts a filed candidate with no text and refuses a signed column swap. Only the [counter case](#counter-write-ins) remains. |
 | Eight voting variations | For each of `rcv`, `borda`, `range`, `cumulative`, `majority`, `super-majority`, `proportional` and `other`, pin a counting rule and demonstrate an accepted result and a refused alteration. Where a rule is unspecified, record the missing decision under [RULE-01](../open-work.md#rule-01) and pause that case. |
@@ -18,6 +18,34 @@ The [scope at ced441bc](https://github.com/SafeVote/safevote/blob/ced441bc43757d
 | Preset · Done | The [signed definition](../../tests/test_preset_definition.ts) and [final count](../../tests/test_preset_tally.ts) accept changed retention dates and refuse a fixed replacement change with `definition.preset`. A missing or misplaced preset in the signed stream gives `log.fingerprint`. [RULE-08](../open-work.md#rule-08) covers jurisdictional endorsements. |
 
 A pending decision leaves its case open. Move to a different case until the decision is recorded. The reserved identifiers below remain outside this checklist. New registry choices get a separate work ID.
+
+## Paired sum counts
+
+Run `make curve-rows-test` to replay the [signed counts](../../tests/CurveRows/FinalCount.lean).
+The [fixture](../../tests/fixtures/curve-admission.txt) extends the test
+at `a09a0592` through the count. The voter, officials and all definition
+fields except the suite are identical across the two elections. The
+[registered P-384 parameters](01-notation-suites.md#sv2-p384-sha512)
+determine the binary sum path. This election uses no shuffle, readiness
+proof or voter-entered text. The separate [curve decisions](../open-work.md#curve-05)
+concern those features.
+
+Both suites counted one ballot in the `ward` unit and `voter`
+category. The canonical column totals were `[1, 0]`. Lean checked the [voting
+and canvass closes](../../tests/CurveRows/Closes.lean) at positions 9 and
+10 respectively, then the signed count at position 11. Both guardians
+supplied a factor proof for each column against the root in the canvass
+close. The final checkpoint extends the nine-entry checkpoint witnessed at
+admission. Every case below returned the expected refusal.
+
+| Change | Expected result |
+| --- | --- |
+| Exchange the signed counts between suites | `row.id` |
+| Recompute that ID under the receiving election code | `row.signature` |
+| Re-sign the totals as `[0, 1]` | `tally.combine` |
+| Re-sign a count with an altered share proof | `proof.share` |
+| Re-sign a count with one of the two required guardians missing | `tally.quorum` |
+| Use the admission checkpoint for the final log | `log.root` |
 
 ## Counter write-ins
 
@@ -51,7 +79,7 @@ The [isolated inclusion service](device-inclusion.md) accepts all three method l
 
 | Choice | What a voter would see and who or what it depends on | Available evidence and remaining check |
 | --- | --- | --- |
-| P-384 election suite | The ballot uses elliptic-curve encryption. Guardians keep their key shares apart. Secrecy also depends on the difficulty of discrete logarithms on the curve. | The [draft replay](signed-row-coverage.md#two-witnessed-histories) verifies a witnessed first ballot and rejects a substituted suite. The ordinary reader gives `class.unsupported`. The [ballot tests](ballot-proof-coverage.md) check six shapes and the [recount measurements](../measurements/curve-recount.md) exercise public openings. The agreed parameters and final tally for the same election remain open. [Curve decisions](../open-work.md#curve-05) |
+| P-384 election suite | The ballot uses elliptic-curve encryption. Guardians keep their key shares apart. Secrecy also depends on the difficulty of discrete logarithms on the curve. | The [draft replay](signed-row-coverage.md#two-witnessed-histories) verifies a witnessed first ballot and rejects a substituted suite. The ordinary reader gives `class.unsupported`. The [ballot tests](ballot-proof-coverage.md) check six shapes and the [recount measurements](../measurements/curve-recount.md) exercise public openings. The [paired counts](#paired-sum-counts) include the final tally for the same ballot. [Curve decisions](../open-work.md#curve-05) |
 | Standalone WebAuthn voter credential | An authenticator signs the ballot. The signature depends on its P-256 key, its approved election origin and the signed challenge. | The [signed election](webauthn-ballot-preview.md#witnessed-admission) begins with a hybrid key on the roll. After an approved replacement the platform key signs the ballot on its own. A [platform-only credential list](../../tests/test_rule_registry.ts) still yields `definition.registry`. |
 | Filed write-in, write-in counter, opened write-in | A filed name appears as an option. With a counter, the public sees how many write-ins were cast and the guardians open the shuffled text if those votes could affect the outcome. Under open tally the text appears with the ballot and can identify it. | The [pinned declarations](../../tests/test_rule_registry.ts) distinguish the supported registered policy from the two text modes in the ordinary sum reader. The [threshold opening test](../../tests/WriteInOpening.lean) recovers a supplied slot and checks `tally.opened`. The separate [open tally command](10-tally.md#combined-integer-preview) accepts an encrypted write-in and checks its count. The [registered count](../../tests/test_registered_tally.ts) binds a filed name to its column. The counter still needs a signed example. [Write-in contract](06-ballot.md#67-write-ins-three-modes) |
 | Rankings, scores and counting rules | A ranked ballot records an order. A scored ballot may give an option several marks. The election must state how those marks determine the result. | The [definition examples](../../tests/test_rule_registry.ts) refuse all eight schema variations beyond the running three with `class.unsupported`. These are `rcv`, `borda`, `range`, `cumulative`, `majority`, `super-majority`, `proportional` and `other`. The [running selection-limit tests](../../tests/test_rule_mark_limit.ts) cover binary marks. A new variation needs its own counting rule and signed positive and refusal records. Values listed in the schema alone do not supply a counting algorithm. |

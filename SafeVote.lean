@@ -244,3 +244,5 @@ import SafeVote.Format2.CurveCommit
 import SafeVote.Format2.CurveFinal
 import SafeVote.Format2.CurveKeys
 import SafeVote.Format2.CurveCeremony
+import SafeVote.Format2.CurveShares
+import SafeVote.Format2.CurveSum

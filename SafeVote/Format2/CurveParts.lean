@@ -14,7 +14,7 @@ private def pointOf (raw : Bytes) : Check Point :=
   | some a => .ok a
   | none => .error "suite.element"
 
-private def readColumn : Value → Check (Cipher Point)
+def readColumn : Value → Check (Cipher Point)
   | .array [.bytes a, .bytes b] => do
     let alpha ← pointOf a
     let beta ← pointOf b

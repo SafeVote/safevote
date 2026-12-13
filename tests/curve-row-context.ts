@@ -23,6 +23,7 @@ export interface Context {
   issuerRecord: Key;
   reviewerRecord: Key;
   canvassRecord: Key;
+  witnessRecord: Key;
   add(name: string, ...fields: Buffer[]): void;
   row(
     name: string,

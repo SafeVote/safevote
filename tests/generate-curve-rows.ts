@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import type { Context } from "./curve-row-context.ts";
 import { guardianCommit } from "./curve-rows-commit.ts";
 import { guardianFinal } from "./curve-rows-final.ts";
+import { closes } from "./curve-rows-closes.ts";
+import { addSumRows } from "./curve-rows-sum.ts";
 import { count } from "./curve-rows-count.ts";
 import { makeCeremony } from "./curve-rows-ceremony.ts";
 import { oneVoter, checkpoint } from "./curve-rows-witness.ts";
@@ -123,7 +125,7 @@ for (const curve of [false, true]) {
   const joint = element(1),
     shares = [element(2), element(3)];
   const code = hashFields("keys", [hashFields("roll", [hd, rollHead]), ceremony, joint, shares]);
-  const entries: Buffer[] = [];
+  const entries = transcript ? [...transcript.entries] : [];
   const labels = new Set<string>();
   const add = (name: string, ...fields: Buffer[]) => {
     assert(!labels.has(name));
@@ -151,7 +153,8 @@ for (const curve of [false, true]) {
       ]);
       const bytes = cbor(body);
       const entry = cbor([name, 1n, critical ? 1n : 0n, digest, sha(bytes), publicFields]);
-      entries.push(entry);
+      // Keep the three re-signed count controls outside the witnessed history.
+      if (name !== "count-row" || label === "sum-count") entries.push(entry);
       add(label ?? name, entry, bytes);
     },
   };
@@ -161,8 +164,12 @@ for (const curve of [false, true]) {
     add("ceremony-entries", ...transcript.entries);
     add("ceremony-bodies", ...transcript.bodies);
     lock(c);
-    ballot(c);
-    add("checkpoint", checkpoint([...transcript.entries, ...entries], keys.intake, keys.witness));
+    const part = ballot(c);
+    add("checkpoint", checkpoint(entries, keys.intake, keys.witness));
+    const root = closes(c, entries);
+    addSumRows(c, part, root, credential);
+    assert.equal(entries.length, 12);
+    add("final-checkpoint", checkpoint(entries, keys.intake, keys.witness));
     continue;
   }
   guardianCommit(c);

@@ -582,7 +582,23 @@ show that the decoded coefficients re-encode to the signed bytes and that
 share slot `j` uses guardian index `j + 1`. These statements concern the
 implemented point operations. The [group proof](open-work.md#curve-04)
 remains open. The [two signed histories](spec/signed-row-coverage.md#two-witnessed-histories)
-exercise the resulting keys through a witnessed ballot.
+exercise the resulting keys through the final sum.
+
+### P-384 sum checks
+
+For one unamended contest and one reporting group, [CurveSum.Checked.ballots](../SafeVote/Format2/CurveSum.lean)
+proves the signed turnout equals the number of selected ballots supplied.
+The verifier checks each part against its header and aggregates the
+columns in definition order. [CurveShares.Checked.column](../SafeVote/Format2/CurveShares.lean)
+binds each total to its aggregate ciphertext and the factors in that
+column of the signed guardian rows. `CurveShares.input_int` shows that
+the generic share transcript specializes to the integer verifier's bytes.
+
+The [connected test](spec/draft-choice-evidence.md#paired-sum-counts)
+supplies the selection from the authenticated voter roll and signed
+closes. It checks the witnessed log, roster and quorum, then runs the
+threshold equations on both suites. The theorems above assume those
+caller inputs. They do not establish the full election protocol.
 
 ### P-384 contest proofs
 
