@@ -1,0 +1,13 @@
+c3eb6af1970e6b0a8bf0b5baed2b2d2eebc29c99853ef1bf252726a9b71b30c2  ../election/code.hex
+7ee6a9d4c0ddf64694974a6fd154c0ee0c663a889ad386f29aa0652959606177  ../election/events.json
+8c64dbd5bb9c66b9ddc3490ffed78e76efae0100edfe17c0e65dff70cda44fc5  ../election/export.bin
+00d6f840ff9165812e36c87ec37b1cfe1924c4cb600a4059c2d17026d828c875  ../election/guardian-0.factors
+b9e2e51a6231e1030d659a0f5a63ba4c3f6a0de51336c24485657baedef269c7  ../election/guardian-1.factors
+be496d8d8763653225c8779fb27b2cba16c6d3ab2d1413805487de9e14230e06  ../election/history.svt
+df474654d9ab3c1cb38bf01b1c4a308abccc6ae66161c25aa798ceeff6be43d6  ../election/pin.hex
+bdfa62ed327324419aee250effb91e72233ae5d0bb09003ecb7ee50c548b57c1  ../election/rows.bin
+99559e3ae17546ea78174801e6a27caaad9f8bf72855c1a3ea425be08f9f17f5  ../election/stage-0.outputs
+577c7b92e33a7a07e796dbb3dd011ec4be95ee2a6b06fd7e56625392e1607495  ../election/stage-0.proof
+56a11516936042197fc574318a8c7210c1f39bb06a416bfc8e4fda2452b476c4  ../election/stage-1.outputs
+d780b71d8a3a54f6ef22bfbbe4e318cffdcf936991ce3c4ce89a257cb206b64e  ../election/stage-1.proof
+671f3765e46fab8caf2921b1fc4171276cab7f9e34c512d0c865b82ac87384c3  ../election/trackers.bin

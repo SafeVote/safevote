@@ -26,7 +26,14 @@ d6cdfa63174741340f9d3d3f5b8616b2e7bf7358909e6d637dd46a42eaaa5ff3  build/county/t
 
 ## Results
 
-No completed phase has been recorded yet. This revision emits a one-line
+[Generation](generate.txt) finished in 17,123.526 seconds with exit code 0.
+The process peaked at 5,221,253,120 bytes and the sampled process group
+at 5,216,731,136 bytes. Both shuffle stages completed within the phase
+limits. The [input digests](inputs.sha256) identify all 13 election files
+for the remaining checks.
+
+History replay, the independent comparison and verification through
+export still need results. This revision emits a one-line
 count summary. A subsequent [reporting run](../../spec/mix-files.md#reading-the-county-report)
 on the same signed bytes can check the detailed report and the stricter
 export conditions separately.

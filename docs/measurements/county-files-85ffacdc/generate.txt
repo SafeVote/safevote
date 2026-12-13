@@ -1,0 +1,17 @@
+{"cmd": ["node", "--max-old-space-size=8192", "tests/generate-views.ts", "--county-files", "48898", "../election"], "limit": 28800, "rss": 17179869184}
+county suffix sum elapsed=8s peakRSS=3118192KiB
+county mix stage 0: starting 48898 rows
+county mix stage 0: generators (658704 ms)
+county mix stage 0: mix (123315 ms)
+county mix stage 0: prove (3334144 ms)
+county mix stage 0: oracle-check (540560 ms)
+county mix stage 0: signed files (12256 ms)
+county mix stage 1: starting 48898 rows
+county mix stage 1: generators (673230 ms)
+county mix stage 1: mix (132310 ms)
+county mix stage 1: prove (3623864 ms)
+county mix stage 1: oracle-check (660714 ms)
+county mix stage 1: signed files (15184 ms)
+county suffix stages elapsed=16473s peakRSS=5086400KiB
+county suffix export elapsed=16477s peakRSS=5098880KiB
+{"name": "generate", "code": 0, "wallSeconds": 17123.526, "peakBytes": 5221253120, "sampledGroupPeak": 5216731136, "hit": null}
