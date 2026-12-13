@@ -46,14 +46,17 @@ const reference = hash("sha256", "Brookside election reference");
 const revision = 37;
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 
-function startReview(supplied: boolean, mixed: boolean) {
+type Profile = "ordinary" | "mixed" | "open";
+
+function startReview(supplied: boolean, profile: Profile) {
   const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
   const args = [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"];
-  if (mixed) args.push("--allow-mixed-test");
+  if (profile === "mixed") args.push("--allow-mixed-test");
+  if (profile === "open") args.push("--allow-open-tally");
   if (supplied) args.push("--signed-roster");
   const child = spawn(process.execPath, args, {
     cwd,
-    timeout: 90000,
+    timeout: 180000,
   });
   const exit = once(child, "close");
   const terminal: Buffer[] = [];
@@ -70,10 +73,12 @@ function startReview(supplied: boolean, mixed: boolean) {
       if (pattern.test(line.value)) return line.value;
     }
   }
-  return { supplied, mixed, cwd, child, exit, terminal, lines, expectLine };
+  return { supplied, profile, cwd, child, exit, terminal, lines, expectLine };
 }
 async function review(run: ReturnType<typeof startReview>) {
-  const { supplied, mixed, cwd, child, exit, terminal, lines, expectLine } = run;
+  const { supplied, cwd, child, exit, terminal, lines, expectLine } = run;
+  const mixed = run.profile === "mixed";
+  const open = run.profile === "open";
   if (supplied) {
     writeFileSync(join(cwd, file), roster, { flag: "wx", mode: 0o600 });
     await expectLine(/^Approved roster file$/);
@@ -92,7 +97,11 @@ async function review(run: ReturnType<typeof startReview>) {
   assert(origin);
   const locale = supplied ? "es-ES" : "en-GB";
   const words = supplied ? es : en;
-  const page = await browser.newPage({ locale, timezoneId: "America/Los_Angeles" });
+  const page = await browser.newPage({
+    locale,
+    timezoneId: "America/Los_Angeles",
+    ...(open && { viewport: { width: 375, height: 812 } }),
+  });
   // Chromium exercises its native WebAuthn implementation through CDP.
   // WebKit uses Playwright's virtual authenticator for this browser context.
   if (chosenEngine() === "webkit") await page.context().credentials.install();
@@ -162,6 +171,9 @@ async function review(run: ReturnType<typeof startReview>) {
     assert.equal(await profile.isChecked(), false);
     await profile.check();
   } else assert.equal(await profile.count(), 0);
+  const openOption = page.getByTestId("field.proposal.openTally");
+  if (open) assert.equal(await openOption.isChecked(), false);
+  else assert.equal(await openOption.count(), 0);
   await titleField.fill("   ");
   await questionField.fill("é".repeat(129));
   await propose.press("Enter");
@@ -185,7 +197,7 @@ async function review(run: ReturnType<typeof startReview>) {
       await page.getByTestId("field.proposal.style/" + i).selectOption(voter.style);
     }
   }
-  const screenshots = !supplied && process.env["SV_SCREENSHOTS"];
+  const screenshots = !supplied && !open && process.env["SV_SCREENSHOTS"];
   async function capture(name: string) {
     if (!screenshots) return;
     assert(!(await page.locator("body").innerText()).includes(account));
@@ -226,16 +238,32 @@ async function review(run: ReturnType<typeof startReview>) {
   assert.equal(await opens.getAttribute("aria-invalid"), "true");
   assert(!requests.includes("/manage/propose"));
   await opens.fill(times.opens);
-  await checkPage(page, "scheduled election form");
+  if (open) {
+    assert(await openOption.isDisabled());
+    await timing.uncheck();
+    await openOption.check();
+    assert(await timing.isDisabled());
+    assert(
+      await page.evaluate(
+        () => innerWidth === 375 && document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  }
+  await checkPage(page, open ? "open count election form" : "scheduled election form");
   await capture("organizer");
   await propose.press("Enter");
   await page.getByTestId("review.approve").waitFor();
   async function compareTerminal() {
     if (mixed) await expectLine(/^Ballot credentials .*vote\.example\.test$/);
-    await expectLine(/^Voting and retention times \(UTC\)$/);
-    for (const key of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
-      const line = await lines.next();
-      assert.equal(line.value, en[`review.${key}`] + "  " + times[key]);
+    if (open) {
+      await expectLine(/^Counting method  Shuffle and open ballots for counting$/);
+      await expectLine(/^Manual timing$/);
+    } else {
+      await expectLine(/^Voting and retention times \(UTC\)$/);
+      for (const key of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
+        const line = await lines.next();
+        assert.equal(line.value, en[`review.${key}`] + "  " + times[key]);
+      }
     }
     if (supplied) {
       assert.equal(await expectLine(/^Roster SHA-256 /), "Roster SHA-256 " + rosterDigest);
@@ -254,16 +282,18 @@ async function review(run: ReturnType<typeof startReview>) {
   await expectLine(/Still waiting for dashboard approval/);
   const panel = page.getByTestId("review.panel");
   await compareTerminal();
-  await panel.getByRole("heading", { name: words["review.schedule"], exact: true }).waitFor();
-  assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
+  await panel
+    .getByRole("heading", { name: words[open ? "review.manual" : "review.schedule"], exact: true })
+    .waitFor();
+  const expectedTimes = open ? [] : Object.values(times);
+  assert.deepEqual(await panel.locator("time").allTextContents(), expectedTimes);
   assert.equal(await panel.locator("#review-title").innerText(), title);
   assert.equal(await panel.locator(".review-question").innerText(), question);
-  assert(
-    (await panel.getByTestId("review.schedule").innerText()).includes(
-      supplied ? "enero" : "January",
-    ),
-  );
-  assert((await panel.getByTestId("review.schedule").innerText()).includes("00:00:01"));
+  if (!open) {
+    const schedule = await panel.getByTestId("review.schedule").innerText();
+    assert(schedule.includes(supplied ? "enero" : "January"));
+    assert(schedule.includes("00:00:01"));
+  }
   async function compareVoters() {
     const rows = panel.locator("ol li");
     assert.deepEqual(
@@ -279,6 +309,11 @@ async function review(run: ReturnType<typeof startReview>) {
     const summary = panel.getByTestId("review.ballotProfile");
     if (mixed) assert((await summary.innerText()).includes("vote.example.test"));
     else assert.equal(await summary.count(), 0);
+    const method = panel.getByTestId("review.openTally");
+    if (open) {
+      assert(await method.isVisible());
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } else assert.equal(await method.count(), 0);
   }
   await checkProfile();
   const reviewed = await panel.locator("dl code").allTextContents();
@@ -291,9 +326,10 @@ async function review(run: ReturnType<typeof startReview>) {
     async (route) => {
       const submitted = fieldsOf(parse(route.request().postData() ?? ""));
       assert.equal(submitted["ballotProfile"], mixed ? "mixed-test" : undefined);
-      if (mixed) {
-        // Consent to a hybrid-only election must leave the mixed proposal pending.
-        delete submitted["ballotProfile"];
+      assert.equal(submitted["tally"], open ? "open" : undefined);
+      if (mixed || open) {
+        // Leaving out an approved choice must leave the real proposal pending.
+        delete submitted[mixed ? "ballotProfile" : "tally"];
         assert.equal((await route.fetch({ postData: submitted })).status(), 409);
       }
       approvalStatus = (await route.fetch()).status();
@@ -301,7 +337,9 @@ async function review(run: ReturnType<typeof startReview>) {
     },
     { times: 1 },
   );
-  const approve = page.getByRole("button", { name: words["review.approveSchedule"] });
+  const approve = page.getByRole("button", {
+    name: words[open ? "review.approveOpen" : "review.approveSchedule"],
+  });
   await approve.press("Enter");
   await page.getByRole("heading", { name: words["review.unconfirmed"], exact: true }).waitFor();
   assert.equal(approvalStatus, 200);
@@ -320,7 +358,7 @@ async function review(run: ReturnType<typeof startReview>) {
   assert(read > 0 && reload.slice(0, read).includes("/manage/reference"));
   assert(reload.slice(read + 1).includes("/manage/reference"));
   assert.deepEqual(await panel.locator("dl code").allTextContents(), reviewed);
-  assert.deepEqual(await panel.locator("time").allTextContents(), Object.values(times));
+  assert.deepEqual(await panel.locator("time").allTextContents(), expectedTimes);
   assert.deepEqual(
     requests.filter((path) => path === "/manage/propose" || path === "/manage/approve"),
     ["/manage/propose", "/manage/approve"],
@@ -396,7 +434,7 @@ async function review(run: ReturnType<typeof startReview>) {
   const earliest = Math.floor(Date.now() / 1000);
   child.stdin.write("\n");
   const signed = supplied ? await approveRoster(earliest) : undefined;
-  await expectLine(/verify-admissions test/);
+  const printed = await expectLine(/' verify-(?:open-)?admissions test /);
   assert.equal((await exit)[0], 0);
   const emitted = Buffer.concat(terminal);
   if (supplied) assert(!emitted.includes(file));
@@ -460,12 +498,26 @@ async function review(run: ReturnType<typeof startReview>) {
         assert(!output.includes(bytes.toString(encoding)));
     }
   }
-  const output = execFileSync(
-    ".lake/build/bin/safevote",
-    ["verify-admissions", "test", scope.definition, scope.code],
-    { input: history, encoding: "utf8" },
+  const executable = resolve(".lake/build/bin/safevote");
+  const command = [
+    open ? "verify-open-admissions" : "verify-admissions",
+    "test",
+    scope.definition,
+    scope.code,
+  ];
+  const packet = join("build", "reviews", id, "admissions.sva");
+  assert.equal(
+    printed,
+    "'" + executable.replaceAll("'", "'\\''") + "' " + command.join(" ") + " < " + packet,
   );
+  const output = execFileSync(executable, command, { input: history, encoding: "utf8" });
   const report = fieldsOf(parse(output));
+  if (open) {
+    assert.equal(report["size"], 7);
+    assert(typeof report["root"] === "string" && /^[0-9a-f]{64}$/.test(report["root"]));
+    await page.close();
+    return;
+  }
   assert.equal(report["registrations"], 3);
   assert.deepEqual(report["ballots"], []);
   // Compare the signed definition with the reviewed choice independently of the UI.
@@ -499,12 +551,13 @@ async function review(run: ReturnType<typeof startReview>) {
 }
 
 try {
-  for (const [supplied, mixed] of [
-    [false, false],
-    [true, false],
-    [true, true],
+  for (const [supplied, profile] of [
+    [false, "ordinary"],
+    [true, "ordinary"],
+    [true, "mixed"],
+    [false, "open"],
   ] as const) {
-    const run = startReview(supplied, mixed);
+    const run = startReview(supplied, profile);
     try {
       await review(run);
     } finally {
@@ -514,7 +567,7 @@ try {
     }
   }
   console.log(
-    "Organizer CLI: generated and registrar-signed rosters approved separately, enrollment claims persisted and hybrid and mixed signing policies verified.",
+    "Organizer CLI verified the saved ordinary, mixed and open election histories with their printed commands, including open-count approval at a 375px viewport.",
   );
 } finally {
   await browser.close();

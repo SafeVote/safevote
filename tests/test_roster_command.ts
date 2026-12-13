@@ -93,10 +93,21 @@ try {
     "duplicate option",
     "",
     ["--roster"],
-    "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port.\n",
+    "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll. Use --allow-open-tally to offer an open count during setup and enrollment.\n",
     "",
     2,
   );
+
+  for (const option of ["--vote", "--allow-mixed-test", "--enroll-passkey"]) {
+    run(
+      "open setup with " + option,
+      "",
+      ["--allow-open-tally", option],
+      "Use --allow-open-tally for setup and enrollment alone. It cannot be combined with --vote, --allow-mixed-test or --enroll-passkey.\n",
+      "",
+      2,
+    );
+  }
 
   // Repeat with other work already in the directory. Supplying a file never
   // authorizes editing an earlier review or regenerating account material.
