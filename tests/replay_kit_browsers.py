@@ -103,6 +103,8 @@ def replay(kit, digest, built, output):
         with tempfile.TemporaryDirectory(dir=output) as temporary:
             work = Path(temporary)
             source = kit_source.prepare(ROOT, kit, work)
+            if kit_source.verify(ROOT, kit, built=source) != commit:
+                raise ValueError("Restored browser test source differs from the approved commit")
             receipt_page(source, kit, built, commit)
             release = restore_node(source, kit, work)
             node = release / "bin/node"
@@ -132,7 +134,7 @@ def replay(kit, digest, built, output):
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+    cli = argparse.ArgumentParser(prog=Path(__file__).name, description=__doc__)
     cli.add_argument("kit", type=Path)
     cli.add_argument("--digest", required=True, help="independently approved kit inventory SHA-256")
     cli.add_argument("--build", type=Path, required=True, help="rebuilt source containing build/manifest.json")
