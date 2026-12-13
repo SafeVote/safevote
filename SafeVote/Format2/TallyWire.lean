@@ -13,7 +13,8 @@ namespace SafeVote.Format2.TallyWire
 open Profile
 
 def maxBytes := 16 * 1024 * 1024
-def countyMaxBytes := 544 * 1024 * 1024
+/-- The uncharged definition, final note and framing words share 32 MiB. -/
+def countyMaxBytes := Audit.Workload.county.bytes + 32 * 1024 * 1024
 
 open PacketReader
 

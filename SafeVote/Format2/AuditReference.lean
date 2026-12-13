@@ -48,7 +48,8 @@ def Workload.parts : Workload → Nat
 
 def Workload.bytes : Workload → Nat
   | .preview => 4 * 1024 * 1024
-  | .county => 512 * 1024 * 1024
+  -- Room for 16 KiB per voter plus the fixed ceremony and closing evidence.
+  | .county => 768 * 1024 * 1024
 
 /-- Check dimensions before traversing the evidence. -/
 def fits (x : Input) (extraBytes : Nat := 0) (workload : Workload := .preview) : Bool := Id.run do

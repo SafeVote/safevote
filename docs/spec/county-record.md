@@ -181,8 +181,21 @@ same credential, admission, signature, close and selection checks.
 | Registrations | 64 | 48,898 |
 | Ballot bodies | 256 | 48,898 |
 | Encrypted parts | 4,096 | 48,898 |
-| Charged evidence | 4 MiB | 512 MiB |
-| Whole SVT1 | 16 MiB | 544 MiB |
+| Charged evidence | 4 MiB | 768 MiB |
+| Whole SVT1 | 16 MiB | 800 MiB |
+
+[Lean proves](../../SafeVote/Format2/CountySize.lean) a lower bound of
+653,326,178 bytes from credentials, signed headers and contest parts
+alone, assuming 48,898 registrations, one initial hybrid ballot per
+voter and this four-mark contest with encrypted text. That already
+exceeds both earlier limits of 512 and 544 MiB.
+
+In the signed two-voter example, each voter adds a 119-byte roll leaf,
+two 2,067-byte copies of the credential, a 3,533-byte signed ballot header,
+a 5,861-byte contest part and a 156-byte entry. These fields alone would
+use more than 643 MiB for 48,898 voters. The revised budget allows 16 KiB per voter with over 3 MiB left for
+shared evidence. A separate 32 MiB covers uncharged framing, the definition
+and final note. Neither limit estimates peak process memory.
 
 The county fixture reserves six entries for the guardian ceremony, one
 for the lock and two for the closes. It allows no credential changes or

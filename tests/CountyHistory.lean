@@ -27,6 +27,16 @@ private def bounds : IO Unit := do
   unless base.snapshot.rows.length == entries && base.snapshot.roll.length == voters &&
       base.snapshot.ballots.length == voters && base.bodies.length == 2 do
     throw (IO.userError "wrong county boundary counts")
+  -- All charged fields in the directory above are empty. Supply the
+  -- aggregate separately to exercise equality and one byte over the limit.
+  for (profile,limit) in [(Audit.Workload.preview,4*1024*1024),(.county,768*1024*1024)] do
+    let empty : Audit.Input := ⟨[],[],.empty,.empty,.empty,[],[]⟩
+    unless profile.bytes == limit && Audit.fits empty limit profile &&
+        !Audit.fits empty (limit+1) profile do throw (IO.userError "wrong evidence budget")
+  unless TallyWire.maxBytes == 16*1024*1024 && TallyWire.countyMaxBytes == 800*1024*1024 &&
+      Audit.fits base.snapshot (768*1024*1024) .county &&
+      !Audit.fits base.snapshot (768*1024*1024+1) .county do
+    throw (IO.userError "wrong county budget at maximum counts")
   refuse "limits.exceeded" (TallyWire.read file)
   let oversized := file.set! (start.size+16*(voters-1)+11) 2
   refuse "limits.exceeded" (TallyWire.readCounty oversized)
