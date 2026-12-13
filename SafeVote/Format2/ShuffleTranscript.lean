@@ -27,7 +27,14 @@ def generatorInput (c : Context) (i : Nat) : Bytes :=
   "sv2/mix-generator\x00".toUTF8 ++ Cbor.encode (.array (c.fields ++ [.uint i.toUInt64]))
 
 def generatorAt (c : Context) (i : Nat) : Check Nat :=
-  ReadyBase.hashToGroup (ContestProof.digest (generatorInput c i))
+  ReadyBase.hashToGroupUsing PublicProof.chainMember PublicProof.chainMember_eq
+    (ContestProof.digest (generatorInput c i))
+
+/-- Choosing the fixed subgroup addition chain preserves every generator and refusal. -/
+theorem generatorAt_eq (c : Context) (i : Nat) :
+    generatorAt c i = ReadyBase.hashToGroup (ContestProof.digest (generatorInput c i)) := by
+  unfold generatorAt ReadyBase.hashToGroup
+  simp only [ReadyBase.hashToGroupUsing, PublicProof.chainMember_eq]
 
 /-- Derive generators in transcript order. The ordered set checks exact encoded
 points for duplicates in logarithmic time per insertion. -/

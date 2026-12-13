@@ -19,13 +19,15 @@ def candidate (d : Digest) (n : UInt64) : Nat :=
   power (num (join blocks) % p) ((p - 1) / q)
 
 /-- Try counters 0 through 15. Only the identity permits another attempt. -/
-def hashToGroup (d : Digest) : Check Nat := do
+@[specialize] def hashToGroupUsing (test : Nat → Bool) (_ : test = member) (d : Digest) : Check Nat := do
   for n in [:16] do
     let base := candidate d n.toUInt64
     if base != 1 then
-      require (member base) "suite.element"
+      require (test base) "suite.element"
       return base
   throw "limits.exceeded"
+
+def hashToGroup (d : Digest) : Check Nat := hashToGroupUsing member rfl d
 
 def derive (code : Digest) : Check Nat := hashToGroup (seed code)
 

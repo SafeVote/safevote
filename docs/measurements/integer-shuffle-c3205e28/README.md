@@ -106,8 +106,8 @@ build/shuffle/ShuffleScale "$dir" 50000 1 "$root"
 build/shuffle/ShuffleScale "$dir" 50000 8 "$root"
 ```
 
-The P-384 comparison and an alternative generator check have separate
-outstanding verdicts. The default public verifier retains its existing
+The [comparison result](#generator-comparison-result) records the subsequent
+trial of the alternate generator check and links the separate P-384 case. The default public verifier retains its existing
 workload limits.
 
 ## Generator comparison plan
@@ -153,3 +153,54 @@ check after changing the last response modulo the scalar order and
 recomputing the root. A cap ends timing and leaves any unseen verdicts
 open. This case measures correctness at two rows. The 50,000-row timing
 comparison applies to integers alone.
+
+## Generator comparison result
+
+**Keep the fixed subgroup chain for integer shuffle generators.** The one
+candidate passed the six required checks under both resource limits on
+12 December 2026. Both selection criteria from the
+[plan](#generator-comparison-plan) passed. The separate
+[P-384 run](../curve-shuffle/README.md#recorded-results) passed all its
+required checks too.
+
+| Phase or resource | Original eight workers | Fixed chain, eight workers |
+| --- | ---: | ---: |
+| Load fixture, seconds | 0.093 | 0.055 |
+| Derive bases, seconds | 150.978 | 112.891 |
+| Compare list and check substitution, seconds | 0.010 | 0.006 |
+| Truncation and wrong pin, seconds | 8.417 | 4.697 |
+| Read original proof, seconds | 44.503 | 19.821 |
+| Original equations, seconds | 452.320 | 309.357 |
+| **Original verification total, seconds** | **647.801** | **442.069** |
+| Read changed proof, seconds | 31.228 | 33.826 |
+| Changed equations, seconds | 334.735 | 362.265 |
+| Process including refusal checks, seconds | 1,025.524 | 845.673 |
+| Peak resident bytes | 364,937,216 | 365,838,336 |
+
+The original verification total sums derivation, reading the original
+proof and checking its equations. Unchanged phases also varied between
+runs. In particular the changed equations took longer with the second
+build. The observed difference in the total cannot be attributed to the
+subgroup check alone. The [generation measurements](#generation-result)
+apply to both runs. The input bytes, 54,900,184-byte proof, 53 chunks,
+pin and all ten file hashes were identical.
+
+The diagnostic build started with a fresh archive of `c3205e28`. In
+`SafeVote/Format2/ReadyBase.lean` it added `import SafeVote.Profile.PublicProof`
+and replaced `member base` with `PublicProof.chainMember base` at the
+subgroup guard. The modified source had SHA-256
+`1d23db6eae8ee382c8001f586ddbb8a2680d55f241f1fe3ecaff5f8d122acf9e`.
+Running `make shuffle-scale-driver` produced a native binary with SHA-256
+`380b3e3a24406c77991213d97fc372af8911fdac6447c23af82bde9d19949d73`.
+That build derived all 50,001 bases in the same order and accepted the
+original proof. The substituted base and in-range changed response both
+returned `proof.shuffle`. The truncated proof returned `invalid-wire`
+and the wrong root returned `row.body-digest`.
+
+The integrated [generator](../../../SafeVote/Format2/ShuffleTranscript.lean)
+selects the fixed chain only for the shuffle. The
+[readiness base](../../../SafeVote/Format2/ReadyBase.lean) retains the
+original predicate. `generatorAt_eq` proves that for every context and
+index the selected computation has the same result, including refusals.
+The [compiled regression](../../../tests/ShuffleParallel.lean) compares it
+with the original predicate and the independently generated points.

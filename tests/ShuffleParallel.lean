@@ -13,11 +13,17 @@ private def matchClaim (derived claimed : List Bytes) : Check Unit :=
   require (derived == claimed) "proof.shuffle"
 
 -- SHA-256 of the first four concatenated 512-byte points from the
--- independent JS prover (tests/large-shuffle-vector.ts).
+-- independent TypeScript prover (tests/large-shuffle-vector.ts).
 private def small : IO Unit := do
   let d (byte : UInt8) : Digest := ⟨⟨Array.replicate 32 byte⟩,by simp [ByteArray.size]⟩
   let c : ShuffleTranscript.Context := ⟨d 1,d 2,d 3,0,1,d 4,point (power g 19)⟩
   let expected := "0d6ea6e1e71393b4074a0bd7c3a38540e6200e7deb7dc04034716bc04b860459"
+  -- Compare the compiled fixed chain with the original membership test.
+  for i in [:4] do
+    let seed := ContestProof.digest (ShuffleTranscript.generatorInput c i)
+    let direct ← IO.ofExcept (ReadyBase.hashToGroup seed)
+    let selected ← IO.ofExcept (ShuffleTranscript.generatorAt c i)
+    unless direct == selected do throw (IO.userError s!"generator mismatch at {i}")
   for workers in [0,1,2,3,8,64] do
     let bases ← IO.ofExcept (ShuffleParallel.generatorsWithin workers 50000 c 3)
     unless bases.length == 4 && Hash.Sha256.Hex.encode (sha (join bases)) == expected do
