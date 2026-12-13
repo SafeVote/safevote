@@ -1,4 +1,5 @@
 import SafeVote.Format2.Definition
+import SafeVote.Format2.WebAuthnPolicy
 
 /-! A self-contained, synthetic election for the developer rehearsal.
     All authority keys arrive from fresh platform signers. -/
@@ -28,9 +29,14 @@ structure Schedule where
   publicUntil : UInt64
   archiveUntil : UInt64
 
+inductive CredentialProfile where
+  | hybrid
+  | mixedTest
+
 /-- The manual rehearsal keeps its historical bytes. Scheduled runs supply
     absolute seconds only, without asserting a local calendar date. -/
-def encode (title question : String) (schedule : Option Schedule) (keys : List Bytes) :
+def encode (title question : String) (schedule : Option Schedule) (keys : List Bytes)
+    (profile : CredentialProfile := .hybrid) :
     Check Bytes := do
   let (date, times) ← match schedule with
     | none => pure ("2026-01-01", (⟨10,20,30,40⟩ : Schedule))
@@ -44,9 +50,14 @@ def encode (title question : String) (schedule : Option Schedule) (keys : List B
     .uint 1,.uint 0,.uint 0,.uint 1,.array [choice "yes" "Yes",choice "no" "No"],
     .array [],.text "dl",.text "sum",.array [],.array [],.array [.text "plurality",.array []],
     .array [],.array []]
+  let (allowed,externalIds) : Value × Value := match profile with
+    | .hybrid => (.array [.text "voter-hybrid"], .array [])
+    | .mixedTest =>
+      let (kind,ref) := WebAuthnPolicy.marker WebAuthnPolicy.testPin
+      (.array [.text "voter-hybrid",.text "webauthn-es256"], .array [.array [.text kind,.text ref]])
   let policy : Value := .array [.text "reissue",.array [],.text "auto",.array [],
     .array [.text "draft-check"],.array [.uint 0,.uint 0],.uint 1,.array [],
-    .array [.text "voter-hybrid"],.uint 1,.array [.uint times.publicUntil,.uint times.archiveUntil],
+    allowed,.uint 1,.array [.uint times.publicUntil,.uint times.archiveUntil],
     .array [.uint 1,.uint 2,.uint 2,.uint 3,.uint 0],.array []]
   return Cbor.encode (.array [.text "sv2",.text SuiteSpec.int4096.id.val,.text "test",
     .array [.uint 1,.array []],
@@ -54,6 +65,6 @@ def encode (title question : String) (schedule : Option Schedule) (keys : List B
       .uint times.opens,.uint times.closes,.array []],
     .array [.array [.text "ward",.text "district",english "Ward",.array [],.array []]],
     .array [],.array [],.array [contest],.array [style "west" "no" "yes",style "east" "yes" "no"],
-    Authorities.codec.enc a,policy,.array []])
+    Authorities.codec.enc a,policy,externalIds])
 
 end SafeVote.Format2.TestDefinition

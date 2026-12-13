@@ -24,6 +24,7 @@ import { checkPage } from "./accessibility.ts";
 import { installRegistrationJSON, virtualPasskey } from "./virtual-passkey.ts";
 import { parse, fieldsOf, item } from "./helpers.ts";
 import { freshHistory } from "./fresh-recording.ts";
+import { cbor } from "./results-export-fixture.ts";
 import { decode } from "./reference/cbor.ts";
 
 // Change two of the form defaults so the review must preserve each pairing.
@@ -45,9 +46,10 @@ const reference = hash("sha256", "Brookside election reference");
 const revision = 37;
 const browser = await launchBrowser(process.env["CHROMIUM"]);
 
-function startReview(supplied: boolean) {
+function startReview(supplied: boolean, mixed: boolean) {
   const cwd = mkdtempSync(join(tmpdir(), "sv-organizer-review-"));
   const args = [resolve("scripts/dev/organizer-review.ts"), "--ephemeral"];
+  if (mixed) args.push("--allow-mixed-test");
   if (supplied) args.push("--signed-roster");
   const child = spawn(process.execPath, args, {
     cwd,
@@ -68,10 +70,10 @@ function startReview(supplied: boolean) {
       if (pattern.test(line.value)) return line.value;
     }
   }
-  return { supplied, cwd, child, exit, terminal, lines, expectLine };
+  return { supplied, mixed, cwd, child, exit, terminal, lines, expectLine };
 }
 async function review(run: ReturnType<typeof startReview>) {
-  const { supplied, cwd, child, exit, terminal, lines, expectLine } = run;
+  const { supplied, mixed, cwd, child, exit, terminal, lines, expectLine } = run;
   if (supplied) {
     writeFileSync(join(cwd, file), roster, { flag: "wx", mode: 0o600 });
     await expectLine(/^Approved roster file$/);
@@ -154,6 +156,12 @@ async function review(run: ReturnType<typeof startReview>) {
   const propose = page.getByTestId("review.propose");
   // The wire limit is in UTF-8 bytes. Correcting the first error must
   // leave the other one visible, without staging a partial proposal.
+  await titleField.waitFor();
+  const profile = page.getByTestId("field.proposal.mixed");
+  if (mixed) {
+    assert.equal(await profile.isChecked(), false);
+    await profile.check();
+  } else assert.equal(await profile.count(), 0);
   await titleField.fill("   ");
   await questionField.fill("é".repeat(129));
   await propose.press("Enter");
@@ -223,6 +231,7 @@ async function review(run: ReturnType<typeof startReview>) {
   await propose.press("Enter");
   await page.getByTestId("review.approve").waitFor();
   async function compareTerminal() {
+    if (mixed) await expectLine(/^Ballot credentials .*vote\.example\.test$/);
     await expectLine(/^Voting and retention times \(UTC\)$/);
     for (const key of ["opens", "closes", "publicUntil", "archiveUntil"] as const) {
       const line = await lines.next();
@@ -266,6 +275,12 @@ async function review(run: ReturnType<typeof startReview>) {
     }
   }
   if (supplied) await compareVoters();
+  async function checkProfile() {
+    const summary = panel.getByTestId("review.ballotProfile");
+    if (mixed) assert((await summary.innerText()).includes("vote.example.test"));
+    else assert.equal(await summary.count(), 0);
+  }
+  await checkProfile();
   const reviewed = await panel.locator("dl code").allTextContents();
   assert.equal(reviewed.length, 3);
   // Commit the actual approval but lose the reply. Only an explicit read
@@ -274,6 +289,13 @@ async function review(run: ReturnType<typeof startReview>) {
   await page.route(
     "**/manage/approve",
     async (route) => {
+      const submitted = fieldsOf(parse(route.request().postData() ?? ""));
+      assert.equal(submitted["ballotProfile"], mixed ? "mixed-test" : undefined);
+      if (mixed) {
+        // Consent to a hybrid-only election must leave the mixed proposal pending.
+        delete submitted["ballotProfile"];
+        assert.equal((await route.fetch({ postData: submitted })).status(), 409);
+      }
       approvalStatus = (await route.fetch()).status();
       await route.abort();
     },
@@ -291,6 +313,7 @@ async function review(run: ReturnType<typeof startReview>) {
   assert(await page.getByTestId("review.reload").evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Enter");
   await page.getByTestId("review.approved").waitFor();
+  await checkProfile();
   if (supplied) await compareVoters();
   const reload = requests.slice(beforeReload);
   const read = reload.indexOf("/manage/review");
@@ -445,12 +468,23 @@ async function review(run: ReturnType<typeof startReview>) {
   const report = fieldsOf(parse(output));
   assert.equal(report["registrations"], 3);
   assert.deepEqual(report["ballots"], []);
+  // Compare the signed definition with the reviewed choice independently of the UI.
+  const { leaves, rules } = await freshHistory(
+    { definition: scope.definition, election: scope.code },
+    history,
+  );
+  const definition = decode({ depth: 16, size: 1 << 20 }, rules.locked);
+  assert(definition.ok && Array.isArray(definition.value));
+  const policy: unknown = definition.value[11];
+  assert(Array.isArray(policy));
+  assert.deepEqual(policy[8], mixed ? ["voter-hybrid", "webauthn-es256"] : ["voter-hybrid"]);
+  const rp = "vote.example.test";
+  const pin = hash("sha256", cbor(["sv2/ballot-rp", 1n, "webauthn-es256", rp, "https://" + rp]));
+  assert.deepEqual(
+    definition.value[12],
+    mixed ? [["other", "urn:safevote:ballot-rp:v1:sha256:" + pin]] : [],
+  );
   if (supplied) {
-    // Read the signed roll leaves independently of the dashboard and terminal.
-    const { leaves } = await freshHistory(
-      { definition: scope.definition, election: scope.code },
-      history,
-    );
     const registered = leaves.map(([bytes]) => {
       const leaf = decode({ depth: 8, size: 65536 }, bytes);
       assert(leaf.ok && Array.isArray(leaf.value));
@@ -465,8 +499,12 @@ async function review(run: ReturnType<typeof startReview>) {
 }
 
 try {
-  for (const supplied of [false, true]) {
-    const run = startReview(supplied);
+  for (const [supplied, mixed] of [
+    [false, false],
+    [true, false],
+    [true, true],
+  ] as const) {
+    const run = startReview(supplied, mixed);
     try {
       await review(run);
     } finally {
@@ -476,7 +514,7 @@ try {
     }
   }
   console.log(
-    "Organizer CLI: generated and registrar-signed rosters approved separately, enrollment claims persisted and signed registrations verified.",
+    "Organizer CLI: generated and registrar-signed rosters approved separately, enrollment claims persisted and hybrid and mixed signing policies verified.",
   );
 } finally {
   await browser.close();

@@ -18,7 +18,7 @@ type Problem =
   | "signin"
   | "unconfirmed"
   | "proposalFailed";
-export type SetupState = ElectionReview | "propose" | Problem | null;
+export type SetupState = ElectionReview | "propose" | "proposeMixed" | Problem | null;
 export type SetupFocus = "approved" | "review" | "problem";
 export interface SetupPorts {
   current(): boolean;
@@ -52,8 +52,10 @@ function problem(error: unknown, fallback: Problem): Problem {
 // the transport's reply and any later changes to the proposal editor.
 function snapshot(value: unknown) {
   if (!isReviewReply(value)) throw Error("invalid-response");
-  if (value.review === null) return { review: null, canPropose: value.canPropose };
-  const { title, question, definition, roll, code, approved, registrations } = value.review;
+  if (value.review === null)
+    return { review: null, canPropose: value.canPropose, allowMixedTest: value.allowMixedTest };
+  const { title, question, definition, roll, code, ballotProfile, approved, registrations } =
+    value.review;
   const schedule = proposalSchedule(value.review.schedule);
   // UTC dates outside the browser's Date range cannot be reviewed exactly.
   if (
@@ -70,14 +72,21 @@ function snapshot(value: unknown) {
       roll,
       code,
       approved,
+      ...(ballotProfile && { ballotProfile }),
       ...(schedule && { schedule }),
       registrations: Object.freeze(rows),
     }),
   };
 }
 
-function scopeOf({ definition, roll, code, schedule }: ElectionReview): ReviewScope {
-  return { definition, roll, code, ...(schedule && { schedule }) };
+function scopeOf({ definition, roll, code, schedule, ballotProfile }: ElectionReview): ReviewScope {
+  return {
+    definition,
+    roll,
+    code,
+    ...(schedule && { schedule }),
+    ...(ballotProfile && { ballotProfile }),
+  };
 }
 
 export function setupSession(
@@ -94,14 +103,14 @@ export function setupSession(
 
   function display(next: SetupState, focus?: SetupFocus) {
     if (next && typeof next === "object") {
-      // A reload after a lost reply must not silently turn scheduled voting
-      // into manual voting, even after the visible panel was suspended.
+      // A saved review binds its times and ballot profile across reloads.
       if (
         previous &&
         previous.definition === next.definition &&
         previous.roll === next.roll &&
         previous.code === next.code &&
-        !sameSchedule(previous.schedule, next.schedule)
+        (previous.ballotProfile !== next.ballotProfile ||
+          !sameSchedule(previous.schedule, next.schedule))
       )
         throw Error("stale-review");
       previous = scopeOf(next);
@@ -122,12 +131,12 @@ export function setupSession(
     try {
       const before = await reference();
       if (!current(mine)) return;
-      const { review, canPropose } = snapshot(await ports.read());
+      const { review, canPropose, allowMixedTest } = snapshot(await ports.read());
       if (!current(mine)) return;
       if ((await reference()) !== before) throw Error("review-forbidden");
       if (!current(mine)) return;
       account = before;
-      display(review ?? (canPropose ? "propose" : "unassigned"));
+      display(review ?? (allowMixedTest ? "proposeMixed" : canPropose ? "propose" : "unassigned"));
     } catch (error) {
       if (current(mine) && !(error instanceof Error && error.message === "not-found"))
         display(problem(error, "unavailable"));
@@ -136,12 +145,16 @@ export function setupSession(
   async function submit(shown: ElectionReview | ProposalInput) {
     if (writing || !current(generation)) return;
     const approval = "registrations" in shown;
-    if (approval ? shown.approved || state !== shown : state !== "propose") return;
+    if (
+      approval ? shown.approved || state !== shown : state !== "propose" && state !== "proposeMixed"
+    )
+      return;
     const mine = ++generation;
     writing = true;
     try {
       const input = approval ? shown : proposalInput(shown);
-      if (!input) throw Error("invalid-proposal");
+      if (!input || (!approval && input.ballotProfile && state !== "proposeMixed"))
+        throw Error("invalid-proposal");
       await reference();
       if (!current(mine)) return;
       const reply =

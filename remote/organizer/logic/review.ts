@@ -1,5 +1,6 @@
 // Only server-confirmed review data can become an approval. Retain the
 // order the reviewer saw, including the ballot style for every handle.
+import { ballotProfileFields } from "../../format2/ballot-profile.ts";
 import {
   proposalLabel,
   proposalSchedule,
@@ -35,17 +36,43 @@ function registration(value: unknown): value is Registration {
 }
 export function isReviewReply(
   value: unknown,
-): value is { review: Review | null; canPropose?: boolean } {
+): value is { review: Review | null; canPropose?: boolean; allowMixedTest?: true } {
   if (!value || typeof value !== "object" || Array.isArray(value) || !("review" in value))
     return false;
-  if ("canPropose" in value && typeof value.canPropose !== "boolean") return false;
-  if (Object.keys(value).length !== ("canPropose" in value ? 2 : 1)) return false;
+  if (!Object.hasOwn(value, "review")) return false;
+  if (
+    "canPropose" in value &&
+    (!Object.hasOwn(value, "canPropose") || typeof value.canPropose !== "boolean")
+  )
+    return false;
+  if (
+    "allowMixedTest" in value &&
+    (!Object.hasOwn(value, "allowMixedTest") ||
+      value.allowMixedTest !== true ||
+      value.review !== null ||
+      !("canPropose" in value) ||
+      value.canPropose !== true)
+  )
+    return false;
+  if (
+    Reflect.ownKeys(value).length !==
+    1 + Number("canPropose" in value) + Number("allowMixedTest" in value)
+  )
+    return false;
   const { review } = value;
+  if (review && typeof review === "object") {
+    try {
+      ballotProfileFields(review);
+    } catch {
+      return false;
+    }
+  }
   return (
     review === null ||
     (typeof review === "object" &&
       !Array.isArray(review) &&
-      Object.keys(review).length === ("schedule" in review ? 8 : 7) &&
+      Reflect.ownKeys(review).length ===
+        7 + Number("schedule" in review) + Number("ballotProfile" in review) &&
       (!("schedule" in review) || !!proposalSchedule(review.schedule)) &&
       "title" in review &&
       label(review.title) &&
@@ -72,6 +99,7 @@ export function confirmsReview(before: Review, after: Review | null): after is R
     before.definition === after.definition &&
     before.roll === after.roll &&
     before.code === after.code &&
+    before.ballotProfile === after.ballotProfile &&
     sameSchedule(before.schedule, after.schedule) &&
     before.title === after.title &&
     before.question === after.question &&
@@ -87,6 +115,7 @@ export function matchesProposal(before: ProposalInput, after: Review | null): af
   return (
     after !== null &&
     !after.approved &&
+    before.ballotProfile === after.ballotProfile &&
     sameSchedule(before.schedule, after.schedule) &&
     before.title === after.title &&
     before.question === after.question &&

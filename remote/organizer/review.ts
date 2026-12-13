@@ -1,5 +1,6 @@
 // The composition root supplies the public snapshot produced by Lean review.
 // Never build that snapshot from a browser's claim about an election.
+import { ballotProfileFields } from "../format2/ballot-profile.ts";
 import type { PendingRoll } from "../format2/enrollment.ts";
 import type { ApprovalStore } from "./approval-store.ts";
 import {
@@ -39,6 +40,7 @@ export function stageReview(
   } = pending;
   const scope = Object.freeze({ definition, roll, code });
   const { title, question } = proposal;
+  const profile = ballotProfileFields(proposal);
   const schedule = proposalSchedule(proposal.schedule);
   if ("schedule" in proposal && !schedule) throw Error("invalid-proposal");
   const registrations = Object.freeze(
@@ -53,6 +55,7 @@ export function stageReview(
       question,
       registrations,
       ...scope,
+      ...profile,
       ...(schedule && { schedule }),
       approved: store.approved(id, reference, scope),
     });
@@ -62,6 +65,7 @@ export function stageReview(
     if (
       !expected ||
       !sameSchedule(schedule, expected.schedule) ||
+      profile.ballotProfile !== expected.ballotProfile ||
       expected.definition !== definition ||
       expected.roll !== roll ||
       expected.code !== code

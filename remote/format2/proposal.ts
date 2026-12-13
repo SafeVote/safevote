@@ -29,6 +29,7 @@ function same(a: ProposalInput, b: ProposalInput) {
     a.title === b.title &&
     a.question === b.question &&
     sameSchedule(a.schedule, b.schedule) &&
+    a.ballotProfile === b.ballotProfile &&
     a.styles.every((style, i) => style === b.styles[i])
   );
 }
@@ -63,6 +64,7 @@ function prepare(
       title: input.title,
       question: input.question,
       ...(input.schedule && { schedule: input.schedule }),
+      ...(input.ballotProfile && { ballotProfile: input.ballotProfile }),
       ...roster,
     },
     authorities,
@@ -76,6 +78,7 @@ export function createProposalSlot(
   authorities: TestAuthorities,
   externalSecond?: ExternalEnrollment,
   roster?: ApprovedRoster,
+  options?: { readonly allowMixedTest?: true },
 ): ProposalSlot {
   const source = URL.parse(issuer);
   if (
@@ -92,15 +95,23 @@ export function createProposalSlot(
   )
     throw Error("invalid-assignment");
 
+  const allowMixedTest =
+    !!options && Object.hasOwn(options, "allowMixedTest") && options.allowMixedTest === true;
   const rows = roster === undefined ? undefined : rosterRows(roster);
   let attempt: { input: ProposalInput; ready: Promise<PendingRoll> } | undefined;
   let pending: PendingRoll | undefined;
   let closing: Promise<void> | undefined;
   const port: ProposalPort = Object.freeze({
+    ...(allowMixedTest && { allowMixedTest: true as const }),
     async propose(value: ProposalInput) {
       if (closing) return false;
       const input = proposalInput(value);
-      if (!input || rows?.some(({ style }, i) => style !== input.styles[i])) return false;
+      if (
+        !input ||
+        (input.ballotProfile && !allowMixedTest) ||
+        rows?.some(({ style }, i) => style !== input.styles[i])
+      )
+        return false;
       // Reserve the one attempt before yielding. Concurrent requests wait
       // for the same device startup, never a second draw of handles or keys.
       const current = (attempt ??= {

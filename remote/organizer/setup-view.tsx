@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
+import { mixedTestRp } from "../format2/ballot-profile.ts";
 import type { SetupState } from "./logic/setup.ts";
 import type { ElectionReview as Review } from "./review-port.ts";
 
@@ -16,7 +17,7 @@ const inUTC = new Intl.DateTimeFormat(i18n.formatLocale, {
 export function SetupView(props: {
   state: SetupState;
   hideUnassigned: boolean;
-  form: () => JSX.Element;
+  form: (allowMixed: boolean) => JSX.Element;
   reload: () => Promise<void>;
   signIn: () => Promise<void>;
   approve: (shown: Review) => Promise<void>;
@@ -31,8 +32,8 @@ export function SetupView(props: {
     <Show when={!(props.hideUnassigned && props.state === "unassigned") && props.state} keyed>
       {(value) => (
         <Panel class="panel assigned-review" data-testid="review.panel">
-          {value === "propose" ? (
-            props.form()
+          {value === "propose" || value === "proposeMixed" ? (
+            props.form(value === "proposeMixed")
           ) : typeof value === "string" ? (
             <>
               <h2 id="review-problem">
@@ -76,6 +77,12 @@ function ReviewDetails(props: { review: Review; button: () => JSX.Element }) {
       <p class="review-question">
         <bdi>{review.question}</bdi>
       </p>
+      <Show when={review.ballotProfile === "mixed-test"}>
+        <div data-testid="review.ballotProfile">
+          <h3>{t("review.mixedVoting")}</h3>
+          <p>{t("proposal.mixedHelp", { site: mixedTestRp })}</p>
+        </div>
+      </Show>
       <Show
         when={review.schedule}
         keyed

@@ -33,6 +33,18 @@ private def frame (b : Bytes) := fixed 4 b.size ++ b
 private def scheduled (start stop pub archive : Nat) : Bytes :=
   (ByteArray.empty.push 1) ++ fixed 8 start ++ fixed 8 stop ++ fixed 8 pub ++ fixed 8 archive
 
+private def withTestRp (raw : Bytes) : IO Bytes := do
+  let .ok (.array fields) := Cbor.decode ⟨16,Authorities.maxBytes⟩ raw
+    | throw (IO.userError "bad fixture definition")
+  let some (Value.array policy) := fields[11]? | throw (IO.userError "missing policy")
+  let allowed := Value.array [.text "voter-hybrid",.text "webauthn-es256"]
+  -- SHA-256 of the canonical policy for vote.example.test, computed independently.
+  let ref := "urn:safevote:ballot-rp:v1:sha256:" ++
+    "c4b4b1ed6a92a46407ea2d85049794adf50cd00a319acec92380b416714a0a6e"
+  let marked := (fields.set 11 (.array (policy.set 8 allowed))).set 12
+    (.array [.array [.text "other",.text ref]])
+  return Cbor.encode (.array marked)
+
 private def checkSchedule (voters : List Bytes) : IO Unit := do
   -- The library rehearsal was generated with the manual setup encoder.
   let (raw,_,_) ← unwrap (TallyWire.read (← IO.FS.readBinFile "examples/sv2/rehearsal/record.svt"))
@@ -60,6 +72,25 @@ private def checkSchedule (voters : List Bytes) : IO Unit := do
   let manual ← unwrap (Lean.Json.parse (← unwrap (proposal ⟨#[0]⟩)))
   unless manual.getObjValD "definition" == .str (Hash.Sha256.Hex.encode (sha raw)) do
     throw (IO.userError "manual review changed")
+  let checkMixed := fun (schedule : Option TestDefinition.Schedule) (mode raw : Bytes)
+      (legacy : Lean.Json) => do
+    let expected ← withTestRp raw
+    unless (← unwrap (TestDefinition.encode title question schedule keys .mixedTest)) == expected do
+      throw (IO.userError "mixed definition bytes")
+    let result ← unwrap (Lean.Json.parse (← unwrap (proposal mode)))
+    unless result.getObjValD "definition" == .str (Hash.Sha256.Hex.encode (sha expected)) &&
+        result.getObjValD "definition" != legacy.getObjValD "definition" &&
+        result.getObjValD "roll" == legacy.getObjValD "roll" &&
+        result.getObjValD "election" != legacy.getObjValD "election" do
+      throw (IO.userError "mixed definition, roll or election code")
+    if schedule.isNone then
+      let plan ← unwrap (TestSetup.prepare roster expected voters)
+      let handles := [scalar 1234,scalar 1235,scalar 1236,scalar 1234]
+      let credentials := voters.map fun k => Cbor.encode (.array [.text "voter-hybrid",.bytes k,.array []])
+      unless plan.voters == handles.zip credentials &&
+          result.getObjValD "election" == .str (Hash.Sha256.Hex.encode plan.code.val) do
+        throw (IO.userError "mixed setup changed an enrollment or the election code")
+  checkMixed none ⟨#[0x80]⟩ raw manual
   -- Change only the four times and the date label in the independent fixture.
   -- Exercise the earliest scheduled opening, equal retention deadlines and the exact upper bound.
   for (start,stop,pub,archive) in [(21,22,22,22),(4294967297,4294967300,4294967310,9007199254740991)] do
@@ -71,15 +102,21 @@ private def checkSchedule (voters : List Bytes) : IO Unit := do
     unless result.getObjValD "definition" == .str (Hash.Sha256.Hex.encode (sha expected)) &&
         result.getObjValD "election" != manual.getObjValD "election" do
       throw (IO.userError "scheduled definition or election code")
+    let schedule : TestDefinition.Schedule := ⟨start.toUInt64, stop.toUInt64, pub.toUInt64, archive.toUInt64⟩
+    checkMixed (some schedule) ((scheduled start stop pub archive).set! 0 0x81) expected result
   refused (review (labels ++ tail)) "invalid-wire"
   for bad in [ByteArray.empty,⟨#[1]⟩,⟨#[2]⟩,fixed 33 0,fixed 32 1,
-      (ByteArray.empty.push 2) ++ fixed 32 0] do
+      (ByteArray.empty.push 2) ++ fixed 32 0, ⟨#[0x81]⟩, ⟨#[0x82]⟩, ⟨#[0x80,0]⟩,
+      (ByteArray.empty.push 0x80) ++ fixed 32 0, (ByteArray.empty.push 0x81) ++ fixed 31 0,
+      (ByteArray.empty.push 0xff) ++ fixed 32 0] do
     refused (proposal bad) "invalid-wire"
   refused (proposal (fixed 34 0)) "limits.exceeded"
+  refused (proposal ((ByteArray.empty.push 0x81) ++ fixed 33 0)) "limits.exceeded"
   for bad in [scheduled 20 21 22 23, scheduled 21 21 22 23, scheduled 22 21 22 23,
       scheduled 21 23 22 24, scheduled 21 22 24 23, scheduled 21 22 23 9007199254740992,
       scheduled 21 22 23 18446744073709551615] do
     refused (proposal bad) "definition.invalid"
+    refused (proposal (bad.set! 0 0x81)) "definition.invalid"
 
 def main : IO Unit := do
   let lines ← IO.FS.lines "tests/fixtures/practice-reissue.txt"

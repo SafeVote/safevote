@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openApprovalStore } from "../remote/organizer/approval-store.ts";
+import { bindProposal } from "../remote/organizer/proposal.ts";
 import { createTestAuthorities } from "../remote/format2/authorities.ts";
 import { createProposalSlot } from "../remote/format2/proposal.ts";
 import { parseRoster } from "../remote/format2/roster.ts";
@@ -37,6 +42,23 @@ for (const field of fields) {
   for (const bad of [String(value), null, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
     malformedSchedules.push({ ...schedule, [field]: bad });
 }
+for (const ballotProfile of [undefined, null, false, "mixed", { rp: "vote.example.test" }]) {
+  assert.equal(proposalInput({ ...input, ballotProfile }), undefined);
+  assert.equal(reviewScope({ ...pins, ballotProfile }), undefined);
+}
+const mixed = { ...input, ballotProfile: "mixed-test" } as const;
+for (const unsupported of [
+  { rp: "vote.example.test" },
+  { policy: "11".repeat(32) },
+  { allowMixedTest: true },
+]) {
+  assert.equal(proposalInput({ ...mixed, ...unsupported }), undefined);
+  assert.equal(reviewScope({ ...pins, ballotProfile: "mixed-test", ...unsupported }), undefined);
+}
+assert.equal(
+  proposalInput(Object.assign(Object.create({ ballotProfile: "mixed-test" }), input)),
+  undefined,
+);
 for (const malformed of malformedSchedules) {
   assert.equal(proposalInput({ ...input, schedule: malformed }), undefined);
   assert.equal(reviewScope({ ...pins, schedule: malformed }), undefined);
@@ -97,6 +119,7 @@ try {
     // @ts-expect-error Check the boundary even when the caller has no TypeScript types.
     assert.equal(await portal.propose({ ...input, styles }), false);
   }
+  assert.equal(await portal.propose(mixed), false);
   assert.equal(opens, 0);
   const mutable = { ...input, styles: [...input.styles] };
   const proposed = portal.propose(mutable);
@@ -282,6 +305,53 @@ for (const bad of [rosterFile(b, a, c), rosterFile(a, b, b)]) {
   } finally {
     await selected.close();
   }
+}
+// The operator capability permits the choice. The proposal, every replay and
+// the consent operation must still name the same profile and schedule.
+const folder = mkdtempSync(join(tmpdir(), "safevote-profile-review-"));
+const journal = join(folder, "approvals.sqlite");
+const optIn = createProposalSlot(issuer, owner, ports, undefined, undefined, {
+  allowMixedTest: true,
+});
+const db = openApprovalStore(journal);
+try {
+  const binding = bindProposal(optIn, db, "test-profile", issuer, owner);
+  assert.equal(binding.propose(issuer, other), undefined);
+  const proposer = binding.propose(issuer, owner);
+  assert.equal(proposer?.allowMixedTest, true);
+  assert(proposer);
+  assert.equal(await proposer.propose({ ...mixed, schedule }), true);
+  const pending = optIn.pending();
+  assert(pending);
+  assert.equal(pending.proposal.ballotProfile, "mixed-test");
+  assert.equal(await proposer.propose({ ...input, schedule }), false);
+  assert.equal(await proposer.propose(mixed), false);
+  assert.equal(await proposer.propose({ ...mixed, schedule }), true);
+  const review = binding.review(issuer, owner);
+  assert(review);
+  assert.equal(review.read().ballotProfile, "mixed-test");
+  assert.equal(review.read().approved, false);
+  const claim = { ...pending.scope, schedule, ballotProfile: "mixed-test" } as const;
+  assert.equal(review.approve({ ...pending.scope, schedule }), undefined);
+  assert.equal(review.approve({ ...pending.scope, ballotProfile: "mixed-test" }), undefined);
+  assert.throws(() => binding.approvedScope(), /approval-required/);
+  assert.equal(review.approve(claim)?.approved, true);
+  const reopened = openApprovalStore(journal, false);
+  try {
+    const replay = bindProposal(optIn, reopened, "test-profile", issuer, owner);
+    const freshReview = replay.review(issuer, owner);
+    assert(freshReview);
+    assert.deepEqual(freshReview.read(), review.read());
+    assert.equal(freshReview.approve({ ...pending.scope, schedule }), undefined);
+    assert.equal(freshReview.approve(claim)?.approved, true);
+    assert.deepEqual(replay.approvedScope(), pending.scope);
+  } finally {
+    reopened.close();
+  }
+} finally {
+  await optIn.close();
+  db.close();
+  rmSync(folder, { recursive: true, force: true });
 }
 assert.equal(calls, 0);
 console.log(

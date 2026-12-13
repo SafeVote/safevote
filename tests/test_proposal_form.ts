@@ -40,6 +40,20 @@ assert.deepEqual(timed.value, {
   schedule: { opens: 0, closes: 1893542402, publicUntil: 1896134403, archiveUntil: 4294967296 },
 });
 assert(Object.isFrozen(timed.value.schedule));
+const mixed = { ...valid, ballotProfile: "mixed-test" } as const;
+assert.deepEqual(validateProposal(mixed), { ok: false, errors: ["ballotProfile"] });
+assert.deepEqual(validateProposal(mixed, utcSeconds, true), { ok: true, value: mixed });
+assert.deepEqual(validateProposal(valid, utcSeconds, true), { ok: true, value: valid });
+assert.deepEqual(validateProposal({ ...mixed, schedule: times }, utcSeconds, true), {
+  ok: true,
+  value: { ...timed.value, ballotProfile: "mixed-test" },
+});
+for (const ballotProfile of [undefined, null, "", "mixed", "MIXED-TEST", {}]) {
+  assert.deepEqual(validateProposal({ ...valid, ballotProfile }, utcSeconds, true), {
+    ok: false,
+    errors: ["ballotProfile"],
+  });
+}
 for (const schedule of [undefined, null, {}, timed.value.schedule]) {
   assert.deepEqual(validateProposal({ ...valid, schedule }, utcSeconds), {
     ok: false,

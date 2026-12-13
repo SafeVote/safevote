@@ -337,8 +337,15 @@ export async function startOrganizer(
       if (req.method === "GET" && req.url === "/manage/review") {
         const ref = reference(actor);
         const assigned = review?.(actor.issuer, ref);
-        if (!assigned && review && propose?.(actor.issuer, ref))
-          return send(200, { review: null, canPropose: true });
+        if (!assigned && review) {
+          const creator = propose?.(actor.issuer, ref);
+          if (creator)
+            return send(200, {
+              review: null,
+              canPropose: true,
+              ...(creator.allowMixedTest === true && { allowMixedTest: true }),
+            });
+        }
         return send(200, { review: assigned?.read() ?? null });
       }
       if (req.method === "GET" && (path === "/manage/reference" || accountCode)) {

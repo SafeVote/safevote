@@ -41,6 +41,7 @@ const browserFiles = new Set([
   "remote/organizer/operation-port.ts",
   "remote/organizer/review-port.ts",
   "remote/format2/schedule.ts",
+  "remote/format2/ballot-profile.ts",
   "ui/format2-voter/transport.ts",
   "ui/i18n/index.ts",
   "ui/i18n/organizer.ts",

@@ -127,6 +127,12 @@ export const en = {
   "proposal.west": "West · No first",
   "proposal.east": "East · Yes first",
   "proposal.timing": "Election timing",
+  "proposal.votingKeys": "Voting keys",
+  "proposal.allowMixed": "Allow a voting passkey in this test election",
+  "proposal.mixedHelp":
+    "Voters start with hybrid voting keys. This rule also permits a passkey for {site} after a registrar approves a device change. Voting with that passkey is available only in the separate test client. Organizer sign-in stays the same.",
+  "proposal.invalidBallotProfile":
+    "Refresh the form to check which voting keys this election allows.",
   "proposal.scheduled": "Set voting and retention times (UTC)",
   "proposal.manual": "Manual timing. No opening, closing or retention dates will be set.",
   "proposal.timeGuide":
@@ -151,6 +157,7 @@ export const en = {
   "review.heading": "Election review",
   "review.manual": "Manual timing",
   "review.noSchedule": "No opening, closing or retention dates are set for this election.",
+  "review.mixedVoting": "Voting passkeys allowed in this test election",
   "review.schedule": "Voting and retention times (UTC)",
   "review.opens": "Voting opens",
   "review.closes": "Voting closes",

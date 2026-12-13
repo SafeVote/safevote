@@ -55,6 +55,7 @@ const custodyImports = [
   "remote/sqlite.ts",
   "remote/format2/reservation-custody.ts",
 ];
+const ballotProfile = "remote/format2/ballot-profile.ts";
 const schedule = "remote/format2/schedule.ts";
 const coordinator = "remote/format2/coordinator.ts";
 const recording = "remote/format2/recording.ts";
@@ -150,6 +151,7 @@ const allowed = new Map<string, readonly string[]>([
       recording,
       fields,
       schedule,
+      ballotProfile,
     ],
   ],
   ["remote/format2/roster.ts", ["node:crypto"]],
@@ -242,8 +244,9 @@ const allowed = new Map<string, readonly string[]>([
     ["node:crypto", "remote/format2/count-signer-checkpoint.ts", recording],
   ],
   [schedule, [fields]],
-  ["remote/organizer/review-port.ts", [schedule]],
-  ["remote/organizer/review.ts", ["remote/organizer/review-port.ts"]],
+  [ballotProfile, []],
+  ["remote/organizer/review-port.ts", [schedule, ballotProfile]],
+  ["remote/organizer/review.ts", ["remote/organizer/review-port.ts", ballotProfile]],
   ["remote/organizer/proposal.ts", ["remote/organizer/review.ts"]],
   [
     "deploy/postgres/format2.ts",

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
+import { mixedTestRp } from "../../remote/format2/ballot-profile.ts";
 import { createTestAuthorities } from "../../remote/format2/authorities.ts";
 import type { ExternalEnrollment, PendingRoll } from "../../remote/format2/enrollment.ts";
 import type { EnrollmentScope } from "../../remote/format2/enrollment-proof.ts";
@@ -86,6 +87,8 @@ function utc(seconds: number) {
 function compare({ scope, proposal }: PendingRoll, rosterCode?: string) {
   const { schedule } = proposal;
   console.log("Compare these public values with the dashboard before approving.");
+  if (proposal.ballotProfile === "mixed-test")
+    console.log("Ballot credentials  Hybrid device keys and test passkeys for " + mixedTestRp);
   if (schedule) {
     if (Object.values(schedule).some((seconds) => seconds > 8_640_000_000_000)) {
       console.log("A date is outside the supported UTC range. Cancel this review.");
@@ -179,6 +182,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       const port = binding?.propose(issuer, ref);
       if (!port) return undefined;
       return {
+        ...(port.allowMixedTest && { allowMixedTest: port.allowMixedTest }),
         async propose(proposal) {
           const staged = await port.propose(proposal);
           const pending = staged && binding && slot?.pending();
@@ -224,7 +228,14 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
     } else if (externalSecond) {
       participant = await secondVoter();
     }
-    slot = createProposalSlot(admin.origin, reference, authorities, participant, roster);
+    slot = createProposalSlot(
+      admin.origin,
+      reference,
+      authorities,
+      participant,
+      roster,
+      args.has("--allow-mixed-test") ? { allowMixedTest: true } : undefined,
+    );
     const journal = join(directory, "approvals.sqlite");
     const store = openApprovalStore(journal, true, policy);
     try {
@@ -336,6 +347,7 @@ async function start() {
         ![
           "--ephemeral",
           "--vote",
+          "--allow-mixed-test",
           "--postgres",
           "--external-second",
           "--paired-second",
@@ -345,7 +357,7 @@ async function start() {
     )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots.",
     );
     process.exitCode = 2;
     return;

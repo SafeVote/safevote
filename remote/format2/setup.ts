@@ -13,6 +13,7 @@ import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
 import { isFields } from "../fields.ts";
 import type { Operators } from "./operator.ts";
 import { scheduleFields, type TestSchedule } from "./schedule.ts";
+import { ballotProfileFields, type TestBallotProfile } from "./ballot-profile.ts";
 
 export interface PublicAccount {
   readonly handle: Buffer;
@@ -91,11 +92,13 @@ function signer(pins: Pins, role: "voting" | "canvass" | "count", key: Authority
 }
 
 export type { TestSchedule } from "./schedule.ts";
+export { ballotProfileFields, type TestBallotProfile } from "./ballot-profile.ts";
 
 export interface TestProposal {
   readonly title: string;
   readonly question: string;
   readonly schedule?: TestSchedule;
+  readonly ballotProfile?: TestBallotProfile;
   readonly salt: Uint8Array;
   readonly registrations: readonly {
     readonly handle: Uint8Array;
@@ -105,9 +108,10 @@ export interface TestProposal {
 
 function scheduleFrame(proposal: TestProposal) {
   const { schedule } = scheduleFields(proposal);
-  if (!schedule) return frame(Buffer.of(0));
+  const profileTag = ballotProfileFields(proposal).ballotProfile === "mixed-test" ? 0x80 : 0;
+  if (!schedule) return frame(Buffer.of(profileTag));
   const bytes = Buffer.alloc(33);
-  bytes[0] = 1;
+  bytes[0] = profileTag | 1;
   bytes.writeBigUInt64BE(BigInt(schedule.opens), 1);
   bytes.writeBigUInt64BE(BigInt(schedule.closes), 9);
   bytes.writeBigUInt64BE(BigInt(schedule.publicUntil), 17);

@@ -1,5 +1,6 @@
 // The portal receives public display fields and a single consent operation.
 // The separate proposal port cannot approve, enroll or sign.
+import { ballotProfileFields, type TestBallotProfile } from "../format2/ballot-profile.ts";
 import {
   copySchedule as proposalSchedule,
   type TestSchedule as ProposalSchedule,
@@ -7,6 +8,7 @@ import {
 export { proposalSchedule, type ProposalSchedule };
 
 export interface ReviewScope {
+  readonly ballotProfile?: TestBallotProfile;
   readonly schedule?: ProposalSchedule;
   readonly definition: string;
   readonly roll: string;
@@ -25,12 +27,14 @@ export interface ReviewPort {
 export type ResolveReview = (issuer: string, reference: string) => ReviewPort | undefined;
 
 export interface ProposalInput {
+  readonly ballotProfile?: TestBallotProfile;
   readonly schedule?: ProposalSchedule;
   readonly title: string;
   readonly question: string;
   readonly styles: readonly ("east" | "west")[];
 }
 export interface ProposalPort {
+  readonly allowMixedTest?: true;
   propose(input: ProposalInput): Promise<boolean>;
 }
 export type ResolveProposal = (issuer: string, reference: string) => ProposalPort | undefined;
@@ -61,16 +65,22 @@ export function sameSchedule(
 function fields(
   value: object,
   required: readonly string[],
-): { readonly schedule?: ProposalSchedule } | undefined {
+): Pick<ProposalInput, "schedule" | "ballotProfile"> | undefined {
   if (
     Array.isArray(value) ||
-    Reflect.ownKeys(value).length !== required.length + Number("schedule" in value) ||
+    Reflect.ownKeys(value).length !==
+      required.length + Number("schedule" in value) + Number("ballotProfile" in value) ||
     !required.every((key) => Object.hasOwn(value, key))
   )
     return undefined;
-  if (!("schedule" in value)) return {};
-  const schedule = proposalSchedule(value.schedule);
-  return schedule && Object.hasOwn(value, "schedule") ? { schedule } : undefined;
+  try {
+    const profile = ballotProfileFields(value);
+    if (!("schedule" in value)) return profile;
+    const schedule = proposalSchedule(value.schedule);
+    return schedule && Object.hasOwn(value, "schedule") ? { ...profile, schedule } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function pin(value: unknown): value is string {

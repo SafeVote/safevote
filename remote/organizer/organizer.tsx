@@ -16,6 +16,7 @@ import { Button } from "../../ui/components/button.tsx";
 import { Input } from "../../ui/components/input.tsx";
 import { Panel } from "../../ui/components/card.tsx";
 import { i18n } from "../../ui/i18n/organizer.ts";
+import { mixedTestRp } from "../format2/ballot-profile.ts";
 import { accountReference, createAccountHost, request } from "./account-host.ts";
 import type { AccountState } from "./logic/account.ts";
 import { timeFields } from "./logic/proposal-form.ts";
@@ -657,7 +658,7 @@ function AssignedReview(props: { hideUnassigned: boolean }) {
       <SetupView
         state={host.data()}
         hideUnassigned={props.hideUnassigned}
-        form={() => <ProposalForm host={host} />}
+        form={(allowMixed) => <ProposalForm host={host} allowMixed={allowMixed} />}
         reload={() => account.home()}
         signIn={() => account.signIn(false)}
         approve={host.submit}
@@ -673,10 +674,11 @@ function AssignedReview(props: { hideUnassigned: boolean }) {
   );
 }
 
-function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
+function ProposalForm(props: { host: ReturnType<typeof createSetupHost>; allowMixed: boolean }) {
   const { draft, validate, submit: propose } = props.host;
   const title = control<HTMLInputElement>();
   const wording = control<HTMLInputElement>();
+  const mixed = control<HTMLInputElement>();
   const styles = draft.styles.map(() => control<HTMLSelectElement>());
   const [schedule, setSchedule] = createSignal(draft.schedule);
   const times = {
@@ -690,6 +692,7 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
       title: title.el.value,
       question: wording.el.value,
       styles: styles.map((field) => field.el.value),
+      ...(props.allowMixed && mixed.el.checked && { ballotProfile: "mixed-test" }),
       ...(schedule() && {
         schedule: Object.fromEntries(timeFields.map((key) => [key, times[key].el.value])),
       }),
@@ -698,6 +701,7 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
     const errors = result.errors.map((field): Problem => {
       if (field === "title") return [title, t("proposal.invalidTitle")];
       if (field === "question") return [wording, t("proposal.invalidQuestion")];
+      if (field === "ballotProfile") return [mixed, t("proposal.invalidBallotProfile")];
       if (typeof field === "string") return [times[field], t("proposal.invalidTime")];
       const styleControl = styles[field];
       if (!styleControl) throw Error("invalid-proposal");
@@ -763,6 +767,30 @@ function ProposalForm(props: { host: ReturnType<typeof createSetupHost> }) {
           </For>
         </div>
       </fieldset>
+      <Show when={props.allowMixed}>
+        <fieldset>
+          <legend>{t("proposal.votingKeys")}</legend>
+          <label for={mixed.id} class="flex min-h-11 cursor-pointer items-center gap-3">
+            <input
+              {...wire(mixed)}
+              type="checkbox"
+              data-testid="field.proposal.mixed"
+              disabled={busy()}
+              checked={draft.ballotProfile === "mixed-test"}
+              onChange={(event) => {
+                if (event.currentTarget.checked) draft.ballotProfile = "mixed-test";
+                else delete draft.ballotProfile;
+                mend(mixed);
+              }}
+            />
+            {t("proposal.allowMixed")}
+          </label>
+          <p class="muted" id={mixed.id + "-help"}>
+            {t("proposal.mixedHelp", { site: mixedTestRp })}
+          </p>
+          <Errors for={mixed} />
+        </fieldset>
+      </Show>
       <fieldset>
         <legend>{t("proposal.timing")}</legend>
         <label class="flex min-h-11 cursor-pointer items-center gap-3">

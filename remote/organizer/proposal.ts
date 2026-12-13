@@ -34,6 +34,7 @@ export function bindProposal(
     propose(origin, account) {
       if (origin !== issuer || account !== reference) return undefined;
       return {
+        ...(grant.allowMixedTest && { allowMixedTest: grant.allowMixedTest }),
         async propose(input) {
           if (!(await grant.propose(input))) return false;
           staged ??= stage();

@@ -5,15 +5,19 @@ import {
   type ProposalSchedule,
 } from "../review-port.ts";
 import type { Proposal } from "./review.ts";
+import { ballotProfileFields, type TestBallotProfile } from "../../format2/ballot-profile.ts";
 
 export type TimeField = keyof ProposalSchedule;
 export const timeFields: readonly TimeField[] = ["opens", "closes", "publicUntil", "archiveUntil"];
 export type ScheduleDraft = Record<TimeField, string>;
-export function initialProposal(): Omit<Proposal, "schedule"> & { schedule?: ScheduleDraft } {
+export function initialProposal(): Omit<Proposal, "schedule" | "ballotProfile"> & {
+  schedule?: ScheduleDraft;
+  ballotProfile?: TestBallotProfile;
+} {
   return { title: "", question: "", styles: ["west", "west", "east"] };
 }
 
-type Field = "title" | "question" | TimeField | number;
+type Field = "title" | "question" | "ballotProfile" | TimeField | number;
 
 /** Report fields in form order. Only omission requests manual timing.
  * The calendar port converts exact UTC text. Lean checks the signed order. */
@@ -23,8 +27,10 @@ export function validateProposal(
     question: string;
     styles: readonly string[];
     schedule?: unknown;
+    ballotProfile?: unknown;
   },
   utc?: (text: string) => number | undefined,
+  allowMixedTest = false,
 ): { ok: true; value: ProposalInput } | { ok: false; errors: readonly Field[] } {
   const title = proposalLabel(input.title);
   const question = proposalLabel(input.question);
@@ -37,6 +43,15 @@ export function validateProposal(
     if (style !== "east" && style !== "west") errors.push(i);
   }
   if (styles.length > 3) errors.push(3);
+  let profile: { readonly ballotProfile?: TestBallotProfile } = {};
+  if ("ballotProfile" in input) {
+    try {
+      profile = ballotProfileFields(input);
+      if (!allowMixedTest) errors.push("ballotProfile");
+    } catch {
+      errors.push("ballotProfile");
+    }
+  }
   const schedule: Partial<Record<TimeField, number>> = {};
   if ("schedule" in input) {
     const fields = input.schedule;
@@ -58,6 +73,7 @@ export function validateProposal(
     title,
     question,
     styles,
+    ...profile,
     ...("schedule" in input && { schedule }),
   });
   if (!value) throw Error("invalid-proposal");

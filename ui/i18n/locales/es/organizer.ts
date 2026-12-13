@@ -133,6 +133,12 @@ export const es: {
   "proposal.west": "Oeste · «No» primero",
   "proposal.east": "Este · «Yes» primero",
   "proposal.timing": "Calendario de la elección",
+  "proposal.votingKeys": "Claves de votación",
+  "proposal.allowMixed": "Permitir una clave de acceso para votar en esta elección de prueba",
+  "proposal.mixedHelp":
+    "Los votantes empiezan con claves de votación híbridas. Esta regla también permite usar una clave de acceso para {site} tras la aprobación del cambio de dispositivo por la persona responsable del censo. Solo se puede votar con esa clave de acceso en el cliente de prueba independiente. El inicio de sesión de los organizadores sigue igual.",
+  "proposal.invalidBallotProfile":
+    "Actualiza el formulario para comprobar qué claves de votación admite esta elección.",
   "proposal.scheduled": "Fijar los plazos de votación y conservación (UTC)",
   "proposal.manual": "Control manual. No se fijarán fechas de apertura, cierre ni conservación.",
   "proposal.timeGuide":
@@ -158,6 +164,7 @@ export const es: {
   "review.heading": "Revisión de la elección",
   "review.manual": "Control manual",
   "review.noSchedule": "Esta elección no tiene fechas de apertura, cierre ni conservación.",
+  "review.mixedVoting": "Esta elección de prueba admite claves de acceso para votar",
   "review.schedule": "Plazos de votación y conservación (UTC)",
   "review.opens": "Apertura de la votación",
   "review.closes": "Cierre de la votación",

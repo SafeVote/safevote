@@ -27,6 +27,8 @@ const review: ElectionReview = {
 };
 const approved = { ...review, approved: true };
 const editor = { review: null, canPropose: true };
+const mixedEditor = { ...editor, allowMixedTest: true };
+const profile = { ballotProfile: "mixed-test" } as const;
 type Request = "propose" | "approve" | "read";
 type Call = Request | "reference";
 
@@ -86,6 +88,13 @@ function harness(request: Request = "read") {
 
 for (const [response, expected] of [
   [editor, "propose"],
+  [mixedEditor, "proposeMixed"],
+  [{ review: null, allowMixedTest: true }, "unavailable"],
+  [{ review: null, canPropose: false, allowMixedTest: true }, "unavailable"],
+  [{ ...editor, allowMixedTest: "true" }, "unavailable"],
+  [{ ...mixedEditor, review }, "unavailable"],
+  [{ review: { ...review, ballotProfile: "mixed" } }, "unavailable"],
+  [{ review: { ...review, ballotProfile: undefined } }, "unavailable"],
   [{ review: null }, "unassigned"],
   [{ review }, review],
   [{ review: approved }, approved],
@@ -179,6 +188,41 @@ const confirmed = { ...scheduled, approved: true };
 {
   const h = harness("propose");
   await h.session.load();
+  await h.session.submit({ ...proposal, ...profile });
+  h.expect("proposalFailed", "problem");
+  assert.deepEqual(h.writes, []);
+}
+for (const extras of [{}, profile, { schedule, ...profile }]) {
+  const h = harness("propose");
+  h.replies.read = mixedEditor;
+  h.replies.propose = { review: { ...review, ...extras } };
+  h.replies.approve = { review: { ...approved, ...extras } };
+  await h.session.load();
+  h.expect("proposeMixed");
+  await h.session.submit({ ...proposal, ...extras });
+  h.expect({ ...review, ...extras }, "review");
+  await h.session.submit(h.displayed());
+  h.expect({ ...approved, ...extras }, "approved");
+  assert.deepEqual(h.writes, [
+    { ...proposal, ...extras },
+    { ...scope, ...extras },
+  ]);
+}
+for (const [requested, received] of [
+  [profile, {}],
+  [{}, profile],
+] as const) {
+  const h = harness("propose");
+  h.replies.read = mixedEditor;
+  h.replies.propose = { review: { ...review, ...received } };
+  await h.session.load();
+  await h.session.submit({ ...proposal, ...requested });
+  h.expect("stale", "problem");
+  assert.deepEqual(h.writes, [{ ...proposal, ...requested }]);
+}
+{
+  const h = harness("propose");
+  await h.session.load();
   const input = { ...proposal, schedule: { ...schedule } };
   h.replies.propose = { review: scheduled };
   h.replies.approve = { review: confirmed };
@@ -252,6 +296,8 @@ for (const field of ["opens", "closes", "publicUntil", "archiveUntil"] as const)
 for (const [before, after] of [
   [scheduled, approved],
   [review, confirmed],
+  [{ ...review, ...profile }, approved],
+  [review, { ...approved, ...profile }],
 ] as const) {
   const h = harness();
   h.replies.read = { review: before };

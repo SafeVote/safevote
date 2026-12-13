@@ -33,16 +33,24 @@ private def assignment : Reader Assignment := do
   | some "west" => return ⟨handle,.of "west"⟩
   | _ => throw "invalid-wire"
 
-/-- A mandatory mode byte, followed in scheduled mode by four big-endian
-    uint64s. The exact length keeps a missing frame distinct from the roll salt. -/
-private def timing : Reader (Option TestDefinition.Schedule) := do
+/-- The low bit selects the four scheduled times and the high bit opts into
+    the public test RP. All other bits are reserved. -/
+private def timing : Reader (Option TestDefinition.Schedule × TestDefinition.CredentialProfile) := do
   let raw ← frame 33
-  if raw == ⟨#[0]⟩ then return none
-  unless raw.size == 33 && raw[0]? == some 1 do throw "invalid-wire"
-  let atOffset := fun i => (Profile.num (raw.extract i (i + 8))).toUInt64
-  return some ⟨atOffset 1, atOffset 9, atOffset 17, atOffset 25⟩
+  match (raw[0]? : Option UInt8), raw.size with
+  | some 0, 1 => return (none,.hybrid)
+  | some 0x80, 1 => return (none,.mixedTest)
+  | some mode, 33 =>
+    let profile ← match mode with
+      | 1 => pure TestDefinition.CredentialProfile.hybrid
+      | 0x81 => pure .mixedTest
+      | _ => throw "invalid-wire"
+    let atOffset := fun i => (Profile.num (raw.extract i (i + 8))).toUInt64
+    return (some ⟨atOffset 1, atOffset 9, atOffset 17, atOffset 25⟩, profile)
+  | _, _ => throw "invalid-wire"
 
-private def parse (op : Op) : Reader (String × String × Option TestDefinition.Schedule ×
+private def parse (op : Op) : Reader (String × String ×
+    (Option TestDefinition.Schedule × TestDefinition.CredentialProfile) ×
     Roster × List Bytes × Bytes × List Bytes × List Bytes × Bytes) := do
   let title ← label
   let question ← label
@@ -75,8 +83,9 @@ private def voter (v : Bytes × Bytes) : Check Json := do
 def check (op : Op) (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((title,question,schedule,roster,keys,challenge,proofs,signatures,note),_) ← (parse op).run {input}
-  let raw ← TestDefinition.encode title question schedule (keys.take 13)
+  let ((title,question,(schedule,profile),roster,keys,challenge,proofs,signatures,note),_) ←
+    (parse op).run {input}
+  let raw ← TestDefinition.encode title question schedule (keys.take 13) profile
   let plan ← TestSetup.prepare roster raw (keys.drop 13)
   let scope := [("definition",toJson (Hash.Sha256.Hex.encode plan.pin.val)),
       ("roll",toJson (Hash.Sha256.Hex.encode plan.rollPin.val)),
