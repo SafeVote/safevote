@@ -8,18 +8,47 @@ interface View {
   history: Buffer;
   credential: Buffer;
 }
+function fields(pins: Pins, handle: Buffer, current: View, prior?: View) {
+  return [
+    pins.definition,
+    pins.election,
+    handle.toString("hex"),
+    current.credential.toString("base64"),
+    current.history.toString("base64"),
+    prior?.credential.toString("base64") ?? null,
+    prior?.history.toString("base64") ?? null,
+    randomBytes(32).toString("base64"),
+  ];
+}
 export function privateAssignment(pins: Pins, handle: Buffer, current: View, prior?: View): Buffer {
   return Buffer.from(
+    JSON.stringify(["safevote-test-assignment-1", ...fields(pins, handle, current, prior)]),
+  );
+}
+
+/** Deliver the authenticator's private lookup ID alongside the witnessed replacement. */
+export function privatePlatformAssignment(
+  pins: Pins,
+  handle: Buffer,
+  current: View,
+  prior: View,
+  rawId: Uint8Array,
+): Buffer {
+  if (
+    !prior?.credential.length ||
+    !prior.history.length ||
+    !current.credential.length ||
+    !current.history.length ||
+    !(rawId instanceof Uint8Array) ||
+    !rawId.length ||
+    rawId.length > 1023
+  )
+    throw Error("assignment");
+  return Buffer.from(
     JSON.stringify([
-      "safevote-test-assignment-1",
-      pins.definition,
-      pins.election,
-      handle.toString("hex"),
-      current.credential.toString("base64"),
-      current.history.toString("base64"),
-      prior?.credential.toString("base64") ?? null,
-      prior?.history.toString("base64") ?? null,
-      randomBytes(32).toString("base64"),
+      "safevote-test-platform-assignment-1",
+      ...fields(pins, handle, current, prior),
+      Buffer.from(rawId).toString("base64url"),
     ]),
   );
 }

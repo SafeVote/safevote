@@ -36,7 +36,7 @@ type Form = {
   fields: readonly Pattern[];
   labels?: readonly string[];
   unavailable?: true;
-  requiresHybridSigner?: true;
+  mixedCredentials?: true;
 };
 const hybridLists = [
   ["voter-hybrid"],
@@ -63,7 +63,7 @@ const forms: Form[] = [
         key: "credential-types",
         fields: ["credential-types", labels],
         labels,
-        requiresHybridSigner: true as const,
+        mixedCredentials: true as const,
       };
     }),
   ),
@@ -171,7 +171,7 @@ function match(p: Pattern, v: RuleValue, args: string[]): boolean {
     })
   );
 }
-export function readRules(rows: unknown, signer?: "hybrid"): RuleList {
+export function readRules(rows: unknown, signer?: "hybrid" | "webauthn-es256"): RuleList {
   if (!Array.isArray(rows) || rows.length <= ordered.length || rows.length > ordered.length + 256)
     throw Error("presentation");
   let known = true;
@@ -185,7 +185,13 @@ export function readRules(rows: unknown, signer?: "hybrid"): RuleList {
             known = false;
             args.push(JSON.stringify(row));
           }
-          if (form.requiresHybridSigner && signer !== "hybrid") known = false;
+          if (form.mixedCredentials && !signer) known = false;
+          if (
+            form.key === "credential-types" &&
+            !form.mixedCredentials &&
+            signer === "webauthn-es256"
+          )
+            known = false;
           if (form.labels) args.push(...form.labels);
           return Object.freeze({ key: form.key, args: Object.freeze(args) });
         }

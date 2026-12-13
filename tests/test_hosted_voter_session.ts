@@ -24,7 +24,7 @@ import { voterSession, type State } from "../ui/format2-voter/session.ts";
 import { onBackground } from "../wasm/draft-lifecycle.ts";
 import { readPresentation } from "../ui/draft/session.ts";
 import { draftFixture } from "./draft-fixture.ts";
-import { fieldsOf, parse } from "./helpers.ts";
+import { fieldsOf, itemsOf, parse } from "./helpers.ts";
 
 const sample = draftFixture();
 type Approval = Awaited<ReturnType<BallotClient["verifyObserverApproval"]>>;
@@ -82,7 +82,8 @@ type Step =
   | "remember"
   | "lookup"
   | "labels"
-  | "recompute";
+  | "recompute"
+  | "passkey";
 type Failure =
   | Step
   | "missing-verdict"
@@ -108,6 +109,7 @@ function harness(
   saved = new Map<File, Pending>(),
   memory = localMemory(),
   draftCheck = false,
+  passkeyEnabled = false,
 ) {
   const events: string[] = [];
   const screens: State[] = [];
@@ -147,6 +149,9 @@ function harness(
     assignedRevision?: number;
     displayedRevision?: number;
     shown?: Buffer;
+    reissue?: Buffer;
+    rawId?: Uint8Array;
+    omitTracker?: boolean;
     revision?: number;
   } = {};
   async function step(name: Step) {
@@ -157,9 +162,17 @@ function harness(
     }
     if (host.failure === name) throw Error(name === "verify" ? "log.consistency" : name);
   }
+  const assertions: { rawId: Uint8Array; challenge: Uint8Array; signal: AbortSignal }[] = [];
   const actions = voterSession(
     {
       ...(draftCheck && { draftCheck: true as const }),
+      ...(passkeyEnabled && {
+        async passkey(rawId: Uint8Array, challenge: Uint8Array, signal: AbortSignal) {
+          assertions.push({ rawId, challenge, signal });
+          await step("passkey");
+          return sample.signature;
+        },
+      }),
       signingPolicy: () => host.policy,
       async open(assignment, expected) {
         opened.push([assignment, expected]);
@@ -168,6 +181,7 @@ function harness(
         return {
           pins,
           input,
+          ...(host.rawId && { rawId: host.rawId }),
           prior: host.primary ? null : { credential: sample.credential, evidence: sample.evidence },
           retry: {
             async read() {
@@ -287,7 +301,7 @@ function harness(
           await step("reissue");
           assert.equal(nextEvidence, sample.evidence);
           assert.equal(replacement, sample.credential);
-          return presentation(host.assignedRevision ?? 2);
+          return host.reissue ?? presentation(host.assignedRevision ?? 2);
         },
         async prepare(_, choice, sign, _presentation, decision) {
           choices.push(choice);
@@ -295,7 +309,8 @@ function harness(
           const statement = decision
             ? Buffer.concat([sample.review.subarray(36), Uint8Array.of(choices.length)])
             : new Uint8Array(sample.review);
-          const id = decision ? Buffer.from(hash("sha256", statement), "hex") : tracker;
+          const id =
+            decision || host.rawId ? Buffer.from(hash("sha256", statement), "hex") : tracker;
           if (decision) {
             decisions.push(decision);
             signers.push(sign);
@@ -313,7 +328,10 @@ function harness(
               throw new DraftChecked(host.matched ?? true);
             }
           }
-          await sign(host.changedAfterSeal === "statement" ? Uint8Array.of(0) : statement);
+          await sign(
+            host.changedAfterSeal === "statement" ? Uint8Array.of(0) : statement,
+            host.omitTracker ? undefined : new Uint8Array(id),
+          );
           await step("finish");
           const draft = structuredClone({
             submission: sample.submission,
@@ -422,6 +440,7 @@ function harness(
     decisions,
     signers,
     settledDecisions,
+    assertions,
     downloads,
     begin,
     submit,
@@ -443,6 +462,146 @@ function harness(
 
 function challengeHarness(pause?: Step) {
   return harness(pause, undefined, undefined, true);
+}
+
+const credentialId = hash("sha256", input.credential);
+const platformShape = fieldsOf(parse(presentation(2).toString()));
+const mixedRules = itemsOf(platformShape["rules"]).with(6, [
+  "credential-types",
+  ["voter-hybrid", "webauthn-es256"],
+]);
+const platformFields = {
+  ...platformShape,
+  signer: "webauthn-es256",
+  credentialId,
+  rules: mixedRules,
+};
+const platformPresentation = Buffer.from(JSON.stringify(platformFields));
+assert.throws(() => readPresentation(platformPresentation));
+assert.throws(() => readPresentation(platformPresentation, pins, "hybrid"));
+for (const fields of [
+  { ...platformFields, credentialId: credentialId.toUpperCase() },
+  { ...platformFields, signer: "hybrid" },
+  { ...platformFields, unexpected: true },
+  platformShape,
+]) {
+  assert.throws(() =>
+    readPresentation(Buffer.from(JSON.stringify(fields)), pins, { credentialId }),
+  );
+}
+const hybridOnly = Buffer.from(
+  JSON.stringify({ ...platformFields, rules: platformShape["rules"] }),
+);
+assert.equal(readPresentation(hybridOnly, pins, { credentialId }).ballot.rules.known, false);
+
+function platformHarness(enabled = true, gate = true) {
+  const run = harness(undefined, undefined, undefined, gate, enabled);
+  run.host.sameHistory = true;
+  run.host.rawId = Uint8Array.of(21, 34);
+  run.host.reissue = platformPresentation;
+  run.host.shown = platformPresentation;
+  return run;
+}
+
+for (const gate of [true, false]) {
+  const run = platformHarness(true, gate);
+  let approvals = 0;
+  run.host.policy = {
+    async check(_input, read, _present, signer) {
+      assert.deepEqual(signer, { credentialId });
+      approvals++;
+      return { latest: await read(), agree: true, rotated: false, current() {} };
+    },
+  };
+  await run.begin(file, "yes");
+  if (gate) {
+    assert.equal(run.current().phase, "sealed");
+    run.actions.signPasskey();
+    assert.equal(run.assertions.length, 0);
+    run.actions.proceed();
+    await setImmediate();
+  }
+  assert.equal(run.current().phase, "sign");
+  assert.equal(run.current().passkey, true);
+  const expectedTracker = run.current().requestDigest;
+  run.actions.request();
+  run.actions.sign(file);
+  await setImmediate();
+  assert.equal(run.current().phase, "sign");
+  assert.equal(run.downloads.length, 0);
+  assert(!run.events.includes("signature"));
+  run.host.rawId?.fill(0); // Later mutations to the caller's assignment cannot change the key request.
+  run.actions.signPasskey();
+  run.actions.signPasskey();
+  await setImmediate();
+  assert.equal(run.current().phase, "recorded");
+  assert.equal(run.assertions.length, 1);
+  const [call] = run.assertions;
+  assert(call);
+  assert.deepEqual(call.rawId, Uint8Array.of(21, 34));
+  assert.equal(Buffer.from(call.challenge).toString("hex"), expectedTracker);
+  assert.equal(approvals, 4);
+  assert.equal(run.casts.length, 1);
+}
+
+for (const refusal of [
+  "no port",
+  "no rawId",
+  "empty rawId",
+  "wrong credential",
+  "no reissue",
+  "hybrid presentation",
+  "missing tracker",
+]) {
+  const run = platformHarness(refusal !== "no port");
+  if (refusal === "no rawId") delete run.host.rawId;
+  if (refusal === "empty rawId") run.host.rawId = new Uint8Array();
+  if (refusal === "wrong credential")
+    run.host.reissue = Buffer.from(
+      JSON.stringify({ ...platformFields, credentialId: "ab".repeat(32) }),
+    );
+  if (refusal === "no reissue") run.host.primary = true;
+  if (refusal === "hybrid presentation") run.host.reissue = presentation(2);
+  if (refusal === "missing tracker") run.host.omitTracker = true;
+  await run.begin();
+  run.actions.proceed();
+  await setImmediate();
+  run.actions.signPasskey();
+  assert.equal(run.current().phase, "error", refusal);
+  assert.equal(run.assertions.length, 0);
+  assert.equal(run.casts.length, 0);
+}
+
+for (const outcome of ["reset", "denied", "head changed", "challenge"]) {
+  const run = platformHarness();
+  await run.begin();
+  if (outcome === "challenge") {
+    run.actions.challenge();
+    await setImmediate();
+    assert.equal(run.current().phase, "checked");
+    assert.equal(run.assertions.length, 0);
+  } else {
+    run.actions.proceed();
+    await setImmediate();
+    run.pauseAt("passkey");
+    run.actions.signPasskey();
+    await setImmediate();
+    assert.equal(run.current().phase, "busy");
+    assert.equal(run.current().passkey, true);
+    if (outcome === "reset") {
+      run.actions.reset();
+      assert.equal(run.assertions[0]?.signal.aborted, true);
+    } else if (outcome === "head changed") run.host.sameHistory = false;
+    else run.host.failure = "passkey";
+    run.gate.resolve();
+    await setImmediate();
+    assert.equal(
+      run.current().phase,
+      outcome === "reset" ? "start" : outcome === "head changed" ? "choose" : "error",
+    );
+  }
+  assert.equal(run.casts.length, 0);
+  assert.equal(run.saved.size, 0);
 }
 
 function assertUnsigned(run: ReturnType<typeof harness>) {

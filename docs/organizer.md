@@ -45,7 +45,7 @@ node scripts/dev/organizer-review.ts --vote --allow-mixed-test
 
 On **Set up an election**, check **Allow a voting passkey in this test election**. Leave it unchecked to keep the default. On the review screen, check that **Voting passkeys allowed in this test election** names `vote.example.test`. Compare that site and the election codes with the terminal before approving. The signed definition fixes which voting keys the election accepts. The passkey you use to sign in as an organizer serves your account.
 
-Each voter still starts with a hybrid key and can cast and save a receipt on the ordinary voter page. Switching to a voting passkey takes a separately approved device change. The guided poll offers a hybrid replacement. Passkey enrollment and casting after a switch are exercised in the [mixed-credential service test](../tests/test_platform_election.ts). The ordinary page stops if the assignment names a retired key or the active key is a passkey. [Voter page replay](../tests/mixed-hybrid-page.ts)
+Each voter starts with a hybrid key and can cast and save a receipt on the ordinary voter page. Choosing this policy allows a later passkey replacement. The guided poll still offers its prearranged hybrid replacement. Activating a voting passkey currently requires the [separate test registrar and service](#exercise-a-voting-passkey-replacement). [Hybrid voter rehearsal](../tests/mixed-hybrid-page.ts)
 
 ### Schedule voting and retention
 
@@ -555,7 +555,18 @@ The [service roles](hosting.md#format-2-service-roles) separate organizer action
 
 Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequisites](development.md#check-the-postgresql-path). The [two-site rehearsal](../tests/format2-origins.ts) uses two Chromium passkeys. It checks proposal approval, a lost recording reply, key replacement, refusal of a stale close, and agreement between the dashboard, receipts and native replay. The guided rehearsal also checks that a new database connection can recover the same completed count without any signers.
 
-The hosted poll offers one prearranged hybrid key replacement with the `void-earlier` effect described above. A separate service test assigns stand-in registrar and operator accounts directly. Its registrar reviews a change from a hybrid voting key to an ES256 passkey with the `keep-earlier` effect. A ballot already eligible under the old key stays eligible after that change. The service reserves the approved request before asking the issuer and reviewer to sign it. The operator then closes voting and checks the count. [Mixed-credential election test](../tests/test_platform_election.ts) · [Replacement service](../remote/organizer/lifecycle.ts)
+### Exercise a voting passkey replacement
+
+The test starts from a witnessed mixed election and assigns the registrar and operator roles directly. The registrar checks an enrollment assertion from a virtual Chromium authenticator, reviews the old and new credential and confirms `keep-earlier`. A ballot already eligible under the old key stays eligible. The service reserves the approved change before asking both authorities to sign it. Once the replacement is witnessed, the test delivers a private assignment containing both histories and the authenticator’s credential ID. [Registrar and operator rehearsal](../tests/test_platform_election.ts) · [Replacement service](../remote/organizer/lifecycle.ts)
+
+From the repository root, run the voter-page variant with the local browser prerequisites installed.
+
+```sh
+make poll-cli voter-web receipt browser-install
+node tests/test_platform_election.ts --voter-page
+```
+
+This journey serves the voter page at the test origin in Chromium and forwards its requests to a loopback SQLite recorder. It exercises the replacement passkey, checks cancellation and a different key, then follows the receipt through close to the offline count. Joining this activation step to the ordinary organizer setup remains open. [Browser journey](../tests/platform-voter-page.ts) · [Private assignment and signing instructions](../ui/format2-voter/README.md#sign-with-a-voting-passkey)
 
 ## Regression checks
 

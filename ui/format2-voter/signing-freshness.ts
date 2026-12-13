@@ -2,7 +2,7 @@
 // host trust input. Neither the observer bundle nor the ballot service supplies it.
 import { observerRecencyPacket } from "../../clients/typescript/observer-input.ts";
 import type { BallotClient, BallotInput } from "../../scripts/dev/ballot.ts";
-import { readPresentation } from "../draft/session.ts";
+import { readPresentation, type PresentationSigner } from "../draft/session.ts";
 import { approvalLimit, observerInput } from "./observer.ts";
 import {
   type ApprovalRef,
@@ -47,6 +47,7 @@ export interface ConnectedSigning {
     input: BallotInput,
     readRecorder: () => Promise<Observed>,
     present: (input: BallotInput, next?: Uint8Array) => Promise<Uint8Array>,
+    signer?: PresentationSigner,
   ): Promise<{ latest: Observed; agree: boolean; rotated: boolean; current(): void }>;
 }
 
@@ -60,7 +61,7 @@ export function connectedSigning(
   const now = trustedObserverClock(() => sources.nowSeconds());
   let last: ApprovalRef | undefined;
   return {
-    async check(input, readRecorder, present) {
+    async check(input, readRecorder, present, signer) {
       const previous = last;
       const fingerprint = await sources.currentApproval();
       requireFresh(typeof fingerprint === "string" && /^[0-9a-f]{64}$/.test(fingerprint));
@@ -90,12 +91,14 @@ export function connectedSigning(
       // the complete raw log prefix, including equal-sized candidates.
       const read = await readRecorder();
       const recorder = { head: { ...read.head }, history: new Uint8Array(read.history) };
-      const first = readPresentation(await present(input, recorder.history));
+      const first = readPresentation(await present(input, recorder.history), undefined, signer);
       requireFresh(first.size === recorder.head.size && first.root === recorder.head.root);
       const identical =
         history.length === recorder.history.length &&
         history.every((byte, i) => byte === recorder.history[i]);
-      const second = identical ? first : readPresentation(await present(input, history));
+      const second = identical
+        ? first
+        : readPresentation(await present(input, history), undefined, signer);
       const longer =
         second.size > first.size
           ? { head: { size: second.size, root: second.root }, history }

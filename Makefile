@@ -383,6 +383,7 @@ voter-session-test: node_modules/.safevote-stamp
 	node tests/test_assignment_files.ts
 	node tests/test_assignment_code.ts
 	node tests/test_assignment_identity.ts
+	node tests/test_voting_passkey.ts
 	node tests/test_hosted_voter_session.ts
 
 .PHONY: research-test
@@ -1241,10 +1242,12 @@ run-election-with-voter: poll-assets
 
 .PHONY: holder-test
 .PHONY: holder-platform-test
-holder-platform-test: poll-cli dev-cores receipt node_modules/.safevote-stamp browser-install
+holder-platform-test: poll-cli voter-web receipt node_modules/.safevote-stamp browser-install
 	node tests/test_platform_device.ts
 	node tests/test_witnessed_platform.ts --fresh
 	node tests/test_platform_election.ts
+	node tests/test_platform_election.ts --voter-page
+	node tests/test_platform_draft.ts
 	"$(LAKE)" exe test-webauthn-enrollment
 	node tests/generate-webauthn-ballot.ts --enrollment | node tests/test_platform_grant.ts --fresh
 

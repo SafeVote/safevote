@@ -63,7 +63,7 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   "draft.tracker": "Código de seguimiento de este borrador",
   "draft.deadline":
     "Elige una opción antes de que pasen dos minutos. Si el borrador caduca, vuelve a abrir tu asignación para empezar de nuevo.",
-  "draft.proceedHelp": "Mantén el voto sellado y obtén el archivo para tu dispositivo de firma.",
+  "draft.proceedHelp": "Mantén tu voto sellado y continúa para firmarlo.",
   "draft.proceed": "Continuar para firmar",
   "draft.checkHelp":
     "Puedes abrir este borrador en tu dispositivo para comprobar qué respuesta contiene. Al abrirlo, se descarta. Para votar después, tendrás que sellar una papeleta nueva.",
@@ -86,6 +86,10 @@ export const es: Readonly<Record<keyof typeof en, string>> = {
   submits:
     "En cuanto elijas el archivo de firma, se enviará tu voto. Conserva la clave privada en el dispositivo de firma.",
   signature: "Elegir archivo de firma y enviar",
+  passkeySign: "Firmar con la clave de acceso de votación",
+  passkeyHelp:
+    "Confirma con tu clave de acceso de votación para firmar y enviar esta papeleta. Mantén abierta esta página hasta que veas el resultado.",
+  passkeyCancel: "Cancelar la firma y volver a empezar",
   waiting: "Mantén esta página abierta y visible mientras SafeVote verifica tu voto.",
   retry: "Reenviar el mismo voto",
   checkRecording: "Verificar el registro",

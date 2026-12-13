@@ -15,6 +15,7 @@ import { runHolderVote } from "../scripts/dev/holder-vote.ts";
 import { connectedSigning, trustedObserverClock } from "../ui/format2-voter/signing-freshness.ts";
 import { amendmentPractice, draftFixture } from "./draft-fixture.ts";
 import { observerFixture, observerHandout } from "./observer-fixture.ts";
+import { witnessedPlatformFixture } from "./test_witnessed_platform.ts";
 
 for (const bad of [NaN, 1.5, 99, Number.MAX_SAFE_INTEGER + 1]) {
   let time = 100;
@@ -89,6 +90,38 @@ for (const bad of [NaN, 1.5, 99, Number.MAX_SAFE_INTEGER + 1]) {
   assert.throws(() => rotated.current(), { message: "signing-freshness" });
   current = { office: successor, observer: replacement };
   await assert.rejects(checkHistory(next), { message: "signing-freshness" });
+}
+
+// An office-confirmed observer and the recorder both report the signed
+// reissue. The draft must present exactly the assigned platform credential.
+{
+  const { pin, code, handle, credential, updated: history } = witnessedPlatformFixture();
+  const pins = { definition: pin.toString("hex"), election: code.toString("hex") };
+  const observer = observerFixture(pins, history, "2027-01-15T08:00:11Z");
+  const office = observerHandout(pins, observer);
+  const draft = holderDraft(readFileSync("build/wasm/draft.wasm"));
+  const gate = connectedSigning(
+    {
+      currentApproval: async () => office.digest,
+      files: async () => ({ approval: office.handout, observer: observer.bundle }),
+      nowSeconds: () => 1800000012,
+    },
+    holderVerify(readFileSync("build/wasm/format2.wasm")),
+  );
+  const head = await verifyHead(pins, history);
+  const check = (signer?: { credentialId: string }) =>
+    gate.check(
+      { pin, code, handle, credential, evidence: history },
+      async () => ({ head, history }),
+      (input, next) => draft.present(input, next),
+      signer,
+    );
+  const current = await check({ credentialId: hash("sha256", credential) });
+  assert.equal(current.agree, true);
+  assert.deepEqual(current.latest.head, head);
+  current.current();
+  await assert.rejects(check(), { message: "presentation" });
+  await assert.rejects(check({ credentialId: "00".repeat(32) }), { message: "presentation" });
 }
 
 const temp = mkdtempSync(join(tmpdir(), "sv-connected-"));

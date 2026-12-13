@@ -58,7 +58,7 @@ export const en = {
   "draft.tracker": "Tracker for this draft",
   "draft.deadline":
     "Choose within two minutes. If the draft expires, reopen your assignment to start again.",
-  "draft.proceedHelp": "Keep this ballot sealed and get the file for your signing device.",
+  "draft.proceedHelp": "Keep this ballot sealed and continue to signing.",
   "draft.proceed": "Continue to signing",
   "draft.checkHelp":
     "You can open this draft on your device to check which answer it contains. Opening it discards the draft. To vote afterward, you’ll seal a fresh ballot.",
@@ -80,6 +80,10 @@ export const en = {
   submits:
     "Choosing the signature file immediately sends your ballot. Keep your private key on the signing device.",
   signature: "Choose signature file and submit",
+  passkeySign: "Sign with voting passkey",
+  passkeyHelp:
+    "Confirm with your voting passkey to sign and send this ballot. Keep this page open until you see the result.",
+  passkeyCancel: "Cancel signing and start over",
   waiting: "Keep this page open and visible while SafeVote checks your ballot.",
   retry: "Retry the same ballot",
   checkRecording: "Check the record",

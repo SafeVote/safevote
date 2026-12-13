@@ -173,7 +173,7 @@ for (const kinds of [
   accept([11, 8], kinds, 6, ["credential-types", kinds]);
 }
 // Mixed definitions opt into verification of a replacement platform credential.
-// The voter UI can present these rules but has no platform ballot signer.
+// The generic draft can display this policy. Sealing requires a named signer.
 const mixedKinds = ["voter-hybrid", "webauthn-es256"];
 const mixedDefinition = replace(definition, [11, 8], mixedKinds);
 const mixedRules = baseline.with(6, ["credential-types", mixedKinds]);
@@ -409,6 +409,7 @@ try {
     const rules = readRules(displayValue(actual));
     if (want === mixedRules) {
       assert.equal(rules.known, false, label);
+      assert.equal(readRules(displayValue(actual), "webauthn-es256").known, true, label);
       const template = fieldsOf(parse(draftFixture().presentation.toString()));
       const presentation = Buffer.from(
         JSON.stringify({ ...template, rules: displayValue(actual) }),

@@ -671,6 +671,15 @@ export function Voter(
             </Match>
             <Match when={phase() === "busy"}>
               <output>{t("waiting")}</output>
+              <Show when={props.state.passkey}>
+                <Button
+                  data-testid="cancel-passkey"
+                  variant="outline"
+                  onClick={() => props.actions.reset()}
+                >
+                  {t("passkeyCancel")}
+                </Button>
+              </Show>
             </Match>
             <Match when={phase() === "choose"}>
               <Show when={props.state.signingFreshness === "renew"}>
@@ -780,6 +789,17 @@ export function Voter(
             <Match when={phase() === "draft-mismatch"}>
               <p class="voter-warning">{t("draft.mismatchHelp")}</p>
               <DraftTracker messages={props.messages} tracker={props.state.tracker} />
+            </Match>
+            <Match when={phase() === "sign" && props.state.passkey}>
+              <p id="passkey-submit-help">{t("passkeyHelp")}</p>
+              <DraftTracker messages={props.messages} tracker={props.state.requestDigest} />
+              <Button
+                data-testid="sign-passkey"
+                aria-describedby="passkey-submit-help"
+                onClick={() => props.actions.signPasskey()}
+              >
+                {t("passkeySign")}
+              </Button>
             </Match>
             <Match when={phase() === "sign"}>
               <p class="voter-warning">{t("visible")}</p>

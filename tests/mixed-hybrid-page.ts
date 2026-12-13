@@ -17,19 +17,6 @@ import { chosenEngine } from "./browser.ts";
 import { parse } from "./helpers.ts";
 import { startPlatformSession } from "./platform-session.ts";
 
-function originalCredential(history: Buffer) {
-  assert.equal(history.toString("ascii", 0, 4), "SVA1");
-  assert.deepEqual(
-    [4, 8, 12].map((i) => history.readUInt32BE(i)),
-    [1, 0, 0],
-  );
-  let offset = 16;
-  for (let i = 0; i < 2; i++) offset += 4 + history.readUInt32BE(offset);
-  const credential = history.subarray(offset + 4);
-  assert.equal(credential.length, history.readUInt32BE(offset));
-  return credential;
-}
-
 export async function checkMixedCredentialPage(browser: Browser): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), "sv-mixed-voter-"));
   const cleanup: (() => void | Promise<void>)[] = [];
@@ -42,7 +29,7 @@ export async function checkMixedCredentialPage(browser: Browser): Promise<void> 
     };
     const original = {
       history: platform.history,
-      credential: originalCredential(platform.history),
+      credential: platform.originalCredential,
     };
     assert.equal(hash("sha256", original.credential), platform.oldId.toString("hex"));
     const assignment = privateAssignment(pins, platform.handle, original);

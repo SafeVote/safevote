@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
 import { launchChromium } from "./browser.ts";
 import { encode } from "./reference/cbor.ts";
 
@@ -8,6 +9,10 @@ interface TestCredential {
   pk: number[];
 }
 export interface PlatformAuthenticator {
+  page: Page;
+  id: number[];
+  assertions(id: number[]): number;
+  automaticPresence(enabled: boolean): Promise<void>;
   pk: number[];
   assert: (challenge: Buffer) => Promise<Buffer>;
   fields: (
@@ -41,6 +46,11 @@ export async function openPlatformAuthenticator(): Promise<PlatformAuthenticator
         isUserVerified: true,
         automaticPresenceSimulation: true,
       },
+    });
+    const assertions = new Map<string, number>();
+    cdp.on("WebAuthn.credentialAsserted", ({ credential }) => {
+      const id = credential.credentialId;
+      assertions.set(id, (assertions.get(id) ?? 0) + 1);
     });
     const register = () =>
       page.evaluate(async (rpId) => {
@@ -107,6 +117,12 @@ export async function openPlatformAuthenticator(): Promise<PlatformAuthenticator
         { rp, id, challenge, uv },
       );
     return {
+      page,
+      id: credential.id,
+      assertions: (id) => assertions.get(Buffer.from(id).toString("base64")) ?? 0,
+      async automaticPresence(enabled) {
+        await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled });
+      },
       pk: credential.pk,
       async assert(challenge) {
         const values = await get([...challenge]);

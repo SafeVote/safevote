@@ -8,6 +8,14 @@ function bytes(text: unknown, max: number) {
   if (typeof text !== "string") throw Error("assignment");
   return decode(text, max);
 }
+function authenticatorId(text: unknown): Uint8Array {
+  // WebAuthn credential IDs contain 1–1023 bytes. Only unpadded base64url
+  // is accepted; decode also checks unused trailing bits are zero.
+  if (typeof text !== "string" || !text.length || text.length > 1364 || /[^A-Za-z0-9_-]/.test(text))
+    throw Error("assignment");
+  const base64 = text.replaceAll("-", "+").replaceAll("_", "/");
+  return decode(base64.padEnd(4 * Math.ceil(base64.length / 4), "="), 1023);
+}
 function hash(text: unknown): string {
   if (typeof text !== "string" || !/^[0-9a-f]{64}$/.test(text)) throw Error("assignment");
   return text;
@@ -53,12 +61,9 @@ async function withAssignment<T>(
 ): Promise<T> {
   const text = await verifiedText(file, expected);
   const data: unknown = JSON.parse(text);
-  if (
-    !Array.isArray(data) ||
-    data.length !== 9 ||
-    data[0] !== "safevote-test-assignment-1" ||
-    JSON.stringify(data) !== text
-  )
+  if (!Array.isArray(data) || JSON.stringify(data) !== text) throw Error("assignment");
+  const platform = data[0] === "safevote-test-platform-assignment-1";
+  if (platform ? data.length !== 10 : data[0] !== "safevote-test-assignment-1" || data.length !== 9)
     throw Error("assignment");
   const definition = hash(data[1]),
     election = hash(data[2]),
@@ -74,16 +79,20 @@ async function withAssignment<T>(
     data[6] === null && data[7] === null
       ? null
       : { credential: bytes(data[6], mib), evidence: bytes(data[7], 16 * mib) };
+  if (platform && !prior) throw Error("assignment");
+  const selector = platform ? { rawId: authenticatorId(data[9]) } : {};
   // The same device and credential share a retry slot even if the supplied
   // history was refreshed. A changed key must not hide a pending return.
-  const context = new TextEncoder().encode(JSON.stringify(data.slice(0, 5)));
+  const binding: unknown[] = data.slice(0, 5);
+  binding[0] = "safevote-test-assignment-1";
+  const context = new TextEncoder().encode(JSON.stringify(binding));
   const scope = await sha256(context);
   const key = bytes(data[8], 32);
   try {
     if (key.length !== 32) throw Error("assignment");
     // openRetry snapshots its key before its first await. Do not keep the
     // decoded key alive while the browser is opening storage.
-    return use({ pins: { definition, election }, input, prior }, scope, key);
+    return use({ pins: { definition, election }, input, prior, ...selector }, scope, key);
   } finally {
     key.fill(0);
   }

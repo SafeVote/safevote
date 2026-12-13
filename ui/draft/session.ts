@@ -136,10 +136,11 @@ function snapshot(bytes: Uint8Array): Uint8Array {
 function readBallot(bytes: Uint8Array): Ballot {
   return readPresentation(bytes).ballot;
 }
+export type PresentationSigner = "hybrid" | { readonly credentialId: string };
 export function readPresentation(
   bytes: Uint8Array,
   expected?: { definition: string; election: string },
-  signer?: "hybrid",
+  signer?: PresentationSigner,
 ): {
   ballot: Ballot;
   root: string;
@@ -148,7 +149,15 @@ export function readPresentation(
   const x: unknown = JSON.parse(
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
   );
-  object(x, 17);
+  const platform = typeof signer === "object";
+  object(x, platform ? 19 : 17);
+  if (platform)
+    check(
+      x["signer"] === "webauthn-es256" &&
+        /^[a-f0-9]{64}$/.test(signer.credentialId) &&
+        x["credentialId"] === signer.credentialId,
+    );
+  else check(!("signer" in x) && !("credentialId" in x));
   if (expected)
     check(x["definitionPin"] === expected.definition && x["electionCode"] === expected.election);
   check(x["version"] === 3 && x["mode"] === "test");
@@ -186,7 +195,7 @@ export function readPresentation(
   });
   const ballot = Object.freeze({
     rules: Object.freeze({
-      ...readRules(x["rules"], signer),
+      ...readRules(x["rules"], platform ? "webauthn-es256" : signer),
       review: readAmendmentReview(x, state),
     }),
     title: label(x["title"]),

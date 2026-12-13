@@ -4,6 +4,7 @@ import { createBallotClient } from "../../scripts/dev/ballot.ts";
 import { onBackground } from "../../wasm/draft-lifecycle.ts";
 import { presentDraft, refreshDraft } from "../../wasm/draft-worker.ts";
 import { connectedSigning } from "./signing-freshness.ts";
+import { signVotingPasskey } from "./passkey.ts";
 import { officeChecks, type OfficeCheck } from "./office-check.ts";
 import { readNotice, readObserver } from "./observer.ts";
 import { browserApprovals } from "./approval-storage.ts";
@@ -65,6 +66,7 @@ const { admission, disputedHistory, ...session } = voterSession(
     current: readHead,
     cast: castBallot,
     download,
+    passkey: signVotingPasskey,
     async digest(bytes) {
       const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
       return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");

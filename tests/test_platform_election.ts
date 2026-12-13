@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { voterAssets } from "../scripts/dev/voter-assets.ts";
 import { verifyHead } from "../remote/format2/recording.ts";
 import { electionService } from "../remote/format2/service.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
@@ -16,6 +17,8 @@ import { checkPlatformReceiptPage } from "./platform-receipt-page.ts";
 import { startPlatformSession } from "./platform-session.ts";
 import { checkPlatformTally } from "./platform-tally.ts";
 
+const voterPage = process.argv[2] === "--voter-page";
+assert.equal(process.argv.length, voterPage ? 3 : 2);
 const dir = mkdtempSync(join(tmpdir(), "sv-platform-election-"));
 const close: (() => void | Promise<void>)[] = [];
 try {
@@ -37,7 +40,11 @@ try {
     witnesses++;
     return Promise.resolve(session.operators.witness(input));
   });
-  const voter = await startVoterServer({ pins, voter: service.voter });
+  const voter = await startVoterServer({
+    pins,
+    voter: service.voter,
+    ...(voterPage && { assets: voterAssets() }),
+  });
   close.push(() => voter.close());
   const head = () => post(voter.origin + "/api/head", pins, 200);
   const opening = { ...initial, history: session.history.toString("base64") };
@@ -121,25 +128,37 @@ try {
   );
   assert.deepEqual([signings, witnesses], [1, 1]);
   assert.deepEqual(await head(), { ...enrolled, ...change });
-  const { good, bad } = await session.submissions(
-    await device.assert(session.tracker),
-    await device.assert(Buffer.alloc(32)),
-  );
-  const submit = (packet: Buffer, status: number) =>
-    post(
-      voter.origin + "/api/cast",
-      { ...pins, head: enrolled, submission: packet.toString("base64") },
-      status,
+  let tracker = session.tracker;
+  let receipt: Buffer | undefined;
+  let admitted: Awaited<ReturnType<typeof verifyHead>>;
+  if (voterPage) {
+    const { castPlatformOnPage } = await import("./platform-voter-page.ts");
+    ({ tracker, receipt } = await castPlatformOnPage(device, session, voter.origin, updated));
+    const current = await service.voter.head();
+    admitted = await verifyHead(pins, current.history);
+    assert.deepEqual(await head(), { ...admitted, history: current.history.toString("base64") });
+    assert.equal(admitted.size, 9);
+  } else {
+    const { good, bad } = await session.submissions(
+      await device.assert(session.tracker),
+      await device.assert(Buffer.alloc(32)),
     );
-  assert.deepEqual(await submit(bad, 422), { error: "cast-rejected" });
-  assert.deepEqual(await head(), { ...enrolled, ...change });
-  assert.equal(witnesses, 1);
-  const accepted = await submit(good, 200);
-  assert(typeof accepted["history"] === "string");
-  const admitted = await verifyHead(pins, Buffer.from(accepted["history"], "base64"));
-  assert.equal(admitted.size, 9);
-  assert.deepEqual(await submit(good, 200), accepted);
-  assert.deepEqual(await head(), { ...admitted, ...accepted });
+    const submit = (packet: Buffer, status: number) =>
+      post(
+        voter.origin + "/api/cast",
+        { ...pins, head: enrolled, submission: packet.toString("base64") },
+        status,
+      );
+    assert.deepEqual(await submit(bad, 422), { error: "cast-rejected" });
+    assert.deepEqual(await head(), { ...enrolled, ...change });
+    assert.equal(witnesses, 1);
+    const accepted = await submit(good, 200);
+    assert(typeof accepted["history"] === "string");
+    admitted = await verifyHead(pins, Buffer.from(accepted["history"], "base64"));
+    assert.equal(admitted.size, 9);
+    assert.deepEqual(await submit(good, 200), accepted);
+    assert.deepEqual(await head(), { ...admitted, ...accepted });
+  }
   assert.equal(witnesses, 2);
 
   const finish = await roles.operator.operation();
@@ -162,14 +181,8 @@ try {
     counted: 1,
     totals: [1, 0],
   });
-  const root = await checkPlatformTally(
-    session.pin,
-    session.code,
-    session.tracker,
-    tally,
-    admitted,
-  );
-  await checkPlatformReceiptPage(pins, session.tracker.toString("hex"), tally, root);
+  const root = await checkPlatformTally(session.pin, session.code, tracker, tally, admitted);
+  await checkPlatformReceiptPage(pins, tracker.toString("hex"), tally, root, receipt);
   console.log(
     "Chromium credential approved, cast once and counted. Native and offline checks agree on the signed result.",
   );

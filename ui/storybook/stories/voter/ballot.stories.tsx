@@ -20,6 +20,7 @@ function Sample(props: { state: State; locale?: string }): JSX.Element {
     proceed: intent("proceed"),
     challenge: intent("challenge"),
     request: intent("request"),
+    signPasskey: intent("signPasskey"),
     sign: intent("sign"),
     receipt: intent("receipt"),
     saveDisputedHistory: intent("saveDisputedHistory"),
@@ -220,6 +221,14 @@ export const Error: Story = { args: sample({ ...initial, phase: "error" }) };
 // Translated guidance surrounds the same authenticated question and choices.
 export const SpanishBallot: Story = {
   args: { ...sample({ ...ballot, choice: "yes" }), locale: "es" },
+};
+export const VotingPasskey: Story = {
+  args: sample({
+    ...initial,
+    phase: "sign",
+    passkey: true,
+    requestDigest: "0123456789abcdef".repeat(4),
+  }),
 };
 export const SpanishSigning: Story = {
   args: {

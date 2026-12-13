@@ -8,6 +8,7 @@ export async function checkPlatformReceiptPage(
   tracker: string,
   tally: Buffer,
   root: string,
+  savedReceipt?: Buffer,
 ): Promise<void> {
   const browser = await launchChromium(process.env["CHROMIUM"]);
   try {
@@ -28,7 +29,7 @@ export async function checkPlatformReceiptPage(
       await page.locator("#receipt").setInputFiles({
         name: "receipt.json",
         mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(receipt)),
+        buffer: (revision === 1 && savedReceipt) || Buffer.from(JSON.stringify(receipt)),
       });
       await page.locator("#check").click();
       const verdict = page.locator('[data-status="' + status + '"]');

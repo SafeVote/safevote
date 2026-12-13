@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mock } from "node:test";
-import { privateAssignment } from "../scripts/dev/assignment.ts";
-import { readAssignment } from "../ui/format2-voter/assignment.ts";
+import { privateAssignment, privatePlatformAssignment } from "../scripts/dev/assignment.ts";
+import { readAssignment, readOriginalAssignmentInput } from "../ui/format2-voter/assignment.ts";
 import { itemsOf, parse, textOf } from "./helpers.ts";
 
 const pins = { definition: "12".repeat(32), election: "ab".repeat(32) };
@@ -14,6 +14,12 @@ const original = privateAssignment(pins, Buffer.alloc(32, 9), current, prior);
 const alternate = privateAssignment(pins, Buffer.alloc(32, 10), current);
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const expected = digest(original);
+const handle = Buffer.alloc(32, 9);
+const rawId = Buffer.of(0xfb, 0xff);
+const platform = privatePlatformAssignment(pins, handle, current, prior, rawId);
+const platformFields = itemsOf(parse(platform.toString()));
+assert.equal(platformFields.length, 10);
+assert.equal(platformFields[9], "-_8");
 const file = (data: Buffer) => new File([Uint8Array.from(data)], "assignment.json");
 const mismatch = { message: "assignment-mismatch" };
 const invalid = { message: "assignment" };
@@ -76,6 +82,8 @@ try {
   await assert.rejects(readAssignment(assignment, digest(alternate)), mismatch);
   for (const bytes of tampered)
     await assert.rejects(readAssignment(file(bytes), expected), mismatch);
+  const anotherId = Buffer.from(JSON.stringify(platformFields.with(9, "AA")));
+  await assert.rejects(readAssignment(file(anotherId), digest(platform)), mismatch);
   assert.equal(decoded.mock.callCount(), 0);
   assert.equal(parsed.mock.callCount(), 0);
   assert.equal(imported.mock.callCount(), 0);
@@ -92,6 +100,55 @@ try {
   const key = imported.mock.calls[0]?.arguments[1];
   assert(key instanceof Uint8Array && key.length === 32 && key.every((b) => b === 0));
   assert.equal(storage, 1);
+  for (const invalidFields of [
+    platformFields.slice(0, 9),
+    platformFields.with(0, "safevote-test-assignment-1"),
+    platformFields.with(6, null).with(7, null),
+    platformFields.with(6, null),
+    platformFields.with(7, null),
+    ...[null, [], "", "A", "AA==", "+/8", "-_9", "AA\n", "A".repeat(1365)].map((x) =>
+      platformFields.with(9, x),
+    ),
+  ]) {
+    const bad = Buffer.from(JSON.stringify(invalidFields));
+    await assert.rejects(readAssignment(file(bad), digest(bad)), /assignment|invalid-response/);
+  }
+  await assert.rejects(readOriginalAssignmentInput(file(platform), digest(platform)), invalid);
+  assert.equal(imported.mock.callCount(), 1);
+  assert.equal(storage, 1);
+  for (const length of [0, 1024])
+    assert.throws(
+      () => privatePlatformAssignment(pins, handle, current, prior, Buffer.alloc(length)),
+      invalid,
+    );
+
+  // Open an empty retry database so the validated private assignment is returned.
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    value: {
+      open() {
+        const request = Object.assign(new EventTarget(), {
+          result: Object.assign(new EventTarget(), { close() {} }),
+        });
+        queueMicrotask(() => request.dispatchEvent(new Event("success")));
+        return request;
+      },
+    },
+  });
+  for (const id of [Buffer.of(0), rawId, Buffer.alloc(1023, 0xff)]) {
+    const raw = privatePlatformAssignment(pins, handle, current, prior, id);
+    const opened = await readAssignment(file(raw), digest(raw));
+    assert.deepEqual(opened.rawId, Uint8Array.from(id));
+    assert.deepEqual(opened.prior, {
+      credential: Uint8Array.from(prior.credential),
+      evidence: Uint8Array.from(prior.history),
+    });
+    assert.equal("rawId" in opened.input, false);
+    opened.retry.close();
+  }
+  const ordinary = await readAssignment(assignment, expected);
+  assert.equal("rawId" in ordinary, false);
+  ordinary.retry.close();
 } finally {
   mock.restoreAll();
   if (originalStorage) Object.defineProperty(globalThis, "indexedDB", originalStorage);

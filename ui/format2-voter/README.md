@@ -16,9 +16,9 @@ Ask the organizer for the voter site address and your [private assignment file](
 
 1. Paste all 64 characters into **Assignment code (SHA-256)**. Use digits 0–9 and lowercase letters a–f, without spaces or line breaks. Select **Open assignment file** and choose your file.
 2. Choose **Yes**, **No** or **Leave blank**. Select **Review answer**, then **Change answer** if you need to make a correction.
-3. Select **Seal ballot for signing**. You have two minutes to [check the draft](#check-a-draft) or choose **Continue to signing**. To sign, select **Download signing request**. Keep the voter page visible while you sign. Hiding it can clear your draft.
-4. Compare the entire SHA-256 digest of the request with the one on the [signing terminal](#sign-with-the-local-poll-terminal). Sign only if they match.
-5. Select **Choose signature file and submit**. Picking the returned signature file sends your ballot immediately. Save your receipt and keep it private.
+3. Select **Seal ballot for signing**. You have two minutes to [check the draft](#check-a-draft) or choose **Continue to signing**. Keep the page visible while you sign.
+4. If the page offers **Download signing request**, compare its full SHA-256 digest with the one on the [signing terminal](#sign-with-the-local-poll-terminal). Sign when they match, then use **Choose signature file and submit** to send your ballot. If it offers **Sign with voting passkey**, [confirm on your device](#sign-with-a-voting-passkey).
+5. When you see **Ballot recorded**, save your receipt and keep it private.
 
 If you see **We couldn’t verify this assignment**, select **Try again** and try the original code and file. If they still don’t match, contact the organizer. Never calculate the expected code from the file you received.
 
@@ -107,6 +107,12 @@ Tell the organizer what the screen says. Keep your private files to yourself. Se
 
 Only the [final record](../receipt/README.md) can show whether your ballot counted.
 
+## Sign with a voting passkey
+
+In the [passkey replacement rehearsal](../../docs/organizer.md#exercise-a-voting-passkey-replacement), the registrar approves your replacement key before you receive a new private assignment. Open that file with its separately supplied code. The file tells your browser which passkey to request.
+
+After **Continue to signing**, check that the address is `https://vote.example.test`. Choose **Sign with voting passkey** and confirm using your device. This signs and sends the ballot you just reviewed. Keep the page open for **Ballot recorded**, then save the receipt. If you change your mind while the prompt is open, choose **Cancel signing and start over** on the voter page.
+
 ## Sign with the local poll terminal
 
 Keep the terminal beside the voter page. For the first voter, type `primary` followed by a space and the full request path. Keep any spaces in the path and omit quotation marks. Compare the terminal digest with the one on the page. If they match, type `sign` and use the signature file at the printed path.
@@ -115,7 +121,7 @@ In the default rehearsal, use `second` for the second voter. If you enrolled wit
 
 ## Privacy and recovery
 
-Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. In the default local poll, each [signing device](../../remote/format2/device-child.ts) runs as a separate process on the organizer’s computer. Your key stays in that process. The organizer’s `quit` command shuts down the devices it started. A separately held voter key lasts until its own terminal closes.
+Your [assignment](assignment.ts) contains the election codes, voter handle, credential, witnessed history and a private retry key. A replacement also holds the previous credential and history. A passkey replacement file includes the ID your browser uses to find the approved passkey on your device. That ID stays private when the browser submits the signed ballot. In the default local poll, each [signing device](../../remote/format2/device-child.ts) runs as a separate process on the organizer’s computer. Your key stays in that process. The organizer’s `quit` command shuts down the devices it started. A separately held voter key lasts until its own terminal closes.
 
 Someone who replaces both the file and its code can pass the assignment check. The assignment check alone cannot confirm who delivered the file, who you are or whether you’re eligible. The [signer’s digest](../../scripts/dev/file-signer.ts) identifies the request bytes. It cannot tell you how the device interpreted your choice.
 

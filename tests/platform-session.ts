@@ -11,6 +11,7 @@ export interface PlatformSession {
   pin: Buffer;
   code: Buffer;
   history: Buffer;
+  originalCredential: Buffer;
   approved: Buffer;
   policy: Buffer;
   handle: Buffer;
@@ -36,6 +37,19 @@ function field(obj: Record<string, unknown>, name: string, length?: number) {
   assert(value.length > 0 && value.toString("base64") === encoded, "invalid base64 field " + name);
   if (length !== undefined) assert.equal(value.length, length, name);
   return value;
+}
+
+function originalCredential(history: Buffer): Buffer {
+  assert.equal(history.toString("ascii", 0, 4), "SVA1");
+  assert.deepEqual(
+    [4, 8, 12].map((i) => history.readUInt32BE(i)),
+    [1, 0, 0],
+  );
+  let offset = 16;
+  for (let i = 0; i < 2; i++) offset += 4 + history.readUInt32BE(offset);
+  const credential = history.subarray(offset + 4);
+  assert.equal(credential.length, history.readUInt32BE(offset));
+  return credential;
 }
 
 export async function startPlatformSession(pk: number[]): Promise<PlatformSession> {
@@ -83,11 +97,13 @@ export async function startPlatformSession(pk: number[]): Promise<PlatformSessio
 
   try {
     const hello = await exchange(Buffer.from(pk).toString("base64"));
+    const history = field(hello, "history");
     let answering = false;
     return {
       pin: field(hello, "pin", 32),
       code: field(hello, "code", 32),
-      history: field(hello, "history"),
+      history,
+      originalCredential: originalCredential(history),
       approved: field(hello, "approved", 32),
       policy: field(hello, "policy"),
       handle: field(hello, "handle", 32),

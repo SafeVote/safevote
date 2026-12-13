@@ -23,7 +23,7 @@ import {
 } from "./observer.ts";
 import { confirmedTracker, type PendingPairReport, type PendingReport } from "./pending.ts";
 import type { Retry, Pending } from "./retry.ts";
-import { readPresentation } from "../draft/session.ts";
+import { readPresentation, type PresentationSigner } from "../draft/session.ts";
 
 export function validAssignmentDigest(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -54,6 +54,7 @@ export interface State {
   choice: Choice | "unset";
   tracker: string;
   requestDigest: string;
+  passkey?: true;
   signingFreshness?: "renew" | "stopped";
   outsideWindow?: true;
   emptyRecovery?: true;
@@ -92,6 +93,7 @@ export interface Actions {
   proceed(): void;
   request(): void;
   sign(file: File): void;
+  signPasskey(): void;
   receipt(): void;
   admission(this: void): WitnessedAdmission | undefined;
   retry(): void;
@@ -108,6 +110,7 @@ export interface Actions {
   reset(): void;
 }
 export interface Assignment {
+  readonly rawId?: Uint8Array;
   pins: Pins;
   input: BallotInput;
   prior: { credential: Uint8Array; evidence: Uint8Array } | null;
@@ -138,6 +141,7 @@ export interface HolderPorts extends CommonPorts {
   };
 }
 interface BrowserPorts extends CommonPorts {
+  passkey?(rawId: Uint8Array, tracker: Uint8Array, signal: AbortSignal): Promise<Uint8Array>;
   draftCheck?: true;
   holder?: never;
   client: BallotClient;
@@ -199,6 +203,7 @@ export function voterSession(
   let policy: ConnectedSigning | undefined;
   let head: Head | undefined;
   let shown: Uint8Array | undefined;
+  let signer: PresentationSigner = "hybrid";
   let expectedRevision: number | undefined;
   let ticket: { pin: string; code: string; tracker: string; revision: number } | undefined;
   let admission: WitnessedAdmission | undefined;
@@ -214,6 +219,7 @@ export function voterSession(
   let handoff:
     | {
         bytes: Uint8Array;
+        passkey?: () => Promise<Uint8Array>;
         resolve: (bytes: Uint8Array) => void;
         reject: (error?: unknown) => void;
         authorize: () => Promise<void>;
@@ -247,6 +253,7 @@ export function voterSession(
     checkpoints = undefined;
     head = undefined;
     shown = undefined;
+    signer = "hybrid";
     expectedRevision = undefined;
   }
   function run(job: (epoch: number) => Promise<void>) {
@@ -406,8 +413,11 @@ export function voterSession(
     try {
       const read = () => readBeforeSigning(epoch, assignment.pins);
       if (!guard) return { latest: await read(), agree: true, rotated: false, current: () => {} };
-      const decision = await guard.check(assignment.input, read, (input, next) =>
-        ports.present(input, next),
+      const decision = await guard.check(
+        assignment.input,
+        read,
+        (input, next) => ports.present(input, next),
+        signer,
       );
       check(epoch === generation);
       return decision;
@@ -431,8 +441,7 @@ export function voterSession(
     const presentation = new Uint8Array(
       same && reissued ? reissued : await ports.present(input, same ? undefined : current.history),
     );
-    // Lean has checked the active hybrid credential for this assignment.
-    const { ballot, size, root } = readPresentation(presentation, assignment.pins, "hybrid");
+    const { ballot, size, root } = readPresentation(presentation, assignment.pins, signer);
     if (epoch !== generation) return;
     const [contest] = ballot.contests;
     check(
@@ -642,7 +651,27 @@ export function voterSession(
           return;
         }
         active = assignment;
+        if ("rawId" in assignment) {
+          const rawId = assignment.rawId;
+          check(
+            !ports.holder &&
+              ports.passkey &&
+              assignment.prior &&
+              rawId instanceof Uint8Array &&
+              rawId.length >= 1 &&
+              rawId.length <= 1023,
+          );
+          assignment = { ...assignment, rawId: new Uint8Array(rawId) };
+          active = assignment;
+        }
         const { input, prior, retry } = assignment;
+        if (assignment.rawId) {
+          check(!ports.holder);
+          const credentialId = await ports.digest(new Uint8Array(input.credential));
+          if (epoch !== generation) return;
+          check(validAssignmentDigest(credentialId));
+          signer = { credentialId };
+        }
         const saved = await retry.read();
         if (epoch !== generation) {
           clearPacket(saved);
@@ -666,7 +695,7 @@ export function voterSession(
             : undefined;
         if (epoch !== generation) return;
         const revision = reissued
-          ? readPresentation(reissued, assignment.pins).ballot.revision
+          ? readPresentation(reissued, assignment.pins, signer).ballot.revision
           : "1";
         expectedRevision = Number(revision);
         if (saved) {
@@ -743,40 +772,46 @@ export function voterSession(
           );
           decision.current();
         }
-        const controller = !ports.holder && ports.draftCheck ? new AbortController() : undefined;
+        const controller =
+          !ports.holder && (ports.draftCheck || assignment.rawId)
+            ? new AbortController()
+            : undefined;
         draftController = controller;
         let draftChoice: "sign" | "challenge" | undefined;
         let tracker = "";
-        const gate: DraftDecision | undefined = controller && {
-          signal: controller.signal,
-          decide(bytes) {
-            check(
-              epoch === generation &&
-                !controller.signal.aborted &&
-                !tracker &&
-                bytes instanceof Uint8Array &&
-                bytes.length === 32,
-            );
-            tracker = trackerHex(bytes);
-            return new Promise((resolve, reject) => {
-              const abort = () => reject(Error("cancelled"));
-              controller.signal.addEventListener("abort", abort, { once: true });
-              chooseDraft = (next) => {
-                controller.signal.removeEventListener("abort", abort);
-                chooseDraft = undefined;
-                draftChoice = next;
-                set({ ...initial, phase: "busy" });
-                resolve(next);
-              };
-              set({ ...reviewed, phase: "sealed", tracker });
-            });
-          },
-        };
+        const gate: DraftDecision | undefined =
+          controller && !ports.holder && ports.draftCheck
+            ? {
+                signal: controller.signal,
+                decide(bytes) {
+                  check(
+                    epoch === generation &&
+                      !controller.signal.aborted &&
+                      !tracker &&
+                      bytes instanceof Uint8Array &&
+                      bytes.length === 32,
+                  );
+                  tracker = trackerHex(bytes);
+                  return new Promise((resolve, reject) => {
+                    const abort = () => reject(Error("cancelled"));
+                    controller.signal.addEventListener("abort", abort, { once: true });
+                    chooseDraft = (next) => {
+                      controller.signal.removeEventListener("abort", abort);
+                      chooseDraft = undefined;
+                      draftChoice = next;
+                      set({ ...initial, phase: "busy" });
+                      resolve(next);
+                    };
+                    set({ ...reviewed, phase: "sealed", tracker });
+                  });
+                },
+              }
+            : undefined;
         const draft = await ports.client
           .prepare(
             assignment.input,
             choice,
-            async (bytes) => {
+            async (bytes, signingTracker) => {
               check(epoch === generation && !called && (!gate || draftChoice === "sign"));
               called = true;
               if (ports.holder) {
@@ -789,16 +824,35 @@ export function voterSession(
               }
               const requestDigest = await ports.digest(bytes.slice());
               check(epoch === generation && (!gate || requestDigest === tracker));
+              const rawId = assignment.rawId;
+              let invokePasskey: (() => Promise<Uint8Array>) | undefined;
+              if (rawId) {
+                check(
+                  ports.passkey &&
+                    controller &&
+                    signingTracker instanceof Uint8Array &&
+                    signingTracker.length === 32 &&
+                    trackerHex(signingTracker) === requestDigest,
+                );
+                invokePasskey = ports.passkey.bind(
+                  ports,
+                  new Uint8Array(rawId),
+                  new Uint8Array(signingTracker),
+                  controller.signal,
+                );
+                tracker = requestDigest;
+              }
               await authorize();
               check(epoch === generation);
               return new Promise<Uint8Array>((resolve, reject) => {
                 handoff = {
                   bytes,
+                  ...(invokePasskey && { passkey: invokePasskey }),
                   resolve,
                   reject: (error) => reject(error ?? Error("cancelled")),
                   authorize,
                 };
-                set({ ...initial, phase: "sign", requestDigest });
+                set({ ...initial, phase: "sign", requestDigest, ...(rawId && { passkey: true }) });
               });
             },
             presentation.slice(),
@@ -838,7 +892,8 @@ export function voterSession(
         if (
           !called ||
           advanced ||
-          (gate && (draftChoice !== "sign" || trackerHex(draft.tracker) !== tracker))
+          (gate && draftChoice !== "sign") ||
+          ((gate || assignment.rawId) && trackerHex(draft.tracker) !== tracker)
         ) {
           clearPacket(draft);
           throw Error("invalid-voter-state");
@@ -851,7 +906,7 @@ export function voterSession(
     },
     request() {
       if (ports.holder) return;
-      if (state.phase !== "sign" || !handoff) return;
+      if (state.phase !== "sign" || !handoff || handoff.passkey) return;
       const current = handoff;
       const previous = state;
       set({ ...initial, phase: "busy" });
@@ -872,7 +927,7 @@ export function voterSession(
     sign(file) {
       if (ports.holder) return;
       const current = handoff;
-      if (state.phase !== "sign" || !current) return;
+      if (state.phase !== "sign" || !current || current.passkey) return;
       set({ ...initial, phase: "busy" });
       void ports
         .signature(file)
@@ -885,6 +940,29 @@ export function voterSession(
         .finally(() => {
           if (current === handoff) handoff = undefined;
         });
+    },
+    signPasskey() {
+      const current = handoff;
+      if (state.phase !== "sign" || !current?.passkey) return;
+      const invoke = current.passkey;
+      set({ ...initial, phase: "busy" });
+      void (async () => {
+        try {
+          await current.authorize();
+          if (current !== handoff) return;
+          set({ ...initial, phase: "busy", passkey: true });
+          if (current !== handoff) return;
+          const assertion = await invoke();
+          if (current !== handoff) return;
+          set({ ...initial, phase: "busy" });
+          await current.authorize();
+          if (current === handoff) current.resolve(assertion);
+        } catch (error) {
+          current.reject(error);
+        } finally {
+          if (current === handoff) handoff = undefined;
+        }
+      })();
     },
     receipt() {
       if (ports.holder) return;
