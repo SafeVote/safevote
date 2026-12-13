@@ -76,11 +76,12 @@ The native libraries and Node executable use the [same Lean check](../../SafeVot
 | Five controls on the [exchange record](../../examples/sv2/exchange/open.svu) and ordinary [SVT1](../../examples/sv2/rehearsal/record.svt) | Swapped pins and a wrong definition each gave `row.body-digest`. A wrong election code gave `lock.code`. Truncation and a sum packet each gave `invalid-wire`. |
 
 In Chromium and WebKit the [offline worker](../../wasm/test-open-browser.ts)
-replayed the same 25 signed cases and the four pin and truncation controls.
-Each engine returned all nine expected reports and 20 refusals with no
-external requests. The host suite also tests an ordinary SVT1 on the open
-count route. This checks the worker API. The [page matrix](wire-page-matrix.md)
-tracks which profiles voters and organizers can use through screens.
+replayed all 30 cases, matching the five hosts on nine reports and 21
+refusals. Both engines refused the ordinary rehearsal record on the open
+count route with `invalid-wire` even when given its correct definition pin
+and election code. Neither run made an external request. The
+[page matrix](wire-page-matrix.md) tracks which profiles voters and
+organizers can use through screens.
 
 The [native boundary checks](../../tests/test_core.py) cover an 82 MiB malformed
 packet, an input one byte over the limit, live mode, missing pins and ownership

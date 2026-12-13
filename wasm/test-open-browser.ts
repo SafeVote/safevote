@@ -78,6 +78,13 @@ function readExamples(): Example[] {
       packet: exchange.packet.subarray(0, -1),
       refusal: "invalid-wire",
     },
+    {
+      name: "ordinary-svt1",
+      pin: readFileSync("examples/sv2/rehearsal/definition.txt", "utf8").trim(),
+      code: readFileSync("examples/sv2/rehearsal/election.txt", "utf8").trim(),
+      packet: readFileSync("examples/sv2/rehearsal/record.svt"),
+      refusal: "invalid-wire",
+    },
   );
   assert.equal(new Set(examples.map((c) => c.name)).size, examples.length);
   return examples;
