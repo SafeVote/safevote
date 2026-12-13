@@ -1,0 +1,61 @@
+{
+  "method": "POST",
+  "path": "/api/check-inclusion",
+  "methods": [
+    [
+      "second-device"
+    ],
+    [
+      "draft-check",
+      "second-device"
+    ],
+    [
+      "second-device",
+      "draft-check"
+    ]
+  ],
+  "requestsPerProfile": [
+    {
+      "observation": "unknown tracker",
+      "now": 15,
+      "status": 404,
+      "body": "empty"
+    },
+    {
+      "observation": "wrong revision",
+      "now": 15,
+      "status": 404,
+      "body": "empty"
+    },
+    {
+      "observation": "first fetch",
+      "now": 15,
+      "status": 200,
+      "body": "verified signed packet"
+    },
+    {
+      "observation": "second fetch after restart",
+      "now": 15,
+      "status": 200,
+      "body": "verified signed packet"
+    },
+    {
+      "observation": "exhausted allowance",
+      "now": 15,
+      "status": 404,
+      "body": "empty"
+    },
+    {
+      "observation": "last open second",
+      "now": 74,
+      "status": 200,
+      "body": "verified signed packet"
+    },
+    {
+      "observation": "expired with one fetch remaining",
+      "now": 75,
+      "status": 404,
+      "body": "empty"
+    }
+  ]
+}

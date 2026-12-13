@@ -1,13 +1,16 @@
 // Loopback boundary tests, independent of the browser journey. No prints
 // of the session URL, credentials, signing inputs or voter submissions.
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { startDev } from "../scripts/dev/server.ts";
-import { verifyHead } from "../remote/format2/recording.ts";
+import { holderDraft } from "../scripts/dev/holder-draft.ts";
+import { verifyAdmissionReceipt, verifyDisposition } from "../clients/typescript/safevote.ts";
+import { receiptEvidence } from "../ui/receipt/request.ts";
+import { verifyHead, type Head } from "../remote/format2/recording.ts";
 import { draftFixture } from "./draft-fixture.ts";
-import { fieldsOf, parse, textOf } from "./helpers.ts";
+import { fieldsOf, item, itemsOf, parse, textOf } from "./helpers.ts";
 
 const app = await startDev();
 const origin = app.origin;
@@ -143,6 +146,99 @@ try {
     post("sign", { ...sign, message: message.toString("base64") }),
     400,
     "invalid-request",
+  );
+  const pin = Buffer.from(definition, "hex"),
+    code = Buffer.from(election, "hex");
+  assert.equal(pin.length, 32);
+  assert.equal(code.length, 32);
+  const executable = ".lake/build/bin/safevote";
+  const draft = holderDraft(readFileSync("build/wasm/draft.wasm"));
+  async function cast(
+    revision: 1 | 2,
+    current: Record<string, unknown>,
+    account: Record<string, unknown>,
+    at: Head,
+  ) {
+    const ballot = await draft.prepare(
+      {
+        pin,
+        code,
+        evidence: binary(current["history"]),
+        handle: binary(account["handle"]),
+        credential: binary(account["credential"]),
+      },
+      revision === 1 ? "yes" : "no",
+      async (statement) => {
+        const signed = await success(
+          post("sign", {
+            definition,
+            revision,
+            message: Buffer.from(statement).toString("base64"),
+          }),
+        );
+        return binary(signed["signature"]);
+      },
+    );
+    const result = await success(
+      post("cast", {
+        definition,
+        head: at,
+        submission: Buffer.from(ballot.submission).toString("base64"),
+      }),
+    );
+    const history = binary(result["history"]);
+    const accepted = await verifyHead({ definition, election }, history);
+    assert.equal(accepted.size, at.size + 1);
+    const tracker = Buffer.from(ballot.tracker).toString("hex");
+    const admission = await verifyAdmissionReceipt(
+      executable,
+      "test",
+      pin,
+      code,
+      receiptEvidence(history, { tracker, revision }),
+    );
+    assert.deepEqual(parse(new TextDecoder().decode(admission)), {
+      ...accepted,
+      status: "present",
+    });
+    return { head: accepted, tracker };
+  }
+  const original = await cast(1, view, voter, head);
+  await error(post("finish", { definition, head: original.head }), 409, "two-returns-required");
+  const replaced = await success(post("replace", { definition, head: original.head }));
+  const changedView = fieldsOf(replaced["view"]),
+    changedVoter = fieldsOf(replaced["voter"]);
+  const changed = await verifyHead({ definition, election }, binary(changedView["history"]));
+  assert.equal(changed.size, original.head.size + 1);
+  assert.equal(changed.size, changedView["size"]);
+  assert.equal(changed.root, changedView["root"]);
+  assert(binary(changedVoter["handle"]).equals(binary(voter["handle"])));
+  assert(!binary(changedVoter["credential"]).equals(binary(voter["credential"])));
+  const latest = await cast(2, changedView, changedVoter, changed);
+  const finished = await success(post("finish", { definition, head: latest.head }));
+  const tally = binary(finished["tally"]);
+  const disposition = verifyDisposition(executable, "test", pin, code, tally);
+  const report = fieldsOf(parse(new TextDecoder().decode(disposition)));
+  assert.equal(report["size"], latest.head.size + 3);
+  assert.equal(report["counted"], 1);
+  assert.deepEqual(
+    report["ballots"],
+    [original, latest].map((r, i) => ({
+      position: r.head.size - 1,
+      revision: i + 1,
+      tracker: r.tracker,
+      counted: i === 1,
+    })),
+  );
+  const contests = itemsOf(report["contests"]);
+  assert.equal(contests.length, 1);
+  const contest = fieldsOf(item(contests, 0));
+  assert.equal(contest["id"], "city");
+  assert.deepEqual(contest["groups"], [
+    { cells: [{ unit: "ward", category: "voter" }], ballots: 1, totals: [0, 1] },
+  ]);
+  console.log(
+    `Loopback demo HTTP: start 200 @${head.size}; sign 200; cast 200 @${original.head.size}; early finish 409 two-returns-required; replace 200 @${changed.size}; sign 200; cast 200 @${latest.head.size}; finish 200 @${String(report["size"])}. Lean: first excluded, replacement counted, city [0,1].`,
   );
   const previous = readdirSync(app.directory);
   assert.equal(previous.length, 1);

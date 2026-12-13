@@ -17,6 +17,7 @@ export function deviceInclusionFixture(
   received: number;
   root: string;
   size: number;
+  definition: Buffer;
   packet: Buffer;
   receivedStatement: Buffer;
   history: Buffer;
@@ -62,6 +63,7 @@ export function deviceInclusionFixture(
   const checkpoint = readCheckpoint(readNote(note).text);
   return {
     pins,
+    definition: rules.subarray(24, 24 + rules.readUInt32BE(20)),
     tracker,
     revision,
     received,

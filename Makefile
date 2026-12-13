@@ -57,6 +57,7 @@ device-inclusion-test: build node_modules/.safevote-stamp
 	node tests/test_device_store.ts
 	node tests/test_check_device.ts
 	node tests/test_device_service.ts
+	node tests/test_wire_inclusion.ts
 
 .PHONY: shared-opening-test
 shared-opening-test:
