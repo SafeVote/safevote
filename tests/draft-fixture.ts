@@ -25,7 +25,9 @@ function word(n: number) {
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const frame = (b: Buffer) => Buffer.concat([word(b.length), b]);
 
-export function draftFixture(): {
+export function draftFixture(
+  fields: Buffer[] = definitionLines("tests/fixtures/amended-audit.txt"),
+): {
   pin: Buffer;
   code: Buffer;
   handle: Buffer;
@@ -41,7 +43,6 @@ export function draftFixture(): {
   selection: Buffer;
   staleSelection: Buffer;
 } {
-  const fields = definitionLines("tests/fixtures/amended-audit.txt");
   const raw = (i: number) => item(fields, i);
   const field = (i: number): readonly Value[] => {
     const decoded = decode(limits, raw(i));

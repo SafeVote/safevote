@@ -125,7 +125,7 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: make wasm-profile-receipt
       - name: Check the Format 2 sites and installed HACL* workers in both engines
-        run: make wasm-test
+        run: make wasm-test seeded-challenge-test
       - name: Compare installed HACL* and temporary portable workers in both orders
         env:
           SV_HACL_PAIRS: "2"

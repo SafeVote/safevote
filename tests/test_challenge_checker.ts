@@ -1,15 +1,27 @@
 // The original log supplies the tracker and signed statement independently
 // of the export. Run each verification in a new process and Wasm instance.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { encodeChallenge, type ChallengeFields } from "../scripts/dev/challenge-packet.ts";
 import { nodeDraftThread } from "../scripts/dev/node-draft-thread.ts";
 import { verifyDisclosedDraft } from "../scripts/dev/verify-challenge.ts";
+import { parseDefinitionLines } from "./definition-fixture.ts";
 import { draftFixture } from "./draft-fixture.ts";
-import { parse } from "./helpers.ts";
 
-const fixture = draftFixture();
+const flags = process.argv.slice(2);
+assert(flags.length === 0 || (flags.length === 1 && flags[0] === "--fixed-vectors"));
+const seeded = flags.length === 1;
+function seededAudit(): Buffer[] {
+  const audit = execFileSync(
+    process.execPath,
+    ["tests/generate-views.ts", "--fixed-vectors", "--amended-audit"],
+    { encoding: "utf8", maxBuffer: 1 << 20 },
+  );
+  return parseDefinitionLines(audit);
+}
+const fixture = draftFixture(seeded ? seededAudit() : undefined);
 const pins = [fixture.pin.toString("hex"), fixture.code.toString("hex")];
 const tracker = fixture.review.subarray(4, 36);
 const fields: ChallengeFields = {
@@ -58,10 +70,16 @@ function run(input: Uint8Array, args = pins): Promise<Output> {
 }
 
 const correct = disclosure();
+if (seeded) {
+  assert.equal(
+    hash("sha256", correct),
+    "07d9b8bc74b89ac198ad6a5b887440abc571e191333f12d8d8e61331287ae512",
+  );
+}
 const good = await run(correct);
 assert.equal(good.status, 0, good.stderr);
 assert.equal(good.stderr, "");
-assert.deepEqual(parse(good.stdout), { status: "matched", contest: "city", choice: "yes" });
+assert.equal(good.stdout, '{"status":"matched","contest":"city","choice":"yes"}\n');
 
 async function refused(name: string, input: Uint8Array, args = pins) {
   assert.deepEqual(

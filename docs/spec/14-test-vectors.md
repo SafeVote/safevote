@@ -654,6 +654,14 @@ the OpenSSL 3.5 command, headers and library. On macOS the Makefile looks for Ho
 The normal `make test` replays the retained public inputs without building
 this extra signer.
 
+For [chapter 11](wire-cases/11.md), run `make seeded-challenge-test` with
+the same signer and the [Wasm toolchain](../../wasm/README.md).
+It regenerates the chapter 5 signed audit, reconstructs the discarded
+ballot and checks the disclosure in a fresh Lean/Wasm instance. The
+[Wasm workflow](../../.github/workflows/wasm.yml) runs this alongside
+the retained example. The expected SHA-256 of the tracker and SVQ1
+input is `07d9b8bc74b89ac198ad6a5b887440abc571e191333f12d8d8e61331287ae512`.
+
 The [regeneration test](../../tests/test_seeded_vectors.ts) compares all
 uncompressed bytes of sixteen retained files. The following table maps
 them to the chapter checks. The [generator list](../../tests/sig/fixed-vectors.ts)

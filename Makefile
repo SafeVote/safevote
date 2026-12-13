@@ -1482,6 +1482,12 @@ build/fixture-openssl: tests/sig/fixture-openssl.c
 	mkdir -p build
 	$(CC) -O2 -Wall -Wextra -Werror $(if $(OPENSSL_PREFIX),-I"$(OPENSSL_PREFIX)/include" -L"$(OPENSSL_PREFIX)/lib") $< -lcrypto -o $@
 
+# Use the installed draft module to replay the seeded disclosure. Keep the
+# native vector generator and ordinary draft checks independent of each other.
+.PHONY: seeded-challenge-test
+seeded-challenge-test: wasm-draft build/fixture-openssl build
+	node tests/test_challenge_checker.ts --fixed-vectors
+
 .PHONY: seeded-vectors
 seeded-vectors: build build/fixture-openssl county-history-drivers
 	"$(LAKE)" build test-wire-vectors test-county-files
