@@ -157,11 +157,21 @@ structure Checked (version : UInt64) (definitionDigest : Digest) (a : Authoritie
     a.guardians.length.toUInt64 a.threshold body.index body.commitments body.transportPub.val
     body.challenge body.responses
 
-/-- Reuse an already validated roster when scanning many rows. -/
-def verifyWith (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
-    (valid : Authorities.validate a = .ok ()) (expected : UInt64) (e : Evidence) :
-    Check (Checked version definitionDigest a expected e) := do
-  let hd := ElectionContext.definition definitionDigest
+/-- Canonical row, projected guardian and signature under the suite's
+    definition context. The suite-specific proof is verified separately. -/
+structure Signed (version : UInt64) (hd : Digest) (a : Authorities.Block)
+    (expected : UInt64) (e : Evidence) where
+  body : Body
+  guardian : Authorities.Guardian
+  count : a.guardians.length.toUInt64.toNat = a.guardians.length
+  selected : a.guardians[expected.toNat - 1]? = some guardian
+  index : guardian.index = expected ∧ body.index = expected
+  bound : bind version a.threshold hd e.entry e.body = .ok body
+  signed : signatureOK guardian.key.pub (signingInput version hd body) body.signature = true
+
+def authenticate (version : UInt64) (hd : Digest) (a : Authorities.Block)
+    (_valid : Authorities.validate a = .ok ()) (expected : UInt64) (e : Evidence) :
+    Check (Signed version hd a expected e) := do
   if count : a.guardians.length.toUInt64.toNat = a.guardians.length then
     match selected : a.guardians[expected.toNat - 1]? with
     | none => throw "ceremony.incomplete"
@@ -172,12 +182,21 @@ def verifyWith (version : UInt64) (definitionDigest : Digest) (a : Authorities.B
         if index : guardian.index = expected ∧ b.index = expected then
           require (!b.commitments.isEmpty && !b.responses.isEmpty) "encoding.shape"
           if signed : signatureOK guardian.key.pub (signingInput version hd b) b.signature = true then
-            let proof ← GuardianProof.verify hd a.guardians.length.toUInt64 a.threshold b.index
-              b.commitments b.transportPub.val b.challenge b.responses
-            return ⟨b, guardian, valid, count, selected, index, bound, signed, proof⟩
+            return ⟨b, guardian, count, selected, index, bound, signed⟩
           else throw "ceremony.signature"
         else throw "ceremony.incomplete"
   else throw "limits.exceeded"
+
+/-- Reuse an already validated roster when scanning many integer-suite rows. -/
+def verifyWith (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
+    (valid : Authorities.validate a = .ok ()) (expected : UInt64) (e : Evidence) :
+    Check (Checked version definitionDigest a expected e) := do
+  let hd := ElectionContext.definition definitionDigest
+  let row ← authenticate version hd a valid expected e
+  let b := row.body
+  let proof ← GuardianProof.verify hd a.guardians.length.toUInt64 a.threshold b.index
+    b.commitments b.transportPub.val b.challenge b.responses
+  return ⟨b,row.guardian,valid,row.count,row.selected,row.index,row.bound,row.signed,proof⟩
 
 def verify (version : UInt64) (definitionDigest : Digest) (a : Authorities.Block)
     (expected : UInt64) (e : Evidence) : Check (Checked version definitionDigest a expected e) :=

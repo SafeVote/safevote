@@ -35,6 +35,9 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let ["--curve-row-integer", ballot] := args then
+    part (.of "city") ballot 1 [1,0] 1
+    return
   if let ["--county-history", named, written] := args then
     part (.of "city") named 1 [1,0,0,0] (text := some 0)
     part (.of "city") written 2 [0,0,0,1] (text := some 0x4100)

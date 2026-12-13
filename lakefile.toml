@@ -81,3 +81,13 @@ srcDir = "scripts/dev"
 name = "test-county-files"
 srcDir = "scripts/dev"
 root = "CountyStreams"
+
+[[lean_lib]]
+name = "CurveRows"
+srcDir = "tests"
+globs = ["CurveRows.+"]
+
+[[lean_exe]]
+name = "test-curve-rows"
+srcDir = "tests"
+root = "CurveRowsMain"

@@ -238,3 +238,7 @@ import SafeVote.Format2.CountyCount
 import SafeVote.Format2.CountyFingerprint
 import SafeVote.Format2.CountyElection
 import SafeVote.Format2.CountyCoverage
+import SafeVote.Format2.CurveContext
+import SafeVote.Format2.CurveGuardianProof
+import SafeVote.Format2.CurveCommit
+import SafeVote.Format2.CurveFinal

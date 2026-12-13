@@ -39,11 +39,6 @@ function challenge(label: string, fields: Value[]): bigint {
   return mod(fromBigEndian(createHash("sha512").update(transcript(label, fields)).digest()));
 }
 
-const key = 73n;
-function ciphertext(randomness: bigint, mark: number): Uint8Array[] {
-  return [point(randomness), point(key * randomness + BigInt(mark))];
-}
-
 interface Contest {
   name: string;
   contestId: string;
@@ -53,18 +48,17 @@ interface Contest {
   marks: number[];
 }
 
-function generate({ name, contestId, bound, limit, ranked, marks }: Contest): string {
-  const fixture = (field: string) => sha256(Buffer.from("curve-part-test/" + name + "/" + field));
-  const ballot = sha256(
-    transcript("ballot", [
-      fixture("state"),
-      ["public", fixture("handle")],
-      fixture("credential"),
-      1n,
-      "town",
-    ]),
-  );
-  const seed = fixture("seed");
+/** Independent proof fixture with a known public test secret and explicit ballot binding. */
+export function generateCurvePart(
+  { contestId, bound, limit, ranked, marks }: Omit<Contest, "name">,
+  ballot: Uint8Array,
+  seed: Uint8Array,
+  key: bigint,
+): Uint8Array {
+  assert(ballot.length === 32 && seed.length === 32);
+  function ciphertext(randomness: bigint, mark: number): Uint8Array[] {
+    return [point(randomness), point(key * randomness + BigInt(mark))];
+  }
   const nonce = (column: number, use: string) =>
     challenge("nonce", [seed, ballot, contestId, BigInt(column), use]);
   const witnesses = marks.map((mark, column) => ({ mark, r: nonce(column, "enc") }));
@@ -107,11 +101,27 @@ function generate({ name, contestId, bound, limit, ranked, marks }: Contest): st
     !ranked && limit < marks.length * bound
       ? [proof("limit", 0, limit, totalMarks, totalNonce)]
       : [];
-  const part = cbor([contestId, columns, selections, limitField, []]);
+  return cbor([contestId, columns, selections, limitField, []]);
+}
+
+function generate(contest: Contest): string {
+  const { name, contestId, marks, bound, limit, ranked } = contest;
+  const fixture = (field: string) => sha256(Buffer.from("curve-part-test/" + name + "/" + field));
+  const ballot = sha256(
+    transcript("ballot", [
+      fixture("state"),
+      ["public", fixture("handle")],
+      fixture("credential"),
+      1n,
+      "town",
+    ]),
+  );
+  const key = 73n;
+  const part = generateCurvePart(contest, ballot, fixture("seed"), key);
   return [
     name,
     contestId,
-    columns.length,
+    marks.length,
     bound,
     limit,
     Number(ranked),
@@ -151,10 +161,12 @@ const cases: Contest[] = [
   },
   { name: "ranked", contestId: "ranks", bound: 2, limit: 1, ranked: true, marks: [2, 0, 1] },
 ];
-const vectors = cases.map(generate).join("\n") + "\n";
-if (process.argv[2] === "--check") {
-  const path = new URL("./fixtures/curve-parts.txt", import.meta.url);
-  assert.equal(vectors, readFileSync(path, "utf8"), "P-384 ballot fixtures changed");
-} else {
-  process.stdout.write(vectors);
+if (import.meta.main) {
+  const vectors = cases.map(generate).join("\n") + "\n";
+  if (process.argv[2] === "--check") {
+    const path = new URL("./fixtures/curve-parts.txt", import.meta.url);
+    assert.equal(vectors, readFileSync(path, "utf8"), "P-384 ballot fixtures changed");
+  } else {
+    process.stdout.write(vectors);
+  }
 }

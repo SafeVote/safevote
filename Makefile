@@ -30,6 +30,14 @@ independent-kernel:
 archive:
 	python3 scripts/verify-archive.py
 
+.PHONY: curve-rows-test
+curve-rows-test: node_modules/.safevote-stamp
+	node tests/test_curve_signed_rows.ts
+	"$(LAKE)" build test-curve-rows
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveDefinition.lean
+	"$(LAKE)" env lean -DwarningAsError=true --run tests/CurveCeremonyShare.lean
+	.lake/build/bin/test-curve-rows
+
 .PHONY: curve-parts-test
 curve-parts-test: node_modules/.safevote-stamp
 	"$(LAKE)" build test-curve-review
@@ -65,7 +73,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -177,7 +185,7 @@ test-archives:
 	"$(LAKE)" build SafeVote:static Hash:static
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
-signed-ballot-test: drivers += CurveCeremonyShare CurveDefinition OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
+signed-ballot-test: drivers += OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
 signed-ballot-test: drivers += CountyAccounts CountyHistory CountySumInput CountyMixInput
 signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleMembership ShuffleParallel ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness MixReports
 verify-canvass: drivers := Lifecycle

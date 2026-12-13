@@ -184,15 +184,29 @@ structure Checked (version : UInt64) (history : BallotContext.History) (expected
     (signingInput version (ElectionContext.definition history.definitionDigest) body)
     body.reviewerSig.val = true
 
-def verify (version : UInt64) (history : BallotContext.History) (expected : Digest)
-    (keys : Keys) (e : Evidence) : Check (Checked version history expected keys e) := do
-  let hd := ElectionContext.definition history.definitionDigest
+/-- Authenticate a lock against an already recomputed suite context. The
+    caller supplies H_D, both digests, the context's H_K and the externally
+    expected H_K. Full history verification derives those values itself. -/
+structure Pinned (version : UInt64) (hd pin rollHead code expected : Digest)
+    (keys : Keys) (e : Evidence) where
+  body : Body
+  bound : bind version hd e.entry e.body = .ok body
+  definition : body.definitionDigest = pin
+  roll : body.rollHeadDigest = rollHead
+  codeMatch : body.electionCode = code
+  pinned : body.electionCode = expected
+  separate : keys.separate = true
+  issuer : signatureOK keys.issuer (signingInput version hd body) body.issuerSig.val = true
+  reviewer : signatureOK keys.reviewer (signingInput version hd body) body.reviewerSig.val = true
+
+def verifyPinned (version : UInt64) (hd pin rollHead code expected : Digest)
+    (keys : Keys) (e : Evidence) : Check (Pinned version hd pin rollHead code expected keys e) := do
   match bound : bind version hd e.entry e.body with
   | .error code => throw code
   | .ok b =>
-    if frozen : b.definitionDigest = history.definitionDigest ∧
-        b.rollHeadDigest = history.rollHeadDigest ∧ b.electionCode = expected ∧
-        b.electionCode = history.code then
+    if frozen : b.definitionDigest = pin ∧
+        b.rollHeadDigest = rollHead ∧ b.electionCode = expected ∧
+        b.electionCode = code then
       if separate : keys.separate = true then
         let msg := signingInput version hd b
         if issuer : signatureOK keys.issuer msg b.issuerSig.val = true then
@@ -206,6 +220,12 @@ def verify (version : UInt64) (history : BallotContext.History) (expected : Dige
 
 variable {version : UInt64} {history : BallotContext.History} {expected : Digest}
   {keys : Keys} {e : Evidence}
+
+def verify (version : UInt64) (history : BallotContext.History) (expected : Digest)
+    (keys : Keys) (e : Evidence) : Check (Checked version history expected keys e) := do
+  let v ← verifyPinned version (ElectionContext.definition history.definitionDigest)
+    history.definitionDigest history.rollHeadDigest history.code expected keys e
+  return ⟨v.body,v.bound,v.definition,v.roll,v.codeMatch,v.pinned,v.separate,v.issuer,v.reviewer⟩
 
 theorem Checked.distinct (c : Checked version history expected keys e) :
     Credential.mlKey keys.issuer ≠ Credential.mlKey keys.reviewer ∧

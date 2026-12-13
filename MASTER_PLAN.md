@@ -31,7 +31,7 @@ Work in this order when goals compete.
 
 The [preset verifier](docs/spec/04-definition-policy.md#check-a-signed-election-against-a-preset) checks the witnessed definition and unamended final count against one independently pinned template. Adoption of reviewed jurisdictional rules remains under [RULE-08](docs/open-work.md#rule-08).
 
-**Curve profile.** [CODEC-03](docs/open-work.md#codec-03) now checks the same guardian share under both suite contexts. Each signature passes only under its own context. The [draft reader](docs/spec/signed-row-coverage.md#checking-a-curve-definition) checks [ten pinned P-384 definitions and 36 refusals](docs/spec/curve-definition-coverage.md). Election admission remains integer-only. [The coverage table](docs/spec/signed-row-coverage.md#signed-v1-fixtures-by-suite) tracks the 15 remaining curve row types.
+**Curve profile.** [CODEC-03](docs/open-work.md#codec-03) covers [ten pinned P-384 definitions and 36 refusals](docs/spec/curve-definition-coverage.md). `make curve-rows-test` authenticates [16 signed row types in each suite](docs/spec/signed-row-coverage.md#replay-the-same-row-types-under-both-suites). Lean checks both election codes, both signatures on each lock and the encrypted contest against the voter's signed header. The remaining substitution test needs two fully admitted elections. The ordinary reader still admits only the integer suite.
 
 **Decoder refusals.** [CODEC-05](docs/open-work.md#codec-05) fixes the first error returned for competing faults in primitive CBOR. The native verifier and independent reference match all 64 expected whole-item and prefix answers.
 

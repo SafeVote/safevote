@@ -115,7 +115,7 @@ theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
   have sig := verified.checked.hybrid_signed (key := a.credential) (by
     rw [← active]
     exact a.read)
-  unfold SignedBallot.signatureOK at sig
+  unfold SignedBallot.signatureOK SignedBallot.signatureAt at sig
   rw [same, p.bound.2.2.2.1] at sig
   rw [← p.bound.2.2.2.2]
   exact sig

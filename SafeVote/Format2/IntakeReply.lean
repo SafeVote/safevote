@@ -112,6 +112,14 @@ structure Authenticated (t : Trust) (kind : Kind) (subject : Digest) (raw : Byte
   signed : Sig.verify (.composite ElectionLock.algorithm) t.key (statement.message t.election)
     signature.val kind.signatureContext = true
 
+/-- Check the signature on an off-log reply with an explicitly supplied intake key.
+    Callers authenticate that key and election separately. -/
+def checkSignature (election : Digest) (key : Bytes) (kind : Kind) (s : Statement)
+    (sig : Signature) : Check (PLift (Sig.verify (.composite ElectionLock.algorithm) key
+      (s.message election) sig.val kind.signatureContext = true)) :=
+  if signed : Sig.verify (.composite ElectionLock.algorithm) key (s.message election)
+      sig.val kind.signatureContext = true then .ok ⟨signed⟩ else .error "row.signature"
+
 /-- Factual correctness of a refusal and inclusion by a promised deadline
     require the submitted body and log evidence. -/
 def Trust.verify (t : Trust) (kind : Kind) (subject : Digest) (raw : Bytes) :
@@ -120,10 +128,8 @@ def Trust.verify (t : Trust) (kind : Kind) (subject : Digest) (raw : Bytes) :
   | .error why => .error why
   | .ok (s, sig) =>
     if bound : s.subject = subject then
-      if signed : Sig.verify (.composite ElectionLock.algorithm) t.key (s.message t.election)
-          sig.val kind.signatureContext = true then
-        .ok ⟨s, sig, dec, bound, signed⟩
-      else .error "row.signature"
+      (checkSignature t.election t.key kind s sig).map fun signed =>
+        ⟨s, sig, dec, bound, signed.down⟩
     else .error "row.id"
 
 end SafeVote.Format2.IntakeReply

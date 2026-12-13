@@ -68,9 +68,11 @@ structure Checked (key : Bytes) (code : Digest) (entries : List Bytes) (position
 private def ensure (p : Prop) [Decidable p] (why : String) : Check (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error why
 
-def verifyAt (d : Definition.Checked caps mode pin definition) (code : Digest)
+/-- Authenticate the report at this position under the supplied election's
+intake key. The caller binds the authority roster to the election code. -/
+def verifyWithAuthorities (a : Authorities.Block) (code : Digest)
     (entries : List Bytes) (position : Nat) (raw : Bytes) :
-    Check (Checked d.election.authorities.intake.key.pub code entries position raw) := do
+    Check (Checked a.intake.key.pub code entries position raw) := do
   match found : entries[position]? with
   | none => throw "row.missing"
   | some encoded =>
@@ -88,8 +90,13 @@ def verifyAt (d : Definition.Checked caps mode pin definition) (code : Digest)
         let ⟨id⟩ ← ensure (e.id.val = sha (message code b)) "row.id"
         let ⟨view⟩ ← ensure (publicOK b e.publicFields = true) "row.public"
         let ⟨sig⟩ ← ensure (Sig.verify (.composite ElectionLock.algorithm)
-          d.election.authorities.intake.key.pub (message code b) b.signature.val context = true) "row.signature"
+          a.intake.key.pub (message code b) b.signature.val context = true) "row.signature"
         return ⟨e,b,found.trans (congrArg some (LogEntry.decode_ok decoded).1),
           codec.encode_of_decode bodyDecoded,kind,id,hashed,projection view,valid,sig⟩
+
+def verifyAt (d : Definition.Checked caps mode pin definition) (code : Digest)
+    (entries : List Bytes) (position : Nat) (raw : Bytes) :
+    Check (Checked d.election.authorities.intake.key.pub code entries position raw) :=
+  verifyWithAuthorities d.election.authorities code entries position raw
 
 end SafeVote.Format2.CheckReport

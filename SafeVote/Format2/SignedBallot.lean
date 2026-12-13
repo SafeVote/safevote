@@ -26,9 +26,13 @@ def context : Bytes := "sv2/mldsa65-p384/ballot-header".toUTF8
 
 abbrev algorithm := Sig.Composite.MLDSA65_ECDSA_P384_SHA512
 
-def signatureOK (s : DraftBallot.Snapshot) (credential : Credential) (h : BallotHeader) : Bool :=
+/-- Hybrid signature on the header, independent of contest arithmetic. -/
+def signatureAt (version : UInt64) (election : Digest) (credential : Credential) (h : BallotHeader) : Bool :=
   Sig.verify (.composite algorithm) credential.pub.val
-    (BallotHeader.signingInput s.version s.election h) h.signature.val context
+    (BallotHeader.signingInput version election h) h.signature.val context
+
+def signatureOK (s : DraftBallot.Snapshot) (credential : Credential) (h : BallotHeader) : Bool :=
+  signatureAt s.version s.election credential h
 
 /-- Each credential family attests to the same header under its own signature rule. -/
 inductive AuthenticationAt (version : UInt64) (election credentialId : Digest)
@@ -138,8 +142,11 @@ theorem Checked.tracker (c : Checked s policy budget e) {key : Credential}
     c.header.signature.val.size = 3405 ∧
     Sig.Composite.VerifyFixed algorithm [] key.pub.val
       (BallotHeader.signingInput s.version s.election c.header) c.header.signature.val context = true :=
-  ⟨c.trackerDigest, (Sig.size_of_composite (algorithm := algorithm) (c.hybrid_signed read)).2,
-    c.hybrid_signed read⟩
+  by
+    have signed : Sig.verify (.composite algorithm) key.pub.val
+        (BallotHeader.signingInput s.version s.election c.header) c.header.signature.val context = true :=
+      c.hybrid_signed read
+    exact ⟨c.trackerDigest, (Sig.size_of_composite signed).2, signed⟩
 
 /-- Canonical hybrid credential bytes and both authorized key components. -/
 theorem Checked.pinned (c : Checked s policy budget e) {key : Credential}

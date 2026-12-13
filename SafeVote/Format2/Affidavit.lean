@@ -29,7 +29,8 @@ def verifySignature (code : Digest) (key : Credential) (b : Body) : Check Unit :
   require (Sig.verify (.composite SignedBallot.algorithm) key.pub.val (signingInput code b)
     b.signature.val "sv2/mldsa65-p384/affidavit-commit".toUTF8) "row.signature"
 
-private def bind (code : Digest) (entry : LogEntry) (raw : Bytes) : Check Body := do
+/-- Check the attachment, signed statement ID and public handle/tracker projection. -/
+def bind (code : Digest) (entry : LogEntry) (raw : Bytes) : Check Body := do
   require (!entry.critical && entry.version == 1 && entry.rowType.val == "affidavit-commit") "encoding.shape"
   require (raw.size ≤ headerLimit) "row.oversize"
   require (entry.bodyDigest.val == sha raw) "row.body-digest"

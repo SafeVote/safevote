@@ -34,7 +34,7 @@ The [witnessed admission test](../../tests/test_witnessed_platform.ts) verifies 
 
 [CODEC-03](../open-work.md#codec-03) uses the [body registry](02-encoding.md#25-body-types) and [suite registry](01-notation-suites.md#14-the-suite-registry) at `4d6f5845`. The table covers 20 signed types. The two paths for `count-row` have distinct encodings. Each integer example fixes the signed bytes, digest, statement ID and public fields where present. The executable checks link to those exact expectations. An authenticated row can be tested on its own, or as part of a complete election.
 
-The last column lists rows a P-384 sum election can use under the draft. The pre-lock guardian share has retained, independently signed bytes for each suite. The remaining 15 applicable curve types still need authenticated examples.
+The last column lists rows a P-384 sum election can use under the draft. All 16 applicable types now have [authenticated examples under both suites](#replay-the-same-row-types-under-both-suites). Four types require the open path or the readiness base.
 
 | Signed type | Retained integer example and replay | P-384 draft |
 | --- | --- | --- |
@@ -54,6 +54,48 @@ The last column lists rows a P-384 sum election can use under the draft. The pre
 Field numbers start at zero. The affidavit and check report are public test captures made using the generators at `325c3f45`. The check report uses a synthetic one-entry log to test the intake signature and projection. Witnessed inclusion needs separate evidence. The intake replies go directly to the submitter. Their tests pin the signing input digest. There is no log projection for either reply.
 
 Run `make test` to cover the table. For a focused replay, `make signed-ballot-test` checks the Lean row drivers, `make wire-vectors` checks the detached export, and `make verify-exchange` checks the signed exchange. After `make build`, run `node tests/test_affidavit_commit.ts` and `node tests/test_intake_replies.ts` for the remaining rows.
+
+### Replay the same row types under both suites
+
+Run `make curve-rows-test` with Node 24 and the pinned Lean toolchain.
+The [manifest](../../tests/fixtures/curve-signed-rows.json) locates each
+of the 32 examples by filename and line. For each logged row it gives
+the entry and body lengths and SHA-256 digests, the statement ID and
+the exact CBOR projection. Each off-log reply has a subject and a
+signed body. The [independent reader](../../tests/test_curve_signed_rows.ts)
+checks these values, the two suite inventories and canonical encodings.
+Lean verifies the signatures.
+
+The [generator](../../tests/generate-curve-rows.ts) uses the same public
+authority roster in both [signed fixture sets](../../tests/fixtures/curve-rows.txt).
+Their definitions select different suites. Lean [rebuilds both contexts](../../tests/CurveRows/Base.lean)
+from the pinned bytes, checks the public keys and reproduces both election
+codes. Each test first accepts the genuine row, then checks the wrong
+context and a damaged signature. For logged rows the tests also check
+the signature separately from the statement ID. The [guardian share pair](../../tests/fixtures/curve-ceremony-share.txt)
+uses its own retained pre-lock definitions.
+
+| Signed types | What the replay establishes |
+| --- | --- |
+| [Commitment](../../tests/CurveRows/Commit.lean), [share](../../tests/CurveCeremonyShare.lean), [final](../../tests/CurveRows/Final.lean) | Each guardian signs under the definition context. A newly signed commitment containing a changed proof response fails with `proof.guardian`. The final matches the specified record, share and joint key. |
+| [Lock](../../tests/CurveRows/Lock.lean) | Both record signatures cover the definition, roll head and derived election code. A different expected code gives `lock.code`. |
+| [Ballot header and affidavit](../../tests/CurveRows/Ballot.lean) | The same voter signs the header and a commitment naming that tracker. Both contest parts verify. Lean [reproduces the P-384 part](../../tests/CurveRows/Part.lean) from the public test seed and rejects an altered response with `proof.selection`. |
+| [Roll and definition amendments](../../tests/CurveRows/Changes.lean) | Both officials authorize each statement. The replacement credential and successor definition match their respective digests. |
+| [Decision and zero report](../../tests/CurveRows/Votes.lean) | The canvass signer authenticates the decision and the zero report covers the empty prefix. |
+| [Close and export](../../tests/CurveRows/Results.lean) | The canvass quorum signs a close and an exact events-file digest. Removing the final newline gives `export.mismatch`. |
+| [Sum count](../../tests/CurveRows/Count.lean) | The signed two-column contest with zero counted ballots has exactly the empty group list required by §10.1. |
+| [Check report](../../tests/CurveRows/Check.lean), [received and refusal](../../tests/CurveRows/Intake.lean) | The intake key authenticates a draft mismatch, a promise and a refusal. Substituting the other election code invalidates both off-log signatures. |
+
+The [version checks](../../tests/CurveRows/Versions.lean) run in both
+contexts. A skippable v2 report preserves the next amendment's position.
+A critical v2 amendment gives `row.unknown-critical`. Six duplicate-ID
+cases per suite give `row.duplicate`, including skipped rows.
+
+These are independent row fixtures. For example, the signed ballot and
+the zero-turnout count are separate cases. The roll and ceremony digests
+are synthetic inputs. A full P-384 election must derive them from the
+complete witnessed history and verify the resulting count. The ordinary
+election reader still refuses that suite with `class.unsupported`.
 
 ### Definition and version boundaries
 
@@ -75,7 +117,7 @@ Run `lake env lean --run tests/CurveDefinition.lean` after `make build`. The [te
 | Open tally with `tw-rows`, ranked open contest, nonzero rank limit or ranked variation on a sum contest, or weighted marks | `class.unsupported` |
 | Missing filed candidate or missing policy permission | `definition.invalid` |
 
-These checks end at the definition. An authenticated election still needs the ceremony, lock, ballot, count and other applicable signed rows in the table above.
+These checks end at the definition. The signed-row tests above exercise the later checks individually.
 
 | Entry | Unknown version | Duplicate statement ID |
 | --- | --- | --- |

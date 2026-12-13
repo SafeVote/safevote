@@ -135,32 +135,54 @@ structure Checked (version : UInt64) (definitionDigest : Digest) (authorities : 
 
 private def element (key : Bytes) : Bool := key.size == 512 && Profile.PublicProof.publicMember (num key)
 
-/-- Reuse validation of the same authority block across the ordered final rows.
-    An exact match inherits membership and nontriviality from the supplied keys.
-    Classify malformed group encodings separately on the mismatch path. -/
+/-- The signed statement agrees with the caller's ordered public share keys,
+joint key and guardian record under the supplied definition context. -/
+structure Pinned (version : UInt64) (hd : Digest) (a : Authorities.Block) (index : UInt64)
+    (record : Digest) (joint : Bytes) (shares : List Bytes) (e : Evidence) where
+  body : Body
+  guardian : Authorities.Guardian
+  validated : Authorities.validate a = .ok ()
+  bound : bind version hd e.entry e.body = .ok body
+  count : shares.length = a.guardians.length
+  positive : 0 < index
+  declared : a.guardians[index.toNat - 1]? = some guardian
+  position : guardian.index = index
+  indexEq : body.index = index
+  recordEq : body.guardianRecord = record
+  share : shares[index.toNat - 1]? = some body.shareKey.val
+  jointEq : body.jointKey.val = joint
+  signed : signatureOK guardian.recordKey.pub (signingInput version hd body) body.signature.val = true
+
+def checkExpected (version : UInt64) (hd : Digest) (a : Authorities.Block)
+    (valid : Authorities.validate a = .ok ()) (index : UInt64) (record : Digest)
+    (joint : Bytes) (shares : List Bytes) (isElement : Bytes → Bool) (e : Evidence) :
+    Check (Pinned version hd a index record joint shares e) := do
+  match bound : bind version hd e.entry e.body with
+  | .error code => throw code
+  | .ok b =>
+    if order : shares.length = a.guardians.length ∧ 0 < index ∧ b.index = index then
+      match found : a.guardians[index.toNat - 1]? with
+      | none => throw "ceremony.incomplete"
+      | some g =>
+        if frozen : g.index = index ∧ b.guardianRecord = record ∧
+            shares[index.toNat - 1]? = some b.shareKey.val ∧ b.jointKey.val = joint then
+          if signed : signatureOK g.recordKey.pub (signingInput version hd b) b.signature.val = true then
+            return ⟨b,g,valid,bound,order.1,order.2.1,found,frozen.1,order.2.2,
+              frozen.2.1,frozen.2.2.1,frozen.2.2.2,signed⟩
+          else throw "ceremony.signature"
+        else if isElement b.shareKey.val && isElement b.jointKey.val then throw "ceremony.incomplete"
+        else throw "suite.element"
+    else throw "ceremony.incomplete"
+
+/-- The integer reader already holds validated keys from the ordered ceremony. -/
 def verifyWith (version : UInt64) (definitionDigest : Digest) (authorities : Authorities.Block)
     (valid : Authorities.validate authorities = .ok ()) (expectedIndex : UInt64)
     (guardianRecord : Digest) (keys : ElectionContext.Keys) (e : Evidence) :
     Check (Checked version definitionDigest authorities expectedIndex guardianRecord keys e) := do
-  let hd := ElectionContext.definition definitionDigest
-  match bound : bind version hd e.entry e.body with
-  | .error code => throw code
-  | .ok b =>
-    if order : keys.count.toNat = authorities.guardians.length ∧
-        0 < expectedIndex ∧ b.index = expectedIndex then
-      match found : authorities.guardians[expectedIndex.toNat - 1]? with
-      | none => throw "ceremony.incomplete"
-      | some g =>
-        if frozen : g.index = expectedIndex ∧ b.guardianRecord = guardianRecord ∧
-            keys.shareBytes[expectedIndex.toNat - 1]? = some b.shareKey.val ∧
-            b.jointKey.val = keys.jointBytes then
-          if signed : signatureOK g.recordKey.pub (signingInput version hd b) b.signature.val = true then
-            return ⟨b, g, valid, bound, order.1, order.2.1, found, frozen.1, order.2.2,
-              frozen.2.1, frozen.2.2.1, frozen.2.2.2, signed⟩
-          else throw "ceremony.signature"
-        else if element b.shareKey.val && element b.jointKey.val then throw "ceremony.incomplete"
-        else throw "suite.element"
-    else throw "ceremony.incomplete"
+  let v ← checkExpected version (ElectionContext.definition definitionDigest) authorities valid
+    expectedIndex guardianRecord keys.jointBytes keys.shareBytes element e
+  return ⟨v.body,v.guardian,v.validated,v.bound,keys.length.symm.trans v.count,v.positive,
+    v.declared,v.position,v.indexEq,v.recordEq,v.share,v.jointEq,v.signed⟩
 
 def verify (version : UInt64) (definitionDigest : Digest) (authorities : Authorities.Block)
     (expectedIndex : UInt64) (guardianRecord : Digest) (keys : ElectionContext.Keys) (e : Evidence) :
