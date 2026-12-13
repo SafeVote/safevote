@@ -7,13 +7,16 @@ import {
   verifyAgreement,
   verifyAgreementReport,
   verifyDisposition,
+  verifyReceiptLookup,
 } from "../clients/typescript/safevote.ts";
+import { receiptEvidence } from "../ui/receipt/request.ts";
 import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { privacyWorlds } from "./privacy-worlds.ts";
 import { printNote, readCheckpoint, readNote, treeHash } from "./reference/log.ts";
+import { tallyLog } from "./results-export-fixture.ts";
 import { tallyFixture } from "./tally-fixture.ts";
 
 const fixture = tallyFixture();
@@ -55,18 +58,7 @@ function observed(record: Buffer, definition = pin, election = code) {
   const report = fieldsOf(parse(verdict));
   // The CLI reports tracker, revision, position and count status; anyone can
   // also read the handle and credential ID from each authenticated log entry.
-  const count = record.readUInt32BE(4);
-  let offset = 32; // SVT1 tag and seven u32 counts
-  function nextFrame() {
-    const size = record.readUInt32BE(offset);
-    offset += 4;
-    const start = offset;
-    offset += size;
-    assert(offset <= record.length);
-    return record.subarray(start, offset);
-  }
-  for (let i = 0; i < 5; i++) nextFrame(); // definition, canvass, lock, head, checkpoint
-  const rawEntries = Array.from({ length: count }, nextFrame);
+  const { entries: rawEntries, ballotHeaders, lifecycleBodies, checkpoint } = tallyLog(record);
   const entries = rawEntries.map(unpack);
   const ballots = entries.flatMap((entry, position) => {
     if (entry[0] !== "ballot-header") return [];
@@ -97,6 +89,9 @@ function observed(record: Buffer, definition = pin, election = code) {
     ballots,
     changes,
     rawEntries,
+    ballotHeaders,
+    lifecycleBodies,
+    checkpoint,
     rowTypes: entries.map((row) => row[0]),
     contests: report["contests"],
     dispositions: itemsOf(report["ballots"]).map(fieldsOf),
@@ -177,7 +172,7 @@ assert.deepEqual(
   ],
 );
 
-function heldCheckpointTimes(record: Buffer) {
+function heldCheckpointTimes(record: Buffer, canvassSize: number) {
   // Ask Lean for this one final's authenticated checkpoint metadata. Comparing
   // it with itself permits this report even when the other world has a fork.
   const report = fieldsOf(
@@ -190,31 +185,38 @@ function heldCheckpointTimes(record: Buffer) {
   const side = fieldsOf(report["left"]);
   return ["throughCanvass", "final"].map((name, index) => {
     const { size, origin, intakeSignedAt, witnesses } = fieldsOf(side[name]);
-    // The fixture clock signs size 12 through canvass and 13 after counting.
-    assert.equal(size, 12 + index);
-    assert.equal(intakeSignedAt, 1800000012 + index);
+    assert.equal(size, canvassSize + index);
+    assert.equal(intakeSignedAt, 1800000000 + canvassSize + index);
     assert.deepEqual(
       itemsOf(witnesses).map((w) => fieldsOf(w)["signedAt"]),
-      [1800000013 + index],
+      [1800000001 + canvassSize + index],
     );
     return { size, origin, intakeSignedAt, witnesses };
   });
 }
-function counterfactual(record: Buffer, targetReturns: boolean) {
+async function counterfactual(record: Buffer, targetReturns: boolean, withdrawn: boolean) {
   const view = observed(record, definition, election);
-  assert.equal(view.counted, 2);
+  assert.equal(view.counted, withdrawn ? 0 : 2);
   const contests = itemsOf(view.contests).map(fieldsOf);
   assert.equal(contests.length, 1);
+  assert.equal(item(contests, 0)["id"], "city");
   const groups = itemsOf(item(contests, 0)["groups"]).map(fieldsOf);
-  assert.equal(groups.length, 1);
-  assert.deepEqual(item(groups, 0)["totals"], [1, 1]);
-  assert.equal(item(groups, 0)["ballots"], 2);
+  if (withdrawn) assert.deepEqual(groups, []);
+  else {
+    assert.equal(groups.length, 1);
+    assert.deepEqual(item(groups, 0)["totals"], [1, 1]);
+    assert.equal(item(groups, 0)["ballots"], 2);
+  }
   assert.deepEqual(view.changes, []);
   assert.equal(view.ballots.length, 3);
   const original = item(view.ballots, 0),
     peer = item(view.ballots, 1),
     later = item(view.ballots, 2);
+  assert.equal(original.tracker, worlds.receipt.tracker);
+  assert.equal(peer.tracker, worlds.otherTracker);
+  assert.equal(new Set(view.ballots.map((row) => row.tracker)).size, 3);
   assert.notEqual(original.handle, peer.handle);
+  assert.notEqual(original.credential, peer.credential);
   const slots = view.ballots.map((row) => [row.position, row.revision]);
   assert.deepEqual(slots, [
     [7, 1],
@@ -224,7 +226,7 @@ function counterfactual(record: Buffer, targetReturns: boolean) {
   const returning = targetReturns ? original : peer;
   assert.equal(later.credential, returning.credential);
   assert.equal(later.handle, returning.handle);
-  const countedSlots = targetReturns ? [8, 9] : [7, 9];
+  const countedSlots = withdrawn ? [] : targetReturns ? [8, 9] : [7, 9];
   assert.deepEqual(
     view.dispositions,
     view.ballots.map(({ tracker, position, revision }) => ({
@@ -247,7 +249,41 @@ function counterfactual(record: Buffer, targetReturns: boolean) {
     .filter((row) => row.handle === target.handle)
     .map((row) => row.position);
   assert.deepEqual(targetSlots, targetReturns ? [7, 9] : [7]);
-  assert.equal(item(view.dispositions, 0)["counted"], !targetReturns);
+  const firstCounts = !withdrawn && !targetReturns;
+  assert.equal(item(view.dispositions, 0)["counted"], firstCounts);
+  const reply = await verifyReceiptLookup(
+    verifier,
+    "test",
+    definition,
+    election,
+    receiptEvidence(record, worlds.receipt),
+  );
+  assert.deepEqual(parse(Buffer.from(reply).toString()), {
+    status: firstCounts ? "counted" : "excluded",
+    size: withdrawn ? 15 : 13,
+    root: Buffer.from(view.checkpoint.root).toString("hex"),
+    unchecked: [],
+  });
+  assert.deepEqual(
+    view.rowTypes.slice(10),
+    withdrawn
+      ? ["close-row", "decision", "decision", "close-row", "count-row"]
+      : ["close-row", "close-row", "count-row"],
+  );
+  if (withdrawn) {
+    for (const [i, handle] of [original.handle, peer.handle].entries()) {
+      const row = unpack(item(view.rawEntries, 11 + i));
+      const body = item(view.lifecycleBodies, 1 + i);
+      const [signedHandle, trackers, status] = array(row[5]);
+      assert.deepEqual([hex(signedHandle), trackers, status], [handle, [], "not-counted"]);
+      assert.equal(hex(row[4]), createHash("sha256").update(body).digest("hex"));
+      const fields = unpack(body);
+      assert.deepEqual(
+        [hex(fields[0]), ...fields.slice(1, 4)],
+        [handle, [], "not-counted", "reason.withdrawn"],
+      );
+    }
+  }
 
   // A different observer is given the fixture registrar's person-to-handle
   // mapping. This join has no tracker input. The final itself supplies no names.
@@ -259,16 +295,28 @@ function counterfactual(record: Buffer, targetReturns: boolean) {
   const beforeRecast = view.rawEntries.slice(0, 9);
   assert.equal(Buffer.from(treeHash(beforeRecast)).toString("hex"), common["root"]);
   return {
-    beforeRecast,
-    rowTypes: view.rowTypes,
-    slots,
-    contests: view.contests,
-    times: heldCheckpointTimes(record),
+    throughVoting: {
+      entries: view.rawEntries.slice(0, 11),
+      headers: view.ballotHeaders,
+      ballots: view.ballots,
+    },
+    comparable: {
+      beforeRecast,
+      rowTypes: view.rowTypes,
+      slots,
+      contests: view.contests,
+      times: heldCheckpointTimes(record, withdrawn ? 14 : 12),
+    },
   };
 }
-const targetWorld = counterfactual(worlds.targetReturns, true);
-const otherWorld = counterfactual(worlds.otherReturns, false);
-assert.deepEqual(targetWorld, otherWorld);
+const targetWorld = await counterfactual(worlds.targetReturns, true, false);
+const otherWorld = await counterfactual(worlds.otherReturns, false, false);
+const targetVoid = await counterfactual(worlds.targetVoid, true, true);
+const otherVoid = await counterfactual(worlds.otherVoid, false, true);
+assert.deepEqual(targetWorld.comparable, otherWorld.comparable);
+assert.deepEqual(targetVoid.comparable, otherVoid.comparable);
+assert.deepEqual(targetWorld.throughVoting, targetVoid.throughVoting);
+assert.deepEqual(otherWorld.throughVoting, otherVoid.throughVoting);
 assert.equal(
   Buffer.from(
     verifyAgreement(
@@ -345,5 +393,5 @@ for (const i of [0, 1]) {
   assert.equal(replaySnapshot(changed), "refuse log.signature");
 }
 console.log(
-  "Verified receipt linkage, public checkpoint times and the additional timing evidence in saved admissions.",
+  "Verified voter A's first receipt across four signed counts, including both withdrawals, and authenticated the public and saved checkpoint times.",
 );

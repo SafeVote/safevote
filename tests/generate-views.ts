@@ -2598,6 +2598,38 @@ if (practiceReissue || freshLog) {
           branchOperators,
           item(prepared, 0),
           item(prepared, 1),
+          async (ordinary, ballots) => {
+            // Keep the exact verified voting close. Both handles withdraw in the
+            // same order after voting closes, before the authorities close canvass.
+            const { tallyLog } = await import("./results-export-fixture.ts");
+            const prior = tallyLog(ordinary);
+            const entries = prior.entries.slice(0, -2); // omit the ordinary canvass and count
+            const rulings = prepared.map((v) =>
+              decision(v.handle, [], "not-counted", "reason.withdrawn"),
+            );
+            entries.push(...rulings.map((r) => Buffer.from(r.entry)));
+            const canvass = close("canvass", entries, []);
+            entries.push(Buffer.from(canvass.entry));
+            const signed = await freshLog.witness(Buffer.from(checkpoint(entries)));
+            return frameTally({
+              definition: raw,
+              canvass: signed,
+              checkpoint: signed,
+              lock: lock.body,
+              head,
+              entries,
+              ceremony: ceremony.map((r) => r.body),
+              roll: [
+                [leaf, oldKey],
+                [quiet.leaf, quiet.credential],
+                [active.leaf, active.credential],
+              ],
+              changes: [],
+              ballots: ballots.map((b) => [b.body, b.credential, [b.part]]),
+              bodies: [item(prior.lifecycleBodies, 0), ...rulings.map((r) => r.body), canvass.body],
+              counts: [],
+            });
+          },
         ),
       );
       process.exit(0);

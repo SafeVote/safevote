@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { rehearse, type Operators } from "../remote/format2/operator.ts";
+import { rehearse, rehearseElection, type Operators } from "../remote/format2/operator.ts";
 import {
   checkRecording,
   frame,
@@ -35,6 +35,7 @@ export async function buildPrivacyWorlds(
   ops: Operators,
   target: Voter,
   other: Voter,
+  withdrawBoth: (tally: Buffer, ballots: Ballot[]) => Promise<Buffer>,
 ): Promise<Uint8Array[]> {
   async function cast(prior: Buffer, ballot: Ballot, position: number, revision: number) {
     const submission = Buffer.concat([
@@ -60,12 +61,18 @@ export async function buildPrivacyWorlds(
     assert.deepEqual(returning.first.credential, returning.second.credential);
     const { history } = await cast(second.history, returning.second, 9, 2);
     const { tally } = await rehearse(pins, history, ops);
-    assert.deepEqual(await operationReport(pins, await verifyHead(pins, history), tally), {
+    const head = await verifyHead(pins, history);
+    assert.deepEqual(await operationReport(pins, head, tally), {
       counted: 2,
       totals: [1, 1],
     });
-    return tally;
+    const closed = await withdrawBoth(tally, [target.first, other.first, returning.second]);
+    const withdrawn = await rehearseElection(pins, closed, ops);
+    assert.deepEqual(await operationReport(pins, head, withdrawn), { counted: 0, totals: [0, 0] });
+    return { tally, withdrawn };
   }
+  const a = await finish(target);
+  const b = await finish(other);
   return [
     Buffer.from(pins.definition, "hex"),
     Buffer.from(pins.election, "hex"),
@@ -74,8 +81,10 @@ export async function buildPrivacyWorlds(
     target.handle,
     other.handle,
     second.history,
-    await finish(target),
-    await finish(other),
+    a.tally,
+    b.tally,
+    a.withdrawn,
+    b.withdrawn,
   ];
 }
 
@@ -88,6 +97,8 @@ export async function privacyWorlds(): Promise<{
   common: Buffer;
   targetReturns: Buffer;
   otherReturns: Buffer;
+  targetVoid: Buffer;
+  otherVoid: Buffer;
 }> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
@@ -98,7 +109,7 @@ export async function privacyWorlds(): Promise<{
     },
   );
   const fields = parseDefinitionLines(stdout);
-  assert.equal(fields.length, 9);
+  assert.equal(fields.length, 11);
   const hex = (i: number) => item(fields, i).toString("hex");
   const pins = { definition: hex(0), election: hex(1) };
   return {
@@ -110,5 +121,7 @@ export async function privacyWorlds(): Promise<{
     common: item(fields, 6),
     targetReturns: item(fields, 7),
     otherReturns: item(fields, 8),
+    targetVoid: item(fields, 9),
+    otherVoid: item(fields, 10),
   };
 }
