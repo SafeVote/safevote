@@ -89,6 +89,7 @@ function bind(bound: ReturnType<typeof bindPollAccess>) {
     question: "Test?",
     target: null,
     replacement: null,
+    effect: null,
     head: async () => head,
   };
   const binding = management(

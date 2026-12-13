@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Principal } from "./identity.ts";
-import type { Operation } from "./operation-port.ts";
+import { replacementMatch, type Operation } from "./operation-port.ts";
 import { format2Routes, RequestError, type Grant } from "../format2/routes.ts";
 
 type Action = "replace" | "finish";
@@ -8,7 +8,7 @@ type Action = "replace" | "finish";
 /** Resolve the signed-in organizer to one narrowly scoped operation. The
  * reference is the registration service's own value from /manage/reference. */
 type Managed = Extract<Grant, { role: "registrar" | "operator" }> & {
-  review?: Pick<Operation, "title" | "question" | "target" | "replacement"> & {
+  review?: Pick<Operation, "title" | "question" | "target" | "replacement" | "effect"> & {
     head(): Promise<Operation["head"]>;
   };
 };
@@ -29,7 +29,7 @@ export async function readOperation(
   if (!!registrar === !!operator) return null;
   const grant = registrar ?? operator;
   if (!grant?.review || grant.role !== (registrar ? "registrar" : "operator")) return null;
-  const { title, question, target, replacement } = grant.review;
+  const { title, question, target, replacement, effect } = grant.review;
   const { size, root } = await grant.review.head();
   const { definition, election } = grant.pins;
   return {
@@ -38,6 +38,7 @@ export async function readOperation(
     question,
     target,
     replacement,
+    effect,
     definition,
     election,
     head: { size, root },
@@ -59,13 +60,9 @@ export async function manageFormat2(
   try {
     await format2Routes(async () => {
       const grant = await resolve(actor, action, reference);
-      if (grant?.review && grant.role === "registrar") {
-        const { target, replacement } = grant.review;
-        if (
-          !target ||
-          !replacement ||
-          req.headers["if-match"] !== '"' + target + "." + replacement + '"'
-        )
+      if (action === "replace" && grant?.role === "registrar") {
+        const match = grant.review && replacementMatch(grant.review);
+        if (!match || req.headers["if-match"] !== match)
           throw new RequestError(409, "stale-review");
       }
       return grant;

@@ -217,7 +217,11 @@ const allowed = new Map<string, readonly string[]>([
     ["node:crypto", "remote/format2/count-signer-checkpoint.ts"],
   ],
   ["remote/sqlite.ts", []],
-  ["remote/organizer/format2.ts", ["remote/format2/routes.ts"]],
+  [
+    "remote/organizer/format2.ts",
+    ["remote/format2/routes.ts", "remote/organizer/operation-port.ts"],
+  ],
+  ["remote/organizer/operation-port.ts", []],
   ["remote/organizer/assignments.ts", []],
   [succession, [fields]],
   ["remote/organizer/management.ts", [succession]],
@@ -226,7 +230,16 @@ const allowed = new Map<string, readonly string[]>([
   ["remote/organizer/recent-accounts.ts", [succession]],
   [
     "remote/organizer/lifecycle.ts",
-    [recording, "remote/organizer/assignments.ts", "remote/organizer/review-port.ts"],
+    [
+      recording,
+      "remote/organizer/assignments.ts",
+      "remote/organizer/platform-replacement.ts",
+      "remote/organizer/review-port.ts",
+    ],
+  ],
+  [
+    "remote/organizer/platform-replacement.ts",
+    ["node:crypto", "remote/format2/count-signer-checkpoint.ts", recording],
   ],
   [schedule, [fields]],
   ["remote/organizer/review-port.ts", [schedule]],

@@ -376,14 +376,14 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                   .getByTestId("operation.replacement")
                   .textContent();
                 assert(replacement);
-                const condition = '"' + target + "." + replacement + '"';
+                const condition = '"' + target + "." + replacement + '.void-earlier"';
                 await manage(
                   registrar,
                   "replace",
                   pins,
                   expected,
                   409,
-                  '"' + target + "." + "00".repeat(32) + '"',
+                  '"' + target + "." + "00".repeat(32) + '.void-earlier"',
                 );
                 await manage(
                   registrar,
@@ -391,7 +391,7 @@ async function journey(createStore: CreateStore, voteBeforeReplacement: boolean)
                   pins,
                   expected,
                   409,
-                  '"' + "00".repeat(32) + "." + replacement + '"',
+                  '"' + "00".repeat(32) + "." + replacement + '.void-earlier"',
                 );
                 if (!voteBeforeReplacement) {
                   timing = "outside-window";

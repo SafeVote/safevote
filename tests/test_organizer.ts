@@ -171,10 +171,12 @@ function codeTexts(): Set<string> {
       for (const [, text = ""] of source.matchAll(shape)) texts.add(text);
   return texts;
 }
-// Texts of that shape that are no codes: header names, a file, a cookie prefix and a module.
+// Header names, replacement effects and other service literals that are not response codes.
 const otherTexts = [
   "better-auth",
   "if-match",
+  "keep-earlier",
+  "void-earlier",
   "content-length",
   "content-type",
   "no-referrer",
@@ -371,10 +373,20 @@ async function managedActions(): Promise<void> {
       assert.equal(actor.issuer, live().origin);
       assert.equal(reference, references.get(actor.subject));
       // Intentionally grant by subject alone. The transport must still check the action.
-      if (actor.subject === "registrar")
+      if (actor.subject === "registrar" || actor.subject === "unreviewed")
         return {
           role: "registrar",
           pins,
+          ...(actor.subject === "registrar" && {
+            review: {
+              title: "Library hours",
+              question: "Open on Sundays?",
+              target: "01".repeat(32),
+              replacement: "03".repeat(32),
+              effect: "void-earlier",
+              head: async () => head,
+            },
+          }),
           port: {
             async replace(expected) {
               calls.push("replace");
@@ -417,7 +429,10 @@ async function managedActions(): Promise<void> {
     references.set(name, reference);
     return headers;
   };
-  const registrar = await account("registrar", 1),
+  const registrar = {
+      ...(await account("registrar", 1)),
+      "If-Match": '"' + "01".repeat(32) + "." + "03".repeat(32) + '.void-earlier"',
+    },
     operator = await account("operator", 2);
   const replace = "/manage/api/replace",
     finish = "/manage/api/finish";
@@ -492,6 +507,7 @@ async function managedActions(): Promise<void> {
     assert.deepEqual(await json(response), result);
   };
   await check(replace, await account("unassigned", 5), 403, { error: "unauthorized" });
+  await check(replace, await account("unreviewed", 13), 409, { error: "stale-review" });
   await check(finish, await account("fault", 6), 500, { error: "service-failed" });
   await check(finish, registrar, 403, { error: "unauthorized" });
   await check(replace, operator, 403, { error: "unauthorized" });
@@ -521,6 +537,7 @@ async function managedActions(): Promise<void> {
   assert.deepEqual(calls, ["replace", "finish"]);
   assert.deepEqual(grants, [
     "unassigned:replace",
+    "unreviewed:replace",
     "fault:finish",
     "registrar:finish",
     "operator:replace",

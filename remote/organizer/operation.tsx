@@ -110,6 +110,7 @@ function Totals(props: { result: Extract<Result, { action: "finish" }> }): JSX.E
 export function OperationPanel(props: Props): JSX.Element {
   const id = createUniqueId();
   const action = () => props.operation.action;
+  const consequence = () => props.operation.effect ?? "finish";
   const phase = createMemo(() => props.phase);
   const title = () => {
     const step = phase();
@@ -150,7 +151,7 @@ export function OperationPanel(props: Props): JSX.Element {
         <Switch>
           <Match when={phase() === "review" || phase() === "confirm"}>
             <p class="operation-effect" id={id + "-effect"}>
-              {t(`operation.effect.${action()}` as const)}
+              {t(`operation.effect.${consequence()}` as const)}
             </p>
             <p>{t("operation.check")}</p>
           </Match>
@@ -175,7 +176,7 @@ export function OperationPanel(props: Props): JSX.Element {
             </p>
           </Match>
           <Match when={phase() === "done"}>
-            <p>{t(`operation.next.${action()}` as const)}</p>
+            <p>{t(`operation.next.${consequence()}` as const)}</p>
             <Show when={count()} keyed>
               {(result) => <Totals result={result} />}
             </Show>

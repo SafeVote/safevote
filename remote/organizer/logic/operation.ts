@@ -96,12 +96,14 @@ export function isOperation(value: unknown): value is Operation {
       "head",
       "target",
       "replacement",
+      "effect",
       "title",
       "question",
     )
   )
     return false;
-  const { action, definition, election, head, target, replacement, title, question } = value;
+  const { action, definition, election, head, target, replacement, effect, title, question } =
+    value;
   return (
     digest(definition) &&
     digest(election) &&
@@ -111,8 +113,11 @@ export function isOperation(value: unknown): value is Operation {
     count(head["size"]) &&
     head["size"] > 0 &&
     digest(head["root"]) &&
-    ((action === "replace" && digest(target) && digest(replacement)) ||
-      (action === "finish" && target === null && replacement === null))
+    ((action === "replace" &&
+      digest(target) &&
+      digest(replacement) &&
+      (effect === "void-earlier" || effect === "keep-earlier")) ||
+      (action === "finish" && target === null && replacement === null && effect === null))
   );
 }
 export function isResult(value: unknown): value is Result {

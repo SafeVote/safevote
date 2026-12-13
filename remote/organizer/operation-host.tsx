@@ -1,5 +1,6 @@
 // Host for the two role-scoped actions. A read only supplies fields to
 // review. There is no implicit write after refresh, sign-in or tab return.
+import { replacementMatch } from "./operation-port.ts";
 import { createSignal, onMount, onCleanup, Show, type JSX } from "solid-js";
 import { decode, boundedJson } from "../../ui/format2-voter/transport.ts";
 import { Button } from "../../ui/components/button.tsx";
@@ -41,16 +42,13 @@ const load: Ports["load"] = async () => {
     throw Error("invalid-response");
   return value.operation;
 };
-const submit: Ports["submit"] = async ({
-  action,
-  definition,
-  election,
-  head,
-  target,
-  replacement,
-}) => {
+const submit: Ports["submit"] = async ({ action, definition, election, head, ...review }) => {
   const headers = new Headers({ "Content-Type": "application/json" });
-  if (action === "replace") headers.set("If-Match", '"' + target + "." + replacement + '"');
+  if (action === "replace") {
+    const match = replacementMatch(review);
+    if (!match) throw Error("stale");
+    headers.set("If-Match", match);
+  }
   const value = await request("/manage/api/" + action, {
     method: "POST",
     headers,

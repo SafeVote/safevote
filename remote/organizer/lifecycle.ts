@@ -1,6 +1,7 @@
-// One synthetic election. Review the very same replacement bytes that the
-// registrar can release. No browser input selects a voter or a key.
+// One synthetic election. All operation inputs come from the registrar or
+// operator. The organizer confirms the displayed proposal and witnessed head.
 import {
+  matchReservedReissue,
   operationReport,
   proposeReissue,
   type Head,
@@ -11,61 +12,96 @@ import type { ElectionService } from "../format2/service.ts";
 import type { Outcome } from "../format2/operator.ts";
 import { assignedManagement } from "./assignments.ts";
 import type { ManageFormat2 } from "./format2.ts";
+import type { openPlatformClaims } from "./platform-claim.ts";
+import {
+  reservePlatformReplacement,
+  type PlatformEvidence,
+  type PlatformPermit,
+} from "./platform-replacement.ts";
 import { proposalLabel } from "./review-port.ts";
 
-interface Config {
+interface PlatformConfig {
   issuer: string;
   pins: Pins;
   title: string;
   question: string;
   head: ElectionService["voter"]["head"];
-  registrar: {
-    reference: string;
-    body: Uint8Array;
-    credential: Uint8Array;
-    replace: ElectionService["registrar"]["replace"];
-    completed?: { before: Head & { history: Buffer }; result: Reissued };
-  };
+  registrar: { reference: string; replace: ElectionService["registrar"]["replace"] };
   operator: { reference: string; finish: (head: Head) => Promise<Outcome> };
 }
 
-export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
+interface Config extends PlatformConfig {
+  registrar: PlatformConfig["registrar"] & {
+    body: Uint8Array;
+    credential: Uint8Array;
+    completed?: { before: Head & { history: Buffer }; result: Reissued };
+  };
+}
+
+interface PlatformApproval {
+  claims: ReturnType<typeof openPlatformClaims>;
+  permit: PlatformPermit;
+  evidence: PlatformEvidence;
+  statement: Uint8Array;
+  /** A retry of a released authorization must return the original signed body. */
+  sign: (statement: Buffer) => Promise<Buffer>;
+}
+
+function same(a: Head, b: Head): boolean {
+  return a.size === b.size && a.root === b.root;
+}
+
+function manage(
+  config: PlatformConfig,
+  pins: Pins,
+  review: {
+    target: string;
+    replacement: string;
+    effect: Reissued["effect"];
+    head(): Promise<Head>;
+  },
+  replace: (expected: Head) => Promise<Reissued>,
+): ManageFormat2 {
   const { issuer, title, question, head, registrar, operator } = config;
   if (proposalLabel(title) !== title || proposalLabel(question) !== question)
     throw Error("invalid-label");
-  const pins = Object.freeze({ ...config.pins });
-  const body = Buffer.from(registrar.body),
-    credential = Buffer.from(registrar.credential);
-  const replace = registrar.replace,
-    finish = operator.finish;
-  let completed: Head | undefined;
   const resolve = assignedManagement({
     issuer,
     pins,
-    registrar: {
-      reference: registrar.reference,
-      port: {
-        async replace(expected) {
-          // The underlying store can replay a packet even after later
-          // appends. An organizer retry must also match its reviewed head.
-          const approved = completed ?? (await current());
-          if (approved.size !== expected.size || approved.root !== expected.root)
-            throw Error("stale-head");
-          const result = await replace(expected, Buffer.from(body), Buffer.from(credential));
-          if (!matches(result, expected.size)) throw Error("stale-head");
-          completed = Object.freeze({ size: expected.size, root: expected.root });
-          return result;
+    registrar: { reference: registrar.reference, port: { replace } },
+    operator: { reference: operator.reference, port: { finish: operator.finish } },
+  });
+  return async (actor, action, reference) => {
+    const grant = await resolve(actor, action, reference);
+    if (!grant) return undefined;
+    if (grant.role === "registrar") return { ...grant, review: { title, question, ...review } };
+    return {
+      ...grant,
+      review: {
+        title,
+        question,
+        target: null,
+        replacement: null,
+        effect: null,
+        async head() {
+          const { size, root } = await head();
+          return { size, root };
         },
       },
-    },
-    operator: { reference: operator.reference, port: { finish } },
-  });
-  // The store has already verified the witnessed extension. Reconstruct the
-  // reviewed proposal at its original head, even after later ballots arrived.
-  const recovered = registrar.completed;
+      report: async (expected, tally) => operationReport(pins, expected, tally),
+    };
+  };
+}
+
+export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
+  const pins = Object.freeze({ ...config.pins });
+  const { registrar, head } = config;
+  const body = Buffer.from(registrar.body),
+    credential = Buffer.from(registrar.credential);
+  const { replace, completed: recovered } = registrar;
   const { size, root, history } = recovered?.before ?? (await head());
   const change = await proposeReissue(pins, history, body, credential);
-  function matches(result: Reissued, position: number): boolean {
+  function matches(result: Reissued, position: number) {
     return (
       result.position === position &&
       result.handle === change.handle &&
@@ -81,29 +117,98 @@ export async function bindLifecycle(config: Config): Promise<ManageFormat2> {
     (recovered && !matches(recovered.result, size))
   )
     throw Error("invalid-replacement");
-  if (recovered) completed = Object.freeze({ size, root });
-  const scope = { title, question };
-  async function current() {
+  let completed = recovered ? { size, root } : undefined;
+  async function reviewHead() {
+    if (completed) return { ...completed };
     const latest = await head();
     return { size: latest.size, root: latest.root };
   }
-  return async (actor, action, reference) => {
-    const grant = await resolve(actor, action, reference);
-    if (!grant) return undefined;
-    if (grant.role === "registrar")
-      return {
-        ...grant,
-        review: {
-          ...scope,
-          target: change.handle,
-          replacement: change.newCredential,
-          head: async () => completed ?? current(),
-        },
-      };
-    return {
-      ...grant,
-      review: { ...scope, target: null, replacement: null, head: current },
-      report: async (expected, tally) => operationReport(pins, expected, tally),
-    };
+  return manage(
+    config,
+    pins,
+    {
+      target: change.handle,
+      replacement: change.newCredential,
+      effect: change.effect,
+      head: reviewHead,
+    },
+    async (expected) => {
+      if (!same(await reviewHead(), expected)) throw Error("stale-head");
+      const result = await replace(expected, Buffer.from(body), Buffer.from(credential));
+      if (!matches(result, expected.size)) throw Error("stale-head");
+      completed = { size: expected.size, root: expected.root };
+      return result;
+    },
+  );
+}
+
+/** The private claim is reserved at confirmation. Only then may the authority
+ * sign. Lean checks the returned signatures and their exact statement before
+ * the recorder sees either the amendment or the replacement credential. */
+export async function bindPlatformLifecycle(
+  config: PlatformConfig,
+  approval: PlatformApproval,
+): Promise<ManageFormat2> {
+  const pins = Object.freeze({ ...config.pins });
+  const { head } = config;
+  const { replace } = config.registrar;
+  const { claims, sign } = approval;
+  const permit = { ...approval.permit, head: { ...approval.permit.head } };
+  const reviewed = Buffer.from(approval.statement);
+  const evidence = {
+    history: Buffer.from(approval.evidence.history),
+    policy: Buffer.from(approval.evidence.policy),
+    credential: Buffer.from(approval.evidence.credential),
+    assertion: Buffer.from(approval.evidence.assertion),
   };
+  if (permit.definition !== pins.definition || permit.election !== pins.election)
+    throw Error("invalid-replacement");
+  const original = await head();
+  if (!same(original, permit.head) || !evidence.history.equals(original.history))
+    throw Error("stale-head");
+  let signed: Promise<Buffer> | undefined;
+  async function checkedBody(reserved: Uint8Array) {
+    const body = Buffer.from(await sign(Buffer.from(reserved)));
+    await matchReservedReissue(pins, evidence.history, body, evidence.credential, reserved);
+    return body;
+  }
+  async function reviewHead() {
+    if (!signed && !same(await head(), permit.head)) throw Error("stale-head");
+    return { ...permit.head };
+  }
+  return manage(
+    config,
+    pins,
+    {
+      target: permit.handle,
+      replacement: permit.newId,
+      effect: "keep-earlier",
+      head: reviewHead,
+    },
+    async (expected) => {
+      if (!same(expected, await reviewHead())) throw Error("stale-head");
+      const reserved = await reservePlatformReplacement(claims, permit, evidence, (statement) =>
+        reviewed.equals(statement),
+      );
+      signed ??= checkedBody(reserved).catch((error: unknown) => {
+        signed = undefined;
+        throw error;
+      });
+      const body = await signed;
+      const result = await replace(
+        { ...permit.head },
+        Buffer.from(body),
+        Buffer.from(evidence.credential),
+      );
+      if (
+        result.position !== permit.head.size ||
+        result.handle !== permit.handle ||
+        result.oldCredential !== permit.oldId ||
+        result.newCredential !== permit.newId ||
+        result.effect !== "keep-earlier"
+      )
+        throw Error("invalid-replacement");
+      return result;
+    },
+  );
 }

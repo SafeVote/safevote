@@ -59,11 +59,17 @@ const review = Object.freeze({
   question: "Test?",
   target: null,
   replacement: null,
+  effect: null,
   head: async () => head,
 });
 const registrar = Object.freeze({
   ...replacement,
-  review: Object.freeze({ ...review, target: "cd".repeat(32), replacement: "ef".repeat(32) }),
+  review: Object.freeze({
+    ...review,
+    target: "cd".repeat(32),
+    replacement: "ef".repeat(32),
+    effect: "void-earlier" as const,
+  }),
 });
 const outcome = { closed: Buffer.of(1), tally: Buffer.of(2) };
 const operator = Object.freeze({

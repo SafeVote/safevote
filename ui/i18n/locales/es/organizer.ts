@@ -195,7 +195,9 @@ export const es: {
   "operation.review.finish": "Cerrar la votación y contar las papeletas",
   "operation.confirm.replace": "Confirmar la sustitución de la clave",
   "operation.confirm.finish": "Confirmar el cierre y el recuento",
-  "operation.effect.replace":
+  "operation.effect.keep-earlier":
+    "La clave anterior dejará de funcionar. Si el votante ya emitió una papeleta válida con ella, esa papeleta seguirá siendo válida tras el cambio de clave.",
+  "operation.effect.void-earlier":
     "La clave anterior dejará de funcionar. Las papeletas anteriores de este votante dejarán de contar. Tendrá que volver a votar con la clave nueva.",
   "operation.effect.finish":
     "El cierre impide de forma permanente aceptar más papeletas y sustituir claves. SafeVote contará las papeletas válidas del registro que se muestra aquí.",
@@ -232,7 +234,9 @@ export const es: {
   "operation.retry": "Repetir la misma solicitud",
   "operation.done.replace": "Clave de votación sustituida",
   "operation.done.finish": "Votación cerrada y papeletas contadas",
-  "operation.next.replace":
+  "operation.next.keep-earlier":
+    "El votante puede utilizar la nueva clave. No tiene que volver a votar para conservar una papeleta válida. Guarda el registro actualizado de la elección para verificarlo.",
+  "operation.next.void-earlier":
     "Pide al votante que vuelva a votar con la nueva clave. Guarda el registro actualizado de la elección para verificarlo.",
   "operation.next.finish":
     "Guarda el registro final para que otras personas puedan verificar el recuento. Una papeleta en blanco cuenta para la participación sin sumar votos a «Yes» ni a «No».",

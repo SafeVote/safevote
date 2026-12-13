@@ -1,9 +1,7 @@
 // Exercise the HTTP operations after principal authentication. Test listeners
 // each supply one fixed local assignment; lifecycle owns the grants and signers.
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,50 +13,11 @@ import {
 import { electionService, type ElectionService } from "../remote/format2/service.ts";
 import { openRecordingStore } from "../remote/format2/store.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
-import { manageFormat2, readOperation, type ManageFormat2 } from "../remote/organizer/format2.ts";
 import { bindLifecycle } from "../remote/organizer/lifecycle.ts";
-import { fieldsOf } from "./helpers.ts";
+import { postOperation as post, startPlatformManagement } from "./platform-management.ts";
 import { setupTestElection } from "./setup-election.ts";
 
 const issuer = "https://office.example.test";
-
-async function assignedRoute(
-  resolve: ManageFormat2,
-  action: "replace" | "finish",
-  reference: string,
-) {
-  const actor = { issuer, subject: action };
-  const path = "/manage/api/" + action;
-  const server = createServer((req, res) => {
-    if (req.url !== path) {
-      res.writeHead(404).end();
-      return;
-    }
-    void manageFormat2(req, res, resolve, actor, action, reference);
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  assert(address && typeof address === "object");
-  return {
-    url: "http://127.0.0.1:" + address.port + path,
-    operation: () => readOperation(resolve, actor, reference),
-    close: () => server[Symbol.asyncDispose](),
-  };
-}
-
-async function post(url: string, input: object, status: number, match?: string) {
-  const headers = {
-    "Content-Type": "application/json",
-    Origin: new URL(url).origin,
-    ...(match === undefined ? {} : { "If-Match": match }),
-  };
-  const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(input) });
-  const text = await response.text();
-  assert.equal(response.status, status, text.slice(0, 160));
-  const body: unknown = JSON.parse(text);
-  return fieldsOf(body);
-}
 
 function bytes(value: unknown): Buffer {
   assert(typeof value === "string");
@@ -99,11 +58,13 @@ for (const interrupted of [false, true]) {
           finish: (head) => service.operator.finish(head, operators, "rehearsal"),
         },
       });
-      const registrar = await assignedRoute(resolve, "replace", registrarRef);
-      close.push(registrar.close);
-      const operator = await assignedRoute(resolve, "finish", operatorRef);
-      close.push(operator.close);
-      return { endpoint: voter.origin + "/api/head", registrar, operator };
+      const management = await startPlatformManagement(resolve, issuer, registrarRef, operatorRef);
+      close.push(() => management.close());
+      return {
+        endpoint: voter.origin + "/api/head",
+        registrar: management.registrar,
+        operator: management.operator,
+      };
     }
 
     const store = await openRecordingStore(path, pins, history);
@@ -128,7 +89,14 @@ for (const interrupted of [false, true]) {
     const review = await first.registrar.operation();
     assert(review?.target && review.replacement);
     const request = { ...pins, head: before };
-    const suffix = "." + review.replacement + '"';
+    assert.equal(review.effect, "void-earlier");
+    const pair = '"' + review.target + "." + review.replacement;
+    for (const changedEffect of [undefined, pair + '"', pair + '.keep-earlier"']) {
+      assert.deepEqual(await post(first.registrar.url, request, 409, changedEffect), {
+        error: "stale-review",
+      });
+    }
+    const suffix = "." + review.replacement + "." + review.effect + '"';
     const differentTarget = (review.target[0] === "0" ? "1" : "0") + review.target.slice(1);
     assert.deepEqual(
       await post(first.registrar.url, request, 409, '"' + differentTarget + suffix),
@@ -182,6 +150,10 @@ for (const interrupted of [false, true]) {
       ...after,
       history: replacementHistory.toString("base64"),
     });
+    const closeReview = await operator.operation();
+    assert(closeReview?.action === "finish");
+    assert.deepEqual(closeReview.head, after);
+    assert.equal(closeReview.effect, null);
     assert.deepEqual(await post(operator.url, request, 409), { error: "stale-head" });
     const finished = await post(operator.url, { ...pins, head: after }, 200);
     const tally = bytes(finished["tally"]);

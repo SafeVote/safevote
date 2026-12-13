@@ -189,7 +189,9 @@ export const en = {
   "operation.review.finish": "Close voting and count ballots",
   "operation.confirm.replace": "Confirm key replacement",
   "operation.confirm.finish": "Confirm the close and count",
-  "operation.effect.replace":
+  "operation.effect.keep-earlier":
+    "The old key will stop working. An eligible ballot already cast with it stays eligible after the key change.",
+  "operation.effect.void-earlier":
     "The old key will stop working. Earlier ballots from this voter will no longer count. The voter must vote again with the replacement key.",
   "operation.effect.finish":
     "Closing permanently stops new ballots and key replacements. SafeVote will count the eligible ballots in the record shown here.",
@@ -225,7 +227,9 @@ export const en = {
   "operation.retry": "Retry the same request",
   "operation.done.replace": "Voting key replaced",
   "operation.done.finish": "Voting closed and ballots counted",
-  "operation.next.replace":
+  "operation.next.keep-earlier":
+    "The voter can use the new key. They do not need to vote again to keep an eligible ballot. Save the updated election record for verification.",
+  "operation.next.void-earlier":
     "Ask the voter to vote again using the replacement key. Save the updated election record for verification.",
   "operation.next.finish":
     "Save the final record so others can verify the count. A blank ballot counts toward turnout without adding a Yes or No vote.",

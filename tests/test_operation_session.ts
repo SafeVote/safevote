@@ -1,6 +1,10 @@
 // Control account changes and delayed replies without a browser or signer.
 import assert from "node:assert/strict";
-import type { Operation, Result } from "../remote/organizer/operation-port.ts";
+import {
+  replacementMatch,
+  type Operation,
+  type Result,
+} from "../remote/organizer/operation-port.ts";
 import {
   createOperationSession,
   isOperation,
@@ -19,6 +23,7 @@ assert.equal(operationFilename("finish", Buffer.from("SVX")), undefined);
 
 const replace: Operation = {
   action: "replace",
+  effect: "void-earlier",
   definition: "ab".repeat(32),
   election: "cd".repeat(32),
   head: { size: 8, root: "ef".repeat(32) },
@@ -27,9 +32,25 @@ const replace: Operation = {
   title: "Library hours",
   question: "Open on Sundays?",
 };
-const finish: Operation = { ...replace, action: "finish", target: null, replacement: null };
+const finish: Operation = {
+  ...replace,
+  action: "finish",
+  target: null,
+  replacement: null,
+  effect: null,
+};
 const result: Result = { action: "finish", counted: 2, totals: [0, 1] };
-assert(isOperation(replace) && isOperation(finish));
+assert(
+  isOperation(replace) &&
+    isOperation({ ...replace, effect: "keep-earlier" }) &&
+    isOperation(finish),
+);
+for (const effect of ["void-earlier", "keep-earlier"] as const)
+  assert.equal(
+    replacementMatch({ ...replace, effect }),
+    '"' + replace.target + "." + replace.replacement + "." + effect + '"',
+  );
+assert.equal(replacementMatch(finish), undefined);
 for (const bad of [
   null,
   {},
@@ -42,6 +63,10 @@ for (const bad of [
   { ...replace, head: { ...replace.head, root: "" } },
   { ...replace, target: null },
   { ...replace, replacement: "abc" },
+  { ...replace, effect: null },
+  { ...replace, effect: undefined },
+  { ...replace, effect: "unknown" },
+  { ...finish, effect: "keep-earlier" },
   { ...finish, target: replace.target },
   { ...finish, replacement: replace.replacement },
   { ...finish, action: "sign" },
