@@ -21,11 +21,11 @@ structure Contribution where
   text : Option WriteInChunks.Layout
   chunks : Array BallotsRow.Body
 
-private structure State where
+structure State where
   columns : List Nat
   names : Std.TreeMap String Nat
 
-private def addBallot (s : State) (u : Contribution) (b : BallotsRow.Opened) :
+def addBallot (s : State) (u : Contribution) (b : BallotsRow.Opened) :
     Check State := do
   let some ms := b.marks.val[u.index]? | throw "tally.totals"
   require (ms.val.length == u.width) "tally.totals"
