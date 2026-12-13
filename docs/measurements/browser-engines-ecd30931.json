@@ -1,0 +1,28 @@
+{
+  "engines": {
+    "chromium-headless-shell": {
+      "archive": "chrome-headless-shell-mac-arm64.zip",
+      "directory": "chromium_headless_shell-1255",
+      "executable": "chrome-headless-shell-mac-arm64/chrome-headless-shell",
+      "revision": "1255",
+      "sha256": "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29",
+      "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip",
+      "version": "159.0.8154.6"
+    },
+    "webkit": {
+      "archive": "webkit-mac-26-arm64.zip",
+      "directory": "webkit-2388",
+      "executable": "pw_run.sh",
+      "revision": "2388",
+      "sha256": "d3cc730027105a014d0cbf53925bd7eababbdf8dbccbb4a3a1713c5f631dbcaf",
+      "url": "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2388/webkit-mac-26-arm64.zip",
+      "version": "27.2"
+    }
+  },
+  "platform": "mac26-arm64",
+  "playwrightCore": {
+    "integrity": "sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==",
+    "version": "1.65.2"
+  },
+  "version": 1
+}

@@ -32,6 +32,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | --- | --- |
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
 | `ci-actions/` | Pinned upstream archives and the [workflow dependency index](#restore-github-actions-offline) |
+| `browsers/` (optional) | [Chromium headless shell and WebKit](#restore-the-browser-test-engines) for the test host, with their Playwright revisions and archive digests |
 | `archive-tools/` (optional) | Two GNU source archives and their detached signatures for building gzip and tar |
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
@@ -78,6 +79,58 @@ The original and mirror each restored 594 files, including 23 executable files. 
 | Replace checkout with the cache archive | SHA-256 mismatch before extraction |
 | Remove the setup-node post step from the index | Dependency index mismatch before publication |
 | Flip the executable bit on the restored checkout script | Git tree mismatch on recheck |
+
+Two fresh offline builds from that mirror produced the same 44-file manifest. Both copies had SHA-256 `d5b1e5a9383dae0ab2f6c98d0abf00998a583f7c24ff3dcd950a8faa6892dedf`. Each run checked the original and replacement receipts.
+
+### Restore the browser test engines
+
+To check a rebuilt release, collect the same pair of browser engines that the [Wasm tests](../wasm/test-open-browser.ts) use. The browser profile adds two compressed archives and an index to the kit. The release files that voters receive stay the same.
+
+| Host for this profile | Playwright platform | Engines |
+| --- | --- | --- |
+| macOS 26 or 27 on Apple silicon | `mac26-arm64` | Chromium headless shell 1255 and WebKit 2388 |
+| Ubuntu 24.04 on x86-64 | `ubuntu24.04-x64` | Chromium headless shell 1255 and WebKit 2388 |
+
+Set `SAFEVOTE_KIT_BROWSERS=download` for online collection. For disconnected collection set it to the directory containing the two original ZIPs named in the [platform pins](../scripts/kit_browser_pins.json). Supply all other kit inputs as usual. Leave it unset for a build without the browser tests.
+
+```sh
+SAFEVOTE_KIT_BROWSERS=download python3 -IB scripts/release-kit.py create "$KIT"
+```
+
+Compare the printed digest against the reviewed inventory. Keep the approved digest separately in `DIGEST`. For the following commands choose new output directories on a host with the required system libraries.
+
+```sh
+python3 -IB scripts/release-kit.py build "$KIT" --digest "$DIGEST" --output "$PWD/build/offline"
+python3 -IB tests/replay_kit_browsers.py "$KIT" --digest "$DIGEST" \
+  --build "$PWD/build/offline/source" --output "$PWD/build/restored-browsers"
+```
+
+The [collector](../scripts/kit_browsers.py) checks the selected platform against the trusted checkout and the candidate’s archived pins. It reads [the engine revisions](../scripts/kit_browser_metadata.py) directly from the retained Playwright package after checking its SHA-512 against the test lockfile. The inventory covers each ZIP and `browsers/index.json`. Verify this link again when upgrading Playwright. Review both platforms' download URLs, versions, SHA-256 digests, launchers and license terms together.
+
+The [offline replay](../tests/replay_kit_browsers.py) checks the kit, source commit, rebuilt page and embedded Wasm against the rebuild manifest. Use the output of the checked build or a separately authenticated manifest. The input inventory alone cannot authenticate the outputs. The replay restores Node, installs the locked test packages offline and [compares both browser trees](../scripts/kit_browser_zip.py) with their archives before and after use. It checks names, file contents, normalized permissions and link targets. A new home directory and explicit executable paths keep local browser installations out of the test.
+
+In each engine the [page test](../tests/replay_kit_browsers.ts) opens the rebuilt standalone receipt checker from disk. It checks the tracker and counted status of receipt 2. Then it substitutes the same false definition pin in both the receipt and the form. The two inputs still match each other. Lean checks the signed record and must return `row.body-digest`.
+
+The [Linux reproduction job](../.github/workflows/reproduce.yml) installs native browser libraries before isolation and runs the replay from the mirror inside a fresh network namespace. The host OS, libraries, fonts and runner image remain external inputs. The ZIPs stay in private build storage. Chromium includes its license bundle. The Linux WebKit archive has no named license file. Record redistribution rights and source availability under [KIT-04](open-work.md#kit-04) before sharing a kit.
+
+#### Browser recovery on Apple silicon
+
+On macOS 27.2.1, revision `ecd30931` collected 909 files with networking disabled. The inventory SHA-256 was `fcd38c1a1b18e8ac62809ff2f5801f651ae34ef4dc62c5817ad2ddfbfa383c66`. The [engine index](measurements/browser-engines-ecd30931.json) matched the mirror byte for byte. Its SHA-256 was `9cb3a16a55e8f74382ff18182080b8b71ef0403d034cc56336698349b06f1262`.
+
+From a disposable copy, removing WebKit, supplying Chromium under WebKit’s name and replacing the index each stopped recovery before installation. Removing execute permission from the restored WebKit launcher failed the subsequent tree check.
+
+The archive check on this Mac restored 16 Chromium files and 6,903 WebKit files with 40 internal WebKit links. A separate extraction of the Ubuntu archives restored 287 Chromium files and 34 WebKit files with 15 links. The [integration tests](../tests/test_kit_browsers.py) repeat the recovery checks with small archives. The [replay controls](../tests/test_kit_browser_replay.py) also change the page and Wasm separately and together.
+
+The first rebuilt page at `ecd30931` passed native verification. Two macOS Chromium runs timed out before submitting the form while Playwright waited for a stable pointer target. The [keyboard test](../tests/replay_kit_browsers.ts) presses Enter on the same button. All expected tracker, worker, refusal and network checks stay in place.
+
+At `50da1c6b`, a new collection, mirror, clean build and replay completed with networking disabled. The browser index was unchanged. Chromium 159.0.8154.6 and WebKit 27.2 both counted the second receipt, returned `row.body-digest` for the false pin and passed the installed tree comparison after exit. The two builds of the receipt page at `ecd30931` and `50da1c6b` had identical HTML and Wasm digests.
+
+| Input or output at `50da1c6b` | SHA-256 |
+| --- | --- |
+| Mirrored kit inventory | `cb222063a25fb958e5e6907e01bafb2aad1e99d26f5e3c694b59a925a683c190` |
+| 44-file release manifest | `7b01ff23133a0340f0ddf9a380fd131eeffeda4b9c19fde9784aab1c632be0ea` |
+| Standalone checker | `db004a94c258e06a209250beb4f17b8e08b449cca7652a373659048c903de02b` |
+| Lean verifier Wasm | `74d4144895b9750b46ee148a02e252355af6f98b3bf645c708973257651cc668` |
 
 ### Browser arithmetic
 
