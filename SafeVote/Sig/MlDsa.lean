@@ -5,7 +5,7 @@ import SafeVote.Sig.Keccak
 
 FIPS 204 (August 2024): `ML-DSA.Verify` in pure mode with a context string, for ML-DSA-44,
 ML-DSA-65 and ML-DSA-87. Functions carry the names and algorithm numbers of the standard.
-This is tested code, not a theorem.
+See MlVerdict.lean for the byte-level acceptance and refusal theorems.
 -/
 
 namespace SafeVote.Sig.MlDsa

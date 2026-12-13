@@ -7,7 +7,7 @@ import SafeVote.Sig.Sha512
 FIPS 205 (August 2024): `slh_verify` in pure mode with a context string, for the parameter
 sets SLH-DSA-SHA2-128s, SLH-DSA-SHA2-192s and SLH-DSA-SHA2-256s. Functions carry the names and
 algorithm numbers of the standard, with `PKseed` and `PKroot` for its `PK.seed` and `PK.root`.
-This is tested code, not a theorem.
+See SlhVerdict.lean for the byte-level acceptance and refusal theorems.
 -/
 
 namespace SafeVote.Sig.SlhDsa

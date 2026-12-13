@@ -594,6 +594,36 @@ private def required : List Name := [
   `SafeVote.Sig.MlSpec.norm_eq,
   `SafeVote.Sig.MlSpec.verify_iff,
   `SafeVote.Sig.MlSpec.refuse_iff,
+  `SafeVote.Sig.MlSpec.hint_eq,
+  `SafeVote.Sig.MlSpec.hint_accepts_iff,
+  `SafeVote.Sig.MlSpec.hintRow_output,
+  `SafeVote.Sig.MlSpec.hint_width,
+  `SafeVote.Sig.MlSpec.ball_size,
+  `SafeVote.Sig.MlSpec.expand_shape,
+  `SafeVote.Sig.MlSpec.forward_eq,
+  `SafeVote.Sig.MlSpec.matrixProduct_eq,
+  `SafeVote.Sig.MlSpec.scalarProduct_eq,
+  `SafeVote.Sig.MlSpec.subtract_eq,
+  `SafeVote.Sig.MlSpec.inverse_eq,
+  `SafeVote.Sig.MlSpec.inverse_scale,
+  `SafeVote.Sig.MlSpec.bitsToBytes_eq,
+  `SafeVote.Sig.MlSpec.w1Encode_eq,
+  `SafeVote.Sig.MlSpec.challenge_eq,
+  `SafeVote.Sig.SlhSpec.parameter_table,
+  `SafeVote.Sig.SlhSpec.toByte_eq,
+  `SafeVote.Sig.SlhSpec.base_2b_eq,
+  `SafeVote.Sig.SlhSpec.f_eq,
+  `SafeVote.Sig.SlhSpec.h_eq,
+  `SafeVote.Sig.SlhSpec.t_eq,
+  `SafeVote.Sig.SlhSpec.mgf1_eq,
+  `SafeVote.Sig.SlhSpec.h_msg_eq,
+  `SafeVote.Sig.SlhSpec.chain_eq,
+  `SafeVote.Sig.SlhSpec.wots_eq,
+  `SafeVote.Sig.SlhSpec.xmss_eq,
+  `SafeVote.Sig.SlhSpec.fors_eq,
+  `SafeVote.Sig.SlhSpec.tree_iff,
+  `SafeVote.Sig.SlhSpec.verify_iff,
+  `SafeVote.Sig.SlhSpec.refuse_iff,
   `SafeVote.Sig.MlDispatch.parameter_table,
   `SafeVote.Sig.MlDispatch.decode_key_eq,
   `SafeVote.Sig.MlDispatch.decode_signature_eq,
@@ -726,7 +756,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 715 && required.eraseDups == required do
+  unless required.length ≥ 745 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

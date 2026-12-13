@@ -3,8 +3,8 @@ import Init.Data.ByteArray.Lex
 
 /-! Pure ML-DSA dispatch for the three parameter sets in FIPS 204, Tables 1–2
 and Algorithms 3 and 8. The equations below use the project's SHAKE, sampling,
-unpacking and polynomial operations. Their correspondence to the standard is a
-separate obligation. [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) -/
+unpacking and polynomial operations. See MlVerdict.lean for the independent
+reference procedures. [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204) -/
 
 namespace SafeVote.Sig.MlDispatch
 

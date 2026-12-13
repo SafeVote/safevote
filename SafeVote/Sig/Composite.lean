@@ -9,7 +9,7 @@ RFC 10073 (November 2026, Composite Module-Lattice-Based Digital Signature Algor
 for Use in X.509 Public Key Infrastructure), Section 3.3, for the five algorithms that pair
 ML-DSA with ECDSA over P-256, P-384 or P-521. Functions carry the names of the RFC.
 
-There are two entries, and a signature in the form of one is refused by the other:
+The scheme identifier chooses one of two encodings.
 
 * `Verify` takes the bytes of the RFC, where the ECDSA signature is a DER `Ecdsa-Sig-Value`.
 * `VerifyFixed` takes the form a SafeVote record carries, where the ECDSA signature is the
@@ -17,8 +17,8 @@ There are two entries, and a signature in the form of one is refused by the othe
   representative.
 
 Both compute the message representative of the RFC and give it to the same two verifiers,
-`MlDsa.Verify` with the label as context and `Ecdsa.Curve.verify`; the statements at the end
-say so. Apart from them this is tested code, not a theorem.
+`MlDsa.Verify` with the label as context and `Ecdsa.Curve.verify`. The reference verdicts
+for both encodings and the election lock are in proofs/p384/CurveProof/Composite.lean.
 -/
 
 namespace SafeVote.Sig.Composite
