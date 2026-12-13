@@ -17,6 +17,27 @@ one unit. The checked reader rejects any duplicate contest identifier. -/
 def selected (target : Token) (u : OpenedUnit) : Option Contribution :=
   (u.ids.zip u.layout).zipIdx.foldl (select target u) none
 
+/-- The stored index addresses the same contest in both authenticated lists. -/
+theorem selected_at {target : Token} {u : OpenedUnit} {x : Contribution}
+    (ok : selected target u = some x) :
+    ∃ c, u.ids[x.index]? = some target ∧ u.layout[x.index]? = some c ∧
+      x.width = c.markColumns ∧ x.text = c.text ∧ x.chunks = u.bodies := by
+  let valid (pick : Option Contribution) := ∀ y, pick = some y →
+    ∃ c, u.ids[y.index]? = some target ∧ u.layout[y.index]? = some c ∧
+      y.width = c.markColumns ∧ y.text = c.text ∧ y.chunks = u.bodies
+  have finished : valid (selected target u) := by
+    apply List.foldlRecOn (motive := valid) _ (select target u) (by intro y h; cases h)
+    rintro previous prior ⟨⟨id,c⟩,i⟩ member
+    obtain ⟨atId,atContest⟩ := List.getElem?_zip_eq_some.mp (List.mk_mem_zipIdx_iff_getElem?.mp member)
+    by_cases name : id.val = target.val
+    · cases Subtype.ext name
+      intro y picked
+      simp [select] at picked
+      cases picked
+      exact ⟨c,atId,atContest,rfl,rfl,rfl⟩
+    · simpa [select,name] using prior
+  exact finished x ok
+
 /-- Discard units without this contest and retain the order of the others. -/
 def contributions {a code root keys} (target : Token) (us : List (UnitEvidence a code root keys)) :=
   us.filterMap (fun u => selected target u.opened)
@@ -82,6 +103,37 @@ theorem count_recompute {a code root keys target width}
   rw [ordered, List.reverse_nil, List.nil_append] at correct
   change recompute width stop.2.reverse = .ok t at total
   rwa [correct] at total
+
+/-- Every contribution passed the width check, including ones without ballots. -/
+theorem count_width {a code root keys target width}
+    {units : List (UnitEvidence a code root keys)} {t : Totals}
+    (ok : count target width units = .ok t) {x : Contribution}
+    (mem : x ∈ contributions target units) : x.width = width := by
+  have checked := count_recompute ok
+  unfold recompute at checked
+  iterate 2 obtain ⟨_, _, checked⟩ := Checked.bind_ok.mp checked
+  obtain ⟨_, loop, _⟩ := Checked.bind_ok.mp checked
+  apply Checked.forIn_ok (inv := fun rest _ => x.width = width ∨ x ∈ rest)
+    (post := fun _ => x.width = width) _ _ _ _ _ (.inr mem) loop
+  · intro u rest state r prior worked
+    obtain ⟨_, hw, after⟩ := Checked.bind_ok.mp worked
+    have hu : u.width = width := eq_of_beq (Checked.require_ok.mp hw)
+    have next : x.width = width ∨ x ∈ rest := by
+      rcases prior with done | here
+      · exact .inl done
+      · rcases List.mem_cons.mp here with rfl | tail
+        · exact .inl hu
+        · exact .inr tail
+    split at after
+    · obtain ⟨_, _, after⟩ := Checked.bind_ok.mp after
+      obtain ⟨_, _, yielded⟩ := Checked.bind_ok.mp after
+      cases Checked.pure_ok.mp yielded
+      exact next
+    · obtain ⟨_, _, yielded⟩ := Checked.bind_ok.mp after
+      cases Checked.pure_ok.mp yielded
+      exact next
+  · intro _ prior
+    simpa using prior
 
 /-- Counted marks of the participating units through the actual recount. -/
 theorem count_columns {a code root keys target width}

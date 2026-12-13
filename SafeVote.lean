@@ -85,6 +85,7 @@ import SafeVote.Format2.OpenSumSound
 import SafeVote.Format2.OpenBeforeCompare
 import SafeVote.Format2.OpenAgreement
 import SafeVote.Format2.OpenCellProduct
+import SafeVote.Format2.OpenColumnPosition
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof

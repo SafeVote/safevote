@@ -320,12 +320,9 @@ theorem row_at {code root keys threshold stage layout tables bodies}
     exact ⟨⟨quorum.1.2,rows,atChunk,row,atRow,wide.1,chunks,selected,guardians,hs,ballotOk⟩⟩
   next => cases rowChecked
 
-/-- The signed row reports all contests, with precisely the declared number
-of mark columns for each. -/
-theorem RowAt.markWidths {code root keys stage layout tables k r ballot}
-    (e : RowAt code root keys stage layout tables k r ballot) :
+private theorem ballot_markWidths {scope keys weights row guardians layout ballot}
+    (ok : checkBallot scope keys weights row guardians layout ballot = .ok ()) :
     ballot.marks.val.map (fun ms => ms.val.length) = layout.map Contest.markColumns := by
-  have ok := e.checked
   unfold checkBallot at ok
   obtain ⟨_,len,tail⟩ := Profile.Checked.bind_ok.mp ok
   have count := eq_of_beq (Profile.Checked.require_ok.mp len)
@@ -340,6 +337,13 @@ theorem RowAt.markWidths {code root keys stage layout tables k r ballot}
   simp only [List.getElem?_toArray,List.getElem?_eq_getElem left] at one
   obtain ⟨_,width,_⟩ := Profile.Checked.bind_ok.mp one
   simpa only [List.getElem_map] using eq_of_beq (Profile.Checked.require_ok.mp width)
+
+/-- The signed row reports all contests, with precisely the declared number
+of mark columns for each. -/
+theorem RowAt.markWidths {code root keys stage layout tables k r ballot}
+    (e : RowAt code root keys stage layout tables k r ballot) :
+    ballot.marks.val.map (fun ms => ms.val.length) = layout.map Contest.markColumns :=
+  ballot_markWidths e.checked
 
 def RowAt.mark {code root keys stage layout tables k r ballot}
     (e : RowAt code root keys stage layout tables k r ballot) {i j : Nat} {c : Contest}
@@ -372,6 +376,19 @@ private theorem mapM_labels {α β γ : Type} (f : α → Check β) (src : α �
     cases eq
     simp only [List.map_cons,preserves x y hy,ih ht]
 
+private theorem selectCells_indices {chunks r width guardians}
+    (selected : selectCells chunks r width = .ok guardians) :
+    WriteInOpening.indices guardians = chunks.map (fun v => v.1.toNat) := by
+  unfold WriteInOpening.indices
+  apply mapM_labels _ _ _ _ selected
+  rintro ⟨id,ch⟩ v ok
+  dsimp only at ok
+  split at ok
+  next =>
+    obtain ⟨_,_,h⟩ := Profile.Checked.bind_ok.mp ok
+    cases h; rfl
+  next => cases ok
+
 /-- The interpolation coefficients are assigned to the same guardians whose
 proofs were checked, in the order of their authenticated opening statements. -/
 theorem MarkAt.guardian_order {code root keys s layout tables k r i j c m}
@@ -386,16 +403,55 @@ theorem MarkAt.guardian_order {code root keys s layout tables k r i j c m}
       obtain ⟨_,_,h⟩ := Profile.Checked.bind_ok.mp ok
       cases h; rfl
     next => cases ok
-  unfold WriteInOpening.indices
-  rw [← one]
-  apply mapM_labels _ _ _ _ e.selected
-  rintro ⟨id,ch⟩ v ok
-  dsimp only at ok
-  split at ok
-  next =>
-    obtain ⟨_,_,h⟩ := Profile.Checked.bind_ok.mp ok
-    cases h; rfl
-  next => cases ok
+  exact (selectCells_indices e.selected).trans one
+
+/-- A signed ballot at a checked range position exposes a checked opening for
+every mark column in the unit layout, with the selected row and guardian factors. -/
+theorem range_mark_at {code root keys threshold stage layout k start chunks b}
+    (ok : checkRange code root keys threshold stage layout k start chunks b = .ok ())
+    {r i j : Nat} {ballot : BallotsRow.Opened} {c : Contest}
+    (ballotAt : b.ballots.val[r]? = some ballot) (contestAt : layout[i]? = some c)
+    (hj : j < c.markColumns) :
+    ∃ (rows : Array WriteInOpening.Row) (row : WriteInOpening.Row)
+      (guardians : List WriteInOpening.Guardian) (marks : BallotsRow.Items UInt64 0) (m : UInt64),
+      stage.chunks[k]? = some rows ∧ rows[r]? = some row ∧
+      selectCells chunks r (unitWidth layout) = .ok guardians ∧
+      ballot.marks.val[i]? = some marks ∧ marks.val[j]? = some m ∧
+      checkMark ⟨code,root,stage.unit,(start+r).toUInt64⟩ keys
+        (int4096.weights (WriteInOpening.indices guardians)) row guardians
+        (offset Contest.width layout i + j) c.bound m = .ok () := by
+  unfold checkRange at ok
+  obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp ok
+  obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp tail
+  split at tail
+  next rows chunkAt =>
+    obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp tail
+    obtain ⟨_,_,rangeOk⟩ := Profile.Checked.bind_ok.mp tail
+    unfold visitRange at rangeOk
+    obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp rangeOk
+    obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp tail
+    obtain ⟨_,selected,walked⟩ := Profile.Checked.bind_ok.mp tail
+    obtain ⟨_,_,same⟩ := Profile.Checked.bind_ok.mp selected
+    cases same
+    obtain ⟨_,_,rowChecked⟩ := walk_at walked ballotAt
+    simp only [Nat.zero_add] at rowChecked
+    unfold visitRow at rowChecked
+    split at rowChecked
+    next row rowAt =>
+      obtain ⟨_,_,tail⟩ := Profile.Checked.bind_ok.mp rowChecked
+      obtain ⟨guardians,cells,ballotOk⟩ := Profile.Checked.bind_ok.mp tail
+      have widths := congrArg (fun ws : List Nat => ws[i]?) (ballot_markWidths ballotOk)
+      simp only [List.getElem?_map,contestAt,Option.map_some] at widths
+      cases marksAt : ballot.marks.val[i]? with
+      | none => simp [marksAt] at widths
+      | some marks =>
+        simp only [marksAt,Option.map_some,Option.some.injEq] at widths
+        have inside : j < marks.val.length := widths.symm ▸ hj
+        have valueAt := List.getElem?_eq_getElem inside
+        exact ⟨rows,row,guardians,marks,marks.val[j],chunkAt,rowAt,cells,rfl,valueAt,
+          selectCells_indices cells ▸ ballot_mark ballotOk contestAt marksAt valueAt⟩
+    next => cases rowChecked
+  next => cases tail
 
 /-- Every mark yields both its checked equation and its position-indexed factors.
 If the ciphertext is an encryption of a particular value and those factors are
