@@ -1,0 +1,34 @@
+{
+  "mac26-arm64": {
+    "chromium-headless-shell": {
+      "revision": "1255",
+      "version": "159.0.8154.6",
+      "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip",
+      "sha256": "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29",
+      "executable": "chrome-headless-shell-mac-arm64/chrome-headless-shell"
+    },
+    "webkit": {
+      "revision": "2388",
+      "version": "27.2",
+      "url": "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2388/webkit-mac-26-arm64.zip",
+      "sha256": "d3cc730027105a014d0cbf53925bd7eababbdf8dbccbb4a3a1713c5f631dbcaf",
+      "executable": "pw_run.sh"
+    }
+  },
+  "ubuntu24.04-x64": {
+    "chromium-headless-shell": {
+      "revision": "1255",
+      "version": "159.0.8154.6",
+      "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip",
+      "sha256": "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458",
+      "executable": "chrome-headless-shell-linux64/chrome-headless-shell"
+    },
+    "webkit": {
+      "revision": "2388",
+      "version": "27.2",
+      "url": "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2388/webkit-ubuntu-24.04.zip",
+      "sha256": "4375ca56620d92f4bc8710b6f0cddc8afd2f50c4cca616a50355d63d715c7803",
+      "executable": "pw_run.sh"
+    }
+  }
+}
