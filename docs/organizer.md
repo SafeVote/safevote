@@ -76,7 +76,7 @@ The **registrar** approves the question and voter list and can replace a voting 
 
 **Replace the key and vote again**
 
-1. Reload the registrar’s dashboard. Check the election codes, voter’s public ID, new key digest and the record’s size and root. Select **Review key replacement**, then **Replace voting key**. Save the updated election record. The first ballot stays in the record but no longer counts.
+1. Reload the registrar’s dashboard. Check the election codes, voter’s public ID, new key digest and the record’s size and root. Select **Review key replacement**. Confirm that the voter must vote again. In this poll the old key stops working and the first ballot stays in the record but no longer counts. Select **Replace voting key** and save the updated record.
 2. Type `replacement` in the terminal for a new assignment file and code. Repeat the ballot steps with that pair. Use `replacement` before the request path. Save the new receipt.
 3. Type `second` for the other voter’s file and code. Repeat the ballot steps using `second` before the request path. Save this third receipt. The middle registration stays unused.
 
@@ -540,6 +540,8 @@ The [service roles](hosting.md#format-2-service-roles) separate organizer action
 ## Test the hosted election flow
 
 Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequisites](development.md#check-the-postgresql-path). The [two-site rehearsal](../tests/format2-origins.ts) uses two Chromium passkeys. It checks proposal approval, a lost recording reply, key replacement, refusal of a stale close, and agreement between the dashboard, receipts and native replay. The guided rehearsal also checks that a new database connection can recover the same completed count without any signers.
+
+The hosted poll offers one prearranged hybrid key replacement with the `void-earlier` effect described above. A separate service test assigns stand-in registrar and operator accounts directly. Its registrar reviews a change from a hybrid voting key to an ES256 passkey with the `keep-earlier` effect. A ballot already eligible under the old key stays eligible after that change. The service reserves the approved request before asking the issuer and reviewer to sign it. The operator then closes voting and checks the count. [Mixed-credential election test](../tests/test_platform_election.ts) · [Replacement service](../remote/organizer/lifecycle.ts)
 
 ## Regression checks
 

@@ -23,7 +23,7 @@ The default run also exercised the second voter through the browser to the displ
 | Profile or operation | Applicable page action and expected result | Evidence and remaining observation |
 | --- | --- | --- |
 | Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). A single amended election from organizer setup to displayed final result remains pending. |
-| Integer records with platform voter credentials, test RP | The ordinary voter page keeps drafting disabled for the mixed credential list. A separate Chromium harness obtains an assertion for the ballot tracker. | Both browsers [blocked drafting at the opening](#mixed-credential-assignment). Chromium and WebKit displayed the counted tracker, revision and signed checkpoint from the [retained election](wire-client-matrix.md#mixed-credential-final-replay) in the [offline receipt page](../../ui/receipt/test-browser.ts). Both distinguished a missing tracker from a wrong revision and refused a substituted pin. Organizer setup and voting through to the displayed count remain open. [Profile boundary](webauthn-ballot-preview.md#witnessed-admission) |
+| Integer records with platform voter credentials, test RP | The ordinary voter page keeps drafting disabled for the mixed credential list. A separate Chromium harness obtains an assertion for the ballot tracker. | Both browsers [blocked drafting at the opening](#mixed-credential-assignment). Chromium and WebKit displayed the counted tracker, revision and signed checkpoint from the [retained election](wire-client-matrix.md#mixed-credential-final-replay) in the [offline receipt page](../../ui/receipt/test-browser.ts). Both distinguished a missing tracker from a wrong revision and refused a substituted pin. The [fresh election](#mixed-credential-assignment) covers registrar confirmation and the displayed count. Organizer setup and casting through the ordinary voter page remain open. [Profile boundary](webauthn-ballot-preview.md#witnessed-admission) |
 | Integer open count, SVU1 | Check the first and replacement receipts locally. Report a wrong revision or missing tracker. Withhold a result if the signed tally fails. | Chromium and WebKit showed `excluded`, `counted`, `mismatch` and `missing` on the [exchange example](../../ui/receipt/README.md#try-an-open-count). The [browser replay](../../ui/receipt/test-browser.ts) showed `tally.totals` for a changed write-in and recovered when only the record was replaced. The [worker](wire-client-matrix.md#open-count-replay) also verifies aggregate totals and write-ins. Organizer setup and display for the open count remain pending. |
 | P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | This profile has a contest review terminal. A hosted organizer election, voter cast and final count page are outside that preview. |
 | Preset, second-device inclusion and signed exports | The corresponding commands check a pinned policy, return a witnessed inclusion result, or produce the signed export evidence. | The [preset](04-definition-policy.md#check-a-signed-election-against-a-preset), [second-device](device-inclusion.md) and [export](file-exports.md) routes have separate inputs. None of these command results establishes a displayed organizer or voter verdict. |
@@ -44,6 +44,16 @@ Supplying the replacement platform credential alone at eight entries led
 to a generic error in both browsers. That input omits the original assignment
 needed for a reissue. It gives no evidence of a successful platform vote
 through the ordinary page.
+
+The [fresh election test](../../tests/test_platform_election.ts) uses the
+organizer panels with preassigned roles in Chromium. The registrar checked
+the voter ID, replacement key, effect on earlier ballots and checkpoint
+before downloading `admissions.sva`. A separate test client obtained the
+ballot assertion and submitted it to the [service](wire-service-matrix.md#fresh-platform-election).
+The operator confirmed the nine-entry checkpoint, saw one Yes and zero No,
+and downloaded `record.svt`. With networking disabled, the receipt page
+showed revision 1 as counted and revision 2 as a mismatch. Both showed
+the same twelve-entry checkpoint.
 
 ## Interrupted votes
 
