@@ -128,6 +128,31 @@ After `make build`, run `node tests/test_rule_registry.ts`. The
 from the public fixture and checks its fixed SHA-256 pin. Its scope ends
 at the definition and rule list. The election lock and tally have separate cases.
 
+### Third definition with both predecessors
+
+In [the signed history case](../../tests/test_definition.ts) at `65421456`,
+the second definition corrects the measure title. The third changes the
+retention values from 30 and 40 to 31 and 41. The ceremony and the signed
+lock bind version 3. These changes all precede the lock.
+
+| Draft bodies supplied after the locked definition | Expected and observed result |
+| --- | --- |
+| None | Locked version 3, oldest available version 3 |
+| Version 2 | Locked version 3, oldest available version 2 |
+| Versions 2, 1 | Locked version 3, oldest available version 1 |
+| Versions 1, 2 or versions 2, 2 | `row.body-digest` |
+| Versions 2, 1, 1 | `definition.history` |
+
+Every accepted history preserves the definition pin, election code and
+witnessed root. The [rule reader](../../tests/RuleRegistry.lean) produced
+the exact [§4.13 list](04-definition-policy.md#413-the-rules-of-an-election)
+for all three drafts. The test constructs the 20 expected rows independently.
+The first two lists match. The third changes only the retention row.
+
+Run `node tests/test_definition.ts` after `make build`. The [generator](../../tests/generate-views.ts)
+creates new synthetic signing keys on each run, so the test checks the pins
+and root against that run's bytes.
+
 ### Replay one verification command
 
 The [command manifest](../../tests/fixtures/wire-replays.json) fixes the argument
@@ -239,7 +264,21 @@ accepted pair. Mutating the signed inputs so far has returned
 `proof.shuffle`, `tally.opened` or `tally.totals` earlier. The
 [comparison theorem](../../SafeVote/Format2/OpenCrossCheck.lean) characterizes
 agreement once both results exist. The [honest opening theorem](../../SafeVote/Format2/OpenSumSound.lean)
-assumes honest openings. Neither establishes an exclusion for all public inputs.
+assumes honest openings.
+
+At `42d6c12c`, [`recompute_columns`](../../SafeVote/Format2/OpenTotalsColumns.lean)
+proves the width and the sum of each column from the supplied marks alone.
+[`prefix_accepted_iff`](../../SafeVote/Format2/OpenBeforeCompare.lean)
+starts with a sum row located in the authenticated prefix, its declared
+contest and a successful recomputation at that contest’s width.
+Every signed group already has the required width. Comparison passes
+exactly when the opened marks and the signed group totals add to the same
+number in each column. With no contributing units and no signed groups,
+`count_empty` and `empty_agrees` establish agreement.
+
+The remaining case is numerical disagreement on a nonempty count.
+The proof still needs to connect the two independent sources of those
+numbers using only evidence available before comparison.
 
 #### Suite parameter boundary
 

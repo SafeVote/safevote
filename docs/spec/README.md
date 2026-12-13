@@ -293,15 +293,13 @@ format is declared stable.
    adding a third part over the same bytes under its own context is this
    specification's construction ([§5.2](05-roll-credentials.md)). *Settles
    it:* an outside review, or a standard that defines such a composite.
-6. **Lean for the new primitives.** *Question:* what do the verifier's
-   theorems stand on in `sv2`? *Known:* the running ballot and tally
-   checks instantiate the integer suite with SHA-256. For P-384 the associativity of the group
-   law and the number of points are not proven, which is why a verifier may
-   add the check of
-   [§13.10](13-trust.md#1310-which-suites-answer-which-adversary); the
-   random-oracle step is not formalised
-   ([§13.2](13-trust.md#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)).
-   *Settles it:* the proofs, or the run-time checks stated as such.
+6. **Proof assumptions.** The rehearsal uses the integer suite with
+   SHA-256. The [P-384 proof](../../proofs/p384/README.md) establishes
+   the group laws, including associativity, without counting every curve
+   point. [§13.10](13-trust.md#1310-which-suites-answer-which-adversary)
+   describes the subgroup check. The [signature verdicts](signature-proof-coverage.md#from-the-signed-bytes-to-the-verdict)
+   establish how the verifier decides. The [random-oracle argument](13-trust.md#132-what-the-proof-checks-establish-without-number-theoretic-assumptions)
+   remains a separate assumption.
 7. **Timing on the voter's device.** *Question:* how much do the timings of
    script arithmetic disclose, and is constant-time code needed before a
    release? *Known:* [§6.9](06-ballot.md), limit 2. *Options:* constant-time

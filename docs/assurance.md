@@ -10,7 +10,7 @@ The [import check](../scripts/check-format2-imports.lean) follows the dependenci
 
 An organizer can [supply three registrations](organizer.md#use-an-approved-voter-list) and confirm the file’s SHA-256 through a separate channel. The [reader](../remote/format2/roster.ts) checks the exact bytes before parsing. The [proposal slot](../remote/format2/proposal.ts) checks every style against the form before allocating devices. Lean checks handle order and uniqueness. [`TestSetup.prepare_issued`](../SafeVote/Format2/TestSetup.lean) proves that successful preparation places the input handles and styles in the three roll leaves in order, assigns the corresponding keys and gives the first handle the replacement key.
 
-In the [signed roster rehearsal](organizer.md#sign-the-voter-list-and-election-together), [`RosterApproval.verify_ok`](../SafeVote/Format2/RosterApproval.lean) proves that acceptance requires a positive bounded revision, a check time from issue up to but excluding expiry, and a successful Ed25519 check on the exact statement. The [CLI tests](../tests/test_roster_approval_cli.ts) exercise that statement with an independent signer. The [journal tests](../tests/test_roster_grant.ts) check that expiry is enforced after acquiring the write lock and that two workers cannot consume one revision twice. The [checkpoint importer](../remote/organizer/roster-authority.ts) also invokes that verifier on each saved signature, comparing the reconstructed statement to the archived bytes. It uses the custodian’s recorded claim time. The theorem assumes the supplied key and time. It does not establish that the registrar is authorized, the signature primitive is correct or the journal is current.
+In the [signed roster rehearsal](organizer.md#sign-the-voter-list-and-election-together), [`RosterApproval.verify_ok`](../SafeVote/Format2/RosterApproval.lean) proves that acceptance requires a positive bounded revision, a check time from issue up to but excluding expiry, and a successful Ed25519 check on the exact statement. The [CLI tests](../tests/test_roster_approval_cli.ts) exercise that statement with an independent signer. The [journal tests](../tests/test_roster_grant.ts) check that expiry is enforced after acquiring the write lock and that two workers cannot consume one revision twice. The [checkpoint importer](../remote/organizer/roster-authority.ts) also invokes that verifier on each saved signature, comparing the reconstructed statement to the archived bytes. It uses the custodian’s recorded claim time. The theorem takes the supplied key and time as inputs. Registrar authorization and journal freshness depend on the caller. The Ed25519 verifier has a separate [byte-level proof](#format-2-signature-verification).
 
 The [browser test](../tests/test_organizer_review.ts) checks all three leaves in the signed opening after a lost approval response. The [external enrollment test](../tests/test_external_enrollment.ts) checks that changing one style invalidates the earlier approval. The theorem starts with the Lean input. File provenance, the connection to an eligible person and approval of the latest roster revision depend on the source of that input.
 
@@ -24,7 +24,7 @@ The [browser and terminal rehearsal](../tests/test_organizer_review.ts) checks f
 
 For the [local poll](organizer.md#hand-over-a-withdrawn-role), the original approval and election bytes stay fixed. The [role policy](../remote/organizer/succession.ts) allows a successor only after withdrawal. A final withdrawal leaves the role vacant. [Session tests](../tests/test_handover.ts) check an expired sign-in during confirmation and a change while an older prompt is open. [Grant tests](../tests/test_succession.ts) cover outstanding lookups and callbacks across changes. The [browser poll](../tests/test_poll.ts) checks three passkey accounts and the same tally after succession. A recently authenticated request for a code cannot establish that the account belongs to the intended person. [Model replay](../specs/mbt/assignment-recovery.ts) checks ten assignment scenarios across 86 states, including repeated restarts after permanent loss of a pending signer journal. A journal with different assignments fails even when the serial matches. A missing journal stops the process until the complete current copy is restored, with the withdrawn operator still blocked. The restart trace removes each of the role checkpoint and the pending signer journal in turn. Restoring the originals permits the new grant to recover the exact signed result. The drained callback remains unusable. The stores cannot establish freshness after joint rollback and loss of the supervisor.
 
-[Lean enrollment](../SafeVote/Format2/TestEnrollment.lean) includes the definition pin, roll head digest and election code in every signed challenge, together with the slot and complete ordered public key list. `message_injective` proves that equal bounded encodings have identical inputs. Every success of `verify` carries `Verified`, which includes the roster checks and all four composite verifier successes on the corresponding messages. The proof assumes the behavior of the signature verifier. It does not prove signature unforgeability, key ownership by a particular person, eligibility or correct key storage.
+[Lean enrollment](../SafeVote/Format2/TestEnrollment.lean) includes the definition pin, roll head digest and election code in every signed challenge, together with the slot and complete ordered public key list. `message_injective` proves that equal bounded encodings have identical inputs. Every success of `verify` carries `Verified`, which includes the roster checks and all four composite verifier successes on the corresponding messages. The [composite verdict](#format-2-signature-verification) specifies each signature check. Enrollment relies on signature unforgeability, correct eligibility and key assignments, and secure key storage.
 
 The [supervised organizer](../scripts/dev/organizer-review.ts) records the 32-byte challenge in the private approval journal before sending any device a signing request. [Concurrency tests](../tests/test_enrollment_claim.ts) cover overlapping claims for one approval, duplicate election codes and the same challenge across elections. A second attempt is refused after reopening. This assumes the original journal survives without rollback. Losing the device processes still prevents completing an interrupted enrollment.
 
@@ -1163,8 +1163,8 @@ header, credential and ordered encrypted parts. For a successful hybrid credenti
 authorized key to the header. `Checked.tracker` ties the tracker to the full
 signing input and fixes the signature size. `Checked.both` requires ML-DSA-65
 and P-384 verification over the same message representative in the ballot
-context. These are composition theorems. They assume the primitive checks
-implemented in [the signature library](../SafeVote/Sig.lean).
+context. The [composite verdict](../proofs/p384/CurveProof/Composite.lean)
+connects both component checks to their verification procedures.
 
 [Public test vectors](../tests/SignedBallot.lean) exercise a two-contest
 ballot with a signature generated independently of Lean. They corrupt each
@@ -1285,7 +1285,8 @@ digest and election code H_K. The latter must agree with both the recomputed
 code and an independently supplied pin. `Checked.signatures` binds the row
 id and requires all three checks for each record key, including SLH-DSA.
 `Checked.distinct` excludes sharing any component across the two record
-keys. As elsewhere, the underlying signature primitives are tested.
+keys. The [election lock verdict](../proofs/p384/CurveProof/Composite.lean)
+covers all three component checks on the signed lock statement.
 
 [LockedLog.authenticate](../SafeVote/Format2/LockedLog.lean) compares the
 supplied ceremony entries byte for byte, requires exactly one lock immediately
@@ -1442,8 +1443,8 @@ final account table to all witnessed credential changes.
 `Checked.survives_voids` proves that no selected ballot precedes a voiding
 replacement for its handle. `Checked.counted_iff_last` applies the
 [selection theorem](#last-eligible-ballot) to the schedule returned by the
-reader. These results do not prove every parsing and scheduling rule or
-the cryptographic primitives.
+reader. Parsing and scheduling have separate proof obligations. The
+[signature verdicts](#format-2-signature-verification) cover the checks on signed rows.
 
 Run `make verify-canvass` for the [closed election](../tests/Lifecycle.lean).
 Regenerate with `node tests/generate-views.ts --closed > build/closed.txt`
@@ -1963,8 +1964,8 @@ authenticated leaf to the current style, amendment state, revision and
 ordered parts. The [signed test](../tests/test_definition.ts) exercises a
 title correction, a reorder that voids earlier parts and a first recording
 at state two. It rejects stale state even in a separately witnessed log.
-This does not prove the signature algorithms, check all earlier ballots
-or apply the effects to a completed tally.
+The fixture covers admission at the amended state. Earlier ballots and
+the completed tally require their own checks.
 
 [DefinitionSelection](../SafeVote/Format2/DefinitionSelection.lean)
 takes a ballot already verified at its own state and selected by the final
@@ -2175,9 +2176,13 @@ The [research checker](../SafeVote/Shared/Check.lean) operates on typed response
 
 [Canonical DER](spec/signature-proof-coverage.md#canonical-der) now has a byte-level proof. Lean proves the decoder accepts exactly a complete sequence of two minimally encoded nonnegative integers. Two accepted encodings of the same pair have identical bytes. The [dispatch proofs](../SafeVote/Sig/DerDispatch.lean) connect that grammar to standalone and composite ECDSA. Zero is a valid DER integer. The subsequent ECDSA check requires both scalars to be positive and below the group order.
 
-The [signature proof checklist](spec/signature-proof-coverage.md#encoding-and-verification-equations) separates the verified steps from the operations they call. Lean proves the ECDSA inverse loop returns exactly the reduced inverse for inputs in range that have one. It connects fixed-width and DER inputs to the ECDSA checks, proves each decoded Ed25519 point satisfies the curve equation and identifies its unique encoding. The [election lock proofs](spec/signature-proof-coverage.md#from-the-signed-bytes-to-the-verdict) specify when the three component checks accept or refuse the same signed message. The [Mathlib proofs](../proofs/p384/README.md#ecdsa-verdicts) connect the actual ECDSA calculation on all three curves to the affine group equation, including the P-384 signature in the election lock. The [Ed25519 proof](spec/signature-proof-coverage.md#ed25519-group-calculation) connects acceptance and refusal to canonical encodings, the scalar bound, both small-order checks and the affine equation. The [digest proofs](spec/signature-proof-coverage.md#digest-and-stream-equivalence) cover SHA-256, SHA-384, SHA-512 and both SHAKE streams. The [ML-DSA proof](spec/signature-proof-coverage.md#ml-dsa-verification) checks both sampler limits and the strict response bound. Hint decoding, polynomial arithmetic and high-bit packing remain open, along with the complete SLH-DSA procedure and composition.
+For arbitrary key, message, signature and context bytes, SIG-04 relates each verifier’s yes or no answer to the rule for its registered profile. ECDSA covers both signature encodings on all three curves. Ed25519 covers canonical decoding, the scalar bound, the two small-order checks and the uncofactored group equation. Its equation applies to mixed-order points too. [ECDSA verdicts](../proofs/p384/CurveProof/Named.lean) · [Ed25519 verdict](../proofs/p384/CurveProof/EdVerdict.lean)
 
-[`make sig-test`](../tests/test_sig.ts) checks published cases, multipart signatures and agreement with Node on generated signatures and seeded edits. These tests and proofs concern verifier behavior. A security argument for unforgeability is a separate task.
+The ML-DSA-44, -65 and -87 proofs follow the signed bytes through hint decoding, sampling, the polynomial transforms and the strict response bound to the recomputed challenge. The profile refuses if a sampler exhausts its budget. For SLH-DSA-SHA2-128s, -192s and -256s, the proof follows the signature through the FORS trees, WOTS+ chains and XMSS layers to the final comparison with the public root. The ML-DSA proof uses the SHAKE stream specifications, and the SLH-DSA proof uses the SHA-2 digest specifications. [ML-DSA verdict](../SafeVote/Sig/MlVerdict.lean) · [SLH-DSA verdict](../SafeVote/Sig/SlhVerdict.lean) · [Digest and stream proofs](spec/signature-proof-coverage.md#digest-and-stream-equivalence)
+
+Both encodings of all five ML-DSA/ECDSA combinations require both components to accept the same message representative under their assigned contexts. The election lock requires ML-DSA-65, P-384 and SLH-DSA-SHA2-192s to accept their respective signatures on the lock representative. Identifying the rightful key holders still depends on enrollment and custody. [Composite and election lock verdicts](../proofs/p384/CurveProof/Composite.lean)
+
+The proofs establish conformance to the written Lean specifications. Security also depends on the assumptions behind each algorithm, the signing implementation and the protection of private keys. Published test vectors and comparisons with Node exercise the byte formats and verifier behavior independently. [Proof checklist](spec/signature-proof-coverage.md) · [Signature tests](../tests/test_sig.ts)
 
 | Verifier | Published cases | Differential cases on which Lean and Node agree |
 | --- | --- | --- |

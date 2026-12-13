@@ -93,10 +93,18 @@ reduced modulo the order must equal the first signature scalar.
 | All five two-part combinations, both encodings | [`Composite.verdict`](CurveProof/Composite.lean) |
 | Three-part election lock | [`Composite.lock_verdict`](CurveProof/Composite.lean) |
 
-Each result covers acceptance and refusal. The [SHA-2 specifications](../../docs/spec/signature-proof-coverage.md#sha-2)
-supply both the prehash and the ECDSA digest. The composite results retain the ML-DSA and SLH-DSA
-checks described in the [SIG-04 checklist](../../docs/spec/signature-proof-coverage.md).
-Correspondence of those operations to their standards remains open.
+Each result covers acceptance and refusal. For the composite schemes, the
+representative includes the algorithm label, the length and bytes of the
+application context, and the prescribed prehash of the message. ECDSA
+then hashes that representative using its own named digest. [Representative bytes](../../SafeVote/Sig/Representative.lean) · [SHA-2 specifications](../../docs/spec/signature-proof-coverage.md#sha-2)
+
+At `787cc8ca`, the two-part verdict uses the ML-DSA reference procedure
+and the ECDSA group equation. The election-lock verdict requires the
+ML-DSA-65, fixed-width P-384 and SLH-DSA-SHA2-192s conditions on the
+same representative, with the prescribed context for each component.
+The ML-DSA proof covers the sparse hint, polynomial transforms and
+challenge reconstruction. The SLH-DSA proof derives its decision from
+the FORS public key and the final XMSS root. [ML-DSA verdicts](../../SafeVote/Sig/MlVerdict.lean) · [SLH-DSA verdicts](../../SafeVote/Sig/SlhVerdict.lean) · [Composite and lock theorems](CurveProof/Composite.lean)
 
 ## Ed25519 verdict
 

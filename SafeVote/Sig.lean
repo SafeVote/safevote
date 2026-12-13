@@ -13,9 +13,10 @@ import SafeVote.Sig.Composite
 One entry, `verify`: a signature type, the bytes of a public key, of a message and of a
 signature, and a context string for the types that have one. It accepts or refuses.
 
-The proofs cover the lengths and how the verifiers are put together. Every fixed-width
-type refuses keys and signatures of the wrong size. A type made of parts accepts only if
-each part accepts. Cryptographic correctness remains open. See `docs/assurance.md`.
+For the registered profiles, the verdict proofs connect acceptance and refusal to
+the corresponding reference procedures. A composite requires every component to
+accept. See `docs/spec/signature-proof-coverage.md` for the named results, replay
+commands and assumptions. Signature unforgeability is a separate security property.
 
 Every type takes exactly one encoding of a signature. Where two encodings of an ECDSA
 signature are in use, each is its own type, and a caller names the one its bytes are in:
