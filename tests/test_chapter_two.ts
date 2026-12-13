@@ -13,7 +13,8 @@ import { item } from "./helpers.ts";
 import { decode, type Value } from "./reference/cbor.ts";
 import { printCheckpoint, treeHash } from "./reference/log.ts";
 import { cbor, tallyLog } from "./results-export-fixture.ts";
-import { contestFixture } from "./two-contest-fixture.ts";
+import { alternateP384 } from "./sig/alternate-p384.ts";
+import { contestFixture, fixedContestFixture } from "./two-contest-fixture.ts";
 import type { WireCase } from "./wire-case.ts";
 
 const retained = new URL("./fixtures/chapter-two-resigned.bin.gz", import.meta.url);
@@ -96,15 +97,34 @@ function packet(closed: Buffer, note: Buffer, rows: Row[]): Buffer {
   ]);
 }
 
-async function capture(): Promise<Buffer> {
-  const { pins, history, operators } = await contestFixture(1);
+// In the fixed archive only the P-384 response changes. Retain the same
+// authority index and the ML-DSA and SLH-DSA signatures on the count.
+function alternateCount(row: Row): Row {
+  const body = fields(row.body);
+  const signers = body.at(-1);
+  assert(Array.isArray(signers) && signers.length === 1);
+  const signer: unknown = signers[0];
+  assert(Array.isArray(signer) && signer.length === 2 && signer[0] === 0n);
+  const signature: unknown = signer[1];
+  assert(signature instanceof Uint8Array && signature.length === 19629);
+  const next = cbor(body.with(body.length - 1, [[0n, alternateP384(signature)]]));
+  return { entry: cbor(fields(row.entry).with(4, sha(next))), body: next };
+}
+
+async function capture(fixed: boolean): Promise<Buffer> {
+  const { pins, history, operators } = fixed
+    ? await fixedContestFixture("chapter-two")
+    : await contestFixture(1);
   const closed = await closeElection(pins, history, operators);
   const { statements } = await rehearseSum(pins, closed);
   assert.equal(statements.length, 1);
-  const a = await operators.count(item(statements, 0)),
-    b = await operators.count(item(statements, 0));
-  const left = { entry: Buffer.from(a.entry), body: Buffer.from(a.body) },
-    right = { entry: Buffer.from(b.entry), body: Buffer.from(b.body) };
+  const statement = item(statements, 0);
+  const sign = async (): Promise<Row> => {
+    const { entry, body } = await operators.count(statement);
+    return { entry: Buffer.from(entry), body: Buffer.from(body) };
+  };
+  const left = await sign();
+  const right = fixed ? alternateCount(left) : await sign();
   const { entries, checkpoint } = tallyLog(closed);
   const result = [
     Buffer.from(pins.definition, "hex"),
@@ -121,6 +141,11 @@ async function capture(): Promise<Buffer> {
     result.push(Buffer.from(await operators.witness(Buffer.from(text))));
   }
   return gzipSync(Buffer.concat(result.map((field) => frame(field))), { level: 9 });
+}
+
+/** The retained gzip archive with both complete witnessed alternatives. */
+export function generateSignedPair(): Promise<Buffer> {
+  return capture(true);
 }
 
 function fromCapture(captureBytes: Buffer): WireCase[] {
@@ -200,10 +225,13 @@ export function chapterTwoCases(): WireCase[] {
 if (import.meta.main) {
   const flags = process.argv.slice(2);
   assert(
-    flags.length === 0 || (flags.length === 2 && flags[0] === "--capture"),
-    "Usage: node tests/test_chapter_two.ts [--capture NEW_FILE]",
+    flags.length === 0 ||
+      (flags.length === 2 && (flags[0] === "--capture" || flags[0] === "--fixed-vectors")),
+    "Usage: node tests/test_chapter_two.ts [--capture NEW_FILE | --fixed-vectors NEW_FILE]",
   );
-  const data = flags.length ? await capture() : readFileSync(retained);
+  const data = flags.length
+    ? await capture(flags[0] === "--fixed-vectors")
+    : readFileSync(retained);
   for (const { id, args, input, refusal } of fromCapture(data)) {
     const r = runPublicVerifier(".lake/build/bin/safevote", args, input);
     assert.ifError(r.error);

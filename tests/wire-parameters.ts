@@ -1,10 +1,10 @@
-// Regenerate the retained signed preset records with Node 24.24. Each run uses
-// fresh election keys and emits only public data (pin, code, preset, SVD1).
-// node tests/generate-views.ts --preset-definition good > tests/fixtures/wire-preset-good.txt
-// node tests/generate-views.ts --preset-definition fixed > tests/fixtures/wire-preset-fixed.txt
+// Both signed preset packets regenerate with make seeded-vectors. The accepted
+// packet is also the retained Chapter 4 preset with its exact rule-list check.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { frame } from "../remote/format2/recording.ts";
-import { definitionLines } from "./definition-fixture.ts";
+import { definitionLines, parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode, type Value } from "./reference/cbor.ts";
 import { cbor, sha } from "./results-export-fixture.ts";
@@ -22,8 +22,13 @@ function fields(bytes: Buffer) {
 
 export function parameterCases(): WireCase[] {
   const cases: WireCase[] = [];
-  for (const variant of ["good", "fixed"]) {
-    const lines = definitionLines("tests/fixtures/wire-preset-" + variant + ".txt");
+  const adopted = gunzipSync(readFileSync("tests/fixtures/chapter-four-preset.txt.gz"), {
+    maxOutputLength: 1 << 20,
+  });
+  for (const [variant, lines] of [
+    ["good", parseDefinitionLines(adopted.toString("utf8"))],
+    ["fixed", definitionLines("tests/fixtures/wire-preset-fixed.txt")],
+  ] as const) {
     assert.equal(lines.length, 4);
     const preset = item(lines, 2);
     cases.push({

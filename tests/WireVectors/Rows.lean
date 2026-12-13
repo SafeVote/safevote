@@ -68,18 +68,18 @@ private def exports : IO Unit := do
   -- Zero-based, half-open payload spans in the retained detached packet file.
   -- The public projection commits to the bytes of the reproduced ERR JSON and its final LF.
   let hex := Hash.Sha256.Hex.encode
-  let bodyHash := "3f6b18e1e95803e5a7d9fe7d04c91431f298d631645cf72d0959362b91d00b72"
-  let statementId := "b4cf563c94d69f62a7c237df474dc1b7ddf9c7d10303d2caec87e6880fafca90"
+  let bodyHash := "32aa6ee5da5c16aa20552fda721a27486d21ea39a11d45e3f43b8f9c3fe4e9af"
+  let statementId := "1e21c031c52f3a5a0d579093dba7c68fdc904b9fcf5d969bab5d96f031127204"
   let fileHash := sha (rendered.toUTF8.push 10)
   let projection := [Cbor.Value.text "results", .bytes fileHash]
   let statement := "sv2/id".toUTF8.push 0 ++
     Cbor.encode (.array [.bytes code, .text "export-row", .uint 1, .array projection])
   unless data.size == 232830 && entry == data.extract 213023 213148 &&
       body == data.extract 213152 232830 && LogEntry.codec.encode e == entry &&
-      hex (sha entry) == "c015dca2e9b25f4b40f6f66891217bfc2216e5f618b7bbe87b60b46e7eaa9a29" &&
+      hex (sha entry) == "31543d0a74588309784180e9f157d12ded34b4a8c2e55a4e2d8205c389040ed2" &&
       hex (sha body) == bodyHash && hex e.bodyDigest.val == bodyHash &&
       hex (sha statement) == statementId && hex e.id.val == statementId &&
-      hex fileHash == "03678b853512b512a8fb010dd163d531507b87ace3155c36427939f642b8d955" &&
+      hex fileHash == "9ccd91e23488ed9828252a942d20ab08938c905a0cf952e48eed5646167c2cfe" &&
       Cbor.encode (.array e.publicFields) == Cbor.encode (.array projection) do
     throw (IO.userError "retained export-row encoding, statement or results projection changed")
   -- The last byte belongs to the sole canvass signature. Rebind the body

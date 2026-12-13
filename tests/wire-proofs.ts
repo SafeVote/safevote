@@ -2,6 +2,7 @@
 // node tests/wire-proofs.ts --generate NEW_FILE
 // This mode creates a fresh test roll. The retained file contains only the two
 // public pins, one witnessed opening and seven signed SVB1 submissions.
+// --generate-fixed NEW_FILE reproduces the retained vote-for-one archive.
 // --generate-approval NEW_FILE reproduces the fixed pair for the signed approval rule.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -165,6 +166,79 @@ export function generateApproval(): Buffer {
   return Buffer.concat([pin, election, frame(history), frame(good), frame(extra)]);
 }
 
+/** Re-sign each single-fault variant against the same witnessed vote-for-one opening. */
+export async function proofSubmissions(
+  pins: { definition: string; election: string },
+  history: Buffer,
+  yes: Buffer,
+  no: Buffer,
+  sign: (msg: Uint8Array) => Promise<Uint8Array>,
+): Promise<Buffer> {
+  const { part, header, entry, credential } = split(yes);
+  const alternate = split(no).part;
+  const cols = array(item(part, 1)),
+    proofs = array(item(part, 2));
+  const [alpha, beta] = array(item(cols, 0)).map(asNumber);
+  assert(
+    alpha !== undefined && beta !== undefined && beta === (pow(alpha, 7n) * G) % P,
+    "first canonical column must encrypt one under the public test secret",
+  );
+  const [otherAlpha, otherBeta] = array(item(array(item(alternate, 1)), 1)).map(asNumber);
+  assert(
+    otherAlpha !== undefined &&
+      otherBeta !== undefined &&
+      otherBeta === (pow(otherAlpha, 7n) * G) % P,
+  );
+
+  async function resign(changed: readonly Value[], style: Value = item(header, 4)) {
+    const partBody = pack(changed);
+    const statement = header
+      .slice(0, 6)
+      .with(4, style)
+      .with(5, [[item(changed, 0), digest(partBody)]]);
+    const message = Buffer.concat([
+      Buffer.from("sv2/id\0"),
+      pack([Buffer.from(pins.election, "hex"), "ballot-header", 1n, statement]),
+    ]);
+    const body = pack([...statement, await sign(message)]);
+    const logEntry = pack(entry.with(3, digest(message)).with(4, digest(body)));
+    return Buffer.concat([
+      Buffer.from("SVB1"),
+      frame(logEntry),
+      frame(body),
+      frame(credential),
+      word(1, 4),
+      frame(partBody),
+    ]);
+  }
+
+  const two = [
+    item(array(item(cols, 0)), 0),
+    Buffer.from(((beta * G) % P).toString(16).padStart(1024, "0"), "hex"),
+  ];
+  const ballotStyle = item(header, 4);
+  assert.equal(ballotStyle, "west");
+  const variants = [
+    yes,
+    no,
+    await resign(part, "east"),
+    await resign(part.with(1, cols.slice(0, 1))),
+    await resign(part.with(3, [])),
+    await resign(part.with(1, cols.with(0, two))),
+    await resign(
+      part
+        .with(1, cols.with(1, item(array(item(alternate, 1)), 1)))
+        .with(2, proofs.with(1, item(array(item(alternate, 2)), 1))),
+    ),
+  ];
+  return Buffer.concat([
+    Buffer.from(pins.definition, "hex"),
+    Buffer.from(pins.election, "hex"),
+    frame(history),
+    ...variants.map((v) => frame(v)),
+  ]);
+}
+
 async function generate() {
   const authorities = createTestAuthorities();
   const proposal = freshTestProposal();
@@ -183,69 +257,7 @@ async function generate() {
     const sign = (msg: Uint8Array) => roll.primary.sign(msg);
     const yes = Buffer.from((await draft.prepare(input, "yes", sign)).submission);
     const no = Buffer.from((await draft.prepare(input, "no", sign)).submission);
-    const { part, header, entry, credential } = split(yes);
-    const alternate = split(no).part;
-    const cols = array(item(part, 1)),
-      proofs = array(item(part, 2));
-    const [alpha, beta] = array(item(cols, 0)).map(asNumber);
-    assert(
-      alpha !== undefined && beta !== undefined && beta === (pow(alpha, 7n) * G) % P,
-      "first canonical column must encrypt one under the public test secret",
-    );
-    const [otherAlpha, otherBeta] = array(item(array(item(alternate, 1)), 1)).map(asNumber);
-    assert(
-      otherAlpha !== undefined &&
-        otherBeta !== undefined &&
-        otherBeta === (pow(otherAlpha, 7n) * G) % P,
-    );
-
-    async function resign(changed: readonly Value[], style: Value = item(header, 4)) {
-      const partBody = pack(changed);
-      const statement = header
-        .slice(0, 6)
-        .with(4, style)
-        .with(5, [[item(changed, 0), digest(partBody)]]);
-      const message = Buffer.concat([
-        Buffer.from("sv2/id\0"),
-        pack([Buffer.from(pins.election, "hex"), "ballot-header", 1n, statement]),
-      ]);
-      const body = pack([...statement, await sign(message)]);
-      const logEntry = pack(entry.with(3, digest(message)).with(4, digest(body)));
-      return Buffer.concat([
-        Buffer.from("SVB1"),
-        frame(logEntry),
-        frame(body),
-        frame(credential),
-        word(1, 4),
-        frame(partBody),
-      ]);
-    }
-
-    const two = [
-      item(array(item(cols, 0)), 0),
-      Buffer.from(((beta * G) % P).toString(16).padStart(1024, "0"), "hex"),
-    ];
-    const ballotStyle = item(header, 4);
-    assert.equal(ballotStyle, "west");
-    const variants = [
-      yes,
-      no,
-      await resign(part, "east"),
-      await resign(part.with(1, cols.slice(0, 1))),
-      await resign(part.with(3, [])),
-      await resign(part.with(1, cols.with(0, two))),
-      await resign(
-        part
-          .with(1, cols.with(1, item(array(item(alternate, 1)), 1)))
-          .with(2, proofs.with(1, item(array(item(alternate, 2)), 1))),
-      ),
-    ];
-    return Buffer.concat([
-      Buffer.from(pins.definition, "hex"),
-      Buffer.from(pins.election, "hex"),
-      frame(history),
-      ...variants.map((v) => frame(v)),
-    ]);
+    return await proofSubmissions(pins, history, yes, no, sign);
   } finally {
     await roll.close();
   }
@@ -253,11 +265,21 @@ async function generate() {
 if (import.meta.main) {
   const [, , mode, path, ...rest] = process.argv;
   assert(
-    path && !rest.length && (mode === "--generate" || mode === "--generate-approval"),
-    "Use --generate NEW_FILE or --generate-approval NEW_FILE",
+    path &&
+      !rest.length &&
+      (mode === "--generate" || mode === "--generate-fixed" || mode === "--generate-approval"),
+    "Use --generate, --generate-fixed or --generate-approval with a new output file",
   );
   const approval = mode === "--generate-approval";
-  const bytes = approval ? generateApproval() : await generate();
+  let bytes: Buffer;
+  if (approval) bytes = generateApproval();
+  else if (mode === "--generate-fixed") {
+    bytes = execFileSync(
+      process.execPath,
+      ["tests/generate-views.ts", "--fixed-vectors", "--wire-history", "--vote-for-one"],
+      { maxBuffer: 4 << 20 },
+    );
+  } else bytes = await generate();
   for (const { id, input, args, refusal } of readCases(bytes, approval)) {
     const result = runPublicVerifier(".lake/build/bin/safevote", args, input);
     if (result.error) throw result.error;

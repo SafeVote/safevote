@@ -13,7 +13,7 @@ import {
   readNote,
   tileSource,
 } from "./reference/log.ts";
-import { contestFixture } from "./two-contest-fixture.ts";
+import { contestFixture, fixedContestFixture } from "./two-contest-fixture.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
@@ -67,15 +67,25 @@ interface SignedExportFixture {
   signRow: (kind: ExportKind, digest: Buffer, signatures?: ExportSignature[]) => ExportRow;
 }
 
-export async function signedExportFixture(): Promise<SignedExportFixture> {
-  const canvass = fixtureKey(true);
+async function freshElection() {
+  const canvassKey = fixtureKey(true);
   const election = await contestFixture(1, {
-    publicKey: canvass.pk,
+    publicKey: canvassKey.pk,
     async sign(kind, message) {
-      return canvass.sign(message, domain(kind)).sig;
+      return canvassKey.sign(message, domain(kind)).sig;
     },
   });
-  const { pins, history, operators, guardians } = election;
+  return { ...election, canvassKey };
+}
+
+export async function signedExportFixture(fixed = false): Promise<SignedExportFixture> {
+  const {
+    pins,
+    history,
+    operators,
+    guardians,
+    canvassKey: canvass,
+  } = fixed ? await fixedContestFixture("results-export") : await freshElection();
   const { tally: svt } = await operate(pins, history, operators, guardians);
   function signRow(kind: ExportKind, digest: Buffer, signatures = [{ index: 0n, key: canvass }]) {
     const fields = [kind, digest];

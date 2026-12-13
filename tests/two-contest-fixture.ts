@@ -1,5 +1,5 @@
-// Generate a fresh ceremony without exporting any private keys. The default
-// three-person roll has no votes. The handoff case adds signed requests.
+// The default three-person roll has no votes. The handoff case adds signed
+// requests. Only fixedContestFixture uses reproducible test keys.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -15,9 +15,12 @@ import {
 import { createTestSigner } from "../remote/format2/signing.ts";
 import { frameAdmissions } from "./amended-fixture.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
+import { fixedCheckpoints } from "./fixed-checkpoints.ts";
 import { freshCheckpoints } from "./fresh-recording.ts";
 import { item } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
+import type { fixtureKey } from "./sig/composite.ts";
+import { fixedVectors } from "./sig/fixed-vectors.ts";
 
 interface TestElection {
   votingKeyDigest: string;
@@ -39,13 +42,53 @@ export function twoContestFixture(canvassKey?: AuthoritySigner): Promise<TestEle
   return contestFixture(undefined, canvassKey);
 }
 
+type ContestCount = number | "districts" | "scheduled-districts" | undefined;
+type RecordKey = ReturnType<typeof fixtureKey>;
+type RecordSigner = AuthoritySigner | ReturnType<typeof createTestSigner>;
+
 export async function contestFixture(
-  count: number | "districts" | "scheduled-districts" | undefined,
+  count: ContestCount,
   canvassKey?: AuthoritySigner,
   log: ReturnType<typeof freshCheckpoints> = freshCheckpoints(
     "log.example/lock",
     "witness.example/review",
   ),
+): Promise<TestElection> {
+  return buildContest(
+    count,
+    log,
+    createTestSigner("record"),
+    canvassKey ?? createTestSigner("record"),
+    false,
+  );
+}
+
+function fixedRecord(key: RecordKey): AuthoritySigner {
+  return {
+    publicKey: key.pk,
+    async sign(kind, message) {
+      return key.sign(message, Buffer.from("sv2/mldsa65-p384-slh192s/" + kind)).sig;
+    },
+  };
+}
+
+export async function fixedContestFixture(
+  purpose: "chapter-two" | "results-export",
+): Promise<TestElection & { canvassKey: RecordKey }> {
+  const source = fixedVectors(["--" + purpose]);
+  const log = fixedCheckpoints(source);
+  const voting = fixedRecord(source.key(true));
+  const canvassKey = source.key(true);
+  const election = await buildContest(1, log, voting, fixedRecord(canvassKey), true);
+  return { ...election, canvassKey };
+}
+
+async function buildContest(
+  count: ContestCount,
+  log: ReturnType<typeof freshCheckpoints>,
+  voting: RecordSigner,
+  canvass: RecordSigner,
+  fixed: boolean,
 ): Promise<TestElection> {
   if (typeof count === "number")
     assert(
@@ -62,8 +105,7 @@ export async function contestFixture(
     : count === undefined
       ? ["--two-contest"]
       : ["--many-contest", String(count)];
-  const voting = createTestSigner("record");
-  const canvass = canvassKey ?? createTestSigner("record");
+  if (fixed) args.unshift("--fixed-vectors");
   const fields = parseDefinitionLines(
     execFileSync(process.execPath, ["tests/generate-views.ts", ...args], {
       input: Buffer.concat([log.intakeKey, log.witnessKey, voting.publicKey, canvass.publicKey]),

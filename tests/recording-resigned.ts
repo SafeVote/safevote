@@ -15,7 +15,7 @@ import { item } from "./helpers.ts";
 import { decode, type Value } from "./reference/cbor.ts";
 import { readNote } from "./reference/log.ts";
 import { cbor } from "./results-export-fixture.ts";
-import { curves, fixedOf, rsOfFixed } from "./sig/ecdsa.ts";
+import { alternateP384 } from "./sig/alternate-p384.ts";
 import { contestFixture } from "./two-contest-fixture.ts";
 
 function array(raw: Buffer): readonly Value[] {
@@ -32,12 +32,7 @@ function signatureVariants(submission: Buffer): { again: Buffer; bad: Buffer } {
   const body = array(submission.subarray(entryEnd + 4, bodyEnd));
   const signature = item(body, 6);
   assert(signature instanceof Uint8Array);
-  const curve = curves.find((v) => v.name === "p384");
-  assert(curve);
-  const end = 2 * curve.field;
-  const [r, s] = rsOfFixed(curve, signature.subarray(-end));
-  const changed = (otherS: bigint) => {
-    const other = Buffer.concat([signature.subarray(0, -end), fixedOf(curve, r, otherS)]);
+  const changed = (other: Buffer) => {
     assert(!other.equals(signature));
     const header = cbor(body.with(6, other));
     const changedEntry = cbor(entry.with(4, hash("sha256", header, "buffer")));
@@ -49,7 +44,9 @@ function signatureVariants(submission: Buffer): { again: Buffer; bad: Buffer } {
       submission.subarray(bodyEnd),
     ]);
   };
-  return { again: changed(curve.n - s), bad: changed(0n) };
+  assert.equal(signature.length, 3405);
+  const zeroS = Buffer.from(signature).fill(0, signature.length - 48);
+  return { again: changed(alternateP384(signature)), bad: changed(zeroS) };
 }
 
 export function resignedFixture(): {

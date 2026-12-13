@@ -147,7 +147,13 @@ const enrollmentTransition = options[0] === "--ballot-rp-transition" && options.
 const enrollmentPolicy = options[0] === "--ballot-rp-opening" && options.length <= 3;
 const unknownHandle =
   options.length === 2 && options[0] === "--wire-history" && options[1] === "--unknown-handle";
-const wireHistory = unknownHandle || (options.length === 1 && options[0] === "--wire-history");
+const voteForOne =
+  fixed &&
+  options.length === 2 &&
+  options[0] === "--wire-history" &&
+  options[1] === "--vote-for-one";
+const wireHistory =
+  voteForOne || unknownHandle || (options.length === 1 && options[0] === "--wire-history");
 const independentOpening = options.length <= 2 && options[0] === "--independent-opening";
 const deviceInclusion = options[0] === "--device-inclusion";
 const deviceReceived = deviceInclusion ? Number(options[4] ?? 15) : undefined;
@@ -1325,7 +1331,7 @@ function scalePartFlag() {
 }
 const parts =
   deviceInclusion || wireHistory
-    ? sealParts(["--scale", item(hashes, 0)])
+    ? sealParts(["--scale", item(hashes, 0), ...(voteForOne ? [item(hashes, 0)] : [])])
     : countyDirectory ||
         openEmpty ||
         platformBallot ||
@@ -1382,13 +1388,15 @@ if (
 )
   assert.equal(
     parts.length,
-    deviceInclusion || wireHistory
-      ? 1
-      : populated
-        ? manyCount
-        : mixedUnits
-          ? 6
-          : scaledCasts.length || (districts ? 5 : 3),
+    voteForOne
+      ? 2
+      : deviceInclusion || wireHistory
+        ? 1
+        : populated
+          ? manyCount
+          : mixedUnits
+            ? 6
+            : scaledCasts.length || (districts ? 5 : 3),
   );
 const header = (
   id: Uint8Array,
@@ -1631,6 +1639,47 @@ if (wireHistory) {
   const part = item(parts, 0);
   const vote = ballot(oldId, 1n, part, voter);
   const afterVote = [...locked, vote.entry];
+  if (voteForOne) {
+    // Seal opposite marks under the same ballot binding with separate Lean test seeds.
+    const { proofSubmissions } = await import("./wire-proofs.ts");
+    const { frame } = await import("../remote/format2/recording.ts");
+    const history = frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        prior: [],
+        changes: [],
+        entries: locked.map((entry) => Buffer.from(entry)),
+        ceremony: ceremony.map((r) => Buffer.from(r.body)),
+        note: Buffer.from(note(locked)),
+      },
+      leaves: [[Buffer.from(leaf), Buffer.from(oldKey)]],
+      replacements: [],
+      ballots: [],
+    });
+    const submit = (signed: typeof vote, body: Buffer) =>
+      Buffer.concat([
+        Buffer.from("SVB1"),
+        frame(signed.entry),
+        frame(signed.body),
+        frame(oldKey),
+        Buffer.of(0, 0, 0, 1),
+        frame(body),
+      ]);
+    const no = item(parts, 1);
+    const output = await proofSubmissions(
+      { definition: hex(pin), election: hex(hk) },
+      history,
+      submit(vote, part),
+      submit(ballot(oldId, 1n, no, voter), no),
+      async (message) => voter.sign(message, Buffer.from("sv2/mldsa65-p384/ballot-header")).sig,
+    );
+    await new Promise<void>((resolve, reject) =>
+      process.stdout.write(output, (err) => (err ? reject(err) : resolve())),
+    );
+    process.exit(0);
+  }
   if (unknownHandle) {
     // Keep the enrolled key, style, revision and marks. Reseal for the absent
     // handle so the header and contest proof both cover its actual binding.
@@ -4076,7 +4125,7 @@ if (scale) {
       }),
     ];
     assert.equal(fields.length, 36);
-    for (const field of fields) console.log(Buffer.from(field).toString("base64"));
+    await emitFields(fields);
     process.exit(0);
   }
   const directory = options[2] ?? mkdtempSync(join(tmpdir(), "safevote-scale-"));
