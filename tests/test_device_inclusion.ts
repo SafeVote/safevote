@@ -48,8 +48,21 @@ function accepted(f: Fixture, window: number, fetches: number) {
   );
 }
 
-const ballot = deviceInclusionFixture();
+const flags = process.argv.slice(2);
+if (flags.length) assert.deepEqual(flags, ["--fixed-vectors"]);
+const ballot = deviceInclusionFixture(["second-device"], 60, 2, 15, flags.length === 1);
 accepted(ballot, 60, 2);
+const verify = verifyArgs(ballot);
+const query = ballot.packet.subarray(0, 36);
+const signed = ballot.receivedStatement;
+const assemble = (q: Buffer, receipt: Buffer, history: Buffer) =>
+  Buffer.concat([q, frame(receipt), frame(history)]);
+expect(verify, assemble(query, flip(signed, signed.length - 1), ballot.history), "row.signature");
+if (flags.length) {
+  assert.equal(ballot.size, 8);
+  console.log("Verified the fixed second-device inclusion and refused the altered receipt.");
+  process.exit(0);
+}
 const combined = deviceInclusionFixture(["draft-check", "second-device"], 1, 1);
 accepted(combined, 1, 1);
 accepted(deviceInclusionFixture(["second-device", "draft-check"], 86400, 64), 86400, 64);
@@ -65,16 +78,10 @@ for (const [methods, window, fetches, code] of [
   expect(verifyArgs(invalid), invalid.packet, code);
 }
 
-const verify = verifyArgs(ballot);
-const query = ballot.packet.subarray(0, 36);
-const signed = ballot.receivedStatement;
-const assemble = (q: Buffer, receipt: Buffer, history: Buffer) =>
-  Buffer.concat([q, frame(receipt), frame(history)]);
 const otherPin = flip(Buffer.from(ballot.pins.definition, "hex"), 0).toString("hex");
 const otherElection = flip(Buffer.from(ballot.pins.election, "hex"), 0).toString("hex");
 expect(verify.with(2, otherPin), ballot.packet, "row.body-digest");
 expect(verify.with(3, otherElection), ballot.packet, "lock.code");
-expect(verify, assemble(query, flip(signed, signed.length - 1), ballot.history), "row.signature");
 expect(verify, assemble(query, combined.receivedStatement, ballot.history), "row.id");
 expect(verify, assemble(flip(query, 0), signed, ballot.history), "row.missing");
 const otherRevision = Buffer.from(query);

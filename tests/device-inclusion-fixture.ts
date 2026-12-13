@@ -1,6 +1,7 @@
 // Build an authenticated admission and its separate intake-signed timestamp.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { readCheckpoint, readNote } from "./reference/log.ts";
@@ -10,6 +11,7 @@ export function deviceInclusionFixture(
   window = 60,
   fetches = 2,
   received = 15,
+  fixed = false,
 ): {
   pins: { definition: string; election: string };
   tracker: string;
@@ -26,20 +28,25 @@ export function deviceInclusionFixture(
   assert(Number.isSafeInteger(received) && received >= 5);
   assert(methods.every((method) => !method.includes(",")));
   assert([window, fetches].every((n) => Number.isSafeInteger(n) && n >= 0));
-  const lines = parseDefinitionLines(
-    execFileSync(
-      process.execPath,
-      [
-        "tests/generate-views.ts",
-        "--device-inclusion",
-        methods.join(","),
-        String(window),
-        String(fetches),
-        String(received),
-      ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
-    ),
+  const generated = execFileSync(
+    process.execPath,
+    [
+      "tests/generate-views.ts",
+      ...(fixed ? ["--fixed-vectors"] : []),
+      "--device-inclusion",
+      methods.join(","),
+      String(window),
+      String(fetches),
+      String(received),
+    ],
+    { maxBuffer: 4 * 1024 * 1024 },
   );
+  if (fixed)
+    assert.equal(
+      hash("sha256", generated),
+      "fdfb8483bc04808e868a106805129c1e91f2543eec79348c1137419694aa83ee",
+    );
+  const lines = parseDefinitionLines(generated.toString("utf8"));
   assert.equal(lines.length, 4);
   const pins = {
     definition: item(lines, 0).toString("hex"),

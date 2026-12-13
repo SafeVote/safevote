@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { item } from "./helpers.ts";
 import { frameElection } from "./tally-fixture.ts";
 
-export function districtsFixture(): {
+export function districtsFixture(
+  source: string = readFileSync("tests/fixtures/districts.txt", "utf8"),
+): {
   pin: string;
   election: string;
   valid: Buffer;
@@ -14,7 +16,7 @@ export function districtsFixture(): {
   freshWitness: Buffer;
   refusals: [string, Buffer, string][];
 } {
-  const fields = readFileSync("tests/fixtures/districts.txt", "utf8").trim().split(/\r?\n/);
+  const fields = source.trim().split(/\r?\n/);
   assert.equal(fields.length, 75);
   const raw = (index: number) => Buffer.from(item(fields, index), "base64");
   const packet = (checkpoint: number, a: number, b: number, canvass = 37) =>

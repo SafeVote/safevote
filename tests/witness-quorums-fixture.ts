@@ -5,7 +5,9 @@ import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { frameTally } from "./tally-fixture.ts";
 
-export function witnessQuorumsFixture(): {
+export function witnessQuorumsFixture(
+  fields: Buffer[] = definitionLines("tests/fixtures/witness-quorums.txt"),
+): {
   pin: string;
   election: string;
   valid: Buffer;
@@ -19,7 +21,6 @@ export function witnessQuorumsFixture(): {
   duplicate: Buffer;
   invalidExtra: Buffer;
 } {
-  const fields = definitionLines("tests/fixtures/witness-quorums.txt");
   assert.equal(fields.length, 36);
   const raw = (i: number) => item(fields, i);
   const packet = (canvass: Uint8Array, checkpoint: Uint8Array) =>

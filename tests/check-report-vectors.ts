@@ -1,4 +1,4 @@
-// Generate a fresh report suite or regenerate the public retained draft-mismatch row.
+// Generate the full report suite with fresh or public seeded keys, or reproduce the six retained fields.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { parseDefinitionLines } from "./definition-fixture.ts";
@@ -6,19 +6,27 @@ import { item } from "./helpers.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { sha256 } from "./reference/log.ts";
 import { fixtureKey } from "./sig/composite.ts";
-
 import { fixedVectors } from "./sig/fixed-vectors.ts";
 
 const args = process.argv.slice(2);
 const retained = args.length === 1 && args[0] === "--fixed-vectors";
-assert(retained || args.length === 0, "expected --fixed-vectors or no arguments");
-const makeKey = retained ? fixedVectors(["--check-report"]).key : fixtureKey;
+const full = args.length === 1 && args[0] === "--fixed-all";
+assert(
+  retained || full || args.length === 0,
+  "expected --fixed-vectors, --fixed-all or no arguments",
+);
+const seeded = retained || full;
+const makeKey = seeded ? fixedVectors(["--check-report"]).key : fixtureKey;
 const roles = Array.from({ length: 4 }, () => makeKey());
 const opening = parseDefinitionLines(
-  execFileSync(process.execPath, ["tests/generate-views.ts", ...args, "--opening-quorum"], {
-    input: Buffer.concat(roles.map((key) => key.pk)),
-    encoding: "utf8",
-  }),
+  execFileSync(
+    process.execPath,
+    ["tests/generate-views.ts", ...(seeded ? ["--fixed-vectors"] : []), "--opening-quorum"],
+    {
+      input: Buffer.concat(roles.map((key) => key.pk)),
+      encoding: "utf8",
+    },
+  ),
 );
 assert.equal(opening.length, 21);
 const [pin, code, definition] = [item(opening, 0), item(opening, 1), item(opening, 2)];

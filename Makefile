@@ -1453,3 +1453,11 @@ seeded-vectors: build build/fixture-openssl
 	node tests/test_seeded_vectors.ts
 	node tests/test_seeded_tally.ts
 	node tests/test_definition.ts --fixed-vectors
+	node tests/test_registered_tally.ts --fixed-vectors
+	node tests/test_seeded_write_in.ts
+	node tests/test_seeded_districts.ts
+	node tests/test_seeded_mixed_units.ts
+	OPENSSL="$(if $(OPENSSL_PREFIX),$(OPENSSL_PREFIX)/bin/openssl,openssl)" node tests/test_wire_undeclared_witness.ts --fixed-vectors
+	$(MAKE) signed-ballot-test drivers=CheckReport driver_args=--fixed-vectors
+	node tests/test_device_inclusion.ts --fixed-vectors
+	node tests/test_timed_protocol.ts --fixed-vectors

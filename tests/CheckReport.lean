@@ -42,9 +42,16 @@ private def retained : IO Unit := do
       report.body.time == 1800000010 && CheckReport.codec.encode report.body == body &&
       LogEntry.codec.encode report.entry == wire do throw (IO.userError "retained check-report changed")
 
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  let seeded := args == ["--fixed-vectors"]
+  unless seeded || args.isEmpty do throw (IO.userError "expected --fixed-vectors or no arguments")
   retained
-  let data ← IO.Process.run {cmd := "node", args := #["tests/check-report-vectors.ts"]}
+  let command := #["tests/check-report-vectors.ts"] ++ (if seeded then #["--fixed-all"] else #[])
+  let data ← IO.Process.run {cmd := "node", args := command}
+  if seeded then
+    unless Hash.Sha256.Hex.encode (sha data.toUTF8) ==
+        "718d9b52d5cc11b6a2ee5ec09258de3e60c17512394cade42b578f3b409ab001" do
+      throw (IO.userError "seeded check-report fields changed")
   let fields ← (data.trimAscii.toString.splitOn "\n").mapM readField
   let [definition,pin,code,subject,checkpoint,draft,draftBody,missing,missingBody,notMine,mineBody,
     damaged,damagedBody,wrongKey,wrongKeyBody,wrongCtx,wrongCtxBody,unknown,unknownBody,

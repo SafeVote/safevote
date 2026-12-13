@@ -1,6 +1,7 @@
 // The filed candidate is first on the voter's style and second in the canonical tally.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
@@ -19,13 +20,19 @@ const index = ruleCombinations.findIndex(
     p.credentials[0] === "voter-hybrid",
 );
 assert(index >= 0);
-const fields = parseDefinitionLines(
-  execFileSync(
-    process.execPath,
-    ["tests/generate-views.ts", "--rule-combination", String(index), "--registered"],
-    { encoding: "utf8", maxBuffer: 4 << 20 },
-  ),
+const flags = process.argv.slice(2);
+if (flags.length) assert.deepEqual(flags, ["--fixed-vectors"]);
+const generated = execFileSync(
+  process.execPath,
+  ["tests/generate-views.ts", ...flags, "--rule-combination", String(index), "--registered"],
+  { maxBuffer: 4 << 20 },
 );
+if (flags.length)
+  assert.equal(
+    hash("sha256", generated),
+    "307d3e3e74fa2ceeab529891dc4395fd4e587227b574b715955f4c7a312c5cae",
+  );
+const fields = parseDefinitionLines(generated.toString("utf8"));
 assert.equal(fields.length, 7);
 const [opening, election, pin, code, wrongColumn, header, part] = fields;
 assert(opening && election && pin && code && wrongColumn && header && part);

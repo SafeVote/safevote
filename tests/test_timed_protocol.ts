@@ -1,5 +1,6 @@
 // Replay public synthetic submissions. --capture signs fresh decisions using
 // this same local intake and writes a new directory only after verification.
+// --fixed-vectors reproduces the byte pins below; an optional new directory retains them.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { hash } from "node:crypto";
@@ -22,6 +23,23 @@ const inputs = {
   "early.svb": "early",
   "accepted.svb": "accepted",
   "late.svb": "late",
+};
+// Independently repeated --timed-intake runs using the chapter 14 public seed.
+const fixedPins = {
+  definition: "10ad6d837a4dc4c3f31b8cf57b327017cda088b8c1a8874efee634d198c47d0f",
+  election: "7a20c12aa98d17583cbd24d845ae31df5f4c0e42898ba7bf33fcd4648bc34feb",
+};
+const fixedFiles = {
+  "prelock.note": "23ddd42b40104fb866a83ef2c452b494f1ab90ef0d0dfdca9da85401c1b06d51",
+  "lock.svd": "50a991ad75aed487630bc0c33e3c6098974b5e165ba246ea27de725d137d35b2",
+  "locked.sva": "5d278d846b660db71dcdd04db597583717ff2cde35292ef5ae6a9762006af77c",
+  "admitted.sva": "8c515981dcf5a8f8958d8eb433521655fe2ab2087b2b13ac75812785c2e5ff42",
+  "closed.svc": "e963ee31c49b5fc1beacdd65632754205ee8106526026c21c1f43bcdea04278e",
+  "early.svb": "c4726351f6f82275ed350fee1ff38f533e8ecceaa47caf986bf10baa553fcd55",
+  "accepted.svb": "ad97b49d2cc4fbb048faeb17a5c06d56ba8072175ee80340529ffa4b1f9e94a3",
+  "late.svb": "142255394f5b4f5bcd21a0a5bf043042e1ba92c77f2c810c1c115a10343a376c",
+  "early.reply": "e0c43981c1da9da19f2e1c8c893a090a08bc8073c7ec7dcc08dda57bdf579f52",
+  "late.reply": "daa867eeb2ab3b0d00d67c3d4ce2bf88a5e9c4794366c97c6c7301e2af7f7cc3",
 };
 type Pins = { definition: string; election: string };
 type Sign = (subject: string, code: string, time: number) => Promise<Buffer>;
@@ -170,8 +188,9 @@ async function observe(pins: Pins, files: Record<string, Buffer>, sign?: Sign) {
   return { pins, files: digests, trials };
 }
 
-async function capture(path: string) {
-  const child = spawn(process.execPath, ["tests/generate-views.ts", "--timed-intake"], {
+async function capture(fixed: boolean, path?: string) {
+  const options = fixed ? ["--fixed-vectors", "--timed-intake"] : ["--timed-intake"];
+  const child = spawn(process.execPath, ["tests/generate-views.ts", ...options], {
     stdio: ["pipe", "pipe", "inherit"],
     timeout: 120000,
   });
@@ -198,9 +217,15 @@ async function capture(path: string) {
     });
     child.stdin.end();
     assert.equal((await exited)[0], 0);
-    mkdirSync(path);
-    for (const [name, body] of Object.entries(files)) writeFileSync(join(path, name), body);
-    writeFileSync(join(path, "observed.json"), JSON.stringify(result, null, 2) + "\n");
+    if (fixed) {
+      assert.deepEqual(result.pins, fixedPins);
+      assert.deepEqual(result.files, fixedFiles);
+    }
+    if (path !== undefined) {
+      mkdirSync(path);
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(path, name), body);
+      writeFileSync(join(path, "observed.json"), JSON.stringify(result, null, 2) + "\n");
+    }
   } finally {
     child.stdin.destroy();
     child.kill();
@@ -209,7 +234,9 @@ async function capture(path: string) {
 
 const flags = process.argv.slice(2);
 if (flags.length === 2 && flags[0] === "--capture" && flags[1]) {
-  await capture(flags[1]);
+  await capture(false, flags[1]);
+} else if (flags[0] === "--fixed-vectors" && flags.length <= 2) {
+  await capture(true, flags[1]);
 } else {
   assert.equal(flags.length, 0);
   const manifest = fieldsOf(parse(readFileSync(join(archive, "observed.json"), "utf8")));
