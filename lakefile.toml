@@ -52,6 +52,17 @@ root = "TiledLogMain"
 [[lean_lib]]
 name = "ChannelCases"
 srcDir = "tests"
+globs = ["ChannelCases", "ChannelPrepare", "ChannelFaults"]
+
+[[lean_exe]]
+name = "test-channel-proof"
+srcDir = "tests"
+root = "ChannelProofMain"
+
+[[lean_exe]]
+name = "test-channel-positions"
+srcDir = "tests"
+root = "ChannelPositions"
 
 [[lean_exe]]
 name = "test-witnessed-selection"

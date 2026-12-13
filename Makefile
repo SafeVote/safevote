@@ -73,6 +73,18 @@ wire-vectors:
 	"$(LAKE)" build test-wire-vectors
 	python3 -IB scripts/check-wire-vectors.py
 
+.PHONY: channel-proof-test
+channel-proof-test:
+	"$(LAKE)" build test-channel-proof test-channel-positions
+	node tests/generate-channel-inventories.ts | cmp - tests/fixtures/channel-inventories.txt
+	node tests/generate-channel-inventories.ts --catalogue | cmp - tests/fixtures/channel-catalogue.txt
+	node tests/generate-private-evidence.ts | cmp - tests/fixtures/private-evidence.txt
+	node tests/generate-private-evidence.ts --channels | cmp - tests/fixtures/private-channel-evidence.txt
+	node tests/generate-private-evidence.ts --catalogue | cmp - tests/fixtures/private-catalogue.txt
+	.lake/build/bin/test-channel-positions
+	node tests/replay_channel_proof.ts
+	node tests/test_channel_proof.ts
+
 .PHONY: hidden-selection-test
 hidden-selection-test:
 	"$(LAKE)" build test-hidden-selection
@@ -96,7 +108,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors hidden-selection-test curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors hidden-selection-test channel-proof-test curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
