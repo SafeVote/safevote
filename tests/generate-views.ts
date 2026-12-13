@@ -39,6 +39,7 @@
 // --registered also signs a misattributed count over the identical counted ballot and shares.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
 // --county-history 2 emits the pins and closed SVT1 for two single-cast, five-column ballots.
+// --county-history N DIR uses the compiled packet sealer and writes the binary history and anchors.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
@@ -293,8 +294,13 @@ if (trialProfile)
   assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
 const countyHistory = options[0] === "--county-history";
+const countyDirectory = countyHistory ? options[2] : undefined;
 if (countyHistory)
-  assert(options.length === 2 && options[1] === "2", "expected --county-history 2");
+  assert(
+    (options.length === 2 && options[1] === "2") ||
+      (options.length === 3 && countyDirectory && ["2", "65", "48898"].includes(item(options, 1))),
+    "expected --county-history 2 or --county-history 2|65|48898 DIR",
+  );
 const scaledRun = options[0] === "--scale" || otherTallyKey || laterLock || guardedScale;
 const refusalSections = options.length === 1 && options[0] === "--refusal-sections";
 const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
@@ -304,19 +310,21 @@ const votingRoster = options[0] === "--voting-key-roster";
 if (keyRoster || votingRoster)
   assert(options.length === 2 && (options[1] === "1" || options[1] === "2"));
 const mixedUnits = options.length === 1 && options[0] === "--mixed-units";
-const scale = timedIntake
-  ? 3
-  : mixedUnits
-    ? 4
-    : capacity
-      ? capacity.voters
-      : matrix || trialProfile || countyHistory
-        ? 2
-        : presetTally || refusalSections || quorums || keyRoster || votingRoster
-          ? 1
-          : scaledRun
-            ? Number(options[1])
-            : 0;
+const scale = countyDirectory
+  ? Number(options[1])
+  : timedIntake
+    ? 3
+    : mixedUnits
+      ? 4
+      : capacity
+        ? capacity.voters
+        : matrix || trialProfile || countyHistory
+          ? 2
+          : presetTally || refusalSections || quorums || keyRoster || votingRoster
+            ? 1
+            : scaledRun
+              ? Number(options[1])
+              : 0;
 if (
   scaledRun &&
   !(
@@ -1262,7 +1270,13 @@ function scalePartFlag() {
 const parts =
   deviceInclusion || wireHistory
     ? sealParts(["--scale", item(hashes, 0)])
-    : openEmpty || platformBallot || amendments || privacyWorlds || scanPolicy || trialProfile
+    : countyDirectory ||
+        openEmpty ||
+        platformBallot ||
+        amendments ||
+        privacyWorlds ||
+        scanPolicy ||
+        trialProfile
       ? []
       : populated
         ? sealParts(["--populated-count", String(manyCount), item(hashes, 0)])
@@ -1299,7 +1313,15 @@ if (blankColumn) {
     parts[0] = Buffer.from(bytes(part.with(3, [proof.with(0, changedBranch)])));
   }
 }
-if (!openEmpty && !platformBallot && !amendments && !privacyWorlds && !scanPolicy && !trialProfile)
+if (
+  !countyDirectory &&
+  !openEmpty &&
+  !platformBallot &&
+  !amendments &&
+  !privacyWorlds &&
+  !scanPolicy &&
+  !trialProfile
+)
   assert.equal(
     parts.length,
     deviceInclusion || wireHistory
@@ -3342,6 +3364,29 @@ if (amendments) {
 
 // Profiling only. Each registered key signs one unique header. Use the same
 // shape and alternate the selected column at every scale, including odd N.
+if (countyDirectory) {
+  const { generateCountyHistory } = await import("./county-generator.ts");
+  await generateCountyHistory(countyDirectory, {
+    definition: raw,
+    pin,
+    code: hk,
+    head,
+    lock,
+    ceremony,
+    roll: scaled,
+    note,
+    close,
+    binding: (i) => {
+      const v = item(scaled, i);
+      return Buffer.from(ballotHash(v, v.id, 1n), "hex");
+    },
+    sign: (i, part) => {
+      const v = item(scaled, i);
+      return ballot(v.id, 1n, part, v.owner, v);
+    },
+  });
+  process.exit(0);
+}
 if (scale) {
   const aggregate = Array<bigint>(capacity ? 2 * capacity.width : blankColumn ? 6 : 4).fill(1n);
   // The first voter receives no individual decision. The second voter receives

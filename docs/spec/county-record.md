@@ -227,6 +227,42 @@ Run the four independent checks with
   The [county derivation](../../SafeVote/Format2/CountyMixInput.lean)
   accepts one unmerged open contest with at most five ciphertext columns.
 
+## Signed history replay
+
+Run `make county-history-test` for the two-voter case and the first
+roster beyond the ordinary 64-voter limit. Each vote has a fresh hybrid
+credential, one signed header and a five-column contest. The final
+voter writes in A. All earlier voters choose Kim. These are synthetic
+benchmarks with public encryption secrets. The [test generator](../../tests/county-generator.ts)
+uses [compiled Lean](../../tests/CountySeal.lean) for ballot preparation,
+with up to eight ballots in flight. The [writer](../../tests/county-writer.ts)
+copies the framed ballots from disk into the closed SVT1 history.
+
+The [native verifier](../../tests/CountyReplay.lean) replays both closes,
+checks every tracker and writes the ordered matrix for the first mixer.
+The [independent extraction check](../../tests/check-county-history.ts)
+compares the matrix with every ciphertext in the submitted parts.
+The 65-voter control passed with 74 log entries, a 1,085,845-byte history
+and a 335,142-byte matrix. The two-voter check also refuses reordered
+rows and an altered ciphertext.
+
+For a full run, use a new directory on a machine with room for the
+history, temporary ballot files and output matrix.
+
+```sh
+make county-history-drivers
+dir=$(mktemp -d)
+node --max-old-space-size=4096 tests/generate-views.ts --county-history 48898 "$dir"
+build/county/CountyReplay "$dir" 48898
+node tests/check-county-history.ts "$dir" 48898
+```
+
+The closing checkpoint, ordered tracker commitment, matrix digest and
+phase timings are in `replay.json`. The fixture supplies its definition
+pin and code separately. Each run creates a new election. The scope
+ends at the input to the first shuffle. The complete replay must keep
+the test signers available for the remaining rows in that same election.
+
 ## What will count as the full run
 
 1. Check one roll, one election code and one witnessed log through both

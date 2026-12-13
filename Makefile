@@ -64,7 +64,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -207,6 +207,26 @@ mix-file-test: test-archives
 	for bad in "$$pin" "$$code"; do \
 		if verify "$$bad" "$$bad"; then echo "accepted mismatched election pins"; exit 1; else test $$? -eq 1; fi; \
 		test ! -s "$$work/events"; \
+	done
+
+# The county drivers are offline test tools. Only the explicit full run
+# generates 48,898 fresh hybrid credentials and sealed ballots.
+.PHONY: county-history-drivers county-history-test
+county-history-drivers: test-archives
+	@set -eu; mkdir -p build/county; \
+	for name in CountySeal CountyReplay; do \
+		"$(LAKE)" env lean -DwarningAsError=true -c "build/county/$$name.c" "tests/$$name.lean"; \
+		"$(LAKE)" env leanc -O3 -o "build/county/$$name" "build/county/$$name.c" \
+			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	done
+
+county-history-test: county-history-drivers
+	node tests/test_county_writer.ts
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	for n in 2 65; do \
+		node tests/generate-views.ts --county-history "$$n" "$$work/$$n"; \
+		build/county/CountyReplay "$$work/$$n" "$$n"; \
+		node tests/check-county-history.ts "$$work/$$n" "$$n"; \
 	done
 
 .PHONY: shuffle-scale-driver
