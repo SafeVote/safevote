@@ -1,0 +1,3 @@
+{"cmd": ["node", "tests/check-county-history.ts", "../election", "48898"], "limit": 28800, "rss": 17179869184}
+Checked 48898 registered voters, casts, trackers and five-column matrix rows.
+{"name": "compare", "code": 0, "wallSeconds": 3.815, "peakBytes": 435224576, "sampledGroupPeak": 430358528, "hit": null}

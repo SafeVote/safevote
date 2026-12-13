@@ -32,8 +32,24 @@ at 5,216,731,136 bytes. Both shuffle stages completed within the phase
 limits. The [input digests](inputs.sha256) identify all 13 election files
 for the remaining checks.
 
-History replay, the independent comparison and verification through
-export still need results. This revision emits a one-line
+The [native history replay](history.txt) verified 48,907 entries through the
+voting and canvass closes at positions 48,905 and 48,906. It recovered
+48,898 counted ballots and matched their trackers in order. The
+[independent comparison](compare.txt) reconstructed all 244,490 ciphertext
+pairs from the signed ballot parts and matched the ordered rows, both
+roots and the first shuffle’s input commitment to the native report.
+The 252,118,091-byte matrix has SHA-256
+`6651580e7b99dfeb3df309801820524ff20f939cf5c23aedad78591d9d3c7ccf`.
+All 13 election input files still matched the recorded digests
+after the comparison.
+
+| Completed phase | Wall seconds | Parent peak bytes | Sampled group peak bytes | Exit code |
+| --- | ---: | ---: | ---: | ---: |
+| Native history replay | 4,072.620 | 1,507,672,064 | 1,507,672,064 | 0 |
+| Independent matrix comparison | 3.815 | 435,224,576 | 430,358,528 | 0 |
+
+Verification from the first shuffle through the signed export is pending.
+This revision emits a one-line
 count summary. A subsequent [reporting run](../../spec/mix-files.md#reading-the-county-report)
 on the same signed bytes can check the detailed report and the stricter
 export conditions separately.
