@@ -215,8 +215,9 @@ Chromium 158, WebKit 27.2 and Lean 4.36, one thread; the Lean figures are
 composed from timed single operations)*.
 
 **Choice.** Keep the integer 4096-bit group as the reference suite
-`sv2-int4096-sha256`: it carries every theorem and is the cheaper one to
-verify in Lean. Add one curve suite, `sv2-p384-sha512`, for voters' devices
+`sv2-int4096-sha256`. It supports the full rehearsal and costs less to
+verify in the Lean measurements above. The [separate proof package](../../proofs/p384/README.md)
+also establishes the P-384 group laws. Add one curve suite, `sv2-p384-sha512`, for voters' devices
 and long ballots ([§1.4](01-notation-suites.md)). Its hash is SHA-512, which
 gives the order size plus 128 bits before reduction, and its hash-to-group is
 the P-384 suite of RFC 9380. P-521 is reserved and not offered, because it

@@ -69,3 +69,33 @@ timing behavior, ECDSA signature procedure, hash-to-group domain choice and
 a general election admission policy have separate evidence requirements.
 The [paired count](../../docs/spec/draft-choice-evidence.md#paired-sum-counts)
 exercises a signed binary sum election using these operations.
+
+## Build measurement
+
+On 12 December 2026, the isolated check of `e891f301` used an Apple M5 Max,
+macOS 27.2.1 and Lean 4.36.0 (`611c117`). These are single observations
+with other jobs running. Time and peak resident memory come from
+`/usr/bin/time -l`.
+
+| Step | Wall seconds | Peak resident bytes |
+| --- | ---: | ---: |
+| Build the proof package from clean local sources | 20.03 | 2,387,410,944 |
+| Replay the package and imported declarations with `leanchecker --fresh CurveProof` | 258.66 | 2,784,034,816 |
+
+The initial build had the application’s compiled modules and the pinned
+third-party dependencies cached. There were no compiled `CurveProof`
+modules. The time excludes fetching dependencies. The separate axiom audit
+reported the three standard axioms for both roots. A control substituting
+a new axiom of the same type failed the audit.
+
+To check isolation, build `lake build safevote` in a clean source tree
+before adding `proofs/p384`. Save the binary digest and the output of
+`python3 -IB scripts/kit_verifier.py .`. Restore the proof package, run
+the two commands above and repeat the application build in the same
+directory. Both inventories matched the [278 reviewed modules](../../scripts/kit_verifier_modules.txt).
+The executable was 110,497,136 bytes both times with SHA-256
+`8943504af82b560ef487cb4f474022ab5b947f3d99108bbdfe5814d92d7ccd76`.
+
+This comparison holds the application source fixed. At this revision
+`doubledCoordinates` and `Curve.combinationWith` are visible to the proof
+package so its theorems can unfold the runtime definitions directly.

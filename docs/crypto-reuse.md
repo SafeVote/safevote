@@ -23,12 +23,14 @@ Neither an upstream proof nor byte agreement establishes end-to-end timing safet
 
 ## P-384 group law
 
-Use [Mathlib v4.36.0 at fc4f59e](https://github.com/leanprover-community/mathlib4/blob/fc4f59e577feb1a4956671bc04ac18aaaf8cd842/Mathlib/AlgebraicGeometry/EllipticCurve/Affine/Point.lean#L805) for the abelian group of nonsingular affine Weierstrass points. It matches our Lean version. Put the dependency in a separate proof package importing SafeVote. Keep the application, native library and Wasm build independent of Mathlib.
+The [proof package](../proofs/p384/README.md) uses [Mathlib v4.36.0 at fc4f59e](https://github.com/leanprover-community/mathlib4/blob/fc4f59e577feb1a4956671bc04ac18aaaf8cd842/Mathlib/AlgebraicGeometry/EllipticCurve/Affine/Point.lean#L805) for the abelian group of nonsingular affine Weierstrass points.
 
-1. Instantiate the curve over the P-384 prime field. Discharge primality and nonsingularity and check the actual base point and order.
-2. Map accepted runtime points to mathematical points including infinity. Show the map is injective on the representation used for equality, or normalize first. Prove that addition, negation and scalar multiplication agree with the mathematical operations, including exceptional inputs.
-3. Transfer associativity, commutativity and identity along this map into [Suite.Laws](../SafeVote/Profile/Suite.lean). Prove the membership, subgroup, scalar and encoding obligations separately. An abstract group theorem alone says nothing about the executable formulas.
-4. Pin the proof dependencies, replay the kernel and audit axioms for the complete bridge in its own gate. Measure cold build and replay cost. Check that the application dependency graph and binary size are unchanged.
+At `e891f301`, [CurveProof.P384.laws](../proofs/p384/CurveProof.lean) establishes the obligations of [Suite.Laws](../SafeVote/Profile/Suite.lean) for the executable suite.
+
+1. The kernel checks the two prime certificates, discriminant, generator and its inverse. Scalar inversion uses the proved prime order.
+2. A bijection maps canonical points, including infinity, to nonsingular affine points. The runtime branch proofs cover opposite points, equal points, a vertical tangent, distinct affine x coordinates and projective conversion. The scalar proof follows the exact loop the suite calls.
+3. Closure and the additive laws transfer through that map. Each finite member passes order multiplication. This argument uses no point-count assumption. Compressed encodings distinguish members by x and y parity.
+4. The [replay and isolation check](../proofs/p384/README.md#build-measurement) covers the pinned proof dependencies, transitive axioms, kernel replay and application build. Use `make curve-proof` after the one-time cache download.
 
 ## Signature checks
 

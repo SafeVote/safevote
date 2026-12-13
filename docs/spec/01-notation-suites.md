@@ -133,12 +133,10 @@ point (Gx, Gy).
   bytes. Every element has exactly one encoding. Whether a value may be the
   identity is said where the value is used.
 - **Scalar.** 48 bytes, big-endian, below n.
-- **Membership.** A byte string that decodes is a group element. For a point
-  other than the identity this rests on the curve having exactly n points,
-  which the standard states and which is not proven in Lean. A verifier that
-  is to rest on machine-checked facts alone also requires [n]P to be the
-  identity for every decoded point P, which needs only that n is prime
-  ([§13.10](13-trust.md)).
+- **Membership.** In addition to the equation and coordinate bounds, the
+  [SafeVote decoder](../../SafeVote/Profile/P384.lean) requires [n]P to be
+  the identity for each finite point P. Lean checks [the group laws](../../proofs/p384/README.md)
+  on these members by order multiplication ([§13.10](13-trust.md)).
 - **Hash.** `hash` is `sha512`. `h2s` is the method `reduce`: the 64-byte
   output read as a big-endian integer, mod n. 512 = 384 + 128, so the Width
   rule of §1.5 holds without its exception.

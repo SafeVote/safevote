@@ -179,7 +179,7 @@ This applies to `make test`, `make format2-operator-test`, `make clients`, `make
 
 ## Continuous integration
 
-Use [Full CI](https://github.com/SafeVote/safevote/actions/workflows/full.yml) → **Run workflow** or run `gh workflow run full.yml --ref main` for an uninterrupted check. The [workflow](../.github/workflows/full.yml) runs CI, Android, the container rehearsal, the Wasm verifier, exhaustive model checks and reproducible builds on one commit. Later pushes can cancel an older push run on the same branch. Manual and scheduled runs keep going.
+Use [Full CI](https://github.com/SafeVote/safevote/actions/workflows/full.yml) → **Run workflow** or run `gh workflow run full.yml --ref main` for an uninterrupted check. The [workflow](../.github/workflows/full.yml) runs CI, Android, the container rehearsal, the Wasm verifier, exhaustive model checks, reproducible builds and the [P-384 proof](../proofs/p384/README.md) on one commit. Run `make curve-proof-cache` once and `make curve-proof` for a local proof replay. Later pushes can cancel an older push run on the same branch. Manual and scheduled runs keep going.
 
 At 09:17 UTC each day, GitHub checks the tip of the default branch against the last completed Full CI run on that branch. If the commit is unchanged, only the small history check runs. Open its summary to distinguish a skipped night from a tested commit. A failed suite counts as an attempt. Use **Run workflow** to try again on the same commit. A failed history check, a canceled attempt or unavailable history allows a fresh run.
 

@@ -572,6 +572,21 @@ For test vectors, `safevote-diagnostics ballot-header` reads one request per lin
 
 Given an independently checked effective style with unique contest identifiers, [BallotPart.checkStyle_ok](../SafeVote/Format2/BallotPart.lean) proves the header names exactly that style and those contests in order, with no duplicates. For each part, `bind_ok` proves the size bound, matching SHA-256, exact canonical encoding and success of the structural check. `inspect_ok` ties the decoded contest name and both column and proof counts to the supplied shape. [Synthetic tests](../tests/Parts.lean) also exercise selection and limit branch counts, ranked contests, write-in slots, substituted bodies and missing parts. After the size and digest checks, a preflight counts pending CBOR items before allocating the value tree. It allows the shape's node count plus 32 for malformed examples. The ordinary decoder still checks canonical encoding and structure. A dense array can therefore exhaust this local budget below the byte cap. This structural layer leaves the byte strings opaque.
 
+### P-384 group laws
+
+[CurveProof.P384.laws](../proofs/p384/CurveProof.lean) establishes
+`SafeVote.Profile.P384.suite.Laws` for the verifier's own operations.
+The [proof package](../proofs/p384/README.md) imports SafeVote and Mathlib.
+It checks primality of the field modulus and subgroup order, identifies
+canonical points with Mathlib's affine points, verifies the projective
+addition and scalar loop, and proves injectivity of compressed encodings
+on members. `member_from` identifies the accepted points by order
+multiplication. No assumption about the whole curve's cardinality is needed.
+
+The theorem covers `Curve.combination 0 n P` used by the suite. The
+two-scalar signature verification procedure and optimized joint proof
+arithmetic require their own arguments.
+
 ### P-384 public ceremony
 
 [CurveCeremony.replay_ok](../SafeVote/Format2/CurveCeremony.lean) ties a successful
@@ -580,8 +595,7 @@ the ordered commitment, share and final checks, and both transcript hashes.
 [CurveKeys.Derived.canonical_matrix and share_at](../SafeVote/Format2/CurveKeys.lean)
 show that the decoded coefficients re-encode to the signed bytes and that
 share slot `j` uses guardian index `j + 1`. These statements concern the
-implemented point operations. The [group proof](open-work.md#curve-04)
-remains open. The [two signed histories](spec/signed-row-coverage.md#two-witnessed-histories)
+implemented point operations. The [group proof](#p-384-group-laws) connects those operations to Mathlib. The [two signed histories](spec/signed-row-coverage.md#two-witnessed-histories)
 exercise the resulting keys through the final sum.
 
 ### P-384 sum checks
@@ -606,9 +620,9 @@ caller inputs. They do not establish the full election protocol.
 
 [CurveParts.verify_bound](../SafeVote/Format2/CurveParts.lean) ties success to the supplied digest, canonical bytes, contest shape, nonidentity public key and successful proof checks. The caller authenticates the shape, ballot digest, part digest and joint key. Both suite verifiers call `BallotPart.bind` before the shared `checkBoundPart` traversal. The traversal relies on that step for the contest identifier, list lengths and presence of the aggregate proof.
 
-The [six shape tests](spec/ballot-proof-coverage.md) exercise the selection and aggregate equations with 48-byte scalars and SHA-512. [CURVE-04](open-work.md#curve-04) still requires a proof of the curve group laws. [RULE-02](open-work.md#rule-02) covers admission and a complete signed election.
+The [six shape tests](spec/ballot-proof-coverage.md) exercise the selection and aggregate equations with 48-byte scalars and SHA-512. [CURVE-04](open-work.md#curve-04) supplies the group laws in a separate proof build. [RULE-02](open-work.md#rule-02) covers admission and a complete signed election.
 
-The [P-384 rehearsal](../tests/CurveReview.lean) prepares binary contests with [CurveSeal](../SafeVote/Format2/CurveSeal.lean). `proof_exists` establishes that a prepared draw has a proof. `proof_accepted` and `limit_accepted` depend on the suite laws. `sealPart_prepared` binds each successful preparation to a bounded encoding. After baseline public verification, `checkSelections_of_seal` proves that reviewing this output with its original inputs succeeds. In the other direction, `checkSelections_columns` ties successful review to the exact ordered ciphertexts regenerated for the requested marks. These last two properties are independent of the group-law proof.
+The [P-384 rehearsal](../tests/CurveReview.lean) prepares binary contests with [CurveSeal](../SafeVote/Format2/CurveSeal.lean). `proof_exists` establishes that a prepared draw has a proof. `CurveProof.P384.laws` supplies the group-law argument of `proof_accepted` and `limit_accepted`. `sealPart_prepared` binds each successful preparation to a bounded encoding. After baseline public verification, `checkSelections_of_seal` proves that reviewing this output with its original inputs succeeds. In the other direction, `checkSelections_columns` ties successful review to the exact ordered ciphertexts regenerated for the requested marks. These last two properties are independent of the group-law proof.
 
 [CurveJoint](../SafeVote/Format2/CurveJoint.lean) combines two public scalar multiplications in each commitment. `check_eq_of_coordinates` proves the same challenge verdict as the baseline given equality of each reconstructed point. General point equality remains a proof obligation. [Known-answer and refusal tests](../tests/CurveSeal.lean) compare both paths and check binary sealing against OpenSSL. The variable-time preparation is for research with synthetic inputs. [CURVE-03](open-work.md#curve-03) tracks the separate secret-arithmetic review.
 
