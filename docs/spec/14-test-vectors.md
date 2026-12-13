@@ -506,7 +506,7 @@ Run `node tests/test_witnessed_platform.ts --final` to replay a second election 
 | Signed tally and ballot disposition | Twelve log entries. Revision 1 counts once. City totals are one Yes and zero No. |
 | Final receipt lookup | Recorded tracker and revision 1 give `counted`. Revision 2 gives `mismatch`. An absent tracker gives `missing`. |
 
-Each new sample uses a Chromium virtual authenticator and generates new keys and pins. The [sampling instructions](webauthn-ballot-preview.md#witnessed-admission) describe how to retain another public election. In a mixed election the [ordinary voter page](wire-page-matrix.md#mixed-credential-assignment) supports a current hybrid key. The platform ballot in this sample uses a separate client. Deterministic generation remains part of the [conformance plan](#conformance-plan).
+Each new sample uses a Chromium virtual authenticator and generates new keys and pins. The [sampling instructions](webauthn-ballot-preview.md#witnessed-admission) describe how to retain another public election. The platform ballot in this sample uses a separate client. The [ordinary voter page](wire-page-matrix.md#mixed-credential-assignment) also has its own tests for both the initial hybrid key and a replacement passkey. Deterministic generation remains part of the [conformance plan](#conformance-plan).
 
 ### File exports
 
