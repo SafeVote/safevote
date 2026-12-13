@@ -19,6 +19,7 @@ import {
   signedMessage,
   type NoteLine,
 } from "./reference/log.ts";
+import { lockCases } from "./wire-ceremony.ts";
 import type { WireCase } from "./wire-case.ts";
 import { witnessQuorumsFixture } from "./witness-quorums-fixture.ts";
 
@@ -137,10 +138,9 @@ function fixedCases(): WireCase[] {
     ["tests/generate-views.ts", "--fixed-vectors", "--witness-quorums"],
     { maxBuffer: 8 << 20 },
   );
-  const cases = withWitness(
-    witnessQuorumsFixture(parseDefinitionLines(generated.toString("utf8"))),
-    signFixed,
-  );
+  const fields = parseDefinitionLines(generated.toString("utf8"));
+  const fixture = witnessQuorumsFixture(fields);
+  const cases = withWitness(fixture, signFixed);
   assert.equal(
     hash("sha256", generated),
     "5ff3698beef9f235ff382fd9718192d8f5dc636ed4476c0bcf019243798daa07",
@@ -153,22 +153,50 @@ function fixedCases(): WireCase[] {
     "a61f8e695119534cd16f16ab7d869e1115e7c6d7e3a430d9be0798a014020080",
     "fixed-seed SVT1 packets",
   );
-  return cases;
+  const { pin, election, valid, duplicate, invalidExtra, insufficient } = fixture;
+  const args = ["verify-tally", "test", pin, election];
+  const [positive, ...locks] = lockCases(fields);
+  assert.deepEqual(positive?.input, valid);
+  const checkpoint = readNote(item(fields, 30));
+  const intake = item(checkpoint.lines, 0);
+  const signature = Buffer.from(intake.signature);
+  signature.writeUInt8(signature.readUInt8(0) ^ 1);
+  const changed = printNote({
+    text: checkpoint.text,
+    lines: checkpoint.lines.with(0, { ...intake, signature }),
+  });
+  const badIntake = witnessQuorumsFixture(fields.with(30, Buffer.from(changed))).valid;
+  return [
+    ...cases,
+    ...locks,
+    {
+      id: "other-election",
+      args: ["verify-tally", "test", pin, pin],
+      input: valid,
+      refusal: "lock.code",
+    },
+    { id: "intake-signature", args, input: badIntake, refusal: "log.signature" },
+    { id: "duplicate-line", args, input: duplicate, refusal: "log.signature" },
+    { id: "invalid-extra", args, input: invalidExtra, refusal: "log.signature" },
+    { id: "short-quorum", args, input: insufficient, refusal: "log.cosignature" },
+  ];
 }
 
 if (import.meta.main) {
   const flags = process.argv.slice(2);
   if (flags.length) assert.deepEqual(flags, ["--fixed-vectors"]);
   const cases = flags.length ? fixedCases() : witnessLineCases();
-  const [original, accepted, short] = cases.map((entry) => {
+  const [original, accepted] = cases.map((entry) => {
     const result = runPublicVerifier(".lake/build/bin/safevote", entry.args, entry.input, 1 << 20);
     assert.ifError(result.error);
     assert.equal(result.stderr.length, 0);
     assert.equal(result.status, entry.refusal ? 1 : 0, result.stdout.toString());
+    if (entry.refusal)
+      assert.equal(result.stdout.toString(), "refuse " + entry.refusal + "\n", entry.id);
     return result.stdout;
   });
   assert.deepEqual(accepted, original);
-  assert.equal(short?.toString(), "refuse log.cosignature\n");
+  assert.equal(cases.length, flags.length ? 10 : 3);
   console.log(
     "A valid outsider ML-DSA-44 cosignature leaves the signed tally unchanged and cannot replace a declared witness.",
   );

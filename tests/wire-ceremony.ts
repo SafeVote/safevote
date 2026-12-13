@@ -118,7 +118,7 @@ export function ceremonyCases(): WireCase[] {
         ["ceremony-opening-ready-and-zero", o.full],
       ],
     ),
-    ...locks(),
+    ...lockCases(definitionLines("tests/fixtures/witness-quorums.txt")),
     ...rollOrder(),
     ...closes(),
   ];
@@ -131,8 +131,7 @@ function array(bytes: Buffer): readonly Value[] {
 }
 
 // Complete SVT1 packets for the lock-order and sole-issuer controls in WireVectors/Log.lean.
-function locks(): WireCase[] {
-  const fields = definitionLines("tests/fixtures/witness-quorums.txt");
+export function lockCases(fields: Buffer[]): WireCase[] {
   const raw = (i: number) => item(fields, i);
   const entries = fields.slice(5, 15);
   function packet(rows: Buffer[], lock: Buffer) {
