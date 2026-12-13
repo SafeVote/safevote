@@ -177,6 +177,7 @@ const otherTexts = [
   "if-match",
   "keep-earlier",
   "void-earlier",
+  "mixed-test", // Ballot profile carried in organizer proposals.
   "content-length",
   "content-type",
   "no-referrer",
