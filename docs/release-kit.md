@@ -113,6 +113,12 @@ In each engine the [page test](../tests/replay_kit_browsers.ts) opens the rebuil
 
 The [Linux reproduction job](../.github/workflows/reproduce.yml) installs native browser libraries before isolation and runs the replay from the mirror inside a fresh network namespace. The host OS, libraries, fonts and runner image remain external inputs. The ZIPs stay in private build storage. Chromium includes its license bundle. The Linux WebKit archive has no named license file. Record redistribution rights and source availability under [KIT-04](open-work.md#kit-04) before sharing a kit.
 
+#### Browser recovery on Ubuntu
+
+At `78f86c45`, the [Ubuntu 24.04 x86-64 job](https://github.com/SafeVote/safevote/actions/runs/49078649331/job/150973645415) rebuilt the checker from a mirror in an isolated network namespace. Chromium 159.0.8154.6 and WebKit 27.2 both counted revision 2 and refused the substituted election pin with `row.body-digest`. The offline and ordinary build manifests matched byte for byte across 40 files. The installation check refused a changed page.
+
+The runner installed the native browser libraries online before isolation. [KIT-03](open-work.md#kit-03) still requires offline restoration of those libraries and the other host inputs by digest.
+
 #### Browser recovery on Apple silicon
 
 On macOS 27.2.1, revision `ecd30931` collected 909 files with networking disabled. The inventory SHA-256 was `fcd38c1a1b18e8ac62809ff2f5801f651ae34ef4dc62c5817ad2ddfbfa383c66`. The [engine index](measurements/browser-engines-ecd30931.json) matched the mirror byte for byte. Its SHA-256 was `9cb3a16a55e8f74382ff18182080b8b71ef0403d034cc56336698349b06f1262`.
