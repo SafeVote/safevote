@@ -1,12 +1,13 @@
 import SafeVote.Sig.MlBall
 import SafeVote.Sig.MlDecompose
 import SafeVote.Sig.MlMatrix
+import SafeVote.Sig.MlPack
 import SafeVote.Sig.MlUnpack
 import SafeVote.Sig.MlZetas
 
 /-! ML-DSA verification against the independently indexed streams, packed
 fields and sampler limits. The remaining executable operations in this
-description include hint decoding, polynomial arithmetic and w1 encoding. -/
+description include hint decoding and polynomial arithmetic. -/
 namespace SafeVote.Sig.MlSpec
 open MlDsa
 open MlDispatch (Instance formatted)
@@ -43,7 +44,7 @@ def challenge (i : Instance) (key msg : Bytes) (t₁ : Array Poly) (z : Array In
     (Array.range 256).map fun k => useHint i (h[j]![k]! == 1) approx[j]![k]!
   let tr := KeccakSpec.shake256 key 64
   let mu := KeccakSpec.shake256 (tr ++ msg) 64
-  KeccakSpec.shake256 (mu ++ w1Encode i.params high) (i.params.lambda / 4)
+  KeccakSpec.shake256 (mu ++ highBytes i high) (i.params.lambda / 4)
 
 def Accepts (i : Instance) (key msg sig ctx : Bytes) : Prop :=
   let p := i.params
@@ -58,7 +59,7 @@ theorem conditions_iff (i : Instance) (key msg sig ctx : Bytes) :
     MlDispatch.Conditions i.params key msg sig ctx ↔ Accepts i key msg sig ctx := by
   simp only [MlDispatch.Conditions, Accepts, ← MlDispatch.decode_key_eq,
     ← MlDispatch.decode_signature_eq, pkDecode_eq, sigDecode_eq, expand_eq, ball_eq, norm_eq,
-    MlDispatch.challenge, challenge, MlShake.H_eq, high_eq]
+    MlDispatch.challenge, challenge, MlShake.H_eq, high_eq, w1Encode_eq]
 
 theorem verify_iff (i : Instance) (key msg sig ctx : Bytes) :
     Sig.verify (.mlDsa i.params) key msg sig ctx = true ↔ Accepts i key msg sig ctx :=

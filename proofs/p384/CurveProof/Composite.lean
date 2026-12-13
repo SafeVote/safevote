@@ -1,10 +1,11 @@
 import CurveProof.Named
 import SafeVote.Sig.CompositeVerdict
 import SafeVote.Sig.LockVerdict
+import SafeVote.Sig.MlVerdict
 import SafeVote.Sig.Sha256Spec
 import SafeVote.Sig.Sha512Spec
 
-/-! Mathematical ECDSA acceptance inside the two-signature dispatcher and
+/-! ML-DSA and mathematical ECDSA acceptance inside the two-signature dispatcher and
 the three-signature election lock. Each component receives the representative
 and context selected by its verifier. -/
 
@@ -70,10 +71,22 @@ private theorem component_iff (form : Encoding) (i : Instance) (key repr sig : B
     CurveProof.accepts_iff (domain i) form ((a.curve.p.log2 + 8) / 8) ((a.curve.n.log2 + 8) / 8)
       (a.Hash repr) key sig .empty
 
+def mlInstance : Instance → MlDispatch.Instance
+  | .m44p256 => .m44
+  | .m65p256 | .m65p384 => .m65
+  | .m87p384 | .m87p521 => .m87
+
+private theorem ml_conditions (i : Instance) (key repr sig ctx : Bytes) :
+    MlDispatch.Conditions i.algorithm.MLDSA key repr sig ctx ↔
+      MlSpec.Accepts (mlInstance i) key repr sig ctx := by
+  have params : i.algorithm.MLDSA = (mlInstance i).params := by cases i <;> rfl
+  rw [params]
+  exact MlSpec.conditions_iff (mlInstance i) key repr sig ctx
+
 def Conditions (form : Encoding) (i : Instance) (key message sig ctx : Bytes) : Prop :=
   let repr := representative i message ctx
   ctx.size ≤ 255 ∧ ∃ mk ek ms es : Bytes, key = mk ++ ek ∧ sig = ms ++ es ∧
-    MlDispatch.Conditions i.algorithm.MLDSA mk repr ms i.label.toUTF8 ∧
+    MlSpec.Accepts (mlInstance i) mk repr ms i.label.toUTF8 ∧
     EcConditions form i ek repr es
 
 /-- Both supported ECDSA encodings and all five composite instances. -/
@@ -82,7 +95,7 @@ theorem verdict (form : Encoding) (i : Instance) (key message sig ctx : Bytes) :
       (Conditions form i key message sig ctx) := by
   have h : CompositeVerdict.Conditions form i key message sig ctx ↔
       Conditions form i key message sig ctx := by
-    simp only [CompositeVerdict.Conditions, Conditions, representative_eq, component_iff]
+    simp only [CompositeVerdict.Conditions, Conditions, representative_eq, component_iff, ml_conditions]
   exact ⟨(CompositeVerdict.accepts_iff ..).trans h, (CompositeVerdict.refuses_iff ..).trans h.not⟩
 
 /-- Signed election-lock rows use a fixed-width P-384 signature with a SHA-384
@@ -91,7 +104,7 @@ def LockConditions (key repr sig : Bytes) : Prop :=
   ∃ mk ek sk ms es ss : Bytes,
     key = mk ++ (ek ++ sk) ∧ sig = ms ++ (es ++ ss) ∧
     (mk.size = 1952 ∧ ms.size = 3309 ∧
-      MlDispatch.Conditions MlDsa.mlDsa65 mk repr ms "COMPSIG-MLDSA65-ECDSA-P384-SHA512".toUTF8) ∧
+      MlSpec.Accepts .m65 mk repr ms "COMPSIG-MLDSA65-ECDSA-P384-SHA512".toUTF8) ∧
     (ek.size = 97 ∧ es.size = 96 ∧
       CurveProof.Accepts d384 .fixed 48 48 (Sha512Spec.digest384 repr) ek es .empty) ∧
     (sk.size = 48 ∧ ss.size = 16224 ∧
@@ -106,11 +119,13 @@ theorem lock_verdict (key message sig : Bytes) :
       Ecdsa.Named.Accepts .fixed Ecdsa.P384 48 48 digest pk s ctx ↔
         CurveProof.Accepts d384 .fixed 48 48 digest pk s ctx :=
     CurveProof.accepts_iff d384 ..
+  have ml (pk m s ctx : Bytes) : MlDispatch.Conditions MlDsa.mlDsa65 pk m s ctx ↔
+      MlSpec.Accepts .m65 pk m s ctx := MlSpec.conditions_iff .m65 pk m s ctx
   have h : Representative.LockAccepted key message sig ↔ LockAccepted key message sig := by
     have ok : "sv2/mldsa65-p384-slh192s/lock".toUTF8.size < 256 := by decide
     simp only [Representative.LockAccepted, LockAccepted, Representative.checked, ok, ite_true,
       Option.some.injEq, representative_eq, exists_eq_left', Representative.LockConditions,
-      LockConditions, ec, Sha512Spec.sha384_eq]
+      LockConditions, ml, ec, Sha512Spec.sha384_eq]
   exact ⟨(Representative.lock_accepts_iff ..).trans h, (Representative.lock_refuses_iff ..).trans h.not⟩
 
 end CurveProof.Composite
