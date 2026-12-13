@@ -1,9 +1,9 @@
-// Present a real, co-signed, witnessed extension between review and signing.
-// The local server serves the two signed prefixes. This test covers notice in
-// the actual voter page; the recorder activation test exercises enforcement.
+// Display the voting rules from two signed elections on the hosted voter page.
+// One allows a closing extension; the other declares a platform ballot credential.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
+import type { Browser } from "playwright-core";
 import { checkSchedule, schedulePayload, verifyHead } from "../remote/format2/recording.ts";
 import { startVoterServer } from "../remote/format2/voter-server.ts";
 import { privateAssignment } from "../scripts/dev/assignment.ts";
@@ -14,6 +14,80 @@ import { chosenEngine, launchBrowser } from "./browser.ts";
 import { parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode } from "./reference/cbor.ts";
+import { witnessedPlatformFinal } from "./test_witnessed_platform.ts";
+
+// The mixed policy admits a platform assertion at the test RP. The ordinary
+// voter page has no platform ballot signer and must stop before drafting.
+async function checkMixedCredentialPage(browser: Browser): Promise<void> {
+  const f = witnessedPlatformFinal();
+  const pins = { definition: f.pin.toString("hex"), election: f.code.toString("hex") };
+  const history = f.history;
+  const current = { history, ...(await verifyHead(pins, history)) };
+  assert.equal(current.size, 7);
+  assert.equal(current.root, "f6e76fe31b81ebeb927a529d310db178d965169b6cf65777814daf5b25bb71e1");
+  // SVA1 has one roll leaf and no replacements or casts at the opening.
+  assert.deepEqual(
+    [4, 8, 12].map((i) => history.readUInt32BE(i)),
+    [1, 0, 0],
+  );
+  let offset = 16;
+  for (let i = 0; i < 2; i++) offset += 4 + history.readUInt32BE(offset);
+  const credential = history.subarray(offset + 4);
+  assert.equal(credential.length, history.readUInt32BE(offset));
+  const assignment = privateAssignment(pins, f.handle, { credential, history });
+  let reads = 0;
+  let casts = 0;
+  const site = await startVoterServer({
+    pins,
+    assets: voterAssets(),
+    voter: {
+      head: async () => {
+        reads++;
+        return current;
+      },
+      cast: async () => {
+        casts++;
+        throw Error("unexpected-cast");
+      },
+    },
+  });
+  try {
+    const page = await browser.newPage({ locale: "en-US" });
+    try {
+      let castRequests = 0;
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/cast") castRequests++;
+      });
+      const control = (id: string) => page.getByTestId(id);
+      assert((await page.goto(site.origin))?.ok());
+      await control("assignment-code").fill(hash("sha256", assignment));
+      await control("assignment").setInputFiles({
+        name: "assignment.json",
+        mimeType: "application/json",
+        buffer: assignment,
+      });
+      await page
+        .locator('main:is([data-phase="choose"],[data-phase="error"])')
+        .waitFor({ timeout: 60000 });
+      assert.equal(await page.locator("main").getAttribute("data-phase"), "choose");
+      const warning = page.getByText(/This app cannot explain this rule.*webauthn-es256/);
+      assert(await warning.isVisible());
+      for (const id of ["yes", "no", "blank", "review"]) assert(await control(id).isDisabled(), id);
+      assert.equal(await control("request").count(), 0);
+      assert(reads > 0);
+      assert.equal(castRequests, 0);
+      assert.equal(casts, 0);
+      console.log(
+        chosenEngine() +
+          " displayed the mixed credential rule and disabled ballot choices and review.",
+      );
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await site.close();
+  }
+}
 
 const fields = parseDefinitionLines(
   execFileSync(process.execPath, ["tests/generate-views.ts", "--schedule-example", "install"], {
@@ -61,6 +135,7 @@ const site = await startVoterServer({
 try {
   const browser = await launchBrowser(process.env["CHROMIUM"]);
   try {
+    await checkMixedCredentialPage(browser);
     const page = await browser.newPage({ locale: "en-US", timezoneId: "America/Los_Angeles" });
     page.setDefaultTimeout(60000);
     let downloads = 0;
