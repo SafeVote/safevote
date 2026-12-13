@@ -45,7 +45,7 @@ node scripts/dev/organizer-review.ts --vote --allow-mixed-test
 
 On **Set up an election**, check **Allow a voting passkey in this test election**. Leave it unchecked to keep the default. On the review screen, check that **Voting passkeys allowed in this test election** names `vote.example.test`. Compare that site and the election codes with the terminal before approving. The signed definition fixes which voting keys the election accepts. The passkey you use to sign in as an organizer serves your account.
 
-Each voter starts with a hybrid key and can cast and save a receipt on the ordinary voter page. Choosing this policy allows a later passkey replacement. The guided poll still offers its prearranged hybrid replacement. Activating a voting passkey currently requires the [separate test registrar and service](#exercise-a-voting-passkey-replacement). [Hybrid voter rehearsal](../tests/mixed-hybrid-page.ts)
+Each voter starts with a hybrid key and can cast and save a receipt on the ordinary voter page. Choosing this policy allows a later passkey replacement. The command above keeps the prearranged hybrid replacement. To try the entire passkey journey, run the [browser test](#exercise-a-voting-passkey-replacement). [Hybrid voter rehearsal](../tests/mixed-hybrid-page.ts)
 
 ### Schedule voting and retention
 
@@ -557,16 +557,21 @@ Run `make hosted-format2-browser-test` with the [PostgreSQL and browser prerequi
 
 ### Exercise a voting passkey replacement
 
-The test starts from a witnessed mixed election and assigns the registrar and operator roles directly. The registrar checks an enrollment assertion from a virtual Chromium authenticator, reviews the old and new credential and confirms `keep-earlier`. A ballot already eligible under the old key stays eligible. The service reserves the approved change before asking both authorities to sign it. Once the replacement is witnessed, the test delivers a private assignment containing both histories and the authenticator’s credential ID. [Registrar and operator rehearsal](../tests/test_platform_election.ts) · [Replacement service](../remote/organizer/lifecycle.ts)
-
-From the repository root, run the voter-page variant with the local browser prerequisites installed.
+The [poll test](../tests/test_poll.ts) runs the organizer dashboards, voter page and offline checker for the same election.
 
 ```sh
-make poll-cli voter-web receipt browser-install
-node tests/test_platform_election.ts --voter-page
+make poll-assets browser-install
+node tests/test_poll.ts --platform
 ```
 
-This journey serves the voter page at the test origin in Chromium and forwards its requests to a loopback SQLite recorder. It exercises the replacement passkey, checks cancellation and a different key, then follows the receipt through close to the offline count. Joining this activation step to the ordinary organizer setup remains open. [Browser journey](../tests/platform-voter-page.ts) · [Private assignment and signing instructions](../ui/format2-voter/README.md#sign-with-a-voting-passkey)
+1. The test registers two organizer accounts. The registrar checks the three-voter list and approves the election with voting passkeys enabled. The other account will close voting.
+2. The voter proves control of a new passkey. The registrar reviews the replacement and confirms that earlier ballots stay eligible. The service reserves that exact change before requesting both authority signatures.
+3. The test restarts the poll under the same supervisor. The voter checks the replacement file against the code and adds the private passkey ID locally. The voter page opens the ballot and asks the authenticator to sign the reviewed tracker.
+4. The operator closes voting and sees one Yes and zero No. The offline checker matches the downloaded receipt to the counted ballot.
+
+The test supplies the enrollment exchange and file handling. It uses a virtual authenticator in Chromium at `https://vote.example.test` and a local SQLite recorder. The loopback organizer alone cannot register a voting passkey for that origin. The poll runs with `--vote --allow-mixed-test --enroll-passkey --roster`. The five-minute approval window starts when the registrar receives the public key. Confirm the change before any ballot advances the opening checkpoint.
+
+For a shorter run from an existing election, use `node tests/test_platform_election.ts --voter-page`. [Browser journey](../tests/platform-voter-page.ts) · [Private assignment and signing instructions](../ui/format2-voter/README.md#sign-with-a-voting-passkey)
 
 ## Regression checks
 

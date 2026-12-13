@@ -506,7 +506,7 @@ Run `node tests/test_witnessed_platform.ts --final` to replay a second election 
 | Signed tally and ballot disposition | Twelve log entries. Revision 1 counts once. City totals are one Yes and zero No. |
 | Final receipt lookup | Recorded tracker and revision 1 give `counted`. Revision 2 gives `mismatch`. An absent tracker gives `missing`. |
 
-Each new sample uses a Chromium virtual authenticator and generates new keys and pins. The [sampling instructions](webauthn-ballot-preview.md#witnessed-admission) describe how to retain another public election. The platform ballot in this sample uses a separate client. The [ordinary voter page](wire-page-matrix.md#mixed-credential-assignment) also has its own tests for both the initial hybrid key and a replacement passkey. Deterministic generation remains part of the [conformance plan](#conformance-plan).
+Each new sample uses a Chromium virtual authenticator and generates new keys and pins. The [sampling instructions](webauthn-ballot-preview.md#witnessed-admission) describe how to retain another public election. The platform ballot in this sample uses a separate client. The [ordinary voter page](wire-page-matrix.md#mixed-credential-assignment) also has its own tests for both the initial hybrid key and a replacement passkey. The [combined poll](wire-page-matrix.md#one-election-from-roster-approval-to-the-count) also starts at roster approval and finishes with the downloaded receipt under the same pins. These fresh browser trials do not supply fixed-seed bytes for the [conformance plan](#conformance-plan).
 
 ### File exports
 

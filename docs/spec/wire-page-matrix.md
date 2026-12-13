@@ -23,7 +23,7 @@ The default run also exercised the second voter through the browser to the displ
 | Profile or operation | Applicable page action and expected result | Evidence and remaining observation |
 | --- | --- | --- |
 | Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium and WebKit displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). A single amended election from organizer setup to displayed final result remains pending. |
-| Integer records with platform voter credentials, test RP | The organizer opts into a mixed policy. A voter reviews, signs and casts using the current key, then checks the receipt after counting. | Both browser engines passed the [setup and hybrid cast tests](#mixed-credential-assignment) in separate elections. The offline page also showed the counted tracker, revision and signed checkpoint for the [retained platform vote](wire-client-matrix.md#mixed-credential-final-replay). It distinguished a missing tracker from a wrong revision and refused a substituted pin. The [replacement passkey rehearsal](#vote-with-a-replacement-passkey) ran in Chromium. It starts with an existing lock. |
+| Integer records with platform voter credentials, test RP | The organizer opts into a mixed policy. A voter reviews, signs and casts using the current key, then checks the receipt after counting. | Both browser engines passed the [setup and hybrid cast tests](#mixed-credential-assignment) in separate elections. The offline page also showed the counted tracker, revision and signed checkpoint for the [retained platform vote](wire-client-matrix.md#mixed-credential-final-replay). It distinguished a missing tracker from a wrong revision and refused a substituted pin. The [replacement passkey rehearsal](#vote-with-a-replacement-passkey) ran in Chromium. The [full poll](#one-election-from-roster-approval-to-the-count) also passed in Chromium. |
 | Integer open count, SVU1 | Check the first and replacement receipts locally. Report a wrong revision or missing tracker. Withhold a result if the signed tally fails. | Chromium and WebKit showed `excluded`, `counted`, `mismatch` and `missing` on the [exchange example](../../ui/receipt/README.md#try-an-open-count). The [browser replay](../../ui/receipt/test-browser.ts) showed `tally.totals` for a changed write-in and recovered when only the record was replaced. The [worker](wire-client-matrix.md#open-count-replay) also verifies aggregate totals and write-ins. Organizer setup and display for the open count remain pending. |
 | P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | This profile has a contest review terminal. A hosted organizer election, voter cast and final count page are outside that preview. |
 | Preset, second-device inclusion and signed exports | The corresponding commands check a pinned policy, return a witnessed inclusion result, or produce the signed export evidence. | The [preset](04-definition-policy.md#check-a-signed-election-against-a-preset), [second-device](device-inclusion.md) and [export](file-exports.md) routes have separate inputs. None of these command results establishes a displayed organizer or voter verdict. |
@@ -63,9 +63,23 @@ the local poll. Chromium used a virtual device-bound ES256 authenticator.
 | Sign with the active passkey | One signature, one cast, the reviewed tracker and a downloaded revision-one receipt. The private passkey IDs stayed out of the submission and request bodies. |
 | Close and open the downloaded files offline | Native Lean verified the admission at size 9 against the final log at size 12. The [offline page](../../tests/platform-receipt-page.ts) showed the saved receipt as counted and revision 2 as a mismatch. The tally was one Yes and zero No. |
 
-The test starts with a signed election and preassigned roles. The remaining
-step is to start with the organizer’s own approved roster and use the same
-election code through replacement, voting and counting.
+### One election from roster approval to the count
+
+At `bc6e4d25`, [the packaged poll](../../tests/test_poll.ts) passed on macOS
+arm64 with Node 24.24.0 and Chromium. Run [the organizer rehearsal](../organizer.md#exercise-a-voting-passkey-replacement)
+to repeat it. The registrar and closing operator registered separate accounts.
+The election code and definition pin stayed the same throughout.
+
+| Action | Observed result |
+| --- | --- |
+| Approve the mixed policy and roster | The dashboard showed the pinned passkey site and all three handles from the [checked roster](../../examples/sv2/approved-roster.txt). Lean found three registrations and zero ballots. |
+| Review the first voter’s replacement | Both review screens showed that earlier ballots stay eligible. The downloaded history contained exactly one replacement. |
+| Reopen the poll under the same supervisor | The registrar’s change survived restart. The terminal declined to sign for the passkey. The voter paired the private authenticator ID with the checked replacement file locally. |
+| Cast and close | After wrong-key and cancellation checks, the voter signed once with the active passkey and saved the receipt. The operator saw one Yes and zero No. Native Lean matched the counted tracker and revision 1. The offline checker showed the downloaded receipt as counted. |
+
+Playwright supplied the enrollment assertion and local file pairing using
+a virtual authenticator at the pinned test origin. This run covers the
+software handoff. Physical authenticators require separate observations.
 
 ## Interrupted votes
 
