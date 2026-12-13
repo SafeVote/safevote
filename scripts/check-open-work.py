@@ -1,4 +1,5 @@
 """Check the work register's structure. Reviewers judge the evidence itself."""
+import argparse
 from collections import Counter
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ MASTER_PLAN = REGISTER.parent.parent / "MASTER_PLAN.md"
 STATES = ("Open", "Decision", "External", "Done")
 HEADER = "| ID | State | Outcome | Finish when |"
 SEPARATOR = "| --- | --- | --- | --- |"
+ROW_ID = re.compile(r'^\|[ \t]*<a id="([a-z]+-\d+)"></a>([A-Z]+-\d+)[ \t]*\|', re.MULTILINE)
 PLACEHOLDERS = {
     "", "todo", "tbd", "tbc", "pending", "n a", "to be decided", "to be defined",
     "to be determined", "to be confirmed", "done", "complete", "completed",
@@ -41,7 +43,7 @@ def work_links(line, path):
     return re.findall(pattern, visible(line, mask_code=True), re.IGNORECASE)
 
 
-def check(text, *, master_plan=""):
+def check(text, *, master_plan="", prior_register=None):
     seen = set()
     counts = Counter()
     rows = None
@@ -75,8 +77,8 @@ def check(text, *, master_plan=""):
         if len(cells) != 6 or cells[0] or cells[-1] or not all(cells[1:-1]):
             errors.append(f"{number}: expected ID, state, outcome and finish condition")
             continue
-        _, name, state, outcome, finish, _ = cells
-        match = re.fullmatch(r'<a id="([a-z]+-\d+)"></a>([A-Z]+-\d+)', name)
+        _, _, state, outcome, finish, _ = cells
+        match = ROW_ID.match(line)
         if not match or match[1].upper() != match[2]:
             errors.append(f"{number}: ID needs a matching lowercase anchor")
             continue
@@ -111,6 +113,12 @@ def check(text, *, master_plan=""):
     for number, target in related:
         if target != target.lower() or target.upper() not in seen:
             errors.append(f"{number}: unknown related work item #{target}")
+    if prior_register is not None:
+        previous = {match[2] for match in ROW_ID.finditer(prior_register)}
+        if not previous:
+            errors.append("prior register has no work IDs")
+        for missing in sorted(previous - seen):
+            errors.append(f"{missing}: removed work ID from prior register")
     if not seen:
         errors.append("no work items found")
     if errors:
@@ -119,8 +127,14 @@ def check(text, *, master_plan=""):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prior-register", type=Path, help="require every work ID in this previous register")
+    args = parser.parse_args()
     try:
-        counts = check(REGISTER.read_text(encoding="utf-8"), master_plan=MASTER_PLAN.read_text(encoding="utf-8"))
-    except ValueError as error:
+        counts = check(
+            REGISTER.read_text(encoding="utf-8"), master_plan=MASTER_PLAN.read_text(encoding="utf-8"),
+            prior_register=args.prior_register.read_text(encoding="utf-8") if args.prior_register else None,
+        )
+    except (OSError, ValueError) as error:
         raise SystemExit(str(error)) from None
     print("Work register — " + ", ".join(f"{counts[state]} {state}" for state in STATES))

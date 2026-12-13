@@ -26,7 +26,7 @@ Other milestones cover the [preview](#the-developer-preview), [protocol](#format
 
 Change the row to **Done** and link its evidence in the same change. Keep its ID. A local test can finish a local item even when a separate field trial remains. If only part passes, name the missing case. Reopen a completed item only for a specific regression or a changed requirement.
 
-Run `python3 -IB scripts/check-open-work.py` for counts by state. The check validates table structure, work IDs linked from this register and the master plan, local references in finish conditions and evidence links. Reviewers decide whether the evidence meets the finish condition.
+Run `python3 -IB scripts/check-open-work.py` for counts by state. The check validates table structure, work IDs linked from this register and the master plan, local references in finish conditions and evidence links. On pull requests and pushes to main, CI compares the IDs with the previous register and rejects removed or renamed items. Reviewers decide whether the evidence meets the finish condition.
 
 The [engineering notes](work-evidence.md) preserve prior measurements and test histories. Follow the [contributing guide](../CONTRIBUTING.md) when coordinating a large change.
 

@@ -69,6 +69,23 @@ class CompletionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             register["check"](header + item() + item())
 
+    def test_prior_register_preserves_unreferenced_ids(self):
+        prior = header + item() + item("AUDIT-01")
+        for replacement in ("", item("AUDIT-02")):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, "AUDIT-01: removed work ID"):
+                register["check"](header + item() + replacement, prior_register=prior)
+
+    def test_prior_register_allows_reordering_closure_and_new_ids(self):
+        prior = header + item() + item("AUDIT-01")
+        closed = item(state="Done", finish="Verified in the [regression](../tests/test_open_work.py).")
+        updated = header + item("AUDIT-01") + closed + item("AUDIT-02")
+        counts = register["check"](updated, prior_register=prior)
+        self.assertEqual(counts, {"Open": 2, "Done": 1})
+
+    def test_empty_prior_register_cannot_disable_comparison(self):
+        with self.assertRaisesRegex(ValueError, "prior register has no work IDs"):
+            register["check"](header + item(), prior_register="")
+
     def test_done_needs_evidence_beyond_another_item(self):
         with self.assertRaisesRegex(ValueError, "evidence link"):
             register["check"](header + item(state="Done", finish="See the [other item](#core-02).") + item("CORE-02"))
