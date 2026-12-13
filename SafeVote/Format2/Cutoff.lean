@@ -85,90 +85,23 @@ theorem Scanned.lookup_cutoff (s : Scanned c styles x changes) {tag : Profile.By
 
 open Profile
 
-/-- The builder admits a registration only after finding its handle
-    absent from the recursively built suffix. A lookup specification alone
-    would allow identical repeated registrations in the ordered list. -/
+/-- Both builders prove uniqueness while inserting each registration. -/
 theorem AccountIndex.build_nodup {pairs : List (Bytes × Bytes)}
     {idx : AccountIndex c styles pairs}
-    (built : AccountIndex.build c styles pairs = .ok idx) :
-    (idx.roster.map fun r => r.leaf.handle.val).Nodup := by
-  induction pairs with
-  | nil =>
-    unfold AccountIndex.build at built
-    conv at built => lhs; whnf
-    cases built
-    exact List.nodup_nil
-  | cons pair rest ih =>
-    unfold AccountIndex.build at built
-    split at built
-    next bound =>
-      have smaller : (rest.take 65).length ≤ 64 := by
-        rw [List.length_take, List.length_cons] at bound
-        rw [List.length_take]
-        omega
-      conv at built => lhs; whnf
-      split at built
-      · contradiction
-      next reg found =>
-        conv at built => lhs; whnf
-        split at built
-        · contradiction
-        next tail collected =>
-          have nodup := ih (idx := tail) (by rw [build, ite_eq_left smaller]; exact collected)
-          rcases reg with ⟨r,rfl⟩
-          dsimp only at built
-          split at built
-          next fresh =>
-            cases built
-            apply List.nodup_cons.mpr
-            refine ⟨?_, nodup⟩
-            intro mem
-            obtain ⟨q, hq, eq⟩ := List.mem_map.mp mem
-            have present := (tail.lookup _ _).mpr ⟨q,hq,eq,rfl⟩
-            rw [fresh] at present
-            contradiction
-          next => contradiction
-    next => contradiction
+    (_built : AccountIndex.build c styles pairs = .ok idx) :
+    (idx.roster.map fun r => r.leaf.handle.val).Nodup := idx.nodup
 
-private theorem bound {α β : Type} {a : Check α} {f : α → Check β} {y : β}
-    (h : (a >>= f) = .ok y) : ∃ x, a = .ok x ∧ f x = .ok y := by
-  cases a with
-  | error => contradiction
-  | ok x => exact ⟨x, rfl, h⟩
-
-theorem Scanned.roster_nodup {s : Scanned c styles x changes}
-    (success : scanAccounts c styles x changes = .ok s) :
-    (s.initialIndex.roster.map fun r => r.leaf.handle.val).Nodup := by
-  unfold scanAccounts at success
-  obtain ⟨_, _, next⟩ := bound success
-  obtain ⟨idx, built, next⟩ := bound next
-  obtain ⟨result, _, done⟩ := bound next
-  cases done
-  exact AccountIndex.build_nodup built
+theorem Scanned.roster_nodup {s : Scanned c styles x changes} {workload}
+    (_success : scanAccounts c styles x changes workload = .ok s) :
+    (s.initialIndex.roster.map fun r => r.leaf.handle.val).Nodup := s.initialIndex.nodup
 
 variable {caps : Definition.Caps} {mode : Definition.Mode} {pin expected : Digest} {raw : Bytes}
 
 /-- Every accepted audit has a roster with no repeated handle bytes. -/
 theorem Checked.roster_nodup {d : Definition.Checked caps mode pin raw}
-    {scope : Bool} {v : Checked d expected x scope}
-    (success : admissions d expected x scope = .ok v) :
-    (v.initialIndex.roster.map fun r => r.leaf.handle.val).Nodup := by
-  unfold admissions at success
-  obtain ⟨_, _, next⟩ := bound success
-  obtain ⟨_, _, next⟩ := bound next
-  obtain ⟨roster, _, next⟩ := bound next
-  dsimp only at next
-  split at next
-  · split at next
-    · contradiction
-    next result replayed =>
-      obtain ⟨_, _, next⟩ := bound next
-      split at next
-      · obtain ⟨_, _, next⟩ := bound next
-        obtain ⟨_, scan, done⟩ := bound next
-        cases done
-        exact Scanned.roster_nodup scan
-      · contradiction
-  · contradiction
+    {scope : Bool} {v : Checked d expected x scope} {workload}
+    (_success : admissions d expected x scope workload = .ok v) :
+    (v.initialIndex.roster.map fun r => r.leaf.handle.val).Nodup := v.initialIndex.nodup
+
 end Audit
 end SafeVote.Format2

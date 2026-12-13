@@ -58,6 +58,7 @@ structure AccountIndex (c : LockedLog.Config) (styles : List Definition.Style)
     (pairs : List (Bytes × Bytes)) where
   roster : List (Registration c styles)
   ordered : roster.map Registration.pair = pairs
+  nodup : (roster.map fun r => r.leaf.handle.val).Nodup
   table : Accounts c styles
   lookup : ∀ tag a, table[tag]? = some a ↔
     ∃ r ∈ roster, r.leaf.handle.val = tag ∧ r.start = a
@@ -68,6 +69,14 @@ private def prepend (r : Registration c styles) (idx : AccountIndex c styles pai
     (fresh : idx.table[r.leaf.handle.val]? = none) : AccountIndex c styles (r.pair :: pairs) where
   roster := r :: idx.roster
   ordered := by rw [List.map_cons, idx.ordered]
+  nodup := by
+    apply List.nodup_cons.mpr
+    refine ⟨?_, idx.nodup⟩
+    intro inside
+    obtain ⟨q, member, same⟩ := List.mem_map.mp inside
+    have present := (idx.lookup _ _).mpr ⟨q, member, same, rfl⟩
+    rw [fresh] at present
+    contradiction
   table := idx.table.insert r.leaf.handle.val r.start
   lookup := by
     intro tag a
@@ -84,20 +93,56 @@ private def prepend (r : Registration c styles) (idx : AccountIndex c styles pai
           contradiction
     · simp [Std.TreeMap.getElem?_insert, same, idx.lookup]
 
-private def collect (c : LockedLog.Config) (styles : List Definition.Style) :
-    (pairs : List (Bytes × Bytes)) → Check (AccountIndex c styles pairs)
-  | [] => .ok ⟨[], rfl, ∅, by simp⟩
+/-- Number of voters in the county-scale account rehearsal. -/
+def countyLimit := 48898
+
+/-- Insert the already validated registrations from the end of the roll.
+Prepending makes the final certified roster match the supplied order. -/
+private def indexRegistered (rs : List (Registration c styles)) {done : List (Bytes × Bytes)}
+    (idx : AccountIndex c styles done) :
+    Check (AccountIndex c styles (rs.reverse.map Registration.pair ++ done)) :=
+  match rs with
+  | [] => .ok idx
+  | r :: rest =>
+    if fresh : idx.table[r.leaf.handle.val]? = none then
+      have order : (r :: rest).reverse.map Registration.pair ++ done =
+          rest.reverse.map Registration.pair ++ (r.pair :: done) := by simp
+      order ▸ indexRegistered rest (prepend r idx fresh)
+    else .error "roll.order"
+
+/-- Validate every pair in input order before checking for duplicate handles,
+matching the small reader's refusal order without one stack frame per voter. -/
+private def registerPairs (c : LockedLog.Config) (styles : List Definition.Style)
+    (todo : List (Bytes × Bytes)) (rs : List (Registration c styles)) :
+    Check (AccountIndex c styles (rs.reverse.map Registration.pair ++ todo)) :=
+  match todo with
+  | [] => indexRegistered rs ⟨[],rfl,List.nodup_nil,∅,by simp⟩
   | pair :: rest => do
-    let r ← register c styles pair
-    let idx ← collect c styles rest
-    if fresh : idx.table[r.val.leaf.handle.val]? = none then
-      return r.property ▸ prepend r.val idx fresh
-    else throw "roll.order"
+    let ⟨r,paired⟩ ← register c styles pair
+    have order : rs.reverse.map Registration.pair ++ pair :: rest =
+        (r :: rs).reverse.map Registration.pair ++ rest := by simp [paired]
+    order ▸ registerPairs c styles rest (r :: rs)
+
+private def buildWithin (limit : Nat) (c : LockedLog.Config) (styles : List Definition.Style)
+    (pairs : List (Bytes × Bytes)) : Check (AccountIndex c styles pairs) :=
+  if (pairs.drop limit).isEmpty then registerPairs c styles pairs []
+  else .error "limits.exceeded"
 
 /-- The bounded reference audit currently admits at most 64 leaves. -/
 def build (c : LockedLog.Config) (styles : List Definition.Style) (pairs : List (Bytes × Bytes)) :
-    Check (AccountIndex c styles pairs) :=
-  if (pairs.take 65).length ≤ 64 then collect c styles pairs else .error "limits.exceeded"
+    Check (AccountIndex c styles pairs) := buildWithin 64 c styles pairs
+
+/-- County account construction uses the same registration checks and returns
+the same ordered-roster and exact table-lookup certificate as the bounded reader. -/
+def buildCounty (c : LockedLog.Config) (styles : List Definition.Style) (pairs : List (Bytes × Bytes)) :
+    Check (AccountIndex c styles pairs) := buildWithin countyLimit c styles pairs
+
+theorem buildCounty_eq_build (config : LockedLog.Config) (ss : List Definition.Style)
+    (xs : List (Bytes × Bytes)) (within : xs.length ≤ 64) :
+    buildCounty config ss xs = build config ss xs := by
+  have county : xs.length ≤ countyLimit := Nat.le_trans within (by decide)
+  simp [build, buildCounty, buildWithin, List.drop_eq_nil_of_le within, List.drop_eq_nil_of_le county]
+  rfl
 
 end AccountIndex
 

@@ -166,15 +166,55 @@ validating the proof and 23.068 seconds checking the equations, including
 generator derivation. This run covers a standalone proof. The 50,000-row
 comparison and a complete signed election have separate acceptance cases.
 
+## Closed history and mix inputs
+
+The [history decoder](../../SafeVote/Format2/TallyWire.lean) has two explicit
+[workloads](../../SafeVote/Format2/AuditReference.lean). The caller chooses
+the workload. The packet cannot request a larger allowance. Both use the
+same credential, admission, signature, close and selection checks.
+
+| Maximum | Ordinary reader | County closed history |
+| --- | ---: | ---: |
+| Log entries | 256 | 48,907 |
+| Registrations | 64 | 48,898 |
+| Ballot bodies | 256 | 48,898 |
+| Encrypted parts | 4,096 | 48,898 |
+| Charged evidence | 4 MiB | 512 MiB |
+| Whole SVT1 | 16 MiB | 544 MiB |
+
+The county fixture reserves six entries for the guardian ceremony, one
+for the lock and two for the closes. It allows no credential changes or
+count suffix. The applicable signed limits still apply. The implementation
+retains the closed history in memory.
+
+Run the four independent checks with
+`make signed-ballot-test drivers="CountyHistory CountyAccounts CountySumInput CountyMixInput"`.
+
+- [History](../../tests/CountyHistory.lean) checks all count boundaries
+  with empty payloads. A signed one-voter election supplies the cryptographic
+  control. Both readers must recover the same ballot and root. Missing or
+  reordered closes, a changed final note and trailing bytes must fail.
+- [Accounts](../../tests/CountyAccounts.lean) assigns 48,898 distinct
+  handles using two retained credentials. It checks exact roster order,
+  lookup, duplicates and invalid credentials. [Lean proves](../../SafeVote/Format2/AccountIndex.lean)
+  the builders agree for every roster within the ordinary limit.
+- [Evidence lookup](../../tests/CountySumInput.lean) checks 48,898
+  references in reverse log order. The [indexed collector](../../SafeVote/Format2/Contribution.lean)
+  preserves the first matching position, handle and tracker, including
+  the result for missing or duplicated references.
+- [Mix preparation](../../tests/CountyMixInput.lean) checks row order and
+  associations at 48,898 rows. On a small signed write-in history, compare
+  the ordered matrix and stage-zero digest to the original derivation.
+  The [county derivation](../../SafeVote/Format2/CountyMixInput.lean)
+  accepts one unmerged open contest with at most five ciphertext columns.
+
 ## What will count as the full run
 
 1. Check one roll, one election code and one witnessed log through both
-   closes. Even a two-guardian example with six ceremony entries, one lock
-   and no replacements needs 48,907 entries. The current
-   [audit](../../SafeVote/Format2/AuditReference.lean) bounds the roster
-   at 64 and the log at 256 entries. The [history reader](../../SafeVote/Format2/TallyWire.lean)
-   and [account index](../../SafeVote/Format2/AccountIndex.lean) have
-   their own bounds.
+   closes. Use all 48,898 voters and 48,907 entries in the same signed
+   history. Recover all 48,898 counted ballots and their ordered trackers
+   before supplying the matrix to either mixer. The component tests above
+   establish the individual bounds. The full signed run remains open.
 2. Scale the [signed file rehearsal](mix-files.md) to the whole unit.
    The two-voter fixture binds the dimensions, length and root to each
    stage, verifies both shuffles and checks both guardian openings.

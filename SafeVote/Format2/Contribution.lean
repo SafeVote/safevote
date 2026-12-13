@@ -19,15 +19,55 @@ structure Contribution where
   cell : Cell
   part : Bytes
 
-/-- A style's contest list is in definition order. Its display permutation
-    never enters the tally. An absent contest contributes no part. -/
-def collect (v : Lifecycle.Checked d code x) (contest : Token) : Check (List Contribution) := do
-  let evidence := x.snapshot.ballots
-  require (evidence.length == v.record.ballots.length) "row.missing"
-  let pairs := v.record.ballots.zip evidence
+/-- Both the key and the matched entry preserve all three ballot fields. -/
+private def ballotKey (b : Canvass.Ballot) := (b.position,b.handle,b.tracker)
+
+private theorem ballotKey_eq {a b : Canvass.Ballot} :
+    ballotKey a = ballotKey b ↔ a = b := by
+  cases a; cases b; simp [ballotKey, and_comm, and_assoc]
+
+attribute [local instance] lexOrd
+
+abbrev EvidenceTable := Std.TreeMap (Nat × Bytes × Bytes) (Canvass.Ballot × LockedLog.Earlier)
+
+private def retainFirst (table : EvidenceTable) (p : Canvass.Ballot × LockedLog.Earlier) :=
+  table.insertIfNew (ballotKey p.1) p
+
+/-- Index the zipped log and evidence once. Insertion preserves the first
+occurrence, even when the input contains identical ballot references. -/
+def indexEvidence (pairs : List (Canvass.Ballot × LockedLog.Earlier)) : EvidenceTable :=
+  pairs.foldl retainFirst ∅
+
+def evidenceAt (table : EvidenceTable) (b : Canvass.Ballot) := table[ballotKey b]?
+
+private theorem fold_evidence (ps : List (Canvass.Ballot × LockedLog.Earlier)) (t : EvidenceTable)
+    (b : Canvass.Ballot) :
+    evidenceAt (ps.foldl retainFirst t) b =
+      (evidenceAt t b).orElse (fun _ => ps.find? (fun p => p.1 == b)) := by
+  induction ps generalizing t with
+  | nil => simp
+  | cons p ps ih =>
+    rw [List.foldl_cons, ih]
+    by_cases same : p.1 = b
+    · rw [List.find?_cons_of_pos (by simp [same])]
+      simp only [evidenceAt, retainFirst, same, Std.TreeMap.getElem?_insertIfNew]
+      by_cases mem : ballotKey b ∈ t
+      · simp [mem]
+      · simp [mem]
+    · rw [List.find?_cons_of_neg (by simp [same])]
+      simp [retainFirst, evidenceAt, Std.TreeMap.getElem?_insertIfNew, ballotKey_eq, same]
+
+theorem evidenceAt_index (pairs : List (Canvass.Ballot × LockedLog.Earlier)) (b : Canvass.Ballot) :
+    evidenceAt (indexEvidence pairs) b = pairs.find? (fun p => p.1 == b) := by
+  rw [indexEvidence, fold_evidence]
+  simp [evidenceAt]
+
+private def collectUsing (v : Lifecycle.Checked d code x) (contest : Token)
+    (lookup : Canvass.Ballot → Option (Canvass.Ballot × LockedLog.Earlier)) :
+    Check (List Contribution) := do
   let mut result := []
   for b in v.counted do
-    let some (_,item) := pairs.find? (fun p => p.1 == b) | throw "row.missing"
+    let some (_,item) := lookup b | throw "row.missing"
     let some account := v.admitted.scan.final[b.handle]? | throw "ballot.handle"
     let leaf := account.registration.leaf
     let contests := account.registration.style.ballot.contests
@@ -35,6 +75,25 @@ def collect (v : Lifecycle.Checked d code x) (contest : Token) : Check (List Con
     if let some (_,part) := (contests.zip item.parts).find? (fun p => p.1.id == contest) then
       result := Contribution.mk b ⟨leaf.unitId,leaf.category⟩ part :: result
   return result.reverse
+
+/-- A style's contest list is in definition order. Its display permutation
+never enters the tally. An absent contest contributes no part. -/
+def collect (v : Lifecycle.Checked d code x) (contest : Token) : Check (List Contribution) := do
+  let evidence := x.snapshot.ballots
+  require (evidence.length == v.record.ballots.length) "row.missing"
+  let pairs := v.record.ballots.zip evidence
+  collectUsing v contest (fun b => pairs.find? (fun p => p.1 == b))
+
+def collectIndexed (v : Lifecycle.Checked d code x) (contest : Token) :
+    Check (List Contribution) := do
+  let evidence := x.snapshot.ballots
+  require (evidence.length == v.record.ballots.length) "row.missing"
+  let table := indexEvidence (v.record.ballots.zip evidence)
+  collectUsing v contest (evidenceAt table)
+
+@[csimp] theorem collect_eq_collectIndexed : @collect = @collectIndexed := by
+  funext caps mode pin code raw d x v contest
+  simp only [collect, collectIndexed, ← evidenceAt_index]
 
 def parts (inputs : List Contribution) (g : Group) : List Bytes :=
   (inputs.filter (fun i => g.cells.contains i.cell)).map Contribution.part
@@ -123,7 +182,7 @@ private def Corresponds (v : Lifecycle.Checked d code x) (id : Token)
 theorem collect_ok (ok : collect v id = .ok inputs) :
     inputs.map Contribution.ballot = v.counted.filter (participates v id) ∧
     ∀ c ∈ inputs, Source v id c := by
-  unfold collect at ok
+  unfold collect collectUsing at ok
   obtain ⟨_, _, ok⟩ := Profile.Checked.bind_ok.mp ok
   obtain ⟨acc, loop, done⟩ := Profile.Checked.bind_ok.mp ok
   have output : acc.reverse = inputs := Profile.Checked.pure_ok.mp done

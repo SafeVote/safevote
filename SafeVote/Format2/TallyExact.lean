@@ -29,6 +29,7 @@ theorem read_append {raw : Bytes} {x : Bytes × Lifecycle.Input × TallyLog.Inpu
   unfold read at ok ⊢
   refine PacketReader.read_append ok tail nonempty ?_
   refine Stable.exact_bind stable_number fun _ => ?_
+  simp only [show Audit.Workload.preview ≠ .county by decide, ite_false]
   split
   · refine Stable.exact_bind (stable_count 256) fun nEntries =>
       Stable.exact_bind (stable_count 256) fun nCeremony =>

@@ -151,7 +151,8 @@ private def positions (x : Input) (r : Schedule) : Check (PLift (Positioned x r)
 
 structure Checked (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input) where
   admitted : Admitted d code x
-  replayed : Audit.admissions d code x.snapshot true = .ok admitted
+  workload : Audit.Workload
+  replayed : Audit.admissions d code x.snapshot true workload = .ok admitted
   valid : Authorities.validate d.election.authorities = .ok ()
   record : Schedule
   read : schedule d.election.authorities valid raw code (handles admitted) x
@@ -193,11 +194,12 @@ def certify (a : Authorities.Block) (valid : Authorities.validate a = .ok ())
     | .error reason => throw reason
     | .ok cu => return ⟨pos.down,voting,canvass,vu,cu,pv,pc⟩
 
-def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input) :
-    Check (Checked d code x) := do
-  require ((x.bodies.take 257).length ≤ 256 &&
-    Audit.fits x.snapshot (x.bodies.foldl (fun n b => n + b.size) 0)) "limits.exceeded"
-  let audit ← certified (Audit.admissions d code x.snapshot true)
+def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input)
+    (workload : Audit.Workload := .preview) : Check (Checked d code x) := do
+  let bodyLimit := if workload = .county then 2 else 256
+  require ((x.bodies.drop bodyLimit).isEmpty &&
+    Audit.fits x.snapshot (x.bodies.foldl (fun n b => n + b.size) 0) workload) "limits.exceeded"
+  let audit ← certified (Audit.admissions d code x.snapshot true workload)
   let a := d.election.authorities
   match valid : Authorities.validate a with
   | .error reason => throw reason
@@ -207,7 +209,7 @@ def verify (d : Definition.Checked caps mode pin raw) (code : Digest) (x : Input
     | .error reason => throw reason
     | .ok record =>
       let closes ← certify a valid code x record
-      return ⟨audit.val,audit.property,valid,record,read,closes.positioned,closes.voting,
+      return ⟨audit.val,workload,audit.property,valid,record,read,closes.positioned,closes.voting,
         closes.canvass,closes.votingUnknown,closes.canvassUnknown,closes.votingPrints,
         closes.canvassPrints⟩
 

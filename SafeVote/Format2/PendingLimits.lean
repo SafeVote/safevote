@@ -21,8 +21,7 @@ private theorem row_limit {a : Audit.Input} (ok : Audit.fits a = true) :
     a.rows.length ≤ 256 := by
   by_cases cap : a.rows.length ≤ 256
   · exact cap
-  · have full : min 257 a.rows.length = 257 := Nat.min_eq_left (by omega)
-    simp [Audit.fits, full] at ok
+  · simp [Audit.fits, Audit.Workload.entries, cap] at ok
 
 private theorem position_limit (v : AdmissionReport.Checked .test pin code x)
     (covered : s.position ≤ x.rules.entries.length)

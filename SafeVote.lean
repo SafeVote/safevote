@@ -229,3 +229,4 @@ import SafeVote.Format2.ShuffleParallel
 import SafeVote.Format2.MixReports
 import SafeVote.Format2.MixExport
 import SafeVote.Format2.MixPacket
+import SafeVote.Format2.CountyMixInput

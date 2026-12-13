@@ -23,25 +23,52 @@ structure Input where
   roll : List (Bytes × Bytes)
   ballots : List LockedLog.Earlier
 
-/-- Local limits on the reference workload, independent of election rules.
-    Limit the list dimensions before traversing their contents. -/
-def fits (x : Input) (extraBytes : Nat := 0) : Bool := Id.run do
-  unless (x.rows.take 257).length ≤ 256 && (x.ceremonyBodies.take 257).length ≤ 256 &&
-      (x.roll.take 65).length ≤ 64 && (x.ballots.take 257).length ≤ 256 do return false
+/-- Local replay budgets. Only the explicit county rehearsal opts into the
+larger history. The election's signed roll limit still applies. -/
+inductive Workload where
+  | preview
+  | county
+  deriving DecidableEq
+
+def Workload.leaves : Workload → Nat
+  | .preview => 64
+  | .county => AccountIndex.countyLimit
+
+def Workload.ballots : Workload → Nat
+  | .preview => 256
+  | .county => AccountIndex.countyLimit
+
+def Workload.entries : Workload → Nat
+  | .preview => 256
+  | .county => AccountIndex.countyLimit + 9 -- six ceremony entries, lock and two closes
+
+def Workload.parts : Workload → Nat
+  | .preview => 4096
+  | .county => AccountIndex.countyLimit
+
+def Workload.bytes : Workload → Nat
+  | .preview => 4 * 1024 * 1024
+  | .county => 512 * 1024 * 1024
+
+/-- Check dimensions before traversing the evidence. -/
+def fits (x : Input) (extraBytes : Nat := 0) (workload : Workload := .preview) : Bool := Id.run do
+  unless (x.rows.drop workload.entries).isEmpty && (x.ceremonyBodies.drop 256).isEmpty &&
+      (x.roll.drop workload.leaves).isEmpty && (x.ballots.drop workload.ballots).isEmpty do
+    return false
   let mut size := extraBytes + x.note.size + x.lock.size + x.rollHead.size
   for b in x.ceremonyBodies do size := size + b.size
   for r in x.rows do
     size := size + r.raw.size
     if let some (b, k) := r.replacement then size := size + b.size + k.size
   for (leaf, credential) in x.roll do size := size + leaf.size + credential.size
-  let mut remaining := 4096
+  let mut remaining := workload.parts
   for b in x.ballots do
     size := size + b.header.size + b.credential.size
     for part in b.parts do
       if remaining == 0 then return false
       remaining := remaining - 1
       size := size + part.size
-  return size ≤ 4 * 1024 * 1024
+  return size ≤ workload.bytes
 
 def Input.headers (x : Input) := LockedLog.publicHeaders (x.rows.map RollPrefix.Row.raw)
 

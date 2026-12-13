@@ -237,9 +237,12 @@ theorem Scanned.complete (s : Scanned c styles x changes) : Complete c styles x 
     rows in this order, and registrations from the audited roll. Test-only
     projections can exercise this layer without new checkpoint signatures. -/
 def scanAccounts (c : LockedLog.Config) (styles : List Definition.Style)
-    (x : Input) (changes : List Roll.Change) : Check (Scanned c styles x changes) := do
-  require (fits x && (changes.take 257).length ≤ 256) "limits.exceeded"
-  let idx ← AccountIndex.build c styles x.roll
+    (x : Input) (changes : List Roll.Change) (workload : Workload := .preview) :
+    Check (Scanned c styles x changes) := do
+  require (fits x 0 workload && (changes.take 257).length ≤ 256) "limits.exceeded"
+  let idx ← match workload with
+    | .preview => AccountIndex.build c styles x.roll
+    | .county => AccountIndex.buildCounty c styles x.roll
   let result ← walk x.rows.length (Steps x.rows.length idx.table 0 x.rows x.ballots changes)
     c.history.code rfl idx.table 0 x.rows x.ballots changes fun _ t => t
   return ⟨idx,result.val,result.property⟩

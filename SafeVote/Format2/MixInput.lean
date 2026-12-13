@@ -42,7 +42,7 @@ theorem Selection.signed (s : Selection v) {c : SumInput.Contribution} (inside :
   rw [(SumInput.collect_ok s.collected).1] at mem
   exact ⟨(List.mem_filter.mp mem).1, ((SumInput.collect_ok s.collected).2 c inside).signed⟩
 
-private theorem admitted (s : Selection v) {c : SumInput.Contribution} (inside : c ∈ s.parts) :
+theorem Selection.admitted (s : Selection v) {c : SumInput.Contribution} (inside : c ∈ s.parts) :
     SumAggregate.Admitted c.part := by
   obtain ⟨_, _, _, _, _, _, shape, digest, _, _, _, _, _, _, _, _, _, _, _, verified⟩ :=
     (s.signed inside).2
@@ -123,6 +123,15 @@ theorem text_some {c : Definition.Contest} {raw l chunks}
   rw [← same.2.2.2.2]
   exact proof
 
+/-- The two tally paths read the same admitted marks and append the text from
+    the same signed part. Row selection and padding belong to the caller. -/
+def partColumns (contest : Definition.Contest) (raw : Bytes) (source : SumAggregate.Admitted raw) :
+    Check Row := do
+  let cells ← SumAggregate.reread contest.shape raw source
+  let chunks ← text contest raw
+  return cells.map (fun cell => (point cell.a, point cell.b)) ++
+    chunks.map (fun chunk => (chunk.alpha,chunk.beta))
+
 def columns (s : Selection v) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballot) :
     Check Row := do
   match found : s.parts.find? (fun c => c.ballot == b.ref) with
@@ -132,10 +141,7 @@ def columns (s : Selection v) (merged : Bool) (b : MixUnits.Ballot Canvass.Ballo
     return List.replicate (s.shape.columns + s.shape.textCiphertexts) (point 1, point 1)
   | some c =>
     require (b.contests.contains s.shape.id) "tally.input"
-    let cells ← SumAggregate.reread s.shape c.part (admitted s (List.mem_of_find?_eq_some found))
-    let chunks ← text s.contest c.part
-    return cells.map (fun cell => (point cell.a, point cell.b)) ++
-      chunks.map (fun chunk => (chunk.alpha,chunk.beta))
+    partColumns s.contest c.part (s.admitted (List.mem_of_find?_eq_some found))
 
 /-- Every unpadded run of ciphertexts is exactly the decoded signed part for
     this ballot. The ballot belongs to the same selection as the sum tally. -/

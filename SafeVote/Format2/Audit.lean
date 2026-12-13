@@ -36,8 +36,8 @@ theorem Checked.complete {d : Definition.Checked caps mode pin raw} {expected : 
 /-- Reuse the admission checks for the closed log. The result authenticates
     admissions only. The lifecycle reader separately checks every close and decision. -/
 def admissions (d : Definition.Checked caps mode pin raw) (expected : Digest) (x : Input)
-    (throughCanvass : Bool) : Check (Checked d expected x throughCanvass) := do
-  require (fits x) "limits.exceeded"
+    (throughCanvass : Bool) (workload : Workload := .preview) : Check (Checked d expected x throughCanvass) := do
+  require (fits x 0 workload) "limits.exceeded"
   let projection ← RollPrefix.projectChecked x.rows
   let roster ← Roll.audit d.election.units (ContestProof.digest x.rollHead) x.rollHead
     (x.roll.map Prod.fst)
@@ -53,7 +53,7 @@ def admissions (d : Definition.Checked caps mode pin raw) (expected : Digest) (x
       let seed :: _ := d.election.styles | throw "definition.invalid"
       let c := d.config (inputs x expected result) seed
       let view ← LockedLog.authenticate c x.rows x.note x.lock throughCanvass (some projection)
-      let scan ← scanAccounts c d.election.styles x view.witnessed.changes
+      let scan ← scanAccounts c d.election.styles x view.witnessed.changes workload
       return ⟨roster, bounded, result, replayed, seed, view, scan⟩
   else throw "limits.exceeded"
 
