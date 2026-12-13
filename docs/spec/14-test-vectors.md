@@ -286,8 +286,16 @@ marks gives the product of that column’s ciphertexts after removing the
 guardian masks. The proof uses the checked share equations and reads the
 ciphertexts and factors directly.
 
-The outstanding step is to establish that the checked shuffle and opening
-preserve this product using the evidence available before comparison.
+[OpenCellProduct](../../SafeVote/Format2/OpenCellProduct.lean) now gives the
+corresponding equation for the final shuffle output. For each successful
+mark check, `unmasked_eq` removes the guardian mask from the ciphertext
+and recovers the generator raised to the checked mark. `ofMark_eq` takes
+the factors in authenticated guardian order. `product_eq` combines these
+equations for a list of checked cells, including a nonempty column.
+
+The remaining proof must connect those cells to the contest selection and
+show that the checked shuffle and the two sets of opening factors preserve
+the same product from the input column to the output column.
 
 #### Suite parameter boundary
 
@@ -657,12 +665,20 @@ reproducible inputs for 17 of the 150 command cases. All 107 refusals matched th
 byte for byte. Six accepted replies changed only in their digests. At `b0fe9a91`
 the eight additional tests above passed with their pinned inputs.
 
-**Remaining signed inputs.** Check the [held-close pairs](../../tests/test_held_close.ts)
-using the seeded district and ordinary records. Reproduce the [open count faults](../../tests/wire-open-faults.ts)
-and the remaining [signed exports](wire-cases/10.md). The [county run](county-record.md)
-also needs reproducible signed inputs. Use the frozen chapter table to check
-coverage before closing this criterion. Keep the original client captures for
-comparisons with the published results.
+At `b0949cd2` the seeded suite also passed the following checks.
+
+| Input | Expected and observed outcome |
+| --- | --- |
+| [Two held closes](../../tests/test_held_close.ts) | All 27 verdicts on 16 pairs matched the original manifest, including separate voting and canvass conflicts. |
+| [Open count faults](../../tests/test_seeded_open_faults.ts) | Both controls counted two votes. The short chain and repeated mixer returned `tally.mixers`. Changing an audit ID or a mark returned `tally.audit-id` or `tally.opened` respectively. |
+| [Results](../../tests/test_witnessed_results_export.ts), [participation and events](../../tests/test_record_exports.ts), [cast vote records and print](../../tests/test_open_exports.ts) | All five exports reproduced the expected signed inputs. The tests verify file contents and witnessed placement. |
+| [Detached county example](../../tests/test_seeded_county.ts) | Two generations matched all 13 file digests. The [report check](../../tests/test_county_files.ts) verified all 15 findings, including 64 votes for Kim, one write-in for A and checkpoint 86. |
+
+**Remaining signed inputs.** The [full county run](county-record.md#complete-county-trial)
+requires 48,898 ballots. The 65-ballot regression exercises the same file layout.
+It cannot establish the larger result. Compare the chapter evidence with the
+[frozen list](#conformance-plan) before closing this criterion. Keep the original
+client captures for comparisons with published results.
 
 ## Chapter results
 

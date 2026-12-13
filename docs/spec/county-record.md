@@ -294,6 +294,21 @@ node tests/check-county-history.ts "$dir" 48898
 .lake/build/bin/test-county-files "$dir"
 ```
 
+The current [report checker](../../tests/test_county_files.ts) runs the Lean
+file reader and independently checks all 15 findings against the election
+files, including the signed rule bytes, prefix roots, totals and events digest.
+Use `node tests/test_county_files.ts "$dir" --report-only 48898` on the
+unchanged files and retain the two output lines separately from the original
+trial. It expects 24 ranges and export checkpoint 48,938. The 65-voter check
+expects five ranges and checkpoint 86. Only the small aligned example has
+the extra wrong-sum file used for the ten refusal tests.
+
+To generate a reproducible county record in a separate directory, first run
+`make build/fixture-openssl` and insert `--fixed-vectors` immediately before
+`--county-files` in the generation command. The public test seed is independent
+of the output path. The [seeded regression](../../tests/test_seeded_county.ts)
+checks all 13 file digests at 65 voters. A full-size digest set is still pending.
+
 The first full trial uses one generation, one independent matrix comparison
 and one end-to-end replay of the same signed files. Run on the Apple M5 Max
 host with 128 GiB of memory, Node 24.24.0 and Lean 4.36.0. Other tests
