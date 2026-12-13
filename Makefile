@@ -221,10 +221,17 @@ county-history-drivers: test-archives
 	done
 
 county-history-test: county-history-drivers
+	"$(LAKE)" build test-county-files
 	node tests/test_county_writer.ts
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	for n in 2 65; do \
-		node tests/generate-views.ts --county-history "$$n" "$$work/$$n"; \
+		if [ "$$n" = 65 ]; then \
+			node tests/generate-views.ts --county-files 65 "$$work/65"; \
+			test ! -e "$$work/65/record.svu2"; \
+			.lake/build/bin/test-county-files "$$work/65"; \
+		else \
+			node tests/generate-views.ts --county-history "$$n" "$$work/$$n"; \
+		fi; \
 		build/county/CountyReplay "$$work/$$n" "$$n"; \
 		node tests/check-county-history.ts "$$work/$$n" "$$n"; \
 	done

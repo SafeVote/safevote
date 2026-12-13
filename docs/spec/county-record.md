@@ -238,6 +238,10 @@ uses [compiled Lean](../../tests/CountySeal.lean) for ballot preparation,
 with up to eight ballots in flight. The [writer](../../tests/county-writer.ts)
 copies the framed ballots from disk into the closed SVT1 history.
 
+The 65-voter control also generates a full set of detached files using
+`--county-files 65` and verifies the signed count through checkpoint 86.
+It checks that the generator omitted the combined SVU2 packet.
+
 The [native verifier](../../tests/CountyReplay.lean) replays both closes,
 checks every tracker and writes the ordered matrix for the first mixer.
 The [independent extraction check](../../tests/check-county-history.ts)
@@ -264,6 +268,41 @@ phase timings are in `replay.json`. The fixture supplies its definition
 pin and code separately. Each run creates a new election. The scope
 ends at the input to the first shuffle. The complete replay must keep
 the test signers available for the remaining rows in that same election.
+
+## Complete county trial
+
+Use the [detached files](mix-files.md#county-shuffle-files) for the full
+case. The generator signs every stage before releasing the election's
+remaining test signers. It releases voter signing callbacks as soon as
+their history is staged. Eight workers derive each shuffle's bases.
+Every range belongs to the same election. Both guardian tables and the
+two global proofs go directly into separate files. Keep the signed inputs
+unchanged through replay.
+
+```sh
+make county-history-drivers
+lake build test-county-files
+dir=$(mktemp -d)
+node --max-old-space-size=8192 tests/generate-views.ts --county-files 48898 "$dir"
+build/county/CountyReplay "$dir" 48898
+node tests/check-county-history.ts "$dir" 48898
+.lake/build/bin/test-county-files "$dir"
+```
+
+The first full trial uses one generation, one independent matrix comparison
+and one end-to-end replay of the same signed files. Run on the Apple M5 Max
+host with 128 GiB of memory, Node 24.24.0 and Lean 4.36.0. Other tests
+can run concurrently. Stop each command at eight hours or 16 GiB of
+resident memory sampled across its process group every half second.
+Record every result, elapsed time, final system peak for the parent
+and sampled group peak. Preserve input digests and check them again
+after verification. The generator retains both encoded stages and
+guardian tables during signing. Its peak memory is measured separately
+from the file reader.
+
+Require all checks below and 48,897 votes for Kim and one write-in for A.
+A stop or refusal ends the trial. Record the phase and keep the missing
+checks open.
 
 ## What will count as the full run
 

@@ -21,6 +21,7 @@ export interface CountyPacketInput {
   entries: Uint8Array[];
   rows: Row<bigint>[];
   chunkRows?: number;
+  filesOnly?: boolean;
   trackers: Uint8Array[];
   fingerprint: Hash;
   signers: ReturnType<typeof fixtureKey>[];
@@ -33,8 +34,19 @@ export interface CountyPacketInput {
 
 export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<string[]> {
   const n = x.trackers.length;
-  assert(n === 2 || n === 65);
-  assert(x.chunkRows === undefined || (n === 65 && x.chunkRows === 16));
+  if (x.filesOnly) {
+    assert((n === 65 && x.chunkRows === 16) || (n === 48_898 && x.chunkRows === 2048));
+  } else {
+    assert(n === 2 || n === 65);
+    assert(x.chunkRows === undefined || (n === 65 && x.chunkRows === 16));
+  }
+  const started = performance.now();
+  function progress(phase: string): void {
+    if (n === 48_898)
+      process.stderr.write(
+        `county suffix ${phase} elapsed=${Math.round((performance.now() - started) / 1000)}s peakRSS=${process.resourceUsage().maxRSS}KiB\n`,
+      );
+  }
   assert(x.rows.length === n && x.entries.length === n + 9);
   const fingerprint = x.fingerprint.copy({ outputLength: 48 });
   const prints = (): Value => [["shake256-48", fingerprint.copy({ outputLength: 48 }).digest()]];
@@ -44,11 +56,13 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
     ["city", "sum"],
   );
   fingerprint.update(sum.entry).update(sum.body);
+  progress("sum");
   const { mixes, openings, reports } = await countyStages({
     ...x,
     signBallots: (statement: Value[], projection: Value[]) =>
       x.signRow("ballots-row", statement, projection),
   });
+  progress("stages");
   const stages = mixes.map(({ entry, body, chunks, proof }) => ({
     entry,
     body,
@@ -71,10 +85,12 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
     ["city", "open", totals, [["A", 1n]], [], prints()],
     ["city", "open"],
   );
-  return finishCountyPacket(
+  const files = finishCountyPacket(
     dir,
     x,
     { sum, stages, openings, ballots: reports, count },
-    x.chunkRows !== undefined,
+    x.filesOnly ? "files" : x.chunkRows === undefined ? "packet" : "packet-and-files",
   );
+  progress("export");
+  return files;
 }

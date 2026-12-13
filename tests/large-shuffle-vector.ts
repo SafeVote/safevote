@@ -5,14 +5,14 @@ import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { Worker } from "node:worker_threads";
 import type { Row } from "../engine/shuffle.ts";
 import { encode, type Value } from "./reference/cbor.ts";
 import { G, pow } from "./reference/group.ts";
 import { treeHash } from "./reference/log.ts";
 import { bigEndian } from "./sig/harness.ts";
 import { arrayHeader, shuffleVector } from "./shuffle-transcript-vector.ts";
-import { ballotAt, type VectorJob } from "./shuffle/vector-worker.ts";
+import { parallelVector, parallelGenerators } from "./shuffle/vector-pool.ts";
+import { ballotAt } from "./shuffle/vector-worker.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -36,39 +36,6 @@ const context = {
   input: Buffer.alloc(32, 4),
 };
 
-async function parallel(
-  job: Extract<VectorJob, { phase: "ballots" }>,
-  count: number,
-): Promise<Row<bigint>[]>;
-async function parallel(
-  job: Extract<VectorJob, { phase: "generators" }>,
-  count: number,
-): Promise<bigint[]>;
-async function parallel(job: VectorJob, count: number): Promise<(Row<bigint> | bigint)[]> {
-  const pool: Worker[] = [];
-  try {
-    const results = await Promise.all(
-      Array.from({ length: workers }, (_, i) => {
-        const first = Math.floor((i * count) / workers);
-        const length = Math.floor(((i + 1) * count) / workers) - first;
-        const thread = new Worker(new URL("./shuffle/vector-worker.ts", import.meta.url), {
-          workerData: { job, first, length },
-        });
-        pool.push(thread);
-        return new Promise<(Row<bigint> | bigint)[]>((resolve, reject) => {
-          thread.once("error", reject);
-          thread.once("exit", (code) =>
-            reject(new Error(`worker exited before sending its range (${code})`)),
-          );
-          thread.once("message", (chunk: (Row<bigint> | bigint)[]) => resolve(chunk));
-        });
-      }),
-    );
-    return results.flat();
-  } finally {
-    await Promise.all(pool.map((w) => w.terminate()));
-  }
-}
 let start = performance.now();
 const phases: Record<string, number> = {};
 function completed(phase: string) {
@@ -82,7 +49,7 @@ const key = pow(G, 19n);
 const inputs =
   workers === 1
     ? Array.from({ length: rows }, (_, i) => ballotAt(rows, key, i))
-    : await parallel({ phase: "ballots", rows, key }, rows);
+    : await parallelVector({ phase: "ballots", rows, key }, rows, workers);
 assert.equal(new Set(inputs.map((row) => row[0]?.[0])).size, rows);
 completed("ballots");
 const result = await shuffleVector(
@@ -91,9 +58,7 @@ const result = await shuffleVector(
   inputs,
   [rows + "-row-oracle"],
   completed,
-  workers === 1
-    ? undefined
-    : (scope, count) => parallel({ phase: "generators", context: scope }, count),
+  workers === 1 ? undefined : parallelGenerators,
 );
 const { proofBytes } = result;
 // Both allowed row counts have a three-byte array header; the width is one.

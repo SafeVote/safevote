@@ -42,6 +42,7 @@
 // --county-history N DIR uses the compiled packet sealer and writes the binary history and anchors.
 // --county-packet 2|65 DIR carries that same election through a signed events export.
 // --county-aligned 65 DIR aligns both mixers, both guardians and five ballot reports at 16 rows.
+// --county-files 65|48898 DIR writes detached files with 16 or 2,048 rows per range.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
@@ -296,10 +297,16 @@ if (trialProfile)
   assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
 const countyAligned = options[0] === "--county-aligned";
-const countyPacket = countyAligned || options[0] === "--county-packet";
+const countyFiles = options[0] === "--county-files";
+const countyPacket = countyFiles || countyAligned || options[0] === "--county-packet";
 const countyHistory = countyPacket || options[0] === "--county-history";
 const countyDirectory = countyHistory ? options[2] : undefined;
-if (countyAligned)
+if (countyFiles)
+  assert(
+    options.length === 3 && countyDirectory && ["65", "48898"].includes(item(options, 1)),
+    "expected --county-files 65|48898 DIR",
+  );
+else if (countyAligned)
   assert(
     options.length === 3 && countyDirectory && options[1] === "65",
     "expected --county-aligned 65 DIR",
@@ -1262,7 +1269,7 @@ function sealParts(args: string[]) {
     .split("\n")
     .map((s) => Buffer.from(s, "hex"));
 }
-const scaledCasts = scaled.map((account) => ({ account, revision: 1n }));
+const scaledCasts = countyFiles ? [] : scaled.map((account) => ({ account, revision: 1n }));
 if (matrix && matrix.replacement !== "none") {
   const second = item(scaled, 1);
   scaledCasts.push({
@@ -3389,7 +3396,7 @@ if (countyDirectory) {
       head,
       lock,
       ceremony,
-      roll: scaled,
+      roll: countyFiles ? scaled.map((v) => ({ leaf: v.leaf, credential: v.credential })) : scaled,
       note,
       close,
       binding: (i) => {
@@ -3403,11 +3410,15 @@ if (countyDirectory) {
     },
     countyPacket
       ? async (dir, evidence) => {
+          // The staged history already contains every signed ballot. Drop the private
+          // test signing closures before generating the two shuffles.
+          if (countyFiles) scaled.length = 0;
           const { writeCountyPacket } = await import("./county-packet.ts");
           const { countySum } = await import("./county-sum.ts");
           return writeCountyPacket(dir, {
             ...evidence,
             ...(countyAligned ? { chunkRows: 16 } : {}),
+            ...(countyFiles ? { filesOnly: true, chunkRows: scale === 65 ? 16 : 2048 } : {}),
             pin,
             code: hk,
             unit: digest("mix-unit", hk, "city-mix", ["city"], 0n),

@@ -1,6 +1,6 @@
-// Complete a staged two- or 65-ballot county packet using its signed public rows.
+// Complete a staged county election from its signed public rows.
 import assert from "node:assert/strict";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeCountyFiles } from "./county-files.ts";
 import { witnessedEvents } from "./mix-file-export.ts";
@@ -15,26 +15,55 @@ interface ElectionPrefix {
   canvass: ReturnType<typeof fixtureKey>;
 }
 
+type Output = "packet" | "packet-and-files" | "files";
+
+function readHistory(path: string, filesOnly: boolean): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const stat = fstatSync(fd);
+    const limit = (filesOnly ? 800 : 16) * 1024 * 1024;
+    assert(
+      stat.isFile() && stat.size >= 32 && stat.size <= limit,
+      "unexpected county history size",
+    );
+    if (!filesOnly) return readFileSync(fd);
+    // The detached writer needs only the magic and the counts through nBallots.
+    const prefix = Buffer.alloc(24);
+    let at = 0;
+    while (at < prefix.length) {
+      const n = readSync(fd, prefix, at, prefix.length - at, null);
+      assert(n > 0, "truncated county history prefix");
+      at += n;
+    }
+    return prefix;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function finishCountyPacket(
   dir: string,
   x: ElectionPrefix,
   suffix: MixSuffix,
-  detached: boolean,
+  output: Output,
 ): string[] {
   const n = x.entries.length - 9;
-  assert(n === 2 || n === 65, "bounded county packet requires 2 or 65 ballots");
+  const filesOnly = output === "files";
+  assert(filesOnly ? n === 65 || n === 48_898 : n === 2 || n === 65, "county workload");
   // This producer uses the same row ranges for both shuffles, guardians and ballot reports.
   const ranges = suffix.ballots.length;
   assert(ranges > 0 && ranges <= 64, "county ballot report range count");
+  if (filesOnly) assert.equal(ranges, n === 65 ? 5 : 24, "detached county ranges");
   for (const row of [...suffix.stages, ...suffix.openings])
     assert.equal(row.chunks.length, ranges, "county output ranges must align");
   for (const stage of suffix.stages)
     assert(stage.proofs.length > 0 && stage.proofs.length <= 53, "county proof chunk count");
-  const path = join(dir, "history.svt");
-  assert(statSync(path).size <= 16 * 1024 * 1024, "SVU2 history exceeds reader limit");
-  const history = readFileSync(path);
+  const history = readHistory(join(dir, "history.svt"), filesOnly);
   assert.equal(history.toString("ascii", 0, 4), "SVT1");
   assert.equal(history.readUInt32BE(4), x.entries.length);
+  assert.equal(history.readUInt32BE(8), 6);
+  assert.equal(history.readUInt32BE(12), n);
+  assert.equal(history.readUInt32BE(16), 0);
   assert.equal(history.readUInt32BE(20), n);
   const entries = x.entries.concat(
     [suffix.sum, ...suffix.stages, ...suffix.openings, ...suffix.ballots, suffix.count].map(
@@ -44,9 +73,11 @@ export function finishCountyPacket(
   const note = x.note(entries);
   const exchange = witnessedEvents(x.pin, x.code, entries, x.note, x.canvass);
   const [events, ...exportFields] = exchange;
-  const files = detached ? writeCountyFiles(dir, note, suffix, exportFields) : [];
-  const packet = frameMixPacket(history, note, suffix, exchange);
+  const files = output === "packet" ? [] : writeCountyFiles(dir, note, suffix, exportFields);
+  if (!filesOnly) {
+    writeFileSync(join(dir, "record.svu2"), frameMixPacket(history, note, suffix, exchange));
+    files.push("record.svu2");
+  }
   writeFileSync(join(dir, "events.json"), events);
-  writeFileSync(join(dir, "record.svu2"), packet);
-  return [...files, "record.svu2", "events.json"];
+  return [...files, "events.json"];
 }

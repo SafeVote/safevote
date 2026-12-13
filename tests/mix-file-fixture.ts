@@ -12,6 +12,7 @@ import {
   shuffleInputs,
   shuffleVector,
 } from "./shuffle-transcript-vector.ts";
+import { parallelGenerators } from "./shuffle/vector-pool.ts";
 import type { fixtureKey } from "./sig/composite.ts";
 import { bigEndian, fromBigEndian } from "./sig/harness.ts";
 
@@ -122,11 +123,21 @@ export async function signedMixFileChain(
   async function stage(index: number, input: Uint8Array, rows: readonly Row<bigint>[]) {
     const number = BigInt(index);
     const mixer = number + 1n;
+    const county = rows.length === 48_898;
+    let started = performance.now();
+    function progress(phase: string) {
+      const now = performance.now();
+      console.error(`county mix stage ${index}: ${phase} (${Math.round(now - started)} ms)`);
+      started = now;
+    }
+    if (county) console.error(`county mix stage ${index}: starting ${rows.length} rows`);
     const { outputs, proofBytes } = await shuffleVector(
       { code, canvassRoot, unit, stage: number, mixer, input },
       key,
       rows,
       [code, number, input],
+      county ? progress : undefined,
+      chunkRows !== undefined && rows.length >= 65 ? parallelGenerators : undefined,
     );
     const chunks = encodeChunks(outputs, chunkRows);
     const projection = [unit, number, mixer];
@@ -142,6 +153,7 @@ export async function signedMixFileChain(
       return { id, entry, body };
     }
     const signed = signProof(proofBytes);
+    if (county) progress("signed files");
     return {
       outputs,
       file: { entry: signed.entry, body: signed.body, chunks, proof: proofBytes },
