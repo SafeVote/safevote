@@ -51,19 +51,31 @@ The verifier is stateless. The organizer checks the time again under the SQLite 
 [Setup](../../SafeVote/Format2/SetupCommand.lean) accepts one test-only yes/no contest in one ward. All four commands start with the same proposal. Each field has its own unsigned 32-bit big-endian byte length followed by the payload. Supply the frames in this order.
 
 1. Title and question in UTF-8, each at most 256 bytes. Neither may be blank or contain ASCII control characters.
-2. **One mandatory timing frame immediately after the question.** Use one of the two encodings below, including the length word.
+2. **One mandatory frame immediately after the question.** It selects the timing and ballot credential policy. Use one of the four encodings below, including the length word.
 3. A 32-byte roll salt, then three pairs of 32-byte voter handle and ballot style (`east` or `west`) in strictly increasing handle order. The [local host](../../remote/format2/enrollment.ts) draws fresh random handles and salt. Each handle is public and must never contain identifying information.
 4. Thirteen authority public keys. Supply issuer and reviewer pairs, intake row key, witness pair, election authority pair, then east and west guardian pairs. A pair is a 2,049-byte row key followed by a 2,097-byte record key.
 5. Four 2,049-byte voter public keys in enrollment order. Only the first three enter the initial roll.
 
-| Profile | Length word in hex | Payload |
-| --- | --- | --- |
-| Manual rehearsal | `00 00 00 01` | One byte `00` |
-| Scheduled poll | `00 00 00 21` | Byte `01`, then `opens`, `closes`, `publicUntil`, `archiveUntil` |
+| Timing | Ballot credential policy | Length word in hex | Payload in order |
+| --- | --- | --- | --- |
+| Manual | Hybrid | `00 00 00 01` | `00` |
+| Scheduled | Hybrid | `00 00 00 21` | `01`, `opens`, `closes`, `publicUntil`, `archiveUntil` |
+| Manual | Mixed test | `00 00 00 01` | `80` |
+| Scheduled | Mixed test | `00 00 00 21` | `81`, `opens`, `closes`, `publicUntil`, `archiveUntil` |
 
-Each scheduled time is an unsigned 64-bit big-endian Unix second. The four values start at payload offsets 1, 9, 17 and 25, with no inner framing. The [definition encoder](../../SafeVote/Format2/TestDefinition.lean) requires `20 < opens < closes ≤ publicUntil ≤ archiveUntil ≤ 9007199254740991`. A violation returns `definition.invalid`. The [TypeScript host](../../remote/format2/schedule.ts) emits the manual frame only when the proposal omits the `schedule` property. An omitted **wire frame**, a wrong tag, a length inconsistent with the tag, truncation or trailing bytes give `invalid-wire`. A frame over its cap, including timing payloads over 33 bytes, or a request over 1,295,024 bytes gives `limits.exceeded`.
+The first payload byte is shown in hex. Each scheduled time is an unsigned 64-bit big-endian Unix second. The times start at payload offsets 1, 9, 17 and 25, with no inner framing. They must satisfy `20 < opens < closes ≤ publicUntil ≤ archiveUntil ≤ 9007199254740991`, or setup returns `definition.invalid`. Omitting the frame, using an unknown tag, giving the wrong length for the tag, truncating the request or adding trailing bytes gives `invalid-wire`. A frame over its cap, including timing payloads over 33 bytes, or a request over 1,295,024 bytes gives `limits.exceeded`. [Setup reader](../../SafeVote/Format2/SetupCommand.lean) · [Signed schedule fields](04-definition-policy.md#test-poll-schedules)
 
-The [two test profiles](04-definition-policy.md#test-poll-schedules) fix the definition bytes that the lock signatures bind. The timing frame itself is local setup input. Changing any scheduled time changes the definition the devices and authorities are asked to approve.
+In a TypeScript proposal, omit `schedule` for manual timing and omit `ballotProfile` for the original hybrid policy. Set `ballotProfile: "mixed-test"` to authorize both ballot credential types. The host accepts only this explicit profile and fixes its relying party to `vote.example.test`. [Proposal framing](../../remote/format2/setup.ts) · [Profile selector](../../remote/format2/ballot-profile.ts)
+
+The mixed definition sets the allowed credential list to `["voter-hybrid","webauthn-es256"]` in that order. Its top-level external IDs contain exactly the following relying-party marker.
+
+```json
+[["other","urn:safevote:ballot-rp:v1:sha256:c4b4b1ed6a92a46407ea2d85049794adf50cd00a319acec92380b416714a0a6e"]]
+```
+
+The digest is SHA-256 of the deterministic CBOR encoding of `["sv2/ballot-rp",1,"webauthn-es256","vote.example.test","https://vote.example.test"]`. The hybrid definition allows only `["voter-hybrid"]` and has empty external IDs. [Definition encoder](../../SafeVote/Format2/TestDefinition.lean) · [Relying-party policy](../../SafeVote/Format2/WebAuthnPolicy.lean)
+
+Both profiles enroll the same four hybrid keys and require the same four possession signatures. With identical roster and keys, selecting the mixed policy preserves the roll head digest and changes the definition pin and election code. The devices must approve that new scope. The Lean fixture checks the exact definition bytes and all four credentials. The host test verifies the witnessed roll and rejects a profile switch in either direction before an authority signs. [Lean known-answer test](../../tests/TestSetup.lean) · [Signed setup tests](../../tests/test_setup.ts)
 
 `review-test test` accepts exactly that proposal and returns only `definition`, `roll` and `election` as lowercase hex. The last field is the election code. Use all three for [enrollment](#enroll-test-public-keys).
 

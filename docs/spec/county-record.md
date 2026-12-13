@@ -307,7 +307,8 @@ To generate a reproducible county record in a separate directory, first run
 `make build/fixture-openssl` and insert `--fixed-vectors` immediately before
 `--county-files` in the generation command. The public test seed is independent
 of the output path. The [seeded regression](../../tests/test_seeded_county.ts)
-checks all 13 file digests at 65 voters. A full-size digest set is still pending.
+checks all 13 file digests at 65 voters. The [full fixed-seed trial](../measurements/county-files-c1087c5e/README.md)
+uses a separate election at `c1087c5e`. Its digest set is pending.
 
 The first full trial uses one generation, one independent matrix comparison
 and one end-to-end replay of the same signed files. Run on the Apple M5 Max

@@ -5,6 +5,7 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | What you want to do | Run from the repository root |
 | --- | --- |
 | Open voting, replace a key and check the count with two organizer accounts | [`make run-election`](#run-a-complete-format-2-test-election) |
+| Offer voting passkeys as an election rule | [Start a poll with the test passkey option](#offer-voting-passkeys-in-a-test-election) |
 | Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
 | Require a separate registrar signature before enrollment | [`make run-election-with-signed-roster`](#sign-the-voter-list-and-election-together) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
@@ -32,6 +33,19 @@ If the dashboard can’t confirm approval, choose **Reload review**. Check the s
 The terminal prints a command to check the opening record again. You’ll find `admissions.sva` and `pins.json` under `build/reviews/<id>/`. The record has three registrations and no ballots. The dashboard and terminal run on the same computer, so their agreement alone can’t authenticate the election independently.
 
 With `make review-election`, setup ends here and the signing devices shut down. The accounts and approval journal stay in `organizer-data/`. To cancel setup, type `quit` at a prompt.
+
+### Offer voting passkeys in a test election
+
+By default, voters sign ballots with hybrid voting keys. To let the registrar offer voting passkeys as well, start the poll from the repository root with these commands.
+
+```sh
+make poll-assets
+node scripts/dev/organizer-review.ts --vote --allow-mixed-test
+```
+
+On **Set up an election**, check **Allow a voting passkey in this test election**. Leave it unchecked to keep the default. On the review screen, check that **Voting passkeys allowed in this test election** names `vote.example.test`. Compare that site and the election codes with the terminal before approving. The signed definition fixes which voting keys the election accepts. The passkey you use to sign in as an organizer serves your account.
+
+Each voter still starts with a hybrid key and can cast and save a receipt on the ordinary voter page. Switching to a voting passkey takes a separately approved device change. The guided poll offers a hybrid replacement. Passkey enrollment and casting after a switch are exercised in the [mixed-credential service test](../tests/test_platform_election.ts). The ordinary page stops if the assignment names a retired key or the active key is a passkey. [Voter page replay](../tests/mixed-hybrid-page.ts)
 
 ### Schedule voting and retention
 
