@@ -38,6 +38,7 @@
 // Add --guardians G K INDICES for a K-of-G ceremony and those one-based decryption shares.
 // --registered also signs a misattributed count over the identical counted ballot and shares.
 // --count-key-roster 1|2 emits a signed close with two canvass authorities.
+// --county-history 2 emits the pins and closed SVT1 for two single-cast, five-column ballots.
 // --voting-key-roster 1|2 emits a witnessed admission and voting-close signatures.
 // node tests/generate-views.ts --opening-quorum  # intake + three witness public keys on stdin
 // node tests/generate-views.ts --witness-quorums > build/witness-quorums.txt
@@ -291,6 +292,9 @@ const trialProfile = options[0] === "--index-trial" ? item(options, 1) : undefin
 if (trialProfile)
   assert(options.length === 3 && ["last-counts", "extended", "reissue"].includes(trialProfile));
 const guardedScale = options[0] === "--guarded-scale";
+const countyHistory = options[0] === "--county-history";
+if (countyHistory)
+  assert(options.length === 2 && options[1] === "2", "expected --county-history 2");
 const scaledRun = options[0] === "--scale" || otherTallyKey || laterLock || guardedScale;
 const refusalSections = options.length === 1 && options[0] === "--refusal-sections";
 const openingQuorum = options.length === 1 && options[0] === "--opening-quorum";
@@ -306,7 +310,7 @@ const scale = timedIntake
     ? 4
     : capacity
       ? capacity.voters
-      : matrix || trialProfile
+      : matrix || trialProfile || countyHistory
         ? 2
         : presetTally || refusalSections || quorums || keyRoster || votingRoster
           ? 1
@@ -556,15 +560,28 @@ if (trialProfile)
     0,
     trialProfile === "reissue" ? "reissue" : "last-counts",
   );
-if (openUnit || openEmpty)
+if (openUnit || openEmpty || countyHistory)
   definition[8] = [
     arrayAt(definition, 8, 0).with(12, "open").with(13, ["city-mix"]).with(14, ["tw-rows"]),
   ];
-if (writeInCase) {
+if (writeInCase || countyHistory) {
   const contest = arrayAt(definition, 8, 0);
   definition[8] = [contest.with(10, [[1n, "open", 2n]])];
   const policy = arrayAt(definition, 11);
   definition[11] = policy.with(7, ["open"]).with(11, arrayAt(policy, 11).with(2, 3n).with(4, 2n));
+}
+if (countyHistory) {
+  const names = ["Kim", "Lee", "Pat"];
+  const ids = names.map((name) => name.toLowerCase());
+  const candidates = names.map((name, i) => {
+    const id = item(ids, i);
+    return [id, "candidate", [id], [], [["en", name]], []];
+  });
+  definition[7] = names.map((name, i) => [item(ids, i), [["en", name]], [], []]);
+  definition[8] = [arrayAt(definition, 8, 0).with(1, "candidate").with(6, 1n).with(9, candidates)];
+  definition[9] = [arrayAt(definition, 9, 0).with(4, [["city", ids]])];
+  const policy = arrayAt(definition, 11);
+  definition[11] = policy.with(11, arrayAt(policy, 11).with(1, 3n).with(2, 4n));
 }
 const scanRollSize = 32;
 if (multi || scanPolicy) {
@@ -1235,6 +1252,7 @@ if (matrix && matrix.replacement !== "none") {
   });
 }
 function scalePartFlag() {
+  if (countyHistory) return "--county-history";
   if (mixedUnits) return "--mixed-units";
   if (joined) return "--joined";
   if (blankColumn) return "--blank-column";
@@ -3335,6 +3353,12 @@ if (scale) {
   );
   const votes = scaledCasts.map(({ account: x, revision }, i) => {
     const part = item(parts, i);
+    const vote = {
+      signed: ballot(x.id, revision, part, x.owner, x),
+      part,
+      credential: x.credential,
+    };
+    if (countyHistory) return vote;
     const first = i % 2 === 0 ? 1n : 0n;
     const marks = capacity
       ? Array.from({ length: capacity.width }, (_, j) => (j < capacity.limit ? first : 0n))
@@ -3353,7 +3377,7 @@ if (scale) {
       coordinates.forEach((n, j) => {
         aggregate[j] = (item(aggregate, j) * n) % P;
       });
-    return { signed: ballot(x.id, revision, part, x.owner, x), part, credential: x.credential };
+    return vote;
   });
   if (approvalPair) {
     const account = item(scaled, 1);
@@ -3555,6 +3579,14 @@ if (scale) {
     ]),
     bodies: [voting.body, ...decisions.map((d) => d.body), canvass.body],
   };
+  if (countyHistory) {
+    await emitFields([
+      pin,
+      hk,
+      frameTally({ ...evidence, checkpoint: evidence.canvass, counts: [] }),
+    ]);
+    process.exit(0);
+  }
   if (keyRoster) {
     const closedPacket = frameTally({ ...evidence, checkpoint: evidence.canvass, counts: [] });
     await emitFields([

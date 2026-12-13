@@ -45,6 +45,29 @@ private def signedExample : IO Unit := do
   expectError "class.unsupported" (CountyMixInput.derive small.verified)
   expectError "class.unsupported" (CountyMixInput.derive large.verified)
 
+/-- Exercise both county layers together with the exact five-column shape
+    and one cast per voter, on a small independently signed history. -/
+private def countyExample : IO Unit := do
+  let data ← IO.Process.run {cmd := "node", args := #["tests/generate-views.ts","--county-history","2"]}
+  let fields ← (data.trimAscii.toString.splitOn "\n").mapM fun line => do
+    let some raw := Log.readBase64 line.toUTF8 | throw (IO.userError "invalid county fixture")
+    pure raw
+  let [p,c,raw] := fields | throw (IO.userError "expected two pins and a closed county history")
+  let pin ← digest (Hash.Sha256.Hex.encode p)
+  let code ← digest (Hash.Sha256.Hex.encode c)
+  let ordinary ← IO.ofExcept (TallyWire.readClosed Definition.openPreviewCaps pin code raw)
+  let county ← IO.ofExcept (TallyWire.readClosedCounty Definition.openPreviewCaps pin code raw)
+  let [expected] ← IO.ofExcept (MixInput.derive ordinary.verified)
+    | throw (IO.userError "expected a single mix unit")
+  let actual ← IO.ofExcept (CountyMixInput.derive county.verified)
+  unless county.base.snapshot.rows.length == 11 && county.base.snapshot.roll.length == 2 &&
+      county.verified.counted == ordinary.verified.counted && actual.trackers.length == 2 &&
+      actual.initial.length == 2 && actual.initial.all (fun row => row.length == 5) &&
+      actual.initial == expected.initial && actual.trackers == expected.trackers &&
+      actual.id == expected.id && MixRow.firstInput code actual.id actual.trackers ==
+        MixRow.firstInput code expected.id expected.trackers do
+    throw (IO.userError "county close, five-column matrix or stage-zero commitment changed")
+
 private def scale : IO Unit := do
   let n := CountyMixInput.maxRows
   IO.ofExcept (CountyMixInput.capacity n 5)
@@ -62,5 +85,6 @@ private def scale : IO Unit := do
 
 def main : IO Unit := do
   signedExample
+  countyExample
   scale
   IO.println "County mix input: signed matrix and stage-zero digest agree; 48,898 reversed rows retain their trackers and parts."

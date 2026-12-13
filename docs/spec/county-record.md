@@ -203,8 +203,12 @@ Run the four independent checks with
   preserves the first matching position, handle and tracker, including
   the result for missing or duplicated references.
 - [Mix preparation](../../tests/CountyMixInput.lean) checks row order and
-  associations at 48,898 rows. On a small signed write-in history, compare
-  the ordered matrix and stage-zero digest to the original derivation.
+  associations at 48,898 rows. A separate [signed election](../../tests/generate-views.ts)
+  exercises both the county reader and mix preparation together. Two
+  voters cast once each. The 11-entry log closes with a vote for Kim
+  and a write-in for A. Both readers recover the same ordered trackers,
+  five-column matrix and stage-zero commitment. Regenerate the two pins
+  and history with `node tests/generate-views.ts --county-history 2`.
   The [county derivation](../../SafeVote/Format2/CountyMixInput.lean)
   accepts one unmerged open contest with at most five ciphertext columns.
 

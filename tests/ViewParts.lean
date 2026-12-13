@@ -4,11 +4,11 @@ import SafeVote.Format2.ContestProof
     distinct, deliberately public seeds. Never use these draws for voting. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
 
-/-- One open slot with a two-byte integer chunk. Its nonce uses the slot's mark
-    column (2) and chunk (0), with the same public test seed as the mark proofs. -/
+/-- One open slot with a two-byte integer chunk. Its nonce uses the final mark
+    column and chunk zero, with the same public test seed as the mark proofs. -/
 private def withText (ctx : Nonce.Context) (shape : ContestShape) (key text : Nat)
     (raw : ByteArray) : IO ByteArray := do
-  let some nonce := Nonce.prepare? .int4096 ctx (.text 2 0)
+  let some nonce := Nonce.prepare? .int4096 ctx (.text (shape.columns - 1).toUInt64 0)
     | throw (IO.userError "invalid test text nonce")
   let r := Nonce.Scalar.val nonce
   let cipher := ContestProof.ciphertext ⟨power g r, mul (power key r) (power g text)⟩
@@ -35,6 +35,10 @@ private def part (name : Cbor.Token) (hex : String) (draw : UInt8) (marks : List
   else throw (IO.userError "incorrect digest length")
 
 def main (args : List String) : IO Unit := do
+  if let ["--county-history", named, written] := args then
+    part (.of "city") named 1 [1,0,0,0] (text := some 0)
+    part (.of "city") written 2 [0,0,0,1] (text := some 0x4100)
+    return
   if let ["--mixed-units", bothA, bothB, cityOnly, libraryOnly] := args then
     part (.of "city") bothA 1 [1,0]
     part (.of "library") bothA 2 [0,1]
