@@ -99,6 +99,7 @@ export function failure(step: string, error: unknown): RequestError {
   if (error instanceof RequestError) return error;
   const name =
     error instanceof Error && error.name === "Error" && !("code" in error) ? error.message : "";
+  if (name === "release-suspended") return new RequestError(503, name);
   if (conflict.has(name)) return new RequestError(409, name);
   if (name === "Invalid test signing input") return new RequestError(400, "invalid-request");
   if (name === "verifier-failure" || name === "verifier-timeout" || name === "verifier-unavailable")
