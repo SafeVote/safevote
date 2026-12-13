@@ -159,7 +159,7 @@ const uint8_t *draft_finish(const uint8_t *pin, size_t np, const uint8_t *code, 
                             const uint8_t *evidence, size_t ne, const uint8_t *signature, size_t ns) {
     lean_object *current = take();
     if (!current) return NULL;
-    if (np != 32 || nc != 32 || ne > 16 * 1024 * 1024 || ns > 3405 ||
+    if (np != 32 || nc != 32 || ne > 16 * 1024 * 1024 || ns > 4213 ||
         !valid(pin, np) || !valid(code, nc) || !valid(evidence, ne) || !valid(signature, ns)) {
         lean_dec(current);
         return NULL;

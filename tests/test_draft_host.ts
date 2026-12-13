@@ -84,6 +84,27 @@ for (const fail of ["select", "finish"] as const) {
   attached.forEach(cleared);
 }
 
+// The transport accepts the largest supported assertion. Lean chooses the
+// verifier from the credential and enforces its family's exact format.
+for (const length of [4213, 4214]) {
+  let finishPosts = 0;
+  const host = transport((job, deliver) => {
+    if (job.kind === "select") deliver({ kind: job.kind, reply: new Uint8Array(original.review) });
+    else if (job.kind === "finish") {
+      finishPosts++;
+      assert.equal(job.fields[3].length, length);
+      deliver({ kind: job.kind, reply: new TextEncoder().encode("refuse ballot.signature") });
+    } else assert.fail(job.kind);
+  });
+  const review = await beginSelection(binary, host.source, input);
+  assert(review.ok);
+  const finish = review.finish({ ...input, signature: new Uint8Array(length) });
+  if (length === 4213) assert.deepEqual(await finish, { ok: false, error: "ballot.signature" });
+  else await assert.rejects(finish, /invalid-draft-input/);
+  assert.equal(finishPosts, length === 4213 ? 1 : 0);
+  await assert.rejects(review.cancel(), /session.consumed/);
+}
+
 // Abort between receipt and dispatch to the awaiting caller, or immediately
 // before delivery. A late worker reply still belongs to the host.
 for (const late of [false, true]) {
@@ -198,7 +219,7 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
 }
 
 // A delayed worker must not extend the host seed's lifetime. A decline
-// releases the statement before the asynchronous cancellation completes.
+// releases the statement and signing tracker before cancellation completes.
 {
   const posted = Promise.withResolvers<void>();
   const cancelling = Promise.withResolvers<void>();
@@ -209,12 +230,13 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
   const prepare = prepareCity(binary, host.source);
   const random = mock.method(crypto, "getRandomValues");
   const declined = Error("declined");
-  const statement = Promise.withResolvers<Uint8Array>();
+  const borrowed = Promise.withResolvers<[Uint8Array, Uint8Array]>();
   const pending = prepare(
     input,
     "yes",
-    async (message) => {
-      statement.resolve(message);
+    async (message, tracker) => {
+      assert(tracker);
+      borrowed.resolve([message, tracker]);
       throw declined;
     },
     input.presentation,
@@ -228,9 +250,9 @@ for (const fault of ["abort", "worker", "malformed"] as const) {
     mock.reset();
   }
   host.reply({ kind: "select", reply: new Uint8Array(original.review) });
-  const borrowed = await statement.promise;
+  const copies = await borrowed.promise;
   await cancelling.promise;
-  cleared(borrowed);
+  copies.forEach(cleared);
   host.reply({ kind: "cancel", reply: new TextEncoder().encode("cancelled") });
   await assert.rejects(pending, (error) => error === declined);
   assert.equal(host.stopped(), 1);
@@ -395,12 +417,20 @@ for (const abort of [true, false]) {
   });
   const prepare = prepareCity(binary, host.source, controller.signal);
   let borrowed: Uint8Array | undefined;
+  let trackerCopy: Uint8Array | undefined;
   const pending = prepare(
     input,
     "yes",
-    async (statement) => {
+    async (statement, tracker) => {
       borrowed = statement;
-      if (abort) controller.abort();
+      assert(tracker);
+      assert.deepEqual(tracker, input.review.slice(4, 36));
+      trackerCopy = tracker;
+      tracker.fill(0xa5);
+      if (abort) {
+        controller.abort();
+        cleared(tracker);
+      }
       await Promise.resolve();
       assert.deepEqual(statement, input.review.slice(36));
       return input.signature;
@@ -415,6 +445,8 @@ for (const abort of [true, false]) {
   }
   assert(borrowed);
   cleared(borrowed);
+  assert(trackerCopy);
+  cleared(trackerCopy);
   assert.equal(host.stopped(), 1);
 }
 assert.deepEqual(binary, Uint8Array.of(17));

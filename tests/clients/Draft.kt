@@ -24,7 +24,7 @@ fun main() {
     val seed = input.frame(32)
     val choices = input.frame(160 shl 10)
     val evidence = input.frame(packet)
-    val signature = input.frame(3405)
+    val signature = input.frame(4213)
     val review = input.frame(packet)
     val submission = input.frame(packet)
     val changedEvidence = input.frame(packet)
@@ -103,12 +103,14 @@ fun main() {
     check(begin { draft ->
         draft.finish(pin, code, changedEvidence, signature).also { draft.closed() }
     }.decodeToString() == "refuse session.changed")
-    check(begin { draft ->
-        draft.finish(pin, code, evidence, byteArrayOf()).also { draft.closed() }
-    }.decodeToString() == "refuse ballot.signature")
+    for (size in listOf(0, 3405, 4213)) {
+        check(begin { draft ->
+            draft.finish(pin, code, evidence, ByteArray(size)).also { draft.closed() }
+        }.decodeToString() == "refuse ballot.signature")
+    }
 
     begin { draft ->
-        expectFailure<IllegalArgumentException> { draft.finish(pin, code, evidence, ByteArray(3406)) }
+        expectFailure<IllegalArgumentException> { draft.finish(pin, code, evidence, ByteArray(4214)) }
         draft.closed()
         byteArrayOf()
     }

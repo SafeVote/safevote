@@ -502,7 +502,11 @@ To display the ballot, call `safevote_draft_present_v1` with the two pins,
 handle, current credential and pre-close SVA1 evidence. Swift, Kotlin,
 Python and Rust expose `present` alongside the session entry points below.
 The [presentation schema](spec/private-choices.md#ballot-presentation)
-defines the returned UTF-8 JSON. Check for a logical refusal first.
+defines the returned UTF-8 JSON. For a platform voter, `signer` is
+`webauthn-es256` and `credentialId` is the SHA-256 digest of the current
+credential body in lowercase hex. Hybrid presentations
+omit both. Keep this voter-specific view on the device. The authenticator’s
+`rawId` comes from the private assignment. Check for a logical refusal first.
 Free the native output with `safevote_free_v1`. Presentation creates no
 draft handle.
 
@@ -543,11 +547,13 @@ To prepare from canonical CBOR and sign a synthetic ballot, proceed as follows.
    evidence. Use the three distinct output slots for handle, bytes and
    length. Treat input buffers as private, including on refusal.
 2. Review the exact signing bytes returned alongside the tracker. Only a
-   successful review grants a handle. The platform holds the signing key.
-   Sign the full input under `sv2/mldsa65-p384/ballot-header`.
+   successful review grants a handle. A hybrid device signs the full input
+   under `sv2/mldsa65-p384/ballot-header`. For an authorized platform key,
+   use the 32 tracker bytes as the WebAuthn challenge and request user
+   verification for `vote.example.test`. [Assertion format](spec/private-choices.md#session)
 3. Cancel if review is abandoned or a current prefix cannot be obtained.
    Otherwise call `safevote_draft_finish_v1` with the handle, independent
-   pins, refreshed SVA1 evidence and signature. Any attempt consumes the
+   pins, refreshed SVA1 evidence and the composite signature or encoded assertion. Any attempt consumes the
    token, including malformed inputs. The first of concurrent attempts
    wins. Later calls cannot produce a second ballot.
 4. Inspect the transport status first. On status zero inspect the exact
@@ -571,8 +577,9 @@ guarantee.
 The native bridge borrows your input buffers for the call. Each pin, voter
 handle and fresh seed is 32 bytes. Allow at most 1 MiB per credential,
 160 KiB for the choices or selection envelope, 16 MiB per history and
-3,405 bytes for a signature. These are transport limits. Lean still checks
-the contents.
+4,213 bytes for the signing response. Lean requires exactly 3,405 bytes for
+a hybrid signature and verifies a platform assertion against its own format
+and bound.
 
 The bridge keeps a reference to its Lean copies of the voter handle,
 credentials, seed, choices or selection envelope, and signature. At release

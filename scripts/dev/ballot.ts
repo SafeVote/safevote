@@ -107,7 +107,7 @@ export interface BallotClient {
   prepare(
     input: BallotInput,
     choice: "yes" | "no" | null,
-    sign: (message: Uint8Array) => Promise<Uint8Array>,
+    sign: (message: Uint8Array, tracker?: Uint8Array) => Promise<Uint8Array>,
     presentation?: Uint8Array,
     decision?: DraftDecision,
   ): Promise<{ submission: Uint8Array; tracker: Uint8Array }>;
@@ -139,7 +139,7 @@ export function prepareCity(
   return async (input, choice, sign, presentation, decision) => {
     if (choice !== null && choice !== "yes" && choice !== "no") throw RangeError("invalid-choice");
     // Bind every step to one snapshot, even if the caller edits its inputs.
-    // A signer borrows its statement until it settles and owns its signature.
+    // A signer borrows the statement and a separate tracker copy and owns its signature.
     const owned = new Set<Uint8Array>();
     function keep(bytes: Uint8Array) {
       owned.add(bytes);
@@ -265,7 +265,12 @@ export function prepareCity(
             if (action !== "sign") throw Error("invalid-draft-decision");
             release();
           }
-          signature = await sign(review.signingInput);
+          const signingTracker = keep(review.tracker.slice());
+          try {
+            signature = await sign(review.signingInput, signingTracker);
+          } finally {
+            discard(signingTracker);
+          }
         } finally {
           if (review.signingInput.byteLength) review.signingInput.fill(0);
         }

@@ -92,9 +92,10 @@ with begin() as draft:
 with begin() as draft:
     assert draft.finish(pin, code, changed, signature) == b"refuse session.changed"
     assert finish(draft) == spent
-with begin() as draft:
-    assert draft.finish(pin, code, evidence, bytes(len(signature))) == b"refuse ballot.signature"
-    assert finish(draft) == spent
+for size in (len(signature), 4213):
+    with begin() as draft:
+        assert draft.finish(pin, code, evidence, bytes(size)) == b"refuse ballot.signature"
+        assert finish(draft) == spent
 with begin() as draft:
     try:
         copy.copy(draft)
@@ -104,7 +105,7 @@ with begin() as draft:
         raise AssertionError("copyable review")
 draft.close()
 assert finish(draft) == spent
-for bad, expected in [(bytearray(1), TypeError), (bytes(3406), ValueError)]:
+for bad, expected in [(bytearray(1), TypeError), (bytes(4214), ValueError)]:
     with begin() as draft:
         try:
             draft.finish(pin, code, evidence, bad)

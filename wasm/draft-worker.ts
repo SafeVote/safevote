@@ -273,7 +273,7 @@ function channel(source: DraftSource, signal: AbortSignal | undefined, timeoutMs
             pin(request.pin),
             pin(request.code),
             copy(request.evidence, 16 * mib),
-            copy(request.signature, 3405),
+            copy(request.signature, 4213),
           ],
         }),
       );

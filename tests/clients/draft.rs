@@ -81,6 +81,7 @@ fn main() {
     assert!(begin().cancel().unwrap() == b"cancelled");
     assert!(begin().finish(&pin, &code, &changed, &signature).unwrap() == b"refuse session.changed");
     assert!(begin().finish(&pin, &code, &evidence, &[0; 3405]).unwrap() == b"refuse ballot.signature");
-    assert!(matches!(begin().finish(&pin, &code, &evidence, &[0; 3406]), Err(2)));
+    assert!(begin().finish(&pin, &code, &evidence, &[0; 4213]).unwrap() == b"refuse ballot.signature");
+    assert!(matches!(begin().finish(&pin, &code, &evidence, &[0; 4214]), Err(2)));
     drop(begin());
 }

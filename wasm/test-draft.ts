@@ -522,6 +522,9 @@ try {
         [{ evidence: decode(data.changedEvidence) }, "session.changed"],
         [{ evidence: Uint8Array.of(0) }, "invalid-wire"],
         [{ signature: bad.signature }, "ballot.signature"],
+        // This is the transport limit. The fixture uses a hybrid credential,
+        // so its narrower signing format must still be refused by Lean.
+        [{ signature: new Uint8Array(4213) }, "ballot.signature"],
       ] as const) {
         const r = await review();
         const refused = await r.finish({ ...refresh(), ...change });

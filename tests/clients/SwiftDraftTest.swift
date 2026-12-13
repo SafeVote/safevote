@@ -165,9 +165,11 @@ struct SwiftDraftTest {
         try require(try finish(first) == consumed)
         try require(try first.cancel() == consumed)
 
-        let bad = try start()
-        try require(try finish(bad, sig: Data(count: 3405)) == Data("refuse ballot.signature".utf8))
-        try require(try finish(bad) == consumed)
+        for size in [3405, 4213] {
+            let bad = try start()
+            try require(try finish(bad, sig: Data(count: size)) == Data("refuse ballot.signature".utf8))
+            try require(try finish(bad) == consumed)
+        }
         let stale = try start()
         try require(try finish(stale, history: changed) == Data("refuse session.changed".utf8))
         try require(try finish(stale) == consumed)
@@ -175,7 +177,7 @@ struct SwiftDraftTest {
         try transport(1) { _ = try finish(invalid, definition: Data(count: 31)) }
         try require(try finish(invalid) == consumed)
         let oversize = try start()
-        try transport(2) { _ = try finish(oversize, sig: Data(count: 3406)) }
+        try transport(2) { _ = try finish(oversize, sig: Data(count: 4214)) }
         try require(try finish(oversize) == consumed)
 
         // A caller may keep the review and its field values past ARC cleanup

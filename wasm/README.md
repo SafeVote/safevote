@@ -33,8 +33,11 @@ Call [presentDraft](draft-worker.ts) with the trusted binary, bundled
 worker source and `{pin, code, handle, credential, evidence}`. It opens
 a separate worker and closes it on every outcome. Success returns
 `{ok:true,presentation}` with [UTF-8 ballot JSON](../docs/spec/private-choices.md#ballot-presentation).
-The wrapper checks the version and mode. The host is responsible for
-safe rendering. Begin independently verifies the evidence again.
+The wrapper checks the version and mode. A presentation for a platform
+credential also includes `signer: "webauthn-es256"` and `credentialId`, the
+hex digest of the credential body. Hybrid presentations omit these fields.
+Keep this voter-specific view on the device. The authenticator’s `rawId`
+stays in the private assignment. The host is responsible for safe rendering. Begin independently verifies the evidence again.
 
 [refreshDraft](draft-worker.ts) takes those same fields plus `nextEvidence`.
 A new worker checks [both histories](../docs/spec/private-choices.md#checking-a-later-history)
@@ -67,8 +70,13 @@ and `cancel`. For a [draft check](../docs/spec/11-cast-as-intended.md),
 cancel the original review, recompute in a fresh worker and call
 `challenge(originalStatement, originalTracker)` on the second review.
 Lean consumes that review on a match or a mismatch. For signing, use a
-fresh, unchallenged ballot. Give the platform the exact signing input after review. Call
-`finish({pin, code, evidence, signature})` once, with the current prefix.
+fresh, unchallenged ballot. A hybrid device signs the full `signingInput`
+under `sv2/mldsa65-p384/ballot-header`. A platform key uses the 32-byte
+`tracker` as its WebAuthn challenge for `vote.example.test`. Call
+`finish({pin, code, evidence, signature})` once with the current prefix.
+Pass the 3,405-byte hybrid signature or the encoded WebAuthn assertion.
+The bridge accepts up to 4,213 bytes and Lean verifies the credential’s
+signing procedure. [Signing response format](../docs/spec/private-choices.md#session)
 A logical refusal returns `{ok:false,error}`. A worker or framing error
 rejects the promise and closes the worker. A successful result contains
 the same [SVB1 candidate](../docs/clients.md#private-format-2-test-sessions)
@@ -109,8 +117,10 @@ seed, credential, handle and presentation copies when selection is posted.
 For the hosted voter, a private copy of these inputs stays in the client
 through the decision. It is cleared before signing, on posting to the second
 worker, or on cancellation, failure or timeout.
-It lends the signing input to the signer until the callback settles, then
-clears it. The signer owns its returned signature.
+The signer callback receives the signing input and its own 32-byte copy
+of the tracker. The helper clears that copy on cancellation or when the
+callback settles. It clears the signing input on settlement. The signer
+owns its returned signature or assertion.
 
 The [worker](draft-thread.ts) clears the transferred private fields and
 Wasm argument buffers after each call. Only a well-framed `SVP1` review
@@ -170,7 +180,7 @@ one transferable module buffer of up to 16 MiB.
 | Reissue | 34 MiB + 96 bytes | Module |
 | Begin | 17 MiB + 160 KiB + 128 bytes | Module |
 | Select | 17 MiB + 160 KiB + 128 bytes | Module and up to 16 MiB of presentation bytes for WebCrypto |
-| Finish | 16 MiB + 3,405 + 64 bytes | None |
+| Finish | 16 MiB + 4,213 + 64 bytes | None |
 | Cancel | 0 | None |
 
 The worker copies a reply of at most 16 MiB out of linear memory and transfers

@@ -17,7 +17,7 @@ typedef struct safevote_draft_v1 safevote_draft_v1;
 #define SAFEVOTE_DRAFT_SEED_BYTES_V1 32
 #define SAFEVOTE_DRAFT_MAX_CREDENTIAL_BYTES_V1 1048576
 #define SAFEVOTE_DRAFT_MAX_CHOICES_BYTES_V1 163840
-#define SAFEVOTE_DRAFT_MAX_SIGNATURE_BYTES_V1 3405
+#define SAFEVOTE_DRAFT_MAX_SIGNATURE_BYTES_V1 4213
 
 /* All inputs are borrowed for the call. Use two independently authenticated
    32-byte pins, a 32-byte voter handle and one pre-close SVA1 packet (16 MiB

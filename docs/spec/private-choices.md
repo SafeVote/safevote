@@ -24,9 +24,9 @@ refusal gives no partial ballot. This neither reserves a slot nor proves
 that the prefix is the newest one.
 
 The successful result is UTF-8 JSON, at most 16 MiB. It is local view
-data. Do not publish it, persist it as a receipt or treat it as signed
-evidence. It omits the handle and credential but can reveal a style and
-revision. Fields in version 3 are as follows.
+data. It can reveal the voter’s style, next revision and, for a platform
+credential, which credential the voter uses. Keep it on the voter’s device
+and out of receipts, logs and public evidence.
 
 | Fields | Meaning |
 | --- | --- |
@@ -36,8 +36,14 @@ revision. Fields in version 3 are as follows.
 | `lockedVersion`, `amendments`, `ruleChanges` | The same chronological edits, signed contest effects and differences from the lock that anyone can reproduce from the [public rules report](definition-wire.md). |
 | `root`, `size`, `state`, `stateDigest` | Checkpoint root and numeric size, amendment count and amendment digest. Decode the digest to 32 bytes for the choices packet. |
 | `styleId`, `revision`, `title`, `contests` | Assigned style, next revision as decimal text, election title and contests in display order. |
+| `signer`, `credentialId` | Present together only for a current platform credential. The signer is `"webauthn-es256"`. The ID is the 64 lowercase hex digits of the SHA-256 digest of the canonical credential body. Hybrid credentials keep their original version 3 JSON and omit both fields. |
 | Contest | `id`, `title`, `kind`, `variation`, `votesAllowed` as decimal text, `canonicalIndex` and `options` in display order. |
 | Option | `id`, `title`, `kind`, `candidateId` (null for choice or blank), and `canonicalIndex`. |
+
+The presentation omits the voter handle, credential body and authenticator’s
+WebAuthn `rawId`. A platform assignment supplies `rawId` privately to select
+the passkey. Use the presentation’s `credentialId` to check the assignment’s
+credential body. [Lean presentation](../../SafeVote/Format2/DraftPresentation.lean)
 
 Before taking a mark, compare the original definition pin and election code
 with the assignment and show the rules of the effective definition. Preserve
@@ -163,10 +169,15 @@ reaches the marks supplied to preparation. It cannot establish what
 a voter saw.
 
 The [session](../assurance.md#one-shot-review-session) returns the signing
-input, tracker and a single-use token. Sign the entire input under the
-ballot-header context. Never sign just the tracker. Cancel on abandonment
-or a failed prefix refresh. Completion needs the current independently
-verified pre-close report and the platform signature. Save the resulting
+input, its 32-byte SHA-256 tracker and a single-use token. The authenticated
+credential selects the signing procedure.
+
+- A hybrid device signs the entire input under `sv2/mldsa65-p384/ballot-header` and returns its 3,405-byte composite signature.
+- A platform voter requests a user-verified WebAuthn assertion at `https://vote.example.test` using the tracker bytes as the challenge. Return the canonical CBOR array of the original authenticator data, client data JSON and DER signature as three byte strings. Lean checks the assertion against the current credential and reviewed tracker. [Platform verifier](../../SafeVote/Format2/WebAuthnPreview.lean)
+
+Cancel on abandonment or a failed prefix refresh. Completion needs the current
+independently verified pre-close report and the signature or assertion, up to
+4,213 bytes at the transport boundary. Save the resulting
 public candidate for exact delivery retry if necessary. Only a subsequent
 witnessed record can establish inclusion.
 
