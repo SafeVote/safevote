@@ -2,7 +2,7 @@
 # SHA-384 and SHA-512
 
 FIPS 180-4 (August 2015) for byte strings: §§4.1.3, 4.2.3, 5.1.2, 5.2.2, 5.3.4, 5.3.5, 6.4 and
-6.5. This is tested code, not a theorem.
+6.5. Sha512Spec.lean proves both digest functions match the bit-vector specification.
 -/
 
 namespace SafeVote.Sig.Sha512

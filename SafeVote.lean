@@ -45,7 +45,8 @@ import SafeVote.Sig.EdEncoding
 import SafeVote.Sig.EdDispatch
 import SafeVote.Sig.InverseProof
 import SafeVote.Sig.VerifyEquation
-import SafeVote.Sig.Sha512Padding
+import SafeVote.Sig.Sha256Constants
+import SafeVote.Sig.Sha512Spec
 import SafeVote.Sig.NamedEcdsa
 import SafeVote.Sig.EdCurveDecode
 import SafeVote.Sig.MlDispatch
