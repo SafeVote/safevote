@@ -697,13 +697,14 @@ hosted-test: build review-web hosted-install hosted-format2-test
 	node tests/test_organizer.ts
 	node tests/test_federation.ts
 
-hosted-browser-test: poll-test build/fixture-openssl
+hosted-browser-test: poll-test open-election-cli build/fixture-openssl
 	node tests/test_organizer_review.ts
 	node tests/test_organizer_account.ts
 	node tests/test_schedule_install.ts --operator-page
 	node tests/test_schedule_setup.ts
 	node tests/test_open_count_page.ts
 	node tests/test_open_setup_page.ts
+	node tests/test_run_open_election.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -716,9 +717,9 @@ browser-engines: browser-install
 	cd tests && npx --no-install playwright-core install $(ENGINE_FLAGS) $(ENGINES)
 
 # Exercise the voter journeys and organizer approval with a virtual passkey.
-engines-test: poll-cli web review-web hosted-install browser-install build/fixture-openssl
+engines-test: open-election-cli web review-web hosted-install browser-install build/fixture-openssl
 	for engine in $(ENGINES); do \
-	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page test_open_setup_page; do \
+	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup test_open_count_page test_open_setup_page test_run_open_election; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	  SV_ENGINE=$$engine node tests/test_schedule_install.ts --operator-page || exit 1; \
@@ -1344,7 +1345,7 @@ poll-test: poll-assets browser-install holder-test
 	node tests/test_poll.ts --external-second
 	node tests/test_poll.ts --paired-second
 
-.PHONY: review-election review-open-election review-web review-open-count finalize-open-count
+.PHONY: review-election review-open-election open-election-cli run-open-election review-web review-open-count finalize-open-count
 finalize-open-count: poll-cli review-web remote/organizer/node_modules/.safevote-stamp build/fixture-openssl
 	node tests/run-open-count.ts
 
@@ -1356,6 +1357,12 @@ review-web: node_modules/.safevote-stamp
 
 review-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts
+
+open-election-cli: poll-cli
+	"$(LAKE)" build test-open-draft
+
+run-open-election: open-election-cli review-web receipt remote/organizer/node_modules/.safevote-stamp
+	node scripts/dev/organizer-review.ts --run-open-election
 
 review-open-election: poll-cli review-web remote/organizer/node_modules/.safevote-stamp
 	node scripts/dev/organizer-review.ts --allow-open-tally

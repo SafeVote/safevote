@@ -21,6 +21,7 @@ import { recentAccounts } from "../../remote/organizer/recent-accounts.ts";
 import { validReference } from "../../remote/organizer/succession.ts";
 import { openApprovalStore } from "../../remote/organizer/approval-store.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
+import type { ResolveOpenCountJob } from "../../remote/organizer/open-count-port.ts";
 import { bindProposal, type ProposalBinding } from "../../remote/organizer/proposal.ts";
 import { startOrganizer } from "../../remote/organizer/server.ts";
 import { externalEnrollment } from "./enrollment-files.ts";
@@ -35,6 +36,7 @@ process.umask(0o077);
 const args = new Set(process.argv.slice(2));
 const voting = args.has("--vote");
 const allowOpenTally = args.has("--allow-open-tally");
+const runOpen = args.has("--run-open-election");
 const enrollPasskey = args.has("--enroll-passkey");
 const postgres = args.has("--postgres");
 const externalSecond = args.has("--external-second");
@@ -179,12 +181,17 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
   if (policy && policy.roster !== roster?.code) throw Error("roster-approval");
   let binding: ProposalBinding | undefined;
   let management: ManageFormat2 | undefined;
+  let assignedOpenCount: ResolveOpenCountJob | undefined;
   const accounts = recentAccounts(() => Math.floor(Date.now() / 1000));
   const admin = await startOrganizer(directory, {
     port: args.has("--ephemeral") ? 0 : 9090,
     ...(voting && {
       onReference: (reference, time) => accounts.observe(reference, time),
       format2: async (actor, action, ref) => management?.(actor, action, ref),
+    }),
+    ...(runOpen && {
+      openCountJob: (issuer, reference) =>
+        stop.signal.aborted ? undefined : assignedOpenCount?.(issuer, reference),
     }),
     review: (issuer, ref) => binding?.review(issuer, ref),
     propose(issuer, ref) {
@@ -195,6 +202,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
         ...(port.allowOpenTally && { allowOpenTally: port.allowOpenTally }),
         async propose(proposal) {
           if (enrollPasskey && proposal.ballotProfile !== "mixed-test") return false;
+          if (runOpen && proposal.tally !== "open") return false;
           const staged = await port.propose(proposal);
           const pending = staged && binding && slot?.pending();
           if (pending) compare(pending, roster?.code);
@@ -223,7 +231,9 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
         closingRef = await assign();
       }
     }
-    const authorities = createTestAuthorities();
+    const authorities = runOpen
+      ? createTestAuthorities({ allowOpenTally: true })
+      : createTestAuthorities();
     let channel: HolderChannel | undefined;
     let participant: ExternalEnrollment | undefined;
     if (pairedSecond) {
@@ -241,7 +251,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
     }
     slot = createProposalSlot(admin.origin, reference, authorities, participant, roster, {
       ...(args.has("--allow-mixed-test") && { allowMixedTest: true }),
-      ...(allowOpenTally && { allowOpenTally: true }),
+      ...((allowOpenTally || runOpen) && { allowOpenTally: true }),
     });
     const journal = join(directory, "approvals.sqlite");
     const store = openApprovalStore(journal, true, policy);
@@ -250,7 +260,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       console.log(
         "Open or reload " + admin.origin + "/ in the same browser and create a test proposal.",
       );
-      if (allowOpenTally)
+      if (allowOpenTally || runOpen)
         console.log("For an open count, select “Shuffle and open ballots for counting”.");
       if (enrollPasskey)
         console.log(
@@ -296,7 +306,31 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
             stop.signal.throwIfAborted();
           }
           save(approved, election.history, open ? "verify-open-admissions" : "verify-admissions");
-          if (closingRef) {
+          if (runOpen) {
+            const { runOpenElection } = await import("./open-election.ts");
+            stop.signal.throwIfAborted();
+            try {
+              await runOpenElection({
+                election,
+                roll,
+                authorities,
+                question: pending.proposal.question,
+                id,
+                prompt,
+                signal: stop.signal,
+                install(job) {
+                  assignedOpenCount =
+                    job &&
+                    ((issuer, ref) =>
+                      issuer === admin.origin && ref === reference ? job : undefined);
+                },
+              });
+            } catch (error) {
+              if (error !== quit) throw error;
+            } finally {
+              assignedOpenCount = undefined;
+            }
+          } else if (closingRef) {
             const { runPoll } = await import("./poll.ts");
             stop.signal.throwIfAborted();
             const { title, question } = pending.proposal;
@@ -353,6 +387,11 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
 // Select storage once, before opening either site. A failed PostgreSQL
 // connection must never silently create a different election in SQLite.
 async function start() {
+  if (runOpen && (voting || args.has("--allow-mixed-test") || enrollPasskey || allowOpenTally)) {
+    console.error("Use --run-open-election on its own or with --ephemeral for a free port.");
+    process.exitCode = 2;
+    return;
+  }
   if (allowOpenTally && (voting || args.has("--allow-mixed-test") || enrollPasskey)) {
     console.error(
       "Use --allow-open-tally for setup and enrollment alone. It cannot be combined with --vote, --allow-mixed-test or --enroll-passkey.",
@@ -383,6 +422,7 @@ async function start() {
           "--vote",
           "--allow-mixed-test",
           "--allow-open-tally",
+          "--run-open-election",
           "--enroll-passkey",
           "--postgres",
           "--external-second",
@@ -393,7 +433,7 @@ async function start() {
     )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll. Use --allow-open-tally to offer an open count during setup and enrollment.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll. Use --allow-open-tally to offer an open count during setup and enrollment, or --run-open-election for the complete walkthrough.",
     );
     process.exitCode = 2;
     return;

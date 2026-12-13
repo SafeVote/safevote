@@ -93,7 +93,7 @@ try {
     "duplicate option",
     "",
     ["--roster"],
-    "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll. Use --allow-open-tally to offer an open count during setup and enrollment.\n",
+    "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll. Use --allow-open-tally to offer an open count during setup and enrollment, or --run-open-election for the complete walkthrough.\n",
     "",
     2,
   );
@@ -104,6 +104,17 @@ try {
       "",
       ["--allow-open-tally", option],
       "Use --allow-open-tally for setup and enrollment alone. It cannot be combined with --vote, --allow-mixed-test or --enroll-passkey.\n",
+      "",
+      2,
+    );
+  }
+
+  for (const option of ["--vote", "--allow-mixed-test", "--enroll-passkey", "--allow-open-tally"]) {
+    run(
+      "open walkthrough with " + option,
+      "",
+      ["--run-open-election", option],
+      "Use --run-open-election on its own or with --ephemeral for a free port.\n",
       "",
       2,
     );

@@ -1,19 +1,32 @@
 // Pipe one test ballot through Lean and the enrolled device. The voter helper
 // keeps the same child alive between reviewing the tracker and returning its signature.
-import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
-import type { PublicAccount } from "../remote/format2/setup.ts";
-import { frame, type Pins } from "../remote/format2/recording.ts";
+import { fileURLToPath } from "node:url";
+import type { PublicAccount } from "../../remote/format2/setup.ts";
+import { frame, type Pins } from "../../remote/format2/recording.ts";
+
+const draft = fileURLToPath(new URL("../../.lake/build/bin/test-open-draft", import.meta.url));
+
+function requireReply(ok: unknown): asserts ok {
+  if (!ok) throw Error("invalid-open-draft-response");
+}
 
 export async function openVoter(
   pins: Pins,
   history: Buffer,
   account: PublicAccount,
   choice: 0 | 1 | 2,
-  sign: (message: Buffer) => Promise<Buffer>,
+  sign: (message: Buffer, tracker: string) => Promise<Buffer>,
 ): Promise<{ tracker: string; packet: Buffer }> {
-  const child = spawn(".lake/build/bin/test-open-draft", [], { stdio: ["pipe", "pipe", "pipe"] });
+  if (
+    !/^[0-9a-f]{64}$/.test(pins.definition) ||
+    !/^[0-9a-f]{64}$/.test(pins.election) ||
+    account.handle.length !== 32 ||
+    (choice !== 0 && choice !== 1 && choice !== 2)
+  )
+    throw Error("invalid-wire");
+  const child = spawn(draft, [], { stdio: ["pipe", "pipe", "pipe"], env: {} });
   const stderr = text(child.stderr);
   let failed: Error | undefined;
   child.on("error", (error) => {
@@ -40,20 +53,20 @@ export async function openVoter(
     let received = 0;
     for await (const raw of child.stdout) {
       const block: unknown = raw;
-      assert(Buffer.isBuffer(block));
+      requireReply(Buffer.isBuffer(block));
       if (tracker === undefined) {
         review = Buffer.concat([review, block]);
-        assert(review.length <= (1 << 20) + 4);
+        requireReply(review.length <= (1 << 20) + 4);
         if (review.length < 4) continue;
         const n = review.readUInt32BE(0);
-        assert(n > 32 && n <= 1 << 20);
+        requireReply(n > 32 && n <= 1 << 20);
         if (review.length < n + 4) continue;
-        assert.equal(review.length, n + 4);
+        requireReply(review.length === n + 4);
         tracker = review.toString("hex", 4, 36);
-        child.stdin.end(frame(await sign(review.subarray(36))));
+        child.stdin.end(frame(await sign(review.subarray(36), tracker)));
       } else {
         received += block.length;
-        assert(received <= 16 << 20);
+        requireReply(received <= 16 << 20);
         parts.push(block);
       }
     }
@@ -61,16 +74,14 @@ export async function openVoter(
       error = await stderr;
     if (failed) throw failed;
     if (status === 1) {
-      assert.equal(received, 0);
+      requireReply(received === 0);
       const refusal = /^refuse ([a-z][a-z0-9.-]*)\n$/.exec(error);
-      assert(refusal?.[1], error);
+      requireReply(refusal?.[1]);
       throw Error(refusal[1]);
     }
-    assert.equal(status, 0, error);
-    assert.equal(error, "");
-    assert(tracker);
+    requireReply(status === 0 && error === "" && tracker);
     const packet = Buffer.concat(parts);
-    assert.equal(packet.toString("ascii", 0, 4), "SVB1");
+    requireReply(packet.toString("ascii", 0, 4) === "SVB1");
     return { tracker, packet };
   } finally {
     child.stdin.destroy();

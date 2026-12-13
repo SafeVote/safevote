@@ -14,7 +14,7 @@ import { rehearseOpenSum } from "../remote/format2/sum.ts";
 import { item } from "./helpers.ts";
 import { checkOpenCastCount } from "./open-cast-count.ts";
 import { openRowFields } from "./open-close-history.ts";
-import { openVoter } from "./open-voter.ts";
+import { openVoter } from "../scripts/dev/open-voter.ts";
 import { readCheckpoint, readNote } from "./reference/log.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
