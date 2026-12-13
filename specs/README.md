@@ -16,7 +16,7 @@ All of them are statements about the models. The [model-based tests](#how-the-mo
 
 | Model | Code or design it describes | Left out |
 | --- | --- | --- |
-| [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through the first resumption of voting | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
+| [release.qnt](release.qnt) | Proposed [release review and emergency repair](../docs/change-management.md) through a fresh ballot after repair or a terminal close | Authenticating the actors, implementing deployment, simultaneous loss of all retained copies and repeated incidents |
 | [device-grants.qnt](device-grants.qnt) | [Two commits before the key call](#two-commits-before-the-key-call) across the voter and unlock folders | One enrolled envelope, two openers and valid messages. Each spend is atomic. The optional checkpoint must survive independently. |
 | [guarded-restart.qnt](guarded-restart.qnt) | [One authorized restart](#one-authorized-restart) of a retained voting key before signing | One guarded assignment and two competing processes. The custodian’s grant and the signing checkpoint survive local restores. |
 | [draft-check.qnt](draft-check.qnt) | [Challenging a sealed draft](#challenging-a-sealed-draft) before signing | One voter and two fresh seeds. Equality of byte strings represents exact recomputation. |
@@ -118,7 +118,7 @@ The first column names the invariant. Where an implementation test exists, the t
 
 ### Proposed release controls
 
-The [release model](release.qnt) follows one election through normal approval, freeze and one emergency repair. A proposal includes the exact diff, election baseline and artifact. A reviewer approves the proposal and a separate operator installs it. After voting begins, an emergency requires suspension. The operator must reconcile the restored election with the retained state before resuming. The model ends at resumption.
+The [release model](release.qnt) follows one election through normal approval, freeze and one emergency repair. A proposal includes the exact diff, election baseline and artifact. A reviewer approves the proposal and a separate operator installs it. After voting begins, an emergency requires suspension. The operator compares restored evidence with the retained state. The election authority and the emergency reviewer each authorize resumption for that installation and comparison. The rollback and forward-repair scenarios then add a fresh ballot and checkpoint. A close keeps intake shut even when both decisions were already recorded.
 
 | Invariant | What the check requires |
 | --- | --- |
@@ -126,8 +126,8 @@ The [release model](release.qnt) follows one election through normal approval, f
 | `independentlyDeployed` | Every installation matches a decision made by the appropriate reviewer and applied by a separate operator. |
 | `frozenBaseline` | The active election stays on its frozen release through suspension. |
 | `emergencyOnly` | Repair requires suspension and emergency approval. |
-| `retainedContinuity` | Retained election evidence stays fixed during recovery. |
-| `reconciledBeforeResume` | The restored state agrees with the suspension evidence and reconciliation covers the installed repair. Another restore invalidates the earlier comparison. |
+| `retainedContinuity` | Retained evidence stays fixed during recovery. Only an authorized new ballot and its checkpoint may extend it after resumption. |
+| `reconciledBeforeResume` | The restored state agrees with the suspension evidence and reconciliation covers the installed repair. Resumption requires both roles. Another restore invalidates the comparison and both decisions. |
 
 The model treats identities as authenticated and evidence as exact values. It assumes the retained copy survives independently. Voting history is represented by a small set of markers. These checks apply to the proposed process. The [retention model](#retaining-witnessed-histories) examines the storage protocol separately.
 
@@ -1015,7 +1015,7 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 
 | Instance | Relation | States | Invariants that hold |
 | --- | --- | --- | --- |
-| `release` | `step` | 525 | All 6 |
+| `release` | `step` | 1914 | All 6 |
 | `deviceGrants` | `step` | 246 | All 6 |
 | `deviceGrants` | `stepRestore` | 722 | `orderedSpends`, `gapBlocks`, `bothRequired` |
 | `deviceGrants` | `stepCheckpoint` | 1,304 | All 8 |
