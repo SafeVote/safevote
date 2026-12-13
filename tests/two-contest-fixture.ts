@@ -23,6 +23,7 @@ import type { fixtureKey } from "./sig/composite.ts";
 import { fixedVectors } from "./sig/fixed-vectors.ts";
 
 interface TestElection {
+  rollPin: string;
   votingKeyDigest: string;
   canvassKeyDigest: string;
   submissions?: {
@@ -178,6 +179,7 @@ async function buildContest(
       : {}),
     pins,
     history,
+    rollPin: hash("sha256", get(3)),
     votingKeyDigest: hash("sha256", voting.publicKey),
     canvassKeyDigest: hash("sha256", canvass.publicKey),
     operators: {
