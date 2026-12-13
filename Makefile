@@ -612,7 +612,7 @@ retention-test: release-repair-test
 	node tests/test_poll_retention.ts
 	node tests/test_archive_command.ts
 
-hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.safevote-stamp
+hosted-format2-test: open-election-cli hosted-install retention-test specs/node_modules/.safevote-stamp
 	node tests/test_poll_options.ts
 	node tests/test_roster_command.ts
 	node tests/test_provision_modules.ts
@@ -631,6 +631,8 @@ hosted-format2-test: poll-cli hosted-install retention-test specs/node_modules/.
 	node tests/test_format2_voter_server.ts
 	node tests/test_wire_intake.ts
 	node tests/test_wire_service.ts
+	node tests/test_open_wire_service.ts
+	./deploy/test-postgres.sh tests/test_open_store.ts
 	node tests/test_platform_service.ts
 	node tests/test_platform_lifecycle.ts
 	./deploy/test-postgres.sh deploy/postgres/test-format2.ts
@@ -1041,6 +1043,7 @@ format2-operator-test: poll-cli
 	node tests/test_open_setup.ts
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/TestShuffle.lean
 	node tests/test_open_cast.ts
+	node tests/test_open_store.ts
 
 .PHONY: format2-recording-test format2-recording-run
 format2-recording-test: build wasm browser-install

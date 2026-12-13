@@ -44,6 +44,7 @@ import SafeVote.Format2.Retention
 import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
 import SafeVote.Format2.OpenRecording
+import SafeVote.Format2.OpenStore
 import SafeVote.Format2.TestOpenUnit
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
@@ -117,6 +118,7 @@ private inductive Evidence where
   | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | openAdmissions | openProposal | openAppend
+  | openStoreHead | openLocate | openPrefix
   | openSetup (op : SafeVote.Format2.SetupCommand.Op)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
@@ -156,7 +158,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .affidavit => Affidavit.maxBytes
     | .file k op _ => FileExport.limit k op
     | .setup _ | .openSetup _ => SetupCommand.maxBytes
-    | .openAdmissions => DefinitionWire.maxBytes
+    | .openAdmissions | .openStoreHead => DefinitionWire.maxBytes
+    | .openLocate | .openPrefix => 4 + 2 * DefinitionWire.maxBytes
     | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
     | .countKey => CountKey.maxBytes
@@ -193,6 +196,9 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .platformAttachment => PlatformAttachment.check mode definitionPin electionCode evidence
     | .file k op generated => FileExport.run k op generated mode definitionPin electionCode evidence
     | .openAdmissions => OpenAdmission.report mode definitionPin electionCode evidence
+    | .openStoreHead => OpenStore.head mode definitionPin electionCode evidence
+    | .openLocate => OpenStore.locate mode definitionPin electionCode evidence
+    | .openPrefix => OpenStore.prefix mode definitionPin electionCode evidence
     | .openSetup op => SetupCommand.checkOpen op mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
@@ -420,6 +426,9 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "propose-open-test" :: rest := args then return ← verify input rest (.openSetup .propose)
   if let "finish-open-test" :: rest := args then return ← verify input rest (.openSetup .finish)
   if let "verify-open-admissions" :: rest := args then return ← verify input rest .openAdmissions
+  if let "verify-open-store-head" :: rest := args then return ← verify input rest .openStoreHead
+  if let "locate-open-recording" :: rest := args then return ← verify input rest .openLocate
+  if let "verify-open-admission-prefix" :: rest := args then return ← verify input rest .openPrefix
   if let "propose-test" :: rest := args then return ← verify input rest (.setup .propose)
   if let "finish-test" :: rest := args then return ← verify input rest (.setup .finish)
   if let "prepare-record" :: rest := args then return ← verify input rest (.record .prepare)

@@ -1,7 +1,7 @@
 // A provisioned election supplies the store and intake witness. The host must
 // authenticate each caller and pass only its permitted role, never this whole
 // object. Lifecycle, keys and transport stay outside these stateless ports.
-import type { RecordingStore, Witness } from "./coordinator.ts";
+import type { OpenRecordingStore, RecordingStore, Witness } from "./coordinator.ts";
 import type { Guardians, Operators, Outcome } from "./operator.ts";
 import type { Head, Recording, Reissued } from "./recording.ts";
 
@@ -46,13 +46,30 @@ function snapshot(bytes: Uint8Array, limit: number): Buffer {
   return Buffer.from(bytes);
 }
 
-export function electionService(store: RecordingStore, witness: Witness): ElectionService {
+function recordingPorts(
+  store: Pick<RecordingStore, "head" | "record" | "resume">,
+  witness: Witness,
+): Pick<ElectionService, "voter" | "recovery"> {
   const voter = Object.freeze({
     head: () => store.head(),
     async cast(expected: Head, submission: Uint8Array) {
       return store.record(headOnly(expected), snapshot(submission, 16 * 1024 * 1024), witness);
     },
   });
+  const recovery = Object.freeze({ resume: () => store.resume(witness) });
+  return Object.freeze({ voter, recovery });
+}
+
+/** Open elections expose casting to the voter and pending-slot recovery to the supervisor. */
+export function openTallyService(
+  store: OpenRecordingStore,
+  witness: Witness,
+): Pick<ElectionService, "voter" | "recovery"> {
+  return recordingPorts(store, witness);
+}
+
+export function electionService(store: RecordingStore, witness: Witness): ElectionService {
+  const { voter, recovery } = recordingPorts(store, witness);
   const registrar = Object.freeze({
     async replace(expected: Head, body: Uint8Array, credential: Uint8Array) {
       return store.reissue(
@@ -73,6 +90,5 @@ export function electionService(store: RecordingStore, witness: Witness): Electi
       );
     },
   });
-  const recovery = Object.freeze({ resume: () => store.resume(witness) });
   return Object.freeze({ voter, registrar, operator, recovery });
 }

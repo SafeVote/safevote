@@ -140,6 +140,7 @@ SafeVote.Format2.OpenRanges
 SafeVote.Format2.OpenReceipt
 SafeVote.Format2.OpenRecording
 SafeVote.Format2.OpenRow
+SafeVote.Format2.OpenStore
 SafeVote.Format2.OpenTally
 SafeVote.Format2.OpenTallyReport
 SafeVote.Format2.OpenTallyWire

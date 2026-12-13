@@ -12,7 +12,12 @@ import {
 import { recoverAcknowledgment } from "../../remote/format2/recover-ack.ts";
 import type { PrefixStore } from "../../remote/format2/prefix.ts";
 import { copyCustody, type CustodyState } from "../../remote/format2/reservation-custody.ts";
-import { recordingStore, type RecordingStore } from "../../remote/format2/coordinator.ts";
+import {
+  openTallyRecorder,
+  recordingStore,
+  type OpenRecordingStore,
+  type RecordingStore,
+} from "../../remote/format2/coordinator.ts";
 import {
   checkCustodyId,
   checkCustodyStartup,
@@ -43,6 +48,7 @@ import {
   type ActiveSchedule,
   clockDecision,
   verifiedWindowHead,
+  verifyOpenStoreHead,
   type Head,
   type Pins,
 } from "../../remote/format2/recording.ts";
@@ -626,6 +632,35 @@ export async function openPostgresRecordingStore(
   initial?: Uint8Array,
   custody?: PostgresCustody,
 ): Promise<RecordingStore> {
+  return openDatabase(pool, trusted, initial, verifiedWindowHead, recordingStore, custody);
+}
+
+/** Manual synthetic open tally, using the same tenant transaction and exclusive provisioning. */
+export function openPostgresTallyStore(
+  pool: Pool,
+  pins: Pins,
+  initial?: Uint8Array,
+): Promise<OpenRecordingStore> {
+  return openDatabase(
+    pool,
+    pins,
+    initial,
+    async (trusted, history) => ({
+      ...(await verifyOpenStoreHead(trusted, history)),
+      window: null,
+    }),
+    openTallyRecorder,
+  );
+}
+
+async function openDatabase<T extends Pick<RecordingStore, "head">>(
+  pool: Pool,
+  trusted: Pins,
+  initial: Uint8Array | undefined,
+  verifyOpening: typeof verifiedWindowHead,
+  recorder: (...args: Parameters<typeof recordingStore>) => T,
+  custody?: PostgresCustody,
+): Promise<T> {
   const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };
   let window: Schedule;
@@ -634,7 +669,7 @@ export async function openPostgresRecordingStore(
   if (initial !== undefined) {
     if (initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
     const history = Buffer.from(initial);
-    const first = await verifiedWindowHead(pins, history);
+    const first = await verifyOpening(pins, history);
     window = first.window;
     await transaction(pool, async (client) => {
       const id = initialCustodyId(pins, first, binding);
@@ -665,7 +700,7 @@ export async function openPostgresRecordingStore(
       if (!rows[0]) throw Error("missing-history");
       return snapshot(rows[0]);
     });
-    const verified = await verifiedWindowHead(pins, Buffer.from(first.history));
+    const verified = await verifyOpening(pins, Buffer.from(first.history));
     if (verified.size !== first.size || verified.root !== first.root)
       throw Error("damaged-history");
     window = verified.window;
@@ -691,7 +726,7 @@ export async function openPostgresRecordingStore(
     }
   }
   const primary = postgres(pool, pins, window, binding, false, marker);
-  const store = recordingStore(pins, primary, window !== null, binding, installed);
+  const store = recorder(pins, primary, window !== null, binding, installed);
   if (initial === undefined) {
     // Only this startup read may precede attaching the retained clock.
     // Check the full custody state under the same lock as the history read.

@@ -25,6 +25,11 @@ import {
   schedulePayload,
   isSchedulePayload,
   locateRecording,
+  locateOpenRecording,
+  proposeOpenRecording,
+  checkOpenRecording,
+  verifyOpenStoreHead,
+  verifyOpenAdmissionPrefix,
   propose,
   proposeReserved,
   type Scheduled,
@@ -92,6 +97,10 @@ export interface RecordingStore extends CustodyRetention, Partial<RecorderClose>
   resume(witness: Witness): Promise<Recording | Reissued | undefined>;
   close(): void;
 }
+export type OpenRecordingStore = Pick<
+  RecordingStore,
+  "head" | "state" | "record" | "resume" | "freeze" | "close"
+>;
 function same(a: Head, b: Head): boolean {
   return a.size === b.size && a.root === b.root;
 }
@@ -140,19 +149,47 @@ export function recordingStore(
 ): RecordingStore {
   const pins = { ...trusted };
   const dispatch = custody === undefined ? undefined : custodyDispatch(pins, custody, installed);
-  return openView(pins, db, scheduled, undefined, dispatch, undefined, undefined, installed);
+  return openView(
+    pins,
+    db,
+    scheduled ? "scheduled" : "manual",
+    undefined,
+    dispatch,
+    undefined,
+    undefined,
+    installed,
+  );
+}
+
+/** Persistent manual open-tally intake. Only ballot admission and freeze are available. */
+export function openTallyRecorder(pins: Pins, primary: Persistence): OpenRecordingStore {
+  const view = openView(pins, primary, "open");
+  return Object.freeze({
+    head: view.head.bind(view),
+    state: view.state.bind(view),
+    record: view.record.bind(view),
+    resume: view.resume.bind(view),
+    freeze: view.freeze.bind(view),
+    close: view.close.bind(view),
+  });
 }
 
 function openView(
   trusted: Pins,
   primary: Persistence,
-  scheduled: boolean,
+  profile: "manual" | "scheduled" | "open",
   retainClock?: RetainClock,
   custody?: CustodyDispatch,
   prefix?: PrefixStore,
   checkRetained?: (expected: Head) => Promise<VerifiedSnapshot>,
   installed?: ActiveSchedule,
 ): RecordingStore {
+  const scheduled = profile === "scheduled";
+  const open = profile === "open";
+  const checkHead = open ? verifyOpenStoreHead : verifiedWindowHead;
+  const locate = open ? locateOpenRecording : locateRecording;
+  const proposeBallot = open ? proposeOpenRecording : propose;
+  const verifyLink = open ? verifyOpenAdmissionPrefix : verifyAdmissionPrefix;
   if (installed && prefix) {
     if (!prefix.pinInstallation) throw Error("stale-prefix");
     prefix.pinInstallation(installed);
@@ -185,7 +222,7 @@ function openView(
     if (!verified || !verified.history.equals(history)) {
       const { size, root } = installed
         ? await activeHead(pins, installed, history)
-        : await verifiedWindowHead(pins, history);
+        : await checkHead(pins, history);
       verified = { size, root, history: Buffer.from(history) };
     }
     if (!same(verified, row)) throw Error("damaged-history");
@@ -248,15 +285,20 @@ function openView(
       after: await tx.at(row.position + 1),
     }));
     if (!before || !after || !row.note) throw Error("damaged-history");
-    const result = await checkReserved(
-      pins,
-      Buffer.from(before.history),
-      Buffer.from(row.payload),
-      Buffer.from(row.credential),
-      Buffer.from(row.note),
-      false,
-      installed && row.position >= installed.size ? installed : undefined,
-    );
+    if (open && row.credential.length) throw Error("class.unsupported");
+    const payload = Buffer.from(row.payload);
+    const note = Buffer.from(row.note);
+    const result = open
+      ? await checkOpenRecording(pins, await checkedHistory(before), payload, note)
+      : await checkReserved(
+          pins,
+          Buffer.from(before.history),
+          payload,
+          Buffer.from(row.credential),
+          note,
+          false,
+          installed && row.position >= installed.size ? installed : undefined,
+        );
     if (
       result.position !== row.position ||
       result.root !== after.root ||
@@ -284,7 +326,7 @@ function openView(
     }));
     if (opening === latest.size) return undefined;
     const history = await checkedHistory(latest);
-    const located = await locateRecording(pins, history, payload);
+    const located = await locate(pins, history, payload);
     // Imported ballots have no local receipt. Every subsequent entry has a slot.
     if (!located || located.position < opening) return undefined;
     const { row, before } = await db.atomic(async (tx) => ({
@@ -295,7 +337,7 @@ function openView(
       throw Error("damaged-history");
     let candidate: Proposal;
     try {
-      candidate = await propose(pins, Buffer.from(before.history), payload);
+      candidate = await proposeBallot(pins, Buffer.from(before.history), payload);
     } catch (error) {
       // The caller retains its original refusal for a changed or malformed ballot.
       if (
@@ -323,7 +365,7 @@ function openView(
       if (after.size === latest.size) {
         if (!sameSnapshot(after, latest)) throw Error("damaged-history");
       } else {
-        const link = await verifyAdmissionPrefix(pins, first.history, history);
+        const link = await verifyLink(pins, first.history, history);
         if (!same(link.prior, after) || !same(link, latest)) throw Error("damaged-history");
       }
     }
@@ -338,6 +380,7 @@ function openView(
   ): Promise<Admission> {
     // Read the receipt, freeze and head in one snapshot. A commit between
     // separate reads could make an exact retry look like a stale proposal.
+    if (open && credential.length) throw Error("class.unsupported");
     const schedule = credential.length > 0 && isSchedulePayload(payload);
     const target = { size: expected.size, root: expected.root };
     // Dispatch and reservation both observe the clock, even on a stale
@@ -421,6 +464,10 @@ function openView(
       prefix.confirmOpen({ ...before, history });
     }
     if (schedule) await confirmSchedulePrefix();
+    if (open) {
+      const proposal = await proposeOpenRecording(pins, history, payload);
+      return complete(proposal, (note) => checkOpenRecording(pins, history, payload, note));
+    }
     const standalone = await proposeReserved(pins, history, payload, credential);
     return complete(standalone, (note) =>
       checkReserved(pins, history, payload, credential, note, forRetention, installed),
@@ -630,12 +677,12 @@ function openView(
     ...(custody &&
       custodyRetention((copy, clock, check) => {
         if (retainClock) throw Error("already-retained");
-        return openView(pins, primary, scheduled, clock, custody, copy, check, installed);
+        return openView(pins, primary, profile, clock, custody, copy, check, installed);
       })),
     withClock(retain) {
       if (!scheduled) return this;
       if (retainClock || installed) throw Error("already-retained");
-      return openView(pins, primary, true, retain, custody);
+      return openView(pins, primary, "scheduled", retain, custody);
     },
     ...(custody &&
       prefix?.confirmPrevious &&
@@ -749,7 +796,8 @@ function openView(
       if (!row) return undefined;
       const before = await db.atomic((tx) => tx.at(row.position));
       if (!before) throw Error("damaged-history");
-      if (isSchedulePayload(Buffer.from(row.payload))) throw Error("schedule-install-pending");
+      if (!open && isSchedulePayload(Buffer.from(row.payload)))
+        throw Error("schedule-install-pending");
       const result = await append(
         before,
         Buffer.from(row.payload),

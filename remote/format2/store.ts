@@ -35,11 +35,17 @@ import {
   type ActiveSchedule,
   clockDecision,
   verifiedWindowHead,
+  verifyOpenStoreHead,
   type Pins,
   type Head,
 } from "./recording.ts";
-import { recordingStore, type RecordingStore } from "./coordinator.ts";
-export type { RecordingStore, Witness } from "./coordinator.ts";
+import {
+  openTallyRecorder,
+  recordingStore,
+  type OpenRecordingStore,
+  type RecordingStore,
+} from "./coordinator.ts";
+export type { OpenRecordingStore, RecordingStore, Witness } from "./coordinator.ts";
 const schema = `
   CREATE TABLE election (
     id INTEGER PRIMARY KEY CHECK(id=1), definition TEXT NOT NULL, code TEXT NOT NULL,
@@ -475,14 +481,52 @@ export async function openRecordingStore(
   path: string,
   trusted: Pins,
   initial?: Uint8Array,
-  nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
+  nowSeconds?: () => number,
   custody?: CustodyBinding,
 ): Promise<RecordingStore> {
+  return openDatabase(
+    path,
+    trusted,
+    initial,
+    verifiedWindowHead,
+    recordingStore,
+    nowSeconds,
+    custody,
+  );
+}
+
+/** Open a manual test election using its signed opening and the unguarded database marker. */
+export function openTallyStore(
+  path: string,
+  pins: Pins,
+  initial?: Uint8Array,
+): Promise<OpenRecordingStore> {
+  return openDatabase(
+    path,
+    pins,
+    initial,
+    async (trusted, history) => ({
+      ...(await verifyOpenStoreHead(trusted, history)),
+      window: null,
+    }),
+    openTallyRecorder,
+  );
+}
+
+async function openDatabase<T extends Pick<RecordingStore, "head">>(
+  path: string,
+  trusted: Pins,
+  initial: Uint8Array | undefined,
+  verifyOpening: typeof verifiedWindowHead,
+  recorder: (...args: Parameters<typeof recordingStore>) => T,
+  nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
+  custody?: CustodyBinding,
+): Promise<T> {
   const binding = custody === undefined ? undefined : { ...custody };
   const pins = { ...trusted };
   if (initial && initial.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
   const history = initial ? Buffer.from(initial) : undefined;
-  const first = history ? await verifiedWindowHead(pins, history) : undefined;
+  const first = history ? await verifyOpening(pins, history) : undefined;
   const marker = first && initialCustodyId(pins, first, binding);
   closeSync(openSync(path, first ? "wx" : "r+", 0o600));
   const db = new DatabaseSync(path);
@@ -509,7 +553,7 @@ export async function openRecordingStore(
         guard.check,
       );
       if (!opening) throw Error("missing-history");
-      checked = await verifiedWindowHead(pins, Buffer.from(opening.history));
+      checked = await verifyOpening(pins, Buffer.from(opening.history));
       if (checked.size !== opening.size || checked.root !== opening.root)
         throw Error("damaged-history");
     }
@@ -533,7 +577,7 @@ export async function openRecordingStore(
         throw Error("schedule-mismatch");
     }
     const primary = sqlite(db, active ?? checked.window, nowSeconds, scopedGuard, binding);
-    const result = recordingStore(pins, primary, checked.window !== null, binding, active);
+    const result = recorder(pins, primary, checked.window !== null, binding, active);
     if (binding) {
       const installed = active;
       await primary.atomic(async (tx) => {

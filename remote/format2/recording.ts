@@ -263,15 +263,35 @@ export async function checkCountKey(pins: Pins, keyDigest: string, closed: Buffe
     throw Error("verifier-failure");
 }
 
+type Located = { position: number; tracker: string };
+
 /** Find a potential retry in an authenticated prefix. Before returning a
  * receipt, verify the supplied submission at the located predecessor. */
-export async function locateRecording(
+
+export function locateRecording(
   pins: Pins,
   history: Buffer,
   ballot: Buffer,
-): Promise<{ position: number; tracker: string } | undefined> {
+): Promise<Located | undefined> {
+  return locate("locate-recording", pins, history, ballot);
+}
+
+export function locateOpenRecording(
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+): Promise<Located | undefined> {
+  return locate("locate-open-recording", pins, history, ballot);
+}
+
+async function locate(
+  operation: "locate-recording" | "locate-open-recording",
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+): Promise<Located | undefined> {
   if (!ballot.length || ballot.length > limit) return undefined;
-  const result = await run(pins, "locate-recording", Buffer.concat([...framed(history), ballot]));
+  const result = await run(pins, operation, Buffer.concat([...framed(history), ballot]));
   const { check, position, tracker } = result;
   const keys = Object.keys(result).length;
   if (check === "missing" && keys === 1) return undefined;
@@ -436,7 +456,7 @@ export async function clockDecision(
 async function admissionHead(
   pins: Pins,
   history: Buffer,
-  operation: "verify-admissions" | "verify-open-admissions",
+  operation: "verify-admissions" | "verify-open-admissions" | "verify-open-store-head",
 ): Promise<Head> {
   if (history.length > limit) throw Error("limits.exceeded");
   const { size, root } = await run(pins, operation, history);
@@ -453,19 +473,35 @@ export function verifyOpenHead(pins: Pins, history: Buffer): Promise<Head> {
   return admissionHead(pins, history, "verify-open-admissions");
 }
 
+/** Require automatic acceptance and manual closure in addition to the pinned open log. */
+export function verifyOpenStoreHead(pins: Pins, history: Buffer): Promise<Head> {
+  return admissionHead(pins, history, "verify-open-store-head");
+}
+
+type Prefix = Head & { prior: Head; replacements: number; priorReplacements: number };
+
 /** Lean authenticates both SVA1 histories and checks the earlier log prefix. */
-export async function verifyAdmissionPrefix(
+export function verifyAdmissionPrefix(pins: Pins, prior: Buffer, later: Buffer): Promise<Prefix> {
+  return admissionPrefix("verify-admission-prefix", pins, prior, later);
+}
+
+export function verifyOpenAdmissionPrefix(
   pins: Pins,
   prior: Buffer,
   later: Buffer,
-): Promise<Head & { prior: Head; replacements: number; priorReplacements: number }> {
+): Promise<Prefix> {
+  return admissionPrefix("verify-open-admission-prefix", pins, prior, later);
+}
+
+async function admissionPrefix(
+  operation: "verify-admission-prefix" | "verify-open-admission-prefix",
+  pins: Pins,
+  prior: Buffer,
+  later: Buffer,
+): Promise<Prefix> {
   if (!(later instanceof Uint8Array) || !later.length || later.length > limit)
     throw Error("limits.exceeded");
-  const result = await run(
-    pins,
-    "verify-admission-prefix",
-    Buffer.concat([...framed(prior), later]),
-  );
+  const result = await run(pins, operation, Buffer.concat([...framed(prior), later]));
   const { size, root, priorSize, priorRoot, replacements, priorReplacements } = result;
   if (
     Object.keys(result).length !== 6 ||
