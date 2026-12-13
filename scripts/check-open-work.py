@@ -20,6 +20,8 @@ PLACEHOLDERS = {
 # Table cells occupy one line. Match code spans first so a literal HTML
 # comment in a command remains visible. Backtick delimiters must match.
 INLINE = re.compile(r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|<!--.*?(?:-->|$)")
+NOTE = re.compile(INLINE.pattern + r"|(?<!\S)\*\*(?P<kind>Progress|Evidence)\.\*\*(?!\S)")
+SPACING = re.compile(INLINE.pattern + r"|\s+")
 
 
 def visible(value, *, mask_code=False):
@@ -43,8 +45,38 @@ def work_links(line, path):
     return re.findall(pattern, visible(line, mask_code=True), re.IGNORECASE)
 
 
-def check(text, *, master_plan="", prior_register=None):
+def split_finish(value, state):
+    kind = "Evidence" if state == "Done" else "Progress"
+    for match in NOTE.finditer(value):
+        if match["kind"] == kind:
+            return value[:match.start()].strip(), value[match.end():].strip()
+    return value, None
+
+
+def agreed(value):
+    # The commands and link destinations are part of the agreed test.
+    return SPACING.sub(lambda m: m[0] if m["ticks"] else " ", visible(value)).strip()
+
+
+def targets(value):
+    # Even pairs of backslashes render literally. An odd final backslash
+    # escapes the opening bracket, so the displayed text supplies no link.
+    return re.findall(r"(?<!\\)(?:\\\\)*\[[^]]+\]\(([^)\s]+)\)", visible(value, mask_code=True))
+
+
+def check(text, *, master_plan="", prior_register=None, changes=None):
     seen = set()
+    previous = {}
+    if prior_register is not None:
+        for line in prior_register.splitlines():
+            match = ROW_ID.match(line)
+            if match:
+                cells = line.split("|")
+                if len(cells) != 6:
+                    raise ValueError(f"{match[2]}: malformed prior register row")
+                state = cells[2].strip()
+                criterion, _ = split_finish(cells[4], state)
+                previous[match[2]] = state, agreed(criterion)
     counts = Counter()
     rows = None
     errors = []
@@ -89,18 +121,29 @@ def check(text, *, master_plan="", prior_register=None):
         if state not in STATES:
             errors.append(f"{number}: {key} has unknown state {state}")
         counts[state] += 1
-        criterion = words(finish)
+        gate, note = split_finish(finish, state)
+        criterion = words(gate)
         if criterion in PLACEHOLDERS or criterion == words(outcome):
             errors.append(f"{number}: {key} needs a concrete finish condition")
-        links = re.findall(r"\[[^]]+\]\(([^)\s]+)\)", visible(finish, mask_code=True))
-        for link in links:
-            if state != "Done" and not link.startswith(("#", "https://")):
+        if key in previous and previous[key][0] != "Done":
+            before, after = previous[key][1], agreed(gate)
+            if before != after:
+                difference = f"{key}: finish condition changed\n  before: {before}\n  after: {after}"
+                if state == "Done":
+                    errors.append(f"{number}: {difference}")
+                elif changes is not None:
+                    changes.append(difference)
+            if state == "Done" and note is None:
+                errors.append(f"{number}: {key} needs an **Evidence.** suffix when closing")
+        # An agreed criterion can reference a directory of test cases.
+        for link in targets(gate if state == "Done" else finish):
+            if not link.startswith(("#", "https://")):
                 target = REGISTER.parent / link.split("#")[0]
                 if not target.exists():
                     errors.append(f"{number}: {key} missing finish condition reference {link}")
         if state == "Done":
             evidence = [
-                link for link in links
+                link for link in targets(note if note is not None else finish)
                 if not link.startswith("#")
                 and (link.startswith("https://") or (REGISTER.parent / link.split("#")[0]).resolve() != REGISTER)
             ]
@@ -114,10 +157,9 @@ def check(text, *, master_plan="", prior_register=None):
         if target != target.lower() or target.upper() not in seen:
             errors.append(f"{number}: unknown related work item #{target}")
     if prior_register is not None:
-        previous = {match[2] for match in ROW_ID.finditer(prior_register)}
         if not previous:
             errors.append("prior register has no work IDs")
-        for missing in sorted(previous - seen):
+        for missing in sorted(previous.keys() - seen):
             errors.append(f"{missing}: removed work ID from prior register")
     if not seen:
         errors.append("no work items found")
@@ -128,13 +170,17 @@ def check(text, *, master_plan="", prior_register=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prior-register", type=Path, help="require every work ID in this previous register")
+    parser.add_argument("--prior-register", type=Path, help="compare work IDs and finish conditions with this previous register")
     args = parser.parse_args()
+    changes = []
     try:
         counts = check(
             REGISTER.read_text(encoding="utf-8"), master_plan=MASTER_PLAN.read_text(encoding="utf-8"),
             prior_register=args.prior_register.read_text(encoding="utf-8") if args.prior_register else None,
+            changes=changes,
         )
     except (OSError, ValueError) as error:
         raise SystemExit(str(error)) from None
+    for change in changes:
+        print(change)
     print("Work register — " + ", ".join(f"{counts[state]} {state}" for state in STATES))

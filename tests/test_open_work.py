@@ -77,10 +77,69 @@ class CompletionTests(unittest.TestCase):
 
     def test_prior_register_allows_reordering_closure_and_new_ids(self):
         prior = header + item() + item("AUDIT-01")
-        closed = item(state="Done", finish="Verified in the [regression](../tests/test_open_work.py).")
+        closed = item(state="Done", finish="Interrupt and resume the original signed round. **Evidence.** [Regression](../tests/test_open_work.py).")
         updated = header + item("AUDIT-01") + closed + item("AUDIT-02")
-        counts = register["check"](updated, prior_register=prior)
+        changes = []
+        counts = register["check"](updated, prior_register=prior, changes=changes)
         self.assertEqual(counts, {"Open": 2, "Done": 1})
+        self.assertEqual(changes, [])
+
+    def test_closing_an_unfinished_item_preserves_its_linked_criterion(self):
+        criterion = "Run the [cases](../tests/) on Chromium and WebKit."
+        evidence = "**Evidence.** [Passing results](../tests/test_open_work.py)."
+        for state in ("Open", "Decision", "External"):
+            prior = header + item(state=state, finish=criterion + " **Progress.** Chromium passed.")
+            with self.subTest(state=state):
+                counts = register["check"](header + item(state="Done", finish=criterion + " " + evidence),
+                                           prior_register=prior)
+                self.assertEqual(counts, {"Done": 1})
+            for changed in (criterion.replace(" and WebKit", ""), criterion.replace("../tests/", "../scripts/")):
+                with self.subTest(state=state, changed=changed), self.assertRaises(ValueError):
+                    register["check"](header + item(state="Done", finish=changed + " " + evidence),
+                                      prior_register=prior)
+
+    def test_closure_needs_rendered_evidence_after_the_marker(self):
+        criterion = "Pass the [regression](../tests/test_open_work.py) on both engines."
+        result = "[Results](../CONTRIBUTING.md)"
+        prior = header + item(finish=criterion)
+        for suffix in (
+            "", result, "**Evidence.**", "**Evidence.** Results pending.",
+            "**Evidence.** [This register](open-work.md#core-01)",
+            "**Evidence.** `" + result + "`", "**Evidence.** <!-- " + result + " -->",
+            "**Evidence.** \\" + result,
+            "`**Evidence.**` " + result, "<!-- **Evidence.** --> " + result,
+        ):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                register["check"](header + item(state="Done", finish=criterion + " " + suffix),
+                                  prior_register=prior)
+        # An even pair renders as one literal backslash followed by a real link.
+        finish = criterion + " **Evidence.** \\\\" + result
+        self.assertEqual(register["check"](header + item(state="Done", finish=finish),
+                                          prior_register=prior), {"Done": 1})
+
+    def test_revised_unfinished_scope_is_visible_to_the_reviewer(self):
+        before = "Verify the count in Chromium and WebKit."
+        for after in ("Verify the count in Chromium.", "Verify the count in Chromium, WebKit and Firefox."):
+            changes = []
+            with self.subTest(after=after):
+                counts = register["check"](header + item(finish=after),
+                                           prior_register=header + item(finish=before), changes=changes)
+                self.assertEqual(counts, {"Open": 1})
+                self.assertEqual(len(changes), 1)
+                for expected in ("CORE-01", before, after):
+                    self.assertIn(expected, changes[0])
+
+    def test_routine_progress_does_not_change_the_criterion(self):
+        before = "Check the receipt on both phones."
+        progress = " **Progress.** Android passed. [Report](../tests/test_open_work.py)."
+        prior = header + item(state="External", finish=before + progress)
+        for after in (before, "Check  the receipt <!-- both devices --> on both phones." + progress,
+                      before + " **Progress.** iOS passed."):
+            changes = []
+            with self.subTest(after=after):
+                register["check"](header + item(state="External", finish=after), prior_register=prior,
+                                  changes=changes)
+                self.assertEqual(changes, [])
 
     def test_empty_prior_register_cannot_disable_comparison(self):
         with self.assertRaisesRegex(ValueError, "prior register has no work IDs"):
