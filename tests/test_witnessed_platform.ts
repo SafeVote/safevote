@@ -346,7 +346,7 @@ async function test(fixture: WitnessedPlatformFixture) {
   broken.set(changed, wrong.raw.byteOffset - bad.byteOffset);
   run("verify-admissions", broken, "log.signature");
   console.log(
-    "Verified the signed credential replacement and the witnessed Chromium ballot; refused the same authenticator's genuine assertion for another tracker.",
+    "Verified the signed credential replacement and witnessed ES256 ballot; refused the same key’s genuine assertion for another tracker.",
   );
   return head;
 }
@@ -371,6 +371,9 @@ async function testFinal(fixture: ReturnType<typeof readFinal>) {
   const { checkPlatformTally } = await import("./platform-tally.ts");
   const final = await checkPlatformTally(pin, code, tracker, fixture.record, admission);
   return { pin: pin.toString("hex"), code: code.toString("hex"), admission: admission.root, final };
+}
+export async function verifyGeneratedPlatformElection(fields: string): Promise<void> {
+  await testFinal(readFinal(fields));
 }
 if (import.meta.main) {
   const args = process.argv.slice(2);

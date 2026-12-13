@@ -254,6 +254,9 @@ const capacity = voteForTwo
     ? readCapacity(options.slice(3))
     : undefined;
 if (capacity) assert.equal(options[1], voteForTwo ? "4" : "0");
+const chapterEight = matrix && options[2] === "--chapter-eight";
+if (chapterEight) assert(options[1] === "0" || options[1] === "24");
+const rejectLatest = chapterEight && matrix.replacement === "last-counts";
 const affidavit = matrix && options[2] === "--affidavit";
 const registered = matrix && options[2] === "--registered";
 if (registered)
@@ -274,7 +277,8 @@ if (matrix)
     (capacity !== undefined ||
       matrixQuorum !== undefined ||
       matrixGuardians !== undefined ||
-      options.length === (twoMarks || blankColumn || affidavit || registered ? 3 : 2)) &&
+      options.length ===
+        (twoMarks || blankColumn || affidavit || registered || chapterEight ? 3 : 2)) &&
       options[1] === String(ruleCombinations.indexOf(matrix)),
   );
 const otherTallyKey = options[0] === "--scale-key";
@@ -394,6 +398,8 @@ if (
 )
   throw new Error("--scale requires an integer from 1 to 64 (SVT1 registration limit)");
 const scheduledDistricts = options.length === 1 && options[0] === "--scheduled-districts";
+const otherStyle =
+  options.length === 2 && options[0] === "--handoff-districts" && options[1] === "--other-style";
 const handoffDistricts =
   scheduledDistricts || (options.length === 1 && options[0] === "--handoff-districts");
 const twoContest = handoffDistricts || (options.length === 1 && options[0] === "--two-contest");
@@ -421,6 +427,7 @@ if (openDistricts !== undefined)
 const groupMinimum = options[0] === "--group-minimum" ? BigInt(options[1] ?? -1) : undefined;
 if (groupMinimum !== undefined) assert(options.length === 2 && [1n, 2n, 3n].includes(groupMinimum));
 const districts =
+  otherStyle ||
   disjoint ||
   openDistricts !== undefined ||
   groupMinimum !== undefined ||
@@ -3724,6 +3731,10 @@ if (scale) {
       ? [...(matrix.acceptance === "auto" ? [0] : []), scaledCasts.length - 1]
       : scaledCasts.keys(),
   );
+  if (rejectLatest) {
+    winners.delete(2);
+    winners.add(1);
+  }
   const votes = scaledCasts.map(({ account: x, revision }, i) => {
     const part = item(parts, i);
     const vote = {
@@ -3922,13 +3933,13 @@ if (scale) {
   entries.push(voting.entry);
   stream.push(...pairBytes(voting));
   const decisions: Signed[] = [];
-  if (matrix?.acceptance === "reviewed") {
+  if (matrix?.acceptance === "reviewed" || rejectLatest) {
     const latest = item(votes, votes.length - 1);
     const ruling = decision(
       item(scaled, 1).handle,
       [latest.signed.id],
-      "accepted",
-      "reason.eligible",
+      rejectLatest ? "rejected" : "accepted",
+      rejectLatest ? "reason.affidavit" : "reason.eligible",
     );
     entries.push(ruling.entry);
     stream.push(...pairBytes(ruling));
@@ -4035,7 +4046,7 @@ if (scale) {
   const pins = { pin: hex(pin), election: hex(hk) };
   if (matrix) {
     const locked = [...ceremony, lock].map((r) => Buffer.from(r.entry));
-    const opening = frameDefinition({
+    const lockedRules = {
       locked: Buffer.from(raw),
       head: Buffer.from(head),
       lock: Buffer.from(lock.body),
@@ -4044,8 +4055,36 @@ if (scale) {
       ceremony: ceremony.map((r) => Buffer.from(r.body)),
       prior: [],
       changes: [],
-    });
-    const fields = [opening, packet, pin, hk];
+    };
+    const fields = [frameDefinition(lockedRules), packet, pin, hk];
+    if (chapterEight && matrix.replacement === "none") {
+      const second = item(scaled, 1);
+      const part = item(sealParts(["--scale", ballotHash(second, second.id, 2n)]), 0);
+      const extraVote = ballot(second.id, 2n, part, second.owner, second);
+      const prefix = [...locked, ...votes.map((v) => Buffer.from(v.signed.entry))];
+      const history = frameAdmissions({
+        rules: { ...lockedRules, entries: prefix, note: Buffer.from(note(prefix)) },
+        leaves: scaled.map((v) => [Buffer.from(v.leaf), Buffer.from(v.credential)]),
+        replacements: [],
+        ballots: votes.map((v) => [
+          Buffer.from(v.signed.body),
+          Buffer.from(v.credential),
+          [v.part],
+        ]),
+      });
+      const { frame } = await import("../remote/format2/recording.ts");
+      fields.push(
+        history,
+        Buffer.concat([
+          Buffer.from("SVB1"),
+          frame(extraVote.entry),
+          frame(extraVote.body),
+          frame(second.credential),
+          Buffer.of(0, 0, 0, 1),
+          frame(part),
+        ]),
+      );
+    }
     if (excludedGroup) fields.push(packetWith(count, true));
     if (voteForTwo) {
       const selected = item(votes, 0);
@@ -4210,6 +4249,46 @@ if (extra) {
   // middle registration is authenticated but has no ballot or change.
   const { quiet, active } = extra;
   const third = ballot(active.id, 1n, item(parts, 2), active.owner, active);
+  if (otherStyle) {
+    // West keeps its real key, style, ballot context and city part, but signs
+    // the city-only contest list belonging to East. Both ordinary ballots are controls.
+    const city = item(parts, 0);
+    const wrong = header(oldId, 1n, [["city", sha256(city)]], voter, primary, 0n);
+    const locked = [...ceremony, lock].map((r) => Buffer.from(r.entry));
+    const history = frameAdmissions({
+      rules: {
+        locked: Buffer.from(raw),
+        head: Buffer.from(head),
+        lock: Buffer.from(lock.body),
+        note: Buffer.from(note(locked)),
+        entries: locked,
+        ceremony: bodies.map((b) => Buffer.from(b)),
+        prior: [],
+        changes: [],
+      },
+      leaves: [
+        [Buffer.from(leaf), Buffer.from(oldKey)],
+        [Buffer.from(quiet.leaf), Buffer.from(quiet.credential)],
+        [Buffer.from(active.leaf), Buffer.from(active.credential)],
+      ],
+      replacements: [],
+      ballots: [],
+    });
+    await emitFields([
+      pin,
+      hk,
+      history,
+      oldKey,
+      active.credential,
+      ...pairBytes(first),
+      city,
+      item(parts, 3),
+      ...pairBytes(third),
+      item(parts, 2),
+      ...pairBytes(wrong),
+    ]);
+    process.exit(0);
+  }
   if (handoffDistricts) {
     // Continue the 25 opening fields with signed intake requests. The
     // recorder must actually admit each of them and obtain its own note.

@@ -1,5 +1,5 @@
 // The election generator supplies the tracker and enrollment challenge. Only
-// the Chromium authenticator signs them; the generator never receives its key.
+// the caller signs them. The election generator never receives its private key.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -7,11 +7,17 @@ import { createInterface } from "node:readline";
 import { fieldsOf, parse, textOf } from "./helpers.ts";
 import { encode } from "./reference/cbor.ts";
 
-export async function witnessedVectors(
+export async function generateWitnessedVectors(
   pk: number[],
   sign: (challenge: number[]) => Promise<number[][]>,
-): Promise<void> {
-  const generator = spawn(process.execPath, ["tests/generate-views.ts", "--platform-ballot"], {
+  fixed = false,
+): Promise<string> {
+  const args = [
+    "tests/generate-views.ts",
+    ...(fixed ? ["--fixed-vectors"] : []),
+    "--platform-ballot",
+  ];
+  const generator = spawn(process.execPath, args, {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited: Promise<unknown[]> = once(generator, "exit");
@@ -50,13 +56,19 @@ export async function witnessedVectors(
     assert.equal(signal, null);
     assert.equal(status, 0);
     assert.equal(output.length, 15);
-    await new Promise<void>((resolve, reject) =>
-      process.stdout.write(output.join("\n") + "\n", (error) =>
-        error ? reject(error) : resolve(),
-      ),
-    );
+    return output.join("\n") + "\n";
   } finally {
     reader.close();
     generator.kill();
   }
+}
+
+export async function witnessedVectors(
+  pk: number[],
+  sign: (challenge: number[]) => Promise<number[][]>,
+): Promise<void> {
+  const output = await generateWitnessedVectors(pk, sign);
+  await new Promise<void>((resolve, reject) =>
+    process.stdout.write(output, (error) => (error ? reject(error) : resolve())),
+  );
 }

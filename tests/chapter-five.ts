@@ -6,6 +6,8 @@ import { createECDH, createPrivateKey, createPublicKey, hash, hkdfSync } from "n
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runPublicVerifier } from "../clients/typescript/public-input.ts";
+import { amendedFixture } from "./amended-fixture.ts";
 import { definitionLines, parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
@@ -77,6 +79,24 @@ function fixedAudit(): Buffer {
     hash("sha256", raw),
     "d4dd0d675889363332e853dd0c2106495cd1a347bddb615956ec7e216111121f",
   );
+  // The signed roll change also tests the old credential and a skipped revision.
+  const audit = amendedFixture(parseDefinitionLines(raw.toString()));
+  for (const [history, expected] of [
+    [audit.valid, undefined],
+    [audit.retired, "ballot.credential"],
+    [audit.skipped, "ballot.revision"],
+  ] as const) {
+    const result = runPublicVerifier(
+      ".lake/build/bin/safevote",
+      ["verify-admissions", "test", audit.pin, audit.election],
+      history,
+      8192,
+    );
+    assert.ifError(result.error);
+    assert.equal(result.stderr.length, 0);
+    assert.equal(result.status, expected ? 1 : 0);
+    if (expected) assert.equal(result.stdout.toString(), "refuse " + expected + "\n");
+  }
   const dir = mkdtempSync(join(tmpdir(), "safevote-roll-"));
   try {
     const path = join(dir, "amended-audit.txt");

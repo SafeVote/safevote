@@ -11,10 +11,7 @@ private def refuses {α} (code : String) : Check α → IO Unit
   | .ok _ => throw (IO.userError s!"expected {code}, got acceptance")
   | .error reason => unless reason == code do throw (IO.userError s!"expected {code}, got {reason}")
 
-private def shuffle : IO Authorities.Signer := do
-  let expected ← pin "e664c34e50e6a88e513648fc66c6fd8917883bfd099a4d0586f81b4a4d4ce2c1"
-  let code ← pin "8656ac8a6dad2d07b7bdd72521fa20e0926a71973c5a2550af071a1a34813623"
-  let packet ← IO.FS.readBinFile "tests/fixtures/wire-open-counts/mixed-units.svu"
+private def shuffle (expected code : Digest) (packet : Bytes) : IO Authorities.Signer := do
   let ⟨input,view⟩ ← IO.ofExcept (OpenTallyWire.read expected code packet)
   let [unit,_] := view.tally.plan | throw (IO.userError "expected two mix units")
   let [supplied,_] := input.units | throw (IO.userError "expected two supplied units")
@@ -32,13 +29,23 @@ private def shuffle : IO Authorities.Signer := do
       totals (marks cityB ++ marks libraryA) (marks cityA ++ marks libraryB) do
     throw (IO.userError "fixture must change ballot choices while preserving all four totals")
   let authorities := view.closed.definition.election.authorities
-  let stages ← IO.ofExcept (MixRow.readSignedStages authorities code unit.id unit.trackers 4 supplied.stages)
+  let read := fun id trackers => MixRow.readSignedStages authorities code id trackers 4 supplied.stages
+  let stages ← IO.ofExcept (read unit.id unit.trackers)
+  let group : Cbor.Token := .of "district-mix"
+  unless unit.id == MixUnits.digest code group [.of "city", .of "library"] false do
+    throw (IO.userError "expected the unmerged city and library unit")
+  let wrongUnit := MixUnits.digest code group [.of "city"] false
+  refuses "tally.unit" (read wrongUnit unit.trackers)
+  refuses "tally.input" (read unit.id unit.trackers.reverse)
   let some first := stages[0]? | throw (IO.userError "missing first stage")
   let context := ShuffleChain.context (WitnessedReports.scope view.closed.verified unit.id)
     0 (MixRow.firstInput code unit.id unit.trackers) first
   let verify := fun rows => ShuffleTranscript.verify context unit.initial rows first.proof
   let rows := ShuffleChain.rows first
   let _ ← IO.ofExcept (verify rows)
+  let proof ← IO.ofExcept (ShuffleProof.read rows.length 4 first.proof)
+  let changedProof := ShuffleProof.encode {proof with sum := scalar ((num proof.sum + 1) % q)}
+  refuses "proof.shuffle" (ShuffleTranscript.verify context unit.initial rows changedProof)
   let [[a,b,c,d],[e,f,g,h]] := rows | throw (IO.userError "expected two four-column rows")
   -- Each column retains both original ciphertexts. Exchange the whole city
   -- contest between rows while leaving both library selections in place.
@@ -73,6 +80,24 @@ private def exportQuorum (second : Authorities.Signer) : IO Unit := do
   refuses "export.signature" (check 2)
   refuses "export.mismatch" (FileExport.verifyRow .results roster code (file.push 0) entry body)
 
-def main : IO Unit := do
-  exportQuorum (← shuffle)
+private def mixed (args : List String) : IO (Digest × Digest × Bytes) := do
+  if args.isEmpty then
+    return (← pin "e664c34e50e6a88e513648fc66c6fd8917883bfd099a4d0586f81b4a4d4ce2c1",
+      ← pin "8656ac8a6dad2d07b7bdd72521fa20e0926a71973c5a2550af071a1a34813623",
+      ← IO.FS.readBinFile "tests/fixtures/wire-open-counts/mixed-units.svu")
+  unless args == ["--fixed-vectors"] do throw (IO.userError "expected --fixed-vectors or no args")
+  let command := #["tests/generate-views.ts", "--fixed-vectors", "--mixed-units"]
+  let source ← IO.Process.run {cmd := "node", args := command}
+  unless Hash.Sha256.Hex.encode (sha source.toUTF8) ==
+      "48606ac8718b626a1b6e827cad9a627a70fe9139b009bf1b6ac27ef1d0bb0ca3" do
+    throw (IO.userError "seeded mixed-unit record changed")
+  let some [expected, code, packet] :=
+      (source.trimAscii.toString.splitOn "\n").mapM (fun s => Log.readBase64 s.toUTF8)
+    | throw (IO.userError "invalid seeded mixed-unit fields")
+  return (← IO.ofExcept (DefinitionReport.digest expected),
+    ← IO.ofExcept (DefinitionReport.digest code), packet)
+
+def main (args : List String) : IO Unit := do
+  let (expected, code, packet) ← mixed args
+  exportQuorum (← shuffle expected code packet)
   IO.println "Whole-contest exchange: proof.shuffle. Intact signature below quorum: export.signature. Changed file: export.mismatch."
