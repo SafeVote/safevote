@@ -104,6 +104,12 @@ for (const interrupted of [false, true]) {
         error: "stale-review",
       },
     );
+    const differentCredential =
+      (review.replacement[0] === "0" ? "1" : "0") + review.replacement.slice(1);
+    const credentialMatch = `"${review.target}.${differentCredential}.${review.effect}"`;
+    assert.deepEqual(await post(first.registrar.url, request, 409, credentialMatch), {
+      error: "stale-review",
+    });
     assert.deepEqual(await post(first.endpoint, pins, 200), initial);
     const match = '"' + review.target + suffix;
     assert.equal(requested.length, 0);
