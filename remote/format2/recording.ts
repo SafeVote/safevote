@@ -238,7 +238,13 @@ export async function checkDeviceAssignment(
 /** Only public test-election evidence enters these operator commands. */
 export function sumReport(
   pins: Pins,
-  operation: "prepare-sum" | "finish-sum" | "rehearse-sum",
+  operation:
+    | "prepare-sum"
+    | "finish-sum"
+    | "rehearse-sum"
+    | "prepare-open-sum"
+    | "finish-open-sum"
+    | "rehearse-open-sum",
   input: Buffer,
 ): Promise<Fields> {
   return run(pins, operation, input);
@@ -309,6 +315,7 @@ export async function operatorField(
     | "propose-close"
     | "check-close"
     | "check-count-prefix"
+    | "check-open-sum-prefix"
     | "propose-count"
     | "check-count",
   input: Buffer,

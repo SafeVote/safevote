@@ -13,13 +13,13 @@ open Profile PacketReader
 open Lean (Json toJson)
 
 inductive Operation where
-  | witnessRoster | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | proposeCount | confirmCount
+  | witnessRoster | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | openSumPrefix | proposeCount | confirmCount
 
 def limit : Operation → Nat
   | .witnessRoster => 4 + TallyWire.maxBytes
   | .enrolledVoting => 32 + 4 + TallyWire.maxBytes
   | .enrolledCanvass => 32 + 12 + TallyWire.maxBytes + Log.maxEntryBytes + headerLimit
-  | .countPrefix => 4 + 2 * TallyWire.maxBytes
+  | .countPrefix | .openSumPrefix => 4 + 2 * TallyWire.maxBytes
   | .proposeCount | .confirmCount => 8 + 2 * TallyWire.maxBytes + Log.maxNoteBytes
   | _ => 24 + DefinitionWire.maxBytes + 2 * (Log.maxEntryBytes + headerLimit) + Log.maxNoteBytes
 
@@ -46,6 +46,28 @@ private def matchNote (text note : Bytes) : Check Unit := do
   let some signed := Log.readNote note | throw "log.checkpoint"
   require (signed.text == text) "log.checkpoint"
 
+private def signedSums {caps pin code} (e : TallyWire.Closed caps pin code)
+    (rs : List TallyLog.Row) : Check (String × Bytes) := do
+  let suffix : TallyLog.Input := ⟨.empty,rs⟩
+  let _ ← RollPrefix.project (suffix.fullRows e.base)
+  let _ ← Tally.orderedPrefix e.verified rs
+  let chunks ← rs.mapM fun r => do
+    let entry ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ r.raw
+    let body ← CountRow.bind 1 code entry r.body
+    let raw := Cbor.encode (.array (CountRow.statement body))
+    return [fixed 4 raw.size, raw]
+  let fields := chunks.flatten
+  require (fields.foldl (fun n b => n + b.size) 0 ≤ TallyWire.maxBytes) "limits.exceeded"
+  return ("statements", join fields)
+
+/-- A mixer receives all the authenticated sums for this open election.
+    No partial set can be handed off as the cross-check for the opened ballots. -/
+private def openSumPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog.Row) :
+    Check (String × Bytes) := do
+  let e ← SumProducer.readOpen pin code closed
+  require (rs.length == (Tally.declared e.definition).length) "tally.rows"
+  signedSums e rs
+
 /-- Authenticate an ordered prefix against the exact close. Return only the
     framed unsigned statements so the caller can match its original request.
     A partial prefix cannot authorize a checkpoint. -/
@@ -64,18 +86,7 @@ private def countPrefix (pin code : Digest) (closed : Bytes) (rs : List TallyLog
       chunks := (chunks.push (fixed 4 raw.size)).push raw
       state := next
     return ("statements",join chunks.toList)
-  let e ← SumProducer.read pin code closed
-  let suffix : TallyLog.Input := ⟨.empty,rs⟩
-  let _ ← RollPrefix.project (suffix.fullRows e.base)
-  let _ ← Tally.orderedPrefix e.verified rs
-  let chunks ← rs.mapM fun r => do
-    let entry ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ r.raw
-    let body ← CountRow.bind 1 code entry r.body
-    let raw := Cbor.encode (.array (CountRow.statement body))
-    return [fixed 4 raw.size, raw]
-  let fields := chunks.flatten
-  require (fields.foldl (fun n b => n + b.size) 0 ≤ TallyWire.maxBytes) "limits.exceeded"
-  return ("statements", join fields)
+  signedSums (← SumProducer.read pin code closed) rs
 
 /-- Keep the exact signed SVC1 bytes. Bound the complete envelope before
     allocating it, including the row length words and witness note. -/
@@ -210,6 +221,7 @@ private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) 
   if let .enrolledCanvass := op then return ← enrolled pin code (.canvass <$> pair)
   let input ← field TallyWire.maxBytes
   match op with
+  | .openSumPrefix => liftM (openSumPrefix pin code input (← rows))
   | .countPrefix => liftM (countPrefix pin code input (← rows))
   | .proposeCount => liftM (count pin code input none (← rows))
   | .confirmCount =>

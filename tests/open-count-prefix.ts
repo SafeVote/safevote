@@ -17,6 +17,9 @@ interface CountExample {
 
 interface OpenCountPrefix {
   prefix: Buffer;
+  closed: Buffer;
+  sums: CountExample[];
+  units: Buffer[];
   rows: CountExample[];
   checkpoint: Buffer;
   note: Buffer;
@@ -63,36 +66,46 @@ function array(bytes: Buffer): readonly Value[] {
   return value.value;
 }
 
+function copies(examples: CountExample[]) {
+  return examples.map((r) => ({
+    entry: Buffer.from(r.entry),
+    body: Buffer.from(r.body),
+    statement: Buffer.from(r.statement),
+  }));
+}
+
 export function openCountPrefix(record: Uint8Array): OpenCountPrefix {
   const bytes = Buffer.from(record);
   assert.equal(bytes.toString("ascii", 0, 4), "SVU1");
   const source = new Frames(bytes, 4);
-  const sums = source.word();
-  const units = source.word();
-  const counts = source.word();
-  source.frame(); // Preserve the entire closed SVT1 frame.
+  const sumCount = source.word();
+  const unitCount = source.word();
+  const openCount = source.word();
+  const closed = source.frame();
   const endOfClosed = source.position;
   const note = source.frame();
   const checkpoint = Buffer.from(readNote(note).text);
   const startOfEvidence = source.position;
-  source.skipRows(sums, false);
-  for (let i = 0; i < units; i++) {
+  function readCount(kind: "sum" | "open"): CountExample {
+    const entry = source.frame();
+    const body = source.frame();
+    const fields = array(body);
+    assert.equal(fields[1], kind);
+    // prepare-record consumes the unsigned fields and binds the election and row kind.
+    return { entry, body, statement: cbor(fields.slice(0, -1)) };
+  }
+  const sums = Array.from({ length: sumCount }, () => readCount("sum"));
+  const units = Array.from({ length: unitCount }, () => {
+    const start = source.position;
     const stages = source.word();
     const openings = source.word();
     const ballots = source.word();
     source.skipRows(stages + openings, true);
     source.skipRows(ballots, false);
-  }
-  const evidence = bytes.subarray(startOfEvidence, source.position);
-  const rows = Array.from({ length: counts }, () => {
-    const entry = source.frame();
-    const body = source.frame();
-    const fields = array(body);
-    assert.equal(fields[1], "open");
-    // prepare-record consumes the unsigned fields and binds the election and row kind.
-    const statement = cbor(fields.slice(0, -1));
-    return { entry, body, statement };
+    return bytes.subarray(start, source.position);
   });
+  const endOfEvidence = source.position;
+  const rows = Array.from({ length: openCount }, () => readCount("open"));
   assert.equal(source.position, bytes.length);
   function draft(selected: readonly SignedRow[] = [], signedNote: Uint8Array = Buffer.alloc(0)) {
     return Buffer.concat([
@@ -101,24 +114,25 @@ export function openCountPrefix(record: Uint8Array): OpenCountPrefix {
       bytes.subarray(16, endOfClosed),
       word(signedNote.length, 4),
       signedNote,
-      evidence,
+      bytes.subarray(startOfEvidence, endOfEvidence),
       ...selected.flatMap((r) => [frame(r.entry), frame(r.body)]),
     ]);
   }
   assert.deepEqual(draft(rows, note), bytes);
   return {
     prefix: draft(),
-    rows: rows.map((r) => ({
-      entry: Buffer.from(r.entry),
-      body: Buffer.from(r.body),
-      statement: Buffer.from(r.statement),
-    })),
+    closed: Buffer.from(closed),
+    sums: copies(sums),
+    units: units.map((unit) => Buffer.from(unit)),
+    rows: copies(rows),
     checkpoint: Buffer.from(checkpoint),
     note: Buffer.from(note),
     draft,
     operators: {
       count(statement) {
-        const row = rows.find((r) => r.statement.equals(statement));
+        const row =
+          rows.find((r) => r.statement.equals(statement)) ??
+          sums.find((r) => r.statement.equals(statement));
         assert(row, "no archived signature for requested count statement");
         return { entry: Buffer.from(row.entry), body: Buffer.from(row.body) };
       },

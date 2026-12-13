@@ -109,6 +109,16 @@ export async function checkCountPrefix(
   return operatorField(pins, "check-count-prefix", input, "statements", packetLimit);
 }
 
+/** Authenticate all signed guardian sums at the close before giving them to the mixer. */
+export async function checkOpenSumPrefix(
+  pins: Pins,
+  closed: Uint8Array,
+  rows: readonly SignedRow[],
+): Promise<Buffer> {
+  const input = Buffer.concat([frame(closed), ...countRows(rows)]);
+  return operatorField(pins, "check-open-sum-prefix", input, "statements", packetLimit);
+}
+
 export async function proposeCount(
   pins: Pins,
   closed: Uint8Array,

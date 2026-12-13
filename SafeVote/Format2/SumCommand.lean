@@ -22,26 +22,31 @@ private def rehearse {pin code : Digest} (e : Source pin code) (id : Token) : Ch
     TestGuardian.produce code params.canvassRoot p.val.shape i params.keys cs
   e.finish id p answers
 
-def check (op : Operation) (mode : UInt32) (definition election input : Bytes) : Check String := do
+private def checkWith (readSource : (pin code : Digest) → Bytes → Check (Source pin code))
+    (op : Operation) (mode : UInt32) (definition election input : Bytes) : Check String := do
   require (mode == 0) "invalid-arguments"
   let pin ← DefinitionReport.digest definition
   let code ← DefinitionReport.digest election
   match op with
   | .prepare =>
-    let e ← Source.read pin code input
+    let e ← readSource pin code input
     let contests ← e.ids.mapM e.request
     return e.report "contests" (toJson contests)
   | .finish =>
     let (closed,raw) ← TallyReport.pair TallyWire.maxBytes input
     let answers ← responses raw
-    let e ← Source.read pin code closed
+    let e ← readSource pin code closed
     require (answers.map Prod.fst == e.ids) "tally.rows"
     let rows ← answers.mapM fun (id,ss) => do
       e.finish id (← e.prepare id) ss
     return e.report "statements" (toJson rows)
   | .rehearse =>
-    let e ← Source.read pin code input
+    let e ← readSource pin code input
     let rows ← e.ids.mapM (rehearse e)
     return e.report "statements" (toJson rows)
+
+def check := checkWith Source.read
+
+def checkOpen := checkWith Source.readOpen
 
 end SafeVote.Format2.SumCommand

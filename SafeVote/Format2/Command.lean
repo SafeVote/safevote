@@ -118,6 +118,7 @@ private inductive Evidence where
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
+  | openSum (op : SafeVote.Format2.SumCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
   | scheduleDraft (assemble : Bool)
   | scheduleAppend (propose : Bool)
@@ -156,7 +157,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .reservedReissue => Reissue.maxReservedBytes
     | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
-    | .sum op => SumCommand.limit op
+    | .sum op | .openSum op => SumCommand.limit op
     | .scheduleDraft _ => ScheduleDraft.maxBytes
     | .scheduleAppend propose | .reissue propose => Reissue.maxBytes propose
     | .observerApproval => ObserverApproval.maxBytes
@@ -191,6 +192,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .countKey => CountKey.check mode definitionPin electionCode evidence
     | .record op => RecordCommand.check op mode electionCode evidence
     | .close op => CloseCommand.check op mode definitionPin electionCode evidence
+    | .openSum op => SumCommand.checkOpen op mode definitionPin electionCode evidence
     | .sum op => SumCommand.check op mode definitionPin electionCode evidence
     | .reservedReissue => Reissue.checkReserved mode definitionPin electionCode evidence
     | .reissue propose => Reissue.check mode definitionPin electionCode evidence propose
@@ -412,9 +414,13 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)
   if let "propose-close" :: rest := args then return ← verify input rest (.close .propose)
   if let "check-close" :: rest := args then return ← verify input rest (.close .confirm)
+  if let "check-open-sum-prefix" :: rest := args then return ← verify input rest (.close .openSumPrefix)
   if let "check-count-prefix" :: rest := args then return ← verify input rest (.close .countPrefix)
   if let "propose-count" :: rest := args then return ← verify input rest (.close .proposeCount)
   if let "check-count" :: rest := args then return ← verify input rest (.close .confirmCount)
+  if let "prepare-open-sum" :: rest := args then return ← verify input rest (.openSum .prepare)
+  if let "finish-open-sum" :: rest := args then return ← verify input rest (.openSum .finish)
+  if let "rehearse-open-sum" :: rest := args then return ← verify input rest (.openSum .rehearse)
   if let "prepare-sum" :: rest := args then return ← verify input rest (.sum .prepare)
   if let "finish-sum" :: rest := args then return ← verify input rest (.sum .finish)
   if let "rehearse-sum" :: rest := args then return ← verify input rest (.sum .rehearse)

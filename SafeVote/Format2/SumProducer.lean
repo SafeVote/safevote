@@ -1,5 +1,6 @@
 import SafeVote.Format2.AmendedTally
 import SafeVote.Format2.DefinitionReport
+import SafeVote.Format2.MixInput
 
 /-! # Produce public integer tally statements from a verified close
 
@@ -12,20 +13,14 @@ namespace SafeVote.Format2.SumProducer
 open Profile Cbor SumGroups
 open Lean (Json toJson)
 
-structure Closed (pin code : Digest) where
-  raw : Bytes
-  base : Lifecycle.Input
-  definition : Definition.Checked TallyReport.limits .test pin raw
-  verified : Lifecycle.Checked definition code base
+abbrev Closed := TallyWire.Closed TallyReport.limits
 
-variable {pin code : Digest}
+variable {pin code : Digest} {caps : Definition.Caps}
 
 /-- The producer supports the standard sum profile on a verified unamended close. -/
-def read (pin code : Digest) (input : Bytes) : Check (Closed pin code) := do
-  let closed ← TallyWire.readClosed TallyReport.limits pin code input
-  return ⟨closed.raw,closed.base,closed.definition,closed.verified⟩
+def read := TallyWire.readClosed TallyReport.limits
 
-structure Prepared (e : Closed pin code) (id : Token) where
+structure Prepared (e : TallyWire.Closed caps pin code) (id : Token) where
   groups : List Group
   checked : SumInput.Checked e.verified id groups
 
@@ -35,7 +30,7 @@ private def pooled (units : List Token) (inputs : List SumInput.Contribution) :=
     (fun a b => decide (before order a b))
   if inputs.isEmpty then [] else [Group.mk cells inputs.length]
 
-def prepare (e : Closed pin code) (id : Token) : Check (Prepared e id) := do
+def prepare (e : TallyWire.Closed caps pin code) (id : Token) : Check (Prepared e id) := do
   let inputs ← SumInput.collect e.verified id
   let groups := pooled e.definition.election.units inputs
   let checked ← SumInput.verify e.verified id groups
@@ -44,7 +39,7 @@ def prepare (e : Closed pin code) (id : Token) : Check (Prepared e id) := do
 /-- Both input formats authenticate the original lock before deriving the
     contribution set. An amended canvass selects surviving signed parts. -/
 inductive Source (pin code : Digest) where
-  | ordinary (closed : Closed pin code)
+  | ordinary {caps : Definition.Caps} (closed : TallyWire.Closed caps pin code)
   | amended {base : AmendedCanvass.Input} (closed : AmendedCanvass.Checked .test pin code base)
 
 def isAmended (input : Bytes) := input.extract 0 4 == "SVC1".toUTF8
@@ -53,6 +48,17 @@ def Source.read (pin code : Digest) (input : Bytes) : Check (Source pin code) :=
   if isAmended input then
     return .amended (← AmendedCanvass.verify .test pin code (← AmendedCanvass.read input))
   return .ordinary (← SumProducer.read pin code input)
+
+/-- The open count uses the same guardian sums for its cross-check. Its
+    producer reads a closed SVT1 under the opt-in integer open profile. -/
+def readOpen (pin code : Digest) (input : Bytes) :
+    Check (TallyWire.Closed Definition.openPreviewCaps pin code) := do
+  let closed ← TallyWire.readClosed Definition.openPreviewCaps pin code input
+  require (!(MixInput.openContests closed.definition).isEmpty) "class.unsupported"
+  return closed
+
+def Source.readOpen (pin code : Digest) (input : Bytes) : Check (Source pin code) := do
+  return .ordinary (← SumProducer.readOpen pin code input)
 
 def Source.ids : Source pin code → List Token
   | .ordinary e => Tally.declared e.definition

@@ -3,6 +3,7 @@
 import { fileURLToPath } from "node:url";
 import { verifyOpenTally } from "../../clients/typescript/safevote.ts";
 import { openTallyLimit } from "../../clients/typescript/open-tally-response.ts";
+import type { SignedRow } from "./close.ts";
 import { signOperatorRow, type Operators } from "./operator.ts";
 import { frame, prepareOpenCountStep, type Pins } from "./recording.ts";
 
@@ -15,6 +16,39 @@ function detached(bytes: Uint8Array): Buffer {
   const copy = Buffer.alloc(bytes.byteLength);
   copy.set(bytes);
   return copy;
+}
+
+/** Frame a closed SVT1, signed cross-check sums and opaque mix units.
+ * Each unit begins with the three SVU1 row counts. Only the Lean producer
+ * authenticates the contents and decides which contests and units apply. */
+export function openCountPacket(
+  closed: Uint8Array,
+  sums: readonly SignedRow[],
+  units: readonly Uint8Array[],
+): Buffer {
+  if (sums.length > 256 || units.length > 256) throw Error("limits.exceeded");
+  const header = Buffer.alloc(16);
+  header.write("SVU1");
+  header.writeUInt32BE(sums.length, 4);
+  header.writeUInt32BE(units.length, 8);
+  // nCounts and the final checkpoint length both start at zero.
+  const parts: Uint8Array[] = [header, frame(closed), Buffer.alloc(4)];
+  let remaining = openTallyLimit - 24 - closed.byteLength;
+  for (const row of sums) {
+    const entry = frame(row.entry, Math.min(65535, remaining - 4));
+    remaining -= entry.byteLength;
+    const body = frame(row.body, Math.min(signerLimit, remaining - 4));
+    remaining -= body.byteLength;
+    parts.push(entry, body);
+  }
+  for (const unit of units) {
+    if (!(unit instanceof Uint8Array) || unit.byteLength > remaining)
+      throw Error("limits.exceeded");
+    if (unit.byteLength < 12) throw Error("invalid-wire");
+    parts.push(unit);
+    remaining -= unit.byteLength;
+  }
+  return Buffer.concat(parts);
 }
 
 export async function finishOpenCount(

@@ -81,8 +81,7 @@ function result(value: Fields): SumResult {
   return { ...meta, statements };
 }
 
-export async function prepareSum(pins: Pins, closed: Uint8Array): Promise<SumRequest> {
-  const value = await sumReport(pins, "prepare-sum", snapshot(closed));
+function request(value: Fields): SumRequest {
   const meta = summary(value);
   const contests = list(value["contests"], 256).map((raw) => {
     if (!isFields(raw)) invalid();
@@ -94,17 +93,41 @@ export async function prepareSum(pins: Pins, closed: Uint8Array): Promise<SumReq
   return { ...meta, contests };
 }
 
+export async function prepareSum(pins: Pins, closed: Uint8Array): Promise<SumRequest> {
+  return request(await sumReport(pins, "prepare-sum", snapshot(closed)));
+}
+
+export async function prepareOpenSum(pins: Pins, closed: Uint8Array): Promise<SumRequest> {
+  return request(await sumReport(pins, "prepare-open-sum", snapshot(closed)));
+}
+
+function responseInput(closed: Uint8Array, responses: Uint8Array): Buffer {
+  return Buffer.concat([frame(closed), snapshot(responses)]);
+}
+
 /** The external path takes exactly one canonical guardian response packet. */
 export async function finishSum(
   pins: Pins,
   closed: Uint8Array,
   responses: Uint8Array,
 ): Promise<SumResult> {
-  const input = Buffer.concat([frame(closed), snapshot(responses)]);
-  return result(await sumReport(pins, "finish-sum", input));
+  return result(await sumReport(pins, "finish-sum", responseInput(closed, responses)));
+}
+
+export async function finishOpenSum(
+  pins: Pins,
+  closed: Uint8Array,
+  responses: Uint8Array,
+): Promise<SumResult> {
+  return result(await sumReport(pins, "finish-open-sum", responseInput(closed, responses)));
 }
 
 /** Explicit synthetic path for the public test ceremony only. */
 export async function rehearseSum(pins: Pins, closed: Uint8Array): Promise<SumResult> {
   return result(await sumReport(pins, "rehearse-sum", snapshot(closed)));
+}
+
+/** Explicit synthetic shares for an opt-in open election with public test keys. */
+export async function rehearseOpenSum(pins: Pins, closed: Uint8Array): Promise<SumResult> {
+  return result(await sumReport(pins, "rehearse-open-sum", snapshot(closed)));
 }
