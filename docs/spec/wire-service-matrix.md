@@ -67,6 +67,10 @@ The [case agreed at `7176ca4e`](https://github.com/SafeVote/safevote/blob/7176ca
 
 Run `lake build safevote test-open-draft` and `node tests/test_open_cast.ts`. The [recording commands](submission-wire.md#one-open-ballot) run locally. The browser voter, persistent service, shuffle and guardian opening still need to carry that same populated election through finalization.
 
+### From one vote to the signed open count
+
+Use the fresh Yes election above, with the same signed close, enrolled guardians, canvass key and original pins. The two closes must reach entry 10. The signed sum, two shuffle stages, two guardian openings, one opened-ballot report and one open count must reach checkpoint 17 in that order. Verify the final file independently with the original pins. Expect one counted ballot and totals of one Yes and zero No. A different guardian, altered evidence or an election without permission to sign these rows must fail. The local case ends when these checks pass. Persistent intake and casting from the browser have separate checks.
+
 ## Finalizing an open election
 
 At `3f90f515`, the [guardian exchange](../../tests/test_open_sum.ts) replayed the exchange, merged districts, write-in and zero-turnout elections. The [producer](../../remote/format2/open-sum.ts) pools occupied cells per contest. Five sum statements matched the independent group and share data. All four sets of signed sums returned the exact framed statements. The distinct-district case used separate groups and its proofs failed the pooled request with `proof.share`.
