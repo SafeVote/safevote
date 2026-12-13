@@ -687,6 +687,7 @@ hosted-test: build review-web hosted-install hosted-format2-test
 hosted-browser-test: poll-test
 	node tests/test_organizer_review.ts
 	node tests/test_organizer_account.ts
+	node tests/test_schedule_install.ts --operator-page
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -704,6 +705,7 @@ engines-test: poll-cli web review-web hosted-install browser-install
 	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
+	  SV_ENGINE=$$engine node tests/test_schedule_install.ts --operator-page || exit 1; \
 	done
 
 accessibility-test: poll-cli web hosted-install browser-install

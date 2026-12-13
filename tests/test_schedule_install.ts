@@ -127,7 +127,9 @@ const keys = await checkedCheckpointKeys(pins, before, {
   },
 });
 const folder = mkdtempSync(join(tmpdir(), "sv-schedule-install-"));
-const writer = process.argv[2] ? "sv_hours" : "supervisor";
+const operatorPage = process.argv[2] === "--operator-page";
+const postgres = operatorPage ? undefined : process.argv[2];
+const writer = postgres ? "sv_hours" : "supervisor";
 let seconds = 99;
 let setTime = async (n: number) => {
   seconds = n;
@@ -145,7 +147,7 @@ let loseWinner = false;
 let loseAck = false;
 let interruptFreeze = false;
 let finish = async () => {};
-if (process.argv[2]) {
+if (postgres) {
   const { install, connect } = await import("../deploy/postgres/transfer-fixture.ts");
   const {
     activatePostgresWindow,
@@ -381,6 +383,7 @@ try {
         stopped.close();
       }
     },
+    postgres,
   );
   poll = await open();
   try {
@@ -483,7 +486,33 @@ try {
     };
     keysEnabled = true;
     currentNote = readNote(item(fields, 68));
-    const result = await hosted.finish(latest, ops);
+    // The voters saved revision-one receipts on opposite sides of the signed extension.
+    const trackers = [7, 9].map((position) => entryTracker(item(view.rules.entries, position)));
+    assert.notDeepEqual(trackers[0], trackers[1]);
+    const finishHead = (expected: Head) => hosted.finish(expected, ops);
+    let result;
+    if (operatorPage) {
+      const { finishScheduleOnPage } = await import("./schedule-browser.ts");
+      const { electionService } = await import("../remote/format2/service.ts");
+      result = await finishScheduleOnPage({
+        directory: join(folder, "organizer"),
+        pins,
+        head: latest,
+        service: electionService(hosted.store, hosted.witness),
+        definition: def,
+        body: item(fields, 29),
+        credential: item(fields, 5),
+        trackers,
+        finish: finishHead,
+        finalRoot(tally) {
+          const root = verify("verify-amended-tally", tally)["root"];
+          assert(typeof root === "string");
+          return root;
+        },
+      });
+    } else {
+      result = await finishHead(latest);
+    }
     const { closed } = result;
     assert.equal(closed.toString("ascii", 0, 4), "SVC1");
     const reviewed = verify("verify-amended-canvass", closed);
@@ -518,9 +547,6 @@ try {
         groups: [{ cells: [{ unit: "ward", category: "voter" }], ballots: 2, totals: [2, 0] }],
       },
     ]);
-    // Both voters saved a revision-one receipt, on opposite sides of the signed extension.
-    const trackers = [7, 9].map((position) => entryTracker(item(view.rules.entries, position)));
-    assert.notDeepEqual(trackers[0], trackers[1]);
     for (const tracker of trackers) {
       const receipt = { pin, code: election, tracker: tracker.toString("hex"), revision: 1 };
       const request = receiptRequest(result.tally, receipt);

@@ -71,7 +71,9 @@ The [archive command](../../tests/amended-retention.ts) delivered the
 verified tally at 250 and 300, withheld it at 249 and 301, and recovered
 the archived bytes at 401 after removal of the office copy. This trial
 uses the operator interface for closing and the command line for final
-delivery. It establishes HTTP results for the voter routes only.
+delivery. A [separate browser run](wire-page-matrix.md#operator-confirmation-after-an-extension)
+confirmed the same extension through `POST /manage/api/finish` on the organizer
+host. Chromium and WebKit both received HTTP 200 and the exact signed SVX1.
 
 ## Platform ballot admission
 

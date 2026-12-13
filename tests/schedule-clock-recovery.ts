@@ -81,9 +81,9 @@ export async function checkScheduleClock(
   latest: Buffer,
   setTime: (n: number) => Promise<void>,
   checkStopped: () => Promise<void>,
+  socket: string | undefined,
 ): Promise<void> {
-  const socket = process.argv[2],
-    env = { ...process.env, ...postgres(socket) };
+  const env = { ...process.env, ...postgres(socket) };
   const path = join(folder, "prefix.sqlite"),
     journal = join(folder, "reservation.sqlite");
   const openingPath = join(folder, "opening.sva");

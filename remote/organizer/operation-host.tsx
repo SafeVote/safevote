@@ -51,6 +51,9 @@ const submit: Ports["submit"] = async ({ action, definition, election, head, ...
   }
   const value = await request("/manage/api/" + action, {
     method: "POST",
+    // WebKit sends a null Origin for same-origin POSTs under no-referrer.
+    // Keep the request on this origin and omit the page path and query.
+    referrerPolicy: "strict-origin",
     headers,
     body: JSON.stringify({ definition, election, head }),
   });
