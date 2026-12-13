@@ -6,6 +6,7 @@ import SafeVote.Format2.FileExport
 import SafeVote.Format2.EntryCodec
 import SafeVote.BoundedInput
 import SafeVote.Format2.ScheduleAppend
+import SafeVote.Format2.ScheduleDraft
 import SafeVote.Format2.ClockCommand
 import SafeVote.Format2.SigningInput
 import SafeVote.Format2.ApprovedRoster
@@ -100,6 +101,7 @@ private inductive Evidence where
   | record (op : SafeVote.Format2.RecordCommand.Op)
   | close (op : SafeVote.Format2.CloseCommand.Operation)
   | sum (op : SafeVote.Format2.SumCommand.Operation)
+  | scheduleDraft (assemble : Bool)
   | scheduleAppend (propose : Bool)
   | reissue (propose : Bool)
   | reservedReissue
@@ -137,6 +139,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .record _ => RecordCommand.maxBytes
     | .close op => CloseCommand.limit op
     | .sum op => SumCommand.limit op
+    | .scheduleDraft _ => ScheduleDraft.maxBytes
     | .scheduleAppend propose | .reissue propose => Reissue.maxBytes propose
     | .observerApproval => ObserverApproval.maxBytes
     | .observerHistory => ObserverHistory.maxBytes
@@ -198,6 +201,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .canvassRules => AmendedCanvass.reviewRules mode definitionPin electionCode evidence
     | .amendedCanvass => AmendedCanvass.check mode definitionPin electionCode evidence
     | .admissionPrefix => AdmissionPrefix.check mode definitionPin electionCode evidence
+    | .scheduleDraft assemble => ScheduleDraft.check definitionPin electionCode evidence assemble
     | .scheduleAppend propose => ScheduleAppend.check definitionPin electionCode evidence propose
     | .scheduleReview => ScheduleReview.check definitionPin electionCode evidence
     | .window => ClockCommand.window definitionPin electionCode evidence
@@ -285,6 +289,10 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       if op == "recording-stream" then
         return ← RecordingStream.run input (← IO.getStdout) pin code
       return ← CountStream.run input (← IO.getStdout) pin code
+    if op == "prepare-schedule-extension" || op == "assemble-schedule-extension" then
+      let ["test", _, _] := rest
+        | IO.println "refuse invalid-arguments"; return 1
+      return ← verify input rest (.scheduleDraft (op == "assemble-schedule-extension"))
     if op == "propose-schedule" || op == "check-schedule" then
       let ["test", _, _] := rest
         | IO.println "refuse invalid-arguments"; return 1

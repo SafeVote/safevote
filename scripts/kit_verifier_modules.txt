@@ -179,6 +179,7 @@ SafeVote.Format2.RollHistory
 SafeVote.Format2.RollPrefix
 SafeVote.Format2.RosterApproval
 SafeVote.Format2.ScheduleAppend
+SafeVote.Format2.ScheduleDraft
 SafeVote.Format2.ScheduleReview
 SafeVote.Format2.ScheduleSource
 SafeVote.Format2.SetupCommand

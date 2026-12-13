@@ -38,8 +38,13 @@ function scoped(type: "row" | "record", ...allowed: string[]): AuthoritySigner {
   });
 }
 
-function registrar(): Pair {
-  return Object.freeze({ row: scoped("row", "roll-amend"), record: scoped("record", "lock") });
+function registrar(allowScheduleExtension: boolean): Pair {
+  return Object.freeze({
+    row: scoped("row", "roll-amend"),
+    record: allowScheduleExtension
+      ? scoped("record", "lock", "definition-amend")
+      : scoped("record", "lock"),
+  });
 }
 
 function guardian(): Pair {
@@ -49,10 +54,12 @@ function guardian(): Pair {
   });
 }
 
-export function createTestAuthorities(): TestAuthorities {
+export function createTestAuthorities(
+  options: { allowScheduleExtension?: true } = {},
+): TestAuthorities {
   return Object.freeze({
-    issuer: registrar(),
-    reviewer: registrar(),
+    issuer: registrar(options.allowScheduleExtension === true),
+    reviewer: registrar(options.allowScheduleExtension === true),
     east: guardian(),
     west: guardian(),
     authority: Object.freeze({

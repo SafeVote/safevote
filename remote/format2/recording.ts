@@ -986,6 +986,8 @@ export function setupReport(
     | "prepare-checkpoint"
     | "verify-checkpoint-part"
     | "finish-checkpoint"
+    | "prepare-schedule-extension"
+    | "assemble-schedule-extension"
     | "prepare-record"
     | "attach-record"
     | "prepare-roster-approval"

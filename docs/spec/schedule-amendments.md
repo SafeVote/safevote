@@ -21,6 +21,19 @@ For a lock at state 0 with voting hours **[100, 200)**, a signed example gives t
 
 The notice reports the locked opening and close, each change’s position and state, the old and new close, and the kind, reference and optional SHA-256 of the cited evidence. Under the clock rule, a fresh reservation at 225 with a previous maximum of 199 fails under state 0 and passes the time check under state 1. That calculation requires a clock observation supplied separately. Neither ballot’s entry proves what second its reservation occurred. The [signed regression](../../tests/test_schedule_review.ts) checks both ballots, both decisions, the wrong signing authority and a correctly signed shortening.
 
+## Prepare a closing extension
+
+For a test election with signed hours, the supervisor supplies the current witnessed SVA1 history, the proposed closing second and a reference to the official act. The [Lean draft](../../SafeVote/Format2/ScheduleDraft.lean) verifies the history under the original definition pin and election code. It constructs the successor from the current definition, advances the version, links its predecessor and changes the closing second. The same [extension rule](../../SafeVote/Format2/ScheduleReview.lean) governs preparation, installation and public review.
+
+```sh
+.lake/build/bin/safevote prepare-schedule-extension test PIN CODE < request.bin
+.lake/build/bin/safevote assemble-schedule-extension test PIN CODE < signed-request.bin
+```
+
+Each field has a four-byte unsigned big-endian length prefix. Prepare takes the history, an eight-byte unsigned big-endian closing second and a plain UTF-8 reference of 1 to 256 bytes. Its JSON reply contains the successor `definition` and the `message` for both record signers, each in base64. Assemble takes the same three fields followed by two framed 19,629-byte signatures, issuer first and reviewer second. Lean checks the signed change against the locked authorities and returns `definition` and the signed `body` in base64.
+
+The [supervisor adapter](../../remote/format2/schedule-draft.ts) checks that both definitions match and submits the signed pair to the proposal verifier. The [test authorities](../../remote/format2/authorities.ts) require explicit opt-in to sign amendments. Preparation leaves the voting window untouched. The recorder must still witness the append and the supervisor must activate the new hours. Run `node tests/test_schedule_draft.ts` after `make build` to exercise both commands and their refusals.
+
 ## What the hosted poll does today
 
 The organizer or another source can give the voter a copy of the public history to review offline with the original pins. A source could withhold a more recent checkpoint. The notice authenticates what the signers cited; it does not establish that the cited document is genuine or that a voter received the change before casting.

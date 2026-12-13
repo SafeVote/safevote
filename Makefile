@@ -1027,6 +1027,7 @@ format2-operator-test: poll-cli
 	node tests/test_format2_service.ts
 	node tests/test_clock_command.ts
 	node tests/test_schedule_review.ts
+	node tests/test_schedule_draft.ts
 	node tests/test_schedule_install.ts
 	node tests/recording-window.ts
 	node tests/test_setup.ts
