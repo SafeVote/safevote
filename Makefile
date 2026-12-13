@@ -526,7 +526,19 @@ publication-test: poll-cli
 	node tests/test_checkpoint_witness.ts
 
 .PHONY: retention-test hosted-format2-test
-retention-test: poll-cli
+.PHONY: release-repair-test
+release-repair-test: poll-cli
+	node tests/test_repair_approval.ts
+	node tests/test_repair_ports.ts
+	node tests/test_repair_journal.ts
+	node tests/test_repair_roles.ts
+	node tests/test_repair_poll.ts
+	node tests/test_repair_evidence.ts
+	node tests/test_repair_installation.ts
+	node tests/test_repair_lifecycle.ts
+	node tests/test_release_repair.ts
+
+retention-test: release-repair-test
 	node tests/test_device_gate.ts
 	node tests/test_prefix_delta.ts
 	node tests/test_prefix.ts
