@@ -22,6 +22,7 @@
 // --open-export uses one ballot style for both voters and signs supplied export digests.
 // --open-unit-write-in good|omitted|displaced signs a shuffle over counted marks and text.
 // --open-unit-write-in mix-file witnesses two file-backed stages and both guardian openings.
+// --open-unit-write-in mix-reports follows those stages through the signed sum and reported count.
 // --open-unit-report-faults emits a compact public capture for tests/wire-open-faults.ts.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
@@ -360,7 +361,8 @@ const tally = options.length === 1 && options[0] === "--tally";
 const writeInCase = options[0] === "--open-unit-write-in" ? item(options, 1) : undefined;
 if (writeInCase !== undefined)
   assert(
-    options.length === 2 && ["good", "omitted", "displaced", "mix-file"].includes(writeInCase),
+    options.length === 2 &&
+      ["good", "omitted", "displaced", "mix-file", "mix-reports"].includes(writeInCase),
   );
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
@@ -4118,44 +4120,24 @@ if (extra) {
             ],
           }
         : undefined;
-      if (writeInCase === "mix-file") {
-        assert(selected);
-        const { signedMixFileChain } = await import("./mix-file-fixture.ts");
-        const { files, finalId, finalRows } = await signedMixFileChain(
-          hk,
-          signers,
-          polynomial,
-          canvassRoot,
-          selected,
-        );
-        const openings = openRowVectors(hk, signers, polynomial, {
-          canvassRoot,
-          unit,
-          finalStageId: finalId,
-          finalRows,
-        });
-        const [mixStart, mixEnd] = files;
-        assert.equal(mixStart.chunks.length, 2);
-        assert.equal(mixEnd.chunks.length, 2);
-        assert.equal(openings.length, 8);
-        const open1 = item(openings, 0),
-          open2 = item(openings, 4);
-        await emitFields([
-          pin,
-          hk,
-          closedPacket,
-          note([...closedEntries, mixStart.entry, mixEnd.entry, open1, open2]),
-          unit,
-          ...files.flatMap((stage) => [stage.entry, stage.body].concat(stage.chunks, stage.proof)),
-          ...openings,
-          note([...closedEntries, mixStart.entry, open1, mixEnd.entry, open2]),
-        ]);
-        process.exit(0);
-      }
-      const chain = witnessedShuffle
-        ? await signedShuffleChain(hk, signers, polynomial, canvassRoot, selected)
-        : undefined;
-      const stages = chain?.stages ?? mixRowVectors(hk, signers, polynomial, "valid-chain");
+      const fileChain =
+        writeInCase === "mix-file" || writeInCase === "mix-reports"
+          ? await (
+              await import("./mix-file-fixture.ts")
+            ).signedMixFileChain(hk, signers, polynomial, canvassRoot, selected)
+          : undefined;
+      const inlineChain =
+        witnessedShuffle && !fileChain
+          ? await signedShuffleChain(hk, signers, polynomial, canvassRoot, selected)
+          : undefined;
+      const chain = fileChain ?? inlineChain;
+      const stages = fileChain
+        ? fileChain.files.flatMap((stage) => [stage.entry, stage.body].concat(stage.chunks))
+        : (inlineChain?.stages ?? mixRowVectors(hk, signers, polynomial, "valid-chain"));
+      const stageStream =
+        fileChain?.files.flatMap((stage) =>
+          [stage.entry, stage.body].concat(stage.chunks, stage.proof),
+        ) ?? stages;
       const finalStage = decode(limits, item(stages, 4));
       assert(finalStage.ok);
       const finalStageId = item(arrayAt(finalStage.value), 3);
@@ -4170,6 +4152,23 @@ if (extra) {
         mix1 = item(stages, 4);
       const open1 = item(openings, 0),
         open2 = item(openings, 4);
+      if (fileChain) {
+        for (const stage of fileChain.files) assert.equal(stage.chunks.length, 2);
+        assert.equal(openings.length, 8);
+        if (writeInCase === "mix-file") {
+          await emitFields([
+            pin,
+            hk,
+            closedPacket,
+            note([...closedEntries, mix0, mix1, open1, open2]),
+            unit,
+            ...stageStream,
+            ...openings,
+            note([...closedEntries, mix0, open1, mix1, open2]),
+          ]);
+          process.exit(0);
+        }
+      }
       const plaintextCases: Uint8Array[] = [];
       if (openUnit || openPlaintext) {
         assert(chain);
@@ -4207,7 +4206,7 @@ if (extra) {
           ...votingStream,
           ...(openUnit ? [voting, end] : tail).flatMap(pairBytes),
         ];
-        const reportsStream = [...stages, ...openings, ...pairBytes(b0), ...pairBytes(b1)];
+        const reportsStream = [...stageStream, ...openings, ...pairBytes(b0), ...pairBytes(b1)];
         const countReport = (totals: bigint[], writes: Value[], cert: Value[], prints: Value[]) =>
           row(
             "count-row",
@@ -4249,6 +4248,48 @@ if (extra) {
           const crossPrints = fingerprints([...closedStream, ...pairBytes(sum), ...reportsStream]);
           const cross = countReport(openedTotals, names, [], crossPrints),
             wrong = countReport([2n, 1n], [], [], crossPrints);
+          if (writeInCase === "mix-reports") {
+            assert(fileChain);
+            const missingProof = reportsStream.filter(
+              (block) => block !== fileChain.files[0].proof,
+            );
+            assert.equal(missingProof.length, reportsStream.length - 1);
+            const shortPrint = countReport(
+              openedTotals,
+              names,
+              [],
+              fingerprints([...closedStream, ...pairBytes(sum), ...missingProof]),
+            );
+            const changedTotal = countReport(
+              openedTotals.with(0, item(openedTotals, 0) + 1n),
+              names,
+              [],
+              crossPrints,
+            );
+            const signedEnding = (count: Signed) => [
+              ...pairBytes(count),
+              note([...withSum, count.entry]),
+            ];
+            const { mixFileEvents } = await import("./mix-file-export.ts");
+            const finalEntries = [...withSum, cross.entry];
+            await emitFields([
+              pin,
+              hk,
+              closedPacket,
+              note(finalEntries),
+              unit,
+              ...stageStream,
+              ...openings,
+              ...pairBytes(sum),
+              ...pairBytes(b0),
+              ...pairBytes(b1),
+              ...pairBytes(cross),
+              ...signedEnding(shortPrint),
+              ...signedEnding(changedTotal),
+              ...mixFileEvents(pin, hk, finalEntries, note, authority.record, witness.record),
+            ]);
+            process.exit(0);
+          }
           const wrongPrint = countReport(openedTotals, [], [], [["shake256-48", Buffer.alloc(48)]]);
           if (openReportFaults || openMixerFault) {
             const { openTallyPacket } = await import("./open-export-fixture.ts");
@@ -4280,7 +4321,8 @@ if (extra) {
             };
             const packets = [packet(stages, openings, b0)];
             if (openMixerFault) {
-              const repeated = await chain.repeatMixer();
+              assert(inlineChain);
+              const repeated = await inlineChain.repeatMixer();
               const reopened = openRowVectors(hk, signers, polynomial, {
                 canvassRoot,
                 finalStageId: repeated.finalId,

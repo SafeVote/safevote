@@ -47,7 +47,8 @@ def limit (k : Kind) (op : Mode) : Nat :=
   else 12 + k.recordLimit + TallyWire.maxBytes + Log.maxEntryBytes +
     (if op = .witnessed then 4 + ResultsExportWitness.maxBytes else 0)
 
-private def verifyRow (kind : Kind) (a : Authorities.Block) (code : Digest) (file entry body : Bytes) : Check Unit := do
+/-- Check the signed file digest with the election’s canvass roster. -/
+def verifyRow (kind : Kind) (a : Authorities.Block) (code : Digest) (file entry body : Bytes) : Check Unit := do
   let e ← LogEntry.decode ⟨16,Log.maxEntryBytes⟩ entry
   require (e.rowType.val == "export-row" && e.version == 1 && !e.critical) "encoding.shape"
   require (e.bodyDigest.val == sha body) "row.body-digest"

@@ -178,7 +178,9 @@ comparison and a complete signed election have separate acceptance cases.
 2. Scale the [signed file rehearsal](mix-files.md) to the whole unit.
    The two-voter fixture binds the dimensions, length and root to each
    stage, verifies both shuffles and checks both guardian openings.
-   Extend the [open packet reader](../../SafeVote/Format2/OpenTallyWire.lean)
+   The [single-unit packet](mix-packet.md) also verifies the signed
+   reports and events export for these two ballots.
+   Extend the [single-unit reader](../../SafeVote/Format2/MixPacket.lean)
    to consume the evidence in bounded passes. The present v1 signed row
    embeds the proof. Enlarging a file reader alone cannot make it fit.
 3. Recompute the totals and verify an export signed over the same history

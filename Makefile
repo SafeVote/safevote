@@ -64,7 +64,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-parts-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -177,7 +177,7 @@ test-archives:
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 signed-ballot-test: drivers += CurveCeremonyShare CurveDefinition OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
-signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleMembership ShuffleParallel ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness
+signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleMembership ShuffleParallel ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness MixReports
 verify-canvass: drivers := Lifecycle
 shuffle-transport-test: drivers := ShuffleTransport
 shuffle-transport-test: driver_args := --county
@@ -189,6 +189,23 @@ signed-ballot-test verify-canvass shuffle-transport-test: test-archives
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
 		"$$work/$$test" $(driver_args); \
+	done
+
+.PHONY: mix-file-test
+mix-file-test: test-archives
+	"$(LAKE)" build safevote-mix-test
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	node tests/mix-packet.ts "$$work"; \
+	"$(LAKE)" env lean -c "$$work/check.c" tests/MixPacket.lean; \
+	"$(LAKE)" env leanc -O3 -o "$$work/check" "$$work/check.c" \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
+	"$$work/check" "$$work"; \
+	pin=$$(cat "$$work/pin.hex"); code=$$(cat "$$work/code.hex"); \
+	verify() { .lake/build/bin/safevote-mix-test "$$@" < "$$work/record.svu2" > "$$work/events"; }; \
+	verify "$$pin" "$$code"; cmp "$$work/events.json" "$$work/events"; \
+	for bad in "$$pin" "$$code"; do \
+		if verify "$$bad" "$$bad"; then echo "accepted mismatched election pins"; exit 1; else test $$? -eq 1; fi; \
+		test ! -s "$$work/events"; \
 	done
 
 .PHONY: shuffle-scale-driver

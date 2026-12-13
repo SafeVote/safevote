@@ -95,6 +95,16 @@ structure Agreement {v : Lifecycle.Checked d code base} (units : List (Evidence 
   same : sum.contest = b.contestId
   compared : OpenCrossCheck.Checked recomputed.totals.columns sum
 
+/-- The signed open total at this column equals the sum of the authenticated
+group totals in the matching homomorphic contest. -/
+theorem Agreement.column {v : Lifecycle.Checked d code base} {units sums b}
+    (a : Agreement (v := v) units sums b) (i : Nat) (hi : i < b.totals.val.length) :
+    b.totals.val[i].toNat = (a.sum.groups.map (fun g => g.2[i]?.getD 0)).sum := by
+  have h := a.recomputed.columns
+  have bound : i < a.recomputed.totals.columns.length := by rw [← h,List.length_map]; exact hi
+  rw [← a.compared.column i bound]
+  simp only [← h,List.getElem_map]
+
 private def reconcile {v : Lifecycle.Checked d code base} (units : List (Evidence v))
     (sums : List Tally.Result) (b : CountPath.OpenBody) :
     Check (Agreement (v := v) units sums b) := do
@@ -110,7 +120,7 @@ private def reconcile {v : Lifecycle.Checked d code base} (units : List (Evidenc
       return ⟨c,List.mem_of_find?_eq_some hc,recounted,s,List.mem_of_find?_eq_some hs,
         beq_iff_eq.mp id,ok.down⟩
 
-private def compareAll {v : Lifecycle.Checked d code base} (units : List (Evidence v))
+def compareAll {v : Lifecycle.Checked d code base} (units : List (Evidence v))
     (sums : List Tally.Result) (bodies : List CountPath.OpenBody) :
     Check (PLift (∀ b ∈ bodies, Nonempty (Agreement (v := v) units sums b))) :=
   match bodies with
@@ -161,11 +171,7 @@ theorem Checked.column {v : Lifecycle.Checked d code base} {x : Input} (ok : Che
     ∃ s ∈ ok.sums.results, s.contest = r.signed.body.contestId ∧
       r.signed.body.totals.val[i].toNat = (s.groups.map (fun g => g.2[i]?.getD 0)).sum := by
   obtain ⟨a⟩ := ok.agreed r.signed.body (List.mem_map_of_mem (f := fun t => t.signed.body) inside)
-  refine ⟨a.sum,a.covered,a.same,?_⟩
-  have h := a.recomputed.columns
-  have bound : i < a.recomputed.totals.columns.length := by rw [← h,List.length_map]; exact hi
-  rw [← a.compared.column i bound]
-  simp only [← h,List.getElem_map]
+  exact ⟨a.sum,a.covered,a.same,a.column i hi⟩
 
 /-- Complete typed verification from the two independent pins, a closed
     SVT1 packet, and signed suffix attachments. This profile is test only. -/

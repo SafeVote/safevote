@@ -67,3 +67,8 @@ root = "ChannelMain"
 name = "test-curve-review"
 srcDir = "tests"
 root = "CurveReview"
+
+[[lean_exe]]
+name = "safevote-mix-test"
+srcDir = "scripts/dev"
+root = "CheckMix"

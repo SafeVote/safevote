@@ -77,8 +77,8 @@ last v2 statement ID. All 16 factor proofs pass. The resulting cells
 recover one Yes and a write-in for A. A separately signed checkpoint
 placing an opening between stages fails the ordered replay.
 
-This path ends at verified openings. The regular SVU1 reader continues
-to consume v1 inline proofs. The candidate still needs a packet format,
-fingerprint ordering for the detached proof bytes, signed ballot and count
-reports, and a matching export. The roster and log limits of the current
-closed-history reader still apply to the witnessed rehearsal.
+The [SVU2 rehearsal](mix-packet.md) carries the same two ballots through
+the signed reports and the events export. Its count fingerprint includes
+the detached proof bytes in order. The regular SVU1 reader continues to
+consume v1 inline proofs. Both readers retain the current roster and
+closed-history limits.
