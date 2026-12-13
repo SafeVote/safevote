@@ -102,8 +102,7 @@ theorem Position.submitted_response {pin code handle : Digest} {x : AdmissionWir
     DraftMemory.finishRoute (PrivateDraft.finish token definition election evidence signature w).val =
       some (.ok (PrivateDraft.submission out)) ∧
     out.body.header = BallotHeader.codec.encode out.header ∧ out.header.signature.val = signature ∧
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (BallotHeader.signingInput 1 code out.header) out.header.signature.val SignedBallot.context = true ∧
+    a.signatureOK (BallotHeader.signingInput 1 code out.header) out.entry.id out.header.signature.val ∧
     ∃ r part columns proofs limits rows rs,
       request.rows.find? (fun t => t.contestId == shape.id) = some r ∧
       out.body.parts[i]? = some part ∧ out.header.parts.val[i]? = some (shape.id, digest part) ∧
@@ -117,9 +116,9 @@ theorem Position.submitted_response {pin code handle : Digest} {x : AdmissionWir
       ResponseBinding rs shape.bound bit nonce (Nonce.derive .int4096 ctx (.selU j)) (fun k =>
         (Nonce.derive .int4096 ctx (.selC j k), Nonce.derive .int4096 ctx (.selV j k))) := by
   obtain ⟨binding, _, refs⟩ := DraftSession.finish_part_bindings made taken ok
-  obtain ⟨_, input, header, parts, _, sig, verified⟩ := DraftSession.finish_bound taken ok
+  obtain ⟨tracker, input, header, parts, _, sig, verified⟩ := DraftSession.finish_bound taken ok
   refine ⟨DraftMemory.finish_exact m made taken ok, header, sig, ?_, ?_⟩
-  · rw [input, sig]
+  · rw [input, tracker, sig]
     exact verified
   obtain ⟨r, choices, part, found, bit, sealed, present, _⟩ :=
     p.committed accepted resolved row active made

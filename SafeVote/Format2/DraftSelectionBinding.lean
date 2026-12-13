@@ -73,8 +73,7 @@ theorem select_finish_exact
         out.body.header = BallotHeader.codec.encode out.header ∧
         out.body.parts = d.val.parts ∧ out.body.credential = credential ∧
         out.header.signature.val = signature ∧
-        Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-          review.signingInput signature SignedBallot.context = true := by
+        a.signatureOK review.signingInput review.tracker signature := by
   have present : ∀ e, ¬Refused start
       (PrivateDraft.select definition election voter credential seed choices evidence start) e := by
     intro e refused

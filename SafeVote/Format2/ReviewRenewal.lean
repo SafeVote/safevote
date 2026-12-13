@@ -276,9 +276,9 @@ private theorem authorize_again
     rw [leaf, same]; exact authorize_style auth
   have assigned : a.style.units.contains old.registration.leaf.unitId.val = true := by
     rw [leaf]; exact a.assigned
-  have read : Credential.read (current after).policy.allowed
-      (current after).authorities.authorities old.current.id credential = .ok a.credential := by
-    rw [same, cred]; exact a.read
+  have read : readSigner (DefinitionBallot.policy (current after)) after.timeline.view.current.checked.value
+      old.registration.leaf.credentialId old.current.id credential = .ok a.credential := by
+    rw [same, ← view, leaf, cred]; exact a.read
   have fits : after.timeline.view.ids.length < 2^64 := by rw [← view]; exact a.fits
   have count : a.revision.toNat = old.admission.ballots + 1 := by rw [state]; exact a.consecutive
   have bounded : old.admission.ballots + 1 < 2^64 := by rw [← count]; exact a.revision.toNat_lt
@@ -359,8 +359,7 @@ theorem replay_renewed_iff {t : Token} {w : Void IO.RealWorld}
     (verified : AdmissionReport.verify .test pin code {x with rules := {x.rules with note := note}} =
       .ok after) :
     (∃ c, (finishFrom t definition election evidence signature w).val = .ok c) ↔
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+    a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature := by
   obtain ⟨stable, seedEq, tables⟩ := AdmissionReport.renewed original verified
   obtain ⟨b, auth, snapshot⟩ :=
     AuthenticatedDraft.authorize_stable authorized stable rfl seedEq tables

@@ -98,8 +98,7 @@ theorem review_finish_exact (m : DraftChoices.Mapped a raw)
     out.body.header = BallotHeader.codec.encode out.header ∧
     out.body.parts = d.val.parts ∧ out.body.credential = credential ∧
     out.header.signature.val = signature ∧
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      review.signingInput signature SignedBallot.context = true := by
+    a.signatureOK review.signingInput review.tracker signature := by
   obtain ⟨tracker, input, header, parts, cred, sig, checked⟩ :=
     DraftSession.finish_bound taken ok
   refine ⟨?_, finish_exact m made taken ok, ?_, input.trans stored.1.symm,
@@ -108,7 +107,7 @@ theorem review_finish_exact (m : DraftChoices.Mapped a raw)
     rfl
   · rw [tracker, stored.2.1, stored.1]
     rfl
-  · rw [stored.1]
+  · rw [stored.2.1, stored.1]
     exact checked
 
 end SafeVote.Format2.DraftMemory

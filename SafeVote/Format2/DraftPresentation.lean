@@ -59,7 +59,10 @@ def render {pin code x handle credential} {v : AdmissionReport.Checked .test pin
   let checkpoint := v.timeline.checkpoint.checkpoint
   let hex := fun b => toJson (Hash.Sha256.Hex.encode b)
   let e := AuthenticatedDraft.current v
-  let output := (Json.mkObj ((← AmendmentReview.fields v.timeline) ++ [("version", toJson 3), ("mode", toJson "test"),
+  let signer := match a.credential with
+    | .hybrid _ => []
+    | .platform _ => [("signer", toJson "webauthn-es256"), ("credentialId", hex a.old.current.id.val)]
+  let output := (Json.mkObj ((← AmendmentReview.fields v.timeline) ++ signer ++ [("version", toJson 3), ("mode", toJson "test"),
     ("definitionPin", hex pin.val), ("electionCode", hex code.val),
     ("definition", hex view.current.pin.val), ("state", toJson view.ids.length),
     ("stateDigest", hex a.snapshot.binding.amendment.val),

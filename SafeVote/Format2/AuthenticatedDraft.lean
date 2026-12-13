@@ -18,6 +18,52 @@ abbrev AccountAt {c styles} (_ : Audit.Accounts c styles) := Audit.Account c sty
 def current (v : AdmissionReport.Checked .test pin code x false) : Definition.Election :=
   v.timeline.view.current.checked.election
 
+inductive Signer where
+  | hybrid (key : Credential)
+  | platform (key : Bytes)
+
+def Signer.Authorized (policy : SignedBallot.Policy) (definition : Cbor.Value)
+    (initial active : Digest) (body : Bytes) : Signer → Prop
+  | .hybrid key => Credential.read policy.allowed policy.authorities active body = .ok key
+  | .platform key =>
+    Credential.read policy.allowed policy.authorities active body = .error "class.unsupported" ∧
+    "webauthn-es256" ∈ policy.allowed.map Subtype.val ∧
+    WebAuthnPolicy.references definition = [WebAuthnPolicy.marker WebAuthnPolicy.testPin] ∧
+    active ≠ initial ∧ WebAuthnPreview.readKey WebAuthnPolicy.testRp active body = .ok key
+
+/-- The replayed account supplies both IDs. Only a replacement can use the signed test RP. -/
+def readSigner (policy : SignedBallot.Policy) (definition : Cbor.Value)
+    (initial active : Digest) (body : Bytes) : Check Signer := do
+  match Credential.read policy.allowed policy.authorities active body with
+  | .ok key => return .hybrid key
+  | .error reason =>
+    if reason ≠ "class.unsupported" then throw reason
+    require ("webauthn-es256" ∈ policy.allowed.map Subtype.val) "credential.type"
+    require (WebAuthnPolicy.references definition == [WebAuthnPolicy.marker WebAuthnPolicy.testPin])
+      "credential.webauthn"
+    require (active != initial) "ballot.credential"
+    return .platform (← WebAuthnPreview.readKey WebAuthnPolicy.testRp active body)
+
+theorem readSigner_ok {policy definition initial active body signer}
+    (ok : readSigner policy definition initial active body = .ok signer) :
+    signer.Authorized policy definition initial active body := by
+  unfold readSigner at ok
+  split at ok
+  · cases Checked.pure_ok.mp ok
+    assumption
+  · rename_i reason read
+    split at ok
+    · cases ok
+    · rename_i platform
+      obtain ⟨_, allowed, ok⟩ := Checked.bind_ok.mp ok
+      obtain ⟨_, marker, ok⟩ := Checked.bind_ok.mp ok
+      obtain ⟨_, changed, ok⟩ := Checked.bind_ok.mp ok
+      obtain ⟨key, checked, ok⟩ := Checked.bind_ok.mp ok
+      cases Checked.pure_ok.mp ok
+      have same : reason = "class.unsupported" := by simpa using platform
+      exact ⟨same ▸ read, of_decide_eq_true (Checked.require_ok.mp allowed),
+        eq_of_beq (Checked.require_ok.mp marker), bne_iff_ne.mp (Checked.require_ok.mp changed), checked⟩
+
 structure Authorized (v : AdmissionReport.Checked .test pin code x false)
     (handle : Digest) (credentialBody : Bytes) where
   old : AccountAt v.final
@@ -27,9 +73,9 @@ structure Authorized (v : AdmissionReport.Checked .test pin code x false)
   listed : style ∈ (current v).styles
   styled : style.ballot.id = old.registration.leaf.styleId
   assigned : style.units.contains old.registration.leaf.unitId.val = true
-  credential : Credential
-  read : Credential.read (current v).policy.allowed (current v).authorities.authorities
-    old.current.id credentialBody = .ok credential
+  credential : Signer
+  read : readSigner (DefinitionBallot.policy (current v)) v.timeline.view.current.checked.value
+    old.registration.leaf.credentialId old.current.id credentialBody = .ok credential
   fits : v.timeline.view.ids.length < 2^64
   revision : UInt64
   consecutive : revision.toNat = old.admission.ballots + 1
@@ -49,8 +95,8 @@ def authorize (v : AdmissionReport.Checked .test pin code x false)
         if assigned : style.units.contains leaf.unitId.val = true then
           have styled := eq_of_beq (List.find?_some
             (p := fun s : Definition.Style => s.ballot.id == leaf.styleId) listed)
-          match read : Credential.read (current v).policy.allowed (current v).authorities.authorities
-              old.current.id credentialBody with
+          match read : readSigner (DefinitionBallot.policy (current v)) v.timeline.view.current.checked.value
+              leaf.credentialId old.current.id credentialBody with
           | .error e => throw e
           | .ok credential =>
             if fits : v.timeline.view.ids.length < 2^64 then
@@ -100,10 +146,63 @@ theorem Authorized.registered (a : Authorized v handle credentialBody) :
   exact ⟨listed, v.index.ordered ▸ List.mem_map_of_mem listed⟩
 
 theorem Authorized.authority (a : Authorized v handle credentialBody) :
-    sha credentialBody = a.snapshot.binding.credentialId.val ∧
-    credentialBody = Credential.codec.encode a.credential ∧
-    Credential.Authorized a.policy.allowed a.policy.authorities a.credential :=
-  Credential.read_ok a.read
+    a.credential.Authorized a.policy v.timeline.view.current.checked.value
+      a.old.registration.leaf.credentialId a.old.current.id credentialBody := readSigner_ok a.read
+
+def Authorized.signatureOK (a : Authorized v handle credentialBody)
+    (message : Bytes) (tracker : Digest) (signature : Bytes) : Prop :=
+  match a.credential with
+  | .hybrid key => Sig.verify (.composite SignedBallot.algorithm) key.pub.val message signature
+      SignedBallot.context = true
+  | .platform _ => WebAuthnPreview.verify WebAuthnPolicy.testRp a.old.current.id tracker
+      credentialBody signature = .ok ()
+
+theorem Authorized.credential_digest (a : Authorized v handle credentialBody) :
+    sha credentialBody = a.old.current.id.val := by
+  have ok := a.authority
+  cases family : a.credential with
+  | hybrid key => rw [family] at ok; exact (Credential.read_ok ok).1
+  | platform key => rw [family] at ok; exact WebAuthnPreview.readKey_digest ok.2.2.2.2
+
+private def Signer.value : Signer → Cbor.Value
+  | .hybrid key => Credential.codec.enc key
+  | .platform key => .array [.text "webauthn-es256", .bytes key,
+      .array [.bytes (sha WebAuthnPolicy.testRp.toUTF8)]]
+
+private theorem Signer.canonical {policy definition initial active body signer}
+    (ok : Signer.Authorized policy definition initial active body signer) :
+    body = Cbor.encode signer.value ∧ body.size ≤ headerLimit := by
+  cases signer with
+  | hybrid key =>
+    refine ⟨(Credential.read_ok ok).2.1, ?_⟩
+    change Credential.read _ _ _ _ = .ok key at ok
+    unfold Credential.read at ok
+    split at ok
+    · cases ok
+    · omega
+  | platform key =>
+    have read := ok.2.2.2.2
+    refine ⟨(WebAuthnPreview.readKey_canonical read).1, ?_⟩
+    unfold WebAuthnPreview.readKey at read
+    obtain ⟨_, size, _⟩ := Checked.bind_ok.mp read
+    exact Nat.le_trans (of_decide_eq_true (Checked.require_ok.mp size)) (by decide : 256 ≤ headerLimit)
+
+/-- The canonical credential body fixes both its family and its public key
+    across authenticated elections or accounts, including after a refresh. -/
+theorem Authorized.credential_same {pin' code' other : Digest} {y : AdmissionWire.Input}
+    {w : AdmissionReport.Checked .test pin' code' y false}
+    (a : Authorized v handle credentialBody) (b : Authorized w other credentialBody) :
+    a.credential = b.credential := by
+  obtain ⟨left, size⟩ := Signer.canonical a.authority
+  obtain ⟨right, _⟩ := Signer.canonical b.authority
+  have bound : (Cbor.encode a.credential.value).size < 2^64 := by
+    rw [← left]; exact Nat.lt_of_le_of_lt size (by decide)
+  have same := Cbor.encode_injective bound (left.symm.trans right)
+  cases ha : a.credential <;> cases hb : b.credential <;> rw [ha,hb] at same
+  · exact congrArg Signer.hybrid (Credential.codec.enc_injective same)
+  · simp [Signer.value,Credential.fields] at same
+  · simp [Signer.value,Credential.fields] at same
+  · simpa [Signer.value] using same
 
 /-- Both the amendment index and its digest use the ordered IDs from the
     witnessed rows. The revision counts even ballots voided by reissue. -/

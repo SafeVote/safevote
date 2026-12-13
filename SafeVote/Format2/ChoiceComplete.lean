@@ -97,8 +97,7 @@ theorem Mapped.review_exists (m : Mapped a raw) (seed : Nonce.Seed)
         AdmissionWire.read evidence = .ok x →
         AdmissionReport.verify .test pin code x = .ok v →
         ((∃ c, (DraftSession.finishFrom t definition election evidence signature w).val = .ok c) ↔
-          Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-            (DraftBallot.signingInput d) signature SignedBallot.context = true) := by
+          a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature) := by
   obtain ⟨d, prepared⟩ := m.prepare_exists seed ready safe
   refine ⟨d, prepared, DraftSession.begin_stores prepared, ?_⟩
   intro t w definition election evidence signature taken pinned coded packet verified

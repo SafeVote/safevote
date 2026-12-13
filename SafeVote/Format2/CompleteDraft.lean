@@ -85,16 +85,24 @@ def finish {pin code handle : Digest} {x : AdmissionWire.Input}
       draft credentialBody signature) :=
   check v.final (AuthenticatedDraft.current v) v.timeline.view.ids draft credentialBody signature
 
-/-- A completed candidate passed both signature checks on the exact
-    bytes shown to the platform, under the credential authorized earlier. -/
+private theorem platform_signed {s policy budget e} (c : SignedBallot.Checked s policy budget e)
+    (unsupported : Credential.read policy.allowed policy.authorities s.binding.credentialId
+      e.credentialBody = .error "class.unsupported") :
+    WebAuthnPreview.verify WebAuthnPolicy.testRp s.binding.credentialId e.entry.id
+      e.credentialBody c.header.signature.val = .ok () := by
+  cases c.auth with
+  | hybrid key read _ => exact nomatch read.symm.trans unsupported
+  | platform _ _ _ signed => exact signed
+
+/-- A completed candidate passed its authorized credential's signature check:
+both composite components sign the message, or the platform signs its tracker. -/
 theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
     {v : AdmissionReport.Checked .test pin code x false} {credentialBody : Bytes}
     (a : AuthenticatedDraft.Authorized v handle credentialBody)
     {draft : Reviewed a.snapshot Audit.work}
     (p : Candidate v.final (AuthenticatedDraft.current v) v.timeline.view.ids
       draft credentialBody signature) :
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (signingInput draft) signature SignedBallot.context = true := by
+    a.signatureOK (signingInput draft) (tracker draft) signature := by
   obtain ⟨u⟩ := p.possible
   obtain ⟨verified⟩ := u.checked.2.2.2.1
   have same := verified.same
@@ -112,13 +120,25 @@ theorem signed {pin code handle : Digest} {x : AdmissionWire.Input}
     · cases ok
   have active := verified.checked.current
   rw [same, pos] at active
-  have sig := verified.checked.hybrid_signed (key := a.credential) (by
-    rw [← active]
-    exact a.read)
-  unfold SignedBallot.signatureOK SignedBallot.signatureAt at sig
-  rw [same, p.bound.2.2.2.1] at sig
-  rw [← p.bound.2.2.2.2]
-  exact sig
+  have auth := a.authority
+  cases kind : a.credential with
+  | hybrid key =>
+    rw [kind] at auth
+    have sig := verified.checked.hybrid_signed (key := key) (by
+      rw [← active]
+      exact auth)
+    unfold SignedBallot.signatureOK SignedBallot.signatureAt at sig
+    rw [same, p.bound.2.2.2.1] at sig
+    simp only [AuthenticatedDraft.Authorized.signatureOK, kind]
+    rw [← p.bound.2.2.2.2]
+    exact sig
+  | platform key =>
+    rw [kind] at auth
+    have sig := platform_signed verified.checked (by
+      rw [← active]
+      exact auth.1)
+    rw [same, p.bound.2.2.2.1, ← active] at sig
+    simpa only [AuthenticatedDraft.Authorized.signatureOK, kind, row, item] using sig
 
 /-- Successful attachment, header binding and the actual account transition
     suffice to construct a candidate. This makes no claim about publication. -/

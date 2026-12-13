@@ -458,8 +458,7 @@ private theorem complete_iff {v : AdmissionReport.Checked .test pin code x false
     (prepared : AuthenticatedDraft.prepare a seed marks = .ok d) :
     (∃ c, complete ⟨identityOf v, credentialBody, d.val, DraftBallot.signingInput d⟩
       v signature = .ok c) ↔
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+    a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature := by
   have result := CompleteDraft.finish_iff (a := a) (d := d) (signature := signature)
     authorized prepared
 
@@ -491,8 +490,7 @@ theorem replay_iff {t : Token} {w : Void IO.RealWorld}
     (packet : AdmissionWire.read evidence = .ok x)
     (verified : AdmissionReport.verify .test pin code x = .ok v) :
     (∃ c, (finishFrom t definition election evidence signature w).val = .ok c) ↔
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+    a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature := by
   rw [replay_checked taken pinned coded packet verified]
   exact complete_iff (a := a) (d := d) (signature := signature) authorized prepared
 
@@ -516,16 +514,17 @@ variable {pin code pin' code' handle : Digest} {x y : AdmissionWire.Input}
     {a : AuthenticatedDraft.Authorized before handle credential}
     {b : AuthenticatedDraft.Authorized after handle credential}
 
-/-- The same credential body produced both authorizations. The public
-    key agrees without any assumption about collisions or policy equality. -/
-private theorem credential_same {other : Digest}
+/-- Replaying the same credential bytes preserves the concrete signature check
+    even if the enclosing authorization witnesses differ. -/
+private theorem signature_same {other : Digest}
     (a : AuthenticatedDraft.Authorized before handle credential)
-    (b : AuthenticatedDraft.Authorized after other credential) : a.credential = b.credential := by
+    (b : AuthenticatedDraft.Authorized after other credential) (input : Bytes)
+    (tracker : Digest) (signature : Bytes) :
+    a.signatureOK input tracker signature = b.signatureOK input tracker signature := by
   have id : a.old.current.id = b.old.current.id :=
-    Subtype.ext ((Credential.read_ok a.read).1.symm.trans (Credential.read_ok b.read).1)
-  have read := a.read
-  rewrite [id] at read
-  exact (Credential.read_unique read b.read).resolve_right fun h => h.1 rfl
+    Subtype.ext (a.credential_digest.symm.trans b.credential_digest)
+  unfold AuthenticatedDraft.Authorized.signatureOK
+  rw [a.credential_same b, id]
 
 /-- The actual refresh check preserves the original signing bytes, tracker
     and public credential even when the refreshed report differs. -/
@@ -539,12 +538,11 @@ theorem finish_bound {t : Token} {w : Void IO.RealWorld}
     out.body.header = BallotHeader.codec.encode out.header ∧
     out.body.parts = d.val.parts ∧ out.body.credential = credential ∧
     out.header.signature.val = signature ∧
-    Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-      (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+    a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature := by
   obtain ⟨_, _, _, _, b, r, p, same, input, pinned, _, rfl⟩ := finish_checked taken ok
   obtain ⟨parts, cred, tracker, sig, statement⟩ := p.bound
   have checked := CompleteDraft.signed b p
-  rw [input, ← credential_same a b] at checked
+  rw [← signature_same a b, DraftBallot.tracker, input] at checked
   refine ⟨tracker.trans (congrArg ContestProof.digest input), ?_, rfl,
     parts.trans (congrArg DraftBallot.Unsigned.parts same), cred, sig, checked⟩
   rw [pinned] at statement
@@ -568,15 +566,14 @@ theorem replay_reauthorized_iff {t : Token} {w : Void IO.RealWorld}
     (snapshot : a.snapshot = b.snapshot) :
     (∃ c, (finishFrom t definition election evidence signature w).val = .ok c) ↔
     SameCheckpoint before after ∧
-      Sig.verify (.composite SignedBallot.algorithm) a.credential.pub.val
-        (DraftBallot.signingInput d) signature SignedBallot.context = true := by
+      a.signatureOK (DraftBallot.signingInput d) (DraftBallot.tracker d) signature := by
   by_cases same : SameCheckpoint before after
   · obtain ⟨d', made, body, input⟩ := prepare_same snapshot prepared
     have taken' : TookReview (a := b) t w d' := by
       unfold TookReview at taken ⊢
       rewrite [identityOf_eq_iff.mpr same, body, input] at taken
       exact taken
-    rewrite [and_iff_right same, credential_same a b, input]
+    rewrite [and_iff_right same, signature_same a b, DraftBallot.tracker, input]
     exact replay_iff (a := b) (d := d') authorized made taken' pinned coded packet verified
   · refine iff_of_false ?_ (fun h => same h.1)
     rintro ⟨c, done⟩

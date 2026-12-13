@@ -753,9 +753,11 @@ the 1 MiB header cap. Signature policy is checked separately.
 `prepare_result` equates the actual result projected to its parts with
 the preflight, length check and sealing loop. The equality includes every
 refusal code under that workload cap. The executable still runs the
-self-check. `prepared_attachment` shows that attaching 3,405 bytes to a
-prepared draft preserves the exact signing input and passes the contest
-checks. Only signature verification can authenticate those bytes.
+self-check. For a prepared draft under that cap, `prepared_attachment_bounded`
+proves that attaching 1 to 65,536 bytes preserves the exact signing input and
+the accepted contest parts. The fixed-width `prepared_attachment` corollary
+covers 3,405-byte hybrid signatures. The credential verifier authenticates
+the attached bytes at completion. [Attachment proofs](../SafeVote/Format2/PrepareComplete.lean)
 
 [ChoiceComplete](../SafeVote/Format2/ChoiceComplete.lean) joins these
 results for resolved names in an authorized test election.
@@ -779,9 +781,10 @@ results for resolved names in an authorized test election.
   No theorem here guarantees that a platform displayed the right names,
   generated a private seed, or returned the latest history.
 
-The attachment test uses a dummy signature. The separate signed-ballot test
-below uses a real signature over synthetic data. The private
-preparer remains variable-time and is absent from the voter application.
+The attachment test uses a dummy signature. The signed-ballot tests below
+use real signatures over synthetic data. The voter rehearsal runs the private
+preparer in a Wasm worker. Its timing evidence is recorded under
+[shared arithmetic](#shared-arithmetic).
 
 ### Preparing against a witnessed prefix
 
@@ -793,33 +796,35 @@ the bounded integer profile and public voter handles.
    resolves the handle in the replayed accounts. The registration must
    still belong to the witnessed roll. The active definition assigns its
    style and unit. The credential body must match the current credential
-   after replacements and satisfy the active signing policy. Admission
+   after replacements and satisfy the active signing policy. A platform key
+   requires a replacement, the allowed ES256 type and the signed test RP
+   commitment. Admission
    must permit the next revision, including earlier voided ballots in the
    revision number. No marks or random seed are needed for this step.
 2. `AuthenticatedDraft.prepare` uses that authorization, a fresh seed and
    ordered marks. The proofs `registered`, `authority`, `bound` and
    `positions` connect the registration, ceremony key, election code,
    ordered amendments, credential and permitted revision to the draft.
-   The platform authorizes the full signing input after review.
+   Review yields the full signing input and its 32-byte tracker.
 3. [CompleteDraft.finish](../SafeVote/Format2/CompleteDraft.lean) takes the
    authorization, its reviewed draft and a signature. It rebuilds the
    canonical header and proposed log entry and checks the same ballot
    transition used in public replay. The temporary table is discarded.
    `Candidate.bound` preserves the parts, credential bytes, tracker and
    signing input. `Candidate.admissible` establishes the next revision,
-   credential and style against that table. `signed` ties the executable
-   hybrid signature check to the authorized key and exact reviewed bytes.
+   credential and style against that table. `signed` proves the verifier for
+   the authorized credential accepted the supplied signature.
 
-[`CompleteDraft.finish_iff`](../SafeVote/Format2/FinishComplete.lean) proves
-both directions for the executable test path. Assume authorization and
-preparation succeeded on the same checked history. Then there exists a
-successful completion exactly when the composite verifier accepts the
-signature on the reviewed input under the authorized key. The reverse
-direction uses the signature width guaranteed by that verifier, reconstructs
-the header and tracker, and checks the actual account transition at the
-original revision. This is conditional on the signature verifier’s answer.
-It does not establish the cryptographic soundness of that verifier or
-model the session token, device, clock or changes to the log.
+Once authorization and preparation succeed on the same checked history,
+`CompleteDraft.finish_iff` proves that completion succeeds exactly when
+the current credential authenticates the review. A hybrid key verifies
+the composite signature on the reviewed signing input. A platform key
+verifies an ES256 assertion for the pinned test RP, with the SHA-256 tracker
+of that input as its challenge. The reverse direction reconstructs the
+signed header and checks the account transition at the authorized revision.
+The result concerns the verifier and the supplied history. Device behavior,
+custody and freshness require separate evidence.
+[Completion proof](../SafeVote/Format2/FinishComplete.lean) · [Credential-specific checks](../SafeVote/Format2/AuthenticatedDraft.lean)
 
 [DraftSession](../SafeVote/Format2/DraftSession.lean) models the next
 step at the boundary with the runtime. `store_take` identifies the cell
@@ -846,9 +851,8 @@ reauthorization, reconstruction of the reviewed draft and the account
 transition. Assume the pins and evidence decode and verify to the same
 report used for authorization and preparation, both succeeded, and the
 runtime returned exactly that review. Then `finishFrom` returns a local
-candidate if and only if the composite signature verifier accepts the
-original signing input under the authorized key. Equal roots alone are
-insufficient for this statement. It assumes the same checked report.
+candidate if and only if the authorized credential’s check accepts the
+original review, with the same signing input and tracker.
 
 [ReviewRenewal](../SafeVote/Format2/ReviewRenewal.lean) removes the
 identical-report assumption for a replacement witness note. In
@@ -912,7 +916,7 @@ envelope was renewed. The bound follows from the encoding and profile limits.
 | [Sealed parts](../SafeVote/Format2/DraftPartBounds.lean) across at most 256 contests and 2,048 columns | 2,762,496 |
 | [Signed header](../SafeVote/Format2/DraftHeaderBounds.lean) | 1,048,576 |
 | Log entry | 291 |
-| Credential | 2,149 |
+| [Current credential](../SafeVote/Format2/DraftHeaderBounds.lean) | 2,149 for hybrid, 256 for platform |
 | Magic, length words and part count | 1,044 |
 
 Each [binary contest](../SafeVote/Format2/ContestProof.lean) contributes
@@ -928,8 +932,8 @@ the token returns that same draft at completion. If completion succeeds,
 the signed header reconstructs exactly the bytes offered for signing,
 and the submission has the tracker shown at review. The encrypted parts
 and credential are unchanged. [`finish_bound`](../SafeVote/Format2/DraftSession.lean)
-also establishes that the supplied signature verifies under the original
-credential’s public key. A refreshed witness envelope may differ.
+also establishes that the original credential’s check accepts the supplied
+signature for those review fields. A refreshed witness envelope may differ.
 
 [`select_finish_exact`](../SafeVote/Format2/DraftSelectionBinding.lean)
 starts with the bytes supplied to an interactive selection. When Lean
@@ -1179,7 +1183,7 @@ passkey derivation or inclusion in a trusted log.
 
 [SignedBallot.Checked](../SafeVote/Format2/SignedBallot.lean) carries separate evidence for each credential family. `pinnedDigest` and `trackerDigest` bind the credential bytes and the signing input in both cases. `initial_hybrid` requires hybrid signature evidence when the origin check succeeds on the original credential ID. The [roll replay](../SafeVote/Format2/RollHistory.lean) checks the new credential when applying the signed device change. The [amended tally proof](../SafeVote/Format2/AmendedTallySound.lean) retains the actual signature family, credential, policy and tracker of the contributing ballot.
 
-[WebAuthnPreview.readKey_canonical](../SafeVote/Format2/WebAuthnPreview.lean) connects the accepted credential to its canonical bytes and decoded public point. `verify_ok` exposes the relying party hash, presence and verification flags, client data check for the expected challenge, and ES256 verification on the exact authenticator bytes and client data hash. These theorems describe the checks Lean ran. The [witnessed test](spec/webauthn-ballot-preview.md#witnessed-admission) exercises a real browser API with a virtual authenticator. Device custody, attestation and the registrar’s identity checks require separate evidence.
+[WebAuthnPreview.readKey_canonical](../SafeVote/Format2/WebAuthnPreview.lean) connects the accepted credential to its canonical bytes and decoded public point. `verify_ok` exposes the relying party hash, presence and verification flags, client data check for the expected challenge, and ES256 verification on the exact authenticator bytes and client data hash. `WebAuthnPreview.verify_size` proves that every accepted encoded assertion is nonempty and at most 4,213 bytes, so it fits the proven draft attachment bound. These theorems describe the checks Lean ran. The [witnessed test](spec/webauthn-ballot-preview.md#witnessed-admission) exercises a real browser API with a virtual authenticator. Device custody, attestation and the registrar’s identity checks require separate evidence.
 
 ### Locked roll and credential succession
 
