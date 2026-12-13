@@ -1,4 +1,4 @@
-import SafeVote.Format2.CountyStages
+import SafeVote.Format2.CountyElection
 import SafeVote.Format2.DefinitionReport
 import SafeVote.Format2.StreamIO
 
@@ -54,6 +54,18 @@ def withSources {α : Type} (dir : System.FilePath) (run : (Nat → MixReplay.So
       | 1 => second
       | _ => ⟨throw (IO.userError "invalid-wire"),throw (IO.userError "invalid-wire")⟩
 
+/-- Separate cursors for paired opening and the guardian-ordered fingerprint.
+The second set opens only after the first pass checks the plaintexts. -/
+def withFactors {α : Type} (dir : System.FilePath)
+    (run : (Nat → IO (Option ByteArray)) → IO α) : IO α := do
+  let handles ← #[0,1].mapM fun _ => IO.mkRef none
+  try
+    run fun i => do
+      let some handle := handles[i]? | throw (IO.userError "invalid-wire")
+      output (← openOnDemand (dir / s!"guardian-{i}.factors") handle)
+  finally
+    for handle in handles do handle.set none
+
 end CountyStreams
 
 open SafeVote SafeVote.Profile SafeVote.Format2
@@ -72,7 +84,7 @@ private def readPin (path : System.FilePath) : IO Digest := do
   IO.ofExcept (DefinitionReport.digest raw)
 
 /-- The signed suffix contains a sum, two stages, two openings, one ballot
-report per range, and an open count. Only the stage payloads are detached. -/
+report per range, and an open count. The stage and factor payloads are detached. -/
 private def readRows (input : IO.FS.Stream) (ranges : Nat) : StreamIO.Session TallyLog.Input := do
   let note ← StreamIO.field input Log.maxNoteBytes
   let mut remaining := CountRow.maxBytes
@@ -87,8 +99,16 @@ private def readRows (input : IO.FS.Stream) (ranges : Nat) : StreamIO.Session Ta
   unless (← input.read 1).isEmpty do throw "invalid-wire"
   return ⟨note,rows.reverse⟩
 
-/-- Test pins come from the fixture directory. Verify through the second
-shuffle only. The packet test covers the openings, count and export. -/
+private def readExport (events : Bytes) (input : IO.FS.Stream) :
+    StreamIO.Session CountyElection.Export := do
+  let entry ← StreamIO.field input Log.maxEntryBytes
+  let body ← StreamIO.field input headerLimit
+  let placement ← StreamIO.field input ResultsExportWitness.maxBytes
+  unless (← input.read 1).isEmpty do throw "invalid-wire"
+  return ⟨events,entry,body,placement⟩
+
+/-- The fixture directory includes the two test pins. Compare the two
+authenticated counts and the export with this rehearsal's expected results. -/
 def main (args : List String) : IO Unit := do
   let [name] := args | throw (IO.userError "expected a county fixture directory")
   let dir := System.FilePath.mk name
@@ -101,6 +121,25 @@ def main (args : List String) : IO Unit := do
   let plan ← IO.ofExcept (CountyRanges.plan n width)
   let log ← IO.FS.withFile (dir / "rows.bin") .read fun h => do
     IO.ofExcept (← (readRows (.ofHandle h) plan.length).run)
-  let checked ← CountyStreams.withSources dir fun sources => do
-    IO.ofExcept (← (CountyStages.verifyFrom closed log width sources).run)
-  IO.println s!"Verified both detached shuffles for {n} ballots in {checked.final.chunks.size} ranges."
+  let events ← readFile (dir / "events.json") TallyWire.maxBytes
+  let record ← IO.FS.withFile (dir / "export.bin") .read fun h => do
+    IO.ofExcept (← (readExport events (.ofHandle h)).run)
+  let checked ← CountyStreams.withSources dir fun stages =>
+    CountyStreams.withFactors dir fun factors =>
+      CountyStreams.withFactors dir fun reread => do
+        IO.ofExcept (← (CountyElection.verifyFrom closed log width record ⟨stages,factors,reread⟩).run)
+  let [sum] := checked.count.sums.results | throw (IO.userError "expected one sum count")
+  let [(group,totals)] := sum.groups | throw (IO.userError "expected one sum group")
+  let [report] := checked.count.counts | throw (IO.userError "expected one open count")
+  let body := report.signed.body
+  let [kim,0,0,1] := totals | throw (IO.userError "unexpected county totals")
+  let [("A",votes)] := body.writeIns.val.map (fun (name,value) => (name.val,value.toNat))
+    | throw (IO.userError "unexpected write-in")
+  unless sum.contest.val == "city" && body.contestId == sum.contest && group.ballots == n &&
+      kim+1 == n && votes == 1 && body.totals.val.map UInt64.toNat == totals do
+    throw (IO.userError "county count differs")
+  let checkpoint := checked.exported.located.verified.checkpoint.size
+  unless checked.stages.anchored.log.checkpoint.size == n+15+plan.length &&
+      checked.exported.located.evidence.index.toNat == n+15+plan.length &&
+      checkpoint == n+16+plan.length do throw (IO.userError "export position differs")
+  IO.println s!"Verified {n} ballots in {plan.length} ranges. Kim {kim}, A {votes}. Export checkpoint {checkpoint}."

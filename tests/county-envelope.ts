@@ -42,10 +42,11 @@ export function finishCountyPacket(
     ),
   );
   const note = x.note(entries);
-  const files = detached ? writeCountyFiles(dir, note, suffix) : [];
   const exchange = witnessedEvents(x.pin, x.code, entries, x.note, x.canvass);
+  const [events, ...exportFields] = exchange;
+  const files = detached ? writeCountyFiles(dir, note, suffix, exportFields) : [];
   const packet = frameMixPacket(history, note, suffix, exchange);
-  writeFileSync(join(dir, "events.json"), exchange[0]);
+  writeFileSync(join(dir, "events.json"), events);
   writeFileSync(join(dir, "record.svu2"), packet);
   return [...files, "record.svu2", "events.json"];
 }

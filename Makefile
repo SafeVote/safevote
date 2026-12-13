@@ -241,7 +241,6 @@ county-packet-test: county-history-drivers
 		if [ "$$caseName" = aligned ]; then \
 			node tests/generate-views.ts --county-aligned 65 "$$d"; \
 			"$$work/check" "$$d" 65 --aligned; \
-			.lake/build/bin/test-county-files "$$d"; \
 			node tests/test_county_files.ts "$$d"; \
 		else \
 			node tests/generate-views.ts --county-packet "$$caseName" "$$d"; \

@@ -37,25 +37,25 @@ private def contestMarks (c : Definition.Contest) (marks : List UInt64) : Check 
   let options := c.labels.zipWith (fun label mark => ⟨label.id.val, label.title, mark.toNat⟩) marks
   return ⟨c.shape.id.val, c.title, options⟩
 
-private def unitBallots {a code root keys} (e : Definition.Election) :
-    OpenTotals.UnitEvidence a code root keys → Check (List Ballot)
-  | .unit (stage := stage) ids opened => do
-    let contests ← ids.mapM fun id => do
-      let some c := e.contests.find? (fun c => c.shape.id == id) | throw "export.mismatch"
-      return c
-    let some group := contests.head?.bind Definition.Contest.mixGroup? | throw "export.mismatch"
-    require (contests.all (fun c => c.mixGroup? == some group)) "export.mismatch"
-    let natural := MixUnits.digest code group ids false == stage.unit
-    let merged := MixUnits.digest code group ids true == stage.unit
-    require (natural != merged) "export.mismatch"
-    let mut rows := #[]
-    for chunk in opened.bodies do
-      for row in chunk.ballots.val do
-        require row.writeIns.val.isEmpty "class.unsupported"
-        require (contests.length == row.marks.val.length) "export.mismatch"
-        let marks ← (contests.zip row.marks.val).mapM (fun (c, ms) => contestMarks c ms.val)
-        rows := rows.push ⟨row.auditId, stage.unit, group.val, merged, marks⟩
-    return rows.toList
+private def unitBallots {a code root keys} (e : Definition.Election)
+    (evidence : OpenTotals.UnitEvidence a code root keys) : Check (List Ballot) := do
+  let opened := evidence.opened
+  let contests ← opened.ids.mapM fun id => do
+    let some c := e.contests.find? (fun c => c.shape.id == id) | throw "export.mismatch"
+    return c
+  let some group := contests.head?.bind Definition.Contest.mixGroup? | throw "export.mismatch"
+  require (contests.all (fun c => c.mixGroup? == some group)) "export.mismatch"
+  let natural := MixUnits.digest code group opened.ids false == opened.unit
+  let merged := MixUnits.digest code group opened.ids true == opened.unit
+  require (natural != merged) "export.mismatch"
+  let mut rows := #[]
+  for chunk in opened.bodies do
+    for row in chunk.ballots.val do
+      require row.writeIns.val.isEmpty "class.unsupported"
+      require (contests.length == row.marks.val.length) "export.mismatch"
+      let marks ← (contests.zip row.marks.val).mapM (fun (c, ms) => contestMarks c ms.val)
+      rows := rows.push ⟨row.auditId, opened.unit, group.val, merged, marks⟩
+  return rows.toList
 
 /-- The public audit ID, unit and marks come from the same checked opening.
     Only open contests have records. Units and their ballots retain signed

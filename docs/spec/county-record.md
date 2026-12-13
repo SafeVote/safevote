@@ -277,8 +277,8 @@ the test signers available for the remaining rows in that same election.
    verifies the two signed shuffles, guardian openings, signed reports
    and events export on the five-column contest.
    The [detached file test](mix-files.md#county-shuffle-files) verifies
-   both signed stage outputs and their proofs from disk. Extend this path
-   through the opening, count and export with bounded reads.
+   both shuffles, all openings, both counts and the witnessed events
+   export with bounded reads at 65 voters. Repeat on one complete county.
 3. Recompute the totals and verify an export signed over the same history
    through step 15. Check the actual [export bytes](../../SafeVote/Format2/FileExport.lean),
    quorum and placement. The [current ballot projection](../../SafeVote/Format2/OpenedBallots.lean)
@@ -303,13 +303,14 @@ Preserve a single ordered commitment and verify every chunk against the
 signed headers. Check the last column of the last row, swapped chunks,
 missing and extra rows, and an incorrect ballot report index.
 
-The [ballot reader](../../SafeVote/Format2/BallotsRow.lean) currently
-permits 65,536 ciphertext cells across reports. This election has 244,490.
-The [guardian tables](../../SafeVote/Format2/OpenRow.lean) also share
-a 64 MiB budget. Bound the work by the authenticated dimensions and
-process the two signed tables in matching ranges. All 488,980 guardian
-factor proofs must pass. Verify the ordered fingerprint and exact events
-file through the final checkpoint before closing this case.
+The in-memory packet keeps its existing limits of 65,536 ciphertext
+cells across reports and 64 MiB across guardian tables. The
+[detached reader](mix-files.md#how-the-two-counts-meet) admits up to
+244,490 ciphertext cells and checks one range at a time. The full
+election requires all 488,980 guardian factor proofs, the signed
+fingerprint, both totals and the exact events file through checkpoint
+48,938. The export follows the 48,907-entry close, one sum, two
+shuffles, two openings, 24 ballot reports and one open count.
 
 The separate [SHUFFLE-04 comparison](../open-work.md#shuffle-04) uses
 50,000 single-column rows. Its performance results cannot stand in for

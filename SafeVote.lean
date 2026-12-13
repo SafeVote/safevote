@@ -233,3 +233,8 @@ import SafeVote.Format2.CountyMixInput
 import SafeVote.Format2.CountySize
 import SafeVote.Format2.CountyRanges
 import SafeVote.Format2.CountyStages
+import SafeVote.Format2.OpenRanges
+import SafeVote.Format2.CountyCount
+import SafeVote.Format2.CountyFingerprint
+import SafeVote.Format2.CountyElection
+import SafeVote.Format2.CountyCoverage

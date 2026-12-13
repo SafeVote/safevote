@@ -11,8 +11,14 @@ function writeFrame(fd: number, data: Uint8Array): void {
   writeFileSync(fd, data);
 }
 
-export function writeCountyFiles(dir: string, note: Uint8Array, suffix: MixSuffix): string[] {
+export function writeCountyFiles(
+  dir: string,
+  note: Uint8Array,
+  suffix: MixSuffix,
+  exchange: readonly [entry: Uint8Array, body: Uint8Array, placement: Uint8Array],
+): string[] {
   assert.equal(suffix.stages.length, 2, "expected both county shuffle stages");
+  assert.equal(suffix.openings.length, 2, "expected both county guardian openings");
   const created: string[] = [];
   function create(name: string, write: (fd: number) => void): void {
     const path = join(dir, name);
@@ -34,6 +40,14 @@ export function writeCountyFiles(dir: string, note: Uint8Array, suffix: MixSuffi
         for (const chunk of stage.proofs) writeFileSync(fd, chunk);
       });
     }
+    for (const [i, opening] of suffix.openings.entries()) {
+      create(`guardian-${i}.factors`, (fd) => {
+        for (const chunk of opening.chunks) writeFrame(fd, chunk);
+      });
+    }
+    create("export.bin", (fd) => {
+      for (const field of exchange) writeFrame(fd, field);
+    });
     create("rows.bin", (fd) => {
       writeFrame(fd, note);
       for (const rows of [

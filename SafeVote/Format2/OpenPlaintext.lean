@@ -138,16 +138,40 @@ def unitWidth (layout : List Contest) := layout.foldl (fun acc c => acc + c.widt
 def quorumWeights (tables : List OpenRow.GuardianTable) :=
   int4096.weights (tables.map (fun t => t.guardian.toNat))
 
+private def visitRange (code root unit : Digest) (keys : ElectionContext.Keys)
+    (layout : List Contest) (width : Nat) (weights : List Nat) (ci start : Nat)
+    (rows : Array WriteInOpening.Row) (body : BallotsRow.Body)
+    (select : Unit → Check Chunks) : Check Unit := do
+  require (body.unit == unit && body.chunk.toNat == ci) "tally.input"
+  require (!rows.isEmpty && body.ballots.val.length == rows.size) "tally.rows"
+  let chunks ← select ()
+  walk (fun _ => 0) (visitRow code root unit keys weights layout width start rows chunks)
+    body.ballots.val 0 0 ()
+
 private def visitChunk (code root unit : Digest) (keys : ElectionContext.Keys)
     (layout : List Contest) (width : Nat) (tables : List OpenRow.GuardianTable)
     (weights : List Nat) (bodies : Array BallotsRow.Body) (ci start : Nat)
     (rows : Array WriteInOpening.Row) (_ : Unit) : Check Unit := do
   let some body := bodies[ci]? | throw "tally.rows"
-  require (body.unit == unit && body.chunk.toNat == ci) "tally.input"
-  require (!rows.isEmpty && body.ballots.val.length == rows.size) "tally.rows"
-  let chunks ← selectChunks tables ci rows.size
-  walk (fun _ => 0) (visitRow code root unit keys weights layout width start rows chunks)
-    body.ballots.val 0 0 ()
+  visitRange code root unit keys layout width weights ci start rows body
+    (fun _ => selectChunks tables ci rows.size)
+
+/-- Verify the plaintexts of one signed ballots body using authenticated guardian chunks
+for that range. The challenge for each factor uses its row position in the full stage. -/
+def checkRange (code root : Digest) (keys : ElectionContext.Keys) (threshold : Nat)
+    (stage : OpenRow.SuppliedStage) (layout : List Contest) (ci start : Nat)
+    (chunks : Chunks) (body : BallotsRow.Body) : Check Unit := do
+  require (!layout.isEmpty && layout.all Contest.valid) "tally.opened"
+  let width := unitWidth layout
+  require (width > 0 && width ≤ CountRow.maxBytes / 1024) "limits.exceeded"
+  let some rows := stage.chunks[ci]? | throw "tally.rows"
+  let indices := chunks.map (fun chunk => chunk.1.toNat)
+  require (2 ≤ threshold && threshold ≤ 64 && chunks.length == threshold && indices.Nodup &&
+    chunks.all (fun chunk => 0 < chunk.1 && chunk.1 ≤ keys.count)) "tally.quorum"
+  require (start == stage.chunks.foldl (fun n c => n + c.size) 0 0 ci) "tally.input"
+  visitRange code root stage.unit keys layout width (int4096.weights indices) ci start rows body fun _ => do
+    require (chunks.all (fun chunk => chunk.2.size == rows.size)) "tally.quorum"
+    return chunks
 
 /-- Check all rows of already authenticated ballots and guardian tables. Row
 positions run across chunks; ciphertext positions restart at each row. -/

@@ -1,6 +1,7 @@
 import SafeVote.Format2.Ceremony
 import SafeVote.Format2.WriteInOpening
 import SafeVote.Format2.CountRow
+import SafeVote.Format2.TallyLog
 
 /-! Signed guardian factor attachments (§10.2), for a supplied final mix output.
     This module does not authenticate the final mix, canvass root, or layout. -/
@@ -178,23 +179,58 @@ structure GuardianTable where
   guardian : UInt64
   chunks : Array FactorChunk
 
+private def checkThreshold (a : Authorities.Block) (rows : List α) : Check Unit := do
+  Authorities.validate a
+  require (a.guardians.length ≤ 64 && a.threshold.toNat ≥ 2 &&
+    (rows.take 65).length == a.threshold.toNat) "tally.quorum"
+
+private def stageWidth (s : SuppliedStage) : Check Nat := do
+  let some first := s.chunks[0]? >>= (·[0]?) | throw "tally.quorum"
+  return first.size
+
+private def checkedHeader (a : Authorities.Block) (code : Digest) (s : SuppliedStage)
+    (raw : Attachment) : Check Body := do
+  let signed ← authenticate a code s raw
+  require (signed.body.chunks.val.length == s.chunks.size) "tally.quorum"
+  return signed.body
+
+/-- Authenticate detached header bytes before loading any factors. The returned
+    bodies have distinct enrolled signers and one signed digest per final chunk.
+    The caller checks witnessed placement of the entries. -/
+def verifyHeaders (a : Authorities.Block) (code : Digest) (s : SuppliedStage)
+    (rows : List TallyLog.Row) : Check (List Body) := do
+  checkThreshold a rows
+  let raw := rows.map fun r => (⟨r.raw, r.body, #[]⟩ : Attachment)
+  require (fits raw) "limits.exceeded"
+  let _ ← stageWidth s
+  let bodies ← raw.mapM (checkedHeader a code s)
+  require (bodies.map Body.guardian).Nodup "tally.quorum"
+  return bodies
+
+/-- Load the chunk at its signed index from a body returned by verifyHeaders.
+    Group membership and share equations are checked when opening ciphertexts. -/
+def verifyFactor (s : SuppliedStage) (b : Body) (i : Nat) (raw : Bytes) : Check FactorChunk := do
+  require (b.unit.val == s.unit.val && b.final.val == s.final.val) "tally.input"
+  require (b.chunks.val.length == s.chunks.size) "tally.quorum"
+  let width ← stageWidth s
+  let some digest := b.chunks.val[i]? | throw "tally.quorum"
+  let some expected := s.chunks[i]? | throw "tally.quorum"
+  readFactorChunk digest raw expected width
+
 /-- Authenticate the threshold's signatures and all signed chunks once for
 a complete unit. Each cell proof is checked when its ciphertext is opened. -/
 def verifyTables (a : Authorities.Block) (code : Digest) (s : SuppliedStage)
     (raw : List Attachment) : Check (List GuardianTable) := do
-  Authorities.validate a
-  require (a.guardians.length ≤ 64 && a.threshold.toNat ≥ 2 &&
-    (raw.take 65).length == a.threshold.toNat) "tally.quorum"
+  checkThreshold a raw
   require (fits raw) "limits.exceeded"
-  let some initial := s.chunks[0]? >>= (·[0]?) | throw "tally.quorum"
+  let width ← stageWidth s
   let tables ← raw.mapM fun x => do
-    let signed ← authenticate a code s x
-    let hashes := signed.body.chunks.val
-    require (hashes.length == s.chunks.size && x.chunks.size == s.chunks.size) "tally.quorum"
+    let b ← checkedHeader a code s x
+    require (x.chunks.size == s.chunks.size) "tally.quorum"
     let mut chunks := #[]
-    for digest in hashes, chunk in x.chunks, expected in s.chunks do
-      chunks := chunks.push (← readFactorChunk digest chunk expected initial.size)
-    return (⟨signed.body.guardian, chunks⟩ : GuardianTable)
+    for digest in b.chunks.val, chunk in x.chunks, expected in s.chunks do
+      chunks := chunks.push (← readFactorChunk digest chunk expected width)
+    return (⟨b.guardian, chunks⟩ : GuardianTable)
   require (tables.map GuardianTable.guardian).Nodup "tally.quorum"
   return tables
 

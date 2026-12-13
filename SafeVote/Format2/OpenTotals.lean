@@ -1,4 +1,4 @@
-import SafeVote.Format2.OpenPlaintext
+import SafeVote.Format2.OpenRanges
 import SafeVote.Format2.OpenCountRow
 import SafeVote.Format2.Lifecycle
 
@@ -68,18 +68,33 @@ private def prints (b : CountPath.OpenBody) : List (Token × Bytes) :=
 inductive UnitEvidence (a : Authorities.Block) (code root : Digest) (keys : ElectionContext.Keys) where
   | unit {stage layout openings ballots} (ids : List Token)
       (opened : OpenPlaintext.Verified a code root keys stage layout openings ballots)
+  | ranges {stage layout openings reports} (ids : List Token)
+      (opened : OpenRanges.Verified a code root keys stage layout openings reports)
 
-private def contribution {a code root keys} (target : Token) :
-    UnitEvidence a code root keys → Check (Digest × Option Contribution)
-  | .unit (stage := stage) (layout := layout) ids result => do
-    require (ids.length == layout.length) "tally.unit"
-    let mut seen : Std.TreeSet String := {}
-    let mut selected := none
-    for ((id,c),i) in (ids.zip layout).zipIdx do
-      require (!seen.contains id.val) "tally.unit"
-      seen := seen.insert id.val
-      if id.val == target.val then selected := some ⟨i,c.markColumns,c.text,result.bodies⟩
-    return (stage.unit,selected)
+/-- The plaintext fields consumed by recounts and exports from either verified reader. -/
+structure OpenedUnit where
+  unit : Digest
+  ids : List Token
+  layout : List OpenPlaintext.Contest
+  bodies : Array BallotsRow.Body
+
+def UnitEvidence.opened {a code root keys} : UnitEvidence a code root keys → OpenedUnit
+  | .unit (stage := stage) (layout := layout) ids result =>
+    ⟨stage.unit,ids,layout,result.bodies⟩
+  | .ranges (stage := stage) (layout := layout) ids result =>
+    ⟨stage.unit,ids,layout,result.bodies⟩
+
+private def contribution {a code root keys} (target : Token)
+    (evidence : UnitEvidence a code root keys) : Check (Digest × Option Contribution) := do
+  let u := evidence.opened
+  require (u.ids.length == u.layout.length) "tally.unit"
+  let mut seen : Std.TreeSet String := {}
+  let mut selected := none
+  for ((id,c),i) in (u.ids.zip u.layout).zipIdx do
+    require (!seen.contains id.val) "tally.unit"
+    seen := seen.insert id.val
+    if id.val == target.val then selected := some ⟨i,c.markColumns,c.text,u.bodies⟩
+  return (u.unit,selected)
 
 /-- Fold every occurrence of the contest across supplied units, once per
     distinct unit. Deriving the complete unit roster is the caller's job. -/
