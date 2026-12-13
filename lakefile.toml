@@ -50,6 +50,15 @@ name = "safevote-tiled-log"
 root = "TiledLogMain"
 
 [[lean_lib]]
+name = "ChannelCases"
+srcDir = "tests"
+
+[[lean_exe]]
+name = "test-witnessed-selection"
+srcDir = "tests"
+root = "WitnessedSelection"
+
+[[lean_lib]]
 name = "WireVectors"
 srcDir = "tests"
 globs = ["WireVectors.+"]

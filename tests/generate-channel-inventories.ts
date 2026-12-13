@@ -51,17 +51,7 @@ const keys = offices.map((channel) =>
   }),
 );
 
-// The five priority rotations make each contested channel win once. Two more
-// cases remove two sources or refuse the provisional and identify the next eligible voter return.
-for (const [first, sparse, reject] of [
-  [0, false, false],
-  [1, false, false],
-  [2, false, false],
-  [3, false, false],
-  [4, false, false],
-  [4, true, false],
-  [4, false, true],
-] as const) {
+function scenario(first: number, sparse: boolean, reject: boolean) {
   const order = [...channels.slice(first), ...channels.slice(0, first)];
   const returns = (ch: Channel): number[] =>
     sparse && (ch === "backup" || ch === "provisional") ? [] : ch === "mail" ? [1, 2] : [1];
@@ -106,5 +96,16 @@ for (const [first, sparse, reject] of [
     if (key === undefined) throw Error("fixture needs a custodian key");
     const publicKey = createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32);
     console.log([publicKey, hash, sign(null, hash, key)].map((b) => b.toString("hex")).join(" "));
+  }
+}
+
+const args = process.argv.slice(2);
+const catalogue = args.length === 1 && args[0] === "--catalogue";
+if (args.length && !catalogue) throw Error("expected --catalogue or no arguments");
+for (const rotation of channels.keys()) {
+  scenario(rotation, false, false);
+  if (catalogue || rotation === 4) {
+    scenario(rotation, true, false);
+    scenario(rotation, false, true);
   }
 }

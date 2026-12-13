@@ -225,6 +225,11 @@ signed-ballot-test verify-canvass shuffle-transport-test: test-archives
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	for test in $(drivers); do \
 		echo "Checking $$test with compiled Lean"; \
+		if [ "$$test" = WitnessedSelection ]; then \
+			"$(LAKE)" build test-witnessed-selection; \
+			.lake/build/bin/test-witnessed-selection $(driver_args); \
+			continue; \
+		fi; \
 		"$(LAKE)" env lean -c "$$work/$$test.c" "tests/$$test.lean"; \
 		"$(LAKE)" env leanc -O3 -o "$$work/$$test" "$$work/$$test.c" \
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
