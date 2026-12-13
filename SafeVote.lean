@@ -224,3 +224,5 @@ import SafeVote.Format2.MixOutput
 import SafeVote.Format2.MixFile
 import SafeVote.Format2.MixReplay
 import SafeVote.Format2.MixWitness
+import SafeVote.Format2.ShuffleMembership
+import SafeVote.Format2.ShuffleParallel

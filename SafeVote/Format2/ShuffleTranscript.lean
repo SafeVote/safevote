@@ -22,6 +22,11 @@ structure Context where
 def Context.fields (c : Context) : List Value :=
   [.bytes c.code.val,.bytes c.root.val,.bytes c.unit.val,.uint c.stage,.uint c.mixer]
 
+/-- Derive one subgroup element from its fixed position in the shuffle transcript. -/
+def generatorAt (c : Context) (i : Nat) : Check Nat :=
+  ReadyBase.hashToGroup (ContestProof.digest ("sv2/mix-generator\x00".toUTF8 ++
+    Cbor.encode (.array (c.fields ++ [.uint i.toUInt64]))))
+
 /-- Derive generators in transcript order. The ordered set checks exact encoded
 points for duplicates in logarithmic time per insertion. -/
 def generatorsWithin (limit : Nat) (c : Context) (n : Nat) : Check (List Bytes) := do
@@ -29,9 +34,7 @@ def generatorsWithin (limit : Nat) (c : Context) (n : Nat) : Check (List Bytes) 
   let mut seen : Std.TreeSet Bytes := {}
   let mut out := #[]
   for i in [:n+1] do
-    let seed := ContestProof.digest ("sv2/mix-generator\x00".toUTF8 ++
-      Cbor.encode (.array (c.fields ++ [.uint i.toUInt64])))
-    let h ← ReadyBase.hashToGroup seed
+    let h ← generatorAt c i
     let b := point h
     let (duplicate, newer) := seen.containsThenInsert b
     require (h != g && !duplicate) "proof.shuffle"

@@ -177,7 +177,7 @@ test-archives:
 
 signed-ballot-test: drivers := SignedBallot ChoiceName ChoiceWire AuthenticatedDraft CheckpointPart CheckpointTimes Recency RollEvidence RollAmendment Authorities DefinitionEffects DefinitionAmendment DefinitionBallot DefinitionDiff DefinitionSelection AmendedSchedule CeremonyCommit CeremonyKeys CeremonyPairs CeremonyShare OpenedShare CeremonyFinal Ceremony CeremonyThree CeremonyFour CeremonyFive GuardianSubsets RecipientShares Audit AccountScan MultiAudit RecordedViews Decision Close ZeroReport Readiness ReadinessRow OpenRow OpeningEvidence WitnessedOpening CloseProducer TestSetup Lifecycle CountRow SumShares TestGuardian Tally PendingRecovery WitnessedSelection
 signed-ballot-test: drivers += CurveCeremonyShare CurveDefinition OpenPlaintext OpenTotals WitnessedReports OpenDistricts OpenTallyWire Receipt AdmissionReceipt
-signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness
+signed-ballot-test: drivers += CheckReport WitnessedMix BallotsRow OpenCountRow AuthenticatedCountRows DefinitionSuites ShuffleCommitments ShuffleTranscript ShuffleProduct ShuffleMembership ShuffleParallel ShuffleLarge ShuffleFile MixOutput MixReplay MixWitness
 verify-canvass: drivers := Lifecycle
 shuffle-transport-test: drivers := ShuffleTransport
 shuffle-transport-test: driver_args := --county
@@ -190,6 +190,13 @@ signed-ballot-test verify-canvass shuffle-transport-test: test-archives
 			.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a; \
 		"$$work/$$test" $(driver_args); \
 	done
+
+.PHONY: shuffle-scale-driver
+shuffle-scale-driver: test-archives
+	mkdir -p build/shuffle
+	"$(LAKE)" env lean -DwarningAsError=true -c build/shuffle/ShuffleScale.c tests/ShuffleScale.lean
+	"$(LAKE)" env leanc -O3 -o build/shuffle/ShuffleScale build/shuffle/ShuffleScale.c \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a
 
 # Rebuild the first one-column integer proof larger than the inline byte cap.
 # Keep this slower independent prover outside the everyday signed-ballot suite.

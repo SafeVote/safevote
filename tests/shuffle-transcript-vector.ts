@@ -1,7 +1,7 @@
 // Deterministic, public witnesses for one 3-by-2 integer-suite shuffle.
 // Running this file writes the independent CBOR transcript for Lean's verifier.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, type Hash } from "node:crypto";
 import {
   commitmentsOf,
   pedersenOver,
@@ -17,8 +17,8 @@ import { G, P, Q, pow } from "./reference/group.ts";
 import { sha256 } from "./reference/log.ts";
 import { bigEndian, fromBigEndian } from "./sig/harness.ts";
 
-function enc(value: Value): Uint8Array {
-  const encoded = encode({ depth: 16, size: 8 << 20 }, value);
+function enc(value: Value, size = 8 << 20): Uint8Array {
+  const encoded = encode({ depth: 16, size }, value);
   assert(encoded.ok);
   return encoded.bytes;
 }
@@ -39,6 +39,26 @@ function h2g(seed: Uint8Array) {
   }
 }
 
+// The array header has the same shortest length argument as a CBOR uint.
+export function arrayHeader(length: number): Uint8Array {
+  const header = enc(BigInt(length));
+  header[0] = (header[0] ?? 0) | 0x80;
+  return header;
+}
+
+export function generatorAt(context: readonly Value[], index: number): bigint {
+  return h2g(hash("mix-generator", ...context, BigInt(index)));
+}
+
+function hashArray<T>(hashes: readonly Hash[], values: readonly T[], write: (v: T) => Value): void {
+  const header = arrayHeader(values.length);
+  for (const digest of hashes) digest.update(header);
+  for (const value of values) {
+    const bytes = enc(write(value));
+    for (const digest of hashes) digest.update(bytes);
+  }
+}
+
 const reduce = (v: bigint) => ((v % Q) + Q) % Q;
 const multiply = (a: bigint, b: bigint) => (a * b) % P;
 const dot = (left: readonly bigint[], right: readonly bigint[]) =>
@@ -49,13 +69,6 @@ const point = (v: bigint) => bigEndian(v, 512);
 const scalar = (v: bigint) => bigEndian(v, 32);
 export const encodeRows = (rows: readonly Row<bigint>[]): Uint8Array[][][] =>
   rows.map((row) => row.map((pair) => pair.map(point)));
-const encodeT = (t: Commitments<bigint, bigint>) => [
-  point(t.t1),
-  point(t.t2),
-  point(t.t3),
-  t.t4.map((pair) => pair.map(point)),
-  t.links.map(point),
-];
 // Labels separate deterministic test masks, reencryption nonces and blindings.
 type StageContext = {
   code: Uint8Array;
@@ -82,6 +95,7 @@ export async function shuffleVector(
   inputs: readonly Row<bigint>[],
   maskScope: readonly Value[],
   completed?: (phase: "generators" | "mix" | "prove" | "oracle-check") => void,
+  provideBases?: (context: readonly Value[], count: number) => Promise<bigint[]>,
 ): Promise<{
   outputs: Row<bigint>[];
   proofBytes: Uint8Array;
@@ -95,38 +109,38 @@ export async function shuffleVector(
   const cols = item(inputs, 0).map((_, i) => i);
   assert(cols.length > 0 && inputs.every((row) => row.length === cols.length));
   const order = inputs.map((_, i) => (i + inputs.length - 1) % inputs.length);
-  const bases = Array.from({ length: order.length + 1 }, (_, i) =>
-    h2g(hash("mix-generator", ...context, BigInt(i))),
-  );
+  const count = order.length + 1;
+  const bases = provideBases
+    ? await provideBases(context, count)
+    : Array.from({ length: count }, (_, i) => generatorAt(context, i));
+  assert.equal(bases.length, count);
   completed?.("generators");
   const randomness = order.map((_, i) => cols.map((j) => coin("reencrypt", i, j)));
   const group = { ...integers, challengeBits: 256 };
   const outputs = shuffleWith(group, key, inputs, { permutation: order, randomness });
   completed?.("mix");
-  const statement = [
-    ...context,
-    input,
-    "tw-rows",
-    point(key),
-    bases.map(point),
-    encodeRows(inputs),
-    encodeRows(outputs),
-  ];
+  // Write S directly to both transcript hashes. At county scale it contains
+  // over 120 MiB, but only one encoded row is needed at any time.
+  const batchHash = createHash("sha256").update("sv2/mix-batch\0").update(arrayHeader(3));
+  const mixHash = createHash("sha256").update("sv2/mix\0").update(arrayHeader(4));
+  const hashes = [batchHash, mixHash];
+  for (const digest of hashes) {
+    digest.update(arrayHeader(11));
+    for (const field of [...context, input, "tw-rows", point(key)]) digest.update(enc(field));
+  }
+  hashArray(hashes, bases, point);
+  const encodeRow = (row: Row<bigint>) => row.map((pair) => pair.map(point));
+  hashArray(hashes, inputs, encodeRow);
+  hashArray(hashes, outputs, encodeRow);
   const r = order.map((_, j) => coin("commit-permutation", j));
   const permutation = order.map((_, j) =>
-    multiply(pow(G, item(r, j)), item(bases, 1 + order.indexOf(j))),
+    multiply(pow(G, item(r, j)), item(bases, 1 + ((j + 1) % order.length))),
   );
-  const permutationPoints = permutation.map(point);
-  // Canonical CBOR array of three: S, permutation commitments, row index.
-  const prefix = createHash("sha256")
-    .update("sv2/mix-batch\0")
-    .update(Uint8Array.of(0x83))
-    .update(enc(statement))
-    .update(enc(permutationPoints));
+  hashArray(hashes, permutation, point);
   const batch = order.map(
     (_, j) =>
       fromBigEndian(
-        prefix
+        batchHash
           .copy()
           .update(enc(BigInt(j)))
           .digest(),
@@ -169,13 +183,13 @@ export async function shuffleVector(
       ),
     ),
   };
-  const challenge = h2s(
-    "mix",
-    statement,
-    permutationPoints,
-    chain.map(point),
-    encodeT(commitments),
-  );
+  hashArray([mixHash], chain, point);
+  mixHash.update(arrayHeader(5));
+  for (const value of [commitments.t1, commitments.t2, commitments.t3])
+    mixHash.update(enc(point(value)));
+  hashArray([mixHash], commitments.t4, (pair) => pair.map(point));
+  hashArray([mixHash], commitments.links, point);
+  const challenge = fromBigEndian(mixHash.digest()) % Q;
   const respond = (mask: bigint, secret: bigint) => reduce(mask - challenge * secret);
   const proof: ShuffleProof<bigint> = {
     permutation,
@@ -201,17 +215,20 @@ export async function shuffleVector(
   };
   // Independently rebuild each commitment from the public proof and responses
   // using the research verifier's equations, without its older hash transcript.
-  const proofBytes = enc([
-    permutationPoints,
-    chain.map(point),
-    scalar(challenge),
-    scalar(proof.sum),
-    scalar(proof.product),
-    scalar(proof.weighted),
-    proof.columns.map(scalar),
-    proof.links.map(scalar),
-    proof.permuted.map(scalar),
-  ]);
+  const proofBytes = enc(
+    [
+      permutation.map(point),
+      chain.map(point),
+      scalar(challenge),
+      scalar(proof.sum),
+      scalar(proof.product),
+      scalar(proof.weighted),
+      proof.columns.map(scalar),
+      proof.links.map(scalar),
+      proof.permuted.map(scalar),
+    ],
+    64 << 20,
+  );
   completed?.("prove");
   const mix = { group, key, context: code, commitment: await pedersenOver(group, code, bases) };
   assert.deepEqual(commitmentsOf(mix, inputs, outputs, proof, batch), commitments);

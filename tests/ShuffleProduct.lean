@@ -32,7 +32,28 @@ private def timed (f : List Nat → List Nat → Nat) (bases es : List Nat) : IO
   let finish ← IO.monoNanosNow
   return (result, finish-start)
 
+private def checkColumns (width : Nat) (rows : List ShuffleCommitments.Row) (es : List Nat) : IO Unit := do
+  let expected := (rows.zip es).foldl ShuffleCommitments.addRow (List.replicate width (1,1))
+  unless ShuffleCommitments.columnProducts width rows es == expected do
+    throw (IO.userError s!"column product differs at width={width}, rows={rows.length}, weights={es.length}")
+
+private def columns : IO Unit := do
+  let inputs := (List.range 33).map fun i => [(point (i+2), point (2*i+1))]
+  let weights := (List.range 33).map fun i => if i % 3 == 0 then 0 else i+31
+  for n in [0,1,31,32,33] do
+    checkColumns 1 (inputs.take n) (weights.take n)
+  for n in [0,31,32] do
+    checkColumns 1 (inputs.take n) weights
+    checkColumns 1 inputs (weights.take n)
+  for idx in [0,16,32] do
+    checkColumns 1 (inputs.set idx []) weights
+    checkColumns 1 (inputs.set idx [(point 2,point 3),(point 4,point 5)]) weights
+  checkColumns 0 inputs weights
+  checkColumns 2 inputs weights
+  checkColumns 2 (inputs.map fun row => row ++ row) weights
+
 def main (args : List String) : IO Unit := do
+  columns
   for bases in [[],[3],[0,1,g,p,p+1]] do
     for exponents in [[],[0],[1,31,32,33,2^270 + 31],[q-1,0,31]] do
       check bases exponents

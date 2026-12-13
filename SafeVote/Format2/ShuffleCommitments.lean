@@ -46,6 +46,48 @@ def addRow (acc : List (Nat × Nat)) (weighted : Row × Nat) : List (Nat × Nat)
 def columnProducts (width : Nat) (rows : List Row) (exponents : List Nat) : List (Nat × Nat) :=
   (rows.zip exponents).foldl addRow (List.replicate width (1,1))
 
+private def leftValue (row : Row) : Nat := num (row.headD default).1
+private def rightValue (row : Row) : Nat := num (row.headD default).2
+
+/-- On a single-column matrix both coordinates follow precisely their own
+    weighted product, from any starting accumulator. -/
+private theorem singleColumn_fold (rows : List Row) (es : List Nat) (left right : Nat)
+    (shape : ∀ r ∈ rows, r.length = 1) :
+    (rows.zip es).foldl addRow [(left,right)] =
+      [(((rows.map leftValue).zip es).foldl (fun acc t => mul acc (power t.1 t.2)) left,
+        ((rows.map rightValue).zip es).foldl (fun acc t => mul acc (power t.1 t.2)) right)] := by
+  induction rows generalizing es left right with
+  | nil => simp
+  | cons row tail ih =>
+    have ⟨cell,eq⟩ := List.length_eq_one_iff.mp (shape row (by simp))
+    subst row
+    cases es with
+    | nil => simp
+    | cons exponent es =>
+      have step := ih es (mul left (power (num cell.1) exponent))
+        (mul right (power (num cell.2) exponent)) (fun r h => shape r (by simp [h]))
+      simpa [addRow,leftValue,rightValue] using step
+
+/-- Bucket powers amortize on a full column of public native terms. Keep
+    other widths, count mismatches and ragged inputs on the general fold. -/
+def selectedColumnProducts (width : Nat) (rows : List Row) (es : List Nat) : List (Nat × Nat) :=
+  if !System.Platform.target.startsWith "wasm" && width == 1 && !(rows.drop 31).isEmpty &&
+      rows.length == es.length && rows.all (fun row => row.length == 1) then
+    [(weightedProduct (rows.map leftValue) es, weightedProduct (rows.map rightValue) es)]
+  else columnProducts width rows es
+
+@[csimp] theorem columnProducts_eq_selected : columnProducts = selectedColumnProducts := by
+  funext width rows es
+  unfold selectedColumnProducts
+  split
+  · rename_i guard
+    simp only [Bool.and_eq_true, beq_iff_eq] at guard
+    obtain ⟨⟨⟨⟨_,rfl⟩,_⟩,_⟩,hs⟩ := guard
+    have shape (r) (hr : r ∈ rows) : r.length = 1 := by
+      simpa using List.all_eq_true.mp hs r hr
+    exact singleColumn_fold rows es 1 1 shape
+  · rfl
+
 /-- A rectangular matrix with one exponent per row passes every row to the
     accumulation and retains one independent coordinate pair per column. -/
 theorem column_coverage {w : Nat} {rows : List Row} {exponents : List Nat}

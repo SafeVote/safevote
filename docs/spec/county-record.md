@@ -72,6 +72,33 @@ keeps the previous path for WebAssembly and small inputs. Bucket indices
 depend on public proof values. Keep this optimization confined to public
 verification.
 
+## Parallel integer checks
+
+The [native diagnostic](../../tests/ShuffleScale.lean) derives every
+generator from the election context and checks the independently supplied
+list against those values. One or eight workers can run the same
+[derivation](../../SafeVote/Format2/ShuffleParallel.lean) and
+[subgroup checks](../../SafeVote/Format2/ShuffleMembership.lean).
+Lean proves equality to the ordered serial results. For a stateful
+source, [readChecked_ok](../../SafeVote/Format2/ShuffleFile.lean)
+ties the decoded proof to the ordered chunks, the pinned root and EOF.
+The single-column product uses the same proved bucket calculation as
+the other public weighted products.
+
+Run the small independent check from the repository root.
+
+```sh
+make shuffle-scale-driver
+dir=$(mktemp -d)
+node tests/large-shuffle-vector.ts --rows 955 --workers 8 "$dir"
+build/shuffle/ShuffleScale "$dir" 955 8 b1fc8e916f615d7186773e31bbfef2010ea9cf1ddf23d86c27023c89deb7fa79
+```
+
+The 955-row rehearsal accepted the proof. It refused a substituted
+generator, a truncated stream, a different root and a changed scalar
+under a recomputed root. Both equation checks used the same generators
+derived from the context. The proof and both matrices remain in memory.
+
 ## Proof file rehearsal
 
 Run `make shuffle-transport-test` for the [compiled fixtures](../../tests/ShuffleTransport.lean).
