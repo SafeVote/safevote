@@ -231,7 +231,7 @@ county-history-test: county-history-drivers
 
 .PHONY: county-packet-test
 county-packet-test: county-history-drivers
-	"$(LAKE)" build safevote-mix-test
+	"$(LAKE)" build safevote-mix-test test-county-files
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	"$(LAKE)" env lean -DwarningAsError=true -c "$$work/check.c" tests/CountyPacket.lean; \
 	"$(LAKE)" env leanc -O3 -o "$$work/check" "$$work/check.c" \
@@ -241,6 +241,8 @@ county-packet-test: county-history-drivers
 		if [ "$$caseName" = aligned ]; then \
 			node tests/generate-views.ts --county-aligned 65 "$$d"; \
 			"$$work/check" "$$d" 65 --aligned; \
+			.lake/build/bin/test-county-files "$$d"; \
+			node tests/test_county_files.ts "$$d"; \
 		else \
 			node tests/generate-views.ts --county-packet "$$caseName" "$$d"; \
 			"$$work/check" "$$d" "$$caseName"; \

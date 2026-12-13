@@ -103,7 +103,7 @@ type PacketEvidence = Pick<
 export async function generateCountyHistory(
   dir: string,
   x: Build,
-  complete?: (dir: string, evidence: PacketEvidence) => Promise<void>,
+  complete?: (dir: string, evidence: PacketEvidence) => Promise<string[]>,
 ): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const work = mkdtempSync(join(dir, ".county-"));
@@ -201,8 +201,9 @@ export async function generateCountyHistory(
       assert(canvassRoot instanceof Uint8Array && canvassRoot.length === 32);
       fingerprint.update(canvass.entry).update(canvass.body);
       const ordered = rows.map((_, i) => trackers.subarray(32 * i, 32 * (i + 1)));
-      await complete(work, { rows, entries, canvassRoot, trackers: ordered, fingerprint });
-      outputs.push("record.svu2", "events.json");
+      outputs.push(
+        ...(await complete(work, { rows, entries, canvassRoot, trackers: ordered, fingerprint })),
+      );
     }
     for (const name of outputs) renameSync(join(work, name), join(dir, name));
   } finally {

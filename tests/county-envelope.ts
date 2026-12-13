@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeCountyFiles } from "./county-files.ts";
 import { witnessedEvents } from "./mix-file-export.ts";
 import { frameMixPacket, type MixSuffix } from "./mix-packet.ts";
 import type { fixtureKey } from "./sig/composite.ts";
@@ -14,7 +15,12 @@ interface ElectionPrefix {
   canvass: ReturnType<typeof fixtureKey>;
 }
 
-export function finishCountyPacket(dir: string, x: ElectionPrefix, suffix: MixSuffix): void {
+export function finishCountyPacket(
+  dir: string,
+  x: ElectionPrefix,
+  suffix: MixSuffix,
+  detached: boolean,
+): string[] {
   const n = x.entries.length - 9;
   assert(n === 2 || n === 65, "bounded county packet requires 2 or 65 ballots");
   // This producer uses the same row ranges for both shuffles, guardians and ballot reports.
@@ -36,8 +42,10 @@ export function finishCountyPacket(dir: string, x: ElectionPrefix, suffix: MixSu
     ),
   );
   const note = x.note(entries);
+  const files = detached ? writeCountyFiles(dir, note, suffix) : [];
   const exchange = witnessedEvents(x.pin, x.code, entries, x.note, x.canvass);
   const packet = frameMixPacket(history, note, suffix, exchange);
   writeFileSync(join(dir, "events.json"), exchange[0]);
   writeFileSync(join(dir, "record.svu2"), packet);
+  return [...files, "record.svu2", "events.json"];
 }

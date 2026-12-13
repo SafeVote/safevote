@@ -1,0 +1,57 @@
+// Detached public evidence for the file-backed county replay.
+import assert from "node:assert/strict";
+import { closeSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { MixSuffix } from "./mix-packet.ts";
+
+function writeFrame(fd: number, data: Uint8Array): void {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.byteLength);
+  writeFileSync(fd, length);
+  writeFileSync(fd, data);
+}
+
+export function writeCountyFiles(dir: string, note: Uint8Array, suffix: MixSuffix): string[] {
+  assert.equal(suffix.stages.length, 2, "expected both county shuffle stages");
+  const created: string[] = [];
+  function create(name: string, write: (fd: number) => void): void {
+    const path = join(dir, name);
+    const fd = openSync(path, "wx", 0o600);
+    created.push(name);
+    try {
+      write(fd);
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  try {
+    for (const [i, stage] of suffix.stages.entries()) {
+      create(`stage-${i}.outputs`, (fd) => {
+        for (const chunk of stage.chunks) writeFrame(fd, chunk);
+      });
+      create(`stage-${i}.proof`, (fd) => {
+        for (const chunk of stage.proofs) writeFileSync(fd, chunk);
+      });
+    }
+    create("rows.bin", (fd) => {
+      writeFrame(fd, note);
+      for (const rows of [
+        [suffix.sum],
+        suffix.stages,
+        suffix.openings,
+        suffix.ballots,
+        [suffix.count],
+      ]) {
+        for (const row of rows) {
+          writeFrame(fd, row.entry);
+          writeFrame(fd, row.body);
+        }
+      }
+    });
+  } catch (error) {
+    for (const name of created) unlinkSync(join(dir, name));
+    throw error;
+  }
+  return created;
+}

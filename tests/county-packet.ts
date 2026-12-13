@@ -31,7 +31,7 @@ export interface CountyPacketInput {
   signRow(kind: "count-row" | "ballots-row", statement: Value[], projection: Value[]): SignedRow;
 }
 
-export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<void> {
+export async function writeCountyPacket(dir: string, x: CountyPacketInput): Promise<string[]> {
   const n = x.trackers.length;
   assert(n === 2 || n === 65);
   assert(x.chunkRows === undefined || (n === 65 && x.chunkRows === 16));
@@ -71,5 +71,10 @@ export async function writeCountyPacket(dir: string, x: CountyPacketInput): Prom
     ["city", "open", totals, [["A", 1n]], [], prints()],
     ["city", "open"],
   );
-  finishCountyPacket(dir, x, { sum, stages, openings, ballots: reports, count });
+  return finishCountyPacket(
+    dir,
+    x,
+    { sum, stages, openings, ballots: reports, count },
+    x.chunkRows !== undefined,
+  );
 }

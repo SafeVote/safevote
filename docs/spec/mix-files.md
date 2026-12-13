@@ -82,3 +82,41 @@ the signed reports and the events export. Its count fingerprint includes
 the detached proof bytes in order. The regular SVU1 reader continues to
 consume v1 inline proofs. Both readers retain the current roster and
 closed-history limits.
+
+## County shuffle files
+
+The [65-voter election](mix-packet.md#a-complete-65-voter-count) has a
+second way to replay the shuffles. The [fixture writer](../../tests/county-files.ts)
+saves the same signed evidence as separate files. The reader derives the
+initial matrix from the signed history and reads each stage on demand.
+Use a fresh directory for the generated test pins and files.
+
+```sh
+make county-history-drivers
+lake build test-county-files
+dir=$(mktemp -d)
+node tests/generate-views.ts --county-aligned 65 "$dir"
+.lake/build/bin/test-county-files "$dir"
+node tests/test_county_files.ts "$dir"
+```
+
+| File | Contents |
+| --- | --- |
+| `history.svt`, `pin.hex`, `code.hex` | Signed history and the fixture's two expected identifiers |
+| `rows.bin` | Witnessed checkpoint note, then an entry and body for each suffix row. Each field starts with a four-byte big-endian length. |
+| `stage-0.outputs`, `stage-1.outputs` | One length-prefixed ciphertext array per signed digest, in order |
+| `stage-0.proof`, `stage-1.proof` | One complete proof per stage, read in consecutive 1 MiB chunks |
+
+[Lean](../../SafeVote/Format2/CountyStages.lean) authenticates the checkpoint,
+row order, body digests and two signed shuffle headers. Both stages then
+use the same verifier as the packet. The [file adapter](../../scripts/dev/CountyStreams.lean)
+checks lengths before allocation. A partial length, an oversized frame,
+swapped outputs or a changed proof must fail. The theorem
+`CountyStages.Checked.rows` ties the final row count to the counted
+ballots. The 65-voter test uses five ranges ending in a single ballot.
+
+This file test ends at the second shuffle. The [packet test](mix-packet.md)
+checks the guardian openings, reported ballots, both totals and the export.
+The [full county run](county-record.md#file-layout-for-the-full-count)
+still needs those checks over files, including the signed fingerprint
+of the exact bytes consumed by the verifier.

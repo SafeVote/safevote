@@ -3405,7 +3405,7 @@ if (countyDirectory) {
       ? async (dir, evidence) => {
           const { writeCountyPacket } = await import("./county-packet.ts");
           const { countySum } = await import("./county-sum.ts");
-          await writeCountyPacket(dir, {
+          return writeCountyPacket(dir, {
             ...evidence,
             ...(countyAligned ? { chunkRows: 16 } : {}),
             pin,

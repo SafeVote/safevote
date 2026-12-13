@@ -276,9 +276,9 @@ the test signers available for the remaining rows in that same election.
    The [65-voter packet](mix-packet.md#a-complete-65-voter-count)
    verifies the two signed shuffles, guardian openings, signed reports
    and events export on the five-column contest.
-   Extend the [single-unit reader](../../SafeVote/Format2/MixPacket.lean)
-   to consume the evidence in bounded passes. The present v1 signed row
-   embeds the proof. Enlarging a file reader alone cannot make it fit.
+   The [detached file test](mix-files.md#county-shuffle-files) verifies
+   both signed stage outputs and their proofs from disk. Extend this path
+   through the opening, count and export with bounded reads.
 3. Recompute the totals and verify an export signed over the same history
    through step 15. Check the actual [export bytes](../../SafeVote/Format2/FileExport.lean),
    quorum and placement. The [current ballot projection](../../SafeVote/Format2/OpenedBallots.lean)
