@@ -22,7 +22,7 @@ The default run also exercised the second voter through the browser to the displ
 
 | Profile or operation | Applicable page action and expected result | Evidence and remaining observation |
 | --- | --- | --- |
-| Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium and WebKit displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). See [operator confirmation after an extension](#operator-confirmation-after-an-extension) for the count and download. Initial setup through the organizer page remains separate. |
+| Amended integer sum, SVX1 | On the offline receipt page, load the amended record and a saved receipt. Display surviving contest `city` for one ballot, and a selected ballot with no surviving parts for another. A wrong total displays `tally.combine` and clears the previous contest. On the hosted voter page for a closing extension, show the updated deadline from the signed history. | Chromium and WebKit passed the [receipt page cases](../../ui/receipt/test-browser.ts) under `make receipt-test`. Chromium and WebKit displayed the original and revised signed deadlines in English and Spanish in [the voting-hours rehearsal](../../tests/test_voter_hours.ts). Both engines also carried an [organizer-approved schedule](#from-schedule-approval-to-two-offline-receipts) through an extension, the operator’s count and two offline receipt checks. |
 | Integer records with platform voter credentials, test RP | The organizer opts into a mixed policy. A voter reviews, signs and casts using the current key, then checks the receipt after counting. | Both browser engines passed the [setup and hybrid cast tests](#mixed-credential-assignment) in separate elections. The offline page also showed the counted tracker, revision and signed checkpoint for the [retained platform vote](wire-client-matrix.md#mixed-credential-final-replay). It distinguished a missing tracker from a wrong revision and refused a substituted pin. The [replacement passkey rehearsal](#vote-with-a-replacement-passkey) ran in Chromium. The [full poll](#one-election-from-roster-approval-to-the-count) also passed in Chromium. |
 | Integer open count, SVU1 | Check the first and replacement receipts locally. Report a wrong revision or missing tracker. Withhold a result if the signed tally fails. | Chromium and WebKit showed `excluded`, `counted`, `mismatch` and `missing` on the [exchange example](../../ui/receipt/README.md#try-an-open-count). The [browser replay](../../ui/receipt/test-browser.ts) showed `tally.totals` for a changed write-in and recovered when only the record was replaced. The [worker](wire-client-matrix.md#open-count-replay) also verifies aggregate totals and write-ins. Organizer setup and display for the open count remain pending. |
 | P-384 contest preview | Review selections and check the public contest proof in the [local terminal](../../ui/curve-review/app.ts). | The [three terminal ballots](#p-384-terminal-review) passed their local checks. A hosted organizer election, voter cast and final count page are outside that preview. |
@@ -41,6 +41,22 @@ Run after installing the [browser engines](../../wasm/README.md).
 make poll-assets browser-install
 SV_ENGINE=chromium node tests/test_schedule_install.ts --operator-page
 SV_ENGINE=webkit node tests/test_schedule_install.ts --operator-page
+```
+
+### From schedule approval to two offline receipts
+
+At `43d5f8c3`, Chromium and WebKit each ran a fresh election with Node 24.24.0. In the first browser session the organizer reviewed the library question, roster, schedule and election identifiers, then approved enrollment. The poll opened at second 100 with a signed close at 200. The test checked that the running poll used the approved definition pin and election code. [Organizer review](../../tests/schedule-setup-page.ts) · [Setup and pin checks](../../tests/test_schedule_setup.ts)
+
+Two terminal voters drafted Yes ballots with Lean compiled to WebAssembly. The first cast at second 150. At that same second the supervisor installed a cited extension to 250, signed by the issuer and reviewer using the native Lean draft path from `264a7301`. The recorder stopped, activated the witnessed schedule and restarted. The second voter drafted against the amended history and cast at 225. The recorder refused an early close at 225. The organizer page covers initial approval here; the supervisor installs the extension through the service. [Ballot drafts](../../tests/schedule-setup-cast.ts) · [Supervised extension and restart](../../tests/schedule-setup-close.ts) · [Signed draft checks](../../tests/test_schedule_draft.ts)
+
+At 250, a separate operator browser session confirmed the ten-entry checkpoint. Both engines displayed two counted ballots with totals of `[2, 0]`. The downloaded `record.svx` matched the signed tally byte for byte. With networking disabled, the receipt page found `city` selected for each revision-one receipt at the same 13-entry checkpoint. [Operator and offline receipt assertions](../../tests/schedule-browser.ts)
+
+Run each engine against a fresh election.
+
+```sh
+make poll-assets browser-install
+SV_ENGINE=chromium node tests/test_schedule_setup.ts
+SV_ENGINE=webkit node tests/test_schedule_setup.ts
 ```
 
 ## Mixed credential assignment
