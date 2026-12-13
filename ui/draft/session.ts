@@ -139,6 +139,7 @@ function readBallot(bytes: Uint8Array): Ballot {
 export function readPresentation(
   bytes: Uint8Array,
   expected?: { definition: string; election: string },
+  signer?: "hybrid",
 ): {
   ballot: Ballot;
   root: string;
@@ -184,7 +185,10 @@ export function readPresentation(
     return { id: id(c["id"]), title: label(c["title"]), votesAllowed: Number(votes), options };
   });
   const ballot = Object.freeze({
-    rules: Object.freeze({ ...readRules(x["rules"]), review: readAmendmentReview(x, state) }),
+    rules: Object.freeze({
+      ...readRules(x["rules"], signer),
+      review: readAmendmentReview(x, state),
+    }),
     title: label(x["title"]),
     styleId: id(x["styleId"]),
     state,

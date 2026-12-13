@@ -21,6 +21,7 @@ export const en = {
   canvass:
     "One canvass member signs a decision about a ballot. Closing the canvass and signing each count require {a} of {b} members.",
   "credential-types": "Allowed signing keys, in order of preference: {a}.",
+  "webauthn-es256": "device passkey",
   "voter-hybrid": "device-held hybrid key",
   "voter-hybrid-prf": "passkey-derived hybrid key",
   "replacement-reissue":

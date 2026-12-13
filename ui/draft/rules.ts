@@ -36,7 +36,14 @@ type Form = {
   fields: readonly Pattern[];
   labels?: readonly string[];
   unavailable?: true;
+  requiresHybridSigner?: true;
 };
+const hybridLists = [
+  ["voter-hybrid"],
+  ["voter-hybrid-prf"],
+  ["voter-hybrid", "voter-hybrid-prf"],
+  ["voter-hybrid-prf", "voter-hybrid"],
+];
 const forms: Form[] = [
   { key: "suite", fields: ["suite", "sv2-int4096-sha256"] },
   { key: "mode", fields: ["mode", "test"] },
@@ -44,16 +51,22 @@ const forms: Form[] = [
     key,
     fields: [key, uint, uint] as Pattern[],
   })),
-  ...[
-    ["voter-hybrid"],
-    ["voter-hybrid-prf"],
-    ["voter-hybrid", "voter-hybrid-prf"],
-    ["voter-hybrid-prf", "voter-hybrid"],
-  ].map((kinds) => ({
+  ...hybridLists.map((kinds) => ({
     key: "credential-types",
     fields: ["credential-types", kinds],
     labels: kinds,
   })),
+  ...hybridLists.flatMap((kinds) =>
+    Array.from({ length: kinds.length + 1 }, (_, index) => {
+      const labels = kinds.toSpliced(index, 0, "webauthn-es256");
+      return {
+        key: "credential-types",
+        fields: ["credential-types", labels],
+        labels,
+        requiresHybridSigner: true as const,
+      };
+    }),
+  ),
   ...["reissue", "last-counts", "none"].map((value) => ({
     key: "replacement-" + value,
     fields: ["replacement", value],
@@ -158,7 +171,7 @@ function match(p: Pattern, v: RuleValue, args: string[]): boolean {
     })
   );
 }
-export function readRules(rows: unknown): RuleList {
+export function readRules(rows: unknown, signer?: "hybrid"): RuleList {
   if (!Array.isArray(rows) || rows.length <= ordered.length || rows.length > ordered.length + 256)
     throw Error("presentation");
   let known = true;
@@ -172,6 +185,7 @@ export function readRules(rows: unknown): RuleList {
             known = false;
             args.push(JSON.stringify(row));
           }
+          if (form.requiresHybridSigner && signer !== "hybrid") known = false;
           if (form.labels) args.push(...form.labels);
           return Object.freeze({ key: form.key, args: Object.freeze(args) });
         }

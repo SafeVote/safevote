@@ -21,6 +21,7 @@ export interface PlatformSession {
   oldId: Buffer;
   newId: Buffer;
   statement: Buffer;
+  signHybrid(statement: Buffer): Promise<Buffer>;
   signAmendment(statement: Buffer): Promise<Buffer>;
   title: string;
   question: string;
@@ -72,7 +73,7 @@ export async function startPlatformSession(pk: number[]): Promise<PlatformSessio
     return reply;
   }
 
-  function request(op: keyof Operators | "amend", input: Buffer) {
+  function request(op: keyof Operators | "amend" | "hybrid", input: Buffer) {
     return exchange(JSON.stringify({ op, input: input.toString("base64") }));
   }
   async function row(op: "voting" | "canvass" | "count", input: Buffer): Promise<SignedRow> {
@@ -97,6 +98,11 @@ export async function startPlatformSession(pk: number[]): Promise<PlatformSessio
       oldId: field(hello, "oldId", 32),
       newId: field(hello, "newId", 32),
       statement: field(hello, "statement"),
+      async signHybrid(statement) {
+        const reply = await request("hybrid", statement);
+        if (reply["error"] === "invalid-hybrid-statement") throw Error("invalid-hybrid-statement");
+        return field(reply, "signature", 3405);
+      },
       async signAmendment(statement) {
         return field(await request("amend", statement), "body");
       },

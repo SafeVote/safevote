@@ -22,6 +22,7 @@ export const es = {
   canvass:
     "Un miembro de la junta de escrutinio firma cada decisión sobre una papeleta. Para cerrar el escrutinio y firmar cada recuento deben firmar {a} de los {b} miembros.",
   "credential-types": "Claves de firma permitidas, por orden de preferencia: {a}.",
+  "webauthn-es256": "llave de acceso del dispositivo",
   "voter-hybrid": "clave híbrida guardada en el dispositivo",
   "voter-hybrid-prf": "clave híbrida derivada de una llave de acceso",
   "replacement-reissue":

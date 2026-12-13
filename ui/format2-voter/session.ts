@@ -431,7 +431,8 @@ export function voterSession(
     const presentation = new Uint8Array(
       same && reissued ? reissued : await ports.present(input, same ? undefined : current.history),
     );
-    const { ballot, size, root } = readPresentation(presentation, assignment.pins);
+    // Lean has checked the active hybrid credential for this assignment.
+    const { ballot, size, root } = readPresentation(presentation, assignment.pins, "hybrid");
     if (epoch !== generation) return;
     const [contest] = ballot.contests;
     check(

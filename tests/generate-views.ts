@@ -1865,7 +1865,23 @@ if (platformBallot) {
         continue;
       }
       const data = Buffer.from(textOf(request["input"]), "base64");
-      if (op === "amend") {
+      if (op === "hybrid") {
+        // The browser supplies the city part digest. All other bytes of
+        // this original voter's revision-one statement are fixed here.
+        const partDigest = data.subarray(-32);
+        const expected = preimage("id", [
+          hk,
+          "ballot-header",
+          1n,
+          [primary.tag, oldId, 0n, 1n, primary.style, [["city", partDigest]]],
+        ]);
+        if (approvedChange || partDigest.length !== 32 || !data.equals(expected)) {
+          console.log(JSON.stringify({ error: "invalid-hybrid-statement" }));
+        } else {
+          const signature = voter.sign(data, Buffer.from("sv2/mldsa65-p384/ballot-header")).sig;
+          console.log(JSON.stringify({ signature: asBase64(signature) }));
+        }
+      } else if (op === "amend") {
         assert(data.equals(changeInput), "unreviewed amendment statement");
         approvedChange ??= signChange();
         console.log(JSON.stringify({ body: asBase64(approvedChange.body) }));
