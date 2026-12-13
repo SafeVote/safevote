@@ -81,6 +81,16 @@ The [case agreed at `9e5db95d`](https://github.com/SafeVote/safevote/blob/9e5db9
 
 The commands above run both halves of the case. Run `lake env lean -DwarningAsError=true --run tests/TestShuffle.lean` to check the [shuffle producer](../../tests/TestShuffle.lean) separately. For one, two and three rows the ciphertexts and complete proofs matched the [independent fixtures](../../tests/test_shuffle_producer.ts) byte for byte. A proof replayed at a different stage failed with `proof.shuffle`. The [test ceremony](submission-wire.md#produce-a-signed-mix-unit) uses public guardian secrets on a single host.
 
+### Restart the open-election recorder
+
+Use the manual, automatically accepted integer open election above. Keep the same election pins, voter and witness across each restart. These cases cover persistent intake through the voter service. The browser voting page has its own check.
+
+| Boundary | Required result |
+| --- | --- |
+| SQLite and PostgreSQL | Stop after reserving Yes and before signing. Reopen and resume once. A second resume finds no work. Exact and correctly re-signed retries return the original witnessed receipt. A different ballot at that position cannot replace it. Freeze the verified head. Reopen with the same frozen bytes. Refuse unrelated pins and opening an ordinary tally as an open one or vice versa. |
+| Voter HTTP host on SQLite | Read the seven-entry lock. Refuse changed pins and a stale head with HTTP 409 before signing. Accept Yes with HTTP 200. Restart both store and listener. Return the identical receipt on retry with only one witness signature. Close the frozen history, verify one Yes and zero No, then verify the same receipt at checkpoint 17. |
+| Supervised walkthrough | Reopen the voter's witnessed history before closing. Confirm the organizer download and counted No receipt under the original pins in Chromium and WebKit, then verify the frozen intake after exit. |
+
 ## Finalizing an open election
 
 At `3f90f515`, the [guardian exchange](../../tests/test_open_sum.ts) replayed the exchange, merged districts, write-in and zero-turnout elections. The [producer](../../remote/format2/open-sum.ts) pools occupied cells per contest. Five sum statements matched the independent group and share data. All four sets of signed sums returned the exact framed statements. The distinct-district case used separate groups and its proofs failed the pooled request with `proof.share`.
