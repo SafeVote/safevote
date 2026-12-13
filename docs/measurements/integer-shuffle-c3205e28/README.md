@@ -63,7 +63,24 @@ matched the proof root supplied to Lean.
 | Check with the independent test verifier | 323.219 |
 | Write files | 5.860 |
 
-The native one-worker and eight-worker results are still outstanding.
+## Native verification
+
+The one-worker run passed all six checks on 12 December 2026. The
+original proof verified in **1,241.394 seconds** including derivation,
+file checks and the equations. All controls together with the original
+proof took 2,079.754 seconds and peaked at 362,201,088 resident bytes.
+Both measurements stayed within the declared limits. Other tests ran
+on the same host. The eight-worker comparison is outstanding.
+
+| Phase | One worker, seconds | Observed result |
+| --- | ---: | --- |
+| Derive bases | 642.134 | 50,001 bases |
+| Compare bases and reject a substitution | 0.007 | Match in order, then `proof.shuffle` |
+| Check truncation and wrong root | 5.013 | `invalid-wire`, then `row.body-digest` |
+| Read and check the original file | 126.118 | Accepted |
+| Check the original equations | 473.142 | Accepted |
+| Read and check the changed file | 164.964 | Canonical fields and recomputed root accepted |
+| Check the changed equations | 664.984 | `proof.shuffle` |
 
 ## Reproduction
 
