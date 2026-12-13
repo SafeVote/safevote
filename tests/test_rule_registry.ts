@@ -87,6 +87,38 @@ function add(label: string, raw: Value, want: Value, pin?: Uint8Array): void {
 }
 add("signed fixture definition", definition, baseline, Buffer.from(original.pin, "hex"));
 add("different independent pin", definition, "row.body-digest", Buffer.alloc(32));
+// §14 chapter 4. West elects three council members. Each voter can mark two
+// of the four named candidates. Retain the authority bytes from the source.
+const candidates = ["avery", "blair", "casey", "devon"];
+const english = (label: string): Value => [["en", label]];
+const council = children(at(definition, [8, 0]))
+  .with(1, "candidate")
+  .with(2, english("City council"))
+  .with(4, "n-of-m")
+  .with(5, 2n)
+  .with(6, 3n)
+  .with(
+    9,
+    candidates.map((id) => [id, "candidate", [id], [], english(id), []]),
+  );
+const limitedBounds = [1n, 4n, 4n, 1n, 0n];
+const limitedRules = baseline
+  .with(17, ["limits", limitedBounds])
+  .with(19, contest.with(2, "n-of-m").with(3, 2n).with(4, 3n));
+let limited = replace(
+  definition,
+  [7],
+  candidates.map((id) => [id, english(id), [], []]),
+);
+limited = replace(limited, [8, 0], council);
+limited = replace(limited, [9, 0, 4, 0, 1], candidates);
+limited = replace(limited, [11, 11], limitedBounds);
+add(
+  "four candidates for three seats, two votes",
+  limited,
+  limitedRules,
+  Buffer.from("a4c2268472d80c050b665d0fb4509d32bd82cfb3c2abea0e5583b5d797d28515", "hex"),
+);
 function accept(path: number[], next: Value, row: number, expected: Value): void {
   add(JSON.stringify(path), replace(definition, path, next), baseline.with(row, expected));
 }
@@ -295,8 +327,17 @@ try {
     ["env", "lean", "--run", "tests/RuleRegistry.lean", input, output],
     { stdio: "inherit" },
   );
-  const results = children(unpack(readFileSync(output)));
+  const encoded = readFileSync(output);
+  const results = children(unpack(encoded));
   assert.equal(results.length, cases.length);
+  // Compare the bytes Lean actually emitted, including the limited-voting
+  // rule list independently encoded from §4.13 and retained in full.
+  const limitedBytes = Buffer.from(
+    readFileSync("tests/fixtures/limited-voting-rules.hex", "utf8").trim(),
+    "hex",
+  );
+  assert.deepEqual(Buffer.from(pack(limitedRules)), limitedBytes);
+  assert.deepEqual(encoded, Buffer.from(pack(cases.map(({ want }) => want))));
   const signed = runPublicVerifier(
     ".lake/build/bin/safevote",
     ["verify-definition", "test", original.pin, original.election],
