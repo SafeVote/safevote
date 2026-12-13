@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Pins } from "../../remote/format2/recording.ts";
+import { operatorBytes, type Pins } from "../../remote/format2/recording.ts";
 interface View {
   history: Buffer;
   credential: Buffer;
@@ -26,6 +26,12 @@ export function privateAssignment(pins: Pins, handle: Buffer, current: View, pri
   );
 }
 
+function passkeyId(rawId: Uint8Array): string {
+  if (!(rawId instanceof Uint8Array) || !rawId.length || rawId.length > 1023)
+    throw Error("assignment");
+  return Buffer.from(rawId).toString("base64url");
+}
+
 /** Deliver the authenticator's private lookup ID alongside the witnessed replacement. */
 export function privatePlatformAssignment(
   pins: Pins,
@@ -38,19 +44,64 @@ export function privatePlatformAssignment(
     !prior?.credential.length ||
     !prior.history.length ||
     !current.credential.length ||
-    !current.history.length ||
-    !(rawId instanceof Uint8Array) ||
-    !rawId.length ||
-    rawId.length > 1023
+    !current.history.length
   )
     throw Error("assignment");
   return Buffer.from(
     JSON.stringify([
       "safevote-test-platform-assignment-1",
       ...fields(pins, handle, current, prior),
-      Buffer.from(rawId).toString("base64url"),
+      passkeyId(rawId),
     ]),
   );
+}
+
+/** Add the voter-held authenticator ID to the exact supervised replacement.
+ * Reuse its retry key so the derived file can reopen the same pending ballot. */
+export function bindVotingPasskey(
+  assignment: Uint8Array,
+  expected: string,
+  rawId: Uint8Array,
+): { bytes: Buffer; code: string } {
+  const mib = 1024 * 1024;
+  if (!(assignment instanceof Uint8Array) || !assignment.length || assignment.length > 46 * mib)
+    throw Error("assignment");
+  const snapshot = Buffer.from(assignment);
+  try {
+    if (createHash("sha256").update(snapshot).digest("hex") !== expected)
+      throw Error("assignment-mismatch");
+    const id = passkeyId(rawId);
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(snapshot);
+      const parsed: unknown = JSON.parse(text);
+      if (!Array.isArray(parsed)) throw Error("assignment");
+      const values: unknown[] = parsed;
+      if (
+        values.length !== 9 ||
+        values[0] !== "safevote-test-assignment-1" ||
+        !values
+          .slice(1, 4)
+          .every((pin: unknown) => typeof pin === "string" && /^[a-f0-9]{64}$/.test(pin)) ||
+        JSON.stringify(values) !== text
+      )
+        throw Error("assignment");
+      for (const index of [4, 6]) operatorBytes(values[index], mib);
+      for (const index of [5, 7]) operatorBytes(values[index], 16 * mib);
+      const key = operatorBytes(values[8], 32);
+      const valid = key.length === 32;
+      key.fill(0);
+      if (!valid) throw Error("assignment");
+      const bytes = Buffer.from(
+        JSON.stringify(["safevote-test-platform-assignment-1", ...values.slice(1), id]),
+      );
+      return { bytes, code: createHash("sha256").update(bytes).digest("hex") };
+    } catch {
+      // A JSON parser error could quote private assignment contents.
+      throw Error("assignment");
+    }
+  } finally {
+    snapshot.fill(0);
+  }
 }
 
 type Device = "Primary" | "Second" | "Replacement";

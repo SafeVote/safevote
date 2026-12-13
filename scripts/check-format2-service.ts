@@ -517,7 +517,7 @@ const allowed = new Map<string, readonly string[]>([
   [countStream, ["node:child_process", "node:url", recording]],
   [close, [recording]],
   [sum, [fields, recording]],
-  [recording, [fields, "node:child_process", "node:url", recordingAttempt]],
+  [recording, [fields, "node:child_process", "node:crypto", "node:url", recordingAttempt]],
   [recordingAttempt, ["node:child_process"]],
   [fields, []],
 ]);

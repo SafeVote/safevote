@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mock } from "node:test";
-import { privateAssignment, privatePlatformAssignment } from "../scripts/dev/assignment.ts";
+import {
+  bindVotingPasskey,
+  privateAssignment,
+  privatePlatformAssignment,
+} from "../scripts/dev/assignment.ts";
 import { readAssignment, readOriginalAssignmentInput } from "../ui/format2-voter/assignment.ts";
 import { itemsOf, parse, textOf } from "./helpers.ts";
 
@@ -26,6 +30,43 @@ const invalid = { message: "assignment" };
 
 // Each field mutation keeps a valid base64 string of the original length.
 const fields = itemsOf(parse(original.toString("utf8")));
+const bound = bindVotingPasskey(original, expected, rawId);
+assert.deepEqual(itemsOf(parse(bound.bytes.toString())), [
+  "safevote-test-platform-assignment-1",
+  ...fields.slice(1),
+  "-_8",
+]);
+assert.equal(bound.code, digest(bound.bytes));
+assert.notEqual(bound.code, expected);
+assert.deepEqual(bindVotingPasskey(original, expected, rawId), bound);
+const otherId = bindVotingPasskey(original, expected, Buffer.of(1));
+assert.notEqual(otherId.code, bound.code);
+assert.throws(() => bindVotingPasskey(original, bound.code, rawId), mismatch);
+assert.throws(() => bindVotingPasskey(alternate, digest(alternate), rawId), invalid);
+assert.throws(() => bindVotingPasskey(bound.bytes, bound.code, rawId), invalid);
+for (const id of [Buffer.alloc(0), Buffer.alloc(1024)])
+  assert.throws(() => bindVotingPasskey(original, expected, id), invalid);
+for (const corrupt of [
+  fields.with(1, "A".repeat(64)),
+  fields.with(2, 1),
+  fields.with(3, "abc"),
+  fields.with(4, "%"),
+  fields.with(5, ""),
+  fields.with(6, null),
+  fields.with(7, null),
+  fields.with(8, Buffer.alloc(31).toString("base64")),
+  fields.with(6, "/x=="),
+  [...fields, null],
+]
+  .map((value) => Buffer.from(JSON.stringify(value)))
+  .concat([
+    Buffer.concat([original, Buffer.of(10)]),
+    Buffer.concat([Buffer.of(0xef, 0xbb, 0xbf), original]),
+    Buffer.of(0xff),
+  ])) {
+  assert.throws(() => bindVotingPasskey(corrupt, expected, rawId), mismatch);
+  assert.throws(() => bindVotingPasskey(corrupt, digest(corrupt), rawId), invalid);
+}
 function changed(index: number) {
   const value = textOf(fields[index]);
   const amended = (value.startsWith("A") ? "B" : "A") + value.slice(1);
@@ -149,6 +190,11 @@ try {
   const ordinary = await readAssignment(assignment, expected);
   assert.equal("rawId" in ordinary, false);
   ordinary.retry.close();
+  const converted = await readAssignment(file(bound.bytes), bound.code);
+  assert.deepEqual(converted.rawId, Uint8Array.from(rawId));
+  assert.deepEqual(converted.prior, ordinary.prior);
+  assert.deepEqual(converted.input, ordinary.input);
+  converted.retry.close();
 } finally {
   mock.restoreAll();
   if (originalStorage) Object.defineProperty(globalThis, "indexedDB", originalStorage);
