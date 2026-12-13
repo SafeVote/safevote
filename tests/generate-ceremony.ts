@@ -3,6 +3,7 @@
 // node tests/generate-ceremony.ts --five > tests/fixtures/ceremony-five.txt
 // node tests/generate-ceremony.ts --readiness  # ephemeral input to ReadinessRow.lean
 // --shuffle-chain signs a two-stage proof and a substituted-proof alternative with the same guardians.
+// --mix-file signs two v2 proof-file stages and a changed response under the real second guardian.
 // Keep the public test definition's other authorities. Generate fresh guardian
 // signing keys in memory. Review with the corresponding compiled ceremony test.
 import assert from "node:assert/strict";
@@ -35,11 +36,12 @@ const five = args.length === 1 && args[0] === "--five";
 const opening = args.length === 1 && args[0] === "--open-rows";
 const mixing = args.length === 1 && args[0] === "--mix-rows";
 const shuffleChain = args.length === 1 && args[0] === "--shuffle-chain";
+const mixFile = args.length === 1 && args[0] === "--mix-file";
 const readiness = args.length === 1 && args[0] === "--readiness";
-const needsElectionCode = readiness || opening || mixing || shuffleChain;
+const needsElectionCode = readiness || opening || mixing || shuffleChain || mixFile;
 assert(
   args.length === 0 || four || five || needsElectionCode,
-  "expected --four, --five, --readiness, --open-rows, --mix-rows, --shuffle-chain or no flag",
+  "expected --four, --five, --readiness, --open-rows, --mix-rows, --shuffle-chain, --mix-file or no flag",
 );
 const quadratic = four || five;
 const names = ["east", "west", "north"];
@@ -169,6 +171,7 @@ if (needsElectionCode) {
     shareKeys,
   );
   async function generator() {
+    if (mixFile) return (await import("./mix-file-fixture.ts")).mixFileVectors;
     if (shuffleChain) return (await import("./mix-row-vectors.ts")).shuffleChainVectors;
     if (mixing) return (await import("./mix-row-vectors.ts")).mixRowVectors;
     if (opening) return (await import("./open-row-vectors.ts")).openRowVectors;

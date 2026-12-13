@@ -50,33 +50,40 @@ private def parse (code : Digest) (raw : OpenRow.Attachment) : Check (LogEntry �
   require (u == b.unit.val && s == b.stage && m == b.mixer) "row.public"
   return (e,b)
 
-private def context := "sv2/mldsa65-p384/mix-row".toUTF8
+def context := "sv2/mldsa65-p384/mix-row".toUTF8
+
+/-- The guardian signing rule is common to both versions. The signed message
+contains the version and the statement for that version. -/
+structure Signer (a : Authorities.Block) (mixer : UInt64) (msg signature : Bytes) where
+  guardian : Authorities.Guardian
+  positive : 0 < mixer
+  enrolled : a.guardians[mixer.toNat - 1]? = some guardian
+  index : guardian.index = mixer
+  signed : Sig.verify (.composite ElectionLock.algorithm) guardian.key.pub msg signature context = true
+
+def authorize (a : Authorities.Block) (mixer : UInt64) (msg signature : Bytes) :
+    Check (Signer a mixer msg signature) := do
+  if pos : 0 < mixer then
+    match enrolled : a.guardians[mixer.toNat - 1]? with
+    | none => throw "row.signature"
+    | some guardian =>
+      if idx : guardian.index = mixer then
+        if sig : Sig.verify (.composite ElectionLock.algorithm) guardian.key.pub
+            msg signature context = true then
+          return ⟨guardian,pos,enrolled,idx,sig⟩
+  throw "row.signature"
 
 structure Signed (a : Authorities.Block) (code : Digest) (raw : OpenRow.Attachment) where
   entry : LogEntry
   body : Body
   parsed : parse code raw = .ok (entry,body)
-  guardian : Authorities.Guardian
-  positive : 0 < body.mixer
-  enrolled : a.guardians[body.mixer.toNat - 1]? = some guardian
-  index : guardian.index = body.mixer
-  signed : Sig.verify (.composite ElectionLock.algorithm) guardian.key.pub
-    (message code body) body.signature.val context = true
+  signer : Signer a body.mixer (message code body) body.signature.val
 
 def authenticate (a : Authorities.Block) (code : Digest) (raw : OpenRow.Attachment) :
     Check (Signed a code raw) := do
   match parsed : parse code raw with
   | .error reason => throw reason
-  | .ok (e,b) =>
-    if pos : 0 < b.mixer then
-      match enrolled : a.guardians[b.mixer.toNat - 1]? with
-      | none => throw "row.signature"
-      | some guardian =>
-        if idx : guardian.index = b.mixer then
-          if sig : Sig.verify (.composite ElectionLock.algorithm) guardian.key.pub
-              (message code b) b.signature.val context = true then
-            return ⟨e,b,parsed,guardian,pos,enrolled,idx,sig⟩
-    throw "row.signature"
+  | .ok (e,b) => return ⟨e,b,parsed,← authorize a b.mixer (message code b) b.signature.val⟩
 
 private def column : Value → Check (Bytes × Bytes)
   | .array [.bytes a,.bytes b] => do
@@ -85,23 +92,39 @@ private def column : Value → Check (Bytes × Bytes)
     return (a,b)
   | _ => throw "encoding.shape"
 
+/-- Check one complete, ordered CBOR chunk against the digest from the signed
+stage. Each row has the specified width and each coordinate is an integer
+suite subgroup element. The remaining row budget bounds the chunk. -/
+def outputChunk (width remaining : Nat) (digest : Digest) (chunk : Bytes) :
+    Check (Array WriteInOpening.Row) := do
+  require (chunk.size ≤ BallotPart.maxBytes) "row.oversize"
+  require (sha chunk == digest.val) "row.body-digest"
+  require (withinNodes chunk (4 * (chunk.size / 1024) + 1) 1 0) "limits.exceeded"
+  let .ok (.array rows) := Cbor.decode ⟨16,BallotPart.maxBytes⟩ chunk | throw "encoding.shape"
+  require (!rows.isEmpty && rows.length ≤ remaining) "tally.input"
+  let mut decoded := #[]
+  for row in rows do
+    let .array cols := row | throw "encoding.shape"
+    require (cols.length == width) "tally.input"
+    decoded := decoded.push (← cols.mapM column).toArray
+  return decoded
+
+theorem outputChunk_pinned {width remaining digest chunk rows}
+    (ok : outputChunk width remaining digest chunk = .ok rows) :
+    chunk.size ≤ BallotPart.maxBytes ∧ sha chunk = digest.val := by
+  unfold outputChunk at ok
+  obtain ⟨_, size, ok⟩ := Checked.bind_ok.mp ok
+  obtain ⟨_, hashed, _⟩ := Checked.bind_ok.mp ok
+  exact ⟨of_decide_eq_true (Checked.require_ok.mp size), beq_iff_eq.mp (Checked.require_ok.mp hashed)⟩
+
 private def output (width count : Nat) (digests : List Digest) (chunks : Array Bytes) :
     Check (Array (Array WriteInOpening.Row)) := do
   require (digests.length == chunks.size) "row.missing"
   let mut remaining := count
   let mut result := #[]
   for digest in digests, chunk in chunks do
-    require (chunk.size ≤ BallotPart.maxBytes) "row.oversize"
-    require (sha chunk == digest.val) "row.body-digest"
-    require (withinNodes chunk (4 * (chunk.size / 1024) + 1) 1 0) "limits.exceeded"
-    let .ok (.array rows) := Cbor.decode ⟨16,BallotPart.maxBytes⟩ chunk | throw "encoding.shape"
-    require (!rows.isEmpty && rows.length ≤ remaining) "tally.input"
-    let mut decoded := #[]
-    for row in rows do
-      let .array cols := row | throw "encoding.shape"
-      require (cols.length == width) "tally.input"
-      decoded := decoded.push (← cols.mapM column).toArray
-    remaining := remaining - rows.length
+    let decoded ← outputChunk width remaining digest chunk
+    remaining := remaining - decoded.size
     result := result.push decoded
   require (remaining == 0) "tally.input"
   return result

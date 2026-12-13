@@ -21,6 +21,7 @@
 // --open-districts 1|2 signs different voting styles with two separate mix units or a merged unit.
 // --open-export uses one ballot style for both voters and signs supplied export digests.
 // --open-unit-write-in good|omitted|displaced signs a shuffle over counted marks and text.
+// --open-unit-write-in mix-file witnesses two file-backed stages and both guardian openings.
 // --open-unit-report-faults emits a compact public capture for tests/wire-open-faults.ts.
 // --open-unit-substituted signs the same tracker list but mixes the superseded West ballot.
 // --open-plaintext tests independently signed sparse text, mark, certificate and fingerprint claims.
@@ -358,7 +359,9 @@ const districts =
 const tally = options.length === 1 && options[0] === "--tally";
 const writeInCase = options[0] === "--open-unit-write-in" ? item(options, 1) : undefined;
 if (writeInCase !== undefined)
-  assert(options.length === 2 && ["good", "omitted", "displaced"].includes(writeInCase));
+  assert(
+    options.length === 2 && ["good", "omitted", "displaced", "mix-file"].includes(writeInCase),
+  );
 const substitutedUnit = options.length === 1 && options[0] === "--open-unit-substituted";
 const openEmpty = options.length === 1 && options[0] === "--open-empty";
 const openExport = options.length === 1 && options[0] === "--open-export";
@@ -4115,6 +4118,40 @@ if (extra) {
             ],
           }
         : undefined;
+      if (writeInCase === "mix-file") {
+        assert(selected);
+        const { signedMixFileChain } = await import("./mix-file-fixture.ts");
+        const { files, finalId, finalRows } = await signedMixFileChain(
+          hk,
+          signers,
+          polynomial,
+          canvassRoot,
+          selected,
+        );
+        const openings = openRowVectors(hk, signers, polynomial, {
+          canvassRoot,
+          unit,
+          finalStageId: finalId,
+          finalRows,
+        });
+        const [mixStart, mixEnd] = files;
+        assert.equal(mixStart.chunks.length, 2);
+        assert.equal(mixEnd.chunks.length, 2);
+        assert.equal(openings.length, 8);
+        const open1 = item(openings, 0),
+          open2 = item(openings, 4);
+        await emitFields([
+          pin,
+          hk,
+          closedPacket,
+          note([...closedEntries, mixStart.entry, mixEnd.entry, open1, open2]),
+          unit,
+          ...files.flatMap((stage) => [stage.entry, stage.body].concat(stage.chunks, stage.proof)),
+          ...openings,
+          note([...closedEntries, mixStart.entry, open1, mixEnd.entry, open2]),
+        ]);
+        process.exit(0);
+      }
       const chain = witnessedShuffle
         ? await signedShuffleChain(hk, signers, polynomial, canvassRoot, selected)
         : undefined;

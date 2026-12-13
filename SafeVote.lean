@@ -220,3 +220,7 @@ import SafeVote.Format2.ShuffleMultiExp
 import SafeVote.Format2.ShuffleHash
 import SafeVote.Format2.ShuffleLarge
 import SafeVote.Format2.ShuffleFile
+import SafeVote.Format2.MixOutput
+import SafeVote.Format2.MixFile
+import SafeVote.Format2.MixReplay
+import SafeVote.Format2.MixWitness

@@ -5,6 +5,14 @@ import LeanExport.Basic
 open Lean LeanExport
 
 private def required : List Name := [
+  `SafeVote.Format2.MixRow.outputChunk_pinned,
+  `SafeVote.Format2.MixWitness.Checked.placement,
+  `SafeVote.Format2.MixReplay.verify_ok,
+  `SafeVote.Format2.MixFile.body_fields,
+  `SafeVote.Format2.MixFile.Links.length,
+  `SafeVote.Format2.MixFile.Links.distinct,
+  `SafeVote.Format2.MixFile.Plan.unique,
+  `SafeVote.Format2.MixFile.Plan.threshold,
   `SafeVote.Format2.ShuffleCommitments.weightedProduct_eq_selected,
   `SafeVote.Sig.Sha256Prefix.feed_prepareMany,
   `SafeVote.Sig.Sha256Prefix.finishMany_feed_fold,
@@ -623,7 +631,7 @@ def main (args : List String) : IO Unit := do
   let [counts] := args | throw (IO.userError "Expected a counts file")
   initSearchPath (← findSysroot)
   let env ← importModules #[{module := `SafeVote}] {}
-  unless required.length ≥ 612 && required.eraseDups == required do
+  unless required.length ≥ 620 && required.eraseDups == required do
     throw (IO.userError "Missing or repeated required roots")
   let publicTheorems := env.constants.fold (init := #[]) fun acc n info =>
     match info with

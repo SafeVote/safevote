@@ -148,9 +148,9 @@ comparison and a complete signed election have separate acceptance cases.
    at 64 and the log at 256 entries. The [history reader](../../SafeVote/Format2/TallyWire.lean)
    and [account index](../../SafeVote/Format2/AccountIndex.lean) have
    their own bounds.
-2. Bind the proof length, dimensions and ordered chunk commitment to each
-   signed stage in a versioned record. Read exactly those bytes, verify
-   the full permutation and proof, and check both guardian openings.
+2. Scale the [signed file rehearsal](mix-files.md) to the whole unit.
+   The two-voter fixture binds the dimensions, length and root to each
+   stage, verifies both shuffles and checks both guardian openings.
    Extend the [open packet reader](../../SafeVote/Format2/OpenTallyWire.lean)
    to consume the evidence in bounded passes. The present v1 signed row
    embeds the proof. Enlarging a file reader alone cannot make it fit.
