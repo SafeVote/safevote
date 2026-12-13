@@ -246,7 +246,9 @@ The 65-voter control passed with 74 log entries, a 1,085,845-byte history
 and a 335,142-byte matrix. The two-voter check also refuses reordered
 rows and an altered ciphertext.
 
-For a full run, use a new directory on a machine with room for the
+The [48,898-voter trial](../measurements/county-history-ddb29c2e/README.md) records
+the file size, pins and resource limits. For a full run, use a new
+directory on a machine with room for the
 history, temporary ballot files and output matrix.
 
 ```sh

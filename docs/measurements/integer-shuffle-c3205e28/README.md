@@ -45,6 +45,26 @@ leaves any unseen verdicts outstanding.
 | Original proof | Accepted |
 | Last scalar changed, root recomputed | Valid canonical proof fields, then `proof.shuffle` |
 
+## Generation result
+
+The eight-worker generator finished in 2,640.692 seconds. Peak resident
+memory was 1,050,345,472 bytes. The independent test verifier accepted
+the 54,900,184-byte proof. The ten [file digests](manifest.json) matched
+the saved files. A separate Python check rebuilt the tree from 53 chunks
+using SHA-256 with the RFC 9162 leaf and branch prefixes. The result
+matched the proof root supplied to Lean.
+
+| Phase | Seconds |
+| --- | ---: |
+| Prepare 50,000 ballots | 60.077 |
+| Derive 50,001 bases | 528.735 |
+| Mix | 26.014 |
+| Prove | 1,696.201 |
+| Check with the independent test verifier | 323.219 |
+| Write files | 5.860 |
+
+The native one-worker and eight-worker results are still outstanding.
+
 ## Reproduction
 
 The output directory contains public synthetic election data. Supply the
@@ -53,8 +73,10 @@ time and memory limits separately to each process.
 
 ```sh
 make shuffle-scale-driver
+root=2039f357f39566ba1c320f7f712ec5b6202dff645619a6782fcf84db6a18ee76
 dir=$(mktemp -d)
 node --max-old-space-size=2048 tests/large-shuffle-vector.ts --rows 50000 --workers 8 "$dir"
+cmp "$dir/manifest.json" docs/measurements/integer-shuffle-c3205e28/manifest.json
 build/shuffle/ShuffleScale "$dir" 50000 1 "$root"
 build/shuffle/ShuffleScale "$dir" 50000 8 "$root"
 ```

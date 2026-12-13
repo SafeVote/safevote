@@ -98,12 +98,12 @@ const result = await shuffleVector(
 const { proofBytes } = result;
 // Both allowed row counts have a three-byte array header; the width is one.
 assert.equal(proofBytes.length, 1098 * rows + 184);
-if (rows === 955) {
-  assert.equal(
-    sha(proofBytes).toString("hex"),
-    "6d07920c7da3fd6182744d8ec4d441a3890092ea9bed84b388752581ffc4609d",
-  );
-}
+assert.equal(
+  sha(proofBytes).toString("hex"),
+  rows === 955
+    ? "6d07920c7da3fd6182744d8ec4d441a3890092ea9bed84b388752581ffc4609d"
+    : "3eb78aab797fa824b212be803fcde74718df2ca7ab9457275a0b806a94fca647",
+);
 const size = 1 << 20;
 const chunks = Array.from({ length: Math.ceil(proofBytes.length / size) }, (_, i) =>
   proofBytes.subarray(size * i, size * (i + 1)),
