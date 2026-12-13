@@ -79,4 +79,47 @@ theorem expand_eq (p : MlDsa.Params) (M : ByteArray) : MlDsa.ExpandA p M = expan
   unfold expand
   cases (List.range p.k).mapM (matrixRow p M) <;> simp
 
+private theorem map_shape {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
+    (ok : xs.mapM f = some ys) :
+    ys.length = xs.length ∧ ∀ y ∈ ys, ∃ x ∈ xs, f x = some y := by
+  induction xs generalizing ys with
+  | nil => simp at ok; simp [ok]
+  | cons x xs ih =>
+    cases hx : f x with
+    | none => simp [hx] at ok
+    | some y =>
+      cases ht : xs.mapM f with
+      | none => simp [hx, ht] at ok
+      | some tail =>
+        simp [hx, ht] at ok
+        subst ys
+        obtain ⟨len, mem⟩ := ih ht
+        refine ⟨by simp [len], ?_⟩
+        intro z hz
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact ⟨x, by simp, hx⟩
+        · obtain ⟨w, hw, e⟩ := mem _ hz
+          exact ⟨w, by simp [hw], e⟩
+
+/-- Every successful expansion covers the full rectangle accessed in the dot products. -/
+theorem expand_shape (p : MlDsa.Params) (rho : ByteArray) (m : Array (Array MlDsa.Poly))
+    (ok : expand p rho = some m) :
+    m.size = p.k ∧ ∀ row ∈ m, row.size = p.ℓ ∧ ∀ w ∈ row, w.size = 256 := by
+  obtain ⟨rows, hr, rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨len, mem⟩ := map_shape hr
+  refine ⟨by simp [len], ?_⟩
+  intro row hrow
+  obtain ⟨r, _, hr⟩ := mem row (by simpa using hrow)
+  obtain ⟨cols, hc, rfl⟩ := Option.map_eq_some_iff.mp hr
+  obtain ⟨count, belongs⟩ := map_shape hc
+  refine ⟨by simp [count], ?_⟩
+  intro w hw
+  obtain ⟨s, _, hs⟩ := belongs w (by simpa using hw)
+  dsimp only [sample] at hs
+  split at hs
+  · cases hs
+    rename_i size
+    exact List.size_toArray.trans size
+  · contradiction
+
 end SafeVote.Sig.MlSpec

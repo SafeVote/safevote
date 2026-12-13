@@ -128,4 +128,24 @@ theorem ball_eq (p : MlDsa.Params) (M : ByteArray) :
   rw [signs.1, bits_eq]
   exact ball_fold M p _ _ _ _ 8 signs.2
 
+private theorem select_size (M : ByteArray) (p : MlDsa.Params) (signs : Array Nat)
+    (xs : List Nat) (a : Option (MlDsa.IntPoly × Nat))
+    (ha : ∀ v ∈ a, v.1.size = 256) :
+    ∀ v ∈ xs.foldl (select M p signs) a, v.1.size = 256 := by
+  induction xs generalizing a with
+  | nil => exact ha
+  | cons i xs ih =>
+    apply ih
+    cases a with
+    | none => simp [select]
+    | some v =>
+      have hv := ha v rfl
+      cases e : firstIndex M i v.2 122 <;> simp [select, e, hv]
+
+/-- A successful draw supplies a complete polynomial to the forward transform. -/
+theorem ball_size (p : MlDsa.Params) (M : ByteArray) (c : MlDsa.IntPoly)
+    (hc : ball p M = some c) : c.size = 256 := by
+  obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp hc
+  exact select_size M p _ _ _ (by simp) v hv
+
 end SafeVote.Sig.MlSpec

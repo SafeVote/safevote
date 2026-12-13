@@ -6,8 +6,8 @@ import SafeVote.Sig.MlUnpack
 import SafeVote.Sig.MlZetas
 
 /-! ML-DSA verification against the independently indexed streams, packed
-fields and sampler limits. The remaining executable operations in this
-description include hint decoding and polynomial arithmetic. -/
+fields, sparse hints and sampler limits. The polynomial arithmetic still
+uses the executable operations. -/
 namespace SafeVote.Sig.MlSpec
 open MlDsa
 open MlDispatch (Instance formatted)

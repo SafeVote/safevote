@@ -1,6 +1,7 @@
 import SafeVote.Sig.MlBitValue
 import SafeVote.Sig.MlBytes
 import SafeVote.Sig.MlDispatch
+import SafeVote.Sig.MlHint
 
 /-! FIPS 204 Algorithms 18, 19, 23 and 27. Decode each contiguous coefficient
 field by its index in the little-endian bit string. -/
@@ -51,9 +52,36 @@ def signature (p : Params) (s : ByteArray) : ByteArray × Array IntPoly × Optio
   let hints := start + width * p.ℓ
   (s.extract 0 start, (Array.range p.ℓ).map fun i =>
     signedPoly (s.extract (start + width*i) (start + width*(i+1))) (p.γ1 - 1) p.γ1,
-    HintBitUnpack p (s.extract hints (hints + p.ω + p.k)))
+    hint p (s.extract hints (hints + p.ω + p.k)))
 
 theorem sigDecode_eq (p : Params) (s : ByteArray) : sigDecode p s = signature p s := by
-  simp only [MlDispatch.decode_signature_eq, MlDispatch.signatureFields, bitUnpack_eq, signature]
+  simp only [MlDispatch.decode_signature_eq, MlDispatch.signatureFields, bitUnpack_eq, signature, hint_eq]
+
+/-- The dispatcher's length check leaves exactly the full position budget
+and the k cumulative row endpoints for Algorithm 21. -/
+theorem hint_width (i : MlDispatch.Instance) (s : ByteArray)
+    (hs : s.size = signatureLength i.params) :
+    let p := i.params
+    let offset := p.lambda / 4 + 32 * (1 + bitlen (p.γ1 - 1)) * p.ℓ
+    (s.extract offset (offset + p.ω + p.k)).size = p.ω + p.k := by
+  dsimp only
+  rw [ByteArray.size_extract, hs]
+  cases i <;> decide
+
+theorem response_size (p : Params) (s : ByteArray) :
+    (signature p s).2.1.size = p.ℓ ∧ ∀ v ∈ (signature p s).2.1, v.size = 256 := by
+  constructor
+  · simp [signature]
+  · intro v hv
+    obtain ⟨_, _, rfl⟩ := Array.mem_map.mp hv
+    simp [signedPoly]
+
+theorem public_size (p : Params) (key : ByteArray) :
+    (publicKey p key).2.size = p.k ∧ ∀ v ∈ (publicKey p key).2, v.size = 256 := by
+  constructor
+  · simp [publicKey]
+  · intro v hv
+    obtain ⟨_, _, rfl⟩ := Array.mem_map.mp hv
+    simp [unsignedPoly]
 
 end SafeVote.Sig.MlSpec
