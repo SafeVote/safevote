@@ -335,4 +335,136 @@ theorem derive_refs_perm {code : Digest} {group : Token} {ids : List Token} {min
   rw [← participating_refs kept]
   exact (output_perm code group ids minimum eligible).map Ballot.ref
 
+private theorem values_get {m : Std.TreeMap Nat Token} {id : Token} :
+    id ∈ m.values ↔ ∃ k : Nat, m[k]? = some id := by
+  have h : m.values = m.toList.map Prod.snd := by
+    simp only [Std.TreeMap.values, Std.DTreeMap.values, Std.DTreeMap.Internal.Impl.values_eq_map_snd,
+      Std.TreeMap.toList, Std.DTreeMap.Const.toList, Std.DTreeMap.Internal.Impl.Const.toList_eq_toListModel_map,
+      List.map_map, Function.comp_def]
+  rw [h, List.mem_map]
+  constructor
+  · rintro ⟨⟨k,v⟩, hv, rfl⟩
+    exact ⟨k,Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp hv⟩
+  · rintro ⟨k,hk⟩
+    exact ⟨(k,id),Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr hk,rfl⟩
+
+private theorem insert_values {m : Std.TreeMap Nat Token} {k : Nat} {id target : Token}
+    (fresh : m.contains k = false) :
+    target ∈ (m.insert k id).values ↔ target = id ∨ target ∈ m.values := by
+  rw [values_get,values_get]
+  constructor
+  · rintro ⟨j,hj⟩
+    rw [Std.TreeMap.getElem?_insert] at hj
+    split at hj
+    · exact Or.inl (Option.some.inj hj).symm
+    · exact Or.inr ⟨j,hj⟩
+  · rintro (rfl | ⟨j,hj⟩)
+    · exact ⟨k,by simp⟩
+    · refine ⟨j,?_⟩
+      rw [Std.TreeMap.getElem?_insert]
+      split
+      next same =>
+        have e : k = j := Std.LawfulEqCmp.eq_of_compare same
+        subst j
+        rw [Std.TreeMap.getElem?_eq_none_of_contains_eq_false fresh] at hj
+        contradiction
+      · exact hj
+
+private theorem canonical_mem {ranks : Positions} {ids actual : List Token}
+    (ok : canonical ranks ids = .ok actual) (target : Token) : target ∈ actual ↔ target ∈ ids := by
+  unfold canonical at ok
+  obtain ⟨out, checked, done⟩ := Checked.bind_ok.mp ok
+  cases done
+  refine Checked.forIn_ok (inv := fun rest (m : Std.TreeMap Nat Token) =>
+      (target ∈ m.values ∨ target ∈ rest) ↔ target ∈ ids)
+    (post := fun m => target ∈ m.values ↔ target ∈ ids) ?_ ?_ _ _ _ ?_ checked
+  · intro id rest m result inv step
+    split at step
+    next index _ =>
+      obtain ⟨_,guard,done⟩ := Checked.bind_ok.mp step
+      cases done
+      have fresh : m.contains index = false := by simpa using Checked.require_ok.mp guard
+      change (target ∈ (m.insert index id).values ∨ target ∈ rest) ↔ target ∈ ids
+      rw [insert_values fresh]
+      simpa only [List.mem_cons, or_assoc, or_left_comm, or_comm] using inv
+    · cases step
+  · intro m inv
+    simpa using inv
+  · change (target ∈ [] ∨ target ∈ ids) ↔ target ∈ ids
+    simp
+
+private theorem normalized_source {ranks : Positions} {xs ys : List (Ballot α)}
+    (ok : xs.mapM (normalize ranks) = .ok ys) {b : Ballot α} (mem : b ∈ ys) :
+    ∃ a ∈ xs, a.ref = b.ref ∧ ∀ t, t ∈ b.contests ↔ t ∈ a.contests := by
+  induction xs generalizing ys with
+  | nil => cases ok; cases mem
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,head,rest⟩ := Checked.bind_ok.mp ok
+    obtain ⟨tail,later,done⟩ := Checked.bind_ok.mp rest
+    cases done
+    rcases List.mem_cons.mp mem with rfl | inTail
+    · obtain ⟨cs,sorted,formed⟩ := Checked.bind_ok.mp head
+      cases formed
+      exact ⟨x, by simp, rfl, canonical_mem sorted⟩
+    · obtain ⟨a,ha,ref,cs⟩ := ih later inTail
+      exact ⟨a, List.mem_cons_of_mem _ ha, ref, cs⟩
+
+/-- Reordering a participating ballot's contests preserves its original reference
+and the membership of every contest in that ballot. -/
+theorem participating_source {ids : List Token} {xs ys : List (Ballot α)}
+    (ok : participating ids xs = .ok ys) {b : Ballot α} (mem : b ∈ ys) :
+    ∃ a ∈ xs, a.ref = b.ref ∧ ∀ t, t ∈ b.contests ↔ t ∈ a.contests := by
+  obtain ⟨_,_,checked⟩ := Checked.bind_ok.mp ok
+  obtain ⟨a,ha,ref,cs⟩ := normalized_source checked mem
+  exact ⟨a,(List.mem_filter.mp ha).1,ref,cs⟩
+
+private theorem counted_source {cs : List Token} {xs : List (Ballot α)} {m : Counts}
+    (seen : cs ∈ xs.foldl count m) : cs ∈ m ∨ ∃ b ∈ xs, b.contests = cs := by
+  induction xs generalizing m with
+  | nil => exact .inl seen
+  | cons b bs ih =>
+    rcases ih seen with here | ⟨v, hv, eq⟩
+    · rcases Std.TreeMap.mem_insert.mp here with same | previous
+      · exact .inr ⟨b, by simp, Std.LawfulEqCmp.eq_of_compare same⟩
+      · exact .inl previous
+    · exact .inr ⟨v, List.mem_cons_of_mem _ hv, eq⟩
+
+/-- A merged unit carries the complete group layout. Each ordinary layout
+    comes from a participating ballot and is shared by all ballots in its bin. -/
+theorem derive_shape {code : Digest} {group : Token} {ids : List Token} {minimum : Nat}
+    {counted eligible : List (Ballot α)} {units : List (Unit α)}
+    (ok : derive code group ids minimum counted = .ok units) {u : Unit α}
+    (hu : u ∈ units) (kept : participating ids counted = .ok eligible) :
+    u.contests = ids ∨ ((∃ b ∈ eligible, b.contests = u.contests) ∧
+      ∀ b ∈ u.ballots, b.contests = u.contests) := by
+  obtain ⟨actual, seen, done⟩ := Checked.bind_ok.mp ok
+  rw [kept] at seen
+  cases seen
+  cases done
+  have assigned := in_output hu
+  unfold output at hu
+  rcases List.mem_append.mp hu with natural | merged
+  · obtain ⟨⟨uid,cs⟩, scheduled, rfl⟩ := List.mem_map.mp natural
+    right
+    change (∃ b ∈ eligible, b.contests = cs) ∧ _
+    constructor
+    · obtain ⟨unit, source, pair⟩ := List.mem_map.mp scheduled
+      have inShapes : cs ∈ (naturalUnits code group (eligible.foldl count {})).map NaturalUnit.contests :=
+        List.mem_map.mpr ⟨unit, (List.mem_filter.mp source).1, congrArg Prod.snd pair⟩
+      rw [natural_shapes] at inShapes
+      exact (counted_source (Std.TreeMap.mem_keys.mp inShapes)).resolve_left Std.TreeMap.not_mem_emptyc
+    · intro b hb
+      rw [assigned] at hb
+      have eq := eq_of_beq (List.mem_filter.mp hb).2
+      change ((plan code group minimum eligible).bucket b.contests) = some cs at eq
+      unfold Plan.bucket at eq
+      split at eq
+      · contradiction
+      · exact Option.some.inj eq
+  · split at merged
+    · cases merged
+    · obtain rfl := List.mem_singleton.mp merged
+      exact .inl rfl
+
 end SafeVote.Format2.MixUnits

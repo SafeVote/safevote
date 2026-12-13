@@ -100,6 +100,14 @@ import SafeVote.Format2.OpenDerivedContests
 import SafeVote.Format2.OpenInputValue
 import SafeVote.Format2.OpenBallotValue
 import SafeVote.Format2.OpenRowPart
+import SafeVote.Format2.OpenAssignment
+import SafeVote.Format2.OpenBallotProduct
+import SafeVote.Format2.OpenGroupCover
+import SafeVote.Format2.OpenUnitSource
+import SafeVote.Format2.OpenBatchProduct
+import SafeVote.Format2.OpenFinalProduct
+import SafeVote.Format2.OpenUnitsProduct
+import SafeVote.Format2.OpenInputAgreement
 import SafeVote.Cbor.NodeBounds
 import SafeVote.Format2.ContestRandomness
 import SafeVote.Format2.ContestProof
