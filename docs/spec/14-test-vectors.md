@@ -115,6 +115,19 @@ The other cases cover [trackers and credential IDs](../../tests/SignedBallot.lea
 [nonces](../../tests/Format2Nonce.lean), [mix units](../../tests/MixUnits.lean),
 [the readiness base](../../tests/Readiness.lean) and [ceremony identifiers](../../tests/Ceremony.lean).
 
+### Limited voting
+
+Four candidates stand for three council seats in the West ballot style.
+Each voter may choose up to two. At `45759eb9`, the [Lean definition reader](../../tests/RuleRegistry.lean)
+accepted the pinned integer definition. Its [§4.13 rules](04-definition-policy.md#413-the-rules-of-an-election)
+matched all 371 bytes of the [expected list](../../tests/fixtures/limited-voting-rules.hex).
+The contest row records two votes and three seats as separate fields.
+
+After `make build`, run `node tests/test_rule_registry.ts`. The
+[case](../../tests/test_rule_registry.ts) builds the unsigned definition
+from the public fixture and checks its fixed SHA-256 pin. Its scope ends
+at the definition and rule list. The election lock and tally have separate cases.
+
 ### Replay one verification command
 
 The [command manifest](../../tests/fixtures/wire-replays.json) fixes the argument
