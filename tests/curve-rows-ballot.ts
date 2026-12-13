@@ -13,11 +13,16 @@ function preimage(label: string, fields: Value[]): Buffer {
   return Buffer.concat([Buffer.from("sv2/" + label + "\0"), cbor(fields)]);
 }
 
-export function ballot(c: Context): void {
+export function voterEvidence(): { handle: Buffer; credential: Buffer } {
   const handle = sha(Buffer.from("canvass fixture handle"));
+  const credential = cbor(["voter-hybrid", voter.pk, []]);
+  return { handle, credential };
+}
+
+export function ballot(c: Context): void {
+  const { handle, credential } = voterEvidence();
   const style = "west";
   const voterTag = ["public", handle];
-  const credential = cbor(["voter-hybrid", voter.pk, []]);
   const id = sha(credential);
   const hb = sha(preimage("ballot", [c.code, voterTag, id, 1n, style]));
   const part = c.curve

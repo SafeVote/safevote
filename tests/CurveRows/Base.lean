@@ -3,8 +3,8 @@ import SafeVote.Format2.Definition
 import SafeVote.Format2.LogRow
 
 /-! Replay public test bytes using the two registered contexts. The authorities
-come from the pinned draft definitions. The supplied roll and ceremony digests
-are test inputs, not a claim of a completed ceremony or witnessed history. -/
+come from the pinned draft definitions. The connected fixture additionally replays the
+ceremony, voter roll and witnessed history against the supplied digests. -/
 namespace CurveRows
 open SafeVote SafeVote.Format2 SafeVote.Profile
 
@@ -99,9 +99,9 @@ private def readContext (fields otherFields : Fields) (curve : Bool) : IO Contex
   unless expected == code.val && code != other do throw (IO.userError "unexpected election code")
   return ⟨election,pin,hd,hr,code,other,otherHd,curve,joint,x,hc,fields⟩
 
-def contexts (path : System.FilePath) : IO (List Context) := do
+def contexts (path : System.FilePath) (expected : String) : IO (List Context) := do
   let raw ← IO.FS.readBinFile path
-  unless Hash.Sha256.Hex.encode (sha raw) == "7e0e27298274f1c5eeb68ba41a31bb4ec00a085d91d06c3b35ea0d1addee0e5b" do
+  unless Hash.Sha256.Hex.encode (sha raw) == expected do
     throw (IO.userError "changed signed row fixtures")
   let some text := String.fromUTF8? raw | throw (IO.userError "invalid text")
   let lines := text.trimAsciiEnd.toString.splitOn "\n"

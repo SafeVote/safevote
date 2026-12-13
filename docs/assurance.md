@@ -572,6 +572,18 @@ For test vectors, `safevote-diagnostics ballot-header` reads one request per lin
 
 Given an independently checked effective style with unique contest identifiers, [BallotPart.checkStyle_ok](../SafeVote/Format2/BallotPart.lean) proves the header names exactly that style and those contests in order, with no duplicates. For each part, `bind_ok` proves the size bound, matching SHA-256, exact canonical encoding and success of the structural check. `inspect_ok` ties the decoded contest name and both column and proof counts to the supplied shape. [Synthetic tests](../tests/Parts.lean) also exercise selection and limit branch counts, ranked contests, write-in slots, substituted bodies and missing parts. After the size and digest checks, a preflight counts pending CBOR items before allocating the value tree. It allows the shape's node count plus 32 for malformed examples. The ordinary decoder still checks canonical encoding and structure. A dense array can therefore exhaust this local budget below the byte cap. This structural layer leaves the byte strings opaque.
 
+### P-384 public ceremony
+
+[CurveCeremony.replay_ok](../SafeVote/Format2/CurveCeremony.lean) ties a successful
+draft replay to the bounded prefix of the supplied log, the exact body count,
+the ordered commitment, share and final checks, and both transcript hashes.
+[CurveKeys.Derived.canonical_matrix and share_at](../SafeVote/Format2/CurveKeys.lean)
+show that the decoded coefficients re-encode to the signed bytes and that
+share slot `j` uses guardian index `j + 1`. These statements concern the
+implemented point operations. The [group proof](open-work.md#curve-04)
+remains open. The [two signed histories](spec/signed-row-coverage.md#two-witnessed-histories)
+exercise the resulting keys through a witnessed ballot.
+
 ### P-384 contest proofs
 
 [P384.decode_ok](../SafeVote/Profile/P384.lean) establishes that each accepted point passes the membership check and encodes back to the exact 49 input bytes. The suite uses affine points with a single representation for infinity. Finite points must satisfy the curve equation and the order check.

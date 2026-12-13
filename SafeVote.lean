@@ -242,3 +242,5 @@ import SafeVote.Format2.CurveContext
 import SafeVote.Format2.CurveGuardianProof
 import SafeVote.Format2.CurveCommit
 import SafeVote.Format2.CurveFinal
+import SafeVote.Format2.CurveKeys
+import SafeVote.Format2.CurveCeremony

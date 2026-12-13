@@ -91,15 +91,46 @@ contexts. A skippable v2 report preserves the next amendment's position.
 A critical v2 amendment gives `row.unknown-critical`. Six duplicate-ID
 cases per suite give `row.duplicate`, including skipped rows.
 
-These are independent row fixtures. For example, the signed ballot and
-the zero-turnout count are separate cases. The roll and ceremony digests
-are synthetic inputs. A full P-384 election must derive them from the
-complete witnessed history and verify the resulting count. The ordinary
-election reader still refuses that suite with `class.unsupported`.
+The signed ballot and zero-turnout count above are separate cases. Each
+uses fixed roll and ceremony digests.
+
+### Two witnessed histories
+
+The [connected fixture](../../tests/fixtures/curve-admission.txt) follows one
+voter through two elections. [Lean](../../tests/CurveRows/Admission.lean)
+checks that the definitions differ only in their suite field. The voter,
+guardians, officials and roll stay the same. Run `make curve-rows-test` to
+replay both histories against the pinned bytes.
+
+1. The two guardians each sign a commitment, a share delivery and a final.
+   The [integer reader](../../SafeVote/Format2/Ceremony.lean) and
+   [P-384 draft reader](../../SafeVote/Format2/CurveCeremony.lean) derive
+   the public keys and ceremony digest from the six ordered rows. Their
+   joint polynomial is `1 + x`. The two public shares correspond to scalars
+   2 and 3. Exchanging the two histories gives `row.id`. Reversing the
+   commitments gives `ceremony.incomplete`.
+2. Both officials sign the lock over the definition pin, roll digest and
+   resulting election code. The voter signs a ballot and an affidavit
+   commitment referring to its tracker. Substituting the other election
+   code at the lock gives `lock.code`. Recomputing the ballot ID under the
+   other code leaves a signature that fails with `ballot.signature`.
+3. The [membership checks](../../tests/CurveRows/Witness.lean) connect
+   the enrolled credential and style to the signed header. The intake and
+   witness sign a checkpoint over all nine entries. The ballot is at index
+   seven. Changing the roll leaf, moving the ballot, cutting off the
+   affidavit or substituting the witness key fails verification.
+
+The [generator](../../tests/generate-curve-rows.ts) takes `--admission` to
+emit fresh examples. Signature randomness changes the bytes. The share
+deliveries commit to synthetic packets. This test covers the public
+transcript. Private delivery needs its own evidence. The
+[RULE-02 checklist](draft-choice-evidence.md#rule-02-finish-checklist)
+requires a final tally under the agreed suite. The ordinary election reader
+still refuses P-384 with `class.unsupported`.
 
 ### Definition and version boundaries
 
-The [definition test](../../tests/DefinitionSuites.lean) accepts the integer rehearsal with its published pin. Replacing just the suite with `sv2-p384-sha512` fails at `row.body-digest` under that pin. With a new pin the reader recognizes P-384 and returns `class.unsupported`. A reserved P-521 identifier and an unknown suite both give `suite.unknown`. The [descriptor cases](../../tests/Format2Suite.lean) reject a parameter block from the other suite with `suite.params`. The [guardian-share test](../../tests/CurveCeremonyShare.lean) checks both suite directions before lock. It reconstructs each definition from the retained roster and hashes its canonical bytes into the suite-specific signing context. Replaying the other suite’s entry gives `row.id`. Even after substituting the expected ID, the other suite’s genuine signature gives `ceremony.signature`. This check authenticates a single share from its sender. Replay under two fully admitted elections remains open.
+The [definition test](../../tests/DefinitionSuites.lean) accepts the integer rehearsal with its published pin. Replacing just the suite with `sv2-p384-sha512` fails at `row.body-digest` under that pin. With a new pin the reader recognizes P-384 and returns `class.unsupported`. A reserved P-521 identifier and an unknown suite both give `suite.unknown`. The [descriptor cases](../../tests/Format2Suite.lean) reject a parameter block from the other suite with `suite.params`. The [guardian-share test](../../tests/CurveCeremonyShare.lean) checks both suite directions before lock. It reconstructs each definition from the retained roster and hashes its canonical bytes into the suite-specific signing context. Replaying the other suite’s entry gives `row.id`. Even after substituting the expected ID, the other suite’s genuine signature gives `ceremony.signature`. This check authenticates a single share from its sender. The [connected replay](#two-witnessed-histories) also checks both deliveries in each witnessed history.
 
 The [curve draft](01-notation-suites.md#14-the-suite-registry) permits `dl` columns on the sum path. Filed candidates use ordinary columns. The [first signed registered write-in profile](04-definition-policy.md#46-validity) uses integers. The open path and [readiness proof](09-guardians.md#95-readiness-and-the-zero-report) require a hash-to-group tag. A zero report only needs the canvass quorum and a ballot-free prefix. [Ranked counting](06-ballot.md#66-ranked-contests) needs the open path. Both `counter` and `open` write-ins require a text embedding. The [ciphertext registry](06-ballot.md#63-ciphertexts) reserves `commit` and `dl-lattice` with refusal `definition.registry`. The ordinary election reader stops at suite admission before evaluating a curve contest.
 

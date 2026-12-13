@@ -8,7 +8,9 @@ import type { Context } from "./curve-row-context.ts";
 import { guardianCommit } from "./curve-rows-commit.ts";
 import { guardianFinal } from "./curve-rows-final.ts";
 import { count } from "./curve-rows-count.ts";
-import { ballot } from "./curve-rows-ballot.ts";
+import { makeCeremony } from "./curve-rows-ceremony.ts";
+import { oneVoter, checkpoint } from "./curve-rows-witness.ts";
+import { ballot, voterEvidence } from "./curve-rows-ballot.ts";
 import { changes } from "./curve-rows-changes.ts";
 import { check } from "./curve-rows-check.ts";
 import { intake } from "./curve-rows-intake.ts";
@@ -22,12 +24,18 @@ import { cbor, sha } from "./results-export-fixture.ts";
 import { fixtureKey } from "./sig/composite.ts";
 import { bigEndian } from "./sig/harness.ts";
 
+const connected = process.argv[2] === "--admission";
+assert.equal(process.argv.length, connected ? 3 : 2);
 const keys = {
   issuer: fixtureKey(),
   reviewer: fixtureKey(),
   canvass: fixtureKey(),
   intake: fixtureKey(),
   guardian: fixtureKey(),
+  guardian2: fixtureKey(),
+  guardian2Record: fixtureKey(true),
+  witness: fixtureKey(),
+  witnessRecord: fixtureKey(true),
   guardianRecord: fixtureKey(true),
   issuerRecord: fixtureKey(true),
   reviewerRecord: fixtureKey(true),
@@ -59,12 +67,23 @@ const roster = [
   signer(keys.issuer, keys.issuerRecord),
   signer(keys.reviewer, keys.reviewerRecord),
   ["log.example/lock", rowKey(keys.intake)],
-  item(auth, 3),
+  connected
+    ? [[["witness.example/review", ...signer(keys.witness, keys.witnessRecord)]], 1n]
+    : item(auth, 3),
   [[signer(keys.canvass, keys.canvassRecord)], 1n],
-  [2n, [[1n, ...signer(keys.guardian, keys.guardianRecord), "east"], item(guardians, 1)]],
+  [
+    2n,
+    [
+      [1n, ...signer(keys.guardian, keys.guardianRecord), "east"],
+      connected
+        ? [2n, ...signer(keys.guardian2, keys.guardian2Record), "west"]
+        : item(guardians, 1),
+    ],
+  ],
 ];
-const rollHead = sha(Buffer.from("synthetic roll head"));
-const ceremony = sha(Buffer.from("synthetic ceremony"));
+const { handle, credential } = voterEvidence();
+const roll = connected ? oneVoter(handle, credential) : undefined;
+const rollHead = roll?.head ?? sha(Buffer.from("synthetic roll head"));
 const hashFields = (label: string, fields: Value[]) =>
   sha(Buffer.concat([Buffer.from("sv2/" + label + "\0"), cbor(fields)]));
 function curveElement(n: number) {
@@ -93,10 +112,18 @@ for (const curve of [false, true]) {
   const pin = sha(definitionBytes);
   const hd = hashFields("definition", [hashFields("suite", [suite]), pin]);
   const element = curve ? curveElement : integerElement;
-  // Synthetic f(x) = 1 + x. Inputs exercise key encoding, not a ceremony replay.
+  const transcript = connected
+    ? makeCeremony(curve, hd, [
+        { row: keys.guardian, record: keys.guardianRecord },
+        { row: keys.guardian2, record: keys.guardian2Record },
+      ])
+    : undefined;
+  const ceremony = transcript?.digest ?? sha(Buffer.from("synthetic ceremony"));
+  // f(x) = 1 + x in both the standalone and connected fixtures.
   const joint = element(1),
     shares = [element(2), element(3)];
   const code = hashFields("keys", [hashFields("roll", [hd, rollHead]), ceremony, joint, shares]);
+  const entries: Buffer[] = [];
   const labels = new Set<string>();
   const add = (name: string, ...fields: Buffer[]) => {
     assert(!labels.has(name));
@@ -123,14 +150,21 @@ for (const curve of [false, true]) {
         statement,
       ]);
       const bytes = cbor(body);
-      add(
-        label ?? name,
-        cbor([name, 1n, critical ? 1n : 0n, digest, sha(bytes), publicFields]),
-        bytes,
-      );
+      const entry = cbor([name, 1n, critical ? 1n : 0n, digest, sha(bytes), publicFields]);
+      entries.push(entry);
+      add(label ?? name, entry, bytes);
     },
   };
   add("context", definitionBytes, rollHead, ceremony, joint, ...shares, code);
+  if (transcript && roll) {
+    add("roll-head", roll.body, roll.leaf);
+    add("ceremony-entries", ...transcript.entries);
+    add("ceremony-bodies", ...transcript.bodies);
+    lock(c);
+    ballot(c);
+    add("checkpoint", checkpoint([...transcript.entries, ...entries], keys.intake, keys.witness));
+    continue;
+  }
   guardianCommit(c);
   guardianFinal(c);
   lock(c);
