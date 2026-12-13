@@ -700,6 +700,7 @@ hosted-browser-test: poll-test
 	node tests/test_organizer_review.ts
 	node tests/test_organizer_account.ts
 	node tests/test_schedule_install.ts --operator-page
+	node tests/test_schedule_setup.ts
 
 .PHONY: browser-install browser-engines engines-test accessibility-test
 browser-install: tests/node_modules/.safevote-stamp
@@ -714,7 +715,7 @@ browser-engines: browser-install
 # Exercise the voter journeys and organizer approval with a virtual passkey.
 engines-test: poll-cli web review-web hosted-install browser-install
 	for engine in $(ENGINES); do \
-	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account; do \
+	  for journey in $(HOSTED_VOTER_JOURNEYS) test_dev test_organizer_review test_organizer_account test_schedule_setup; do \
 	    SV_ENGINE=$$engine node tests/$$journey.ts || exit 1; \
 	  done; \
 	  SV_ENGINE=$$engine node tests/test_schedule_install.ts --operator-page || exit 1; \
