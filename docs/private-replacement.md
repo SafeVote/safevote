@@ -97,7 +97,7 @@ The [private channel checker](../SafeVote/Reconcile/ChannelInventory.lean) reads
 
 Lean joins the five books in fixed channel order and runs the [selection rule](../SafeVote/Reconcile/Selection.lean) once. The highest-priority eligible channel wins for each person. Within that channel the newer grant wins, followed by the higher serial. A provisional return needs the agreement of both reviewers to count. An [independent fixture generator](../tests/generate-channel-inventories.ts) signs four books and predicts the winner for each of seven cases. Every channel wins once. Two further cases use empty books or rejected provisional ballots. The [compiled tests](../tests/WitnessedSelection.lean) change or omit losing returns, add or duplicate rows, mix signing keys and change the priority order or review verdicts. Run `make signed-ballot-test drivers=WitnessedSelection`.
 
-These books and their digests stay private. A custodian’s signature attests to the submitted inventory. Completeness at the point of collection depends on the independent custodian keeping an accurate final book. Nonremote fixtures supply synthetic ciphertexts. A real paper channel would need independently verified conversion and custody before its ballots could enter this relation. The [public proof experiment](#public-verification-of-a-private-selection) covers remote ballots in a two-voter election. Extending it to the five channels is [PRIV-05](open-work.md#priv-05). The public Format 2 tally continues to use its own signed remote record.
+These books and their digests stay private. A custodian’s signature attests to the submitted inventory. Completeness at the point of collection depends on the independent custodian keeping an accurate final book. Nonremote fixtures supply synthetic ciphertexts. A real paper channel would need independently verified conversion and custody before its ballots could enter this relation. The [public proof experiment](#public-verification-of-a-private-selection) covers remote ballots in a two-voter election. The [five-channel replay](#public-verification-across-five-channels) covers all seven signed examples. The public Format 2 tally continues to use its own signed remote record.
 
 ### Who confirms which voter and grant each return belongs to?
 
@@ -170,3 +170,51 @@ The [schedule tests](../tests/HiddenSchedules.lean) check all 24 assignments and
 The public sizes reveal that exactly one person replaced a ballot. The proof aims to hide which person and which two rows belong together. This depends on the decisional Diffie–Hellman assumption, fresh independent randomness, secret key custody, authentic signatures, the digest binding its inputs and Fiat–Shamir soundness in the random-oracle model. The Lean theorems do not establish witness extraction, computational privacy or side-channel resistance. The test uses one machine to simulate both authorities. A real observer would need independently retained pins and separate custody.
 
 The example starts with prevalidated encrypted ballots. The registrar is responsible for associating actual admissions with grants and the witness for completeness at collection. The public verifier checks the encrypted aggregate against that signed commitment. The experiment stops before decryption. Enumerating assignments is practical only at this size. The production Format 2 record still exposes the links described [above](#the-privacy-conflict). [Receipt privacy](open-work.md#priv-01) remains open.
+
+## Public verification across five channels
+
+Suppose a voter returns two mail ballots. Even if another channel takes priority, dropping the older mail ballot changes the signed history. In all seven [worked elections](#what-happens-when-one-person-votes-through-two-channels), the public verifier accepted the expected encrypted count and refused a history missing that ballot.
+
+To replay the [seven saved examples](../tests/fixtures/channel-public), run
+
+```sh
+lake build test-channel-proof
+node tests/replay_channel_proof.ts
+```
+
+The [replay script](../tests/replay_channel_proof.ts) checks the digest of the complete set. It starts a verifier in an empty directory for each example. Each 75,624-byte file packages the public priority, two pinned digests and eight trusted keys with the signatures and proof packet. The test fixes those trust inputs in the repository. An observer checking a live election would need to obtain them independently.
+
+Run `make channel-proof-test` to repeat the private preparation, generate fresh proofs and check every refusal. The [private comparison](../tests/ChannelPrepare.lean) removes the outer encryption and matches all four coordinates of the two original encrypted columns against the expected return. The public verifier reports only whether the proof checks out.
+
+| First channel in the priority order | Provisional review | Expected and observed contribution | Public result |
+| --- | --- | --- | --- |
+| Remote | Approved | Newer remote ballot | `ok` |
+| Mail | Approved | Second mail ballot | `ok` |
+| In person | Approved | In-person ballot | `ok` |
+| Backup | Approved | Backup ballot | `ok` |
+| Provisional | Approved | Provisional ballot | `ok` |
+| Provisional | Backup and provisional books empty | Newer remote ballot | `ok` |
+| Provisional | Rejected | Newer remote ballot | `ok` |
+
+The [signed inputs](../tests/ChannelCases.lean) include the verified remote record, four channel inventories and three authority books covering the roll, grants and receipt times. The private checker authenticates each of the three scenarios for every priority order. Eight custodians sign the rule catalogue and the closing commitments before the prover produces the totals. The [public verifier](../SafeVote/Reconcile/ChannelVerify.lean) derives 21 alternatives from the three scenarios and seven possible starting positions. A single proof binds all eight source commitments and four total coordinates to the same alternative.
+
+### Which changes did the verifier refuse?
+
+The [private controls](../tests/ChannelFaults.lean) reproduce the accepted source bytes first. In memory only, the test holds the encryption randomness fixed and checks exactly which commitments changed. The [public controls](../tests/test_channel_proof.ts) keep the original pins and signatures. At `bcf57d2b`, each row below gave the stated result in all seven elections.
+
+| Change | Changed commitments or output | Private result | Public result |
+| --- | --- | --- | --- |
+| Omit the older mail ballot, preserving the winner | Mail and receipts | `unwitnessed-receipts` | `private.inventory` |
+| Shorten the first remote grant by one time unit | Grants | `unwitnessed-grants` | `private.inventory` |
+| Reverse one review or add a ruling to the empty book | Provisional | `unwitnessed-channel` | `private.inventory` |
+| Change one group element in the first encrypted column | Total only | Inputs unchanged | `private.proof` |
+
+In the remote-first case, signing the altered grant commitments again and retaining the old proof gave `private.proof`. Changing the rule pin gave `private.rules`, changing the close pin gave `private.inventory`, changing a signature gave `private.signature` and truncating the packet gave `private.encoding`.
+
+### What can a reader infer?
+
+The packet contains seven encrypted positions, including padding for empty books. A private cyclic shift hides where the sequence starts. The [position test](../tests/ChannelPositions.lean) checks all 105 combinations. At each priority, each position wins in three alternatives, loses in sixteen and holds padding in two. The packet carries no voter identifier, tracker, grant handle, ruling or per-position verdict.
+
+The example represents one voter. Knowing that fact links all actual returns to one person. The public priority can determine which channel wins. A cyclic shift preserves relative order, so identifying one position by other means could locate the others. These results leave [privacy for receipt holders](open-work.md#priv-01) open.
+
+The public check relies on custodians compiling the signed private inputs faithfully and protecting the outer key. One test process simulates the custodians. The [cryptographic assumptions above](#privacy-and-trust-boundaries) also apply here. The nonremote ciphertexts are synthetic. The experiment ends at the encrypted aggregate, before decryption or any conversion of paper ballots. It runs separately from the Format 2 tally.
