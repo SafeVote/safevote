@@ -109,3 +109,47 @@ build/shuffle/ShuffleScale "$dir" 50000 8 "$root"
 The P-384 comparison and an alternative generator check have separate
 outstanding verdicts. The default public verifier retains its existing
 workload limits.
+
+## Generator comparison plan
+
+[SHUFFLE-04](../../open-work.md#shuffle-04) has one candidate. In a clean
+copy of `c3205e283069331a14fab7f29de0b0b088dddd673189cac27603ebdcbcc7e678`,
+use [`PublicProof.chainMember`](../../../SafeVote/Profile/PublicProof.lean)
+in place of `member` in [`ReadyBase.hashToGroup`](../../../SafeVote/Format2/ReadyBase.lean).
+The theorem `chainMember_eq` proves equality on every natural number.
+Keep the cofactor power, range checks, identity retry, ordered comparison
+and duplicate detection. This change applies only to the diagnostic build.
+
+Use the same Mac, pinned tools, ten [file digests](manifest.json) and
+proof root `2039f357f39566ba1c320f7f712ec5b6202dff645619a6782fcf84db6a18ee76`.
+The generation, mixing and proving measurements above apply to this
+identical proof. Run the candidate once with eight workers on the 50,000
+single-ciphertext ballots. Apply the six checks, elapsed limit of 4,500
+seconds and peak RSS limit of 3 GiB from the [trial design](#trial-design).
+Report every phase and the process peak. Select the candidate only if all
+checks pass and both generator derivation and the original verification
+total beat the recorded eight-worker times of 150.978 and 647.801 seconds.
+A tie or a cap retains the current implementation. A missing correctness
+verdict stays open. One trial can settle this implementation choice
+without estimating a typical speedup.
+
+### P-384 correctness case
+
+The separate P-384 case exercises the curve verifier. The integer subgroup
+chain has no role in it. Freeze a two-row, single-column swap of distinct
+encrypted messages with nonzero rerandomization, three ordered generators
+and a canonical nine-field proof. Its four compressed points and nine scalar
+responses occupy 660 bytes including CBOR headers, in a single chunk.
+Use the [proposed domain tag](../../spec/README.md#curve-suite) for the
+diagnostic and record the exact context, inputs, outputs, generators and
+proof root before timing. Registration of the tag remains
+[CURVE-05](../../open-work.md#curve-05).
+
+Run one generation and one verification trial, each capped at 4,500 seconds
+and 3 GiB RSS. Record the same phases as the integer trial. Require an
+honest acceptance, `proof.shuffle` for a different valid generator,
+`invalid-wire` for a missing last byte and `proof.shuffle` at the equation
+check after changing the last response modulo the scalar order and
+recomputing the root. A cap ends timing and leaves any unseen verdicts
+open. This case measures correctness at two rows. The 50,000-row timing
+comparison applies to integers alone.

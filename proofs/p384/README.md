@@ -1,10 +1,14 @@
-# P-384 group laws for SafeVote
+# P-384 group laws and ECDSA verification
 
 [CurveProof.P384.laws](CurveProof.lean) proves
 `SafeVote.Profile.P384.suite.Laws` with no parameters. The theorem refers to
 the [runtime suite](../../SafeVote/Profile/P384.lean) used by the ballot
 and count verifiers. It lets a proof that takes `Suite.Laws` use the
 concrete P-384 operations.
+
+The [signature proofs](#ecdsa-verdicts) use the same coordinate proofs on
+P-256, P-384 and P-521. They relate the signature verifier's decisions to
+the mathematical group equation for any key, signature, message and context.
 
 ## Replay from the repository root
 
@@ -25,9 +29,9 @@ to `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. The [manifest](lake-manifest.json
 pins its transitive dependencies. The files combining Mathlib with the
 older SafeVote import style can produce Lake module migration warnings.
 
-[Check.lean](Check.lean) requires the exact statement above. It rejects
-axioms beyond `propext`, `Classical.choice` and `Quot.sound` for both the
-group laws and the equivalence of point representations. Cached dependency
+[Check.lean](Check.lean) pins the suite and five signature statements. It rejects
+axioms beyond `propext`, `Classical.choice` and `Quot.sound` for the group
+laws, point equivalence and each signature theorem. Cached dependency
 artifacts speed up elaboration. The fresh replay also checks the declarations
 imported from those artifacts.
 
@@ -38,7 +42,8 @@ imported from those artifacts.
    [Ecdsa.lean](../../SafeVote/Sig/Ecdsa.lean). Run `python3 proofs/p384/primes.py field`
    and `python3 proofs/p384/primes.py order` to regenerate the certificate
    lists offline. The generator supplies data to the checker.
-2. [Affine.lean](CurveProof/Affine.lean) checks the discriminant and identifies
+2. [Domains.lean](CurveProof/Domains.lean) checks each discriminant.
+   [Affine.lean](CurveProof/Affine.lean) identifies
    canonical runtime points with Mathlib’s nonsingular affine points,
    including infinity. [Encoding.lean](CurveProof/Encoding.lean) proves the
    fixed width and injectivity on members. For equal x, the two possible
@@ -52,8 +57,8 @@ imported from those artifacts.
    produce the mathematical sum, including the identity, inverse points
    and a vertical tangent.
 4. [Combination.lean](CurveProof/Combination.lean) proves the doubling and
-   addition loop for every natural scalar with the first scalar set to
-   zero. This is how the suite implements a single scalar multiplication.
+   addition loop for every pair of natural scalars. The suite sets the
+   first scalar to zero for a single scalar multiplication.
    [Generator.lean](CurveProof/Generator.lean) checks the base point, its
    inverse and their product. [Scalars.lean](CurveProof/Scalars.lean)
    discharges the scalar bounds and modular inverse law.
@@ -62,11 +67,40 @@ imported from those artifacts.
    point. The proof transfers closure, associativity, commutativity and
    the scalar laws from Mathlib without using the size of the entire curve.
 
+## ECDSA verdicts
+
+[Domains.lean](CurveProof/Domains.lean) takes the coefficients, moduli and
+base points directly from the verifier. Each curve has a nonzero discriminant
+and its base point passes the finite point check. The kernel checks that both
+moduli are prime. The additional Pratt certificates cover
+[P-256](CurveProof/P256Primes.lean) and the [P-521 order](CurveProof/P521Order.lean).
+Run `python3 proofs/p384/primes.py` with `p256-field`, `p256-order` or
+`p521-order` to reproduce those lists. For the [P-521 field](CurveProof/P521Field.lean)
+the proof applies Mathlib’s Lucas–Lehmer theorem.
+
+[GroupEquation](CurveProof/Equation.lean) specifies the decision using
+the inverse of the signature scalar in the prime field and the sum of
+two scalar multiples in Mathlib. The input key must have canonical
+coordinates on the curve. Infinity fails. At a finite sum, its x coordinate
+reduced modulo the order must equal the first signature scalar.
+`combination_eq` proves the two-scalar loop computes that sum and
+`equation_iff` connects the decoded checks to this specification.
+
+| Verdict for arbitrary input bytes | Kernel-checked result |
+| --- | --- |
+| P-256, P-384 and P-521, fixed width and DER | [`p256_sha256`, `p384_sha384`, `p521_sha512`](CurveProof/Named.lean) |
+| All five two-part combinations, both encodings | [`Composite.verdict`](CurveProof/Composite.lean) |
+| Three-part election lock | [`Composite.lock_verdict`](CurveProof/Composite.lean) |
+
+Each result covers acceptance and refusal. The hashes are SafeVote’s
+executable hashes. The composite results retain the ML-DSA and SLH-DSA
+checks described in the [SIG-04 checklist](../../docs/spec/signature-proof-coverage.md).
+Correspondence of those operations to their standards remains open.
+
 ## Scope
 
-The result proves the group interface. The discrete logarithm assumption,
-timing behavior, ECDSA signature procedure, hash-to-group domain choice and
-a general election admission policy have separate evidence requirements.
+The discrete logarithm assumption, timing behavior, hash-to-group domain
+choice and election admission policy have separate evidence requirements.
 The [paired count](../../docs/spec/draft-choice-evidence.md#paired-sum-counts)
 exercises a signed binary sum election using these operations.
 
