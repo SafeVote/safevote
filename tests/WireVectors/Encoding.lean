@@ -14,6 +14,11 @@ private def primitive (depth size : Nat) (raw : ByteArray) :=
 
 private def primitiveCases : IO Unit := do
   let read := primitive 2 128
+  let optional := (Codec.option Codec.bool).decode ⟨2, 2⟩
+  let .ok none := optional ⟨#[0x80]⟩
+    | throw (IO.userError "empty optional array must decode to none")
+  let .ok (some false) := optional ⟨#[0x81, 0x00]⟩
+    | throw (IO.userError "optional [0] must preserve the present false value")
   let _ ← accept "cbor.uint" (read ⟨#[0]⟩)
   refuse "cbor.non-shortest" "encoding.not-shortest" (read ⟨#[0x18, 0]⟩)
   refuse "cbor.reserved" "encoding.reserved" (read ⟨#[0x1c]⟩)

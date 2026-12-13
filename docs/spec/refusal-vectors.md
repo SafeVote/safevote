@@ -1,6 +1,6 @@
 # Refusal codes exercised by Lean
 
-Lean accepted 68 controls and refused 113 cases across 11 suites. The refusals exercise 90 of 90 codes in [§12.1](12-verification.md#121-refusal-code-registry).
+Lean accepted 71 controls and refused 124 cases across 11 suites. The refusals exercise 90 of 90 codes in [§12.1](12-verification.md#121-refusal-code-registry).
 
 Run `make wire-vectors` to replay the cases. Each link opens the test that checks the exact verdict. The [chapter 14 plan](14-test-vectors.md#conformance-plan) also requires complete records and site checks.
 
@@ -29,12 +29,12 @@ Run `make wire-vectors` to replay the cases. Each link opens the test that check
 | `suite.unknown` | [`suite.unknown`](../../tests/WireVectors/Encoding.lean) |
 | `suite.params` | [`suite.parameter`](../../tests/WireVectors/Encoding.lean) |
 | `suite.element` | [`element.outside-subgroup`](../../tests/WireVectors/Encoding.lean), [`scalar.at-order`](../../tests/WireVectors/Encoding.lean) |
-| `definition.invalid` | [`definition.wrong-mode`](../../tests/WireVectors/Definition.lean), [`preset.invalid-open-value`](../../tests/WireVectors/Preset.lean) |
-| `definition.registry` | [`definition.unregistered-credential`](../../tests/WireVectors/Definition.lean), [`credential-preset.unknown-type`](../../tests/WireVectors/Preset.lean) |
+| `definition.invalid` | [`definition.wrong-mode`](../../tests/WireVectors/Definition.lean), [`definition.dangling-option`](../../tests/WireVectors/Definition.lean), [`definition.duplicate-option-id`](../../tests/WireVectors/Definition.lean), [`definition.zero-votes`](../../tests/WireVectors/Definition.lean), [`definition.guardian-affiliation`](../../tests/WireVectors/Definition.lean), [`preset.invalid-open-value`](../../tests/WireVectors/Preset.lean) |
+| `definition.registry` | [`definition.unregistered-credential`](../../tests/WireVectors/Definition.lean), [`definition.unknown-cipher`](../../tests/WireVectors/Definition.lean), [`definition.reserved-cipher`](../../tests/WireVectors/Definition.lean), [`shared-mix.reserved-algorithm`](../../tests/WireVectors/Definition.lean), [`credential-preset.unknown-type`](../../tests/WireVectors/Preset.lean) |
 | `definition.history` | [`history.skipped-version`](../../tests/WireVectors/Definition.lean) |
 | `definition.preset` | [`preset.fixed-credential-order`](../../tests/WireVectors/Preset.lean), [`preset.no-reference`](../../tests/WireVectors/Preset.lean), [`preset.wrong-reference`](../../tests/WireVectors/Preset.lean), [`preset.unknown-open-field`](../../tests/WireVectors/Preset.lean), [`preset.misnamed-open-field`](../../tests/WireVectors/Preset.lean), [`preset.nested-preset`](../../tests/WireVectors/Preset.lean) |
 | `limits.exceeded` | [`definition.declared-contest-limit`](../../tests/WireVectors/Definition.lean) |
-| `class.unsupported` | [`definition.attached-preset`](../../tests/WireVectors/Definition.lean) |
+| `class.unsupported` | [`definition.ranked-core`](../../tests/WireVectors/Definition.lean), [`definition.attached-preset`](../../tests/WireVectors/Definition.lean) |
 | `roll.order` | [`roll-audit.descending-handles`](../../tests/WireVectors/Roll.lean) |
 | `roll.root` | [`roll-audit.wrong-root`](../../tests/WireVectors/Roll.lean), [`roll-range.missing-border`](../../tests/WireVectors/Roll.lean) |
 | `roll.range` | [`roll-audit.misplaced-unit`](../../tests/WireVectors/Roll.lean) |
@@ -61,12 +61,12 @@ Run `make wire-vectors` to replay the cases. Each link opens the test that check
 | `amend.credential` | [`roll-succession.retired-key`](../../tests/WireVectors/Roll.lean) |
 | `amend.effect` | [`roll-succession.void-earlier-disabled`](../../tests/WireVectors/Roll.lean) |
 | `amend.chain` | [`amendment.wrong-sequence`](../../tests/WireVectors/Definition.lean) |
-| `amend.field` | [`effects.changed-election-id`](../../tests/WireVectors/Definition.lean) |
-| `amend.contests` | [`effects.omitted-contest`](../../tests/WireVectors/Definition.lean) |
+| `amend.field` | [`effects.changed-election-id`](../../tests/WireVectors/Definition.lean), [`effects.replaced-witness-key`](../../tests/WireVectors/Definition.lean) |
+| `amend.contests` | [`effects.omitted-contest`](../../tests/WireVectors/Definition.lean), [`options.count-new-option`](../../tests/WireVectors/Definition.lean) |
 | `decision.signature` | [`decision-row.undeclared-signer`](../../tests/WireVectors/Lifecycle.lean) |
 | `decision.target` | [`decision-row.other-handles-tracker`](../../tests/WireVectors/Lifecycle.lean) |
 | `ballot.handle` | [`hybrid-ballot.unknown-handle`](../../tests/WireVectors/Ballot.lean) |
-| `ballot.state` | [`hybrid-ballot.changed-state`](../../tests/WireVectors/Ballot.lean) |
+| `ballot.state` | [`hybrid-ballot.changed-state`](../../tests/WireVectors/Ballot.lean), [`state.old-ballot-after-first-amendment`](../../tests/WireVectors/Definition.lean) |
 | `ballot.credential` | [`hybrid-ballot.replaced-key`](../../tests/WireVectors/Ballot.lean) |
 | `credential.webauthn` | [`platform-ballot.other-challenge`](../../tests/WireVectors/Ballot.lean) |
 | `ballot.signature` | [`hybrid-ballot.forged-signature`](../../tests/WireVectors/Ballot.lean) |
@@ -104,7 +104,7 @@ Match a case to its controls by suite and the name before the dot.
 | Suite | Accepted cases |
 | --- | --- |
 | [Ballot](../../tests/WireVectors/Ballot.lean) | `hybrid-ballot.good`, `contest-proof.good`, `contest-proof.alternate`, `approval.good`, `platform-ballot.good` |
-| [Definition](../../tests/WireVectors/Definition.lean) | `definition.good`, `history.good`, `effects.good`, `amendment.good` |
+| [Definition](../../tests/WireVectors/Definition.lean) | `definition.good`, `shared-mix.good`, `history.good`, `effects.good`, `options.good`, `state.good`, `amendment.good` |
 | [Encoding](../../tests/WireVectors/Encoding.lean) | `cbor.uint`, `cbor.uint-argument`, `cbor.array`, `cbor.two-levels`, `cbor.bytes`, `cbor.utf8`, `plain.printable`, `token.full-width`, `entry.at-limit`, `entry.six-fields`, `amendment.at-limit`, `critical.known-type`, `suite.integer`, `suite.curve`, `element.subgroup`, `scalar.below-order`, `element.curve-even-y`, `element.curve-odd-y`, `element.curve-identity` |
 | [Guardian](../../tests/WireVectors/Guardian.lean) | `ceremony.good`, `readiness.good`, `zero-report.good` |
 | [Intake](../../tests/WireVectors/Intake.lean) | `intake.at-opening`, `intake.last-open-second`, `intake.in-range-after-rollback` |
