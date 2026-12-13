@@ -65,7 +65,7 @@ The [curve draft](01-notation-suites.md#14-the-suite-registry) permits `dl` colu
 
 [Definition.readCurveDraft](../../SafeVote/Format2/Definition.lean) reads the pinned canonical bytes of a test definition. Its result carries the P-384 suite in its Lean type. [Lean proves](../../SafeVote/Format2/CurveDefinitionFacts.lean) that the pinned bytes contain the registered P-384 identifier. The integer election reader requires a different suite index. Both readers share the authority, policy, style and contest checks. The [contest size calculation](../../SafeVote/Format2/DefinitionRules.lean) uses the selected suite's element and scalar widths.
 
-Run `lake env lean --run tests/CurveDefinition.lean` after `make build`. The [five independently pinned cases](../../tests/CurveDefinition.lean) cover a measure, candidate plurality, n-of-m, approval and a filed write-in. For each, the test checks the signed option order and rule summary and requires `class.unsupported` at ordinary election admission.
+Run `lake env lean --run tests/CurveDefinition.lean` after `make build`. The [ten independently pinned cases](../../tests/CurveDefinition.lean) cover all nine combinations of three supported variations and three contest layouts, plus an explicit abstention. The [definition inventory](curve-definition-coverage.md) maps these cases and 36 draft-reader refusals to the choices in the registry. For each, the test checks the signed option order and rule summary and requires `class.unsupported` at ordinary election admission.
 
 | Changed input to the draft reader | Expected result |
 | --- | --- |

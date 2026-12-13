@@ -2,7 +2,7 @@ import SafeVote.Format2.Definition
 
 /-! CODEC-03. Canonical binary sum definitions under the draft P-384 reader.
     The source election, authority keys and West's display order come from the
-    retained integer fixture. The five expected pins were computed independently
+    retained integer fixture. The expected pins were computed independently
     with tests/reference/cbor.ts and Node SHA-256. -/
 
 open SafeVote SafeVote.Cbor SafeVote.Profile SafeVote.Format2
@@ -21,7 +21,7 @@ private def descriptor (slots : UInt64) (mode : String) (bytes : UInt64) : Value
   .array [.array [.uint slots, .text mode, .uint bytes]]
 
 private def checkProfile (raw : Bytes) (pin kind variation : String) (limit : Nat)
-    (registered : Bool) : IO Unit := do
+    (registered : Bool) (explicitBlank := false) : IO Unit := do
   unless Hash.Sha256.Hex.encode (sha raw) == pin do
     throw (IO.userError s!"changed fixture for {kind}/{variation}, registered={registered}")
   let p := ContestProof.digest raw
@@ -43,7 +43,8 @@ private def checkProfile (raw : Bytes) (pin kind variation : String) (limit : Na
     unless yes.candidate.map Subtype.val == some "kim" && no.candidate.map Subtype.val == some "lee" &&
         no.kind == (if registered then "write-in" else "candidate") do
       throw (IO.userError "wrong candidate binding")
-  else unless c.labels.all (fun o => o.kind == "choice" && o.candidate.isNone) do
+  else unless yes.kind == "choice" && yes.candidate.isNone && no.candidate.isNone &&
+      no.kind == (if explicitBlank then "blank" else "choice") && (!explicitBlank || no.title == "Abstain") do
     throw (IO.userError "wrong measure labels")
   refused "ordinary test-election reader" "class.unsupported"
     (Definition.read Definition.profileCaps .test p raw)
@@ -74,6 +75,18 @@ def main : IO Unit := do
       ("approval", "fe4caec7f9f717c29e9d8936ede88a487d1204b17d11ccda693a2408e13be065")] do
     checkProfile (render ((candidate.set 4 (.text variation)).set 5 (.uint 2)) people []) expected "candidate" variation 2 false
   checkProfile (render slate people ["registered"]) "833d971cd1bfe92c203751a743b726c72f8da19d211b78787efc32e5269c3c87" "candidate" "plurality" 1 true
+  for (variation, measurePin, filedPin) in [
+      ("n-of-m", "5810e9c6e8ff5a06a0fda4abb2d192b506d01066b80cf33695b01c99ce0f88c7",
+        "be83814b5d0fcb39b4c73acec007e20cd5a8d7a8ac7e7acd092b185a223df6c1"),
+      ("approval", "71783fe29a8becddf5421b66d65ed4009b35d3455bbc517471590872d567e847",
+        "329aa2f159ee87df7967e4d670dceeeabb97d0996f4d3b120033266f8118d875")] do
+    let varied := fun (fields : List Value) => (fields.set 4 (.text variation)).set 5 (.uint 2)
+    checkProfile (render (varied measure) [] []) measurePin "measure" variation 2 false
+    checkProfile (render (varied slate) people ["registered"]) filedPin "candidate" variation 2 true
+  let some (Value.array [yes, _]) := measure[9]? | throw (IO.userError "missing measure options")
+  let blank := Value.array [.text "no", .text "blank", .array [], .array [], title "Abstain", .array []]
+  checkProfile (render (measure.set 9 (.array [yes, blank])) [] [])
+    "51710aef823b2f75827afd7f3b35bbc48d0145423b0ee5ca29a7ef54c323e79a" "measure" "plurality" 1 false true
   let read := fun (b : Bytes) => Definition.readCurveDraft (ContestProof.digest b) b
   refused "old integer pin" "row.body-digest" (Definition.readCurveDraft pin curve)
   refused "trailing byte under matching pin" "encoding.trailing" (read (curve.push 0))
@@ -100,4 +113,26 @@ def main : IO Unit := do
   refused "filed candidate missing from roster" "definition.invalid"
     (read (render slate [person "kim"] ["registered"]))
   refused "filed mode missing from policy" "definition.invalid" (read (render slate people []))
-  IO.println "Verified five pinned curve-draft definitions, their typed contests and the production and registry boundaries."
+  for kind in ["retention", "party"] do
+    refused s!"contest kind {kind}" "definition.invalid" (read (render (measure.set 1 (.text kind)) [] []))
+  for kind in ["party", "list", "list-candidate"] do
+    let reserved := Value.array [.text "no", .text kind, .array [], .array [], title "No", .array []]
+    refused s!"option kind {kind}" "class.unsupported" (read (render (measure.set 9 (.array [yes, reserved])) [] []))
+  refused "Borda with two ranks" "class.unsupported"
+    (read (render ((openPath.set 4 (.text "borda")).set 7 (.uint 2)) [] []))
+  for variation in ["cumulative", "range", "majority", "super-majority", "proportional", "other"] do
+    let bound : UInt64 := if variation == "cumulative" || variation == "range" then 2 else 1
+    refused s!"variation {variation}" "class.unsupported"
+      (read (render ((measure.set 4 (.text variation)).set 8 (.uint bound)) [] []))
+  refused "another counting function" "class.unsupported"
+    (read (render (measure.set 15 (.array [.text "allocation", .array []])) [] []))
+  refused "plurality parameter" "class.unsupported"
+    (read (render (measure.set 15 (.array [.text "plurality", .array [.array [.text "tie", .text "example"]]])) [] []))
+  refused "cross-contest control" "class.unsupported"
+    (read (render (measure.set 16 (.array [.array [.array [.text "city"], .text "recall"]])) [] []))
+  refused "registered descriptor on a measure" "definition.invalid"
+    (read (render (measure.set 10 (descriptor 0 "registered" 0)) [] ["registered"]))
+  for (slots, size) in [(1,0), (0,1)] do
+    refused s!"registered dimensions {slots}/{size}" "definition.invalid"
+      (read (render (slate.set 10 (descriptor slots "registered" size)) people ["registered"]))
+  IO.println "Verified ten pinned P-384 definitions, ordinary admission refusals and curve declaration controls."
