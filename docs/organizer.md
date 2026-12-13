@@ -8,6 +8,7 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | Offer voting passkeys as an election rule | [Start a poll with the test passkey option](#offer-voting-passkeys-in-a-test-election) |
 | Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
 | Require a separate registrar signature before enrollment | [`make run-election-with-signed-roster`](#sign-the-voter-list-and-election-together) |
+| Set up a fresh election whose ballots will be shuffled and opened for counting | [`make review-open-election`](#set-up-an-election-with-an-open-count) |
 | Review a completed open count and download the signed record | [`make review-open-count`](#review-a-completed-open-count) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
 | Run the full poll with PostgreSQL and recover the count after shutdown | [`make run-postgres-election`](#run-the-poll-with-postgresql) |
@@ -57,6 +58,17 @@ If the dashboard can’t confirm approval, choose **Reload review**. Check the s
 The terminal prints a command to check the opening record again. You’ll find `admissions.sva` and `pins.json` under `build/reviews/<id>/`. The record has three registrations and no ballots. The dashboard and terminal run on the same computer, so their agreement alone can’t authenticate the election independently.
 
 With `make review-election`, setup ends here and the signing devices shut down. The accounts and approval journal stay in `organizer-data/`. To cancel setup, type `quit` at a prompt.
+
+### Set up an election with an open count
+
+Run `make review-open-election` to approve a new question and enroll three test voters. You’ll use one organizer account.
+
+1. Sign in at the registration address, paste **My code** into the terminal and open the dashboard. Enter your yes/no question and choose each voter’s ballot style.
+2. Select **Shuffle and open ballots for counting**, then **Review election and voter list**. Check that the dashboard shows **Open count** and that the terminal shows the same counting method. This election uses manual timing and hybrid voting keys.
+3. Compare **Election definition**, **Voter list** and **Election code** on both screens. Save the definition pin and election code. Choose **Approve the open count and voter list**, then press Enter in the terminal.
+4. The terminal enrolls the voters, verifies the witnessed opening record and saves `admissions.sva` and `pins.json` under `build/reviews/<id>/`. Run the printed `verify-open-admissions` command to check the record again.
+
+The launcher finishes at enrollment. A separate browser test carries a fresh election with zero turnout through closing and counting. The test supplies the signed closes and prepares the count. The organizer approves the count on the page and downloads `record.svu`, which the test checks with the original pins. [Browser test](../tests/test_open_setup_page.ts)
 
 ### Offer voting passkeys in a test election
 

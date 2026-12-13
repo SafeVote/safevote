@@ -76,6 +76,12 @@ A separate native test signed the count again with the election’s fixed test k
 
 Run `make review-open-count` for the [guided example](../organizer.md#review-a-completed-open-count). To repeat the browser checks, use Node 24.24.0 with the pinned Playwright Chromium and WebKit engines installed. Run `make poll-assets browser-install build/fixture-openssl` and then `SV_ENGINE=chromium node tests/test_open_count_page.ts` and `SV_ENGINE=webkit node tests/test_open_count_page.ts`. The full journey from organizer setup through voting and production of the signed shuffle and opening evidence remains pending.
 
+## Approve a fresh open election
+
+At `388ae78b`, the [same-account walkthrough](../../tests/test_open_setup_page.ts) passed in Chromium and WebKit on macOS arm64 with Node 24.24.0. The organizer selected an open count and reloaded the review. Both pages retained the question, counting method, definition pin, roll pin and election code. After approval the test host enrolled three voters and [closed voting with zero ballots](wire-service-matrix.md#opening-and-closing-an-open-election).
+
+The organizer checked the two election identifiers and the draft digest, confirmed the count and downloaded `record.svu`. The page, server response and native Lean replay agreed on zero counted ballots and totals of `[0, 0]`. The [local launcher](../organizer.md#set-up-an-election-with-an-open-count) ends at enrollment. The [session tests](../../tests/test_setup_session.ts) cover a changed tally method on reload and approval.
+
 ## Confirm an open count
 
 At `85e71d8e`, the [dashboard test](../../tests/test_open_count_page.ts) ran in Chromium and WebKit on macOS arm64 with Node 24.24.0. Each organizer registered a passkey, reviewed the three identifiers, cancelled and returned to review. A reassignment before confirmation prevented signing. When the supervisor restored the original assignment, the organizer reloaded and confirmed. One new canvass signature and one witnessed checkpoint produced a signed file that native Lean independently verified. Repeating the same request returned the identical report without another signature. [Service responses](wire-service-matrix.md#finalizing-an-open-election)

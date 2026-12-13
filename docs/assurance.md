@@ -1336,6 +1336,10 @@ needs to process these events once for all handles.
 
 `Checked.pins` binds the supplied definition, roll head and election code to the lock. `Complete.coverage` accounts for every handle referenced by a header or signed credential change. `Complete.ballot_checked` supplies a signed ballot check for each committed header. `Complete.change_checked` places each replacement in a replayed chain.
 
+For the integer open-tally test profile, `verify-open-admissions` checks an unamended pre-close SVA1 with at least one declared open contest. `Checked.pins_and_roster` binds the ordered roll leaves and credentials to the checked setup. `Checked.head` and `report_head` show that the returned size and Merkle root cover every supplied entry in order under the pinned definition’s witness policy. These guarantees apply to the supplied checkpoint. [Open admission proofs](../SafeVote/Format2/OpenAdmission.lean)
+
+The fresh setup rehearsal uses manual timing, hybrid voter credentials and one two-option measure. `TestSetup.finishOpen_verified` proves that the exact packet returned by setup parses and passes the open admission check under the plan’s definition pin and election code. The fresh setup test follows those pins from a seven-entry checkpoint through a zero-turnout final tally. A separate three-submission test verifies both signed closes and rejects a damaged ballot signature even after the test witnesses sign the changed log. [Setup proof](../SafeVote/Format2/TestSetup.lean) · [Fresh setup test](../tests/test_open_setup.ts) · [Populated close test](../tests/test_open_close.ts)
+
 Run `make signed-ballot-test`. The [test](../tests/Audit.lean) uses the ten-entry signed reissue fixture. Separate admission-stage tests cover unknown handles, a replacement with no later ballot and invalid credentials for nonvoters. Those isolated cases do not claim fresh signatures on the modified histories.
 
 The [multi-voter test](../tests/MultiAudit.lean) exercises the full checker
