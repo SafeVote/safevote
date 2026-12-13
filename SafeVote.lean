@@ -49,6 +49,9 @@ import SafeVote.Reconcile.ReceiptOr
 import SafeVote.Reconcile.ReceiptSchnorr
 import SafeVote.Reconcile.ReceiptComposition
 import SafeVote.Reconcile.ReceiptCheckpoints
+import SafeVote.Reconcile.ReceiptCodec
+import SafeVote.Reconcile.ReceiptPacket
+import SafeVote.Reconcile.ReceiptEquality
 import SafeVote.Reconcile.PrivateEvidence
 import SafeVote.Cbor
 import SafeVote.Cbor.Theorems
