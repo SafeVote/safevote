@@ -284,6 +284,18 @@ export async function matchSignedRow(
     throw Error("verifier-failure");
 }
 
+/** Lean authenticates the submitted SVU1 prefix before emitting the next
+ * signer's statement or the complete log's checkpoint text. */
+export async function prepareOpenCountStep(
+  pins: Pins,
+  packet: Buffer,
+): Promise<{ statement: Buffer } | { checkpoint: Buffer }> {
+  const reply = await run(pins, "prepare-open-count", packet);
+  if (Object.keys(reply).length !== 1) throw Error("verifier-failure");
+  if ("statement" in reply) return { statement: operatorBytes(reply["statement"], limit) };
+  return { checkpoint: operatorBytes(reply["checkpoint"], 318) };
+}
+
 /** Private to the test-mode operator adapters. Keep this command set closed:
  * none of the routes accepts a mode or executable from a caller. */
 export async function operatorField(

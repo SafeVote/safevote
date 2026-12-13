@@ -5,10 +5,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startOrganizer } from "../remote/organizer/server.ts";
-import { prepareOpenCount } from "../scripts/dev/open-count.ts";
+import { finalizeOpenCount, prepareOpenCount } from "../scripts/dev/open-count.ts";
 import { chosenEngine, launchBrowser, type Page } from "./browser.ts";
 import { fieldsOf, itemsOf, parse, textOf } from "./helpers.ts";
 import { registerOrganizer } from "./organizer-registration.ts";
+import { openCountPrefix } from "./open-count-prefix.ts";
 
 const manifest = fieldsOf(
   parse(await readFile("tests/fixtures/wire-open-counts/manifest.json", "utf8")),
@@ -128,9 +129,32 @@ try {
       assert.equal(await dashboard(owner, app.origin), null);
       assert.equal(await owner.getByTestId("open-count.panel").count(), 0);
       assert.equal((await owner.request.get(currentFile)).status(), 404);
+
+      const example = openCountPrefix(writeIn.record);
+      const suppliedPins = { ...writeIn.pins };
+      let signed = 0;
+      let witnessed = 0;
+      available = await finalizeOpenCount(suppliedPins, example.prefix, {
+        count(statement) {
+          assert.equal(witnessed, 0);
+          signed++;
+          suppliedPins.election = "ff".repeat(32);
+          return example.operators.count(statement);
+        },
+        witness(checkpoint) {
+          assert.equal(signed, example.rows.length);
+          witnessed++;
+          return example.operators.witness(checkpoint);
+        },
+      });
+      assert.equal(signed, 1);
+      assert.equal(witnessed, 1);
+      assert.deepEqual(available.file(), writeIn.record);
+      await checkArchive(owner, app.origin, writeIn);
+      assert.equal((await unassigned.request.get(currentFile)).status(), 404);
       console.log(
         chosenEngine() +
-          " verified both open counts and exact downloads, account access, stale file refusal and withdrawal.",
+          " verified both open counts, finalized the write-in count from its witnessed inputs and downloaded the exact signed record.",
       );
     } finally {
       await browser.close();

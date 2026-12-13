@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { openTallyLimit } from "../../clients/typescript/open-tally-response.ts";
 import { verifyOpenTally } from "../../clients/typescript/safevote.ts";
 import { isFields } from "../../remote/fields.ts";
+import { finishOpenCount } from "../../remote/format2/open-operator.ts";
+import type { Operators } from "../../remote/format2/operator.ts";
 import type { Pins } from "../../remote/format2/recording.ts";
 import {
   isOpenCountReport,
@@ -12,6 +14,16 @@ import {
 
 const executable = fileURLToPath(new URL("../../.lake/build/bin/safevote", import.meta.url));
 const pin = /^[0-9a-f]{64}$/;
+
+export async function finalizeOpenCount(
+  pins: Pins,
+  prefix: Uint8Array,
+  ops: Pick<Operators, "count" | "witness">,
+): Promise<OpenCountArchive> {
+  const trusted = { definition: pins.definition, election: pins.election };
+  const record = await finishOpenCount(trusted, prefix, ops);
+  return prepareOpenCount(trusted, record);
+}
 
 export function prepareOpenCount(pins: Pins, record: Uint8Array): OpenCountArchive {
   if (!(record instanceof Uint8Array) || record.byteLength > openTallyLimit)

@@ -1218,6 +1218,8 @@ verify-exchange: poll-cli
 	node tests/test_record_exports.ts
 	node tests/test_open_exports.ts
 	node tests/test_open_tally.ts
+	node tests/test_open_count_draft.ts
+	node tests/test_open_operator.ts
 	node tests/test_open_count_archive.ts
 	node tests/test_wire_open_counts.ts
 	node tests/test_open_signed_rows.ts
@@ -1522,6 +1524,7 @@ seeded-vectors: build build/fixture-openssl county-history-drivers
 	node tests/test_definition.ts --fixed-vectors
 	node tests/test_registered_tally.ts --fixed-vectors
 	node tests/test_seeded_write_in.ts
+	node tests/test_open_count_signer.ts
 	node tests/test_seeded_districts.ts
 	node tests/test_seeded_mixed_units.ts
 	OPENSSL="$(if $(OPENSSL_PREFIX),$(OPENSSL_PREFIX)/bin/openssl,openssl)" node tests/test_wire_undeclared_witness.ts --fixed-vectors

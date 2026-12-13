@@ -40,12 +40,12 @@ function copy(input: Uint8Array, max = packet): Buffer {
 
 // Preserve the statement across the callback, and the returned signed row
 // across subsequent callbacks. A different valid statement is not a match.
-async function signed(
+export async function signOperatorRow(
   pins: Pins,
   statement: Buffer,
   sign: Sign,
-  remaining = packet,
-  bodyLimit = packet,
+  remaining: number = packet,
+  bodyLimit: number = packet,
 ): Promise<SignedRow> {
   const response = await sign(copy(statement));
   const entry = copy(response.entry, Math.min(65535, remaining - 8));
@@ -62,14 +62,14 @@ export async function closeElection(
   const trusted = { ...pins };
   const frozen = copy(history);
   const { voting, canvass, witness } = ops;
-  const first = await signed(
+  const first = await signOperatorRow(
     trusted,
     await prepareVotingClose(trusted, frozen),
     voting,
     packet,
     header,
   );
-  const second = await signed(
+  const second = await signOperatorRow(
     trusted,
     await prepareCanvassClose(trusted, frozen, first),
     canvass,
@@ -89,7 +89,7 @@ async function signCounts(
   const rows: SignedRow[] = [];
   let remaining = packet;
   for (const statement of sum.statements) {
-    const row = await signed(pins, statement, ops.count, remaining);
+    const row = await signOperatorRow(pins, statement, ops.count, remaining);
     remaining -= 8 + row.body.length + row.entry.length;
     rows.push(row);
   }
