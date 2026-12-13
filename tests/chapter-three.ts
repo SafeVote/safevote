@@ -1,4 +1,4 @@
-// Integer-suite known answers for §§3.1–3.3. Every line has an ID, exact
+// Chapter 3 known answers for the integer-suite transcript and structural identifiers. Every line has an ID, exact
 // preimage, SHA-256 and a 32-byte reduced scalar (or "-" for structural H).
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
@@ -186,6 +186,53 @@ const challenge = pair(
 );
 assert.equal(reduced(batch), item(mix.batch, 0));
 assert.equal(reduced(challenge), mix.challenge);
+// §3.4/§3.6. All handles, salts and identifiers here are fixed public test bytes.
+const code = sample(0),
+  unit = sample(32),
+  one = sample(64),
+  two = sample(96);
+const header = [["public", sample(160)], sample(192), 2n, 1n, "west", [["mayor", one]]];
+pair(
+  "tracker",
+  "id",
+  [code, "ballot-header", 1n, header],
+  [code, "ballot-header", 1n, header.with(3, 2n)],
+  false,
+);
+pair("reg-commit", "reg-commit", [code, "registry-007"], [code, "registry-7"], false);
+const evidence = ["in-person", "registrar", unit, 256n];
+pair("evidence-commit", "evidence-commit", [code, evidence], [code, evidence.with(3, 257n)], false);
+pair(
+  "mix-unit",
+  "mix-unit",
+  [code, "town", ["mayor", "judge"], 0n],
+  [code, "town", ["mayor", "judge"], 1n],
+  false,
+);
+pair("mix-input", "mix-input", [code, unit, [one, two]], [code, unit, [two, one]], false);
+const row = [
+  [element(1), element(2)],
+  [element(3), element(4)],
+];
+pair("audit-id", "audit-id", [code, unit, row], [code, unit, row.toReversed()], false);
+pair("ready-base", "ready-base", [code], [flipped(code)], false);
+const commits = [one, two],
+  shares = [unit, sample(112)],
+  finals = [b, sample(160)];
+pair(
+  "guardian-record",
+  "guardian-record",
+  [hd, commits, shares],
+  [hd, commits, shares.toReversed()],
+  false,
+);
+pair(
+  "ceremony",
+  "ceremony",
+  [hd, commits, shares, finals],
+  [hd, commits, shares, finals.toReversed()],
+  false,
+);
 assert.equal(
   digestLines.join("\n") + "\n",
   readFileSync(new URL("./fixtures/chapter-three-digests.txt", import.meta.url), "utf8"),

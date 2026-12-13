@@ -11,6 +11,7 @@ import { createSession } from "../ui/draft/session.ts";
 import { describeRules } from "../ui/i18n/rules.ts";
 import { runPublicVerifier } from "../clients/typescript/public-input.ts";
 import { definitionFixture, definitionLines } from "./definition-fixture.ts";
+import { baselineRules as baseline, measureRule as contest } from "./definition-rule-answers.ts";
 import { draftFixture } from "./draft-fixture.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { sha256 } from "./reference/log.ts";
@@ -42,44 +43,6 @@ function replace(value: Value, [index, ...rest]: readonly number[], next: Value)
 
 const original = definitionFixture();
 const definition = unpack(original.view.locked);
-const contest: readonly Value[] = [
-  "contest",
-  "city",
-  "plurality",
-  1n,
-  0n,
-  0n,
-  1n,
-  "dl",
-  "sum",
-  [],
-  [],
-  [],
-  ["plurality", []],
-  [],
-];
-const baseline: readonly Value[] = [
-  ["suite", "sv2-int4096-sha256"],
-  ["mode", "test"],
-  ["voting", 10n, 20n],
-  ["guardians", 2n, 2n],
-  ["witnesses", 1n, 1n],
-  ["canvass", 1n, 1n],
-  ["credential-types", ["voter-hybrid"]],
-  ["replacement", "reissue"],
-  ["precedence", []],
-  ["acceptance", "auto"],
-  ["cure-deadline", []],
-  ["cast-as-intended", ["draft-check"]],
-  ["check", [0n, 0n]],
-  ["mismatch-threshold", 1n],
-  ["write-in-modes", []],
-  ["minimum-group-size", 1n],
-  ["retention", [30n, 40n]],
-  ["limits", [1n, 2n, 2n, 1n, 0n]],
-  ["preset", []],
-  contest,
-];
 const cases: { bytes: Uint8Array; pin: Uint8Array; want: Value; label: string }[] = [];
 function add(label: string, raw: Value, want: Value, pin?: Uint8Array): void {
   const bytes = pack(raw);
@@ -118,6 +81,86 @@ add(
   limited,
   limitedRules,
   Buffer.from("a4c2268472d80c050b665d0fb4509d32bd82cfb3c2abea0e5583b5d797d28515", "hex"),
+);
+// Minimal nonempty catalog: one district, one style, one measure and one choice.
+const minimalBounds = [1n, 1n, 1n, 1n, 0n];
+let minimal = replace(definition, [8, 0, 9], [at(definition, [8, 0, 9, 0])]);
+minimal = replace(minimal, [9, 0, 4, 0, 1], ["yes"]);
+minimal = replace(minimal, [11, 11], minimalBounds);
+add(
+  "minimal one-option definition",
+  minimal,
+  baseline.with(17, ["limits", minimalBounds]),
+  Buffer.from("ca5152f91e0b377b6e2c0ddc806e039aec4e5ce473a856723ce5b29ba0810db4", "hex"),
+);
+
+// A general election mixes candidate races and referendums on one long ballot.
+const offices = [
+  "governor",
+  "senator",
+  "representative",
+  "treasurer",
+  "auditor",
+  "attorney-general",
+  "mayor",
+  "sheriff",
+  "clerk",
+  "assessor",
+  "comptroller",
+  "recorder",
+];
+const measures = [
+  "libraries",
+  "schools",
+  "parks",
+  "transit",
+  "roads",
+  "housing",
+  "water",
+  "bridges",
+  "clinics",
+  "trails",
+  "sewers",
+  "ambulances",
+];
+const generalContests: Value[] = [];
+const generalRules: Value[] = [];
+const generalCandidates: Value[] = [];
+const generalStyle: Value[] = [];
+const baseContest = children(at(definition, [8, 0]));
+for (const office of offices) {
+  const ids = ["a", "b", "c"].map((suffix) => office + "-" + suffix);
+  generalCandidates.push(...ids.map((id) => [id, english(id), [], []]));
+  generalContests.push(
+    baseContest
+      .with(0, office)
+      .with(1, "candidate")
+      .with(2, english(office))
+      .with(6, 1n)
+      .with(
+        9,
+        ids.map((id) => [id, "candidate", [id], [], english(id), []]),
+      ),
+  );
+  generalRules.push(contest.with(1, office).with(4, 1n));
+  generalStyle.push([office, ids.toReversed()]);
+}
+for (const measure of measures) {
+  generalContests.push(baseContest.with(0, measure).with(2, english(measure)));
+  generalRules.push(contest.with(1, measure));
+  generalStyle.push([measure, ["no", "yes"]]);
+}
+const generalBounds = [24n, 3n, 60n, 1n, 0n];
+let general = replace(definition, [4, 2], "general");
+general = replace(general, [7], generalCandidates);
+general = replace(general, [8], generalContests);
+general = replace(general, [9, 0, 4], generalStyle.toReversed());
+general = replace(general, [11, 11], generalBounds);
+add(
+  "24-contest general election",
+  general,
+  [...baseline.slice(0, 19).with(17, ["limits", generalBounds]), ...generalRules],
+  Buffer.from("ff8d6d2a350ec293e17ac2d5b1c9f2cb2c86b8cb54b63fdae97c15c0fe69ae32", "hex"),
 );
 function accept(path: number[], next: Value, row: number, expected: Value): void {
   add(JSON.stringify(path), replace(definition, path, next), baseline.with(row, expected));
@@ -298,11 +341,21 @@ declared("scored options with a total limit", [
 // fallback plurality election. Positive baselines for the three are above.
 for (const variation of ["majority", "super-majority", "proportional", "other"])
   declared("schema variation " + variation, [[[8, 0, 4], variation]]);
-declared("cumulative contest", [
-  [[8, 0, 4], "cumulative"],
-  [[8, 0, 8], 3n],
-  [[8, 0, 5], 3n],
-]);
+// Freeze the proposed cumulative rule bytes separately from today's refusal.
+let cumulative = replace(definition, [8, 0, 4], "cumulative");
+cumulative = replace(cumulative, [8, 0, 5], 3n);
+cumulative = replace(cumulative, [8, 0, 8], 3n);
+add(
+  "cumulative contest",
+  cumulative,
+  "class.unsupported",
+  Buffer.from("fc858b8f872736c4ab8adf1334e08d0cc68b735b6201fc35ab81916661eb7479", "hex"),
+);
+const cumulativeRules = baseline.with(19, contest.with(2, "cumulative").with(3, 3n).with(6, 3n));
+assert.equal(
+  Buffer.from(sha256(pack(cumulativeRules))).toString("hex"),
+  "9d194a999ffd123836e67a4d274bb8cca1cd5049e157cd16e0766b30308c3454",
+);
 declared("Borda contest with open count", [
   ...openContest,
   [[8, 0, 4], "borda"],
@@ -392,7 +445,7 @@ try {
     });
     for (const locale of ["en", "es"]) {
       const shown = describeRules(rules, locale);
-      assert.equal(shown.lines.length, baseline.length);
+      assert.equal(shown.lines.length, children(want).length);
       assert(
         item(shown.lines, 11).includes(
           locale === "en"

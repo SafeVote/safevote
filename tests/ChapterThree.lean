@@ -1,8 +1,12 @@
+import SafeVote.Format2.Ceremony
+import SafeVote.Format2.BallotsRow
+import SafeVote.Format2.MixRow
+import SafeVote.Format2.MixUnits
 import SafeVote.Format2.Readiness
 import SafeVote.Format2.WriteInOpening
 import SafeVote.Format2.ShuffleTranscript
 
-/-! Replay the integer §3.2 context chain and §3.3 proof statements against the
+/-! Replay the integer §3.2 context chain, §3.3 proof statements and structural identifiers against the
 separate CBOR and SHA-256 implementation in chapter-three.ts. Each case has
 an exact byte comparison and a control changing a single field. -/
 open SafeVote SafeVote.Profile SafeVote.Format2
@@ -18,8 +22,8 @@ private def vectors : IO (List ChapterVector) := do
   let rows ← (data.trimAscii.toString.splitOn "\n").mapM fun line => do
     let [id, b, h, c] := line.splitOn " " | throw (IO.userError "malformed chapter 3 vector")
     return (⟨id, b, h, c⟩ : ChapterVector)
-  unless rows.length == 30 && (rows.map ChapterVector.id).eraseDups.length == 30 do
-    throw (IO.userError "expected 30 distinct chapter 3 vectors")
+  unless rows.length == 48 && (rows.map ChapterVector.id).eraseDups.length == 48 do
+    throw (IO.userError "expected 48 distinct chapter 3 vectors")
   return rows
 
 private def check (vs : List ChapterVector) (id : String) (changed : Bool) (raw digest : Bytes)
@@ -96,6 +100,48 @@ private def contextAndProofs (vs : List ChapterVector) : IO Unit := do
     let raw := GuardianProof.input hd i [e 7, e 3] ⟨Array.replicate 1665 0x42⟩ [e 4, e 5]
     verify "guardian" raw (int4096.challenge raw)
 
+/-- Rebuild the structural field arrays separately from the reference encoder.
+Use the protocol functions for each public identifier. Private openings are
+checked against the office fixtures in DerivationAnswers.lean. -/
+private def identifiers (vs : List ChapterVector) : IO Unit := do
+  let code := sample 0
+  let unit := sample 32
+  let hd := ElectionContext.definition code
+  let one := sample 64
+  let two := sample 96
+  let ids := fun (ds : List Digest) => Cbor.Value.array (ds.map fun d => .bytes d.val)
+  for changed in [false, true] do
+    let header : BallotHeader := ⟨sample 160, sample 192, 2, if changed then 2 else 1, .of "west",
+      ⟨[(.of "mayor",one)], by decide⟩, ⟨.empty, by decide⟩⟩
+    let raw := BallotHeader.signingInput 1 code header
+    check vs "tracker" changed raw (sha raw)
+    let raw := domain "reg-commit" [.bytes code.val, .text (if changed then "registry-7" else "registry-007")]
+    check vs "reg-commit" changed raw (sha raw)
+    let raw := domain "evidence-commit" [.bytes code.val, .array [.text "in-person", .text "registrar",
+      .bytes unit.val, .uint (if changed then 257 else 256)]]
+    check vs "evidence-commit" changed raw (sha raw)
+    let raw := domain "mix-unit" [.bytes code.val, .text "town", .array [.text "mayor", .text "judge"],
+      .uint (if changed then 1 else 0)]
+    check vs "mix-unit" changed raw (MixUnits.digest code (.of "town") [.of "mayor",.of "judge"] changed).val
+    let order := if changed then [two,one] else [one,two]
+    check vs "mix-input" changed (domain "mix-input" [.bytes code.val, .bytes unit.val, ids order])
+      (MixRow.firstInput code unit order).val
+    let row : WriteInOpening.Row := #[(e 1,e 2),(e 3,e 4)]
+    let ordered := if changed then row.reverse else row
+    check vs "audit-id" changed (domain "audit-id" [.bytes code.val, .bytes unit.val,
+      .array (ordered.toList.map fun (x,y) => .array [.bytes x, .bytes y])]) (BallotsRow.auditId code unit ordered).val
+    let ready := sample 0 changed
+    check vs "ready-base" changed (domain "ready-base" [.bytes ready.val]) (ReadyBase.seed ready).val
+    let commits := [one,two]
+    let shares := [unit,sample 112]
+    let finals := [sample 128,sample 160]
+    let orderedShares := if changed then shares.reverse else shares
+    let orderedFinals := if changed then finals.reverse else finals
+    check vs "guardian-record" changed (domain "guardian-record" [.bytes hd.val, ids commits, ids orderedShares])
+      (Ceremony.record hd commits orderedShares).val
+    check vs "ceremony" changed (domain "ceremony" [.bytes hd.val, ids commits, ids shares, ids orderedFinals])
+      (Ceremony.ceremonyHash hd commits shares orderedFinals).val
+
 private def readArray : Cbor.Value → IO (List Cbor.Value)
   | .array xs => pure xs
   | _ => throw (IO.userError "expected shuffle vector array")
@@ -147,4 +193,5 @@ def main : IO Unit := do
   let vs ← vectors
   contextAndProofs vs
   shuffle vs
-  IO.println "Chapter 3 integer preimages, structural digests and proof scalars matched all 30 known answers."
+  identifiers vs
+  IO.println "Chapter 3 integer preimages, structural digests and proof scalars matched all 48 known answers."

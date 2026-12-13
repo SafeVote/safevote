@@ -93,12 +93,13 @@ exercise the remaining encoding and attachment checks.
 
 ### Hash inputs and derived identifiers
 
-The [Lean replay](../../tests/ChapterThree.lean) compares 15 integer-suite
-statements and 15 single-field changes with the [reference encoder](../../tests/chapter-three.ts).
+The [Lean replay](../../tests/ChapterThree.lean) compares 24 integer-suite
+statements and 24 single-field changes with the [reference encoder](../../tests/chapter-three.ts).
 It compares the entire byte string given to SHA-256, the [retained digest](../../tests/fixtures/chapter-three-digests.txt)
 and each applicable challenge scalar. The cases cover the context chain,
 both share positions, guardian and readiness proofs, selection and limit
-proofs and both shuffle challenges. An election with zero amendments
+proofs, both shuffle challenges, ballot trackers, private commitments,
+mix identifiers, readiness and ceremony identifiers. An election with zero amendments
 keeps its election code. Run both replays after `make build` or as part of `make test`.
 
 ```sh

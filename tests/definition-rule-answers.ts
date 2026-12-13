@@ -1,0 +1,41 @@
+// The complete §4.13 projection of the retained one-measure definition.
+import type { Value } from "./reference/cbor.ts";
+
+export const measureRule: readonly Value[] = [
+  "contest",
+  "city",
+  "plurality",
+  1n,
+  0n,
+  0n,
+  1n,
+  "dl",
+  "sum",
+  [],
+  [],
+  [],
+  ["plurality", []],
+  [],
+];
+export const baselineRules: readonly Value[] = [
+  ["suite", "sv2-int4096-sha256"],
+  ["mode", "test"],
+  ["voting", 10n, 20n],
+  ["guardians", 2n, 2n],
+  ["witnesses", 1n, 1n],
+  ["canvass", 1n, 1n],
+  ["credential-types", ["voter-hybrid"]],
+  ["replacement", "reissue"],
+  ["precedence", []],
+  ["acceptance", "auto"],
+  ["cure-deadline", []],
+  ["cast-as-intended", ["draft-check"]],
+  ["check", [0n, 0n]],
+  ["mismatch-threshold", 1n],
+  ["write-in-modes", []],
+  ["minimum-group-size", 1n],
+  ["retention", [30n, 40n]],
+  ["limits", [1n, 2n, 2n, 1n, 0n]],
+  ["preset", []],
+  measureRule,
+];

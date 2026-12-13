@@ -275,7 +275,9 @@ if (hoursExample)
       options[1] ?? "",
     ),
   );
+const dropOption = options.length === 1 && options[0] === "--amended-drop-option";
 const amendedAudit =
+  dropOption ||
   hoursExample ||
   recordingStages ||
   freshRecording ||
@@ -2934,8 +2936,19 @@ if (amendments) {
     ? linked.with(4, arrayAt(linked, 4).with(5, options[1] === "shortening" ? 175n : 250n))
     : linked.with(8, [corrected]);
   const v2 = bytes(second);
-  const reversed = corrected.with(9, arrayAt(corrected, 9).toReversed());
-  const v3 = bytes(second.with(3, [3n, [sha256(v2)]]).with(8, [reversed]));
+  const optionsBefore = arrayAt(corrected, 9);
+  const finalContest = corrected.with(
+    9,
+    dropOption ? optionsBefore.slice(0, 1) : optionsBefore.toReversed(),
+  );
+  let third = second.with(3, [3n, [sha256(v2)]]).with(8, [finalContest]);
+  if (dropOption) {
+    third = third.with(
+      9,
+      arrayAt(second, 9).map((style) => arrayAt(style).with(4, [["city", ["yes"]]])),
+    );
+  }
+  const v3 = bytes(third);
   const changed = bytes(
     second.with(10, arrayAt(second, 10).with(0, keys(reviewer)).with(1, keys(issuer))),
   );
@@ -3029,15 +3042,30 @@ if (amendments) {
     const { quiet, active } = extra;
     // Each body, including every negative case, has its own honest proof
     // for its declared state, credential and revision.
-    const sealed = sealParts([
-      "--scale",
+    const targets = [
       ballotHash(primary, oldId, 1n),
       ballotHash(primary, newId, 2n, state2),
       ballotHash(active, active.id, 1n, state1),
       ballotHash(primary, newId, 2n, state1),
       ballotHash(primary, oldId, 2n, state2),
       ballotHash(primary, newId, 3n, state2),
-    ]);
+    ];
+    let sealed: Buffer[];
+    if (dropOption) {
+      const batch = (indices: number[]) => indices.map((i) => item(targets, i));
+      const wide = sealParts(["--scale", ...batch([0, 2, 3])]);
+      const narrow = sealParts(["--capacity", "1", "1", ...batch([1, 4, 5])]);
+      sealed = [
+        item(wide, 0),
+        item(narrow, 0),
+        item(wide, 1),
+        item(wide, 2),
+        item(narrow, 1),
+        item(narrow, 2),
+      ];
+    } else {
+      sealed = sealParts(["--scale", ...targets]);
+    }
     assert.equal(sealed.length, 6);
     const west1 = ballot(oldId, 1n, item(sealed, 0), voter);
     const west2 = ballot(newId, 2n, item(sealed, 1), replacement, primary, 2n);
@@ -3274,7 +3302,7 @@ if (amendments) {
         // The reordered definition is [no, yes]. Only West revision two
         // contributes to city. East still has a selected header but no part.
         assert.deepEqual(
-          arrayAt(reversed, 9).map((o) => item(arrayAt(o), 0)),
+          arrayAt(finalContest, 9).map((o) => item(arrayAt(o), 0)),
           ["no", "yes"],
         );
         const retained = aggregate(1, [0n, 1n]);

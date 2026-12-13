@@ -7,6 +7,9 @@ import { amendmentExample } from "./rule-review-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { amendedFixture } from "./amended-fixture.ts";
+import { baselineRules } from "./definition-rule-answers.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definitionResponse } from "../clients/typescript/definition-response.ts";
@@ -313,48 +316,29 @@ for (const rules of [shrink, restore]) run(frame(rules), "limits.exceeded", trus
 // Independently enumerate the §4.13 rules of this two-voter election. The
 // second draft corrects the measure title; the third changes retention.
 function expectedRules(version: number): Value[] {
-  return [
-    ["suite", "sv2-int4096-sha256"],
-    ["mode", "test"],
-    ["voting", 10n, 20n],
-    ["guardians", 2n, 2n],
-    ["witnesses", 1n, 1n],
-    ["canvass", 1n, 1n],
-    ["credential-types", ["voter-hybrid"]],
-    ["replacement", "reissue"],
-    ["precedence", []],
-    ["acceptance", "auto"],
-    ["cure-deadline", []],
-    ["cast-as-intended", ["draft-check"]],
-    ["check", [0n, 0n]],
-    ["mismatch-threshold", 1n],
-    ["write-in-modes", []],
-    ["minimum-group-size", 1n],
-    ["retention", version === 3 ? [31n, 41n] : [30n, 40n]],
-    ["limits", [1n, 2n, 2n, 2n, 0n]],
-    ["preset", []],
-    [
-      "contest",
-      "city",
-      "plurality",
-      1n,
-      0n,
-      0n,
-      1n,
-      "dl",
-      "sum",
-      [],
-      [],
-      [],
-      ["plurality", []],
-      [],
-    ],
-  ];
+  return baselineRules
+    .with(16, ["retention", version === 3 ? [31n, 41n] : [30n, 40n]])
+    .with(17, ["limits", [1n, 2n, 2n, 2n, 0n]]);
 }
 
 function displayRule(value: Value): unknown {
   if (typeof value === "bigint") return value.toString();
   return Array.isArray(value) ? value.map(displayRule) : value;
+}
+
+function checkRuleBytes(folder: string, drafts: Buffer[], rules: (readonly Value[])[]): void {
+  const source = join(folder, "rule-input");
+  const output = join(folder, "rule-output");
+  writeFileSync(source, cbor(drafts.map((draft) => [sha256(draft), draft])));
+  execFileSync(process.env["LAKE"] ?? "lake", [
+    "env",
+    "lean",
+    "--run",
+    "tests/RuleRegistry.lean",
+    source,
+    output,
+  ]);
+  assert.deepEqual(readFileSync(output), cbor(rules));
 }
 
 // The same locked election can be served with any contiguous suffix of its
@@ -415,20 +399,69 @@ try {
       history(prior.toReversed(), "row.body-digest");
       history([previous, previous], "row.body-digest");
       const drafts = [...prior.toReversed(), locked];
-      const source = join(folder, "rule-input");
-      const output = join(folder, "rule-output");
-      writeFileSync(source, cbor(drafts.map((d) => [sha256(d), d])));
-      execFileSync(process.env["LAKE"] ?? "lake", [
-        "env",
-        "lean",
-        "--run",
-        "tests/RuleRegistry.lean",
-        source,
-        output,
-      ]);
-      assert.deepEqual(readFileSync(output), cbor(drafts.map((_, i) => expectedRules(i + 1))));
+      checkRuleBytes(
+        folder,
+        drafts,
+        drafts.map((_, i) => expectedRules(i + 1)),
+      );
     }
   }
+  // A title correction keeps earlier marks. Dropping the No option then
+  // voids the earlier city parts. The new one-column ballot is admitted under state two.
+  const fields = parseDefinitionLines(
+    gunzipSync(readFileSync("tests/fixtures/amended-drop-option.txt.gz")).toString(),
+  );
+  const dropped = amendedFixture(fields);
+  assert.equal(dropped.pin, "a6f97efcf67ee374549b843b1008dbfa8b44c679a0458cbe91fb7f3d6348bb85");
+  assert.equal(
+    dropped.election,
+    "ea07ed2f0d41fcbeba320895e340126e894bead6ed7e96be022fab046fc36b32",
+  );
+  const trusted = ["test", dropped.pin, dropped.election];
+  const rulesView = dropped.view.rules;
+  const signed = fieldsOf(
+    parse(
+      run(
+        frame({ ...rulesView, entries: rulesView.entries.slice(0, 11), note: item(fields, 46) }),
+        undefined,
+        trusted,
+      ),
+    ),
+  );
+  const updates = itemsOf(signed["amendments"]).map(fieldsOf);
+  assert.deepEqual(
+    updates.map((u) => [u["state"], u["effects"], u["options"]]),
+    [
+      [1, [["city", "count"]], []],
+      [2, [["city", "void"]], [[0, 1, "no", null]]],
+    ],
+  );
+  assert.deepEqual(item(itemsOf(item(updates, 0)["values"]), -1), ["Measure", "Corrected measure"]);
+  const drops = (input: Buffer) => {
+    const report = fieldsOf(parse(run(input, undefined, trusted, "verify-admissions")));
+    return itemsOf(report["ballots"]).map((ballot) => {
+      const row = fieldsOf(ballot);
+      return [row["position"], row["state"], row["revision"], row["parts"]];
+    });
+  };
+  assert.deepEqual(drops(item(dropped.prefixes, 2)), [
+    [7, 0, 1, ["city"]],
+    [9, 1, 1, ["city"]],
+  ]);
+  assert.deepEqual(drops(dropped.valid), [
+    [7, 0, 1, []],
+    [9, 1, 1, []],
+    [12, 2, 2, ["city"]],
+  ]);
+  const amendmentsRules = baselineRules.with(17, ["limits", [1n, 2n, 2n, 3n, 0n]]);
+  checkRuleBytes(
+    parent,
+    [rulesView.locked, ...rulesView.changes.map(([, draft]) => draft)],
+    [amendmentsRules, amendmentsRules, amendmentsRules],
+  );
+  console.log(
+    "Verified the signed option removal and the ballot part under each of the three states.",
+  );
   console.log(
     "Verified version-two and version-three locks with every optional history length and the exact rules of all three drafts.",
   );

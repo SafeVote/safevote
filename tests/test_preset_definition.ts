@@ -1,5 +1,11 @@
 // Authenticate a county's signed election against the separately pinned public preset.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cbor, sha } from "./results-export-fixture.ts";
+import { baselineRules } from "./definition-rule-answers.ts";
 import { frame } from "../remote/format2/recording.ts";
 import { item, itemsOf } from "./helpers.ts";
 import { printNote, readCheckpoint, readNote } from "./reference/log.ts";
@@ -39,6 +45,30 @@ assert.deepEqual(run(good.args, good.packet), {
     openFields: ["retention"],
   },
 });
+const dir = mkdtempSync(join(tmpdir(), "safevote-preset-rule-bytes-"));
+try {
+  const input = join(dir, "input");
+  const output = join(dir, "rules");
+  const digest = Buffer.from(good.digest, "hex");
+  writeFileSync(input, cbor([Buffer.from(good.pin, "hex"), digest, good.preset, good.record]));
+  execFileSync(process.env["LAKE"] ?? "lake", [
+    "env",
+    "lean",
+    "--run",
+    "tests/PresetRuleBytes.lean",
+    input,
+    output,
+  ]);
+  const expected = baselineRules.with(16, ["retention", [50n, 60n]]).with(18, ["preset", [digest]]);
+  const observed = readFileSync(output);
+  assert.deepEqual(observed, cbor(expected));
+  assert.equal(
+    sha(observed).toString("hex"),
+    "5c77afd12cc43fd7d6419d776048e2e37fc4a4f924abec76653b09e061698354",
+  );
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
 run(good.ordinary, good.record, "class.unsupported");
 run(fixed.args, fixed.packet, "definition.preset");
 run(unbound.args, unbound.packet, "definition.preset");
