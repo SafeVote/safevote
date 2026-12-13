@@ -5,10 +5,11 @@ import CurveProof.EdGroup
 import CurveProof.EdScalar
 import Mathlib.GroupTheory.OrderOfElement
 import SafeVote.Sig.EdDispatch
+import SafeVote.Sig.Sha512Spec
 import SafeVote.Sig.NamedEcdsa
 
 /-! The pure Ed25519 verdict on arbitrary bytes. The challenge uses the
-executable SHA-512. All point operations in the specification are affine. -/
+bit-vector specification of SHA-512. All point operations in the specification are affine. -/
 namespace CurveProof.Ed
 open SafeVote.Sig.Ed25519
 open SafeVote.Sig.Ecdsa.Named (Verdict)
@@ -50,7 +51,7 @@ def Accepts (key msg signature ctx : Bytes) : Prop :=
     Encodes key a.x a.y ∧ Encodes rb r.x r.y ∧
     (8 : Nat) • a ≠ 0 ∧ (8 : Nat) • r ≠ 0 ∧ littleEndian sb.data.toList < L ∧
     littleEndian sb.data.toList • base =
-      r + (littleEndian (SHA512 (rb ++ key ++ msg)).data.toList % L) • a
+      r + (littleEndian (SafeVote.Sig.Sha512Spec.digest512 (rb ++ key ++ msg)).data.toList % L) • a
 
 private theorem equation {A R : Point} {a r : Affine} (ha : Rep A a) (hr : Rep R r)
     (s k : Nat) :
@@ -64,6 +65,7 @@ theorem accepts_iff (key msg signature ctx : Bytes) :
     SafeVote.Sig.verify .ed25519 key msg signature ctx = true ↔
     Accepts key msg signature ctx := by
   rw [dispatch_iff]
+  simp only [SHA512, SafeVote.Sig.Sha512Spec.sha512_eq]
   constructor
   · rintro ⟨hc, hk, rb, sb, A, R, split, lr, ls, ka, rr, na, nr, bound, eq⟩
     obtain ⟨x, y, ha, ea, rfl⟩ := decode_sound ka

@@ -8,8 +8,8 @@ FIPS 186-5 (February 2023) §6.4.2 over the curves P-256, P-384 and P-521 of SP 
 (February 2023) §3.2.1, with the public key validation of SP 800-186 Appendix D.1.1.1. A
 public key is an uncompressed point (SEC 1 version 2.0 §2.3.4). A signature is either the
 fixed-width `r ‖ s` of the Web Cryptography API and RFC 7518 §3.4 or the DER `Ecdsa-Sig-Value`
-of RFC 3279 §2.2.3; each has its own decoder and a caller names the one it means. This is
-tested code, not a theorem.
+of RFC 3279 §2.2.3; each has its own decoder and a caller names the one it means. The named verdicts in
+proofs/p384/CurveProof/Named.lean cover both encodings and the SHA-2 digests.
 -/
 
 namespace SafeVote.Sig.Ecdsa

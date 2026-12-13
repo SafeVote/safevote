@@ -1,6 +1,8 @@
 import CurveProof.Domains
 import CurveProof.Equation
 import SafeVote.Sig.NamedEcdsa
+import SafeVote.Sig.Sha256Spec
+import SafeVote.Sig.Sha512Spec
 
 /-! Byte-level acceptance and refusal for the named ECDSA verifiers, with
 the verification equation stated in the elliptic curve's additive group. -/
@@ -25,17 +27,20 @@ private theorem group_verdict {actual : Bool} {p q : Prop} (hp : Verdict actual 
 
 theorem p256_sha256 (form : Encoding) (pk message signature ctx : Bytes) :
     Verdict (SafeVote.Sig.verify (form.dispatch P256_SHA256) pk message signature ctx)
-      (Accepts d256 form 32 32 (sha256 message) pk signature ctx) :=
-  group_verdict (Named.p256_sha256 form pk message signature ctx) (accepts_iff d256 ..)
+      (Accepts d256 form 32 32 (SafeVote.Sig.Sha256Spec.digest message) pk signature ctx) := by
+  rw [← SafeVote.Sig.Sha256Spec.sha256_eq]
+  exact group_verdict (Named.p256_sha256 form pk message signature ctx) (accepts_iff d256 ..)
 
 theorem p384_sha384 (form : Encoding) (pk message signature ctx : Bytes) :
     Verdict (SafeVote.Sig.verify (form.dispatch P384_SHA384) pk message signature ctx)
-      (Accepts d384 form 48 48 (SafeVote.Sig.Sha512.sha384 message) pk signature ctx) :=
-  group_verdict (Named.p384_sha384 form pk message signature ctx) (accepts_iff d384 ..)
+      (Accepts d384 form 48 48 (SafeVote.Sig.Sha512Spec.digest384 message) pk signature ctx) := by
+  rw [← SafeVote.Sig.Sha512Spec.sha384_eq]
+  exact group_verdict (Named.p384_sha384 form pk message signature ctx) (accepts_iff d384 ..)
 
 theorem p521_sha512 (form : Encoding) (pk message signature ctx : Bytes) :
     Verdict (SafeVote.Sig.verify (form.dispatch P521_SHA512) pk message signature ctx)
-      (Accepts d521 form 66 66 (SafeVote.Sig.Sha512.sha512 message) pk signature ctx) :=
-  group_verdict (Named.p521_sha512 form pk message signature ctx) (accepts_iff d521 ..)
+      (Accepts d521 form 66 66 (SafeVote.Sig.Sha512Spec.digest512 message) pk signature ctx) := by
+  rw [← SafeVote.Sig.Sha512Spec.sha512_eq]
+  exact group_verdict (Named.p521_sha512 form pk message signature ctx) (accepts_iff d521 ..)
 
 end CurveProof

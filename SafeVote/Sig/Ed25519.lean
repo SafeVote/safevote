@@ -5,7 +5,7 @@ import SafeVote.Sig.Sha512
 
 RFC 8032 (January 2017), Section 5.1: Ed25519 without a context and without a prehash, which
 is what C2SP signed-note and tlog-cosignature name. Section and step numbers are the RFC's.
-This is tested code, not a theorem.
+The byte-level verdict proof is in proofs/p384/CurveProof/EdVerdict.lean.
 
 Four points of Section 5.1.7 are decided here, and said in the assurance notes:
 

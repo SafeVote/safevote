@@ -10,17 +10,17 @@ open SafeVote.Sig.Ecdsa.Named (Encoding Verdict)
 
 example (form : Encoding) (key message sig ctx : ByteArray) :
     Verdict (SafeVote.Sig.verify (form.dispatch SafeVote.Sig.Ecdsa.P256_SHA256) key message sig ctx)
-      (CurveProof.Accepts CurveProof.d256 form 32 32 (SafeVote.Sig.Ecdsa.sha256 message) key sig ctx) :=
+      (CurveProof.Accepts CurveProof.d256 form 32 32 (SafeVote.Sig.Sha256Spec.digest message) key sig ctx) :=
   CurveProof.p256_sha256 form key message sig ctx
 
 example (form : Encoding) (key message sig ctx : ByteArray) :
     Verdict (SafeVote.Sig.verify (form.dispatch SafeVote.Sig.Ecdsa.P384_SHA384) key message sig ctx)
-      (CurveProof.Accepts CurveProof.d384 form 48 48 (SafeVote.Sig.Sha512.sha384 message) key sig ctx) :=
+      (CurveProof.Accepts CurveProof.d384 form 48 48 (SafeVote.Sig.Sha512Spec.digest384 message) key sig ctx) :=
   CurveProof.p384_sha384 form key message sig ctx
 
 example (form : Encoding) (key message sig ctx : ByteArray) :
     Verdict (SafeVote.Sig.verify (form.dispatch SafeVote.Sig.Ecdsa.P521_SHA512) key message sig ctx)
-      (CurveProof.Accepts CurveProof.d521 form 66 66 (SafeVote.Sig.Sha512.sha512 message) key sig ctx) :=
+      (CurveProof.Accepts CurveProof.d521 form 66 66 (SafeVote.Sig.Sha512Spec.digest512 message) key sig ctx) :=
   CurveProof.p521_sha512 form key message sig ctx
 
 example (form : Encoding) (i : SafeVote.Sig.Representative.Instance) (key message sig ctx : ByteArray) :
