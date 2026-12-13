@@ -14,11 +14,30 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
+import kit_actions
 import kit_attest as attest
 import kit_inventory
 import kit_source
 from kit_reactor_fixture import fixture as reactor_fixture
+from test_kit_actions import upstream
 from test_kit_manifest import encode, fixture, verifier_fixture
+
+
+def action_fixture(source: Path, kit: Path):
+    """Include a real, locally generated action in the signed miniature release."""
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        cache = base / "archives"
+        cache.mkdir()
+        pin = upstream(base, cache, "checkout")
+        workflow = source / ".github/workflows/build.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("name: Build\non: workflow_dispatch\njobs:\n  build:\n"
+                            "    runs-on: ubuntu-24.04\n    steps:\n"
+                            f"      - uses: actions/checkout@{pin['revision']}\n")
+        (source / "scripts/kit_actions.json").write_bytes(encode({"checkout": pin}))
+        with patch.dict(os.environ, SAFEVOTE_KIT_ACTIONS=str(cache)):
+            kit_actions.acquire(source, kit)
 
 
 class AttestationTests(unittest.TestCase):
@@ -32,6 +51,7 @@ class AttestationTests(unittest.TestCase):
         self.manifest = self.built / "build/manifest.json"
         raw = fixture(self.source, self.kit, self.built, "0" * 40, *kit_inventory._host())
         verifier_fixture(self.source, self.kit, self.built)
+        action_fixture(self.source, self.kit)
         raw = reactor_fixture(self.source, self.kit, self.built, raw)
         shutil.copytree(self.source, self.built, dirs_exist_ok=True)
         env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
@@ -79,6 +99,15 @@ class AttestationTests(unittest.TestCase):
         (self.kit / "extra").write_text("changed after signing")
         with self.assertRaises(ValueError):
             self.compare()
+
+    def test_changed_action_index_refused_before_signing(self):
+        (self.kit / "ci-actions/index.json").write_text("{}")
+        (self.kit / "inventory.json").unlink()
+        self.digest = kit_inventory.write(self.kit, json.loads(self.data)["commit"])
+        with patch.object(attest, "_ssh") as sign:
+            with self.assertRaisesRegex(ValueError, "action dependency index mismatch"):
+                self.sign(self.first)
+            sign.assert_not_called()
 
     def test_same_key_under_two_names(self):
         self.sign(self.first)

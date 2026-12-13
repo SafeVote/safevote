@@ -51,7 +51,7 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(cli.kit_source, "acquire", return_value=COMMIT))
         archived = self.root / "archived"
         enter(patch.object(cli.kit_source, "prepare", return_value=archived))
-        for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
+        for component in (cli.kit_actions, cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
                           cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "acquire"))
             enter(patch.object(component, "verify"))
@@ -61,6 +61,8 @@ class KitCliTests(unittest.TestCase):
             cli.kit_npm.verify.assert_called_once_with(source, stage)
 
         def toolchain(source, stage):
+            cli.kit_actions.acquire.assert_called_once_with(archived, stage)
+            cli.kit_actions.verify.assert_called_once_with(archived, stage)
             for package in (cli.kit_veil, cli.kit_veil_downloads, cli.kit_widgets):
                 package.verify.assert_called_once_with(source, stage)
                 package.acquire.assert_called_once_with(source, stage)
@@ -261,6 +263,23 @@ class KitCliTests(unittest.TestCase):
                 worker.build(self.kit, self.pin, self.output, False, False, models=True)
             prepare.assert_not_called()
 
+    def test_action_verification_failure_stops_before_bootstrap(self):
+        enter = self.stack.enter_context
+        enter(patch.dict(os.environ))
+        enter(patch.object(tempfile, "tempdir", None))
+        enter(patch.object(os, "umask"))
+        source = self.root / "archived"
+        enter(patch.object(cli.kit_source, "verify", return_value=COMMIT))
+        enter(patch.object(cli.kit_source, "prepare", return_value=source))
+        verify = enter(patch.object(cli.kit_actions, "verify", side_effect=ValueError("wrong action tree")))
+        archive = enter(patch.object(worker.kit_archive_tools, "prepare"))
+        compiler = enter(patch.object(cli.kit_toolchain, "prepare"))
+        with self.assertRaisesRegex(ValueError, "wrong action tree"):
+            worker.build(self.kit, self.pin, self.output, False, False)
+        verify.assert_called_once_with(source, self.kit)
+        archive.assert_not_called()
+        compiler.assert_not_called()
+
     def test_unknown_worker_mode_cannot_skip_checks(self):
         argv = [str(SCRIPT), str(self.kit), self.pin, str(self.output), "model", "0"]
         with patch.object(sys, "argv", argv), patch.object(worker, "build") as build:
@@ -315,6 +334,9 @@ class KitCliTests(unittest.TestCase):
         enter(patch.object(tempfile, "tempdir", None))
         enter(patch.object(os, "umask"))
         enter(redirect_stdout(io.StringIO()))
+        enter(patch.object(cli.kit_actions, "verify"))
+        enter(patch.object(cli.kit_actions, "prepare", return_value=self.output / "ci-actions"))
+        enter(patch.object(cli.kit_actions, "verify_tree"))
         for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_android):
             enter(patch.object(component, "verify"))
             enter(patch.object(component, "prepare", return_value={}))
@@ -367,6 +389,17 @@ class KitCliTests(unittest.TestCase):
             return source
 
         enter(patch.object(cli.kit_source, "prepare", side_effect=unpack))
+        action_check = enter(patch.object(cli.kit_actions, "verify"))
+        action_stage = enter(patch.object(cli.kit_actions, "prepare", side_effect=lambda src, kit, dest: dest))
+        action_recheck = enter(patch.object(cli.kit_actions, "verify_tree"))
+        archive_prepare = worker.kit_archive_tools.prepare
+
+        def bootstrap(source, kit, folder):
+            action_check.assert_called_with(source, kit)
+            action_stage.assert_called_with(source, kit, folder / "ci-actions")
+            return archive_prepare(source, kit, folder)
+
+        enter(patch.object(worker.kit_archive_tools, "prepare", side_effect=bootstrap))
         for component in (cli.kit_toolchain, cli.kit_npm, cli.kit_wasm, cli.kit_veil,
                           cli.kit_veil_downloads, cli.kit_widgets):
             enter(patch.object(component, "verify"))
@@ -422,6 +455,8 @@ class KitCliTests(unittest.TestCase):
                                       {"CURL": "pinned-adapter", "npm_config_cache": "model-cache"},
                                       full=mode == "models")
         self.assertEqual(len(set(trees)), 2)
+        self.assertEqual([c.args for c in action_recheck.call_args_list],
+                         [(source, self.kit, source.parent / "ci-actions") for source in trees])
         self.assertEqual([call.kwargs["built"] for call in source_checks.call_args_list
                           if "built" in call.kwargs], trees)
         self.assertEqual(validate.call_count, 2)

@@ -15,6 +15,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit_approval import _external
 import kit_inventory
+import kit_actions
 import kit_manifest
 import kit_source
 import kit_verifier
@@ -43,6 +44,7 @@ def _validate(kit, digest, manifest, built=None, *, graph=False):
         raise ValueError("source and inventory commits differ")
     with tempfile.TemporaryDirectory() as tmp:
         root = kit_source.prepare(None, kit, Path(tmp))
+        kit_actions.verify(root, kit)
         kit_manifest.verify(root, kit, manifest, commit, built)
         if graph:
             return kit_verifier.inputs(root, kit, json.loads(manifest), built)

@@ -19,6 +19,7 @@ import kit_android_host
 import kit_archive_tools
 import kit_cvc5_sdk
 import kit_inventory
+import kit_actions
 from kit_inventory import isolated_linux
 import kit_manifest
 import kit_npm
@@ -36,7 +37,7 @@ def check(kit: Path, digest: str, work: Path):
     if kit_source.verify(work, kit) != commit:
         raise ValueError("source and inventory name different commits")
     source = kit_source.prepare(work, kit, work)
-    for component in (kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_android, kit_android_host, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
+    for component in (kit_actions, kit_archive_tools, kit_toolchain, kit_wasm, kit_npm, kit_android, kit_android_host, kit_veil, kit_veil_downloads, kit_cvc5_sdk, kit_widgets):
         component.verify(source, kit)
     return source, commit
 
@@ -173,6 +174,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
     source, commit = check(kit, digest, output)
     if models and not (kit / "veil").is_dir():
         raise ValueError("--models requires a release kit collected with SAFEVOTE_KIT_VEIL_PACKAGES")
+    actions = kit_actions.prepare(source, kit, output / "ci-actions")
     os.environ.update(kit_archive_tools.prepare(source, kit, output))
     tools = kit_toolchain.prepare(source, kit, output)
     os.environ.update(tools)
@@ -202,6 +204,7 @@ def build(kit: Path, digest: str, output: Path, checks: bool, second: bool, *,
         private = private_manifest(ordinary, digest, check_private(source, kit))
         if manifest.read_bytes() != ordinary:
             raise ValueError("release manifest changed during private HACL* check")
+    kit_actions.verify_tree(source, kit, actions)
     if wasm_inputs(output / "wasm") != wasm:
         raise ValueError("prepared Wasm inputs changed during build")
     if kit_source.verify(output, kit, built=source) != commit:

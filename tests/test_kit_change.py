@@ -19,6 +19,7 @@ import kit_attest
 import kit_inventory
 import kit_source
 from kit_reactor_fixture import fixture as reactor_fixture
+from test_kit_attest import action_fixture
 from test_kit_manifest import encode, fixture, verifier_fixture
 
 DETAILS = dict(rationale="Check the approved history", requirements=["history continuity"],
@@ -178,6 +179,7 @@ class ChangeTests(unittest.TestCase):
         built = self.root / "built"
         raw = fixture(self.repo, self.kit, built, self.candidate, *kit_inventory._host())
         verifier_fixture(self.repo, self.kit)
+        action_fixture(self.repo, self.kit)
         raw = reactor_fixture(self.repo, self.kit, built, raw, keep_modules=False)
         self.candidate = self.commit("track the release inputs")
         self.assertEqual(kit_source.acquire(self.repo, self.kit), self.candidate)

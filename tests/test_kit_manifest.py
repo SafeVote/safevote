@@ -222,6 +222,8 @@ class ReleaseManifestTests(unittest.TestCase):
             enter(patch("platform.machine", return_value=arch))
             enter(patch.object(kit_build, "check", return_value=(source, self.commit)))
             enter(patch.object(kit_build, "native_inputs", return_value=tools))
+            enter(patch.object(kit_build.kit_actions, "prepare", return_value=root / "out/ci-actions"))
+            enter(patch.object(kit_build.kit_actions, "verify_tree"))
             for component in (kit_build.kit_android, kit_build.kit_veil, kit_build.kit_veil_downloads,
                               kit_build.kit_widgets, kit_build.kit_npm):
                 enter(patch.object(component, "prepare", return_value={}))

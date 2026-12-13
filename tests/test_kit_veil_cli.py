@@ -94,7 +94,7 @@ class VeilPreflight(unittest.TestCase):
 
             enter(patch.object(cli.kit_wasm, "checkout_git", unpack))
             enter(patch.object(cli, "ROOT", source))
-            for component in (cli.kit_wasm, cli.kit_android):
+            for component in (cli.kit_actions, cli.kit_wasm, cli.kit_android):
                 enter(patch.object(component, "acquire"))
                 enter(patch.object(component, "verify"))
             enter(redirect_stderr(io.StringIO()))

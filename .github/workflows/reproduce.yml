@@ -190,6 +190,10 @@ jobs:
           rm -rf -- "$kit"
           test ! -e "$kit"
           df -h "$RUNNER_TEMP"
+          # Read only the mirror and its pinned Node distribution. Do not
+          # run action payloads or contact the GitHub runner service.
+          run_offline python3 -IB tests/replay_kit_actions.py "$mirror" \
+            --digest "$DIGEST" --output "$RUNNER_TEMP/restored-actions"
           offline="$RUNNER_TEMP/offline"
           options=()
           if [[ "$PRIVATE_HACL" == true ]]; then
