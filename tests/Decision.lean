@@ -53,7 +53,7 @@ def main : IO Unit := do
   let code ← digest (← get 2)
   let a := d.election.authorities
   let verify := Decision.verify a 1 code
-  -- Zero-based base64 fields 39 and 44 at 4d6f5845, signed by canvass member zero.
+  -- Zero-based fields 39 and 44 of --fixed-vectors --closed, signed by canvass member zero.
   let wire ← get 39
   let e ← unwrap (LogEntry.decode ⟨16,Log.maxEntryBytes⟩ wire)
   let raw ← get 44
@@ -61,11 +61,11 @@ def main : IO Unit := do
   let [.bytes handle, .array [.bytes target], .text "rejected"] := e.publicFields
     | throw (IO.userError "rejected decision public fields changed")
   let hex := Hash.Sha256.Hex.encode
-  unless hex (sha wire) == "f30a29649851a5e2e67b50d634583dcba3f7c7498e323a434817e7dc3764aaca" &&
-      hex (sha raw) == "40619c112468d03f3abda408a4abdf27b5155c5b44e24f7474b7af3692e81c1e" &&
-      hex e.id.val == "f94a57e26629b1856910919f2a0f7a3ab9138c851c196d4549ca6d9d460d2d3e" &&
+  unless hex (sha wire) == "6fe3bf5ad5ba702cc61f812dc6ef4e35fb08d3b336fbdd821d7df3862354385a" &&
+      hex (sha raw) == "a61af3b8ffc43d75498ca28fd1484b831ae64bb25018558fb7aa6e2c71a914d5" &&
+      hex e.id.val == "502d712fcdd6cec769c891d98393effea5eace3aef049442df7eaea0a3b45fbd" &&
       sha (Decision.signingInput 1 code reject.body) == e.id.val && handle == fixed 32 1234 &&
-      hex target == "0e5b0c361abc0a8530f5be82be471f49966af3ffbbf3ea4d0274801a1d26aa49" &&
+      hex target == "bab54cc96f271d66d52587f1d4e6bc3863d693aaa978cca38becd01729cad6aa" &&
       LogEntry.codec.encode e == wire do throw (IO.userError "signed decision fixture changed")
   let check := Decision.verifyWith a reject.valid 1 code
   let cure ← unwrap (check (← entry 40) (← get 45))

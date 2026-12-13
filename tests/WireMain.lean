@@ -13,7 +13,11 @@ import WireVectors.Tally
 
 /-! Run the component checks in a single native process. The independent
     report reader compares this registry to the normative table in §12.1. -/
-def main : IO Unit := do
+def main (args : List String) : IO Unit := do
+  if let ["--chapter-five", path] := args then
+    return ← WireVectors.Roll.runFile path
+  unless args.isEmpty do
+    throw (IO.userError "expected no arguments or --chapter-five PATH")
   for code in SafeVote.Format2.IntakeReply.refusalCodes do
     IO.println s!"registry\t{code}"
   IO.println "suite\tBallot"

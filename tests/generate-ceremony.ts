@@ -1,11 +1,12 @@
 // node tests/generate-ceremony.ts > tests/fixtures/ceremony-three.txt
 // node tests/generate-ceremony.ts --four > tests/fixtures/ceremony-four.txt
-// node tests/generate-ceremony.ts --five > tests/fixtures/ceremony-five.txt
+// node tests/generate-ceremony.ts --five > build/ceremony-five.txt  # fresh synthetic keys
+// node tests/generate-ceremony.ts --fixed-vectors --ceremony-five > tests/fixtures/ceremony-five.txt
 // node tests/generate-ceremony.ts --readiness  # ephemeral input to ReadinessRow.lean
 // --shuffle-chain signs a two-stage proof and a substituted-proof alternative with the same guardians.
 // --mix-file signs two v2 proof-file stages and a changed response under the real second guardian.
 // Keep the public test definition's other authorities. Generate fresh guardian
-// signing keys in memory. Review with the corresponding compiled ceremony test.
+// signing keys in memory unless the public fixed-vector mode is selected.
 import assert from "node:assert/strict";
 import { definitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
@@ -13,6 +14,7 @@ import { decode, encode, type Value } from "./reference/cbor.ts";
 import { G, Q, pow } from "./reference/group.ts";
 import { sha256 } from "./reference/log.ts";
 import { fixtureKey } from "./sig/composite.ts";
+import { fixedVectors } from "./sig/fixed-vectors.ts";
 import { bigEndian, fromBigEndian } from "./sig/harness.ts";
 
 const limits = { depth: 16, size: 1 << 20 };
@@ -26,13 +28,16 @@ const message = (label: string, fields: Value[]) =>
 const digest = (label: string, ...fields: Value[]) => sha256(message(label, fields));
 const scalar = (n: bigint) => bigEndian(((n % Q) + Q) % Q, 32);
 const point = (n: bigint) => bigEndian(pow(G, n), 512);
+const args = process.argv.slice(2);
+const fixedFive =
+  args.length === 2 && args[0] === "--fixed-vectors" && args[1] === "--ceremony-five";
+const signerKey = fixedFive ? fixedVectors(["--ceremony-five"]).key : fixtureKey;
 const key = (record: boolean) => ({
   kind: record ? "mldsa65-p384-slh192s" : "mldsa65-p384",
-  ...fixtureKey(record),
+  ...signerKey(record),
 });
-const args = process.argv.slice(2);
 const four = args.length === 1 && args[0] === "--four";
-const five = args.length === 1 && args[0] === "--five";
+const five = fixedFive || (args.length === 1 && args[0] === "--five");
 const opening = args.length === 1 && args[0] === "--open-rows";
 const mixing = args.length === 1 && args[0] === "--mix-rows";
 const shuffleChain = args.length === 1 && args[0] === "--shuffle-chain";
@@ -41,7 +46,7 @@ const readiness = args.length === 1 && args[0] === "--readiness";
 const needsElectionCode = readiness || opening || mixing || shuffleChain || mixFile;
 assert(
   args.length === 0 || four || five || needsElectionCode,
-  "expected --four, --five, --readiness, --open-rows, --mix-rows, --shuffle-chain, --mix-file or no flag",
+  "expected --four, --five, --fixed-vectors --ceremony-five, --readiness, --open-rows, --mix-rows, --shuffle-chain, --mix-file or no flag",
 );
 const quadratic = four || five;
 const names = ["east", "west", "north"];

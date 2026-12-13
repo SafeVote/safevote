@@ -1447,8 +1447,8 @@ reader. Parsing and scheduling have separate proof obligations. The
 [signature verdicts](#format-2-signature-verification) cover the checks on signed rows.
 
 Run `make verify-canvass` for the [closed election](../tests/Lifecycle.lean).
-Regenerate with `node tests/generate-views.ts --closed > build/closed.txt`
-after `make build`. The three-registration fixture exercises reissue,
+After `make build build/fixture-openssl`, regenerate the signed record with
+`node tests/generate-views.ts --fixed-vectors --closed > build/closed.txt`. The three-registration fixture exercises reissue,
 rejection, cure and withdrawal. Nine separately witnessed variants isolate
 ordering, ownership, signature, root and quorum failures. A tenth carries
 a signed but wrong fingerprint.

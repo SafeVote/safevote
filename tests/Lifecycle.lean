@@ -1,7 +1,7 @@
 import SafeVote.Format2.SumInput
 
 /-! An independently signed three-registration election. Recreate the
-    public evidence with node tests/generate-views.ts --closed. -/
+    public evidence with node tests/generate-views.ts --fixed-vectors --closed. -/
 open SafeVote SafeVote.Format2 SafeVote.Profile
 
 private def unwrap {α} : Check α → IO α

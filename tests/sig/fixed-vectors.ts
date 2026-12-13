@@ -10,14 +10,29 @@ import { fromBigEndian } from "./harness.ts";
 
 // Keep the mode explicit and bounded. In particular it cannot be inherited
 // through the environment by a demo, enrollment or a load rehearsal.
+// The same list drives both the exact argument check and the byte comparisons.
+export const signedViews: readonly (readonly [string, ...string[]])[] = [
+  ["chapter-four-amendments.txt.gz", "--definition-amend", "--chapter-four-refusals"],
+  ["amended-drop-option.txt.gz", "--amended-drop-option"],
+  ["chapter-four-preset.txt.gz", "--preset-definition", "good"],
+  ["wire-unknown-handle.txt.gz", "--wire-history", "--unknown-handle"],
+  ["vote-for-two.txt.gz", "--rule-combination", "4", "--vote-for-two"],
+  ["definition-amend.txt", "--definition-amend"],
+  ["wire-history.txt.gz", "--wire-history"],
+  ["closed.txt", "--closed"],
+  ["intake-replies.txt", "--intake-replies"],
+];
 const cases = [
+  ...signedViews.map(([, ...args]) => args),
+  // Separate generators, externally supplied keys and file outputs.
+  ["--opening-quorum"],
+  ["--check-report"],
+  ["--amended-audit"],
+  ["--credential-registry"],
   ["--tally"],
-  ["--definition-amend", "--chapter-four-refusals"],
-  ["--amended-drop-option"],
+  ["--ceremony-five"],
+  ["--rule-combination", "8", "--approval-proof-pair"],
   ["--scale-v3", "2"],
-  ["--preset-definition", "good"],
-  ["--wire-history", "--unknown-handle"],
-  ["--rule-combination", "4", "--vote-for-two"],
 ];
 const seed = Buffer.from("SafeVote/WIRE-04/public-test-seed/v1", "ascii");
 

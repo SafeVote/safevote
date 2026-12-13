@@ -563,9 +563,9 @@ cases. The [three-guardian file](../../tests/fixtures/ceremony-three.txt) has
 30 lines and the [four-guardian file](../../tests/fixtures/ceremony-four.txt)
 has 50, including a second signed delivery from guardian 1 to guardian 2.
 The [five-guardian file](../../tests/fixtures/ceremony-five.txt) has 70 lines,
-including three signed alternatives. To refresh the fixtures, put the reviewed files at those paths under
-`tests/fixtures/` and run `make signed-ballot-test`. The tests read those
-paths directly.
+including three signed alternatives. To reproduce the retained five-guardian
+file, use the [fixed-seed ceremony command](wire-cases/09.md). Run
+`make signed-ballot-test` to check the retained files.
 
 ### Readiness
 
@@ -614,22 +614,41 @@ OpenSSL 3.5 headers and library. On macOS the Makefile looks for Homebrew’s
 The normal `make test` replays the retained public inputs without building
 this extra signer.
 
-The [regeneration test](../../tests/test_seeded_vectors.ts) compares every
-uncompressed byte of five signed examples with the archived fields. These
-cover three amendment refusals and their controls, a removed option, a
-preset, a missing voter handle and a vote-for-two count. The
-[third lock test](../../tests/test_definition.ts) separately generates
-the election in two directories, compares the results and checks the four
-pinned digests. A container’s compression settings and a directory name
-cannot change the expected election bytes.
+The [regeneration test](../../tests/test_seeded_vectors.ts) compares all
+uncompressed bytes of twelve retained files. The following table maps
+them to the chapter checks. The [generator list](../../tests/sig/fixed-vectors.ts)
+pairs each ordinary output with its exact command arguments.
 
-The [test generator](../../tests/sig/fixed-vectors.ts) accepts an explicit
-`--fixed-vectors` flag only for those six cases. It separates the public
-seed by case, draw number and length. The [test signer](../../tests/sig/fixture-openssl.c)
-uses OpenSSL’s deterministic signature options for the three components.
-The ballots use the existing Lean test sealer. The signing keys can be
-reconstructed by anyone. Ordinary tests still generate fresh keys unless
-the command explicitly requests a fixed case.
+| Chapter | Retained signed examples | What the verifier checks |
+| --- | --- | --- |
+| [4](wire-cases/04.md) | `definition-amend.txt`, `chapter-four-amendments.txt.gz`, `amended-drop-option.txt.gz`, `chapter-four-preset.txt.gz` | Amendment history, three invalid amendments, removal of an option and a signed preset |
+| [5](wire-cases/05.md) and [9](wire-cases/09.md) | `wire-history.txt.gz` | Replacement policy, guardian readiness and the zero report before voting |
+| [6](wire-cases/06.md) | `wire-unknown-handle.txt.gz`, `vote-for-two.txt.gz`, `wire-approval-proofs.bin` | Unknown handle, a vote for two and an extra proof under approval voting |
+| [8](wire-cases/08.md) | `closed.txt` | Both signed closes, decisions, fingerprints and the selected ballot |
+| [9](wire-cases/09.md) | `ceremony-five.txt` | Three of five guardians, wrong commitment signer, missing final row and short proof |
+| [7](wire-cases/07.md) and [11](wire-cases/11.md) | `intake-replies.txt`, `check-report.txt` | Signed receipt, refusal and draft mismatch report |
+
+Three further checks pin complete generated inputs by digest.
+
+- The [third lock test](../../tests/test_definition.ts) compares two runs
+  in different directories and checks the digests of the packets and rule lists.
+- The [roll and credential test](../../tests/chapter-five.ts) checks a
+  generated audit and credential registry, then replays the roll decisions
+  in Lean and verifies both signature types on the same amendment.
+- The [ordinary tally test](../../tests/test_seeded_tally.ts) checks the
+  generated source, two signed counts and eleven exact refusals. The original
+  [client comparison](wire-client-matrix.md) retains its historical election.
+
+The public seed is separated by case, draw number and length. The
+[test signer](../../tests/sig/fixture-openssl.c) uses OpenSSL’s
+deterministic signature options for the three components. The ballots use
+the Lean test sealer. Anyone can reconstruct these signing keys. Running
+the ordinary election generators without `--fixed-vectors` produces fresh keys.
+
+The [two signatures on one count](#signed-and-unsigned-rows), the
+[vote-for-one submissions](../../tests/wire-proofs.ts) and the
+[detached export](../../tests/generate-wire-export.ts) still use captured
+inputs. Their fixed-seed generation remains open.
 
 ## Chapter results
 

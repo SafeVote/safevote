@@ -1,6 +1,6 @@
-// Regenerate the public signed fields with
-// node tests/generate-views.ts --wire-history | gzip -n > tests/fixtures/wire-history.txt.gz
-// The keys are freshly generated each time. The wire inventory pins the retained bytes.
+// Rebuild the test signer with `make build/fixture-openssl`. Then regenerate with
+// node tests/generate-views.ts --fixed-vectors --wire-history | gzip -n > tests/fixtures/wire-history.txt.gz
+// To check the retained public fields against the fixed seed, run make seeded-vectors.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -10,11 +10,13 @@ import { item } from "./helpers.ts";
 import { opening } from "./opening-fixture.ts";
 import type { WireCase } from "./wire-case.ts";
 
-export function historyCases(): WireCase[] {
+function retainedHistory(): Buffer {
   const path = new URL("./fixtures/wire-history.txt.gz", import.meta.url);
-  const fields = parseDefinitionLines(
-    gunzipSync(readFileSync(path), { maxOutputLength: 4 << 20 }).toString("utf8"),
-  );
+  return gunzipSync(readFileSync(path), { maxOutputLength: 4 << 20 });
+}
+
+export function historyCases(): WireCase[] {
+  const fields = parseDefinitionLines(retainedHistory().toString("utf8"));
   assert.equal(fields.length, 42);
   const raw = (i: number) => item(fields, i);
   const pins = ["test", raw(0).toString("hex"), raw(1).toString("hex")];

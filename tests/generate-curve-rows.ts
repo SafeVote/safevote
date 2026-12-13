@@ -54,7 +54,7 @@ const source = Buffer.from(
 );
 assert.equal(
   sha(source).toString("hex"),
-  "80f26db8d5e9fe8cd109e1f3fa830847b4a825ccec914a991ad32c51165e0fca",
+  "f78eefdabf3c61e3977a43567b6d2a1066d76ff361399ac4d88b54409a854466",
 );
 const decoded = decode({ size: 1 << 20, depth: 16 }, source);
 assert(decoded.ok);

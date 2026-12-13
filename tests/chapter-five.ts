@@ -1,11 +1,16 @@
-// Fixed Chapter 5 public vectors. --sample emits a new record-key signature for
-// the same public amendment. The ordinary test always uses the retained bytes.
+// --fixed-vectors regenerates an entire public election and its registry
+// signature. The default replays the previously archived election and signature.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createECDH, createPrivateKey, createPublicKey, hash, hkdfSync } from "node:crypto";
-import { definitionLines } from "./definition-fixture.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { definitionLines, parseDefinitionLines } from "./definition-fixture.ts";
 import { item } from "./helpers.ts";
 import { decode, encode, type Value } from "./reference/cbor.ts";
 import { fixtureKey } from "./sig/composite.ts";
+import { fixedVectors } from "./sig/fixed-vectors.ts";
 import { curves } from "./sig/ecdsa.ts";
 import { ask, bigEndian, fromBigEndian, request, type Signed } from "./sig/harness.ts";
 
@@ -57,7 +62,37 @@ function credential(): Buffer {
   return packed(["voter-hybrid-prf", pub, []]);
 }
 
-const history = definitionLines("tests/fixtures/amended-audit.txt");
+const mode = process.argv[2];
+assert(
+  process.argv.length === 2 ||
+    (process.argv.length === 3 && (mode === "--sample" || mode === "--fixed-vectors")),
+);
+function fixedAudit(): Buffer {
+  const raw = execFileSync(
+    process.execPath,
+    ["tests/generate-views.ts", "--fixed-vectors", "--amended-audit"],
+    { maxBuffer: 1 << 20 },
+  );
+  assert.equal(
+    hash("sha256", raw),
+    "d4dd0d675889363332e853dd0c2106495cd1a347bddb615956ec7e216111121f",
+  );
+  const dir = mkdtempSync(join(tmpdir(), "safevote-roll-"));
+  try {
+    const path = join(dir, "amended-audit.txt");
+    writeFileSync(path, raw, { flag: "wx" });
+    execFileSync(".lake/build/bin/test-wire-vectors", ["--chapter-five", path], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return raw;
+}
+const history =
+  mode === "--fixed-vectors"
+    ? parseDefinitionLines(fixedAudit().toString("utf8"))
+    : definitionLines("tests/fixtures/amended-audit.txt");
 const def = unpack(item(history, 0));
 const amendment = unpack(item(history, 29));
 const election = item(history, 2);
@@ -77,14 +112,27 @@ const row: Signed = {
   ctx: Buffer.from("sv2/mldsa65-p384/roll-amend"),
 };
 const recordContext = Buffer.from("sv2/mldsa65-p384-slh192s/roll-amend");
-if (process.argv.length === 3 && process.argv[2] === "--sample") {
-  const key = fixtureKey(true);
-  for (const field of [credential(), key.pk, key.sign(message, recordContext).sig]) {
+function registry(key: ReturnType<typeof fixtureKey>): Buffer[] {
+  return [credential(), Buffer.from(key.pk), Buffer.from(key.sign(message, recordContext).sig)];
+}
+if (mode === "--sample") {
+  for (const field of registry(fixtureKey(true))) {
     console.log(Buffer.from(field).toString("base64"));
   }
 } else {
-  assert.equal(process.argv.length, 2);
-  const fields = definitionLines("tests/fixtures/credential-registry.txt");
+  const archived = definitionLines("tests/fixtures/credential-registry.txt");
+  const fields =
+    mode === "--fixed-vectors"
+      ? registry(fixedVectors(["--credential-registry"]).key(true))
+      : archived;
+  if (mode === "--fixed-vectors") {
+    const lines = fields.map((field) => field.toString("base64") + "\n").join("");
+    assert.equal(
+      hash("sha256", lines),
+      "1f4e39044ccf4667f0a88edf4ac8dce8c5e515c39dbdd6c39a90a28ecd415ee6",
+    );
+    assert.deepEqual(item(fields, 0), item(archived, 0)); // Exact bytes checked by Credential.lean.
+  }
   assert.equal(fields.length, 3);
   assert.deepEqual(credential(), item(fields, 0));
   const record: Signed = {

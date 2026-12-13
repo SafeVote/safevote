@@ -52,8 +52,8 @@ private def bounded (b : Bytes) : IO RollAmendment.Signature := do
   if h : b.size ≤ headerLimit then return ⟨b,h⟩
   throw (IO.userError "oversize fixture signature")
 
-def run : IO Unit := do
-  let lines ← IO.FS.lines "tests/fixtures/amended-audit.txt"
+def runFile (path : System.FilePath) : IO Unit := do
+  let lines ← IO.FS.lines path
   unless lines.size == 64 do throw (IO.userError "incomplete amended-audit fixture")
   let fields ← lines.mapM fun s => do
     let some b := Log.readBase64 s.toUTF8 | throw (IO.userError "invalid fixture base64")
@@ -105,5 +105,7 @@ def run : IO Unit := do
     (replay ctx signed.body.newId)
   WireVectors.refuse "roll-succession.void-earlier-disabled" "amend.effect"
     (replay {ctx with allowVoid := false} signed.body.oldId)
+
+def run : IO Unit := runFile "tests/fixtures/amended-audit.txt"
 
 end WireVectors.Roll

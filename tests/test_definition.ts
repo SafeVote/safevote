@@ -27,10 +27,10 @@ import { cbor } from "./results-export-fixture.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 
 const hex = (data: Uint8Array) => Buffer.from(data).toString("hex");
-if (process.argv.length > 2) {
+const replayFixed = process.argv.length > 2;
+if (replayFixed) {
   assert.deepEqual(process.argv.slice(2), ["--fixed-vectors"]);
   checkFixedPrelock();
-  process.exit(0);
 }
 
 const {
@@ -189,16 +189,18 @@ checkBallot(recorded.subarray(0, -1), "invalid-wire");
 checkBallot(Buffer.concat([recorded, Buffer.of(0)]), "invalid-wire");
 console.log("Checked the signed state-two ballot, its roll position, part and tracker.");
 
-// The original keys were discarded. Generate a fresh election with three
-// cosigned cuts of one history instead of replacing the checked-in vectors.
-const generated = parseDefinitionLines(
-  execFileSync(process.execPath, ["tests/generate-views.ts", "--definition-amend"], {
-    encoding: "utf8",
-    maxBuffer: 2 << 20,
-  }),
-);
-assert.equal(generated.length, 77);
-const fresh = definitionFixture(generated);
+// The regular run checks a fresh election. The fixed-vector run replays
+// the same cosigned branches from the retained archive.
+const historyFields = replayFixed
+  ? definitionLines("tests/fixtures/definition-amend.txt")
+  : parseDefinitionLines(
+      execFileSync(process.execPath, ["tests/generate-views.ts", "--definition-amend"], {
+        encoding: "utf8",
+        maxBuffer: 2 << 20,
+      }),
+    );
+assert.equal(historyFields.length, 77);
+const fresh = definitionFixture(historyFields);
 const trustedHistory = ["test", fresh.pin, fresh.election];
 // Both branches are independently signed and witnessed. The option keeps its
 // identifier and label but changes from a choice to a blank. Keeping earlier
@@ -318,6 +320,8 @@ const restore: View = {
   changes: [...shrink.changes, [fresh.raw(65), fresh.raw(63)]],
 };
 for (const rules of [shrink, restore]) run(frame(rules), "limits.exceeded", trustedHistory);
+
+if (replayFixed) process.exit(0);
 
 // Independently enumerate the §4.13 rules of this two-voter election. The
 // second draft corrects the measure title; the third changes retention.

@@ -80,7 +80,7 @@ add(
   "four candidates for three seats, two votes",
   limited,
   limitedRules,
-  Buffer.from("a4c2268472d80c050b665d0fb4509d32bd82cfb3c2abea0e5583b5d797d28515", "hex"),
+  Buffer.from("0f8ddd53957044ca61e9403950aa04273aae6a9d1842fa543528d4619a778ca0", "hex"),
 );
 // Minimal nonempty catalog: one district, one style, one measure and one choice.
 const minimalBounds = [1n, 1n, 1n, 1n, 0n];
@@ -91,7 +91,7 @@ add(
   "minimal one-option definition",
   minimal,
   baseline.with(17, ["limits", minimalBounds]),
-  Buffer.from("ca5152f91e0b377b6e2c0ddc806e039aec4e5ce473a856723ce5b29ba0810db4", "hex"),
+  Buffer.from("bad061bbfa8d58d9e2a79a5fba7eb57d1c9b60115b2aacb420a68861798e9598", "hex"),
 );
 
 // A general election mixes candidate races and referendums on one long ballot.
@@ -160,7 +160,7 @@ add(
   "24-contest general election",
   general,
   [...baseline.slice(0, 19).with(17, ["limits", generalBounds]), ...generalRules],
-  Buffer.from("ff8d6d2a350ec293e17ac2d5b1c9f2cb2c86b8cb54b63fdae97c15c0fe69ae32", "hex"),
+  Buffer.from("418e71c542dad010cd961662610eabfa8a6a1835b281c9243837e47cfdebb6e0", "hex"),
 );
 function accept(path: number[], next: Value, row: number, expected: Value): void {
   add(JSON.stringify(path), replace(definition, path, next), baseline.with(row, expected));
@@ -349,7 +349,7 @@ add(
   "cumulative contest",
   cumulative,
   "class.unsupported",
-  Buffer.from("fc858b8f872736c4ab8adf1334e08d0cc68b735b6201fc35ab81916661eb7479", "hex"),
+  Buffer.from("794a8b23f534e5b62f58956201e8ed5016a890a1edf0f4369dff01b654f5410b", "hex"),
 );
 const cumulativeRules = baseline.with(19, contest.with(2, "cumulative").with(3, 3n).with(6, 3n));
 assert.equal(

@@ -1,8 +1,8 @@
 // Regenerate independently with Node 24 and an existing native verifier and draft.wasm:
 // node tests/wire-proofs.ts --generate NEW_FILE
-// Each run creates a fresh test roll. The retained file contains only the two
+// This mode creates a fresh test roll. The retained file contains only the two
 // public pins, one witnessed opening and seven signed SVB1 submissions.
-// --generate-approval NEW_FILE captures a separate matched pair under a signed approval rule.
+// --generate-approval NEW_FILE reproduces the fixed pair for the signed approval rule.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -147,11 +147,17 @@ export function approvalSubmissions(
   });
 }
 
-function generateApproval() {
+export function generateApproval(): Buffer {
   const [pin, election, history, good, extra] = parseDefinitionLines(
     execFileSync(
       process.execPath,
-      ["tests/generate-views.ts", "--rule-combination", "8", "--approval-proof-pair"],
+      [
+        "tests/generate-views.ts",
+        "--fixed-vectors",
+        "--rule-combination",
+        "8",
+        "--approval-proof-pair",
+      ],
       { encoding: "utf8", maxBuffer: 4 << 20 },
     ),
   );

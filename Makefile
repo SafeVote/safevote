@@ -1448,6 +1448,8 @@ build/fixture-openssl: tests/sig/fixture-openssl.c
 
 .PHONY: seeded-vectors
 seeded-vectors: build build/fixture-openssl
+	"$(LAKE)" build test-wire-vectors
+	node tests/chapter-five.ts --fixed-vectors
 	node tests/test_seeded_vectors.ts
 	node tests/test_seeded_tally.ts
 	node tests/test_definition.ts --fixed-vectors

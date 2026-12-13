@@ -53,7 +53,7 @@ def main : IO Unit := do
   let fields ← IO.FS.lines "tests/fixtures/definition-amend.txt"
   let some raw := fields[0]? >>= (Log.readBase64 ·.toUTF8) | throw (IO.userError "missing definition")
   let pin := ContestProof.digest raw
-  unless Hash.Sha256.Hex.encode pin.val == "80f26db8d5e9fe8cd109e1f3fa830847b4a825ccec914a991ad32c51165e0fca" do
+  unless Hash.Sha256.Hex.encode pin.val == "f78eefdabf3c61e3977a43567b6d2a1066d76ff361399ac4d88b54409a854466" do
     throw (IO.userError "original definition changed")
   let ordinary ← IO.ofExcept (Definition.read Definition.profileCaps .test pin raw)
   let .array base := ordinary.value | throw (IO.userError "invalid source")
@@ -69,24 +69,24 @@ def main : IO Unit := do
   let slate := (candidate.set 9 (.array [option "yes" "candidate" "kim", option "no" "write-in" "lee"])).set 10
     (descriptor 0 "registered" 0)
   let curve := render measure [] []
-  checkProfile curve "7987a07f1a3b358a760a3d7df3dd2ecb8d603eff5ef8854f9b43c6b202d780fa" "measure" "plurality" 1 false
-  checkProfile (render candidate people []) "b4b58031306bd892f9d262296c99d853250133477f06c22cf4f53324eb3f07ee" "candidate" "plurality" 1 false
-  for (variation, expected) in [("n-of-m", "a230fb8b13131f57ebf288e45f62448e02abc97a12193264a18c78921bcdd82a"),
-      ("approval", "fe4caec7f9f717c29e9d8936ede88a487d1204b17d11ccda693a2408e13be065")] do
+  checkProfile curve "fd161fc141098d5febd44964b1a9779a378031719695943a2072b06aa3c04929" "measure" "plurality" 1 false
+  checkProfile (render candidate people []) "56c90cbbf5a3caf6e6dd5169509a6fc0e8dcbad95c6bf20b93e3c19a7d77e6b1" "candidate" "plurality" 1 false
+  for (variation, expected) in [("n-of-m", "35cf4fb4ed6eb972291a8ec86aaa2e3050d08e9e5cda96c1b693518872934a02"),
+      ("approval", "f86a2f450d82c55e493588c9613535317b9d3a52d0b581072fe95f6def0db545")] do
     checkProfile (render ((candidate.set 4 (.text variation)).set 5 (.uint 2)) people []) expected "candidate" variation 2 false
-  checkProfile (render slate people ["registered"]) "833d971cd1bfe92c203751a743b726c72f8da19d211b78787efc32e5269c3c87" "candidate" "plurality" 1 true
+  checkProfile (render slate people ["registered"]) "e5a851c01ff1636c9464675ff23ad9ad8e1d648ff0369bfb6ea2615013688664" "candidate" "plurality" 1 true
   for (variation, measurePin, filedPin) in [
-      ("n-of-m", "5810e9c6e8ff5a06a0fda4abb2d192b506d01066b80cf33695b01c99ce0f88c7",
-        "be83814b5d0fcb39b4c73acec007e20cd5a8d7a8ac7e7acd092b185a223df6c1"),
-      ("approval", "71783fe29a8becddf5421b66d65ed4009b35d3455bbc517471590872d567e847",
-        "329aa2f159ee87df7967e4d670dceeeabb97d0996f4d3b120033266f8118d875")] do
+      ("n-of-m", "5466f1d217c89084f8088ca48ae75d16129ec07dc59f1704174a2063c751782f",
+        "c9dabbd97c2bb7f4c1368cd0a1596597763d0cbd90393523c290cbbc502451cf"),
+      ("approval", "5da9cb1003cf13b1ddb75feeafdd23eae7a45bbf79819146c1e237a06218416c",
+        "361224d94deecd8fb8b9f499a7cd5fbf31b74768e0dade09386acd5ba39704a0")] do
     let varied := fun (fields : List Value) => (fields.set 4 (.text variation)).set 5 (.uint 2)
     checkProfile (render (varied measure) [] []) measurePin "measure" variation 2 false
     checkProfile (render (varied slate) people ["registered"]) filedPin "candidate" variation 2 true
   let some (Value.array [yes, _]) := measure[9]? | throw (IO.userError "missing measure options")
   let blank := Value.array [.text "no", .text "blank", .array [], .array [], title "Abstain", .array []]
   checkProfile (render (measure.set 9 (.array [yes, blank])) [] [])
-    "51710aef823b2f75827afd7f3b35bbc48d0145423b0ee5ca29a7ef54c323e79a" "measure" "plurality" 1 false true
+    "529764d29263e96923de43cdb2b13fca5a772e3226a0e801d25d350168e61462" "measure" "plurality" 1 false true
   let read := fun (b : Bytes) => Definition.readCurveDraft (ContestProof.digest b) b
   refused "old integer pin" "row.body-digest" (Definition.readCurveDraft pin curve)
   refused "trailing byte under matching pin" "encoding.trailing" (read (curve.push 0))

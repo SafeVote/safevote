@@ -8,11 +8,11 @@ All nine cells use `sv2-p384-sha512`, `dl`, the sum path, a mark bound of one an
 
 | Contest and option kinds | Plurality | N-of-m | Approval |
 | --- | --- | --- | --- |
-| Measure with two choices | `7987a07f` | `5810e9c6` | `71783fe2` |
-| Candidate contest with two named candidates | `b4b58031` | `a230fb8b` | `fe4caec7` |
-| Candidate contest with one ordinary candidate and one filed write-in | `833d971c` | `be83814b` | `329aa2f1` |
+| Measure with two choices | `fd161fc1` | `5466f1d2` | `5da9cb10` |
+| Candidate contest with two named candidates | `56c90cbb` | `35cf4fb4` | `f86a2f45` |
+| Candidate contest with one ordinary candidate and one filed write-in | `e5a851c0` | `c9dabbd9` | `361224d9` |
 
-A tenth definition, `51710aef`, gives a measure an explicit abstention option. Its label reads “Abstain” and its `blank` column has the same binary bound as the other option. A filed write-in has one candidate reference, a signed `registered` permission and a zero-slot, zero-byte descriptor. Neither option needs encrypted text. [Write-in modes](06-ballot.md#67-write-ins-three-modes) · [Option reader](../../SafeVote/Format2/DefinitionRules.lean)
+A tenth definition, `529764d2`, gives a measure an explicit abstention option. Its label reads “Abstain” and its `blank` column has the same binary bound as the other option. A filed write-in has one candidate reference, a signed `registered` permission and a zero-slot, zero-byte descriptor. Neither option needs encrypted text. [Write-in modes](06-ballot.md#67-write-ins-three-modes) · [Option reader](../../SafeVote/Format2/DefinitionRules.lean)
 
 ## Refused declarations
 

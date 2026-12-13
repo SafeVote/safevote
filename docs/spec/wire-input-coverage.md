@@ -134,5 +134,5 @@ The inventory starts from revision `83b482e3`. Regenerate it with `python3 -IB s
 | [district](../../tests/fixtures/wire-districts.json) | 5 records | `5eeda2fde703701634660867ff52aff38794fdf27fd3eab66522b056c4cf32a7` |
 | [open](../../tests/fixtures/wire-open-counts/manifest.json) | 19 records | `28ed473b44e36c45abc9337f397e5f667401cfe0e1e0b715253001b1843f417a` |
 | [held](../../tests/fixtures/held-close.json) | 16 pairs, 27 checks | `5211848fd1eda970f1801b6d0752ca577bc7afd69b252784c282f97e8b9d7f9f` |
-| [replays](../../tests/fixtures/wire-replays.json) | 150 verifier inputs | `8b513420feeed01f86eaf1eda496a3bc167771ae0fc0b266d1bc3c72317f2b2f` |
+| [replays](../../tests/fixtures/wire-replays.json) | 150 verifier inputs | `afac019be20a52563bc94ec0c645549913a60050fd34c7b52759eed3c8a2e374` |
 | [timed intake](../../tests/fixtures/wire-intake-protocol/observed.json) | 2 refusals, 1 admission | `b683036688387c5dff3f2031a3d271ad65bb2cb37f48d8bab537d9d72be7541e` |

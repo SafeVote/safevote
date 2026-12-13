@@ -1,5 +1,4 @@
-// Public signed check reports from a fresh test election. Only this process
-// holds the intake and witness private keys used to exercise role selection.
+// Generate a fresh report suite or regenerate the public retained draft-mismatch row.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { parseDefinitionLines } from "./definition-fixture.ts";
@@ -8,9 +7,15 @@ import { encode, type Value } from "./reference/cbor.ts";
 import { sha256 } from "./reference/log.ts";
 import { fixtureKey } from "./sig/composite.ts";
 
-const roles = Array.from({ length: 4 }, () => fixtureKey());
+import { fixedVectors } from "./sig/fixed-vectors.ts";
+
+const args = process.argv.slice(2);
+const retained = args.length === 1 && args[0] === "--fixed-vectors";
+assert(retained || args.length === 0, "expected --fixed-vectors or no arguments");
+const makeKey = retained ? fixedVectors(["--check-report"]).key : fixtureKey;
+const roles = Array.from({ length: 4 }, () => makeKey());
 const opening = parseDefinitionLines(
-  execFileSync(process.execPath, ["tests/generate-views.ts", "--opening-quorum"], {
+  execFileSync(process.execPath, ["tests/generate-views.ts", ...args, "--opening-quorum"], {
     input: Buffer.concat(roles.map((key) => key.pk)),
     encoding: "utf8",
   }),
@@ -47,20 +52,23 @@ function report(
 }
 const checkpointDigest = sha256(checkpointText);
 const checkpoint = [checkpointDigest];
-for (const field of [
-  definition,
-  pin,
-  code,
-  subject,
-  checkpointDigest,
-  ...report("draft-mismatch", []),
-  ...report("not-included", checkpoint),
-  ...report("not-mine", checkpoint),
-  ...report("not-mine", checkpoint, "damaged"),
-  ...report("not-mine", checkpoint, "wrong-key"),
-  ...report("not-mine", checkpoint, "wrong-context"),
-  ...report("unknown", checkpoint),
-  ...report("draft-mismatch", checkpoint),
-  ...report("not-mine", [Buffer.alloc(31, 2)]),
-])
-  console.log(Buffer.from(field).toString("base64"));
+const draft = report("draft-mismatch", []);
+const fields = retained
+  ? [definition, pin, code, Buffer.alloc(4), ...draft]
+  : [
+      definition,
+      pin,
+      code,
+      subject,
+      checkpointDigest,
+      ...draft,
+      ...report("not-included", checkpoint),
+      ...report("not-mine", checkpoint),
+      ...report("not-mine", checkpoint, "damaged"),
+      ...report("not-mine", checkpoint, "wrong-key"),
+      ...report("not-mine", checkpoint, "wrong-context"),
+      ...report("unknown", checkpoint),
+      ...report("draft-mismatch", checkpoint),
+      ...report("not-mine", [Buffer.alloc(31, 2)]),
+    ];
+for (const field of fields) console.log(Buffer.from(field).toString("base64"));
