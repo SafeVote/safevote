@@ -98,6 +98,7 @@ The synthetic key holder calls `safevote signing-input test KIND ROLE PIN` with 
 | `row` | `ceremony-commit`, `ceremony-share` | Definition digest |
 | `record` | `ceremony-final`, `lock` | Definition digest |
 | `row` | `ballot-header`, `roll-amend`, `decision` | Election code |
+| `row` | `mix-row`, `open-row`, `ballots-row` | Election code |
 | `record` | `definition-amend`, `close-row`, `count-row` | Election code |
 | `row` | `enrollment` | `-` after the device checks the three pins and its own key |
 | `checkpoint` | `checkpoint` | `-` after the coordinator checks the proposed checkpoint and roster |
@@ -178,7 +179,27 @@ On success the JSON includes `check` set to `recorded`, the position, revision a
 
 The opt-in commands `propose-open-recording test PIN CODE` and `check-open-recording test PIN CODE` use the corresponding proposal and confirmation frames above. They accept an unamended open election with manual timing and automatic acceptance. The proposal returns the prior root and the checkpoint text for the next root. Confirmation requires a witness note over that text. It returns the new root, the extended SVA1 and a `windowHead` with a null voting window.
 
-[Lean replays the returned history](../../SafeVote/Format2/OpenRecording.lean) under the original pins. The [local voter](../../tests/OpenDraft.lean) supplies a signed submission through a separate test process. The [one-vote rehearsal](wire-service-matrix.md#one-vote-in-a-fresh-open-election) ends at the sum cross-check. The persistent recording service and the browser still use the ordinary profile.
+Run `make run-open-election` for the local walkthrough. Approve the roster and election in the organizer dashboard, then review and sign a ballot in the terminal. Lean authenticates the new witnessed history under the original pins. After the close, review the count on the organizer dashboard and download the signed SVU1. The walkthrough saves `receipt.json`, `recorded.sva` and `final.svu` under `build/reviews/<id>/`. This path uses a local test voter and public test decryption shares. [Walkthrough](../../scripts/dev/open-election.ts) · [Voter](../../tests/OpenDraft.lean) · [Recording verifier](../../SafeVote/Format2/OpenRecording.lean)
+
+#### Produce a signed mix unit
+
+After the voting and canvass closes, the signed guardian sums provide an independent total for each contest. The producer accepts one mix unit in an unamended, manually closed, automatically accepted hybrid test election. It supports one binary plurality measure with Yes and No columns, at most one mark and no write-in text. Each shuffle accepts one to three ballots. With zero turnout, the open count uses an empty unit list. The producer requires both enrolled guardians and the public rehearsal decryption keys. [Profile check](../../SafeVote/Format2/OpenAdmission.lean) · [Shuffle limits](../../SafeVote/Format2/TestShuffle.lean) · [Opening factors](../../SafeVote/Format2/TestOpenFactors.lean) · [Zero-turnout test](../../tests/test_open_setup.ts)
+
+`rehearse-open-unit test PIN CODE` reads a raw 32-byte seed, one framed SVU1 prefix of at most 16 MiB, then zero to five framed 3,405-byte signatures through EOF. Each frame starts with its four-byte unsigned big-endian length. The prefix holds the closed SVT1 and all signed sums, with zero mix units, zero open-count rows and an empty checkpoint note. The local host draws a fresh seed for each unit and keeps the same seed and prefix for all six calls. The public election record contains the resulting attachments. [Wire command](../../SafeVote/Format2/TestOpenUnit.lean) · [Host adapter](../../remote/format2/open-unit.ts)
+
+First create the test authority ports with `createTestAuthorities({ allowOpenTally: true })`. With each successive reply, pass the returned `statement` bytes to the port below, append its signature to the request and call again. The JSON reply contains `role`, numeric `signer` and base64 `statement`. The command verifies the preceding signature before requesting the next one. [Authority permissions](../../remote/format2/authorities.ts) · [Signing role checks](../../SafeVote/Format2/SigningRow.lean)
+
+| Request order | Role | Signer | Enrolled row key |
+| --- | --- | ---: | --- |
+| 1 | `mix-row` | 1 | East guardian |
+| 2 | `mix-row` | 2 | West guardian |
+| 3 | `open-row` | 1 | East guardian |
+| 4 | `open-row` | 2 | West guardian |
+| 5 | `ballots-row` | 0 | Canvass authority |
+
+With all five signatures, the reply contains a single base64 `unit`. Lean replays both shuffle stages, the openings and the ballot report against the signed sums. The host then submits the SVU1 prefix containing this unit to `prepare-open-count test PIN CODE`, obtains the count signature and witnesses the final checkpoint. [Unit validation](../../SafeVote/Format2/TestOpenUnitWire.lean) · [Count finalization](../../remote/format2/open-operator.ts)
+
+At `eb0a7a0f`, the fresh-election test recorded one Yes at checkpoint 8. It replayed the signed SVU1 as one counted ballot with totals `[1, 0]`, then reopened the original revision-one receipt and verified it as counted at checkpoint 17. With either pin substituted, no signer received a request. With the authority option disabled or the first mix signed by the wrong enrolled guardian, processing stopped at the first port. Changing a ciphertext chunk stopped finalization before the count or checkpoint was signed. Run `make open-election-cli`, then `node tests/test_open_cast.ts`. [Fresh ballot](../../tests/test_open_cast.ts) · [Signatures, count and receipt assertions](../../tests/open-cast-count.ts)
 
 ### One recording attempt
 

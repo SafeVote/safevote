@@ -8,6 +8,7 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | Offer voting passkeys as an election rule | [Start a poll with the test passkey option](#offer-voting-passkeys-in-a-test-election) |
 | Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
 | Require a separate registrar signature before enrollment | [`make run-election-with-signed-roster`](#sign-the-voter-list-and-election-together) |
+| Vote on a fresh question, approve its open count and check your receipt offline | [`make run-open-election`](#cast-a-ballot-and-check-an-open-count) |
 | Set up a fresh election whose ballots will be shuffled and opened for counting | [`make review-open-election`](#set-up-an-election-with-an-open-count) |
 | Review a completed open count and download the signed record | [`make review-open-count`](#review-a-completed-open-count) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
@@ -68,7 +69,17 @@ Run `make review-open-election` to approve a new question and enroll three test 
 3. Compare **Election definition**, **Voter list** and **Election code** on both screens. Save the definition pin and election code. Choose **Approve the open count and voter list**, then press Enter in the terminal.
 4. The terminal enrolls the voters, verifies the witnessed opening record and saves `admissions.sva` and `pins.json` under `build/reviews/<id>/`. Run the printed `verify-open-admissions` command to check the record again.
 
-The launcher finishes at enrollment. A separate browser test carries a fresh election with zero turnout through closing and counting. The test supplies the signed closes and prepares the count. The organizer approves the count on the page and downloads `record.svu`, which the test checks with the original pins. [Browser test](../tests/test_open_setup_page.ts)
+This setup walkthrough ends at enrollment. To cast a ballot and check its receipt, start a fresh election with the command below.
+
+### Cast a ballot and check an open count
+
+Run `make run-open-election`. You’ll use the dashboard as the organizer and the terminal as one enrolled voter.
+
+1. Follow the [open-count setup steps](#set-up-an-election-with-an-open-count). Save the definition pin and election code at approval. You’ll use them again after downloading the result.
+2. When the terminal shows your question, enter `Yes`, `No` or `Blank`. Review your selection and ballot tracker. Type `sign` to cast the ballot. The terminal prints the path to your witnessed `receipt.json`.
+3. The rehearsal closes voting and prepares the count. Reload the dashboard in the same account and choose **Review count file**. Compare the definition pin, election code and count input SHA-256 with the three values in the terminal. Choose **Confirm and request signatures**.
+4. Check the counted ballot and column totals. Choose **Download signed election record** to save `record.svu`. Press Enter in the terminal after the download. It saves a matching copy as `build/reviews/<id>/final.svu`.
+5. Open `build/web/remote/offline.html` in Chromium or WebKit. Enter the two codes you saved at approval, choose the downloaded `record.svu` and your `receipt.json`, and select **Check my receipt**. The result should say **Your ballot counted**. You can do this with the organizer site closed and the browser offline. [Receipt checker guide](../ui/receipt/README.md#check-your-receipt)
 
 ### Offer voting passkeys in a test election
 
