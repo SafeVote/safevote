@@ -350,7 +350,7 @@ The [decision](../../SafeVote/Format2/AdmissionWindow.lean) takes no pins, histo
 
 ### Which clock decides whether a ballot is on time?
 
-In the scheduled developer preview, the deciding time is the recorder’s whole Unix second under the election lock when it reserves the exact submission. SQLite reads the service host’s clock. PostgreSQL reads the database host’s `clock_timestamp()` after taking the lock. The coordinator checks at dispatch and again after verifying the ballot or credential reissue. Only a committed reservation can be completed later. Sending a ballot, reaching the HTTP service or starting a database transaction before close does not reserve a place. Stale heads and competing requests still record the observation. Exact committed retries can return the original evidence without a new reservation. Manual rehearsals skip the time check. [SQLite clock](../../remote/format2/store.ts) · [PostgreSQL clock](../../deploy/postgres/002_format2.sql) · [PostgreSQL verifier adapter](../../deploy/postgres/format2.ts)
+In the scheduled developer preview, the deciding time is the recorder’s whole Unix second under the election lock when it reserves the exact submission. SQLite reads the service host’s clock. PostgreSQL reads the database host’s `clock_timestamp()` after taking the lock. The coordinator checks at dispatch and again after verifying the ballot or credential reissue. Only a committed reservation can be completed later. Sending a ballot, reaching the HTTP service or starting a database transaction before close does not reserve a place. Stale heads and competing requests still record the observation. Once a ballot is committed, an exact retry or a valid second signature on the same statement can recover the first receipt without a new reservation. Manual rehearsals skip the time check. [SQLite clock](../../remote/format2/store.ts) · [PostgreSQL clock](../../deploy/postgres/002_format2.sql) · [PostgreSQL verifier adapter](../../deploy/postgres/format2.ts)
 
 **Clock tolerance.** The preview grants zero seconds of grace at either end of the signed interval. A backward step below the highest previously observed second also blocks new work until the clock catches up. The maximum starts at zero. There is no independently verified bound on the host’s offset from UTC. A fast clock can close voting early in actual UTC, and a slow clock can leave it open late. In a supervised poll, every primary transaction compares the maximum with a separate clock row in the prefix file under the election lock. Each advance commits to the prefix file first. A missing clock or a mismatch stops the transaction for operator review. Restoring both to the same older state can go undetected.
 
@@ -376,6 +376,35 @@ The [recording coordinator](../../remote/format2/coordinator.ts) uses this
 protocol with SQLite or [PostgreSQL](../../deploy/postgres/format2.ts). The
 [recording model](../../specs/README.md#format-2-recording) assumes a single
 durable primary without rollback or cloning.
+
+### Recover a receipt after signing the same statement again
+
+A [ballot tracker](07-log.md#75-receipts) identifies the signed statement.
+Signing that statement twice may produce two different submissions. When
+the ordinary append path refuses a retry because of the head, reservation,
+window or ballot state, the recorder can look for a committed receipt.
+
+1. [Lean](../../SafeVote/Format2/Command.lean) reads the same framed SVA1
+   and SVB1 as `check-submission` with `locate-recording test PIN CODE`.
+   It authenticates the latest history and binds the candidate header to
+   the election and log entry. The reply carries `check: located` with
+   position and tracker for one matching revision, or `check: missing` for
+   an absent match or malformed candidate. History verification errors
+   remain errors.
+2. The [coordinator](../../remote/format2/coordinator.ts) asks Lean to
+   validate the full resubmission at the original predecessor. That check
+   includes the signature, credential and encrypted parts. A tracker on
+   its own cannot release a receipt.
+3. The recorder replays the original stored submission and witnessed note,
+   checks continuity with the current history and returns the original
+   evidence. It leaves the log, reservation and current head unchanged.
+
+An uncommitted reservation still requires the exact saved bytes. A recorder
+provisioned with an existing prefix can recover receipts for its own
+committed slots. Earlier imported entries lack the original stored replies.
+[Shared store tests](../../tests/recording-resigned.ts) · [Quint replay](../../specs/mbt/recording-resigned.ts)
+
+### Guarded recording
 
 In [guarded mode](../recovery.md#guarded-intake-rehearsal), the reservation
 journal selects the first verified note **before** the primary commit.
@@ -410,7 +439,7 @@ head backwards. See the [storage limits](../hosting.md) and
 
 Call `store.freeze(expected)` with the size and root the operator intends to close. Lean checks the current history. A write transaction then rechecks those bytes and refuses any pending reservation. If a new entry committed, refresh the head. If a witness is outstanding, finish that reservation before retrying. Do not discard it.
 
-After a successful freeze, a new ballot or credential change fails with `recording-frozen`. An exact committed retry can still retrieve its original evidence. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
+After a successful freeze, a new ballot or credential change fails with `recording-frozen`. The recorder can still return the first receipt for an exact retry or a valid second signature on the same statement. Freezing the same head again returns the same verified history, even after reopening SQLite. Send those bytes to the [close commands](tally-wire.md#from-witnessed-admissions-to-a-final-packet).
 
 The [Quint model](../../specs/freeze.qnt) treats SQLite write transactions as atomic. The [store tests](../../tests/test_recording_store.ts) check a pending signature, a stale head, a competing signature after freeze, reopening and a valid new ballot after a zero-turnout freeze. A scheduled first freeze before closing gives `still-open`. A pending reservation blocks freeze even at the deadline. See the [admission-window model](../../specs/admission-window.qnt) for the separate time checks.
 

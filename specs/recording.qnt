@@ -1,8 +1,9 @@
 // -*- mode: Bluespec; -*-
 
 /// One synthetic election in remote/format2/store.ts, with two workers.
-/// A and B are distinct valid signed byte strings. Both may follow the initial
-/// prefix and each can be admitted once. Bad fails Lean's proposal check.
+/// A and Again are different valid signatures on statement A. B signs another
+/// statement. Bad claims A's ID but fails verification against the first body.
+/// An authenticated statement can be admitted once under either encoding.
 /// A prefix lists the exact packets appended since the trusted initial head.
 /// Worker numbers distinguish two good signatures on the same checkpoint.
 /// Lean's checks are abstract verdicts. Storage transactions are atomic and
@@ -28,9 +29,15 @@ module recording {
     reserved: Set(), signed: Set(), checked: Set(), committed: Set(), released: Set(),
   }
 
-  /// An exact replay bypasses proposal and signing, even after the head moves.
+  /// The native verifier authenticates a different encoding against the original
+  /// admission. The same tracker with invalid evidence cannot reach its receipt.
+  pure def rowId(p: str): str = if (p == "Again" or p == "Bad") "A" else p
+  pure def saved(db: Store, p: str): bool =
+    p != "Bad" and db.saved.keys().contains(rowId(p))
+
+  /// The stored receipt still names the exact originally admitted packet.
   pure def begin(db: Store, p: str, current: bool): Job =
-    if (db.saved.keys().contains(p)) Sending(db.saved.get(p))
+    if (saved(db, p)) Sending(db.saved.get(rowId(p)))
     else if (not(current) or p == "Bad") Idle
     else Proposed({ prior: db.prefix, packet: p })
 
@@ -51,10 +58,10 @@ module recording {
   action reserve(w: int): bool = match s.workers.get(w) {
     | Proposed(c) => {
       val db = s.db
-      val cached = db.saved.keys().contains(c.packet)
+      val cached = saved(db, c.packet)
       val claim = not(cached) and c.prior == db.prefix and
         (db.pending == Set() or db.pending == Set(c))
-      val job = if (cached) Sending(db.saved.get(c.packet)) else if (claim) Reserved(c) else Idle
+      val job = if (cached) Sending(db.saved.get(rowId(c.packet))) else if (claim) Reserved(c) else Idle
       s' = { ...s, workers: s.workers.set(w, job),
         db: if (claim) { ...db, pending: Set(c) } else db,
         reserved: if (claim) s.reserved.union(Set(c)) else s.reserved }
@@ -81,12 +88,12 @@ module recording {
     | Verified(r) => {
       val c = r.candidate
       val db = s.db
-      val cached = db.saved.keys().contains(c.packet)
+      val cached = saved(db, c.packet)
       val install = not(cached) and db.pending == Set(c) and db.prefix == c.prior
-      val job = if (cached) Sending(db.saved.get(c.packet)) else if (install) Sending(r) else Idle
+      val job = if (cached) Sending(db.saved.get(rowId(c.packet))) else if (install) Sending(r) else Idle
       s' = { ...s, workers: s.workers.set(w, job),
         db: if (install) { prefix: db.prefix.append(c.packet), pending: Set(),
-          saved: db.saved.put(c.packet, r) } else db,
+          saved: db.saved.put(rowId(c.packet), r) } else db,
         committed: if (install) s.committed.union(Set(r)) else s.committed }
     }
     | _ => all { false, s' = s }
@@ -102,7 +109,7 @@ module recording {
 
   action step = {
     nondet w = workers.oneOf()
-    nondet p = Set("A", "B", "Bad").oneOf()
+    nondet p = Set("A", "Again", "B", "Bad").oneOf()
     nondet a = Set("matching", "bad-signature", "other-text", "lost").oneOf()
     any {
       receive(w, p), submit(w, p, false), resume(w), reserve(w),
@@ -111,7 +118,7 @@ module recording {
   }
 
   invariant pendingIsCurrent = s.db.pending.size() <= 1 and s.db.pending.forall(c =>
-    c.prior == s.db.prefix and c.packet != "Bad" and not(s.db.saved.keys().contains(c.packet)))
+    c.prior == s.db.prefix and c.packet != "Bad" and not(saved(s.db, c.packet)))
   invariant durableReservation = s.reserved.forall(c =>
     s.db.pending.contains(c) or s.committed.exists(r => r.candidate == c))
   invariant reservedBeforeWitness = s.signed.subseteq(s.reserved)
@@ -122,13 +129,16 @@ module recording {
   invariant stableRetry = s.committed.forall(r => and {
     begin(s.db, r.candidate.packet, true) == Sending(r),
     begin(s.db, r.candidate.packet, false) == Sending(r),
+    rowId(r.candidate.packet) == "A" implies Set("A", "Again").forall(p =>
+      begin(s.db, p, false) == Sending(r) and begin(s.db, p, true) == Sending(r)),
+    begin(s.db, "Bad", true) == Idle,
   })
   invariant witnessedPrefix = s.db.prefix.length() == s.db.saved.keys().size() and
     s.db.prefix.indices().forall(i => {
       val p = s.db.prefix[i]
-      and { p != "Bad", s.db.saved.keys().contains(p),
-        s.committed.contains(s.db.saved.get(p)),
-        s.db.saved.get(p).candidate == { prior: s.db.prefix.slice(0, i), packet: p } }
+      and { p != "Bad", saved(s.db, p),
+        s.committed.contains(s.db.saved.get(rowId(p))),
+        s.db.saved.get(rowId(p)).candidate == { prior: s.db.prefix.slice(0, i), packet: p } }
     })
 
   pure val first = { prior: [], packet: "A" }
@@ -150,6 +160,20 @@ module recording {
     .then(reserve(1)).then(reserve(2)).then(witness(1,"matching")).then(witness(2,"matching"))
     .then(commit(1)).then(commit(2)).then(deliver(2)).then(deliver(1))
     .expect(s.released == Set(receipt) and s.checked.size() == 2)
+
+  /// A pending alias cannot take the first worker's slot. A reservation that
+  /// races a commit can only return that commit's original body and note.
+  run resignedRaceTest = init.then(receive(1,"Again")).then(receive(2,"A"))
+    .then(reserve(1)).then(reserve(2)).expect(s.workers.get(2) == Idle)
+    .then(receive(2,"A")).then(witness(1,"matching")).then(commit(1))
+    .then(reserve(2)).expect(s.workers.get(2) == s.workers.get(1))
+    .expect(s.db.prefix == ["Again"] and s.db.saved.get("A").candidate.packet == "Again")
+
+  run resignedRetryTest = init.then(receive(1,"A")).then(reserve(1))
+    .then(witness(1,"matching")).then(commit(1)).then(lose(1)).then(restart)
+    .then(submit(2,"Bad",false)).expect(s.workers.get(2) == Idle)
+    .then(submit(2,"Again",false)).expect(s.workers.get(2) == Sending(receipt))
+    .then(deliver(2)).expect(s.released == Set(receipt) and s.db.prefix == ["A"])
 
   /// Only the worker that just installed a verified response can seed a
   /// schedule check from it. Model a single transition, without persisting

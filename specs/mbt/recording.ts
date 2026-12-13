@@ -2,43 +2,19 @@
 // signature IDs denote distinct valid note bytes over the same checkpoint.
 // The fixture uses the same signatures in different permitted line orders.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { trace } from "./trace.ts";
+import { replayResigned } from "./recording-resigned.ts";
 import { printNote, readNote } from "../../tests/reference/log.ts";
 import { checkRecording, type Recording } from "../../remote/format2/recording.ts";
 import { openRecordingStore, type RecordingStore } from "../../remote/format2/store.ts";
 import { amendedFixture, frameAdmissions } from "../../tests/amended-fixture.ts";
 import { draftFixture } from "../../tests/draft-fixture.ts";
-import { fieldsOf, item, itemsOf, parse, textOf } from "../../tests/helpers.ts";
+import { fieldsOf, item, itemsOf, textOf } from "../../tests/helpers.ts";
 
-function trace(dir: string) {
-  const specs = fileURLToPath(new URL("..", import.meta.url));
-  const path = join(dir, "recording.itf.json");
-  execFileSync(
-    process.execPath,
-    [
-      join(specs, "node_modules/@informalsystems/quint/dist/src/cli.js"),
-      "test",
-      "recording.qnt",
-      "--backend",
-      "typescript",
-      "--main",
-      "recording",
-      "--match",
-      "^concurrentRetryTest$",
-      "--out-itf",
-      path,
-    ],
-    { cwd: specs, timeout: 30000 },
-  );
-  return itemsOf(fieldsOf(parse(readFileSync(path, "utf8")))["states"]).map((state) =>
-    fieldsOf(fieldsOf(state)["s"]),
-  );
-}
 const pairs = (map: unknown) => itemsOf(fieldsOf(map)["#map"]).map(itemsOf);
 const members = (set: unknown) => itemsOf(fieldsOf(set)["#set"]);
 function worker(value: unknown) {
@@ -79,7 +55,7 @@ const flights = new Map<number, Promise<Recording>>();
 const responses = new Map<number, Recording>();
 let observer: DatabaseSync | undefined;
 try {
-  const states = trace(dir);
+  const states = trace(dir, "recording", "recording", "concurrentRetryTest");
   const path = join(dir, "store.sqlite");
   stores.push(await openRecordingStore(path, pins, evidence));
   stores.push(await openRecordingStore(path, pins));
@@ -199,6 +175,7 @@ try {
       states.length +
       " recording states. Both workers and a stale-head retry returned the stored note.",
   );
+  await replayResigned(dir);
 } finally {
   for (const gate of gates) gate.reply.resolve(Buffer.alloc(0));
   await Promise.allSettled(flights.values());

@@ -155,6 +155,23 @@ export async function checkCountKey(pins: Pins, keyDigest: string, closed: Buffe
     throw Error("verifier-failure");
 }
 
+/** Find a potential retry in an authenticated prefix. Before returning a
+ * receipt, verify the supplied submission at the located predecessor. */
+export async function locateRecording(
+  pins: Pins,
+  history: Buffer,
+  ballot: Buffer,
+): Promise<{ position: number; tracker: string } | undefined> {
+  if (!ballot.length || ballot.length > limit) return undefined;
+  const result = await run(pins, "locate-recording", Buffer.concat([...framed(history), ballot]));
+  const { check, position, tracker } = result;
+  const keys = Object.keys(result).length;
+  if (check === "missing" && keys === 1) return undefined;
+  if (check !== "located" || keys !== 3 || !count(position) || !digest(tracker))
+    throw Error("verifier-failure");
+  return { position, tracker };
+}
+
 export async function matchSignedRow(
   pins: Pins,
   statement: Buffer,

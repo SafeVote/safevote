@@ -24,6 +24,8 @@ import {
   type ActiveSchedule,
   schedulePayload,
   isSchedulePayload,
+  locateRecording,
+  propose,
   proposeReserved,
   type Scheduled,
   type ScheduleProposal,
@@ -271,6 +273,61 @@ function openView(
       } else await custody.replay(result, await head());
     }
     return result;
+  }
+  // A second signature can change the entry's body digest and checkpoint.
+  // Its complete submission must pass Lean against the original predecessor.
+  // Only a committed local slot can supply the first witnessed receipt.
+  async function resignedReceipt(payload: Buffer): Promise<Recording | undefined> {
+    const { opening, latest } = await db.atomic(async (tx) => ({
+      opening: (await tx.first()).size,
+      latest: await tx.latest(),
+    }));
+    if (opening === latest.size) return undefined;
+    const history = await checkedHistory(latest);
+    const located = await locateRecording(pins, history, payload);
+    // Imported ballots have no local receipt. Every subsequent entry has a slot.
+    if (!located || located.position < opening) return undefined;
+    const { row, before } = await db.atomic(async (tx) => ({
+      row: await tx.slotAt?.(located.position),
+      before: await tx.at(located.position),
+    }));
+    if (!row?.note || row.credential.length || !before || row.position !== located.position)
+      throw Error("damaged-history");
+    let candidate: Proposal;
+    try {
+      candidate = await propose(pins, Buffer.from(before.history), payload);
+    } catch (error) {
+      // The caller retains its original refusal for a changed or malformed ballot.
+      if (
+        error instanceof Error &&
+        (error.message === "invalid-wire" || /^[a-z]+\.[a-z-]+$/.test(error.message))
+      )
+        return undefined;
+      throw error;
+    }
+    if (
+      candidate.tracker !== located.tracker ||
+      candidate.position !== row.position ||
+      candidate.root !== before.root
+    )
+      throw Error("damaged-history");
+    const first = await replay(row);
+    if (
+      !("tracker" in first) ||
+      first.tracker !== candidate.tracker ||
+      first.revision !== candidate.revision
+    )
+      throw Error("damaged-history");
+    if (!custody) {
+      const after = { size: first.position + 1, root: first.root, history: first.history };
+      if (after.size === latest.size) {
+        if (!sameSnapshot(after, latest)) throw Error("damaged-history");
+      } else {
+        const link = await verifyAdmissionPrefix(pins, first.history, history);
+        if (!same(link.prior, after) || !same(link, latest)) throw Error("damaged-history");
+      }
+    }
+    return first;
   }
   async function append(
     expected: Head,
@@ -646,15 +703,33 @@ function openView(
     },
     async record(expected, submission, witness) {
       if (submission.byteLength > 16 * 1024 * 1024) throw Error("limits.exceeded");
-      const result = await append(
-        expected,
-        Buffer.from(submission),
-        Buffer.alloc(0),
-        witness,
-        !!prefix,
-      );
-      if (!("tracker" in result)) throw Error("verifier-failure");
-      return result;
+      const payload = Buffer.from(submission);
+      try {
+        const result = await append(expected, payload, Buffer.alloc(0), witness, !!prefix);
+        if (!("tracker" in result)) throw Error("verifier-failure");
+        return result;
+      } catch (error) {
+        // A later revision, key change, or poll boundary can reject an old
+        // statement as a fresh ballot. These decisions may still name a receipt.
+        if (
+          error instanceof Error &&
+          [
+            "stale-head",
+            "recording-frozen",
+            "recording-pending",
+            "outside-window",
+            "ballot.revision",
+            "ballot.state",
+            "ballot.credential",
+            "ballot.replacement",
+            "limits.exceeded",
+          ].includes(error.message)
+        ) {
+          const first = await resignedReceipt(payload);
+          if (first) return first;
+        }
+        throw error;
+      }
     },
     async reissue(expected, body, credential, witness) {
       if (

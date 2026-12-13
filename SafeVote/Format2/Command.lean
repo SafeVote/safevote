@@ -71,8 +71,27 @@ private def presetReport (pin : ByteArray) (closes : UInt64) (input : ByteArray)
     ("jurisdiction", Lean.toJson checked.jurisdiction),
     ("openFields", Lean.toJson (checked.openFields.map (·.val)))]).compress
 
+/-- Find the original position of a submitted statement in a verified history.
+    This is only a lookup. The recorder must still verify the entire candidate
+    (including its new signature and parts) at the original predecessor before
+    releasing the first receipt. See AdmissionReceipt.signed_presence. -/
+private def locateRecording (mode : UInt32) (definition election input : ByteArray) :
+    Except String String := do
+  Profile.require (mode == 0) "invalid-arguments"
+  let pin ← DefinitionReport.digest definition
+  let code ← DefinitionReport.digest election
+  let (history, submission) ← TallyReport.pair DefinitionWire.maxBytes input
+  let prior ← Submission.checkPrior pin code history
+  let missing := (Lean.Json.mkObj [("check", Lean.toJson "missing")]).compress
+  let .ok ballot := SubmissionWire.read submission | return missing
+  let .ok header := BallotHeader.bind 1 code ballot.decoded ballot.body.header | return missing
+  let .found row := AdmissionReceipt.locate prior.checked.receipts ballot.decoded.id header.revision
+    | return missing
+  return (Lean.Json.mkObj [("check", Lean.toJson "located"), ("position", Lean.toJson row.position),
+    ("tracker", Lean.toJson (Hash.Sha256.Hex.encode row.tracker.val))]).compress
+
 private inductive Evidence where
-  | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
+  | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
@@ -122,7 +141,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .admissionReceipt => AdmissionReceipt.maxBytes
     | .observerContinuity => ObserverContinuity.maxBytes
     | .amendedReceipt => AmendedReceipt.maxBytes
-    | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
+    | .locateRecording | .submission | .proposal => 4 + 2 * DefinitionWire.maxBytes
     | .review _ => Review.maxPair
     | .recording => Recorded.maxBytes
     | .extension => 4 + 2 * Recorded.maxBytes
@@ -149,6 +168,7 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .pending => Pending.check mode definitionPin electionCode evidence
     | .pendingPair => Pending.checkPair mode definitionPin electionCode evidence
     | .appendBallot => Recording.check mode definitionPin electionCode evidence
+    | .locateRecording => locateRecording mode definitionPin electionCode evidence
     | .proposal => Submission.check mode definitionPin electionCode evidence true
     | .submission => Submission.check mode definitionPin electionCode evidence
     | .review policy => Review.check mode definitionPin electionCode policy evidence
@@ -363,6 +383,7 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "check-pending" :: rest := args then return ← verify input rest .pending
   if let "check-pending-pair" :: rest := args then return ← verify input rest .pendingPair
   if let "check-recording" :: rest := args then return ← verify input rest .appendBallot
+  if let "locate-recording" :: rest := args then return ← verify input rest .locateRecording
   if let "propose-recording" :: rest := args then return ← verify input rest .proposal
   if let "check-submission" :: rest := args then return ← verify input rest .submission
   if let "verify-review" :: rest := args then

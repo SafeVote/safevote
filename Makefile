@@ -111,6 +111,7 @@ test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test cu
 	node tests/test_opening.ts
 	node tests/test_opening_client.ts
 	node tests/test_recording_store.ts
+	node tests/recording-resigned.ts
 	node tests/test_tally.ts
 	node tests/test_rule_minimum.ts
 	node tests/test_rule_mark_limit.ts
@@ -1132,6 +1133,7 @@ check-submission: poll-cli diagnostics
 	node tests/test_checkpoint_signing.ts
 	node tests/test_checkpoint_roster.ts
 	node tests/test_recording_store.ts
+	node tests/recording-resigned.ts
 
 .PHONY: verify-opening
 verify-opening: poll-cli

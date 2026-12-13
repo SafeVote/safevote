@@ -1,5 +1,5 @@
-// Both stores must key a retry on the complete signed submission. The
-// tracker alone survives changes to the signature and the encrypted part.
+// Both stores validate the complete signed submission. The tracker alone
+// survives changes to the signature and the encrypted part.
 import assert from "node:assert/strict";
 import type { RecordingStore, Witness } from "../remote/format2/coordinator.ts";
 import { draftFixture } from "./draft-fixture.ts";

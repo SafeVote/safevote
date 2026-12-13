@@ -560,14 +560,16 @@ Run `node specs/check.ts guardian-exchange` for the six scenarios and simulation
 
 ### Format 2 recording
 
-The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the contents of one valid append. The [Quint model](recording.qnt) assumes valid verdicts and atomic durable transactions, then asks what can happen if different workers stop between steps. Two distinct valid packets and one invalid packet are available to two workers. Signatures identify distinct valid ways to witness the same text.
+The [Lean transition](../SafeVote/Format2/Recording.lean) establishes the contents of one valid append. The [Quint model](recording.qnt) assumes valid verdicts and atomic durable transactions, then asks what can happen if different workers stop between steps. Two workers can receive two different statements, a second valid signature on the first statement, or an invalid packet claiming its ID. The witness can also produce two valid notes for one checkpoint.
 
 | Invariant | What must hold |
 | --- | --- |
 | `pendingIsCurrent`, `durableReservation` | A single current reservation persists until the matching commit. |
 | `reservedBeforeWitness`, `noRivalSigned` | Every request to sign has a reservation. The service never asks for two different children of one head. |
-| `verifiedBeforeRelease`, `witnessedPrefix` | Every delivered result is checked and committed. The saved results correspond to the ordered prefix, one per packet. |
-| `stableRetry` | An exact retry gets the originally committed result, even with an old expected head. |
+| `verifiedBeforeRelease`, `witnessedPrefix` | Every delivered result is checked and committed. The saved results correspond to the ordered prefix, one per admitted statement. |
+| `stableRetry` | The admitted packet and a valid re-signature return the original body and witnessed receipt, even with an old expected head. An invalid signature with the same ID receives no receipt. |
+
+In `resignedRaceTest`, a rival encoding cannot take over a pending reservation. After the first commit it receives the saved receipt. `resignedRetryTest` repeats the lookup after a lost reply and restart.
 
 The `exactNoteReuseTest` scenario lets two workers obtain different valid notes for the same proposal. Only the worker that commits the exact note can reuse its confirmation report. A retry after restart reads the saved result.
 
@@ -1091,7 +1093,7 @@ Each simulation uses the same instance as its corresponding exhaustive check. Th
 | `guardianExchange` | `step` | 2,002 | All 6 |
 | `guardianExchange` | `stepDuplicates` | 24,910 | All except `checkedBeforeSigning` and `lockAfterChecks` |
 | `guardianExchange` | `stepEarly` | 9,298 | All except `checkedBeforeSigning` and `lockAfterChecks` |
-| `recording` | `step` | 5,243 | All 7 |
+| `recording` | `step` | 12,534 | All 7 |
 | `retention` | `step` | 5,750 | All 6 |
 | `admissionWindow` | `step` | 500 | All 7 |
 | `admissionWindow` | `stepDispatchOnly` | 1,604 | `cutoffDurable`, `committedReservation`, `receiptBacked`, `freezeFixed` |
@@ -1428,7 +1430,7 @@ The [withdrawal replay](mbt/access-withdrawal.ts) compares 67 states in ten trac
 
 [mbt/management.ts](mbt/management.ts) replays the 14 states of `retainedRevocationTest` and 17 states of `drainTest` against the organizer binding, SQLite approval journal and [separate local checkpoint](../remote/organizer/access-checkpoint.ts). A saved grant must stop working after withdrawal. The supervisor rejects a directory snapshot that would restore it. A second trace holds a lookup and callback open during shutdown, then tries old grants against the reopened service. The test substitutes stand-ins for the election operations behind the ports.
 
-[mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. This is one concrete trace, not all 5,243 model states.
+[mbt/recording.ts](mbt/recording.ts) asks Quint for the eleven states of `concurrentRetryTest`. Two connections to the real SQLite store pause at the signing callback. A third connection inspects the pending and committed bytes. Lean checks two valid line orders of the same signed note. Releasing the workers in model commit order must give the first committed history to both and to a stale-head retry. The test observes transaction boundaries and checks both signatures separately, without instrumenting the verifier. A [second SQLite replay](mbt/recording-resigned.ts) follows ten states through loss of the first response and restart. A different valid P-384 signature on the same ballot returns the original receipt. A damaged signature claiming that tracker is refused. The independent SQLite connection observes one original body and note throughout both retries.
 
 The [Format 2 rival-revision test](mbt/revision-rival-runner.ts) runs six directed schedules on [SQLite](../tests/test_revision_rival.ts) and [PostgreSQL](../deploy/postgres/test-revision-rival.ts). Two valid signed ballots use the same handle, credential and revision 2 with different trackers. Each ballot takes the first reservation in a fresh database or tenant. A separate reader checks the stored request and note. Lean checks which trackers appear in the witnessed history.
 
