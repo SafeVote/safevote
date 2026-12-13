@@ -277,9 +277,17 @@ exactly when the opened marks and the signed group totals add to the same
 number in each column. With no contributing units and no signed groups,
 `count_empty` and `empty_agrees` establish agreement.
 
-The remaining case is numerical disagreement on a nonempty count.
-The proof still needs to connect the two independent sources of those
-numbers using only evidence available before comparison.
+[OpenAgreement](../../SafeVote/Format2/OpenAgreement.lean) identifies the
+remaining equality for nonempty counts. `count_columns` follows the contest
+selection in the actual opened units. The wire bounds keep both totals
+below the group order. By `accepted_iff_public_products`, the comparison
+passes exactly when raising the generator to each column’s sum of opened
+marks gives the product of that column’s ciphertexts after removing the
+guardian masks. The proof uses the checked share equations and reads the
+ciphertexts and factors directly.
+
+The outstanding step is to establish that the checked shuffle and opening
+preserve this product using the evidence available before comparison.
 
 #### Suite parameter boundary
 
